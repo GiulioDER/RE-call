@@ -1066,6 +1066,57 @@ def test_the_tool_path_binds_the_principal_on_both_sides(make_store, monkeypatch
         call_as("bob")
 
 
+@pytest.mark.parametrize(
+    ("source_encrypted", "snapshot_encrypted", "expected_calls", "expected_error"),
+    [
+        pytest.param(False, False, ["describe"], "source-cluster", id="source-unencrypted"),
+        pytest.param(None, False, ["describe"], "source-cluster", id="source-unknown"),
+        pytest.param(True, False, ["describe", "create"], "returned-snapshot", id="snapshot-unencrypted"),
+        pytest.param(True, None, ["describe", "create"], "returned-snapshot", id="snapshot-unknown"),
+    ],
+)
+def test_backup_create_requires_encryption_before_receipt(
+    monkeypatch, capsys, source_encrypted, snapshot_encrypted, expected_calls, expected_error
+) -> None:
+    """red_proofs.toml#backup-create-requires-source-encryption and red_proofs.toml#backup-create-requires-snapshot-encryption"""
+    from recall.cli import main
+    from recall.cli_commands import backup_cmd
+    from recall.ops.backup import BackupManager
+
+    calls = []
+
+    class Rds:
+        def describe_db_clusters(self, **kwargs):
+            calls.append("describe")
+            fields = {} if source_encrypted is None else {"StorageEncrypted": source_encrypted}
+            return {"DBClusters": [fields]}
+
+        def create_db_cluster_snapshot(self, **kwargs):
+            calls.append("create")
+            fields = {} if snapshot_encrypted is None else {"StorageEncrypted": snapshot_encrypted}
+            return {"DBClusterSnapshot": {"DBClusterSnapshotIdentifier": "returned-snapshot", **fields}}
+
+    class S3:
+        def put_object(self, **kwargs):
+            calls.append("receipt")
+
+    manager = BackupManager(region="eu-west-1", rds_client=Rds(), s3_client=S3())
+    monkeypatch.setattr(backup_cmd, "_manager", lambda _region: manager)
+    error = ""
+    try:
+        main([
+            "backup", "create", "--cluster", "source-cluster", "--snapshot", "requested-snapshot",
+            "--receipt-bucket", "receipts-bucket",
+        ])
+    except SystemExit as exc:
+        error = str(exc)
+
+    assert calls == expected_calls
+    assert expected_error in error
+    assert "encryption" in error
+    assert capsys.readouterr().out == ""
+
+
 def test_backup_create_refuses_a_receipt_key_without_a_bucket(monkeypatch) -> None:
     """Invariant: `--receipt-key` without `--receipt-bucket` is refused before a snapshot (#1439).
 
@@ -1142,6 +1193,25 @@ def test_backup_create_refuses_an_explicitly_empty_receipt_destination(
 
     assert stopped.value.code == 2
     assert f"argument {flag}:" in capsys.readouterr().err
+
+
+def test_backup_restore_requires_confirmation_before_opening_manager(monkeypatch, capsys) -> None:
+    """red_proofs.toml#backup-restore-confirmation-is-required"""
+    from recall.cli import main
+    from recall.cli_commands import backup_cmd
+
+    def started(_region):
+        raise AssertionError("restore without confirmation reached the backup manager")
+
+    monkeypatch.setattr(backup_cmd, "_manager", started)
+    with pytest.raises(SystemExit) as stopped:
+        main([
+            "backup", "restore", "--source-cluster", "prod", "--target-cluster", "restore-1",
+            "--subnet-group", "isolated", "--kms-key-id", "restore-key",
+        ])
+
+    assert stopped.value.code == 2
+    assert "the following arguments are required: --confirm" in capsys.readouterr().err
 
 
 def test_backup_restore_refuses_an_explicitly_empty_time(monkeypatch, capsys) -> None:

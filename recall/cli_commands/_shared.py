@@ -197,7 +197,8 @@ def _refuse_unbound_embedder(
     (`embedder_model`) without touching the spec, so a spec that matches can name another model
     than the store holds, and two commands would then re-embed the store back and forth unseen.
     """
-    if bound is None or switched or getattr(args, "embedder_given", False) or embedder.name == bound:
+    typed, _ = _typed_and_shell_embedder(args)
+    if bound is None or switched or typed or embedder.name == bound:
         return
     raise SystemExit(
         f"{db} is bound to the model {bound!r}, not {embedder.name!r}; the MCP server may have "
@@ -397,7 +398,7 @@ def _positive_int(value: str) -> int:
 
 
 def _runtime_route(args: argparse.Namespace) -> RuntimeRoute:
-    """Use the route resolved by `recall.cli`, with a library-test fallback."""
+    """Use a supplied route or resolve it at the call site."""
 
     route = getattr(args, "_runtime_route", None)
     return route if route is not None else resolve_runtime_route()

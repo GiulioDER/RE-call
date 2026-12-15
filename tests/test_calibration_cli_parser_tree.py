@@ -171,7 +171,7 @@ EXPECTED: dict[str, dict[str, Any]] = {
                 "glob for --path (default: the indexing default)",
             ),
             (
-                "--screen-delta", "screen_delta", "_StoreAction", None, False, "float", None, None, None,
+                "--screen-delta", "screen_delta", "_StoreAction", None, False, "_screen_delta", None, None, None,
                 "corpus delta below which no probe is spent (default 0.05). Low on purpose: "
                 "firing costs one probe, staying quiet costs a threshold that has silently "
                 "stopped deciding, and the smallest measured failure was at a delta of 0.945 "
@@ -179,8 +179,8 @@ EXPECTED: dict[str, dict[str, Any]] = {
             ),
             (
                 "--no-probe", "probe", "_StoreFalseAction", True, False, None, 0, False, None,
-                "screen only. Cheap enough for a post-index hook, and it can never reach a "
-                "REQUIRED verdict on error, only on delta",
+                "screen only. A triggered screen can report RECALIBRATE_RECOMMENDED at most. "
+                "With --strict, a recommendation exits with status 1",
             ),
             (
                 "--json", "json", "_StoreTrueAction", False, False, None, 0, True, None,
@@ -309,7 +309,7 @@ EXPECTED: dict[str, dict[str, Any]] = {
 
 
 def test_the_calibration_parser_tree_is_unchanged() -> None:
-    """The built tree lists the recorded subcommands in order, and each parser equals its record."""
+    """The built tree matches the recorded parser contract. Red proof: red_proofs.toml#calibration-drift-reports-invalid-screen-delta."""
     built = _built_tree()
     assert list(built) == list(EXPECTED), "a calibration subcommand was added, dropped or reordered"
     for path, expected in EXPECTED.items():

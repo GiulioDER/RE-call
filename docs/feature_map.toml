@@ -274,7 +274,7 @@ modules = [
 tests = [
     "tests/test_generation*.py", "tests/test_promotion*.py", "tests/test_enterprise*.py", "tests/test_lineage.py",
     "tests/test_runtime_route.py", "tests/test_build_progress.py", "tests/test_source_conditioning.py",
-    "tests/test_local_manifest_gate.py",
+    "tests/test_local_manifest_gate.py", "tests/test_cutover_host_facts.py",
     "tests/test_code_anchor_chunks.py", "tests/test_pr449_440_calibration_budget.py", "tests/test_pr449_440_rollback_seed.py", "tests/test_pr522_hosted_persistence.py", "tests/test_pr525_manifest_bytes.py", "tests/test_pr543_dependency_cache.py", "tests/test_pr545_reuse_paths.py", "tests/test_fts_stemmer_probe.py",
 ]
 docs = ["docs/GENERATIONS.md", "docs/ENTERPRISE_RETRIEVAL.md", "docs/adr/0002-index-identity-is-the-pipeline-fingerprint.md"]
@@ -353,7 +353,7 @@ name = "Calibration and drift"
 summary = "Fit, publish and carry forward the per-embedder abstention threshold, watch drift, and report near-miss coverage."
 kind = "command-and-tool"
 verify = "docs/verify/calibration.md"
-cli = ["calibration"]
+cli = ["calibrate", "calibration"]
 mcp = ["recall_calibration_status", "recall_calibration_run", "recall_calibration_publish"]
 modules = [
     "recall/calibration.py", "recall/calibration_admin.py", "recall/calibration_v2.py",
@@ -966,3 +966,16 @@ tests = [
 ]
 docs = ["docs/API.md"]
 change = ["docs/verify/fact-observations.md", "docs/PROVENANCE_CONTROLLER.md", "recall/migrations/sql/0037_fact_observations.sql"]
+
+[[feature]]
+id = "receipt-fields"
+area = "Read path"
+name = "Receipt evidence fields"
+summary = "Extract item names, quantities and reconciled integer amounts from one trusted receipt chunk."
+kind = "tool"
+verify = "docs/verify/receipt-fields.md"
+mcp = ["recall_sum_receipt_items"]
+modules = ["recall/receipt_fields.py", "recall_mcp/server_caller_model.py#async def recall_sum_receipt_items"]
+tests = ["tests/test_receipt_fields.py", "tests/test_caller_model_tools.py"]
+docs = ["docs/API.md", "docs/ENVIRONMENT.md"]
+change = ["docs/API.md", "docs/verify/receipt-fields.md"]

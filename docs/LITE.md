@@ -242,11 +242,16 @@ recall lite session-review search --archive session-review.sqlite --arm fusion "
 Repeat the search with `--arm bm25` and `--arm hybrid` to compare the baselines. Fusion uses
 reciprocal rank fusion with constant 60 over each lane's first 20 distinct sessions. The full-session
 BM25 lane weights the title four times as much as the body. The Lite lane ranks chunks and keeps the
-first occurrence of each session. It expands the chunk pool when repeated hits leave fewer
-than 20 distinct sessions, up to the number of sessions in the archive. Each arm admits session
+first occurrence of each session. Its pool is fixed at 20 dense and 20 sparse chunks, the depth
+used in the evaluation below, so a long session can crowd others out of this lane. Each arm admits session
 bodies in rank order, truncates the last
 body when necessary, and returns the selected excerpts in date order with their original ranks.
 The 33,000-character cap covers body text. JSON framing and citation fields are additional.
+
+Fusion is an option to compare, with no established advantage. Evaluated against both baselines
+at this character budget, it answered more questions correctly on the first question set, but the
+gain missed the adoption bar fixed in advance. On a second, fresh set it tied the hybrid arm.
+Default search therefore does not use it.
 
 The JSON response labels excerpts `historical_unverified`. This pilot surface is for operator review
 of full session history. Trusted CLI and MCP search continue to use their existing retrieval and trust

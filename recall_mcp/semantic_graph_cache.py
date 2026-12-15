@@ -174,15 +174,27 @@ def _resolve_graph_calibration(
     calibration: Calibration | None,
 ) -> Calibration | None:
     """Resolve the generation calibration used by graph selection when none was supplied."""
+    runtime, _ = _resolve_graph_calibration_binding(store, request, calibration)
+    return runtime
+
+
+def _resolve_graph_calibration_binding(
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    calibration: Calibration | None,
+) -> tuple[Calibration | None, tuple[str | None, str | None]]:
+    """Read the runtime calibration together with the identity of the artifact that supplied it."""
     if calibration is not None:
-        return calibration
+        return calibration, (None, None)
     resolver = getattr(store, "resolve_calibration", None)
     if not callable(resolver):
-        return None
+        return None, (None, None)
     with _generation_scope(store, request.generation.generation_id):
         resolution = resolver()
     artifact = getattr(resolution, "artifact", None)
-    return artifact.runtime if artifact is not None else None
+    if artifact is None:
+        return None, (None, None)
+    return artifact.runtime, (artifact.calibration_id, artifact.query_set_digest)
 
 
 def _graph_candidate_rerank_score(
@@ -883,7 +895,7 @@ def _graph_expansion_dependencies() -> _graph_expansion.GraphExpansionDependenci
         graph_precision_policy_fingerprint=_graph_precision_policy_fingerprint,
         graph_precision_settings=_graph_precision_settings,
         graph_tail_replacement_margin=_graph_tail_replacement_margin,
-        resolve_graph_calibration=_resolve_graph_calibration,
+        resolve_graph_calibration=_resolve_graph_calibration_binding,
         semantic_graph_indexes=_semantic_graph_indexes,
         controlled_semantic_graph=_controlled_semantic_graph,
         store_graph=_graph_projection._store_graph,

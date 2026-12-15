@@ -168,8 +168,6 @@ def _quickstart_database(
         dsn, port, compose_path, reused = provision()
         print(f"  {'reused' if reused else 'started'} the quickstart database on 127.0.0.1:{port}")
     else:
-        # `redacted_dsn`, because this one is the reader's and may carry a real password. The
-        # quickstart's own DSN is printed in full a few lines up, deliberately: see `next_steps`.
         dsn, compose_path = args.existing_dsn, None
         print(f"using the database you supplied: {redacted_dsn(dsn)}")
     return dsn, compose_path

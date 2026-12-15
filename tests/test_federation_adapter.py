@@ -7,8 +7,9 @@ from typing import Literal, cast
 
 import pytest
 
+from recall import federation
 from recall.embeddings import Embedder, HashingEmbedder, embedding_profile_id
-from recall.federation import FederationConfig
+from recall.federation import FederationConfig, FederationLeg
 from recall.multimodal import MULTIMODAL_TENANT
 from recall.retrieval_plan import (
     DEFAULT_RETRIEVAL_ROUTE_ID,
@@ -172,6 +173,53 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
     assert diagnostics["active"] is expected_active
     assert diagnostics["fanout_count"] == 2
     assert diagnostics["rescue_count"] == 1
+
+
+def test_federation_primary_deadline_beats_late_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cites red_proofs.toml#federation-primary-deadline-beats-late-worker."""
+    embedder = HashingEmbedder(dim=64)
+    profile = resolve_retrieval_profile({})
+
+    def retrieve(
+        store: object, _embedder: object, _query: str, _source: object, k: int, *_args: object
+    ) -> _Retrieval:
+        tenant = str(store).split(":", 1)[1]
+        return _Retrieval(
+            result=_result(tenant, f"{tenant}-k{k}"),
+            timed=TimedEmbedder(embedder),
+            profile=profile,
+            request_started=0.0,
+            admission_wait_ms=0.0,
+            effective_k=k,
+        )
+
+    def execute_legs(
+        legs: tuple[FederationLeg, ...], query: str, *_args: object
+    ) -> tuple[dict[int, tuple[TrustedResult, float]], set[int]]:
+        primary, rescue = legs
+        deadline_outcome = ({1: (rescue.retrieve(query, 1), 0.0)}, {0})
+        primary.retrieve(query, 3)
+        return deadline_outcome
+
+    monkeypatch.setattr(federation, "_execute_legs", execute_legs)
+
+    def execute(mode: Literal["active", "shadow"]) -> _Retrieval:
+        execution = prepare_federated_execution(
+            _plan(),
+            config=FederationConfig(mode=mode, max_legs=2),
+            registry=cast(StoreRegistry, _Registry()),
+            current_store="store:memory",
+            current_embedder=embedder,
+            env={},
+            retrieve_trusted_fn=retrieve,
+        )
+        assert execution.retrieve_trusted is not None
+        return execution.retrieve_trusted(execution.store, execution.embedder, "q", k=1, env={})
+
+    with pytest.raises(RuntimeError, match="^primary federation leg did not produce a trusted retrieval$"):
+        execute("active")
+
+    assert [hit.chunk.id for hit in execute("shadow").result.hits] == ["memory-k1"]
 
 
 def test_shadow_preserves_the_primary_out_of_scope_decision() -> None:

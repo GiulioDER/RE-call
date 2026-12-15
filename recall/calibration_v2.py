@@ -349,10 +349,16 @@ class CalibrationRepository:
         sampled it differently.
 
         `pin_generation` is what makes the scores belong to the generation named rather than to
-        whatever is active at the moment the query runs.
+        whatever is active at the moment the query runs. The embedder must match that generation's
+        recorded pipeline identity.
         """
         from recall.eval.calibrate import measure_top_cosines
         from recall.generation_store import GenerationStore
+
+        with self._connect() as conn:
+            lineage = self._generation(conn, generation_id)
+        pipeline = PipelineIdentity.from_dict(lineage.pipeline_identity)
+        _require_runtime_embedder(pipeline, embedder)
 
         store = GenerationStore(self.dsn, embedder.dim, tenant=self.tenant_id)
         try:

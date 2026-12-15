@@ -27,7 +27,7 @@ from datetime import datetime
 from functools import cache, partial
 import hashlib
 import json
-from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TypeVar
 
 from recall.chunk_records import (
     FORGET_SOURCE_ALIASES,
@@ -53,6 +53,89 @@ _V = TypeVar("_V")
 FACT_WRITE_DSN_ENV = "RECALL_FACT_WRITE_DSN"
 
 
+FactOperation = Literal["ledger", "projection", "redaction"]
+
+
+def _fact_relations_in_public(dsn: str, *, operation: FactOperation = "ledger") -> bool:
+    """Check that the connection resolves the managed names to the public relations."""
+    import psycopg
+
+    from recall.fact_current import CURRENT_EVENTS_TABLE, CURRENT_STATE_TABLE, CURRENT_TABLE
+    from recall.fact_ledger import CONNECT_TIMEOUT_S, FACT_LEDGER_TABLE, PostgresMaterializationOutbox
+    from recall.fact_redaction import FACT_REDACTIONS_TABLE, RECEIPTS_TABLE
+    from recall.provenance_cards import EVIDENCE_CARD_TABLE
+
+    projection = [CURRENT_TABLE, CURRENT_EVENTS_TABLE, CURRENT_STATE_TABLE]
+    redaction = [PostgresMaterializationOutbox.TABLE, FACT_REDACTIONS_TABLE, RECEIPTS_TABLE]
+    required = [FACT_LEDGER_TABLE, EVIDENCE_CARD_TABLE]
+    relations = [*required, *projection, *redaction]
+    if operation == "projection":
+        required += projection
+    elif operation == "redaction":
+        required += redaction
+    with psycopg.connect(dsn, autocommit=True, connect_timeout=CONNECT_TIMEOUT_S) as conn:
+        conn.execute("SET statement_timeout = '5s'")
+        row = conn.execute(
+            "SELECT pg_catalog.bool_and("
+            "pg_catalog.to_regclass(name) IS NOT DISTINCT FROM "
+            "pg_catalog.to_regclass('public.' || pg_catalog.quote_ident(name)) "
+            "AND (NOT (name = ANY(%s::text[])) OR pg_catalog.to_regclass(name) IS NOT NULL)) "
+            "FROM pg_catalog.unnest(%s::text[]) AS relations(name)",
+            (required, relations),
+        ).fetchone()
+    return row == (True,)
+
+
+def _public_fact_dsn(dsn: str) -> str:
+    """Bind the search path at startup on the connection that uses these relations."""
+    from psycopg.conninfo import make_conninfo
+
+    from recall.dsn_security import _connection_parameters
+
+    options = _connection_parameters(dsn).get("options", "")
+    return make_conninfo(dsn, options=f"{options} -c search_path=pg_catalog,public,pg_temp".strip())
+
+
+def fact_write_targets(
+    serving_dsn: str, env: Mapping[str, str] | None = None, *, operation: FactOperation = "ledger",
+) -> tuple[str, str]:
+    """Return the controller and serving DSNs bound to a verified managed fact schema."""
+    import os
+
+    from psycopg import Error, OperationalError, ProgrammingError
+
+    from recall.dsn_security import _database_target
+
+    controller_dsn = (os.environ if env is None else env).get(FACT_WRITE_DSN_ENV, "").strip()
+    if not controller_dsn:
+        return serving_dsn, serving_dsn
+    try:
+        same_target = _database_target(serving_dsn) == _database_target(controller_dsn)
+    except (LookupError, OperationalError, ProgrammingError, ValueError):
+        raise ValueError(
+            f"could not verify the serving DSN and {FACT_WRITE_DSN_ENV} targets. "
+            "Specify a single database target in each DSN without a PostgreSQL service."
+        ) from None
+    if not same_target:
+        raise ValueError(f"the serving DSN and {FACT_WRITE_DSN_ENV} must identify the same PostgreSQL database.")
+    try:
+        same_relations = (
+            _fact_relations_in_public(serving_dsn, operation=operation)
+            and _fact_relations_in_public(controller_dsn, operation=operation)
+        )
+    except Error:
+        raise ValueError(f"could not verify public fact relations for {FACT_WRITE_DSN_ENV}.") from None
+    if not same_relations:
+        raise ValueError(f"the serving DSN and {FACT_WRITE_DSN_ENV} must resolve fact relations in public.")
+    return _public_fact_dsn(controller_dsn), _public_fact_dsn(serving_dsn)
+
+
+def fact_write_dsn_for(serving_dsn: str, env: Mapping[str, str] | None = None) -> str:
+    """Select the controller DSN for a fact operation that opens only the writer."""
+    controller_dsn, _ = fact_write_targets(serving_dsn, env)
+    return controller_dsn
+
+
 def fact_ledger_for(store: object, env: Mapping[str, str] | None = None) -> Any | None:
     """The fact ledger `recall_apply_fact` writes for `store`, or None for a store that has none.
 
@@ -62,8 +145,6 @@ def fact_ledger_for(store: object, env: Mapping[str, str] | None = None) -> Any 
     it reads the process environment, which lacks a DSN the server resolved from a secret, so
     an MCP caller passes its runtime environment.
     """
-    import os
-
     from recall.lite import LiteStore
     from recall.store import PgVectorStore
 
@@ -74,8 +155,7 @@ def fact_ledger_for(store: object, env: Mapping[str, str] | None = None) -> Any 
     if isinstance(store, PgVectorStore):
         from recall.fact_ledger import PostgresFactLedger
 
-        configured = (os.environ if env is None else env).get(FACT_WRITE_DSN_ENV, "").strip()
-        return PostgresFactLedger(configured or store.dsn, tenant_id=store.tenant)
+        return PostgresFactLedger(fact_write_dsn_for(store.dsn, env), tenant_id=store.tenant)
     return None
 
 
@@ -736,6 +816,7 @@ __all__ = [
     "FACT_WRITE_DSN_ENV",
     "FactErasure",
     "fact_ledger_for",
+    "fact_write_dsn_for",
     "prepare_fact_erasure",
     "prepare_retraction",
     "served_sources",

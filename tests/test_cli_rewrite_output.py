@@ -14,8 +14,8 @@ from types import SimpleNamespace
 import pytest
 
 import recall.rewrite as rewrite
-from recall.cli import main
-from recall.cli_commands import extract_rewrite
+from recall.cli import build_parser, main
+from recall.cli_commands import extract_rewrite, rewrite_cmd
 from recall.reasoning_proposals._arbiter import ARBITER_RULE_ID
 
 OLD = "old_2026-01-01.md"
@@ -43,6 +43,18 @@ def _proposal(pid: str, subject: str, obj: str, **extra: object) -> SimpleNamesp
     return SimpleNamespace(**values)
 
 
+def test_rewrite_parser_registration_preserves_handler_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#rewrite-parser-preserves-handler-helpers."""
+    monkeypatch.setattr(rewrite_cmd, "_declared_state", lambda root, proposal: None)
+    monkeypatch.setattr(rewrite_cmd, "_rejected_claims", lambda ledger: frozenset())
+    handlers = rewrite_cmd._declared_state, rewrite_cmd._rejected_claims
+    assert handlers != (extract_rewrite._declared_state, extract_rewrite._rejected_claims)
+
+    build_parser("rewrite")
+
+    assert (rewrite_cmd._declared_state, rewrite_cmd._rejected_claims) == handlers
+
+
 def test_plan_prints_every_mark_with_its_lines(tmp_path: Path, monkeypatch, capsys) -> None:
     """Red proof: red_proofs.toml#rewrite-plan-blocked-reads-as-review"""
     proposals = [
@@ -66,9 +78,9 @@ def test_plan_prints_every_mark_with_its_lines(tmp_path: Path, monkeypatch, caps
         return proposals
 
     monkeypatch.setattr(rewrite, "corpus_proposals", corpus_proposals)
-    monkeypatch.setattr(extract_rewrite, "_declared_state", lambda root, p: states.get(p.id))
+    monkeypatch.setattr(rewrite_cmd, "_declared_state", lambda root, p: states.get(p.id))
     monkeypatch.setattr(
-        extract_rewrite,
+        rewrite_cmd,
         "_rejected_claims",
         lambda ledger: frozenset({"claim_1e33925ae3b5a00548f2de7680349877"}),
     )

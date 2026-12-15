@@ -122,6 +122,7 @@ flowchart LR
     f_graph["Semantic graph and related evidence"]
     f_reasoning["Reasoning, proposals and query construction"]
     f_repair_rule_shadow["Repair rule shadow selection"]
+    f_receipt_fields["Receipt evidence fields"]
   end
   subgraph a_4["Memory truth"]
     f_supersession["Supersession and write-time lint"]
@@ -202,6 +203,7 @@ flowchart LR
   s_mcp --> f_supersession_proposals
   s_cli --> f_fact_observations
   s_mcp --> f_fact_observations
+  s_mcp --> f_receipt_fields
 ```
 
 ## Index
@@ -219,7 +221,7 @@ flowchart LR
 | [Corpus manifests](#manifests) | command | Write path | `recall manifest` |
 | [Search, evidence and the trust gate](#search) | command-and-tool | Read path | `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence` |
 | [SQLite query planning](#sqlite-planning) | tool (example) | Read path | `recall_sql_plan` |
-| [Calibration and drift](#calibration) | command-and-tool | Read path | `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish` |
+| [Calibration and drift](#calibration) | command-and-tool | Read path | `recall calibrate`, `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish` |
 | [Atomic rescue](#atomic-rescue) | library | Read path | library only |
 | [Semantic graph and related evidence](#graph) | command-and-tool | Read path | `recall graph`, `recall_related` |
 | [Reasoning, proposals and query construction](#reasoning) | command-and-tool | Read path | `recall reasoning`, `recall_reasoning_query`, `recall_reasoning_projection`, `recall_reasoning_proposals`, `recall_reasoning_audit`, `recall_query_construction_challenge`, `recall_rewrite_plan` |
@@ -252,6 +254,7 @@ flowchart LR
 | [Write-time supersession proposals](#supersession-proposals) | tool | Memory truth | `recall_decide_supersession` |
 | [Rules apart from observations](#lessons) | library | Memory truth | library only |
 | [Fact observations and probes](#fact-observations) | command-and-tool | Memory truth | `recall observations`, `recall observe`, `recall_observe_fact` |
+| [Receipt evidence fields](#receipt-fields) | tool | Read path | `recall_sum_receipt_items` |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -351,7 +354,7 @@ Immutable blue green index generations: build, promote, roll back, the routing c
 - **Kind:** command
 - **Entry points:** `recall-enterprise` (script), `recall generation`
 - **Files:** `recall/generations.py`, `recall/generation_build.py`, `recall/generation_build_execution.py`, `recall/generation_lifecycle.py`, `recall/generation_retention.py`, `recall/generation_source_build.py`, `recall/generation_validation.py`, `recall/generation_store.py`, `recall/generation_queries.py`, `recall/generation_types.py`, `recall/control_plane.py`, `recall/lineage.py`, `recall/migration.py`, `recall/promotion.py`, `recall/generation_promotion.py`, `recall/build_progress.py`, `recall/runtime_route.py`, `recall/enterprise_cli.py`, `recall/source_conditioning.py`, `recall/cli_commands/generation_cmd.py`, `recall/cli_commands/generation_lifecycle_cmd.py`, `recall_mcp/generation_admin.py`
-- **Tests:** `tests/test_generation*.py`, `tests/test_promotion*.py`, `tests/test_enterprise*.py`, `tests/test_lineage.py`, `tests/test_runtime_route.py`, `tests/test_build_progress.py`, `tests/test_source_conditioning.py`, `tests/test_local_manifest_gate.py`, `tests/test_code_anchor_chunks.py`, `tests/test_pr449_440_calibration_budget.py`, `tests/test_pr449_440_rollback_seed.py`, `tests/test_pr522_hosted_persistence.py`, `tests/test_pr525_manifest_bytes.py`, `tests/test_pr543_dependency_cache.py`, `tests/test_pr545_reuse_paths.py`, `tests/test_fts_stemmer_probe.py`
+- **Tests:** `tests/test_generation*.py`, `tests/test_promotion*.py`, `tests/test_enterprise*.py`, `tests/test_lineage.py`, `tests/test_runtime_route.py`, `tests/test_build_progress.py`, `tests/test_source_conditioning.py`, `tests/test_local_manifest_gate.py`, `tests/test_cutover_host_facts.py`, `tests/test_code_anchor_chunks.py`, `tests/test_pr449_440_calibration_budget.py`, `tests/test_pr449_440_rollback_seed.py`, `tests/test_pr522_hosted_persistence.py`, `tests/test_pr525_manifest_bytes.py`, `tests/test_pr543_dependency_cache.py`, `tests/test_pr545_reuse_paths.py`, `tests/test_fts_stemmer_probe.py`
 - **Docs:** `docs/GENERATIONS.md`, `docs/ENTERPRISE_RETRIEVAL.md`, `docs/adr/0002-index-identity-is-the-pipeline-fingerprint.md`
 - **Verify:** [`docs/verify/generations.md`](../docs/verify/generations.md)
 - **Change also:** the command recipe, and `docs/GENERATIONS.md`, `docs/verify/generations.md`
@@ -401,7 +404,7 @@ Opt-in: check retrieved SQLite field rules against the query snapshot, then let 
 Fit, publish and carry forward the per-embedder abstention threshold, watch drift, and report near-miss coverage.
 
 - **Kind:** command-and-tool
-- **Entry points:** `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish`
+- **Entry points:** `recall calibrate`, `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish`
 - **Files:** `recall/calibration.py`, `recall/calibration_admin.py`, `recall/calibration_v2.py`, `recall/calibration_v2_bundle.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall/cli_commands/calibration_admin_cmd.py`, `recall/cli_commands/calibration_reports_cmd.py`, `recall/cli_commands/query_review.py`, `recall_mcp/server_calibration.py`
 - **Tests:** `tests/test_calibration*.py`, `tests/test_near*.py`, `tests/test_postgres_near_miss_parity.py`, `tests/test_served_gap.py`, `tests/test_uncalibrated_warning.py`, `tests/test_pr449_440_drift_order.py`
 - **Docs:** `docs/CALIBRATION.md`, `docs/FIRST_CALIBRATION.md`, `docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`
@@ -808,3 +811,16 @@ Check a typed fact against a value a registered probe measured, on the serving h
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/fact-observations.md`](../docs/verify/fact-observations.md)
 - **Change also:** the command-and-tool recipe, and `docs/verify/fact-observations.md`, `docs/PROVENANCE_CONTROLLER.md`, `recall/migrations/sql/0037_fact_observations.sql`
+
+<a id="receipt-fields"></a>
+## Receipt evidence fields
+
+Extract item names, quantities and reconciled integer amounts from one trusted receipt chunk.
+
+- **Kind:** tool
+- **Entry points:** `recall_sum_receipt_items`
+- **Files:** `recall/receipt_fields.py`, `recall_mcp/server_caller_model.py#async def recall_sum_receipt_items`
+- **Tests:** `tests/test_receipt_fields.py`, `tests/test_caller_model_tools.py`
+- **Docs:** `docs/API.md`, `docs/ENVIRONMENT.md`
+- **Verify:** [`docs/verify/receipt-fields.md`](../docs/verify/receipt-fields.md)
+- **Change also:** the tool recipe, and `docs/API.md`, `docs/verify/receipt-fields.md`

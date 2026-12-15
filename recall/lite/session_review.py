@@ -149,16 +149,8 @@ class _ArchiveStore(LiteStore):
             yield position
 
     def hybrid(self, query: str, embedder: Embedder) -> list[int]:
-        session_count = self._conn.execute("SELECT COUNT(*) FROM review_sessions").fetchone()[0]
-        target = min(_LANE_SIZE, session_count)
-        chunk_count = self.count()
-        depth = min(_LANE_SIZE, chunk_count)
-        while True:
-            hits = HybridRetriever(self, embedder, candidate_k=depth).search(query, k=2 * depth).hits
-            ranking = list(dict.fromkeys(int(hit.chunk.source) for hit in hits))
-            if len(ranking) >= target or depth == chunk_count:
-                return ranking
-            depth = min(depth * 2, chunk_count)
+        hits = HybridRetriever(self, embedder, candidate_k=_LANE_SIZE).search(query, k=2 * _LANE_SIZE).hits
+        return list(dict.fromkeys(int(hit.chunk.source) for hit in hits))
 
     def excerpts(self, ranking: Iterable[int]) -> list[Excerpt]:
         remaining = CONTEXT_CHARS

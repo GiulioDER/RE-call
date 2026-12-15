@@ -17,12 +17,16 @@ today. Anyone tempted to assert on it should change the design first.
 """
 from __future__ import annotations
 
+import os
 import threading
 import uuid
 
 import psycopg
 import pytest
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
+from recall import index_lock
 from recall.embeddings import HashingEmbedder
 from recall.index import (
     DEFAULT_BATCH_CHUNKS,
@@ -34,6 +38,8 @@ from recall.index import (
 from recall.index_lock import (
     ENV_ALLOW_CONCURRENT,
     ConcurrentIndex,
+    _application_name,
+    _holder,
     lock_name,
     single_writer,
 )
@@ -93,6 +99,62 @@ def test_the_refusal_names_who_holds_the_lock(store):
     assert store._table in message and store._tenant in message
     # The way out is in the message, not only in the docs.
     assert ENV_ALLOW_CONCURRENT in message
+
+
+def _non_ascii_host(monkeypatch):
+    # Ten 2-byte characters: 20 bytes, which the server stores as 80 escaped characters.
+    monkeypatch.setattr(index_lock.socket, "gethostname", lambda: "é" * 10)
+
+
+def test_a_non_ascii_host_is_sent_in_the_form_the_server_stores(monkeypatch):
+    """The name is printable ASCII within 63 characters, so the server keeps it as sent.
+
+    red_proofs.toml#index-lock-application-name-in-stored-form
+    red_proofs.toml#index-lock-application-name-host-in-stored-form
+    """
+    _non_ascii_host(monkeypatch)
+    name = _application_name("chunks", "ténant")
+    assert name.isascii() and name.isprintable(), name
+    assert len(name) <= 63
+    assert f" pid={os.getpid()} " in name
+
+
+@requires_db
+def test_a_non_ascii_host_still_names_the_pid_in_pg_stat_activity(store, monkeypatch):
+    """What a blocked run reads back is the server's copy, so the pid must survive there.
+
+    red_proofs.toml#index-lock-application-name-host-in-stored-form
+    """
+    _non_ascii_host(monkeypatch)
+    with single_writer(store):
+        with pytest.raises(ConcurrentIndex) as excinfo:
+            with single_writer(store, wait_seconds=0.0):
+                pass
+    assert f" pid={os.getpid()} recall index" in str(excinfo.value)
+
+
+@requires_db
+def test_the_holder_lookup_ignores_the_same_key_held_in_another_database(store):
+    """Advisory locks are per database, `pg_locks` is cluster wide: another database's holder of
+    the same key is not the one blocking this run and must not be named as it.
+
+    red_proofs.toml#index-lock-holder-scoped-to-database
+    """
+    database = "lk_other_" + uuid.uuid4().hex[:12]
+    key = lock_name(store._table, store._tenant)
+    with psycopg.connect(TEST_DSN, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
+        try:
+            other_dsn = make_conninfo(TEST_DSN, dbname=database)
+            with psycopg.connect(other_dsn, autocommit=True) as other:
+                other.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (key,))
+                with psycopg.connect(TEST_DSN, autocommit=True) as here:
+                    described = _holder(here, key)
+                assert f"pid {other.info.backend_pid}" not in described, described
+        finally:
+            admin.execute(
+                sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(database))
+            )
 
 
 @requires_db

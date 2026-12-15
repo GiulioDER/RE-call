@@ -126,6 +126,15 @@ class ControlPlaneLedgerState:
         return "control plane ledger is current" if not parts else "; ".join(parts)
 
 
+@dataclass(frozen=True)
+class ControlPlaneStatus:
+    generations: list[IndexGeneration]
+    invalid_generations: list[tuple[str, str, str]]
+    ledger: ControlPlaneLedgerState
+    route: dict[str, str | None] | None
+    pending_event_count: int | None
+
+
 class ControlPlane:
     """Small PostgreSQL control plane. Runtime calls are always tenant scoped."""
 
@@ -239,24 +248,25 @@ class ControlPlane:
         (database-global). Enterprise readiness checks BOTH, because a process whose control plane
         is behind routes requests using a schema it has not verified.
         """
-        bundled = {version: checksum for version, _sql, checksum in self.bundled_migrations()}
         with self._connect() as conn:
-            present = conn.execute(
-                "SELECT to_regclass('recall_schema_versions')"
-            ).fetchone()
-            if not present or present[0] is None:
-                return ControlPlaneLedgerState(
-                    ledger_present=False,
-                    missing=tuple(sorted(bundled)),
-                    unknown=(),
-                    checksum_mismatches=(),
-                )
-            recorded = {
-                int(version): str(checksum)
-                for version, checksum in conn.execute(
-                    "SELECT version, checksum FROM recall_schema_versions"
-                ).fetchall()
-            }
+            return self._ledger_state(conn)
+
+    def _ledger_state(self, conn: "psycopg.Connection") -> ControlPlaneLedgerState:
+        bundled = {version: checksum for version, _sql, checksum in self.bundled_migrations()}
+        present = conn.execute("SELECT to_regclass('recall_schema_versions')").fetchone()
+        if not present or present[0] is None:
+            return ControlPlaneLedgerState(
+                ledger_present=False,
+                missing=tuple(sorted(bundled)),
+                unknown=(),
+                checksum_mismatches=(),
+            )
+        recorded = {
+            int(version): str(checksum)
+            for version, checksum in conn.execute(
+                "SELECT version, checksum FROM recall_schema_versions"
+            ).fetchall()
+        }
         return ControlPlaneLedgerState(
             ledger_present=True,
             missing=tuple(sorted(set(bundled) - set(recorded))),
@@ -265,6 +275,20 @@ class ControlPlane:
                 sorted(v for v in set(bundled) & set(recorded) if bundled[v] != recorded[v])
             ),
         )
+
+    def status_snapshot(self, tenant: str | None) -> ControlPlaneStatus:
+        """Read the status report from one database snapshot."""
+        with self._connect() as conn, conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            generations, invalid = self._generation_registry(conn)
+            ledger = self._ledger_state(conn)
+            route = None
+            pending_event_count = None
+            if tenant:
+                self._set_tenant(conn, tenant)
+                route = self._route_summary(conn, tenant)
+                pending_event_count = self._pending_count(conn, tenant)
+        return ControlPlaneStatus(generations, invalid, ledger, route, pending_event_count)
 
     def check_readiness(self) -> None:
         """Verify the shared control plane once, without opening a tenant store."""
@@ -362,10 +386,15 @@ class ControlPlane:
     def generation_registry(self) -> tuple[list[IndexGeneration], list[tuple[str, str, str]]]:
         """Read valid generations and invalid rows from one registry scan."""
         with self._connect() as conn:
-            rows = conn.execute(
-                f"SELECT {self._GENERATION_COLUMNS} FROM recall_index_generations "
-                "ORDER BY created_at, generation_id"
-            ).fetchall()
+            return self._generation_registry(conn)
+
+    def _generation_registry(
+        self, conn: "psycopg.Connection"
+    ) -> tuple[list[IndexGeneration], list[tuple[str, str, str]]]:
+        rows = conn.execute(
+            f"SELECT {self._GENERATION_COLUMNS} FROM recall_index_generations "
+            "ORDER BY created_at, generation_id"
+        ).fetchall()
         valid: list[IndexGeneration] = []
         invalid: list[tuple[str, str, str]] = []
         for row in rows:
@@ -376,7 +405,7 @@ class ControlPlane:
         return valid, invalid
 
     def retire_generation(self, generation_id: str, tenant: str) -> None:
-        """Retire a generation, refusing while `tenant`'s route still points at it.
+        """Refuse retirement while `tenant` routes to the generation or has pending events for it.
 
         Scoped to ONE tenant on purpose. `recall_tenant_routes` carries FORCE row level security
         and the migration role is neither superuser nor `BYPASSRLS`, so no caller can enumerate
@@ -405,6 +434,11 @@ class ControlPlane:
                 raise RuntimeError(
                     f"refusing to retire {generation_id!r}: it is tenant {tenant!r}'s {role} "
                     f"generation. Route the tenant elsewhere first."
+                )
+            if generation_id in self._pending_event_generations(conn, tenant):
+                raise RuntimeError(
+                    f"refusing to retire {generation_id!r}: tenant {tenant!r} has pending migration "
+                    "events for it. Replay those events before retiring the generation."
                 )
             updated = conn.execute(
                 "UPDATE recall_index_generations SET state = 'retired', retired_at = now() "
@@ -589,11 +623,15 @@ class ControlPlane:
         """Read route metadata for diagnostics without resolving physical tables."""
         with self._connect() as conn:
             self._set_tenant(conn, tenant)
-            row = conn.execute(
-                "SELECT active_generation, shadow_generation, updated_at "
-                "FROM recall_tenant_routes WHERE tenant_id = %s",
-                (tenant,),
-            ).fetchone()
+            return self._route_summary(conn, tenant)
+
+    @staticmethod
+    def _route_summary(conn: "psycopg.Connection", tenant: str) -> dict[str, str | None] | None:
+        row = conn.execute(
+            "SELECT active_generation, shadow_generation, updated_at "
+            "FROM recall_tenant_routes WHERE tenant_id = %s",
+            (tenant,),
+        ).fetchone()
         if row is None:
             return None
         return {"active": row[0], "shadow": row[1], "updated_at": row[2].isoformat()}
@@ -742,28 +780,36 @@ class ControlPlane:
         """
         with self._connect() as conn:
             self._set_tenant(conn, tenant)
-            rows = conn.execute(
-                "SELECT generation_id FROM ("
-                "SELECT payload ->> 'active_generation' AS generation_id "
-                "FROM recall_migration_events WHERE tenant_id = %s AND status = 'pending' "
-                "UNION "
-                "SELECT payload ->> 'shadow_generation' AS generation_id "
-                "FROM recall_migration_events WHERE tenant_id = %s AND status = 'pending'"
-                ") AS pending_generations "
-                "WHERE generation_id IS NOT NULL AND generation_id <> '' "
-                "ORDER BY generation_id",
-                (tenant, tenant),
-            ).fetchall()
+            return self._pending_event_generations(conn, tenant)
+
+    @staticmethod
+    def _pending_event_generations(conn: "psycopg.Connection", tenant: str) -> list[str]:
+        rows = conn.execute(
+            "SELECT generation_id FROM ("
+            "SELECT payload ->> 'active_generation' AS generation_id "
+            "FROM recall_migration_events WHERE tenant_id = %s AND status = 'pending' "
+            "UNION "
+            "SELECT payload ->> 'shadow_generation' AS generation_id "
+            "FROM recall_migration_events WHERE tenant_id = %s AND status = 'pending'"
+            ") AS pending_generations "
+            "WHERE generation_id IS NOT NULL AND generation_id <> '' "
+            "ORDER BY generation_id",
+            (tenant, tenant),
+        ).fetchall()
         return [str(row[0]) for row in rows]
 
     def pending_count(self, tenant: str) -> int:
         with self._connect() as conn:
             self._set_tenant(conn, tenant)
-            row = conn.execute(
-                "SELECT count(*) FROM recall_migration_events "
-                "WHERE tenant_id = %s AND status = 'pending'",
-                (tenant,),
-            ).fetchone()
+            return self._pending_count(conn, tenant)
+
+    @staticmethod
+    def _pending_count(conn: "psycopg.Connection", tenant: str) -> int:
+        row = conn.execute(
+            "SELECT count(*) FROM recall_migration_events "
+            "WHERE tenant_id = %s AND status = 'pending'",
+            (tenant,),
+        ).fetchone()
         return int(row[0]) if row else 0
 
     def complete_event(self, tenant: str, operation_id: str, shadow_count: int) -> None:
@@ -785,16 +831,11 @@ class ControlPlane:
         if row is None:
             raise KeyError(f"pending migration event not found: {operation_id}")
 
-    def _require_parity(
+    @contextmanager
+    def _generation_stores(
         self, conn: psycopg.Connection, tenant: str, active: str, shadow: str
-    ) -> None:
-        """Refuse a cutover whose shadow does not match the generation it replaces.
-
-        `recall/migration.py` has carried `validate_generation_parity` since the enterprise
-        program landed, with a docstring saying it runs "before an enterprise cutover", and no
-        caller anywhere in the package. This is that caller.
-        """
-        from recall.migration import validate_generation_parity
+    ) -> Iterator[tuple["PgVectorStore", "PgVectorStore"]]:
+        """Open both registered generations after validating their physical table names."""
         from recall.store import PgVectorStore
 
         rows = {
@@ -811,21 +852,63 @@ class ControlPlane:
         shadow_table, shadow_dim, _shadow_profile, _declared = rows[shadow]
         # Deliberately NOT comparing embedding_profile or dimension. Re-indexing onto a new
         # embedder is the main reason to build a shadow generation at all, and
-        # `validate_generation_parity` is built for exactly that: it compares source sets and
-        # raw content hashes "while allowing embeddings and metadata to differ". Requiring
-        # equality here would refuse the workflow this machinery exists to serve.
+        # `validate_generation_parity` is built for exactly that: it compares source sets, raw
+        # content hashes and chunk counts, and lets embeddings and chunk metadata other than
+        # `content_hash` differ. Requiring equality here would refuse the workflow this
+        # machinery exists to serve.
         validate_table_name(active_table)
         validate_table_name(shadow_table)
         with (
             PgVectorStore(self._dsn, dim=active_dim, table=active_table, tenant=tenant) as before,
             PgVectorStore(self._dsn, dim=shadow_dim, table=shadow_table, tenant=tenant) as after,
         ):
-            parity = validate_generation_parity(before, after)
+            yield before, after
+
+    def _require_parity(
+        self, conn: psycopg.Connection, tenant: str, active: str, shadow: str
+    ) -> None:
+        """Refuse a cutover whose shadow does not match the generation it replaces.
+
+        `validate_generation_parity` has two callers in this package: this method, which turns a
+        failed verdict into a refusal, and the `parity` subcommand of `recall-enterprise`
+        (`recall/enterprise_cli.py`), which prints the same verdict for an operator to read. The
+        function ran unreachable from the package until this method was written; the subcommand
+        came after it.
+        """
+        from recall.migration import generation_host_failures, validate_generation_parity
+
+        with self._generation_stores(conn, tenant, active, shadow) as (before, after):
+            host_failures = generation_host_failures(before, after)
+            parity = validate_generation_parity(before, after, host_failures=host_failures)
         if not parity.valid:
+            message = "cutover refused: " + "; ".join(parity.failures)
+            if not host_failures:
+                # The flag waives the corpus comparison only. Offering it for an invalid index
+                # or unforced RLS sends the operator to a command that cannot help.
+                message += (
+                    " (re-run with --allow-divergent-corpus only if the corpus change is intended)"
+                )
+            raise RuntimeError(message)
+
+    def _require_host_facts(
+        self, conn: psycopg.Connection, tenant: str, active: str, shadow: str
+    ) -> None:
+        """Refuse a cutover whose index is invalid or whose RLS is not forced.
+
+        These are catalog facts about the generation, not corpus divergence: no change to the
+        corpus makes an invalid index valid or forces row level security, so
+        `--allow-divergent-corpus` cannot excuse them. They sit outside `_require_parity`, like
+        `_require_non_empty_shadow`, because the flag skips that method entirely.
+        """
+        from recall.migration import generation_host_failures
+
+        with self._generation_stores(conn, tenant, active, shadow) as (before, after):
+            failures = generation_host_failures(before, after)
+        if failures:
             raise RuntimeError(
-                "cutover refused: " + "; ".join(parity.failures)
-                + " (re-run with --allow-divergent-corpus only if the corpus change is"
-                " intended)"
+                "cutover refused: " + "; ".join(failures)
+                + ". --allow-divergent-corpus waives corpus divergence only; it cannot make an "
+                "invalid index valid or force row level security."
             )
 
     @staticmethod
@@ -920,7 +1003,9 @@ class ControlPlane:
             self._require_no_pending_events(conn, tenant)
             self._require_ready_shadow(conn, expected[1])
             self._require_non_empty_shadow(conn, tenant, expected[1])
-            if not allow_divergent_corpus:
+            if allow_divergent_corpus:
+                self._require_host_facts(conn, tenant, expected[0], expected[1])
+            else:
                 self._require_parity(conn, tenant, expected[0], expected[1])
         with self._outbox_session(tenant) as conn, conn.transaction():
             self._require_no_pending_events(conn, tenant)

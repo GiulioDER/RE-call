@@ -97,3 +97,37 @@ def test_metadata_only_materialization_filters_scope_time_and_missing_chunks() -
     assert candidate.best_confidence == 0.9
     assert candidate.neighbor_chunk_count == 3
     assert candidate.relation_types == {"related_to"}
+
+
+def test_scoped_materialization_skips_metadata_without_capacity() -> None:
+    """Cites red_proofs.toml#graph-materialization-avoids-work-without-capacity."""
+    reads: list[tuple[str, ...]] = []
+
+    class Store:
+        def chunk_metadata_by_ids(self, ids: tuple[str, ...]) -> dict[str, Chunk]:
+            reads.append(ids)
+            return {"c1": Chunk("c1", "/corpus/notes/a.md", "", {"file": "notes/a.md"})}
+
+    result = graph_expansion._materialize_candidates(
+        store=cast(Any, Store()),
+        request=cast(Any, SimpleNamespace(generation=SimpleNamespace(generation_id="g"))),
+        candidate_relations_by_chunk={"c1": [_relation("n1", 0.5)]},
+        indexes=SimpleNamespace(validity_by_chunk={}, chunks_by_entity={}),
+        seed_entities={"seed"},
+        trusted_seed_ids={"s1"},
+        as_of=NOW,
+        supersession={},
+        edge_candidates=cast(Any, None),
+        candidate_budget=0,
+        defer_trust_evaluation=True,
+        max_graph_rescoring_candidates=512,
+        performance=None,
+        security_policy=None,
+        access_context=None,
+        stats=graph_expansion.ExpansionStats(),
+        generation_scope=lambda *_args: nullcontext(),
+        excluded_chunk_ids=frozenset(),
+        source="notes/a.md",
+    )
+    assert reads == []
+    assert result.candidate_count == 0

@@ -9,6 +9,7 @@ promotion module and the build are doubles, and every assertion is a literal obs
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -73,6 +74,13 @@ class _Manager:
     def collected_generation_ids(self) -> set[str]:
         return {"gen_earlier"}
 
+    def _connect(self) -> nullcontext[object]:
+        return nullcontext(object())
+
+    def _load_identity(self, _conn: object, _generation_id: str) -> tuple[None, SimpleNamespace]:
+        identity = SimpleNamespace(model="hashing", dimension=16, profile_id=None, profile_fingerprint=None)
+        return None, SimpleNamespace(embedder=identity)
+
     def validate(self, generation_id: str) -> SimpleNamespace:
         return SimpleNamespace(generation_id=generation_id, sources=4, chunks=17)
 
@@ -82,6 +90,7 @@ class _Manager:
 
 @pytest.fixture(autouse=True)
 def _manager(monkeypatch):
+    monkeypatch.setenv("RECALL_AUTO_CALIBRATE", "off")
     monkeypatch.setattr(generations, "GenerationManager", _Manager)
     _Manager.instances = []
     _Manager.stated, _Manager.retracted, _Manager.collected = 3, 0, ()
@@ -222,12 +231,38 @@ def test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts(
     assert _run(capsys, "rollback") == (
         "active generation: gen_previous\n"
         "WARNING: recording the facts the memos state failed; "
-        "`recall generation stated-facts` retries it\n"
+        "retry `recall --tenant TENANT generation stated-facts GENERATION_ID` with "
+        "tenant 't-docs' and generation 'gen_previous', using the same database selection\n"
     )
     assert seen == [
         ("promote", "gen_new", "embedder:hashing", True),
         ("rollback", "embedder:hashing"),
     ]
+
+
+@pytest.mark.parametrize("command", ["promote", "rollback"])
+def test_stated_facts_retry_preserves_the_activation_target(command, monkeypatch, capsys) -> None:
+    """Red proof: red_proofs.toml#generation-stated-facts-retry-target."""
+    import recall.generation_promotion as promotion
+
+    def promote(manager, generation_id, embedder, *, unsafe_development, on_step):  # noqa: ANN001, ANN202 (a double of the promotion module's signature)
+        manager.last_stated_facts = -1
+        return None
+
+    def rollback(manager, embedder, *, on_step):  # noqa: ANN001, ANN202 (a double of the promotion module's signature)
+        manager.last_stated_facts = -1
+        return "gen_previous", None
+
+    monkeypatch.setattr(promotion, "promote", promote)
+    monkeypatch.setattr(promotion, "rollback", rollback)
+    args = _args(command, generation_id="gen_new", unsafe_development_promotion=False)
+    args.dsn = "postgresql://test_operator:fixture_secret@db.invalid/selected"
+    _cmd_generation(args)
+    output = capsys.readouterr().out
+    target = "gen_new" if command == "promote" else "gen_previous"
+    assert f"tenant 't-docs' and generation {target!r}, using the same database selection" in output
+    assert args.dsn not in output
+    assert "fixture_secret" not in output
 
 
 def _build_args(manifest: str, **values: object) -> argparse.Namespace:
@@ -303,16 +338,14 @@ def test_a_build_reads_the_manifest_builds_and_then_reports_drift(
         return SimpleNamespace(generation_id="gen_built", objects=3, chunks=11, reused_objects=1)
 
     monkeypatch.setattr(generation_build, "build_generation", build)
-    monkeypatch.setattr(
-        generation_cmd, "_report_drift_after_build", lambda args, gid, embedder: events.append(("drift", gid))
-    )
 
     _cmd_generation(_build_args(str(manifest_path)))
 
     out = capsys.readouterr().out
     assert out == (
         "built gen_built: 3 objects, 11 chunks, 1 objects reused; "
-        "run `recall generation validate gen_built`\n"
+        "run `recall --tenant TENANT generation validate GENERATION_ID` with "
+        "tenant 't-docs' and generation 'gen_built', using the same database selection\n"
     )
     from recall.index import DEFAULT_OVERLAP_CHARS
 
@@ -323,7 +356,6 @@ def test_a_build_reads_the_manifest_builds_and_then_reports_drift(
         ("text", 900, DEFAULT_OVERLAP_CHARS, "local", "r1", "sha256:abc", True, "proj", "."),
         policy,
         None if policy is None else "context<t-docs,indexing>",
-        ("drift", "gen_built"),
     ]
 
 
@@ -367,7 +399,6 @@ def test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader(monkeypatc
         return SimpleNamespace(generation_id="gen_s3", objects=1, chunks=2, reused_objects=0)
 
     monkeypatch.setattr(generation_build, "build_generation", build)
-    monkeypatch.setattr(generation_cmd, "_report_drift_after_build", lambda args, gid, embedder: None)
 
     _cmd_generation(
         _build_args(
@@ -382,54 +413,134 @@ def test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader(monkeypatc
     assert type(reader).__name__ == "ExtractingS3ObjectReader"
     assert reader._base is base
     assert capsys.readouterr().out == (
-        "built gen_s3: 1 objects, 2 chunks, 0 objects reused; run `recall generation validate gen_s3`\n"
+        "built gen_s3: 1 objects, 2 chunks, 0 objects reused; "
+        "run `recall --tenant TENANT generation validate GENERATION_ID` with "
+        "tenant 't-docs' and generation 'gen_s3', using the same database selection\n"
     )
 
 
-def test_build_reuses_its_embedder_for_the_drift_probe(monkeypatch, capsys) -> None:
-    """Red proof: red_proofs.toml#generation-drift-reuses-build-embedder"""
+def test_generation_build_validation_hint_preserves_the_selected_tenant(monkeypatch, capsys) -> None:
+    """Red proof: red_proofs.toml#generation-build-validation-hint-keeps-tenant"""
+    import recall.generation_build as generation_build
+
+    monkeypatch.setattr(generation_cmd, "_read_manifest", lambda *_: (object(), object()))
+    monkeypatch.setattr(generation_cmd, "_make_embedder", lambda _name: object())
+    monkeypatch.setattr(generation_cmd, "load_source_policy", lambda: None)
+    monkeypatch.setattr(
+        generation_build,
+        "build_generation",
+        lambda *_args, **_kwargs: SimpleNamespace(generation_id="gen_built", objects=1, chunks=2, reused_objects=0),
+    )
+
+    args = _build_args("corpus.json")
+    args.tenant = "team example"
+    _cmd_generation(args)
+
+    output = capsys.readouterr().out
+    assert "tenant 'team example' and generation 'gen_built', using the same database selection" in output
+    assert "`recall --tenant TENANT generation validate GENERATION_ID`" in output
+
+
+@pytest.mark.parametrize("mode", ["warn", "auto"])
+def test_generation_drift_waits_for_validation(monkeypatch, capsys, mode: str) -> None:
+    """Red proof: red_proofs.toml#generation-drift-waits-for-validation"""
     from collections.abc import Callable
 
     import recall.drift as drift
     import recall.generation_build as generation_build
 
-    factory_calls: list[str] = []
-    build_embedders: list[object] = []
+    events: list[str] = []
     probe_embedders: list[object] = []
+    recalibration_embedders: list[object] = []
 
     def make_embedder(name: str) -> SimpleNamespace:
-        factory_calls.append(name)
-        return SimpleNamespace(embed=None)
+        events.append(f"embedder {name}")
+        return SimpleNamespace(embed=None, name="hashing", dim=16)
 
-    def build(
-        _manager: object, _manifest: object, _reader: object, embedder: object,
-        _request: object, **_kwargs: object,
-    ) -> SimpleNamespace:
-        build_embedders.append(embedder)
+    def build(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        events.append("build: validating")
         return SimpleNamespace(generation_id="gen_built", objects=3, chunks=11, reused_objects=1)
+
+    def validate(_manager: _Manager, generation_id: str) -> SimpleNamespace:
+        events.append(f"validate: ready {generation_id}")
+        return SimpleNamespace(generation_id=generation_id, sources=3, chunks=11)
 
     def evaluate(
         _repository: object, *, generation_id: str,
         embedder: SimpleNamespace | Callable[[], SimpleNamespace],
     ) -> SimpleNamespace:
-        assert generation_id == "gen_built"
+        events.append(f"probe {generation_id}")
         probe_embedders.append(embedder() if callable(embedder) else embedder)
-        return SimpleNamespace(needs_action=False, format=lambda: "drift measured")
+        return SimpleNamespace(needs_action=True, format=lambda: "drift measured")
 
-    monkeypatch.setenv("RECALL_AUTO_CALIBRATE", "warn")
+    def recalibrate(_repository: object, generation_id: str, embedder: object) -> SimpleNamespace:
+        events.append(f"auto {generation_id}")
+        recalibration_embedders.append(embedder() if callable(embedder) else embedder)
+        return SimpleNamespace(action="carried", reason="fixture")
+
+    monkeypatch.setenv("RECALL_AUTO_CALIBRATE", mode)
     monkeypatch.setattr(generation_cmd, "_read_manifest", lambda *_: (object(), object()))
     monkeypatch.setattr(generation_cmd, "_make_embedder", make_embedder)
     monkeypatch.setattr(generation_cmd, "load_source_policy", lambda: None)
     monkeypatch.setattr(generation_build, "build_generation", build)
+    monkeypatch.setattr(_Manager, "validate", validate)
     monkeypatch.setattr(drift, "evaluate_drift", evaluate)
+    monkeypatch.setattr(drift, "auto_recalibrate", recalibrate)
 
     _cmd_generation(_build_args("corpus.json"))
+    _cmd_generation(_args("validate", generation_id="gen_built"))
 
-    assert factory_calls == ["hashing"]
-    [built] = build_embedders
-    [probed] = probe_embedders
-    assert probed is built
+    expected = [
+        "embedder hashing", "build: validating", "validate: ready gen_built",
+        "probe gen_built", "embedder hashing",
+    ]
+    if mode == "auto":
+        expected.append("auto gen_built")
+    assert events == expected
+    assert recalibration_embedders == (probe_embedders if mode == "auto" else [])
     assert "drift measured" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("failed_line", ["ready", "drift"], ids=["ready-receipt", "drift-report"])
+def test_validation_recalibrates_before_writing_to_stdout(monkeypatch, failed_line: str) -> None:
+    """Red proof: red_proofs.toml#generation-validation-recalibrates-before-output"""
+    import sys
+
+    import recall.drift as drift
+
+    events: list[str] = []
+
+    def validate(_manager: _Manager, generation_id: str) -> SimpleNamespace:
+        events.append(f"ready {generation_id}")
+        return SimpleNamespace(generation_id=generation_id, sources=4, chunks=17)
+
+    def recalibrate(_repository: object, generation_id: str, _embedder: object) -> SimpleNamespace:
+        events.append(f"recalibrated {generation_id}")
+        return SimpleNamespace(action="carried", reason="fixture")
+
+    class _FailingStdout:
+        def write(self, text: str) -> int:
+            if text.startswith(failed_line):
+                raise BrokenPipeError("stdout closed")
+            return len(text)
+
+    monkeypatch.setenv("RECALL_AUTO_CALIBRATE", "auto")
+    monkeypatch.setattr(_Manager, "validate", validate)
+    monkeypatch.setattr(
+        generation_cmd, "_make_embedder", lambda _name: SimpleNamespace(name="hashing", dim=16)
+    )
+    monkeypatch.setattr(
+        drift, "evaluate_drift", lambda *_args, **_kwargs: SimpleNamespace(
+            needs_action=True, format=lambda: "drift measured"
+        )
+    )
+    monkeypatch.setattr(drift, "auto_recalibrate", recalibrate)
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", _FailingStdout())
+        with pytest.raises(BrokenPipeError, match="stdout closed"):
+            _cmd_generation(_args("validate", generation_id="gen_built"))
+
+    assert events == ["ready gen_built", "recalibrated gen_built"]
 
 
 @pytest.mark.parametrize(

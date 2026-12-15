@@ -26,7 +26,9 @@ if TYPE_CHECKING:
 
     from recall.fact_current import CurrentFactsStatus
     from recall.fact_events import FactEvent
+    from recall.fact_retraction import FactOperation
     from recall.lite import LiteStore
+    from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
 
 
@@ -62,8 +64,9 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
             "Rebuild the tenant's materialized current facts (recall.fact_current) from its "
             "immutable fact ledger. They are derived state: a read replays the ledger whenever "
             "they lag it, so this changes how fast a read is answered, never what it answers. "
-            "--check reports without writing; --reconcile materializes only the ledger events "
-            "the tables lack, through the materialization outbox on PostgreSQL. --check --verify "
+            "--check reports without writing. --reconcile materializes only the events the tables lack. "
+            "On PostgreSQL it repairs derived rows directly in bounded batches while preserving the "
+            "materialization outbox's delivery state. --check --verify "
             "also recomputes every row from the ledger and compares, so an edited table is found "
             "even when the counts agree; it exits 1 on a difference."
         ),
@@ -153,15 +156,19 @@ def _lite_target(args: argparse.Namespace) -> tuple[Path, dict[str, str], set[st
         raise SystemExit(f"{path} does not exist; nothing was read or created (build it with `recall setup --lite`)")
     meta, tables = _lite_file(path)
     if meta is None or "dim" not in meta:
-        raise SystemExit(f"{path} is not a lite store (it has no RE-call meta table); nothing was read or written")
+        raise SystemExit(f"{path} is not a lite store (its RE-call metadata is incomplete); nothing was read or written")
     return path, meta, tables
 
 
 def _open_lite(args: argparse.Namespace, dim: int) -> LiteStore:
     """The lite store at the width `dim`, a mismatch refused by name instead of a traceback."""
     from recall.backends import open_legacy_store
-    from recall.lite import LiteStoreError
+    from recall.lite import LiteStoreError, lite_dsn_path
+    from recall.lite.inspect import lite_file_meta
 
+    path = lite_dsn_path(args.dsn)
+    if lite_file_meta(path, require_corpus=True) is None:
+        raise SystemExit(f"{path} is not a lite store (it lacks the RE-call corpus schema); nothing was written")
     try:
         store = open_legacy_store(args.dsn, dim=dim, table=args.table, tenant=args.tenant)
     except LiteStoreError as exc:
@@ -175,8 +182,8 @@ def _controller_dsn(serving_dsn: str) -> str:
     from recall.dsn_security import redacted_dsn, require_secure_dsn
     from recall.fact_retraction import FACT_WRITE_DSN_ENV
 
-    controller_dsn = os.environ.get(FACT_WRITE_DSN_ENV, "").strip() or serving_dsn
-    if controller_dsn != serving_dsn:
+    controller_dsn = os.environ.get(FACT_WRITE_DSN_ENV, "").strip()
+    if controller_dsn and controller_dsn != serving_dsn:
         try:
             require_secure_dsn(controller_dsn)
         except PermissionError as exc:
@@ -185,10 +192,22 @@ def _controller_dsn(serving_dsn: str) -> str:
     return controller_dsn
 
 
+def _fact_write_targets(serving_dsn: str, operation: FactOperation) -> tuple[str, str]:
+    from recall.fact_retraction import FACT_WRITE_DSN_ENV, fact_write_targets
+
+    controller_dsn = _controller_dsn(serving_dsn)
+    try:
+        return fact_write_targets(
+            serving_dsn, {FACT_WRITE_DSN_ENV: controller_dsn}, operation=operation,
+        )
+    except ValueError as exc:
+        raise SystemExit(f"provenance: {exc}") from None
+
+
 def _rebuild_postgres(args: argparse.Namespace, action: str) -> tuple[Any, int, dict[str, object] | None]:
     from recall.fact_current import PostgresCurrentFacts
 
-    dsn = args.dsn if action == "check" else _controller_dsn(args.dsn)
+    dsn = args.dsn if action == "check" else _fact_write_targets(args.dsn, "projection")[0]
     facts = PostgresCurrentFacts(dsn, tenant_id=args.tenant)
     if action == "check":
         return facts.status(), 0, facts.verify().to_payload() if args.verify else None
@@ -374,6 +393,20 @@ def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
     }, ensure_ascii=False, indent=2, sort_keys=True))
 
 
+def _managed_apply_access(tenant: str) -> tuple[SourceSecurityPolicy | None, AccessContext | None]:
+    from recall.security_policy import access_context_from_environment, load_source_policy
+
+    try:
+        policy = load_source_policy()
+        if policy is None:
+            return None, None
+        return policy, access_context_from_environment(tenant, purpose="retrieval")
+    except (OSError, TypeError, ValueError) as exc:
+        raise SystemExit(
+            f"provenance apply: invalid source policy or access context ({type(exc).__name__})"
+        ) from None
+
+
 def _cmd_provenance(args: argparse.Namespace) -> None:
     from recall.backends import is_lite_dsn
     from recall.fact_ledger import SQLiteFactLedger
@@ -439,6 +472,7 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
     from recall.cli_commands._shared import _make_embedder
     from recall.store import PgVectorStore
 
+    security_policy, access_context = _managed_apply_access(args.tenant)
     embedder = _make_embedder(args.embedder)
     if lite:
         path, meta, _tables = _lite_target(args)
@@ -458,7 +492,10 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
                     f"provenance apply: --generation {args.generation!r} is not this lite store's; "
                     f"it is {lite_store.generation_id} now (it moves with every write to the store)"
                 )
-            _print_applied(cast("PgVectorStore", lite_store), embedder, claim_payload, cards, args)
+            _print_applied(
+                cast("PgVectorStore", lite_store), embedder, claim_payload, cards, args,
+                security_policy=security_policy, access_context=access_context,
+            )
         return
     with PgVectorStore(
         args.dsn,
@@ -467,7 +504,10 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
         tenant=args.tenant,
         generation_id=args.generation,
     ) as store:
-        _print_applied(store, embedder, claim_payload, cards, args)
+        _print_applied(
+            store, embedder, claim_payload, cards, args,
+            security_policy=security_policy, access_context=access_context,
+        )
 
 
 def _erase(args: argparse.Namespace, *, lite: bool) -> None:
@@ -532,8 +572,8 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
             "provenance erase: --vacuum applies to a lite store; on PostgreSQL, VACUUM the fact "
             "tables yourself; nothing erased"
         )
-    ledger_dsn = _controller_dsn(args.dsn)
-    pg = PostgresFactRedactor(ledger_dsn, tenant_id=args.tenant, card_dsn=args.dsn)
+    ledger_dsn, card_dsn = _fact_write_targets(args.dsn, "redaction" if args.yes else "ledger")
+    pg = PostgresFactRedactor(ledger_dsn, tenant_id=args.tenant, card_dsn=card_dsn)
     if not args.yes:
         emit(pg.preview(), dry_run=True)
         return
@@ -546,6 +586,9 @@ def _print_applied(
     claim_payload: Any,
     cards: Sequence[EvidenceCard],
     args: argparse.Namespace,
+    *,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
 ) -> None:
     """Apply the claim through the MCP path on `store` and print its decision, for either backend."""
     from recall_mcp.provenance import apply_fact_memory
@@ -557,4 +600,6 @@ def _print_applied(
         evidence_card_ids=[card.card_id for card in cards],
         request_id=args.request_id,
         writer=args.writer,
+        security_policy=security_policy,
+        access_context=access_context,
     ), ensure_ascii=False, indent=2, sort_keys=True))

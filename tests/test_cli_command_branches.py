@@ -84,9 +84,14 @@ def _ghost_parser(command: str | None) -> argparse.ArgumentParser:
     return parser
 
 
-def test_schema_grants_on_an_insecure_remote_dsn_prints_sql(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("broken_dotenv", [False, True], ids=["readable-dotenv", "broken-dotenv"])
+def test_schema_grants_on_an_insecure_remote_dsn_prints_sql(
+    monkeypatch: pytest.MonkeyPatch, broken_dotenv: bool,
+) -> None:
     """red_proofs.toml#cli-schema-grants-opens-no-database"""
     monkeypatch.delenv("RECALL_ALLOW_INSECURE_DSN", raising=False)
+    monkeypatch.delenv("RECALL_IGNORE_BROKEN_DOTENV", raising=False)
+    monkeypatch.setattr(cli, "_DOTENV_ERROR", OSError("dotenv unreadable") if broken_dotenv else None)
     dsn = "postgresql://recall:recall@db.example.invalid:5432/recall"
     out, caught = _outcome(["--dsn", dsn, "schema", "grants", "--role", "recall_app"])
     assert caught is None, f"schema grants was refused: {caught!r}"

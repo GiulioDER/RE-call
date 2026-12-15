@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from recall._env import strict_bool
 from recall.atomic_write import atomic_write_bytes
+from recall.embedding_core import embedding_profile
 from recall.index_budget import IndexBudget, budget_refusal
 from recall.lite.writer_lock import LiteWriterBusy, LiteWriterCoalesced, lite_lane, lite_lane_status
 
@@ -110,16 +111,18 @@ class RecordedEmbedderBinding:
     profile: str | None
     model: str | None
 
+    @classmethod
+    def from_meta(cls, meta: Mapping[str, str]) -> RecordedEmbedderBinding:
+        return cls(meta.get("embedder_spec"), meta.get("embedder_profile"), meta.get("embedder_model"))
+
     def refusal_if_changed(self, db: Path) -> str | None:
         from recall.lite.inspect import lite_file_meta
 
         meta = lite_file_meta(db)
         if meta is None:
-            return "could not read the store's embedder settings; retry the refresh"
-        if self != RecordedEmbedderBinding(
-            meta.get("embedder_spec"), meta.get("embedder_profile"), meta.get("embedder_model")
-        ):
-            return "the store's embedder settings changed before indexing; retry the refresh"
+            return "could not read the store's embedder settings; retry the command"
+        if self != self.from_meta(meta):
+            return "the store's embedder settings changed before indexing; retry the command"
         return None
 
 
@@ -443,6 +446,7 @@ def _finish(
     *,
     success_generation: str | None = None,
     corpus_version: int | None = None,
+    embedder_fingerprint: str | None = None,
     policy: str | None = None,
     key_root: Path | None = None,
     stated: str | None = None,
@@ -477,6 +481,7 @@ def _finish(
             "fingerprint": report.fingerprint,
             "generation_id": success_generation,
             "corpus_version": corpus_version,
+            "embedder_fingerprint": embedder_fingerprint,
             "policy": policy,
             "stated": stated,
             "finished_utc": report.finished_utc,
@@ -495,6 +500,7 @@ def _unchanged(
     force: bool,
     key: str | None,
     upkeep_env: Mapping[str, str] | None,
+    embedder_fingerprint: str,
 ) -> bool:
     """Whether `refresh` may stop here because nothing changed since its last success.
 
@@ -521,6 +527,7 @@ def _unchanged(
         # on every run (CCA PERF-005).
         and last.get("corpus_version") == store.corpus_revision()
         and last.get("policy") == key
+        and last.get("embedder_fingerprint") == embedder_fingerprint
         and is_current(store, resolved, stated=last.get("stated"), root=rescue_root)
     ):
         # Nothing is written: this path holds no lane, and rewriting the file here could put back
@@ -560,13 +567,14 @@ def _refresh_queue_purpose(
     purpose = refresh_purpose(resolved)
     if not coalesce:
         purpose += ":explicit"
-    elif expected_embedder_binding is not None or refusal_env is not None:
+    else:
         # A waiter with a different guard can refuse work that this request could still perform.
         binding = (
             None if expected_embedder_binding is None else asdict(expected_embedder_binding),
             None if refusal_env is None else _configured_embedder_binding(refusal_env),
             str(embedder.name),
             int(embedder.dim),
+            embedding_profile(embedder).fingerprint(),
         )
         purpose += ":" + hashlib.sha256(json.dumps(binding).encode("utf-8")).hexdigest()
     return purpose
@@ -641,7 +649,10 @@ def refresh(
     key = policy_key(security_policy, security_context)
     db, resolved, report, before = _prepare_refresh(store.path, roots, before, force=force)
     upkeep_env = refusal_env if rescue_env is None else rescue_env
-    if _unchanged(store, db, resolved, report, before, force=force, key=key, upkeep_env=upkeep_env):
+    if _unchanged(
+        store, db, resolved, report, before, force=force, key=key, upkeep_env=upkeep_env,
+        embedder_fingerprint=embedding_profile(embedder).fingerprint(),
+    ):
         return report
     coalesce = not (force or allow_prune or record_spec is not None)
     purpose = _refresh_queue_purpose(resolved, embedder, coalesce, expected_embedder_binding, refusal_env)
@@ -932,6 +943,7 @@ def _refresh_upkeep(
         report,
         success_generation=success_generation,
         corpus_version=corpus_version,
+        embedder_fingerprint=embedding_profile(embedder).fingerprint(),
         policy=policy_key(security_policy, security_context),
         key_root=key_root,
         stated=stated_marker(store, roots) if report.facts_stated >= 0 else None,

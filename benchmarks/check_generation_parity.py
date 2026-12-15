@@ -58,10 +58,11 @@ absence is the easiest thing in the world to produce by accident:
 
 `GenerationParity.valid` also folds in `rls_enabled` and `indexes_valid`, which are facts about the
 HOST rather than about content. `_parity` therefore reports `content_parity_holds` separately AND
-emits the two host facts as their own fields, read from `readiness_facts()`, so a deployment-shaped
-failure can never be read as a content-parity failure or the reverse. Chunk count is deliberately
-on the CONTENT side of that split: `contextual_passages` returns one chunk per input chunk in every
-mode, so a count difference is a content divergence, not a host fact.
+emits the two host facts as their own fields, taken from the catalog facts the validator itself
+read beside them, so a deployment-shaped failure can never be read as a content-parity failure or
+the reverse. Chunk count is deliberately on the CONTENT side of that split: `contextual_passages`
+returns one chunk per input chunk in every mode, so a count difference is a content divergence, not
+a host fact.
 """
 from __future__ import annotations
 
@@ -211,15 +212,29 @@ def _index(
 def _parity(active: PgVectorStore, shadow: PgVectorStore, expected_sources: int) -> dict:
     """Run the shipped validator, then apply controls 1 and 2 to its inputs."""
     result = validate_generation_parity(active, shadow)
-    active_facts = active.readiness_facts()
-    shadow_facts = shadow.readiness_facts()
-    # ⚠️ A SECOND read. `validate_generation_parity` does not return the hash maps it compared, so
-    # the controls below attest to a later read of the same tables rather than to the validator's
-    # own inputs. Sound here only because nothing writes between the two reads: the compare stage
-    # is read-only and the index stages have exited.
-    active_hashes = active.source_raw_hashes()
-    shadow_hashes = shadow.source_raw_hashes()
+    # `_parity` never passes `host_failures`, so the validator read the catalog itself and the
+    # facts it compared are on the verdict; a caller that supplied them would leave these None.
+    assert result.active_facts is not None, "validator read the active store's catalog facts"
+    assert result.shadow_facts is not None, "validator read the shadow store's catalog facts"
+    active_facts = result.active_facts
+    shadow_facts = result.shadow_facts
+    # The controls below attest to the inputs of the validator's comparison, not to a later read of
+    # the same tables: the verdict carries the hash maps it compared. The per-source chunk counts
+    # are the ONE thing it does not carry (it compares them and reports only how many sources
+    # differ), so reading them below remains a later read, and only for the artifact's evidence.
+    active_hashes = result.active_hashes
+    shadow_hashes = result.shadow_hashes
     compared = sorted(set(active_hashes) & set(shadow_hashes))
+    # Per-source counts, from the same stores and the same intersection rule the validator applies:
+    # only sources BOTH generations hold are compared, so a source in one generation only is
+    # reported as missing or extra, not as rechunked.
+    active_by_source = active.source_chunk_counts()
+    shadow_by_source = shadow.source_chunk_counts()
+    rechunked = [
+        source
+        for source in compared
+        if active_by_source.get(source, 0) != shadow_by_source.get(source, 0)
+    ]
     # Control 1: an absent content_hash arrives here as '' and compares equal to another ''.
     degenerate = sorted(
         source
@@ -242,15 +257,22 @@ def _parity(active: PgVectorStore, shadow: PgVectorStore, expected_sources: int)
         # pair the shipped validator failed on `chunk counts differ between generations` was
         # written to the artifact with `valid: false` and a populated `failures` list, and the
         # process still exited 0. The verdict dropped a term the validator had already computed.
+        # The aggregate term alone repeats that defect at a smaller scale: one source gaining
+        # chunks while another loses the same number keeps `active_chunks == shadow_chunks`, so the
+        # per-source term is part of the verdict too, not merely reported beside it.
         "content_parity_holds": (
             not result.missing_sources
             and not result.extra_sources
             and not result.hash_mismatches
             and result.active_chunks == result.shadow_chunks
+            and not rechunked
         ),
         "controls": {
             "sources_compared": len(compared),
             "sources_expected": expected_sources,
+            # Not the number the validator returned: the per-source rule recomputed here from those
+            # counts and reported as evidence, not only in the boolean.
+            "sources_rechunked": len(rechunked),
             # Control 2: two empty generations yield an empty intersection and no mismatches.
             "coverage_ok": len(compared) == expected_sources and expected_sources > 0,
             # Control 1, reported rather than merely asserted, so the artifact carries the evidence.

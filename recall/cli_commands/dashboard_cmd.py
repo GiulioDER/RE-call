@@ -2,8 +2,9 @@
 
 The memo pages are filesystem only, like `recall rewrite`: they read and write the memo files under
 `--root` and their `.recall` sidecar, and never call a model (arbiter proposals are read from its
-cache). The database pages read a SQLite store from `RECALL_SERVING_DSN`, then `RECALL_DSN`, or a
-DSN named by `--db-dsn-file`, over a read-only session. PostgreSQL requires the DSN file for its
+cache). The database pages use a DSN named by `--db-dsn-file` or read a SQLite store selected by
+`--serving-dsn`, `RECALL_SERVING_DSN`, or `RECALL_DSN`, in that order. The database session is
+read-only. PostgreSQL requires the DSN file for its
 SELECT-only role; `--tunnel HOST` opens an SSH forward to it for the life of the command.
 It serves on 127.0.0.1 only, and the session starts from the one link it prints.
 """
@@ -35,12 +36,13 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         description=(
             "Serve a review page on this machine only. Accepting a claim writes `supersedes:` "
             "into the newer memo, exactly as `recall rewrite apply` does; rejecting records it "
-            "so it is not proposed again. Nothing is sent anywhere and no model is called."
+            "so it is not proposed again. Memo review calls no model. "
+            "Optional database and SSH features can connect to their configured hosts."
         ),
     )
     parser.add_argument(
         "--root",
-        default=os.environ.get("RECALL_INDEX_ROOT", "."),
+        default=os.environ.get("RECALL_INDEX_ROOT"),
         help="the memo directory to review (default: RECALL_INDEX_ROOT, else the current directory)",
     )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"local port (default {DEFAULT_PORT})")
@@ -49,8 +51,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "--db-dsn-file",
         default=os.environ.get("RECALL_DASHBOARD_DSN_FILE", ""),
         help="a file holding the corpus database DSN, ideally for a SELECT-only role "
-        "(default: RECALL_DASHBOARD_DSN_FILE). Without it, a SQLite store in RECALL_SERVING_DSN, "
-        "then RECALL_DSN, is used; without either, only memo pages are available.",
+        "(default: RECALL_DASHBOARD_DSN_FILE). Without it, a SQLite store is selected by "
+        "--serving-dsn, then RECALL_SERVING_DSN, then RECALL_DSN. PostgreSQL requires the file.",
     )
     parser.add_argument(
         "--tunnel",
@@ -116,7 +118,7 @@ def _parse_tenants(spec: str) -> tuple[tuple[str, str], ...]:
 def _cmd_dashboard(args: argparse.Namespace) -> None:
     from recall.dashboard.server import DEFAULT_TENANT, DashboardApp, serve
 
-    root = Path(args.root).resolve()
+    root = Path(args.root or ".").resolve()
     if not root.is_dir():
         print(f"recall dashboard: {root} is not a directory", file=sys.stderr)
         raise SystemExit(2)
@@ -129,7 +131,11 @@ def _cmd_dashboard(args: argparse.Namespace) -> None:
             print("recall dashboard: --reports-tenant needs a tenant name", file=sys.stderr)
             raise SystemExit(2)
     pinned_tenants = _parse_tenants(args.tenants)
-    db = _database(args.db_dsn_file)
+    db = (
+        _database(args.db_dsn_file, explicit_dsn=args.dsn)
+        if getattr(args, "dsn_given", False)
+        else _database(args.db_dsn_file)
+    )
     default_tenant = DEFAULT_TENANT
     recover_lite_tenant = False
     if db is not None and db.lite:
@@ -165,7 +171,7 @@ def _cmd_dashboard(args: argparse.Namespace) -> None:
             print(
                 f"recall dashboard: cannot listen on 127.0.0.1:{args.port}: {exc}\n"
                 f"Another dashboard may already be running on that port: stop it (Ctrl+C in its window), "
-                f"or start this one with --port {args.port + 1}.",
+                "or choose an available port and pass it with --port.",
                 file=sys.stderr,
             )
             raise SystemExit(2) from exc
@@ -191,24 +197,33 @@ def _cmd_dashboard(args: argparse.Namespace) -> None:
             _stop_tunnel(tunnel)
 
 
-def _database(dsn_file: str) -> DashboardDB | None:
-    """The read-only database handle, or None. The DSN is read from a file so it never sits in argv.
+def _database(dsn_file: str, *, explicit_dsn: str | None = None) -> DashboardDB | None:
+    """Use a DSN file first, then an explicitly selected or environment-configured SQLite store.
 
-    Without a file, a lite store named by `RECALL_SERVING_DSN` or `RECALL_DSN` (`sqlite:///<path>`)
-    is used: it is the store the MCP server and `recall index` use, and a file path is no secret. A
-    PostgreSQL DSN in those variables is NOT used: it is the server's read-write credential, and
-    the dashboard reads through a SELECT-only role named in a file.
+    The dashboard reads PostgreSQL through a SELECT-only role named in a file; it never uses the
+    general serving credential for those reads.
     """
     from recall.dashboard.db import DashboardDB
     from recall.lite import is_lite_dsn
 
     if not dsn_file:
+        if explicit_dsn is not None:
+            if not is_lite_dsn(explicit_dsn):
+                print(
+                    "recall dashboard: --serving-dsn selects SQLite only; PostgreSQL requires --db-dsn-file",
+                    file=sys.stderr,
+                )
+                raise SystemExit(2)
+            return DashboardDB(explicit_dsn)
         dsn = os.environ.get("RECALL_SERVING_DSN") or os.environ.get("RECALL_DSN") or ""
         return DashboardDB(dsn) if is_lite_dsn(dsn) else None
 
     path = Path(dsn_file).expanduser()
     try:
         dsn = path.read_text(encoding="utf-8").strip()
+    except UnicodeDecodeError:
+        print(f"recall dashboard: --db-dsn-file {str(path)!r} must be UTF-8", file=sys.stderr)
+        raise SystemExit(2) from None
     except OSError as exc:
         print(f"recall dashboard: cannot read --db-dsn-file {path}: {exc.strerror}", file=sys.stderr)
         raise SystemExit(2) from exc
@@ -220,10 +235,15 @@ def _database(dsn_file: str) -> DashboardDB | None:
 
 def _parse_ports(spec: str) -> tuple[int, int]:
     local, sep, remote = spec.partition(":")
+    diagnostic = f"recall dashboard: --tunnel-ports {spec!r} is not LOCAL:REMOTE"
     if not sep or not local.isdigit() or not remote.isdigit():
-        print(f"recall dashboard: --tunnel-ports {spec!r} is not LOCAL:REMOTE", file=sys.stderr)
+        print(diagnostic, file=sys.stderr)
         raise SystemExit(2)
-    pair = int(local), int(remote)
+    try:
+        pair = int(local), int(remote)
+    except ValueError as exc:
+        print(diagnostic, file=sys.stderr)
+        raise SystemExit(2) from exc
     if not all(1 <= port <= 65535 for port in pair):
         print(f"recall dashboard: --tunnel-ports {spec!r} names a port out of range", file=sys.stderr)
         raise SystemExit(2)
@@ -261,7 +281,11 @@ def _open_tunnel(host: str, ports: str) -> subprocess.Popen[bytes] | None:
         return None
     command = ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                "-L", f"127.0.0.1:{local}:127.0.0.1:{remote}", host]
-    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    try:
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    except OSError as exc:
+        print(f"recall dashboard: could not start ssh: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
     handed_off = False
     try:
         deadline = time.monotonic() + TUNNEL_WAIT_SECONDS

@@ -160,6 +160,17 @@ def test_an_unchanged_folder_resolves_rescue_root_once(
     assert calls == 1, f"unchanged refresh resolved the rescue root {calls} times"
 
 
+def test_lite_refresh_reindexes_when_the_embedding_fingerprint_changes(store: LiteStore, project: Path) -> None:
+    """red_proofs.toml#lite-refresh-embedding-fingerprint"""
+    root = project / "memory"
+    indexed = ContentWordEmbedder(observed_artifact="local-build-1")
+    updated = ContentWordEmbedder(observed_artifact="local-build-2")
+    assert refresh(store, [root], indexed, rescue_env={}).outcome is Outcome.REFRESHED
+    assert refresh(store, [root], indexed, rescue_env={}).outcome is Outcome.UNCHANGED
+    switched = refresh(store, [root], updated, rescue_env={})
+    assert (switched.outcome, switched.indexed_files) == (Outcome.REFRESHED, 3), switched.to_dict()
+    assert refresh(store, [root], updated, rescue_env={}).outcome is Outcome.UNCHANGED
+
 def test_an_added_memo_and_a_same_size_edit_are_refreshed(store: LiteStore, project: Path) -> None:
     """R2."""
     _run(store, project)
@@ -194,10 +205,8 @@ def test_a_queued_refresh_coalesces_this_one(store: LiteStore, project: Path, tm
     Changed by the deferred pass: the lane purpose names the folders (STAKES-003), and a coalesced
     refresh writes nothing, because it holds no lane (BUG-004).
     """
-    from recall.lite.refresh import refresh_purpose
-
     db = Path(store.path)
-    purpose = refresh_purpose([project / "memory"])
+    purpose = refresh_mod._refresh_queue_purpose([project / "memory"], ContentWordEmbedder(), True, None, None)
     holder, release = _holder(db, tmp_path)
     queued = _spawn(db, tmp_path / "q.log", "queued", purpose=purpose, wait_s=60)
     try:
@@ -1193,6 +1202,36 @@ def test_a_store_bound_to_another_model_is_refused_unless_the_switch_is_typed(
     assert "refreshed:" in out, f"the typed embedder did not re-embed the store: {out}"
 
 
+@pytest.mark.parametrize("placement", ["index", "global-refresh", "local-refresh"])
+def test_an_empty_embedder_does_not_authorize_a_model_switch(
+    project: Path, monkeypatch: pytest.MonkeyPatch, placement: str
+) -> None:
+    """Red proof: red_proofs.toml#lite-blank-embedder-is-not-a-model-choice."""
+    import sqlite3
+    from contextlib import closing
+
+    db, _ = _setup_with_model_name(project, monkeypatch)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE meta SET value = 'server-model' WHERE key = 'embedder_model'")
+    memory = str(project / "memory")
+    refresh = ["--store", str(db), "--memory", memory]
+    if placement == "index":
+        argv = ["--embedder", "", "--dsn", f"sqlite:///{db.as_posix()}", "index", memory]
+    elif placement == "global-refresh":
+        argv = ["--embedder", "", "lite", "refresh", *refresh]
+    else:
+        argv = ["lite", "refresh", "--embedder", "", *refresh]
+
+    refusal = None
+    try:
+        cli_main(argv)
+    except SystemExit as stopped:
+        refusal = str(stopped.code)
+    assert refusal is not None, "an empty embedder authorized a model switch"
+    assert "bound to the model 'server-model'" in refusal
+    assert _meta(db, "embedder_model") == "server-model"
+
+
 def _meta(db: Path, key: str) -> str | None:
     import sqlite3
 
@@ -1497,6 +1536,36 @@ def test_check_names_the_recorded_tenant(project: Path, capsys: pytest.CaptureFi
     assert "tenant       team (recorded in the store)" in out, f"--check names no tenant: {out}"
     _cli(*_refresh_argv(db, project, "--check", "--json"))
     assert json.loads(capsys.readouterr().out)["tenant"] == "team"
+
+
+def test_cli_refresh_check_inspects_the_corpus_once(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#lite-refresh-check-inspects-corpus-once"""
+    from recall.lite import inspect
+    from recall.types import Chunk
+
+    monkeypatch.delenv("RECALL_SOURCE_POLICY_FILE", raising=False)
+    db = _team_store(project)
+    source = str(project / "memory" / "memo-000.md")
+    with LiteStore(db, dim=64, tenant="team") as store:
+        store.replace_sources(
+            [source], [Chunk(id="fixture-chunk", source=source, text="Synthetic note.")],
+            [[1.0] + [0.0] * 63],
+        )
+
+    real_inspect = inspect.inspect_lite_file
+    inspected: list[Path] = []
+
+    def count_inspection(path: str | Path, *, include_timestamps: bool = False) -> inspect.LiteFileReport:
+        inspected.append(Path(path))
+        return real_inspect(path, include_timestamps=include_timestamps)
+
+    monkeypatch.setattr(inspect, "inspect_lite_file", count_inspection)
+    assert _cli(*_refresh_argv(db, project, "--check", "--json")) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert (report["tenant"], report["current"], report["chunks"]) == ("team", False, 1)
+    assert inspected == [db.resolve()], f"expected one full store inspection, got {len(inspected)}"
 
 
 def test_a_tenant_flag_matching_the_store_is_accepted(project: Path, capsys: pytest.CaptureFixture[str]) -> None:

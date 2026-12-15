@@ -270,6 +270,95 @@ def test_the_dashboard_finds_a_lite_store_but_not_a_postgres_dsn(monkeypatch: py
     assert _database("") is None, "a Postgres DSN in RECALL_DSN was used by the dashboard"
 
 
+def test_dashboard_cli_honors_the_selected_lite_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#dashboard-explicit-lite-store."""
+    from unittest.mock import Mock
+
+    from recall.cli import main
+    from recall.dashboard import server
+    from recall.lite import LiteStore
+
+    environment_path = tmp_path / "environment.db"
+    explicit_path = tmp_path / "explicit.db"
+    with LiteStore(environment_path, dim=4, tenant="environment"), LiteStore(explicit_path, dim=4, tenant="explicit"):
+        pass
+    environment_dsn = "sqlite:///" + environment_path.as_posix()
+    explicit_dsn = "sqlite:///" + explicit_path.as_posix()
+    monkeypatch.setenv("RECALL_SERVING_DSN", environment_dsn)
+    started: list[DashboardApp] = []
+
+    def serve(app: DashboardApp) -> Mock:
+        started.append(app)
+        return Mock()
+
+    monkeypatch.setattr(server, "serve", serve)
+    argv = ["--serving-dsn", explicit_dsn, "dashboard", "--root", str(tmp_path), "--no-browser", "--tunnel", ""]
+    main([*argv, "--db-dsn-file", ""])
+    assert started[0].db == DashboardDB(explicit_dsn)
+    assert started[0].default_tenant == "explicit"
+    assert started[0].reports_tenants == ("explicit",)
+
+    dsn_file = tmp_path / "dashboard.dsn"
+    dsn_file.write_text(environment_dsn, encoding="utf-8")
+    main([*argv, "--db-dsn-file", str(dsn_file)])
+    assert started[1].db == DashboardDB(environment_dsn)
+    assert started[1].reports_tenants == ("environment",)
+
+
+def test_dashboard_cli_refuses_a_non_utf8_dsn_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Red proofs: red_proofs.toml#dashboard-dsn-file-requires-utf8 and
+    red_proofs.toml#dashboard-dsn-encoding-quotes-path.
+    """
+    from recall.cli import main
+    from recall.dashboard import server
+
+    monkeypatch.setattr(server, "serve", lambda _app: pytest.fail("dashboard started"))
+    dsn_file = tmp_path / "dashboard.dsn"
+    dsn_file.write_bytes(b"fixture-content\xff")
+    outcome = None
+    try:
+        main(["dashboard", "--root", str(tmp_path), "--db-dsn-file", str(dsn_file), "--tenants", "", "--no-browser"])
+    except (SystemExit, UnicodeDecodeError) as error:
+        outcome = error
+
+    assert isinstance(outcome, SystemExit), "invalid DSN encoding escaped the dashboard diagnostic"
+    assert outcome.code == 2
+    captured = capsys.readouterr()
+    assert "--db-dsn-file" in captured.err and dsn_file.name in captured.err
+    assert "UTF-8" in captured.err
+    assert f"--db-dsn-file {str(dsn_file)!r} must be UTF-8" in captured.err
+    assert "fixture-content" not in captured.err + captured.out
+
+
+def test_dashboard_bind_failure_suggests_an_available_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Red proof: red_proofs.toml#dashboard-bind-failure-does-not-increment-port."""
+    from recall.cli import main
+    from recall.cli_commands import dashboard_cmd
+    from recall.dashboard import server
+
+    def fail_bind(app: DashboardApp) -> None:
+        assert app.port == 65535
+        raise OSError("address already in use")
+
+    monkeypatch.setattr(server, "serve", fail_bind)
+    monkeypatch.setattr(dashboard_cmd, "_database", lambda _path: None)
+    with pytest.raises(SystemExit) as stopped:
+        main([
+            "dashboard", "--root", str(tmp_path), "--port", "65535", "--tunnel", "",
+            "--config-host", "", "--tenants", "", "--no-browser",
+        ])
+
+    assert stopped.value.code == 2
+    err = capsys.readouterr().err
+    assert "cannot listen on 127.0.0.1:65535" in err
+    assert "65536" not in err
+    assert "available port" in err and "--port" in err
+
+
 def test_ledger_rows_are_json(lite_store: tuple[str, Path]) -> None:
     """Sanity: the payloads the dashboard decodes are what the server wrote."""
     with sqlite3.connect(lite_store[1]) as raw:

@@ -86,10 +86,11 @@ def test_session_review_build_refuses_duplicates_and_existing_archive(
     )
     assert archive.read_bytes() == before
 
-def test_session_review_hybrid_reaches_distinct_sessions(
+
+def test_session_review_fusion_recovers_a_session_the_fixed_hybrid_pool_misses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """red_proofs.toml#session-review-hybrid-expands-past-repeated-source"""
+    """red_proofs.toml#session-review-hybrid-keeps-the-measured-pool"""
     monkeypatch.setenv("RECALL_INDEX_ROOT", str(tmp_path))
     sessions = [
         {"source": "repeated", "date": "2026-03-01", "title": "", "body": "Cobalt decision.\n\n" * 1_500},
@@ -99,9 +100,11 @@ def test_session_review_hybrid_reaches_distinct_sessions(
     main(_build_args(_write_export(tmp_path, *sessions), archive))
     assert json.loads(capsys.readouterr().out)["chunks"] > 20
 
-    main(["lite", "session-review", "search", "--archive", str(archive), "--arm", "hybrid", "cobalt decision"])
-    review = json.loads(capsys.readouterr().out)
-    assert {row["source"] for row in review["sessions"]} == {"repeated", "brief"}
+    found = {}
+    for arm in ("hybrid", "fusion"):
+        main(["lite", "session-review", "search", "--archive", str(archive), "--arm", arm, "cobalt decision"])
+        found[arm] = {row["source"] for row in json.loads(capsys.readouterr().out)["sessions"]}
+    assert found == {"hybrid": {"repeated"}, "fusion": {"repeated", "brief"}}
 
 
 def test_session_review_archive_refuses_serving_store(

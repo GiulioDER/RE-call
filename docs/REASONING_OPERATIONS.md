@@ -64,18 +64,20 @@ Those counters are **two fields, and reading them as one gives the wrong answer*
 
 * `graph_admission_rejections` counts admission rejection events at the relation and candidate
   stages. A relation can be rejected before any candidate is discovered, for example because it
-  is not authored or its evidence is untrusted. Other reasons, such as `missing_query_score`, apply
-  to candidates. These are not counts of unique rejected candidates; inspect the reason before
+  is not authored or its evidence is untrusted. Other reasons, such as `missing_query_score` or
+  `nonfinite_query_score`, apply to candidates. These are not counts of unique rejected candidates; inspect the reason before
   deciding which stage or criterion needs attention.
-* `graph_expansion_refusals` counts refusals of the WHOLE expansion, before any candidate is
-  discovered: `graph_not_ready`, `tenant_mismatch`, `generation_mismatch`, `pipeline_mismatch`,
-  `corpus_mismatch`, `no_trusted_seed`, `selective_gate`, `scoped_graph_unavailable`. At most one fires per query.
+* `graph_expansion_refusals` counts refusals that prevent expansion from adding graph evidence: `graph_not_ready`, `tenant_mismatch`, `generation_mismatch`, `pipeline_mismatch`,
+  `corpus_mismatch`, `no_trusted_seed`, `selective_gate`, `scoped_graph_unavailable`,
+  `calibration_binding_mismatch`. At most one fires per query.
   `scoped_graph_unavailable` means the authorized projection exceeded its build limits or its
   corpus changed during the read.
   `graph_gate_reason` carries the same name, except that `selective_gate` is reported as
   `graph_gate_not_met`; it is also set without a refusal, to `graph_gate_not_met` when no
-  relation was eligible or no eligible candidate's chunk could be loaded. Non-zero here
-  means expansion never started, so the admission criteria had nothing to do with the outcome.
+  relation was eligible or no eligible candidate's chunk could be loaded. The gate reason identifies
+  the stage that stopped expansion.
+  When there is no remaining evidence capacity, expansion skips reading and classifying candidate
+  metadata.
 * A source security policy filters the graph before candidate discovery. If a discovered chunk
   becomes unavailable during the request, the response can count it as `missing_chunk`.
 

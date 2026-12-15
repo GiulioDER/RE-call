@@ -60,7 +60,10 @@ class GraphExpansionDependencies:
     graph_precision_policy_fingerprint: Callable[..., Any]
     graph_precision_settings: Callable[..., Any]
     graph_tail_replacement_margin: Callable[..., Any]
-    resolve_graph_calibration: Callable[..., Any]
+    resolve_graph_calibration: Callable[
+        [PgVectorStore, ReasoningRequest, Calibration | None],
+        tuple[Calibration | None, tuple[str | None, str | None]],
+    ]
     semantic_graph_indexes: Callable[..., Any]
     controlled_semantic_graph: Callable[..., Any]
     store_graph: Callable[..., Any]
@@ -671,6 +674,16 @@ def _materialize_candidates(
     tail_replacement_margin: float | None = None,
 ) -> CandidateMaterialization:
     """Filter graph metadata, fetch only bounded text, authorize it, and build candidate state."""
+    if defer_trust_evaluation:
+        fetch_budget = min(candidate_budget, max_graph_rescoring_candidates)
+    else:
+        fill_slots = request.evidence_policy.max_items - len(trusted_seed_ids)
+        if fill_slots == 0 and tail_replacement_margin is not None:
+            fill_slots = max_graph_rescoring_candidates
+        fetch_budget = min(candidate_budget, max(0, fill_slots))
+    if fetch_budget == 0:
+        return CandidateMaterialization({}, {}, 0)
+
     if graph is None:
         graph = SupersessionGraph.from_parts(supersession, candidates=edge_candidates)
     available_ids = set(candidate_relations_by_chunk) - excluded_chunk_ids
@@ -694,13 +707,6 @@ def _materialize_candidates(
         llm_only_chunk_ids=llm_only_chunk_ids,
     )
 
-    if defer_trust_evaluation:
-        fetch_budget = min(candidate_budget, max_graph_rescoring_candidates)
-    else:
-        fill_slots = request.evidence_policy.max_items - len(trusted_seed_ids)
-        if fill_slots == 0 and tail_replacement_margin is not None:
-            fill_slots = max_graph_rescoring_candidates
-        fetch_budget = min(candidate_budget, max(0, fill_slots))
     if len(candidate_ids) > fetch_budget:
         stats.reject("budget", len(candidate_ids) - fetch_budget)
         candidate_ids = candidate_ids[:fetch_budget]
@@ -1358,7 +1364,13 @@ def expand_semantic_graph(
         )
     candidates = materialized.candidate_count
 
-    active_calibration = dependencies.resolve_graph_calibration(store, request, calibration)
+    active_calibration, calibration_binding = dependencies.resolve_graph_calibration(
+        store, request, calibration,
+    )
+    if not defer_trust_evaluation and calibration_binding != (
+        retrieval.calibration_id, retrieval.query_set_digest,
+    ):
+        return run.refuse(retrieval, "calibration_binding_mismatch", readiness="ready")
     scored_candidates = _score_materialized(
         store, request, embedder, active_calibration, materialized, excluded_chunk_ids, run,
         dependencies,

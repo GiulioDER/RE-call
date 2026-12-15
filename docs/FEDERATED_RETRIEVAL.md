@@ -45,8 +45,10 @@ In the serving adapter, `off` searches the caller's authenticated tenant even wh
 route names another primary tenant, so `retrieval_plan` is advisory until the mode is `shadow` or
 `active`. The primary leg is sized to cover the request's `k`. Under the default
 `RECALL_FEDERATION_INVALID_LEG=omit`, a primary leg that raises keeps its own error type
-(`fail_closed` wraps it in `FederationLegRejected`); in `shadow`, a primary leg that overruns the plan's latency budget falls back
-to the control retrieval instead of failing the request. Shadow mode preserves the primary retrieval's abstention, reason, and decision state.
+(`fail_closed` wraps it in `FederationLegRejected`). A primary leg that overruns the plan's latency
+budget causes an active request to fail and a shadow request to run the control retrieval, even
+if the primary worker finishes later. Shadow mode preserves the served primary retrieval's
+abstention, reason, and decision state.
 
 ## Handoff
 
