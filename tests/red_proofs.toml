@@ -2665,6 +2665,47 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "config-report-argument-value-reads-a-leading-delimiter"
+label = "a launch argument value that starts with a semicolon is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_ARGUMENT_VALUE"
+find = "credential_value(r\"'[^']*'|\\\"[^\\\"]*\\\"|[^\\s;&|]+\")"
+replace = "r\"(?:'[^']*'|\\\"[^\\\"]*\\\"|[^\\s;&|]+)\""
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-assignment-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-flag-value-starts-with-semicolon]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-keyword-value-reads-a-leading-delimiter"
+label = "a keyword password that starts with a semicolon is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_KEYWORD_PASSWORD"
+find = "credential_value(r\"'(?:[^'\\\\]|\\\\.)*'|[^\\s&;]+\")"
+replace = "r\"(?:'(?:[^'\\\\]|\\\\.)*'|[^\\s&;]+)\""
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-dsn-keyword-semicolon-password]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-query-value-reads-a-leading-delimiter"
+label = "a query credential that starts with a semicolon is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_QUERY_CREDENTIAL"
+find = "credential_value(r\"[^&\\s;]+\")"
+replace = "r\"[^&\\s;]+\""
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[config_report._scrub_message-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[config_report._scrub_message-url-query-value-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-url-query-value-starts-with-semicolon]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "context-heading-events-rescan-per-chunk"
 label = "heading events are rescanned from the beginning for every chunk"
 target = "recall/context.py"
@@ -8063,6 +8104,18 @@ tests = ["tests/test_provenance_controller.py::test_in_memory_materialization_ou
 recorded = "2026-12-12"
 
 [[proof]]
+id = "install-report-withholds-passwd"
+label = "the install report prints the value of a variable ending in _PASSWD"
+target = "recall/wizard/headless_report.py"
+symbol = "_CREDENTIAL_SUFFIXES"
+find = ", \"_PASSWD\")"
+replace = ")"
+tests = [
+    "tests/test_wizard_owner_decisions.py::test_the_install_report_never_prints_a_profile_api_key[VOYAGE_PASSWD]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "iso-date-reads-a-space-as-a-separator"
 label = "a space separates an ISO year from its month"
 target = "recall/query_entity_resolution.py"
@@ -8090,6 +8143,30 @@ tests = [
     "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-token-header]",
 ]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "knowledge-failure-value-reads-a-leading-delimiter"
+label = "a failure signature keeps a credential that starts with a comma or semicolon"
+target = "recall_hooks/knowledge_failure.py"
+symbol = "_redact_credential_pairs"
+find = "re.compile(credential_value(_PAIR_VALUE_RUN))"
+replace = "re.compile(_PAIR_VALUE_RUN)"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-comma-in-value-position]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-comma-then-quoted]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-value-starts-with-comma]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-value-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-value-starts-with-comma]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-value-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-comma-in-value-position]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-comma-then-quoted]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-value-starts-with-comma]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-value-starts-with-semicolon]",
+]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "label-date-prefilter-misses-a-form"
@@ -10539,6 +10616,23 @@ tests = ["tests/test_security_policy.py::test_a_redaction_rule_change_reindexes_
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-credential-value-follows-an-empty-assignment"
+label = "a redactor's value ends at an empty assignment and the value after it is shown"
+target = "recall/security_policy.py"
+symbol = "credential_value"
+find = "(?:{run})(?:(?<==){_LEADING_DELIMITER}(?:{run}))*+"
+replace = "(?:{run})"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[config_report._scrub_message-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-url-query-chain-then-semicolon]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "policy-delimiter-may-end-an-empty-field"
 label = "a delimiter after an empty field starts its value"
 target = "recall/security_policy.py"
@@ -10546,10 +10640,36 @@ symbol = "_LEADING_DELIMITER"
 find = "r\"(?!\\Z|[\\s,;)\\]}>\\\\`|]|[\\\"'](?!\\w)|[\\\"']?[\\w.-]{1,64}[\\\"']?[ \\t]*[:=](?!=))\""
 replace = "r\"(?!\\Z|[\\s,;])\""
 tests = [
+    "tests/test_dashboard_config.py::test_ordinary_urls_stay_readable",
     "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[delimiter-ends-a-quoted-string]",
     "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[empty-field-in-a-connection-string]",
     "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[empty-field-then-quoted-field]",
     "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[empty-last-argument]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-email-starts-where-the-previous-one-ended"
+label = "an address that starts where the previous one ended loses its first characters"
+target = "recall/security_policy.py"
+symbol = "_EMAIL"
+find = "(?:(?<=\\w)|[.+-]*+(?=\\w))"
+replace = "[.+-]*+(?=\\w)"
+tests = [
+    "tests/test_security_policy.py::test_email_rule_redacts_whole_addresses[address-starts-where-one-ended]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-email-tries-a-run-once"
+label = "the email rule starts at every word of a run"
+target = "recall/security_policy.py"
+symbol = "_EMAIL"
+find = "r\"(?:(?<=\\w)|[.+-]*+(?=\\w))([\\w.+-]++@[\\w.-]+\\.[A-Za-z]{2,}\\b)|[\\w.+-]++\""
+replace = "r\"\\b([\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}\\b)\""
+tests = [
+    "tests/test_security_policy.py::test_email_rule_scans_a_long_run_in_linear_time[a-]",
+    "tests/test_security_policy.py::test_email_rule_scans_a_long_run_in_linear_time[a.]",
 ]
 recorded = "2026-12-15"
 

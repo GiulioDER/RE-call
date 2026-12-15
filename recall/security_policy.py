@@ -104,6 +104,18 @@ _LEADING_DELIMITER = (
     r"(?:[ \t]*+[,;]++|[ \t]++,[ \t]++)"
     r"(?!\Z|[\s,;)\]}>\\`|]|[\"'](?!\w)|[\"']?[\w.-]{1,64}[\"']?[ \t]*[:=](?!=))"
 )
+
+
+def credential_value(run: str) -> str:
+    """The pattern of a whole credential value whose ordinary characters the pattern `run` matches.
+
+    For a redactor that keeps names and a value alphabet of its own but must end a value where the
+    `secret` rule does: it reads a value that starts with `,` or `;`, and one that follows an empty
+    assignment (`token=secret=;x`). Match it straight after the separator.
+    """
+    return rf"(?:{_LEADING_DELIMITER})?(?:{run})(?:(?<==){_LEADING_DELIMITER}(?:{run}))*+"
+
+
 #: A value that is itself an empty assignment (`token=secret=`), on the label's own line so that
 #: nested empty YAML keys stay. Only the last link of a chain is empty: one followed by a value,
 #: on the next line included, is matched on its own together with that value.
@@ -270,9 +282,14 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: 3: the secret rule reads `passwd`, a value starting with `,` or `;`, and an empty assignment
 #: as a value.
 _REDACTION_RULES_VERSION = 3
-_EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+#: The last alternative steps over a whole run of address characters that holds no address, so each
+#: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
+#: at the first word character of its run, or right where the previous address ended inside it.
+_EMAIL = re.compile(
+    r"(?:(?<=\w)|[.+-]*+(?=\w))([\w.+-]++@[\w.-]+\.[A-Za-z]{2,}\b)|[\w.+-]++"
+)
 _REDACTIONS: dict[str, Callable[[str], Iterator[tuple[int, int]]]] = {
-    "email": lambda text: (match.span() for match in _EMAIL.finditer(text)),
+    "email": lambda text: (match.span(1) for match in _EMAIL.finditer(text) if match[1]),
     "phone": _phone_spans,
     "secret": _secret_spans,
 }
@@ -598,6 +615,7 @@ __all__ = [
     "SourceSecurityPolicy",
     "access_context_from_environment",
     "contains_credential",
+    "credential_value",
     "load_source_policy",
     "source_policy_configured",
     "splice_spans",

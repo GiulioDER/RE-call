@@ -551,3 +551,32 @@ def test_text_stored_under_rules_version_2_is_redacted_again(
     assert any(stored in chunk.text for chunk in store.iter_chunks())
     index()
     assert [chunk.text for chunk in store.iter_chunks() if stored in chunk.text] == []
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("to a.b+c@x.example.com, ok", "to [REDACTED:email], ok", id="dotted-local-part"),
+        pytest.param("see ..a@b.com now", "see ..[REDACTED:email] now", id="run-starts-with-dots"),
+        pytest.param("a@b.com-x@y.com", "[REDACTED:email]", id="address-starts-where-one-ended"),
+        pytest.param("+@b.com-x@y.org", "+@[REDACTED:email]", id="no-local-part-then-address"),
+        pytest.param("@decorator.name and a@b", "@decorator.name and a@b", id="no-address"),
+    ],
+)
+def test_email_rule_redacts_whole_addresses(text: str, redacted: str) -> None:
+    """Proof: red_proofs.toml#policy-email-starts-where-the-previous-one-ended."""
+    assert _redact("email", text) == redacted
+
+
+@pytest.mark.parametrize("unit", ["a.", "a-", "a@b.", "+"])
+def test_email_rule_scans_a_long_run_in_linear_time(unit: str) -> None:
+    """A redaction runs on a whole file, so a long run with no address must not cost a scan per word.
+
+    Proof: red_proofs.toml#policy-email-tries-a-run-once.
+    """
+    import time
+
+    text = unit * 20000
+    started = time.process_time()
+    _redact("email", text)
+    assert time.process_time() - started < 2.0
