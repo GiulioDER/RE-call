@@ -167,9 +167,12 @@ def ensure_rescue_artifact(
     builds again.
     """
     from recall.compiled_graph.service import ensure_for_store
+    from recall.lite.calibration import vectors_match_embedding
 
     def embedding_current() -> bool:
-        return snapshot is None or store.calibration_binding_matches(snapshot, str(embedder.name), int(embedder.dim))
+        return vectors_match_embedding(store.embedding_fingerprints(), embedder) and (
+            snapshot is None or store.calibration_binding_matches(snapshot, str(embedder.name), int(embedder.dim))
+        )
 
     moved = BuildReport(None, "not built: the embedding binding changed during upkeep")
     if not embedding_current():

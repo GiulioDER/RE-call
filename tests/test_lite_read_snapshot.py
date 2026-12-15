@@ -22,7 +22,7 @@ from recall.lite import LiteStore
 from recall.lite import calibration as cal
 from recall.trust_policy import TrustFailureCode, TrustRefusal
 from recall.types import Chunk
-from tests.test_lite_calibration import DIM, ContentWordEmbedder, _store, _strict
+from tests.test_lite_calibration import DIM, ContentWordEmbedder, _save_fit_by, _store, _strict
 
 
 @pytest.mark.parametrize("stage", ["after_binding", "after_resolution"])
@@ -41,7 +41,8 @@ def test_strict_search_keeps_one_view(tmp_path: Path, monkeypatch: pytest.Monkey
             if stage == "after_resolution":
                 chunks = list(writer.iter_chunks())
                 writer.upsert(chunks, [[0.0] * DIM for _ in chunks])
-            cal.auto_calibrate(writer, ContentWordEmbedder(name="another-model"), now=datetime(2026, 10, 8, tzinfo=UTC))
+            later = datetime(2026, 10, 8, tzinfo=UTC)
+            _save_fit_by(writer, tmp_path, ContentWordEmbedder(name="another-model"), now=later)
             changed = True
 
         if stage == "after_binding":

@@ -45,6 +45,7 @@ import json
 import math
 import re
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -52,7 +53,7 @@ import pytest
 from recall.calibration_v2 import CalibrationStatus
 from recall.index import Indexer
 from recall.lite import LiteStore
-from recall.lite.calibration import auto_calibrate, ensure_calibrated
+from recall.lite.calibration import CalibrationOutcome, artifact_to_json, auto_calibrate, ensure_calibrated
 from recall.lite.store import ENGLISH_STOP_WORDS
 from recall.trust import trusted_search
 from recall.trust_policy import TrustFailureCode, TrustRefusal
@@ -66,8 +67,9 @@ class ContentWordEmbedder:
 
     dim = DIM
 
-    def __init__(self, name: str = "test-content-words") -> None:
+    def __init__(self, name: str = "test-content-words", *, observed_artifact: str | None = None) -> None:
         self.name = name
+        self.observed_artifact = observed_artifact
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []
@@ -130,6 +132,18 @@ def _store(tmp_path: Path, memos: int) -> LiteStore:
     return store
 
 
+def _save_fit_by(store: LiteStore, tmp_path: Path, embedder: ContentWordEmbedder, *, now: datetime) -> CalibrationOutcome:
+    """Store a fit another embedder made over the same memos, leaving `store`'s vectors alone."""
+    with LiteStore(tmp_path / "other.db", dim=DIM) as candidate:
+        Indexer(candidate, embedder, env={}).index_path(tmp_path / "m")
+        outcome = auto_calibrate(candidate, embedder, now=now)
+    assert outcome.artifact is not None, outcome.reason
+    assert store.save_calibration(
+        artifact_to_json(outcome.artifact), created_at=now.isoformat(), model=embedder.name, dimension=DIM,
+    )
+    return outcome
+
+
 def _strict(store: LiteStore, embedder: ContentWordEmbedder | None = None):  # noqa: ANN202
     return trusted_search(store, embedder or ContentWordEmbedder(), f"who services the {_word(7, 1)} {_NOUNS[7]}", k=5, env={})
 
@@ -156,6 +170,55 @@ def test_enough_text_certifies_and_strict_search_answers(tmp_path: Path) -> None
     assert result.trust_state == "trusted", "a certified lite store did not serve trusted answers"
     assert result.calibrated is True
     assert result.hits[0].provenance.file == "memo-007.md"
+
+
+def test_lite_calibration_requires_the_recorded_embedding_fingerprint(tmp_path: Path) -> None:
+    """red_proofs.toml#lite-calibration-embedding-fingerprint"""
+    from recall.lite.refresh import Outcome, refresh
+
+    root = tmp_path / "m"
+    _write_memos(root, 48)
+    indexed = ContentWordEmbedder(observed_artifact="local-build-1")
+    updated = ContentWordEmbedder(observed_artifact="local-build-2")
+    with LiteStore(tmp_path / "memory.db", dim=DIM) as store:
+        assert refresh(store, [root], indexed, rescue_env={}).outcome is Outcome.REFRESHED
+        assert _strict(store, indexed).trust_state == "trusted"
+        with pytest.raises(TrustRefusal) as refused:
+            _strict(store, updated)
+        assert refused.value.code is TrustFailureCode.LINEAGE_MISMATCH
+
+
+@pytest.mark.parametrize("operation", ["calibration", "rescue"])
+def test_lite_upkeep_refuses_a_different_runtime_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str,
+) -> None:
+    """red_proofs.toml#lite-calibration-upkeep-fingerprint and red_proofs.toml#lite-rescue-embedding-fingerprint"""
+    from recall.compiled_graph import service
+    from recall.lite.atomic import ensure_rescue_artifact
+    from recall.lite.refresh import Outcome, refresh
+
+    root = tmp_path / "m"
+    _write_memos(root, 48)
+    indexed = ContentWordEmbedder(observed_artifact="local-build-1")
+    updated = ContentWordEmbedder(observed_artifact="local-build-2")
+    with LiteStore(tmp_path / "memory.db", dim=DIM) as store:
+        assert refresh(store, [root], indexed, rescue_env={}).outcome is Outcome.REFRESHED
+        assert store.resolve_calibration().status is CalibrationStatus.CERTIFIED
+        if operation == "calibration":
+            assert ensure_calibrated(store, updated).status is CalibrationStatus.STALE
+            return
+
+        built: list[object] = []
+
+        def record(*args: object, **kwargs: object) -> str:
+            built.append(args)
+            return ""
+
+        monkeypatch.setattr(service, "ensure_for_store", record)
+        refused = ensure_rescue_artifact(store, updated, env={})
+        assert built == [], "upkeep started building with an incompatible embedder"
+        assert refused is not None
+        assert refused.manifest is None
 
 
 def test_a_changed_corpus_is_stale_until_refitted(tmp_path: Path) -> None:

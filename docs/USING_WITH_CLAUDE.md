@@ -76,8 +76,9 @@ Both clients use the same `mcpServers` block; only the entry point differs.
 ⚠️ **`RECALL_TABLE` and `RECALL_TENANT` must name the corpus you actually indexed, and getting
 either wrong is SILENT.** The values above are what `recall setup` writes. `recall quickstart` uses
 `quickstart_chunks` and `quickstart` instead, deliberately, so that its 22 documents of fiction can
-never be retrieved beside real memory from the same database; it prints all four values when it
-finishes. Point the server at the wrong one and it starts cleanly, answers, and reports
+never be retrieved beside real memory from the same database. For a database that quickstart
+starts, get the connection settings from the Compose file it names. With `--existing-dsn`, use
+the DSN you supplied. Point the server at the wrong corpus and it starts cleanly, answers, and reports
 `0 relevant memory hit(s)` — indistinguishable from an empty corpus, because that is exactly what
 it found. `RECALL_TRUST_MODE` at least names its own cause (`INDEX_NOT_READY`); these two do not.
 

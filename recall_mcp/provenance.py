@@ -8,6 +8,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, cast
 
 from recall import eval_clock
@@ -24,23 +25,25 @@ from recall.fact_probes import (
     PROBE_MIN_INTERVAL_S,
     PROBE_REGISTRY_ENV,
     ProbeError,
+    ProbeRegistryReadError,
     capture,
     load_registry,
     read_key,
     verify_signed,
 )
 from recall.fact_projection import fact_conflict_key
-from recall.fact_retraction import served_sources
+from recall.fact_retraction import FACT_WRITE_DSN_ENV as FACT_WRITE_DSN_ENV
+from recall.fact_retraction import fact_write_dsn_for, fact_write_targets, served_sources
 from recall.frontmatter import validity_bounds
 from recall.generations import NoActiveGeneration
 from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import (
-    ControllerDecision,
     EvidenceCardResolver,
     FactApplicationRequest,
     FactLedger,
     ProvenanceController,
     current_fact_listing,
+    decision_payload,
     listing_payload,
 )
 from recall.trust_policy import TrustPolicy
@@ -54,15 +57,18 @@ if TYPE_CHECKING:
     from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
 
-FACT_WRITE_DSN_ENV = "RECALL_FACT_WRITE_DSN"
 #: This server process: one stdio client session, recorded on the observations it captures.
 _SESSION_ID = f"proc_{uuid.uuid4().hex}"
 
 
 def _fact_write_dsn(store: PgVectorStore) -> str:
-    """Resolve the isolated controller DSN, falling back for legacy single-role installs."""
-    configured = runtime_environment().get(FACT_WRITE_DSN_ENV)
-    return configured.strip() if configured and configured.strip() else store.dsn
+    """Return the validated controller DSN, falling back for legacy single-role installs."""
+    return fact_write_dsn_for(store.dsn, runtime_environment())
+
+
+@lru_cache(maxsize=32)
+def _fact_backend_dsns(serving_dsn: str, controller_dsn: str) -> tuple[str, str]:
+    return fact_write_targets(serving_dsn, {FACT_WRITE_DSN_ENV: controller_dsn})
 
 
 def _fact_backends(
@@ -81,10 +87,13 @@ def _fact_backends(
         from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
 
         return LiteFactLedger(store), LiteEvidenceCardStore(store), SQLiteObservationStore(store)
+    controller_dsn, serving_dsn = _fact_backend_dsns(
+        store.dsn, runtime_environment().get(FACT_WRITE_DSN_ENV, "").strip()
+    )
     return (
-        PostgresFactLedger(_fact_write_dsn(store), tenant_id=store.tenant),
-        PostgresEvidenceCardStore(store.dsn, tenant_id=store.tenant),
-        PostgresObservationStore(_fact_write_dsn(store), tenant_id=store.tenant),
+        PostgresFactLedger(controller_dsn, tenant_id=store.tenant),
+        PostgresEvidenceCardStore(serving_dsn, tenant_id=store.tenant),
+        PostgresObservationStore(controller_dsn, tenant_id=store.tenant),
     )
 
 
@@ -216,20 +225,6 @@ def _revalidated_card(card: EvidenceCard, chunk: Chunk | None) -> EvidenceCard |
     )
 
 
-def _decision_payload(decision: ControllerDecision) -> dict[str, object]:
-    """The MCP reply for one controller decision."""
-    return {
-        "allowed": decision.allowed,
-        "decision_code": str(decision.code),
-        "request_id": decision.request_id,
-        "fact_id": decision.fact_id,
-        "retried": decision.retried,
-        "detail": decision.detail,
-        "event_id": decision.event.event_id if decision.event else None,
-        "evidence_card_ids": [card.card_id for card in decision.cards],
-    }
-
-
 def apply_fact_memory(
     store: PgVectorStore,
     embedder: Embedder,
@@ -320,7 +315,7 @@ def apply_fact_memory(
         )
         with cards_read:
             decision = controller.apply_fact(request)
-    return _decision_payload(decision)
+    return decision_payload(decision)
 
 
 def current_facts_memory(
@@ -348,8 +343,6 @@ def current_facts_memory(
     with _read_generation(store) as generation_id:
         served = served_sources(store, failures=failures)
         ledger, _cards, observation_rows = _fact_backends(store)
-        # The listing rule and its payload are shared with `recall provenance current`
-        # (`recall.provenance_controller.current_fact_listing`), so the two cannot disagree.
         events, evidence = current_fact_listing(ledger, store.tenant, instant, served)
         observations = observation_rows.rows()
     permitted = None
@@ -393,10 +386,13 @@ def observe_fact_memory(
     """
     _require_access_context(store, security_policy, access_context)
     now = eval_clock.now() or datetime.now(UTC)
+    cooldown = timedelta(seconds=PROBE_MIN_INTERVAL_S)
     try:
-        measured = _measured(store, probe_id=probe_id, signed=signed, writer=writer, now=now)
         observations = _fact_backends(store)[2]
-        since = now - timedelta(seconds=PROBE_MIN_INTERVAL_S)
+        measured = _measured(
+            store, observations, probe_id=probe_id, signed=signed, writer=writer, now=now, cooldown=cooldown,
+        )
+        since = measured.recorded_at - cooldown
         rows = observations.rows(measured.key)
         if any(row.observation_id == measured.observation_id for row in rows):
             raise ProbeError(f"observation {measured.observation_id} is already recorded")
@@ -406,7 +402,7 @@ def observe_fact_memory(
     except ProbeError as exc:
         return {"recorded": False, "probe": probe_id or None, "error": str(exc)}
     listing = current_facts_memory(
-        store, as_of=now, security_policy=security_policy, access_context=access_context
+        store, as_of=observation.recorded_at, security_policy=security_policy, access_context=access_context
     )
 
     def of_key(name: str) -> list[dict[str, Any]]:
@@ -423,7 +419,8 @@ def observe_fact_memory(
 
 
 def _measured(
-    store: PgVectorStore, *, probe_id: str, signed: str, writer: str, now: datetime
+    store: PgVectorStore, observations: ObservationStore, *,
+    probe_id: str, signed: str, writer: str, now: datetime, cooldown: timedelta,
 ) -> Observation:
     """The observation `probe_id` measures here, or the one `signed` carries; exactly one."""
     if bool(probe_id) == bool(signed):
@@ -440,10 +437,20 @@ def _measured(
     path = environment.get(PROBE_REGISTRY_ENV, "").strip()
     if not path:
         raise ProbeError(f"no probe registry: {PROBE_REGISTRY_ENV} is not set on this server")
-    probe = load_registry(path).get(probe_id)
+    try:
+        probe = load_registry(path).get(probe_id)
+    except ProbeRegistryReadError as exc:
+        raise ProbeError("probe registry cannot be read") from exc
     if probe is None or probe.tenant != store.tenant:
         raise ProbeError(f"probe {probe_id!r} is not registered for tenant {store.tenant!r}")
-    return capture(probe, now=now, writer=writer, session_id=_SESSION_ID)
+    key = fact_conflict_key(AtomicFact(probe.namespace, probe.subject, probe.predicate, None, probe.context))
+    if not observations.reserve_probe(probe.id, key, cooldown=cooldown):
+        raise ProbeError(f"probe {probe.id!r} ran less than {PROBE_MIN_INTERVAL_S} s ago")
+    try:
+        captured_at = eval_clock.now() or datetime.now(UTC)
+        return capture(probe, now=captured_at, writer=writer, session_id=_SESSION_ID)
+    except ProbeError as exc:
+        raise ProbeError("probe measurement failed") from exc
 
 
 def _keyed(entry: Mapping[str, Any], key: str) -> bool:

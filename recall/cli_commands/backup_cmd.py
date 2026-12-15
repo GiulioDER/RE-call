@@ -14,10 +14,10 @@ if TYPE_CHECKING:
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     parser = sub.add_parser(
         "backup",
-        help="manage Aurora backups and immutable receipts",
+        help="manage Aurora backups and upload snapshot receipts",
         description=(
-            "Inspect continuous backup status, create encrypted snapshots, verify immutable "
-            "receipts, or restore a new isolated Aurora cluster."
+            "Inspect continuous backup status, create encrypted snapshots and optionally upload "
+            "receipts, verify snapshot metadata, or restore a new isolated Aurora cluster."
         ),
     )
     parser.set_defaults(func=_cmd_backup)
@@ -32,11 +32,12 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     create.add_argument("--snapshot", required=True, dest="snapshot_identifier")
     create.add_argument("--region", default=None)
     create.add_argument(
-        "--receipt-bucket", default=None,
+        "--receipt-bucket", type=_receipt_destination, default=None,
         help="destination S3 bucket for the receipt. Configure default Object Lock retention for immutability.",
     )
     create.add_argument(
         "--receipt-key",
+        type=_receipt_destination,
         default=None,
         help="object key for the receipt in --receipt-bucket (default receipts/<snapshot>.json); "
         "refused without --receipt-bucket",
@@ -53,8 +54,21 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     restore.add_argument("--subnet-group", required=True)
     restore.add_argument("--kms-key-id", required=True)
     restore.add_argument("--region", default=None)
-    restore.add_argument("--restore-time", default=None, help="UTC ISO 8601 point in time")
-    restore.add_argument("--confirm", choices=["RESTORE_NEW_CLUSTER"], default=None)
+    restore.add_argument("--restore-time", type=_restore_timestamp, default=None, help="UTC ISO 8601 point in time")
+    restore.add_argument("--confirm", choices=["RESTORE_NEW_CLUSTER"], required=True)
+
+
+def _receipt_destination(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError("must not be blank")
+    return value
+
+
+def _restore_timestamp(value: str) -> datetime:
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected an ISO 8601 timestamp") from exc
 
 
 def _manager(region: str | None) -> BackupManager:
@@ -70,15 +84,20 @@ def _cmd_backup(args: argparse.Namespace) -> None:
     if args.backup_cmd == "create":
         # Refused before the snapshot: the key is read only with a bucket, so without one the
         # snapshot was taken and the receipt the caller asked for was silently not written.
-        if args.receipt_key is not None and not args.receipt_bucket:
+        if args.receipt_key is not None and args.receipt_bucket is None:
             raise SystemExit(
                 "--receipt-key names the receipt's object in --receipt-bucket; without a bucket "
                 "no receipt is written. Pass --receipt-bucket, or drop --receipt-key."
             )
+        from recall.ops.backup import BackupEncryptionError
+
         manager = _manager(args.region)
-        snapshot = manager.create_snapshot(args.cluster_identifier, args.snapshot_identifier)
+        try:
+            snapshot = manager.create_snapshot(args.cluster_identifier, args.snapshot_identifier)
+        except BackupEncryptionError as exc:
+            raise SystemExit(str(exc)) from exc
         result: dict[str, object] = {"snapshot": snapshot}
-        if args.receipt_bucket:
+        if args.receipt_bucket is not None:
             from recall.ops.backup import receipt_from_metadata
 
             receipt = receipt_from_metadata(
@@ -91,7 +110,8 @@ def _cmd_backup(args: argparse.Namespace) -> None:
                 checksums={},
                 configuration={"cluster": args.cluster_identifier},
             )
-            manager.put_receipt(args.receipt_bucket, args.receipt_key or f"receipts/{args.snapshot_identifier}.json", receipt)
+            key = args.receipt_key if args.receipt_key is not None else f"receipts/{args.snapshot_identifier}.json"
+            manager.put_receipt(args.receipt_bucket, key, receipt)
             result["receipt"] = receipt.to_dict()
         print(json.dumps(result, indent=2, default=str))
         return
@@ -108,13 +128,10 @@ def _cmd_backup(args: argparse.Namespace) -> None:
             raise SystemExit(1)
         return
     if args.backup_cmd == "restore":
-        restore_time = None
-        if args.restore_time:
-            restore_time = datetime.fromisoformat(args.restore_time.replace("Z", "+00:00"))
         result = _manager(args.region).restore_pitr(
             args.source_cluster,
             args.target_cluster,
-            restore_time=restore_time,
+            restore_time=args.restore_time,
             subnet_group_name=args.subnet_group,
             kms_key_id=args.kms_key_id,
             confirmation=args.confirm,

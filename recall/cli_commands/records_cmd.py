@@ -20,7 +20,15 @@ from recall.cli_commands._input import read_input_bytes
 from recall.cli_commands._lite import lite_read_meta
 from recall.fix_selection import FixRequest, select_fix, unavailable
 from recall.lite import is_lite_dsn, lite_dsn_path
-from recall.records import AMBIGUOUS, MAX_QUERY_ANCHORS, RECORD_KINDS, RecordsQueryError, lookup_records
+from recall.records import (
+    AMBIGUOUS,
+    MAX_QUERY_ANCHORS,
+    RECORD_KINDS,
+    RecordsQueryError,
+    lookup_records,
+    records_read_snapshot,
+    validated_anchor_query,
+)
 from recall.runtime_route import RouteConfigurationError, RuntimeRoute, resolve_runtime_route
 from recall.security_policy import (
     AccessContext,
@@ -148,7 +156,12 @@ def _cmd_records(args: argparse.Namespace) -> None:
     request = _read_fix_request(args.select_fix) if args.select_fix is not None else None
     if request is not None and (not args.repo or args.kinds is not None):
         raise SystemExit('recall records: --select-fix requires --repo and cannot be combined with --kind')
-    anchors = _read_anchors(args.anchors) if args.anchors is not None else None
+    anchors = None
+    if args.anchors is not None:
+        try:
+            anchors = validated_anchor_query(args.repo, _read_anchors(args.anchors))
+        except RecordsQueryError as exc:
+            raise SystemExit(f"recall records: {exc}") from exc
     try:
         route: RuntimeRoute = getattr(args, "_runtime_route", None) or resolve_runtime_route()
     except RouteConfigurationError as exc:
@@ -214,7 +227,7 @@ def _select(
     access_context: AccessContext | None,
 ) -> dict[str, Any]:
     # The tenant and generation name the snapshot a decision came from, as every records envelope does.
-    if not callable(getattr(store, "snapshot", None)):
+    if records_read_snapshot(store) is None:
         return {"tenant_id": args.tenant, "generation_id": None, **unavailable("snapshot_unavailable")}
     now = datetime.now(UTC)
     envelope = lookup_records(

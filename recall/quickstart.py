@@ -46,18 +46,27 @@ successful run for that reason.
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import subprocess
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from typing import NamedTuple
+from uuid import uuid4
 
+from recall._env import refuse_current_directory_executables
+from recall.wizard.config_lock import configuration_lock
 from recall.wizard.stack import (
     DB_IMAGE,
     DB_INTERNAL_PORT,
     DB_MOUNT,
+    MAX_PORT,
     bring_up,
     choose_port,
-    existing_port,
+    compose_database_port,
     host_dsn,
     wait_for_database,
 )
@@ -79,16 +88,16 @@ __all__ = [
     "remove_stack",
 ]
 
-#: Compose project, volume namespace and container prefix for everything this module starts.
-#: Deliberately NOT `recall-desktop`, which `recall.wizard.stack` uses: `remove_stack` runs
-#: `down -v`, and a shared project name would make the quickstart's teardown destroy the volume
-#: holding a real install's index.
+#: Prefix for the unique Compose project and volume namespace of each quickstart stack.
 PROJECT_NAME = "recall-quickstart"
+_TRACKED_PROJECT_NAME = re.compile(rf"{PROJECT_NAME}-[0-9a-f]{{12}}4[0-9a-f]{{3}}[89ab][0-9a-f]{{15}}")
 
 #: The generated compose file's name, under `quickstart_root()`.
 COMPOSE_NAME = "docker-compose.quickstart.yml"
+_LIFECYCLE_LOCK_MARKER = ".recall-quickstart-lifecycle"
+_DOCKER_ENGINE_ID = "x-recall-docker-engine-id"
 
-#: The named volume, namespaced under `PROJECT_NAME` by Compose itself.
+#: The database volume within each quickstart Compose project.
 DB_VOLUME = "quickstart-pgdata"
 
 #: Preferred published port. Offset from the wizard's 5487 so a reader who has already installed
@@ -169,10 +178,8 @@ def demo_corpus() -> Path:
 def docker_unavailable_reason() -> str | None:
     """Why Docker cannot be used, or None if it can.
 
-    Two checks and not one, because they fail differently and the remedies are different. A missing
-    executable means Docker is not installed. A present executable whose daemon does not answer
-    means Docker Desktop is not running, which is the overwhelmingly common case on Windows and
-    reads to the reader as "recall is broken" if the message does not say otherwise.
+    Check for the Docker executable, a responsive daemon and a compatible Compose plugin.
+    Each check gives the reader the corresponding installation or startup guidance.
 
     Checked before anything is written, so a reader without Docker gets advice instead of a
     half-provisioned directory.
@@ -225,10 +232,20 @@ def docker_unavailable_reason() -> str | None:
             "docker is installed but the daemon is not answering. Start Docker Desktop (or the "
             f"docker service) and run this again. Docker said: {detail}"
         )
+
+    from recall.wizard.probe import MIN_COMPOSE_VERSION, probe_compose
+
+    missing, version = probe_compose()
+    if missing or (version is not None and version < MIN_COMPOSE_VERSION):
+        minimum = ".".join(map(str, MIN_COMPOSE_VERSION))
+        return (
+            f"Docker Compose {minimum} or newer is required. Install docker-compose-plugin on "
+            "Linux, update Docker Desktop, or use `recall quickstart --existing-dsn`."
+        )
     return None
 
 
-def compose_document(port: int) -> dict[str, object]:
+def compose_document(port: int, *, project_name: str = PROJECT_NAME) -> dict[str, object]:
     """One PostgreSQL service, and nothing else.
 
     Every field here has a reason recorded at length in `recall.wizard.stack.compose_document`, and
@@ -248,7 +265,7 @@ def compose_document(port: int) -> dict[str, object]:
     is not.
     """
     return {
-        "name": PROJECT_NAME,
+        "name": project_name,
         "services": {
             "db": {
                 "image": DB_IMAGE,
@@ -283,12 +300,21 @@ def write_compose(path: Path, document: dict[str, object]) -> None:
     Dockerfile exists to be built by tenant services, this stack has none, and an unbuilt Dockerfile
     sitting beside the quickstart is a file whose purpose nobody can explain later.
     """
-    import json
-
     from recall.atomic_write import atomic_write_bytes
 
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(path, (json.dumps(document, indent=2) + "\n").encode("utf-8"))
+
+
+@contextmanager
+def _lifecycle_lock(root: Path) -> Iterator[None]:
+    """Lock the quickstart directory independently of the Compose file's identity."""
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(configuration_lock(root.resolve() / _LIFECYCLE_LOCK_MARKER))
+        except OSError as exc:
+            raise SystemExit(f"could not lock the quickstart stack at {root}: {exc}") from exc
+        yield
 
 
 def provision(root: Path | None = None) -> tuple[str, int, Path, bool]:
@@ -301,22 +327,126 @@ def provision(root: Path | None = None) -> tuple[str, int, Path, bool]:
     """
     target = root or quickstart_root()
     compose_path = target / COMPOSE_NAME
-    recorded = existing_port(compose_path)
-    reused = recorded is not None
-    port = recorded if recorded is not None else choose_port(QUICKSTART_PORT)
-    write_compose(compose_path, compose_document(port))
+    target.mkdir(parents=True, exist_ok=True)
+    with _lifecycle_lock(target):
+        return _provision_locked(compose_path)
+
+
+def _docker_probe(command: list[str], purpose: str, *, timeout: float) -> str:
+    try:
+        result = subprocess.run(
+            command, capture_output=True, encoding="utf-8", errors="replace",
+            timeout=timeout, check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SystemExit(f"could not {purpose}. Check the selected local Docker context.") from exc
+    return result.stdout.strip()
+
+
+def _is_local_docker_host(host: str) -> bool:
+    if not host.isprintable():
+        return False
+    if host.startswith("unix:///"):
+        path = host.removeprefix("unix://")
+        return len(path) > 1 and not path.startswith("//") and "\\" not in path
+    if host.lower().startswith("npipe:////./pipe/"):
+        name = host[len("npipe:////./pipe/"):]
+        return bool(name) and "/" not in name and "\\" not in name
+    return False
+
+
+def _local_docker_engine() -> tuple[str, str]:
+    refuse_current_directory_executables()
+    host = _docker_probe(
+        ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+        "resolve the Docker endpoint", timeout=20,
+    )
+    if not _is_local_docker_host(host):
+        raise SystemExit(
+            "quickstart requires a local Docker Unix socket or Windows named pipe. "
+            "Select a local Docker context or use --existing-dsn with a database you manage."
+        )
+    engine_id = _docker_probe(
+        ["docker", "--host", host, "info", "--format", "{{.ID}}"],
+        "verify the Docker engine identity", timeout=90,
+    )
+    if not engine_id.isprintable() or len(engine_id.split()) != 1:
+        raise SystemExit("Docker did not report an engine identity. Quickstart cannot verify the stack.")
+    return host, engine_id
+
+
+def _recover_unidentified_stack(compose_path: Path) -> SystemExit:
+    return SystemExit(
+        f"could not verify the Docker engine for the quickstart stack at {compose_path}. "
+        "Keep the Compose file and back up the data you need. Identify the original Docker engine "
+        "and manage this stack manually on that engine."
+    )
+
+
+class _StackBinding(NamedTuple):
+    engine_id: str
+    port: int
+    project_name: str
+
+
+def _read_stack_binding(compose_path: Path) -> _StackBinding | None:
+    try:
+        document = json.loads(compose_path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        if compose_path.is_symlink():
+            raise _recover_unidentified_stack(compose_path) from exc
+        return None
+    except (OSError, ValueError) as exc:
+        raise _recover_unidentified_stack(compose_path) from exc
+
+    if not isinstance(document, dict):
+        raise _recover_unidentified_stack(compose_path)
+    engine_id = document.get(_DOCKER_ENGINE_ID)
+    project_name = document.get("name")
+    port = compose_database_port(document)
+    if (
+        not isinstance(project_name, str)
+        or _TRACKED_PROJECT_NAME.fullmatch(project_name) is None
+        or not isinstance(engine_id, str)
+        or not engine_id.isprintable()
+        or len(engine_id.split()) != 1
+        or port is None
+        or not 1 <= port <= MAX_PORT
+    ):
+        raise _recover_unidentified_stack(compose_path)
+    return _StackBinding(engine_id, port, project_name)
+
+
+def _check_bound_engine(compose_path: Path, engine_id: str, binding: _StackBinding | None) -> None:
+    if binding is not None and engine_id != binding.engine_id:
+        raise _recover_unidentified_stack(compose_path)
+
+
+def _provision_locked(compose_path: Path) -> tuple[str, int, Path, bool]:
+    binding = _read_stack_binding(compose_path)
+    docker_host, engine_id = _local_docker_engine()
+    _check_bound_engine(compose_path, engine_id, binding)
+    if binding is None:
+        port = choose_port(QUICKSTART_PORT)
+        project_name = f"{PROJECT_NAME}-{uuid4().hex}"
+    else:
+        port = binding.port
+        project_name = binding.project_name
+    document = compose_document(port, project_name=project_name)
+    document[_DOCKER_ENGINE_ID] = engine_id
+    write_compose(compose_path, document)
     # `services=("db",)` is belt and braces: this document declares no other service, so the
     # narrowing cannot change what starts. It is passed anyway to state the intent at the call
     # site, so that adding a service to `compose_document` later cannot silently make the
     # quickstart start it.
-    bring_up(compose_path, project_name=PROJECT_NAME, services=("db",))
+    bring_up(compose_path, project_name=project_name, services=("db",), docker_host=docker_host)
     dsn = host_dsn(port)
     # `up --wait` returns when the healthcheck passes, and the healthcheck is `pg_isready` INSIDE
     # the container, which the temporary server `initdb` runs also answers. The real server may
     # still be restarting to listen on TCP. Polling the address the caller will actually use is
     # the only check that tests the published port rather than one process's opinion of itself.
     wait_for_database(dsn)
-    return dsn, port, compose_path, reused
+    return dsn, port, compose_path, binding is not None
 
 
 def next_steps(dsn: str, *, provisioned: bool, compose_path: Path | None) -> tuple[str, ...]:
@@ -357,34 +487,47 @@ def next_steps(dsn: str, *, provisioned: bool, compose_path: Path | None) -> tup
         ]
     )
     if provisioned and compose_path is not None:
-        lines.append(f"\nThe compose file is at {compose_path}.")
+        lines.extend(
+            [
+                f"\nThe Compose file is at {compose_path}.",
+                "Enter postgresql://USER:PASSWORD@127.0.0.1:HOST_PORT/DATABASE in the plugin.",
+                "Use POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB from services.db.environment.",
+                "Use the middle number of the mapping in services.db.ports as HOST_PORT.",
+            ]
+        )
     return tuple(lines)
 
 
 def remove_stack(root: Path | None = None) -> bool:
     """Stop the quickstart stack and destroy its volume. True if there was one to remove.
 
-    ⛔ **This runs `down -v`, which is irreversible.** It is safe only because `PROJECT_NAME`,
-    `DB_VOLUME` and `quickstart_root()` are exclusive to this module: Compose namespaces a named
-    volume under its project, so the volume destroyed here cannot be the one any other install is
-    using. Changing `PROJECT_NAME` to something shared would turn this function into a command that
-    deletes a reader's real index.
-
-    The demo corpus is 22 fictional documents, so nothing here is worth preserving, which is what
-    makes destroying the volume the right default rather than a flag.
+    Removal uses the recorded project and verifies the Docker engine before acting. Each
+    quickstart stack has its own project, which gives its named volume a separate namespace.
     """
     target = root or quickstart_root()
-    compose_path = target / COMPOSE_NAME
-    if not compose_path.exists():
+    if not target.is_dir():
         return False
+    compose_path = target / COMPOSE_NAME
+    with _lifecycle_lock(target):
+        return _remove_locked(compose_path)
+
+
+def _remove_locked(compose_path: Path) -> bool:
+    binding = _read_stack_binding(compose_path)
+    if binding is None:
+        return False
+    docker_host, engine_id = _local_docker_engine()
+    _check_bound_engine(compose_path, engine_id, binding)
     result = subprocess.run(
         [
             "docker",
+            "--host",
+            docker_host,
             "compose",
             "-f",
             str(compose_path),
             "-p",
-            PROJECT_NAME,
+            binding.project_name,
             "down",
             "-v",
         ],

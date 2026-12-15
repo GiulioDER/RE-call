@@ -119,6 +119,30 @@ def test_a_missing_lite_file_lists_nothing_and_is_not_created(tmp_path: Path) ->
     assert not path.exists(), "a read-only lookup created the lite file"
 
 
+@pytest.mark.parametrize(
+    ("payload", "repo", "message"),
+    [
+        pytest.param("null", REPO, "anchors must be a list", id="null"),
+        pytest.param("{}", REPO, "anchors must be a list", id="object"),
+        pytest.param("[]", None, "needs `repo`", id="missing-repo"),
+    ],
+)
+def test_a_missing_lite_file_still_refuses_invalid_anchor_queries(
+    tmp_path: Path, payload: str, repo: str | None, message: str,
+) -> None:
+    """red_proofs.toml#records-missing-lite-validates-anchors"""
+    path = tmp_path / "absent" / "memory.db"
+    anchors = tmp_path / "anchors.json"
+    anchors.write_text(payload, encoding="utf-8")
+    argv = ["--dsn", lite_dsn(path), "records", "--anchors", str(anchors), "--json"]
+    if repo is not None:
+        argv.extend(["--repo", repo])
+    out = run_cli(argv)
+    assert out.strip().startswith("EXIT: recall records:"), out
+    assert message in out
+    assert not path.exists()
+
+
 def test_records_is_served_on_lite_and_refuses_the_generation_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -159,3 +183,37 @@ def test_the_source_policy_applies_as_it_does_to_the_mcp_tool(
         "a denied record was named through `caused`"
     )
     assert found[EXPECTED["RE-call__fedcba987654__P2-4.md"]["id"]]["superseded_by"] == "<withheld>"
+
+
+def test_fix_selection_accepts_the_legacy_read_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#records-select-fix-legacy-read-snapshot"""
+    from contextlib import contextmanager, nullcontext
+
+    from tests.test_fix_selection import REVISION, candidate
+
+    reads = []
+
+    @contextmanager
+    def read_snapshot():
+        reads.append("enter")
+        yield
+        reads.append("exit")
+
+    def record_chunks(**_kwargs):
+        reads.append("records")
+        return []
+
+    from types import SimpleNamespace
+
+    store = SimpleNamespace(tenant="default", read_snapshot=read_snapshot, record_chunks=record_chunks)
+    monkeypatch.delenv("RECALL_INDEX_MODE", raising=False)
+    monkeypatch.setattr(records_cmd, "open_legacy_store", lambda *args, **kwargs: nullcontext(store))
+    request = tmp_path / "request.json"
+    request.write_text(
+        json.dumps({"report": "duplicate question rows", "revision": REVISION, "candidates": [candidate()]}),
+        encoding="utf-8",
+    )
+    out = run_cli(["--dsn", "postgresql://localhost/unused", "records", "--repo", REPO,
+                   "--select-fix", str(request)])
+    assert json.loads(out)["reason"] == "no_relevant_candidates", out
+    assert reads == ["enter", "records", "exit"]

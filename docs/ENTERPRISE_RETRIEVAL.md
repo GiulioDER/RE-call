@@ -108,7 +108,7 @@ until a readiness check.
 | 8 | `recall-enterprise parity` | `RECALL_SERVING_DSN` | sources, hashes or counts disagree; an index is invalid; RLS is not forced; **both generations are empty** |
 | 9 | `recall-enterprise readiness` | `RECALL_SERVING_DSN` | any startup check fails. ⚠️ It evaluates the **ACTIVE** generation, not the shadow |
 | 10 | `recall-enterprise cutover` | `RECALL_MIGRATION_DSN` | an event is pending, or the shadow is not ready |
-| 11 | `recall-enterprise retire` | `RECALL_MIGRATION_DSN` | the named tenant still routes at that generation, in **either** slot |
+| 11 | `recall-enterprise retire` | `RECALL_MIGRATION_DSN` | the named tenant still routes at that generation in **either** slot or has pending migration events for it |
 | R | rollback: `recall-enterprise set-route` | `RECALL_MIGRATION_DSN` | the previous generation is not servable |
 
 ⚠️ **"Takes the serving credential" is a credential statement, not a read/write one.** `replay` is a
@@ -383,11 +383,40 @@ other and to nothing else. That is why the paragraph below tells you to compare 
 set against the corpus rather than only against the active generation, and why you should read the
 chunk counts this command prints against the counts you measured at `mark-ready`.
 
-⚠️ **Emptiness is not the only vacuous green.** `source_raw_hashes()` reads
-`coalesce(metadata->>'content_hash', '')`, so two generations whose rows all lack a content hash
-compare an empty string against an empty string and agree perfectly while certifying nothing.
-`parity` does **not** detect that; `benchmarks/check_generation_parity.py` gates it as a separate
-blocking control.
+⚠️ **Emptiness is not the only vacuous green, and `parity` does not see this one either.**
+`source_raw_hashes()` reads `coalesce(metadata->>'content_hash', '')`, so two generations whose rows
+all lack a content hash compare an empty string against an empty string and agree perfectly while
+certifying nothing. `parity` compares those strings for equality and never checks that an
+individual hash is a hex digest of the right length, so a value that is not a hex digest at all
+compares the same way. `parity` does **not** detect either mode; **do not treat `parity: OK` as covering
+it.** The check that does, every compared hash asserted to be a hex digest, lives in
+`benchmarks/check_generation_parity.py`, which is in a **source checkout only**: it ships in
+neither the wheel nor the sdist, and no `recall-enterprise` subcommand runs it. An operator running
+from an installed package does not have it, must obtain the repository checkout, and without that
+checkout has no control over this mode at all. From the checkout's root, run it as a module:
+
+```console
+python -m benchmarks.check_generation_parity --dsn "$RECALL_MIGRATION_DSN" \
+    --corpus-dir "$CORPUS_DIR" --control-corpus /tmp/parity-control \
+    --out /tmp/parity.json --drop-generations
+```
+
+`--dsn`, `--corpus-dir` and `--out` are always required; `--control-corpus` is required at the
+default `--stage all` and must name a fresh path outside the corpus, because the script clears and
+refills it; `--glob` defaults to `**/*.rst`. ⚠️ **`--dsn` takes the DDL credential, never the
+serving one.** The script is not read-only: every index stage calls `ensure_schema()`, which raises
+`PermissionError` unless the role holds `CREATE` on the schema, and it creates the `parity_*`
+generation tables plus two control tables and drops the control tables on exit. Pass
+`RECALL_MIGRATION_DSN`, the credential this runbook assigns to every DDL step, or a disposable
+database provisioned with `recall schema apply`; `RECALL_SERVING_DSN` is unprivileged by design and
+fails at the first index stage. `--drop-generations` is in the example because without it the
+generation tables are kept for a free compare re-run, on whatever database the run was pointed at.
+The `-m` form is what makes the checkout's code run:
+`python benchmarks/check_generation_parity.py` puts only `benchmarks/` on the import path, so its
+`from recall...` imports resolve to the INSTALLED release, and a release predating this checkout's
+`PgVectorStore.source_chunk_counts()` raises `AttributeError` at the compare stage, after every
+index stage has been paid for. The module form puts the checkout's own `recall` package first on
+the path.
 
 `cutover`'s own emptiness check only catches a **totally** empty shadow, so a partially filled one
 passes *that* check. It does not pass `parity`, which compares the two generations and fails on
@@ -434,22 +463,24 @@ recall-enterprise readiness acme            # NOW evaluates the promoted generat
 one is the real gate: it is the first time the startup checks run against the generation now serving
 traffic. A red verdict here is what section R exists for.
 
-⚠️ **`--allow-divergent-corpus` skips the parity comparison entirely.** The parity refusal advertises
-it in its own message, which puts the flag in front of an operator at the exact moment they are
-under pressure. It is permitted **only** when the source-set difference has been enumerated and
-matches a deliberate corpus change (documents genuinely added or removed). It is forbidden as a
-response to any parity failure whose cause is unknown, and a half-filled shadow produces a failure
-indistinguishable from an intended change. It does not skip the pending-event, ready, or emptiness
-checks.
+⚠️ **`--allow-divergent-corpus` waives the corpus comparison, and only that.** The parity refusal
+advertises it in its own message, which puts the flag in front of an operator at the exact moment
+they are under pressure. It is permitted **only** when the source-set difference has been
+enumerated and matches a deliberate corpus change (documents genuinely added or removed). It is
+forbidden as a response to any parity failure whose cause is unknown, and a half-filled shadow
+produces a failure indistinguishable from an intended change. The generation's own host facts are
+still checked: an invalid index, or row level security that is not forced, refuses the cutover
+whatever the corpus says, because the serving store would otherwise refuse to open the generation
+the swap promoted. The pending-event, ready and emptiness checks are unchanged.
 
 ### 11. Retire, after the rollback window
 
 ⚠️ **Not immediately after step 10.** `cutover` SWAPS the slots: the old generation becomes the
 tenant's **shadow**, and `retire` refuses while the named tenant routes at that generation in
-*either* slot. Detach it from the shadow slot first, then retire.
+*either* slot. Detach it from the shadow slot and drain any pending migration events for it before retiring.
 
 ⚠️ **Retirement is DATABASE-GLOBAL.** `recall_index_generations` has no tenant column: `retire`
-checks one tenant's route and then sets `state='retired'` for the whole database, so every other
+checks one tenant's route and pending migration events, then sets `state='retired'` for the whole database, so every other
 tenant still routed at that generation is refused by the serving path immediately. Enumerate every
 tenant routed at the generation before retiring. Afterwards `set-route` rejects it as an active
 generation, so **section R no longer works as written**.
@@ -460,8 +491,8 @@ order a restore: `mark-ready` has no state guard (step 5), so
 and `set-route` will then accept it. Treat that as an incident procedure, not a rollback step:
 nothing re-validates the table, `retired_at` is left set, and the counts you pass are unchecked.
 
-⚠️ `retire` has **no state precondition**: it checks only the named tenant's two route slots, so a
-`failed` or `building` generation, which is never routed, can be retired too. Do not read the
+⚠️ `retire` has **no state precondition**. A `failed` or `building` generation can be retired if
+neither of the named tenant's route slots nor its pending migration events references it. Do not read the
 un-retire path above as safe for any generation that happens to be in state `retired` — it says
 nothing about whether that table was ever complete.
 
@@ -721,4 +752,4 @@ After the rollback window, retire the old generation:
 recall-enterprise retire g2026_07 --tenant acme
 ```
 
-Retirement is confirmed one tenant at a time, and the reason is the isolation model rather than convenience: `recall_tenant_routes` carries forced row level security keyed on the tenant, and neither the migration role nor the runtime role may enumerate every tenant's routes to prove a generation is globally unrouted. The command therefore refuses while the named tenant's route references the generation, and the serving path refuses a retired or failed generation independently, per request. That second refusal is the one that protects a request; weakening the isolation model to make a single global check possible would have cost more than it bought.
+Retirement is confirmed one tenant at a time, and the reason is the isolation model rather than convenience: `recall_tenant_routes` carries forced row level security keyed on the tenant, and neither the migration role nor the runtime role may enumerate every tenant's routes to prove a generation is globally unrouted. The command refuses while the named tenant's route or pending migration events reference the generation. The serving path refuses a retired or failed generation independently, per request. That second refusal is the one that protects a request; weakening the isolation model to make a single global check possible would have cost more than it bought.

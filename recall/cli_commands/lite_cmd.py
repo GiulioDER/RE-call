@@ -67,8 +67,11 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
                                 "RECALL_EMBEDDER that differs from the embedder the store recorded, "
                                 "which re-embeds every memo under the memo folders")
     p_refresh.add_argument("--allow-prune", action="store_true",
-                           help="accept removing the rows of more than half the indexed memos when "
-                                "their files are gone (the guard refuses it otherwise); never automatic")
+                           help="override the prune guard for this run after confirming the files "
+                                "are gone. In folders with at least five previously indexed files, "
+                                "pruning is refused at or above RECALL_MAX_PRUNE_FRACTION "
+                                "(default 0.5) of those files. Automatic refresh never overrides "
+                                "the guard.")
     p_refresh.add_argument("--wait", type=_finite_seconds, default=None,
                            help=f"seconds to queue for the write lane (default: {WAIT_ENV['write']}, "
                                 f"{DEFAULT_WAIT_S['write']:.0f})")
@@ -101,6 +104,7 @@ def _cmd_review(args: argparse.Namespace) -> None:
     import sqlite3
     from contextlib import closing
 
+    from recall.db_constants import DEFAULT_TABLE
     from recall.lite import is_lite_dsn, lite_dsn_path
     from recall.lite.setup import default_store_path
     from recall.security_policy import source_policy_configured
@@ -109,6 +113,11 @@ def _cmd_review(args: argparse.Namespace) -> None:
 
     if source_policy_configured():
         raise SystemExit("recall lite review is unavailable while a source policy is configured")
+    if args.table != DEFAULT_TABLE:
+        raise SystemExit(
+            f"recall lite review: a lite store has one table, {DEFAULT_TABLE!r}; --table "
+            f"{args.table!r} cannot be honoured. Use another sqlite:/// file instead"
+        )
 
     db = (
         args.store
@@ -124,6 +133,15 @@ def _cmd_review(args: argparse.Namespace) -> None:
         roots = sorted({_key_base(folder.resolve(), key_root) for folder in _roots(args, db)})
     try:
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as store:
+            if getattr(args, "tenant_given", False):
+                recorded = store.execute("SELECT value FROM meta WHERE key = 'tenant'").fetchone()
+                if recorded is None:
+                    raise DecisionRefused("cannot verify the Lite store's recorded tenant for --tenant")
+                if recorded != (args.tenant,):
+                    raise DecisionRefused(
+                        f"this store holds tenant {recorded[0]!r}, but --tenant names {args.tenant!r}. "
+                        "Select the matching store or omit --tenant to use this store's tenant."
+                    )
             if args.action == "list":
                 found = [proposal for root in roots for proposal in pending(root, None, store=store)]
                 print("\n".join(render(found)) if found else "no supersession proposal waits for a decision")
@@ -149,6 +167,8 @@ def _cmd_review(args: argparse.Namespace) -> None:
         print(f"rejected: {terminal_safe(args.claim)} will not be proposed again")
     if result.get("warning"):
         print(terminal_safe(result["warning"]))
+    if result["decision"] == "reconciliation_required":
+        raise SystemExit(EXIT_FAILED)
 
 
 def _finite_seconds(value: str) -> float:
@@ -245,12 +265,10 @@ def _print_report(values: dict[str, object], text: str, tenant: str | None, *, a
 
 
 def _cmd_refresh(args: argparse.Namespace) -> None:
-    from recall.lite.refresh import Outcome, check, policy_key, refresh, snapshot
-
-    from recall.lite.inspect import inspect_lite_file
-
     from recall.db_constants import DEFAULT_TABLE, DEFAULT_TENANT
     from recall.lite import is_lite_dsn, lite_dsn_path
+    from recall.lite.inspect import lite_file_meta
+    from recall.lite.refresh import Outcome, RecordedEmbedderBinding, check, policy_key, refresh, snapshot
     from recall.lite.setup import default_store_path
 
     # Refused before any store is opened: a lite store has one table, so a typed --table would
@@ -267,42 +285,43 @@ def _cmd_refresh(args: argparse.Namespace) -> None:
         args.store
         or (lite_dsn_path(args.dsn) if is_lite_dsn(args.dsn) else default_store_path(Path.cwd()))
     ).resolve()
-    # The store is opened under the tenant it records, which one file holds for good; a typed
-    # --tenant must name that one (#1448). Typed is asked of the parser, since the flag's default
-    # is `default` and a store of another tenant must refuse `--tenant default` too.
-    info = inspect_lite_file(db)
-    if info.exists and getattr(args, "tenant_given", False):
-        if info.tenant is None:
+    # A typed --tenant must match the one tenant the store records (#1448).
+    exists = db.exists()
+    meta = (lite_file_meta(db) or {}) if exists else {}
+    recorded_tenant = meta.get("tenant") or None
+    if exists and getattr(args, "tenant_given", False):
+        if recorded_tenant is None:
             raise SystemExit(
                 f"recall lite refresh: could not verify the recorded tenant for {db}; "
                 f"cannot honour --tenant {args.tenant!r}; nothing was refreshed"
             )
-        if args.tenant != info.tenant:
+        if args.tenant != recorded_tenant:
             raise SystemExit(
-                f"recall lite refresh: {db} holds tenant {info.tenant!r}; --tenant {args.tenant!r} does not "
-                f"match it. Pass --tenant {info.tenant} or omit it; nothing was refreshed"
+                f"recall lite refresh: {db} holds tenant {recorded_tenant!r}; --tenant {args.tenant!r} "
+                f"does not match it. Pass --tenant {recorded_tenant} or omit it; nothing was refreshed"
             )
-    tenant = info.tenant or DEFAULT_TENANT
+    tenant = recorded_tenant or DEFAULT_TENANT
     roots = _roots(args, db)
     budget = _budget()
     if args.check:
         policy, context = _policy(tenant)
         report = check(db, roots, policy=policy_key(policy, context), budget=budget)
-        _print_report(report.to_dict(), report.render(), info.tenant, as_json=args.json)
+        _print_report(report.to_dict(), report.render(), recorded_tenant, as_json=args.json)
         raise SystemExit(EXIT_OK if report.current else EXIT_FAILED)
-    if not info.exists or not db.exists():
+    if not exists or not db.exists():
         raise SystemExit(f"no lite store at {db}; create one with `recall setup --lite`")
 
     from recall.cli_commands import _shared
     from recall.lite import LiteStore
 
+    binding = RecordedEmbedderBinding.from_meta(meta)
     choice = _shared._lite_embedder_spec(
-        args, info.embedder_spec, db, force=args.force,
+        args, binding.spec, db, force=args.force,
         how_to_switch="pass --force to re-embed every memo with it",
-        recorded_profile=info.embedder_profile,
+        recorded_profile=binding.profile,
     )
     spec, profile, switched = choice.spec, choice.profile, choice.switched
-    name = spec or info.embedder_model
+    name = spec or binding.model
     ask = f"which embedder built {db}? Pass --embedder or set RECALL_EMBEDDER"
     if not name:
         # A wrong embedder of the same width does not raise: it ranks nonsense. So never guess.
@@ -319,15 +338,15 @@ def _cmd_refresh(args: argparse.Namespace) -> None:
                 f"{ask} (the store recorded the model {name!r}, which names no embedder)"
             ) from None
         raise
-    _shared._refuse_unbound_embedder(embedder, info.embedder_model, db, args, switched=switched)
+    _shared._refuse_unbound_embedder(embedder, binding.model, db, args, switched=switched)
     # A typed embedder the calibration is not bound to must re-embed too, or the refusal's own
     # advice (pass --embedder) would end `unchanged` on an unchanged folder.
-    rebind = info.embedder_model is not None and embedder.name != info.embedder_model
+    rebind = binding.model is not None and embedder.name != binding.model
     # A store that recorded no spec (built by an older `recall index`) records this one, which only
     # a run that reaches the write lane does; an unchanged folder would return before it (CCA BUG-003).
     # A store that recorded a spec before profiles were recorded adopts its profile the same way,
     # or every profile guard would skip it for good (CCA STAKES-001).
-    adopt = bool(spec) and (not info.embedder_spec or info.embedder_profile is None)
+    adopt = bool(spec) and (not binding.spec or binding.profile is None)
     # One walk serves both the refresh's change check and the budget warning below (CCA
     # PERF-004): the memo files are the same before and after, and the walk is the cost.
     snap = snapshot(roots)
@@ -350,8 +369,9 @@ def _cmd_refresh(args: argparse.Namespace) -> None:
             # rebind, so the binding names the new vectors.
             record_spec=spec if spec and (switched or rebind or adopt) else None,
             record_profile=profile,
+            expected_embedder_binding=binding,
         )
-    _print_report(result.to_dict(), result.render(), info.tenant, as_json=args.json)
+    _print_report(result.to_dict(), result.render(), recorded_tenant, as_json=args.json)
     _warn_if_over_budget(snap, budget)
     if result.outcome is Outcome.FAILED:
         raise SystemExit(EXIT_FAILED)

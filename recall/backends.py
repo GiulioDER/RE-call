@@ -94,20 +94,18 @@ def lite_command_refusal(args: Namespace) -> str | None:
         dsn = getattr(args, "existing_dsn", None)
         source = "--existing-dsn names"
     elif command == "schema":
-        # `apply` opens only the migration DSN; `status` and `plan` open it when given, else the
-        # serving DSN (`recall.cli_commands.schema_cmd`).
-        migration = getattr(args, "migration_dsn", None)
-        serving = getattr(args, "dsn", None)
-        dsn = migration if getattr(args, "schema_cmd", None) == "apply" else (migration or serving)
-        if migration:
+        from recall.cli_commands.schema_cmd import schema_cli_dsn
+
+        dsn = schema_cli_dsn(args)
+        if dsn is None and getattr(args, "schema_cmd", None) == "compact":
+            dsn = getattr(args, "dsn", None)
+        if getattr(args, "migration_dsn", None):
             source = "--migration-dsn names, else RECALL_MIGRATION_DSN"
     else:
         dsn = getattr(args, "dsn", None)
     if not is_lite_dsn(dsn):
         return None
     if command == "schema":
-        if getattr(args, "schema_cmd", None) == "grants":
-            return None  # prints SQL for an operator to run; opens nothing
         if getattr(args, "schema_cmd", None) == "compact":
             reason = "A lite file has no tables to repack; `recall forget --vacuum` reclaims and zeroes its freed bytes."
         else:

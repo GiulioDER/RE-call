@@ -29,7 +29,7 @@ def lite_read_meta(command: str, args: argparse.Namespace) -> dict[str, str] | N
     path = lite_dsn_path(args.dsn)
     if not path.exists():
         return None
-    meta = lite_file_meta(path)
-    if meta is None or "dim" not in meta:
-        raise SystemExit(f"{path} is not a lite store (it has no RE-call meta table); nothing was read or written")
+    meta = lite_file_meta(path, require_corpus=True)
+    if meta is None:
+        raise SystemExit(f"{path} is not a lite store with intact corpus metadata; no corpus data was read or written")
     return meta

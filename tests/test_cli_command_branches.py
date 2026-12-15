@@ -48,6 +48,34 @@ def _outcome(argv: list[str]) -> tuple[str, BaseException | None]:
     return out.getvalue(), caught
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["demo"],
+        ["code"],
+        ["index", "."],
+        ["search", "query"],
+        ["forget", "unused"],
+        ["withdraw", "unused"],
+    ],
+    ids=["demo", "code", "index", "search", "forget", "withdraw"],
+)
+def test_shared_route_commands_report_invalid_configuration(
+    monkeypatch: pytest.MonkeyPatch, command: list[str],
+) -> None:
+    """red_proofs.toml#cli-shared-runtime-route-refusal"""
+    monkeypatch.setenv("RECALL_INDEX_MODE", "invalid-mode")
+    out, caught = _outcome(
+        ["--dsn", "postgresql://localhost/unused", "--table", "scratch", *command],
+    )
+    assert isinstance(caught, SystemExit), repr(caught)
+    assert caught.code == (
+        f"recall {command[0]}: RECALL_INDEX_MODE='invalid-mode' is invalid; "
+        "expected legacy or generation"
+    )
+    assert out == ""
+
+
 def _ghost_parser(command: str | None) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="recall")
     parser.add_argument("--dsn")
@@ -56,9 +84,14 @@ def _ghost_parser(command: str | None) -> argparse.ArgumentParser:
     return parser
 
 
-def test_schema_grants_on_an_insecure_remote_dsn_prints_sql(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("broken_dotenv", [False, True], ids=["readable-dotenv", "broken-dotenv"])
+def test_schema_grants_on_an_insecure_remote_dsn_prints_sql(
+    monkeypatch: pytest.MonkeyPatch, broken_dotenv: bool,
+) -> None:
     """red_proofs.toml#cli-schema-grants-opens-no-database"""
     monkeypatch.delenv("RECALL_ALLOW_INSECURE_DSN", raising=False)
+    monkeypatch.delenv("RECALL_IGNORE_BROKEN_DOTENV", raising=False)
+    monkeypatch.setattr(cli, "_DOTENV_ERROR", OSError("dotenv unreadable") if broken_dotenv else None)
     dsn = "postgresql://recall:recall@db.example.invalid:5432/recall"
     out, caught = _outcome(["--dsn", dsn, "schema", "grants", "--role", "recall_app"])
     assert caught is None, f"schema grants was refused: {caught!r}"
@@ -283,6 +316,18 @@ def test_reasoning_proposals_refusal_is_one_line_and_exit_two(
     assert (out, err) == ("", "recall reasoning: extraction replay is not persisted\n")
 
 
+def test_reasoning_rejects_invalid_route_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#cli-shared-runtime-route-refusal"""
+    monkeypatch.setenv("RECALL_INDEX_MODE", "invalid-mode")
+    out, caught = _outcome(
+        ["--dsn", "postgresql://localhost/unused", "reasoning", "projection"],
+    )
+    assert isinstance(caught, SystemExit), repr(caught)
+    assert str(caught.code).startswith("recall reasoning: RECALL_INDEX_MODE=")
+    assert "expected legacy or generation" in str(caught.code)
+    assert out == ""
+
+
 def test_reasoning_query_refuses_a_bad_answer_setting_in_one_line(
     reasoning_fakes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -452,3 +497,21 @@ def test_an_unknown_provenance_subcommand_is_refused_by_name() -> None:
         caught = exc
     assert isinstance(caught, SystemExit), repr(caught)
     assert caught.code == "unknown provenance command 'bogus'"
+
+
+def test_cli_driver_errors_use_safe_diagnostic(monkeypatch: pytest.MonkeyPatch) -> None:
+    """See red_proofs.toml#cli-driver-errors-use-safe-diagnostic."""
+    from psycopg import OperationalError
+
+    detail = "synthetic transport detail"
+
+    def fail(_argv: list[str] | None) -> None:
+        raise OperationalError(detail)
+
+    monkeypatch.setattr(cli, "_main", fail)
+    out, caught = _outcome(["generation", "list"])
+
+    assert isinstance(caught, SystemExit), "the CLI must translate driver errors into an operator diagnostic"
+    assert caught.code == "recall: database operation failed. Check the database configuration and connection."
+    assert out == ""
+    assert caught.__suppress_context__ and caught.__cause__ is None

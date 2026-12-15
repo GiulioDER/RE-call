@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import functools
 import sys
 from collections.abc import Callable
+from functools import cache
 from typing import TYPE_CHECKING, get_args
 
 from recall.build_progress import BuildProgressReporter
@@ -148,86 +148,62 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     _lifecycle.register(generation_sub)
 
 
-def _report_drift_after_build(args: argparse.Namespace, generation_id: str) -> None:
-    """Say what the new generation did to the calibration serving this tenant, per policy.
-
-    Runs after a build reports success and **can never turn that success into a failure**. A build
-    that wrote every chunk correctly has succeeded whether or not the advisory afterwards can reach
-    a model, a query set or a database, so every failure here is logged and swallowed. The opposite
-    choice would make a corpus unbuildable because a monitor was misconfigured.
-
-    `RECALL_AUTO_CALIBRATE` decides how far this goes:
-
-    * `off` does nothing at all, including opening a connection;
-    * `warn`, the default, reports and leaves the decision to the operator;
-    * `auto` re-establishes the calibration by carrying the threshold forward, or refitting it on
-      the same stored labelled evidence when the threshold has to move.
-
-    ⚠️ **The probe runs here, and the screen alone would not be enough.** A build is exactly the
-    moment the new generation IS indexed, so the decisive check is available for the price of one
-    retrieval per labelled query; declining to spend that would report a screen result at the one
-    moment a real answer was cheap.
-    """
+def _report_drift_after_validation(
+    args: argparse.Namespace, manager: GenerationManager, generation_id: str,
+) -> tuple[str, ...]:
+    """Apply the drift policy before returning lines for the CLI to print."""
     from recall.drift import AutoCalibrationMode
 
     try:
         mode = AutoCalibrationMode.from_env()
     except ValueError as exc:
         print(f"drift: {exc}", file=sys.stderr)
-        return
+        return ()
     if mode is AutoCalibrationMode.OFF:
-        return
+        return ()
 
-    from recall.calibration_v2 import CalibrationRepository
+    from recall.calibration_v2 import CalibrationRepository, _require_runtime_embedder
     from recall.drift import auto_recalibrate, evaluate_drift
 
-    # Memoised, and passed as a FACTORY rather than as an embedder. Two properties at once:
-    # `evaluate_drift` calls it only if it reaches the probe, so a build whose delta is under the
-    # screen loads no model at all; and when both the probe and the automatic recalibration below
-    # need one, they get the same instance rather than two loads of the same weights.
-    @functools.cache
-    def build_embedder() -> Embedder:
-        return _make_embedder(args.embedder)
+    @cache
+    def make_embedder() -> Embedder:
+        try:
+            embedder = _make_embedder(args.embedder)
+        except SystemExit as exc:
+            raise RuntimeError(f"the embedder could not be built: {exc}") from exc
+        with manager._connect() as conn:
+            _, pipeline = manager._load_identity(conn, generation_id)
+        _require_runtime_embedder(pipeline, embedder)
+        return embedder
 
-    repository = CalibrationRepository(args.dsn, args.tenant)
     try:
+        repository = CalibrationRepository(args.dsn, args.tenant)
         report = evaluate_drift(
             repository,
             generation_id=generation_id,
-            embedder=build_embedder,
+            embedder=make_embedder,
         )
-    except Exception as exc:  # noqa: BLE001 - see the docstring: advice never fails a build  # BROAD-CATCH: fail-open
+    except Exception as exc:  # noqa: BLE001 (the advisory cannot undo committed validation)  # BROAD-CATCH: fail-open
         print(f"drift: could not measure drift for {generation_id}: {exc}", file=sys.stderr)
-        return
-    print()
-    print(report.format())
-    if mode is AutoCalibrationMode.WARN or not report.needs_action:
-        if report.needs_action:
-            print()
-            print(
-                "RECALL_AUTO_CALIBRATE=auto would re-establish this automatically; "
-                f"or run `recall --tenant {args.tenant} calibration auto "
-                f"--generation {generation_id}`"
-            )
-        return
-    try:
-        outcome = auto_recalibrate(repository, generation_id, build_embedder())
-    except Exception as exc:  # noqa: BLE001 - as above  # BROAD-CATCH: fail-open
-        print(f"drift: automatic recalibration failed for {generation_id}: {exc}", file=sys.stderr)
-        return
-    print()
-    print(f"auto-calibrate: {outcome.action} ({outcome.reason})")
+        return ()
 
+    outcome = None
+    if mode is AutoCalibrationMode.AUTO:
+        try:
+            outcome = auto_recalibrate(repository, generation_id, make_embedder)
+        except Exception as exc:  # noqa: BLE001 (the advisory cannot undo committed validation)  # BROAD-CATCH: fail-open
+            print(f"drift: automatic recalibration failed for {generation_id}: {exc}", file=sys.stderr)
 
-def _report_stated_facts(count: int) -> None:
-    """What an activation recorded from the facts its memos state, the way `gc` reports retractions."""
-    if count > 0:
-        print(f"stated facts: {count} recorded")
-    elif count < 0:
-        print(
-            "WARNING: recording the facts the memos state failed; "
-            "`recall generation stated-facts` retries it"
-        )
+    lines = ("", report.format())
+    if mode is AutoCalibrationMode.WARN and report.needs_action:
+        return (*lines, "", (
+            "RECALL_AUTO_CALIBRATE=auto would re-establish this automatically; "
+            f"or run `recall --tenant {args.tenant} calibration auto "
+            f"--generation {generation_id}`"
+        ))
+    if outcome is not None:
+        return (*lines, "", f"auto-calibrate: {outcome.action} ({outcome.reason})")
+    return lines
 
 
 def _cmd_generation(args: argparse.Namespace) -> None:
@@ -240,6 +216,7 @@ def _cmd_generation(args: argparse.Namespace) -> None:
         "rescue": _cmd_rescue,
         "rollback": _cmd_rollback,
         "promote": _cmd_promote,
+        "validate": _cmd_validate,
     }
     handlers.get(args.generation_cmd, _cmd_build)(args, manager)
 
@@ -274,15 +251,23 @@ def _cmd_rescue(args: argparse.Namespace, manager: GenerationManager) -> None:
 
 
 def _cmd_rollback(args: argparse.Namespace, manager: GenerationManager) -> None:
-    _lifecycle._cmd_rollback(args, manager, _rescue_embedder, _report_stated_facts)
+    _lifecycle._cmd_rollback(args, manager, _rescue_embedder)
 
 
 def _cmd_promote(args: argparse.Namespace, manager: GenerationManager) -> None:
-    _lifecycle._cmd_promote(args, manager, _rescue_embedder, _report_stated_facts)
+    _lifecycle._cmd_promote(args, manager, _rescue_embedder)
+
+
+def _cmd_validate(args: argparse.Namespace, manager: GenerationManager) -> None:
+    result = manager.validate(args.generation_id)
+    drift_lines = _report_drift_after_validation(args, manager, result.generation_id)
+    print(f"ready {result.generation_id}: {result.sources} sources, {result.chunks} chunks")
+    for line in drift_lines:
+        print(line)
 
 
 def _cmd_build(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation build`: read the manifest, build the generation, then report drift."""
+    """`recall generation build`: read the manifest and build the generation."""
     from recall.generation_build import build_generation
 
     manifest, reader = _read_manifest(args, manager.environment)
@@ -315,18 +300,27 @@ def _cmd_build(args: argparse.Namespace, manager: GenerationManager) -> None:
     print(
         f"built {generation_stats.generation_id}: {generation_stats.objects} objects, "
         f"{generation_stats.chunks} chunks, {generation_stats.reused_objects} objects "
-        f"reused; run `recall generation validate {generation_stats.generation_id}`"
+        "reused; run `recall --tenant TENANT generation validate GENERATION_ID` with "
+        f"tenant {args.tenant!r} and generation {generation_stats.generation_id!r}, "
+        "using the same database selection"
     )
-    _report_drift_after_build(args, generation_stats.generation_id)
+
+
+def _decode_manifest(data: bytes, *, command: str) -> IndexManifestV1:
+    from recall.lineage import IndexManifestV1
+
+    try:
+        return IndexManifestV1.from_json(data)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise SystemExit(f"{command}: {exc}") from exc
 
 
 def _read_manifest(
     args: argparse.Namespace, environment: str
 ) -> tuple[IndexManifestV1, ObjectReader]:
     """The build's manifest, verified as its pins allow, and the reader for its objects."""
-    from recall.lineage import IndexManifestV1, ManifestObjectV1
+    from recall.lineage import ManifestObjectV1
     from recall.manifest import (
-        ExtractingS3ObjectReader,
         S3ObjectReader,
         reader_for_manifest,
     )
@@ -334,7 +328,6 @@ def _read_manifest(
     # The reader is chosen AFTER the manifest is known, not before. Building the S3 reader
     # up front needs boto3 and RECALL_S3_ALLOWLIST, so a local-only user hit an S3
     # configuration error while doing nothing that involved S3.
-    reader: ObjectReader | None = None
     if args.manifest.startswith("s3://"):
         if (
             args.manifest_version_id is None
@@ -354,19 +347,22 @@ def _read_manifest(
         )
         # An s3:// manifest needs the S3 reader to fetch the manifest itself.
         base_reader = S3ObjectReader.from_environment()
-        manifest = IndexManifestV1.from_json(base_reader.fetch(reference).data)
-        reader = ExtractingS3ObjectReader(base_reader)
-    else:
-        manifest_data = _verify_local_manifest(
-            args.manifest,
-            sha256=args.manifest_sha256,
-            size=args.manifest_size,
-            environment=environment,
+        manifest = _decode_manifest(
+            base_reader.fetch(reference).data, command="recall generation build",
         )
-        manifest = IndexManifestV1.from_json(manifest_data)
-    if reader is None:
-        reader = reader_for_manifest(manifest)
-    return manifest, reader
+        reader = reader_for_manifest(
+            manifest, s3_factory=lambda: base_reader, required_scheme="s3",
+        )
+        return manifest, reader
+
+    manifest_data = _verify_local_manifest(
+        args.manifest,
+        sha256=args.manifest_sha256,
+        size=args.manifest_size,
+        environment=environment,
+    )
+    manifest = _decode_manifest(manifest_data, command="recall generation build")
+    return manifest, reader_for_manifest(manifest)
 
 
 def _build_request(args: argparse.Namespace) -> BuildRequest:

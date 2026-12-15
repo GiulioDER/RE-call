@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from recall.calibration_v2 import CalibrationStatus
-from recall.lite.store import LATEST_CALIBRATION_ORDER, generation_id_for
+from recall.lite.store import LATEST_CALIBRATION_ORDER, SCHEMA_VERSION, generation_id_for
 
 __all__ = ["LiteFileReport", "inspect_lite_file"]
 
@@ -94,6 +94,10 @@ class _ReadOnlyCorpus:
     def lite_generation_id(self) -> str:
         return generation_id_for(self._fingerprint)
 
+    def embedding_fingerprints(self) -> frozenset[str | None]:
+        rows = self._conn.execute("SELECT DISTINCT json_extract(metadata, '$.lite_embedding_fingerprint') FROM chunks")
+        return frozenset(value if isinstance(value, str) and value else None for (value,) in rows)
+
     def source_manifest(self) -> dict[str, str]:
         from recall.lite.calibration import source_digests
 
@@ -131,23 +135,48 @@ class _ReadOnlyCorpus:
         return float((self._vectors @ _normalize(q)).max())
 
 
-def lite_file_meta(path: str | Path) -> dict[str, str] | None:
+def lite_file_meta(path: str | Path, *, require_corpus: bool = False) -> dict[str, str] | None:
     """A lite file's `meta` table, read over a read-only connection; None when it has none.
 
     For a command that needs only the width or the tenant: `inspect_lite_file` also reads and
     hashes every chunk and verifies the latest calibration, and opening a `LiteStore` would write
-    a lite schema into a file that is not one.
+    a lite schema into a file that is not one. Use require_corpus before opening a file for
+    a metadata-only CLI read. The core schema and identity suffice for older Lite files.
     """
     try:
         conn = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     except sqlite3.Error:
         return None
     try:
-        return {str(key): str(value) for key, value in conn.execute("SELECT key, value FROM meta").fetchall()}
-    except sqlite3.Error:
+        if require_corpus:
+            conn.execute("BEGIN")
+        meta = {str(key): str(value) for key, value in conn.execute("SELECT key, value FROM meta")}
+        if not require_corpus:
+            return meta
+        dim = int(meta.get("dim", "0"))
+        if dim < 1 or meta.get("dim") != str(dim) or not meta.get("tenant"):
+            return None
+        if meta.get("schema_version") != SCHEMA_VERSION:
+            return None
+        if conn.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'chunks')"
+        ).fetchone() != (2,):
+            return None
+        conn.execute(
+            "SELECT rowid, id, source, text, metadata, embedding, indexed_at, first_indexed_at "
+            "FROM chunks LIMIT 0"
+        )
+        return meta
+    except (sqlite3.Error, ValueError):
         return None
     finally:
         conn.close()
+
+
+def _chunk_rows(conn: sqlite3.Connection, include_timestamps: bool) -> list[tuple]:
+    if include_timestamps:
+        return conn.execute("SELECT id, text, source, embedding, first_indexed_at, indexed_at FROM chunks").fetchall()
+    return conn.execute("SELECT id, text, source, embedding FROM chunks").fetchall()
 
 
 def inspect_lite_file(path: str | Path, *, include_timestamps: bool = False) -> LiteFileReport:
@@ -158,6 +187,7 @@ def inspect_lite_file(path: str | Path, *, include_timestamps: bool = False) -> 
         bound_from_meta,
         carry_forward,
         fitted_for_another_model,
+        fitted_for_another_profile,
     )
     from recall.lite.store import corpus_fingerprint_of
 
@@ -184,12 +214,7 @@ def inspect_lite_file(path: str | Path, *, include_timestamps: bool = False) -> 
             embedder_spec=meta.get("embedder_spec"),
             embedder_profile=meta.get("embedder_profile"),
         )
-        if include_timestamps:
-            rows = conn.execute(
-                "SELECT id, text, source, embedding, first_indexed_at, indexed_at FROM chunks"
-            ).fetchall()
-        else:
-            rows = conn.execute("SELECT id, text, source, embedding FROM chunks").fetchall()
+        rows = _chunk_rows(conn, include_timestamps)
         latest = conn.execute(f"SELECT payload FROM calibrations {LATEST_CALIBRATION_ORDER} LIMIT 1").fetchone()  # noqa: S608  # a module constant
     except sqlite3.Error as exc:
         conn.close()
@@ -216,16 +241,20 @@ def inspect_lite_file(path: str | Path, *, include_timestamps: bool = False) -> 
                 return replace(report, error=f"the stored calibration does not verify: {exc}")
             threshold, separability, calibrated_at = artifact.threshold, artifact.separability, artifact.created_at
             bound = bound_from_meta(meta)
-            if fitted_for_another_model(bound, artifact):
+            corpus = _ReadOnlyCorpus(
+                conn, str(meta.get("tenant", "")), dim, rows, fingerprint, str(latest[0]), meta
+            )
+            model_mismatch = fitted_for_another_model(bound, artifact)
+            if model_mismatch or fitted_for_another_profile(
+                corpus.embedding_fingerprints(), artifact
+            ):
                 # Search refuses such a fit (`recall.lite.calibration.resolve`); the report must not
                 # call it current, and says which model it was fitted for (CCA DOC-001).
                 status = CalibrationStatus.STALE
-                stale_for_model = str(artifact.embedder_identity.get("model"))
+                if model_mismatch:
+                    stale_for_model = str(artifact.embedder_identity.get("model"))
             elif artifact.corpus_fingerprint != fingerprint:
                 status = CalibrationStatus.STALE
-                corpus = _ReadOnlyCorpus(
-                    conn, str(meta.get("tenant", "")), dim, rows, fingerprint, str(latest[0]), meta
-                )
                 carried = carry_forward(corpus, artifact)
                 if carried.artifact is not None:
                     status, separability = CalibrationStatus.CERTIFIED, carried.artifact.separability

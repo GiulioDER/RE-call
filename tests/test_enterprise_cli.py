@@ -328,7 +328,9 @@ def test_parity_refuses_two_empty_generations_instead_of_passing_vacuously(cli, 
     `--allow-divergent-corpus` branch, so an empty shadow was never promotable. And emptiness is
     not the only vacuous green here: `source_raw_hashes()` coalesces an absent content hash to the
     empty string, so two generations whose rows all lack one compare equal while certifying
-    nothing. That mode is gated in `benchmarks/check_generation_parity.py`, not here.
+    nothing. That mode is not detected here; the control that catches it lives in
+    `benchmarks/check_generation_parity.py`, which ships in neither the wheel nor the sdist, so it
+    exists only in a repository checkout.
 
     This asserts the REASON, not just the exit code: a non-zero that arrived because the stores
     failed to open, or because RLS was not forced, would satisfy a bare `!= 0` while leaving the
@@ -568,6 +570,70 @@ def test_status_reports_generations_routes_and_outbox_depth(cli, capsys) -> None
     assert report["control_plane_ledger"] == "control plane ledger is current"
 
 
+def test_status_reads_registry_route_and_outbox_in_one_snapshot(cli, capsys, monkeypatch) -> None:
+    """red_proofs.toml#enterprise-status-mixed-snapshot"""
+    import json
+
+    assert cli.run("set-route", cli.tenant, cli.active_id) == 0
+    original_generation = ControlPlane._generation
+    updated = False
+
+    def change_route_after_reading_registry(row):
+        nonlocal updated
+        generation = original_generation(row)
+        if generation.generation_id == cli.active_id and not updated:
+            updated = True
+            cli.control.set_generation_state(cli.shadow_id, "ready")
+            cli.control.set_route(cli.tenant, cli.shadow_id)
+            cli.control.append_event(
+                cli.tenant, uuid.uuid4().hex, "forget",
+                {"active_generation": cli.shadow_id, "sources": ["old.md"]},
+            )
+        return generation
+
+    monkeypatch.setattr(ControlPlane, "_generation", staticmethod(change_route_after_reading_registry))
+    assert cli.run("status", "--tenant", cli.tenant, "--json") == 0
+
+    report = json.loads(capsys.readouterr().out)
+    generations = {generation["generation_id"]: generation for generation in report["generations"]}
+    assert updated
+    assert generations[cli.shadow_id]["state"] == "building"
+    assert report["route"]["active"] == cli.active_id
+    assert report["pending_event_count"] == 0
+    assert cli.control.route_summary(cli.tenant)["active"] == cli.shadow_id
+    assert cli.control.pending_count(cli.tenant) == 1
+
+
+def test_tenant_status_reports_an_unusable_routed_generation(cli, capsys) -> None:
+    """red_proofs.toml#enterprise-status-validates-routed-physical-table"""
+    import json
+
+    cli.run("set-route", cli.tenant, cli.active_id, "--shadow-generation", cli.shadow_id)
+    legacy_table = f"BadTable_{uuid.uuid4().hex[:6]}"
+    with psycopg.connect(cli.dsn, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE recall_index_generations SET physical_table = %s WHERE generation_id = %s",
+            (legacy_table, cli.shadow_id),
+        )
+
+    with pytest.raises(ValueError, match="physical table must match"):
+        cli.control.route(cli.tenant)
+    try:
+        outcome: int | ValueError = cli.run("status", "--tenant", cli.tenant, "--json")
+    except ValueError as exc:
+        outcome = exc
+    assert outcome == 0, f"status rejected the legacy generation it should report: {outcome}"
+    report = json.loads(capsys.readouterr().out)
+    assert report["route"]["active"] == cli.active_id
+    assert report["route"]["shadow"] == cli.shadow_id
+    assert report["route"]["updated_at"]
+    assert report["pending_event_count"] == 0
+    assert any(
+        item["generation_id"] == cli.shadow_id and item["physical_table"] == legacy_table
+        for item in report["invalid_generations"]
+    )
+
+
 def test_status_never_prints_a_pending_events_payload(cli, capsys) -> None:
     """A status command is not a retrieval path.
 
@@ -630,3 +696,21 @@ def test_documented_replay_recovery_lists_pending_events(cli, capsys):
     args = [cli.tenant if value == "TENANT" else value for value in command.split()[1:]]
     assert cli.run(*args) == 0
     assert "pending events: 1" in capsys.readouterr().out
+
+
+def test_retire_refuses_a_detached_generation_until_pending_replay_finishes(cli) -> None:
+    """red_proofs.toml#cli-enterprise-retire-pending-generation"""
+    cli.run("set-route", cli.tenant, cli.active_id, "--shadow-generation", cli.shadow_id)
+    event = _pending_index_event(cli, ["draft.md"])
+    cli.run("set-route", cli.tenant, cli.active_id)
+
+    refusal = ""
+    try:
+        cli.run("retire", cli.shadow_id, "--tenant", cli.tenant)
+    except RuntimeError as exc:
+        refusal = str(exc)
+    assert "pending migration" in refusal
+    assert cli.control.pending_count(cli.tenant) == 1
+
+    cli.control.complete_event(cli.tenant, event, shadow_count=1)
+    assert cli.run("retire", cli.shadow_id, "--tenant", cli.tenant) == 0

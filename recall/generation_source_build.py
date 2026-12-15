@@ -63,6 +63,18 @@ from recall.types import Chunk
 
 _log = get_logger("generations")
 
+
+def lock_generation_publication(conn: psycopg.Connection, tenant_id: str, *, shared: bool) -> None:
+    """Lock a publisher's transaction or GC's dedicated autocommit connection for one tenant."""
+    key = f"recall-generation-publication\x1f{tenant_id}"
+    if shared:
+        conn.execute("SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))", (key,))
+    else:
+        # The ledger writes through another connection. Keep this dedicated session alive until
+        # it closes, without leaving an idle transaction open while the ledger commits.
+        conn.execute("SET idle_session_timeout = 0; SET lock_timeout = '20s'")
+        conn.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (key,))
+
 Chunker = Callable[[str], list[str]]
 
 DEFAULT_TABLE_MAX_CHARS = 800
@@ -592,6 +604,7 @@ class GenerationSourceBuildMixin:
         provenance: dict | None,
     ) -> int:
         """Copy one source's chunks from `source_generation` into `generation_id`."""
+        lock_generation_publication(conn, self.tenant_id, shared=True)
         copied = conn.execute(
             "INSERT INTO recall_chunks_v1 "
             "(tenant_id, generation_id, chunk_id, source_uri, object_version_id, "
@@ -783,6 +796,7 @@ class GenerationSourceBuildMixin:
         if len(chunks) != len(embeddings):
             raise GenerationError("chunk and embedding counts do not match")
         first_seen, unchanged_first = self._first_indexed_by_ordinal(conn, source_uri, source_sha256)
+        lock_generation_publication(conn, self.tenant_id, shared=True)
         # One `executemany` rather than one round trip per chunk: psycopg pipelines it, and the
         # statement and rows are exactly those the per-chunk loop sent.
         with conn.cursor() as cur:

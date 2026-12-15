@@ -7,7 +7,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 from collections.abc import Callable
 from urllib.request import url2pathname
 from urllib.parse import unquote, urlsplit
@@ -450,11 +450,17 @@ class ExtractingS3ObjectReader:
         return tuple(self._base.fetch(entry) for entry in manifest.objects)
 
 
+def require_manifest_objects(manifest: IndexManifestV1) -> None:
+    if not manifest.objects:
+        raise ValueError("manifest has no objects, so no reader can be chosen for it")
+
+
 def reader_for_manifest(
     manifest: IndexManifestV1,
     *,
     local_roots: "tuple[Path, ...] | list[Path] | None" = None,
     s3_factory: "Callable[[], ObjectReader] | None" = None,
+    required_scheme: Literal["s3"] | None = None,
 ) -> ObjectReader:
     """Pick the reader the manifest's objects actually need.
 
@@ -469,9 +475,7 @@ def reader_for_manifest(
 
     `s3_factory` is injectable so the choice can be tested without boto3 or an allowlist.
     """
-    if not manifest.objects:
-        raise ValueError("manifest has no objects, so no reader can be chosen for it")
-
+    require_manifest_objects(manifest)
     schemes = {urlsplit(entry.uri).scheme for entry in manifest.objects}
     if len(schemes) > 1:
         raise ValueError(
@@ -481,6 +485,8 @@ def reader_for_manifest(
         )
 
     scheme = schemes.pop()
+    if required_scheme is not None and scheme != required_scheme:
+        raise ValueError("an S3 manifest must contain only S3 objects")
     if scheme == "file":
         if local_roots is not None:
             return ExtractingLocalObjectReader(local_roots)

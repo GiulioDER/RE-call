@@ -101,6 +101,24 @@ def test_an_original_is_kept_once_under_its_digest_and_the_row_holds_no_bytes(
         assert "base64" not in repr(chunk.metadata) and payload not in chunk.metadata.values()
 
 
+def test_lite_image_rows_record_the_embedding_fingerprint(tmp_path: Path) -> None:
+    """red_proofs.toml#image-lite-embedding-fingerprint"""
+    from recall.embeddings import EmbeddingProfile
+    from recall.lite import LiteStore
+
+    class ImageEmbedder(_Embedder):
+        profile = EmbeddingProfile(
+            profile_id="test-image", model_name="test-image", artifact_digest="test-digest",
+            dimension=2, query_mode="test", passage_mode="test", normalization="test",
+        )
+
+    embedder = ImageEmbedder()
+    memory = ImageMemory(payload=_png(), media_type="image/png", source="photo.png")
+    with LiteStore(tmp_path / "images.db", dim=2, tenant=MULTIMODAL_TENANT) as store:
+        assert remember_images(store, embedder, [memory], object_root=_root(tmp_path)) == 1
+        assert store.embedding_fingerprints() == {embedder.profile.fingerprint()}
+
+
 def test_bytes_that_are_not_their_declared_image_are_refused_before_anything_is_written(
     tmp_path: Path,
 ) -> None:

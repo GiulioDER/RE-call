@@ -46,7 +46,8 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 
 - Only a single-valued predicate can be probed; the registry refuses a probe of a set or event
   predicate, since one observed email does not refute another.
-- A probe runs at most once a minute; a second call within the minute records nothing and says so.
+- The server reserves each probe attempt for one minute. Concurrent calls and retries after a
+  failed measurement receive a cooldown refusal during that minute.
 - An expired observation keeps what it refuted, but judges no claim recorded after it expired.
 - A signed observation is accepted within five minutes of its measurement and only once; run
   `recall observe` again rather than resending old text.

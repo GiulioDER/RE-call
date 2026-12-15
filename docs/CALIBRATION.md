@@ -260,6 +260,8 @@ recall --tenant acme calibration drift --generation gen_child
 recall --tenant acme calibration drift --path ./docs --strict
 ```
 
+Use `--glob` only with `--path` to select files from that directory. With `--no-probe`, a fired screen yields at most `recalibrate_recommended`. `--strict` exits with status 1 on a recommendation.
+
 Two tiers, and which one produced the verdict is always visible in the output.
 
 | Tier | Cost | What it establishes |
@@ -297,13 +299,13 @@ not that a large delta is safe.
 
 ### Automatic recalibration
 
-`RECALL_AUTO_CALIBRATE` decides how far a build is allowed to act on what it finds.
+`RECALL_AUTO_CALIBRATE` decides what happens after a successful `recall generation validate`, once the generation can be scored. Use the same embedder configuration as the build.
 
-| value | after a generation build |
+| value | after generation validation |
 |---|---|
-| `off` | nothing, including opening a connection |
+| `off` | no drift check or recalibration |
 | `warn` (default) | measure drift, print the report, leave the decision to the operator |
-| `auto` | additionally re-establish the calibration |
+| `auto` | additionally re-establish the calibration for a new generation, including when drift is stable |
 
 Under `auto`, two paths are tried cheapest first, and **neither loosens certification**:
 
@@ -317,7 +319,7 @@ recall --tenant acme calibration auto --generation gen_child
 
 It **will not invent a first calibration**. A tenant with no published artifact reports `skipped`,
 because deciding what the labelled questions should be is not a decision to make unattended, and a
-post-build hook that failed on every fresh install is a hook that gets removed. For the same reason
+post-validation hook that failed on every fresh install is a hook that gets removed. For the same reason
 a missing calibration reports `unknown` rather than `stable`: an uncalibrated tenant has zero
 measured drift by every arithmetic definition, and calling that stable would say a threshold which
 does not exist is holding up fine.
@@ -333,7 +335,7 @@ recall --tenant acme --embedder <the generation's embedder> calibration import c
 ```
 
 Exports include the versioned artifact, reusable labels, artifact checksum, and a checksum over the
-whole bundle. Import verifies both checksums, the tenant, generation lineage, embedder identity, and
+whole bundle. Export stages the complete bundle before replacing an existing file, using the same atomic output rules as `recall manifest create`. Import verifies both checksums, the tenant, generation lineage, embedder identity, and
 query-set digest. None of that authenticates a bundle (the checksums are unkeyed), so import also:
 
 - requires **your own labelled query set** with `--labels`, which must be the set the bundle was

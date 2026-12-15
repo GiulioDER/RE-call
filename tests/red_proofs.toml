@@ -834,6 +834,56 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "backup-create-requires-snapshot-encryption"
+label = "backup create continues without affirmative snapshot encryption"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.create_snapshot"
+recorded = "2026-12-13"
+find = "        if snapshot.get(\"StorageEncrypted\") is not True:\n            identifier = snapshot.get(\"DBClusterSnapshotIdentifier\") or snapshot_identifier\n            raise BackupEncryptionError(f\"Cannot confirm encryption for snapshot {identifier!r}.\")\n"
+replace = ""
+tests = ["tests/test_production_resilience.py::test_backup_create_requires_encryption_before_receipt[snapshot-unencrypted]", "tests/test_production_resilience.py::test_backup_create_requires_encryption_before_receipt[snapshot-unknown]"]
+
+[[proof]]
+id = "backup-create-requires-source-encryption"
+label = "backup create continues without affirmative source encryption"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.create_snapshot"
+recorded = "2026-12-13"
+find = "        if self.status(cluster_identifier).get(\"storage_encrypted\") is not True:\n            raise BackupEncryptionError(f\"Cannot confirm encryption for source cluster {cluster_identifier!r}.\")\n"
+replace = ""
+tests = ["tests/test_production_resilience.py::test_backup_create_requires_encryption_before_receipt[source-unencrypted]", "tests/test_production_resilience.py::test_backup_create_requires_encryption_before_receipt[source-unknown]"]
+
+[[proof]]
+id = "backup-empty-receipt-destination-is-refused"
+label = "explicit empty destination reaches backup snapshot creation"
+target = "recall/cli_commands/backup_cmd.py"
+symbol = "_receipt_destination"
+find = "    if not value.strip():\n        raise argparse.ArgumentTypeError(\"must not be blank\")\n"
+replace = ""
+tests = ["tests/test_production_resilience.py::test_backup_create_refuses_an_explicitly_empty_receipt_destination[empty-bucket]","tests/test_production_resilience.py::test_backup_create_refuses_an_explicitly_empty_receipt_destination[empty-key]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "backup-empty-restore-time-is-refused"
+label = "explicit empty restore time reaches the backup manager"
+target = "recall/cli_commands/backup_cmd.py"
+symbol = "register"
+find = "type=_restore_timestamp, default=None"
+replace = "default=None"
+tests = ["tests/test_production_resilience.py::test_backup_restore_refuses_an_explicitly_empty_time"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "backup-restore-confirmation-is-required"
+label = "backup restore reaches the manager without explicit confirmation"
+target = "recall/cli_commands/backup_cmd.py"
+symbol = "register"
+find = 'restore.add_argument("--confirm", choices=["RESTORE_NEW_CLUSTER"], required=True)'
+replace = 'restore.add_argument("--confirm", choices=["RESTORE_NEW_CLUSTER"], default=None)'
+tests = ["tests/test_production_resilience.py::test_backup_restore_requires_confirmation_before_opening_manager"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "base-any-base-result-is-broken"
 label = "a row the base kills is still reported broken on base"
 target = "scripts/red_proof/base.py"
@@ -1130,6 +1180,26 @@ db = true
 recorded = "2026-12-01"
 
 [[proof]]
+id = "calibration-auto-rescue-before-output"
+label = "calibration output failure prevents rescue after publication"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_cmd_auto"
+find = "    if outcome.published:\n        _rescue_after_publish(args, args.generation, make_embedder)\n    if args.json:\n        print(json.dumps(outcome.to_dict(), indent=2))\n    else:\n        print(f\"action: {outcome.action}\")\n        print(f\"calibration: {outcome.calibration_id or 'none'}\")\n        print(f\"published: {'yes' if outcome.published else 'no'}\")\n        print(f\"reason: {outcome.reason}\")\n"
+replace = "    if args.json:\n        print(json.dumps(outcome.to_dict(), indent=2))\n    else:\n        print(f\"action: {outcome.action}\")\n        print(f\"calibration: {outcome.calibration_id or 'none'}\")\n        print(f\"published: {'yes' if outcome.published else 'no'}\")\n        print(f\"reason: {outcome.reason}\")\n    if outcome.published:\n        _rescue_after_publish(args, args.generation, make_embedder)\n"
+tests = ["tests/test_calibration_cli_dispatch.py::test_auto_rebuilds_rescue_when_publication_output_fails[text]", "tests/test_calibration_cli_dispatch.py::test_auto_rebuilds_rescue_when_publication_output_fails[json]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-auto-skips-before-loading-embedder"
+label = "auto loads an embedder before checking whether it can do any work"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_cmd_auto"
+find = "        make_embedder,\n        publish=args.publish,"
+replace = "        make_embedder(),\n        publish=args.publish,"
+tests = ["tests/test_calibration_cli_dispatch.py::test_calibration_auto_skips_without_loading_an_embedder[no-parent]", "tests/test_calibration_cli_dispatch.py::test_calibration_auto_skips_without_loading_an_embedder[already-bound]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "calibration-carry-forward-overflow-is-named"
 label = "an overflowing carry-forward delta raises a named refusal"
 target = "recall/calibration_v2_artifact.py"
@@ -1140,6 +1210,16 @@ tests = [
     "tests/test_calibration_v2_hunt_fixes.py::test_a_carry_forward_rejects_an_integer_that_overflows_float_validation",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "calibration-carry-forward-rescue-before-output"
+label = "calibration output failure prevents rescue after publication"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_cmd_carry_forward"
+find = "        _rescue_after_publish(args, artifact.generation_id, lambda: embedder)\n        print(f\"published: {artifact.calibration_id}\")\n"
+replace = "        print(f\"published: {artifact.calibration_id}\")\n        _rescue_after_publish(args, artifact.generation_id, lambda: embedder)\n"
+tests = ["tests/test_calibration_cli_dispatch.py::test_carry_forward_rebuilds_rescue_when_publication_output_fails"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "calibration-cumulative-delta-covers-current-step"
@@ -1168,8 +1248,8 @@ id = "calibration-dispatch-auto-rescue-on-publish"
 label = "recall calibration auto rebuilds the atomic rescue for an outcome it did not publish"
 target = "recall/cli_commands/calibration_cmd.py"
 symbol = "_cmd_auto"
-find = "    if outcome.published:\n        _rescue_after_publish(args, args.generation)\n"
-replace = "    if outcome.action != \"failed\":\n        _rescue_after_publish(args, args.generation)\n"
+find = "    if outcome.published:\n        _rescue_after_publish(args, args.generation, make_embedder)\n"
+replace = "    if outcome.action != \"failed\":\n        _rescue_after_publish(args, args.generation, make_embedder)\n"
 tests = ["tests/test_calibration_cli_dispatch.py::test_auto_prints_its_outcome_as_text[skipped]"]
 recorded = "2026-12-09"
 
@@ -1184,6 +1264,66 @@ tests = [
     "tests/test_calibration_cli_dispatch.py::test_carry_forward_reports_the_inherited_threshold_under_the_default_bounds",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "calibration-drift-rejects-generation-glob"
+label = "generation drift silently ignores an explicit glob"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_cmd_drift"
+find = "    if args.path is None and args.glob is not None:\n        raise SystemExit(\"--glob requires --path\")\n"
+replace = ""
+tests = ["tests/test_calibration_cli_dispatch.py::test_cli_drift_refuses_explicit_glob_without_path[custom]", "tests/test_calibration_cli_dispatch.py::test_cli_drift_refuses_explicit_glob_without_path[default]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-drift-rejects-mismatched-embedder"
+label = "drift scores a generation with the wrong model"
+target = "recall/calibration_v2.py"
+symbol = "CalibrationRepository.score_query_set"
+find = "        with self._connect() as conn:\n            lineage = self._generation(conn, generation_id)\n        pipeline = PipelineIdentity.from_dict(lineage.pipeline_identity)\n        _require_runtime_embedder(pipeline, embedder)\n\n        store = GenerationStore(self.dsn, embedder.dim, tenant=self.tenant_id)"
+replace = "        store = GenerationStore(self.dsn, embedder.dim, tenant=self.tenant_id)"
+tests = ["tests/test_cli_input_diagnostics.py::test_manual_drift_reports_a_same_width_embedder_mismatch"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-drift-reports-invalid-screen-delta"
+label = "CLI forwards invalid screen fractions to drift scoring"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_add_drift_parser"
+find = "        \"--screen-delta\",\n        type=_screen_delta,"
+replace = "        \"--screen-delta\",\n        type=float,"
+tests = ["tests/test_cli_input_diagnostics.py::test_drift_reports_invalid_screen_delta[out-of-range]", "tests/test_cli_input_diagnostics.py::test_drift_reports_invalid_screen_delta[nonfinite]", "tests/test_calibration_cli_parser_tree.py::test_the_calibration_parser_tree_is_unchanged"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-drift-reports-nonnumeric-screen-delta"
+label = "drift parser exposes a private type name on a nonnumeric fraction"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_screen_delta"
+find = "    except ValueError as exc:\n        raise argparse.ArgumentTypeError(error_message) from exc"
+replace = "    except ValueError:\n        raise"
+tests = ["tests/test_cli_input_diagnostics.py::test_drift_reports_invalid_screen_delta[nonnumeric]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-export-preserves-previous-bundle"
+label = "calibration bundle export truncates the previous output"
+target = "recall/calibration_v2_bundle.py"
+symbol = "write_calibration_bundle"
+find = "    atomic_publish_bytes(target, canonical_json(payload) + b\"\\n\")"
+replace = "    target.write_bytes(canonical_json(payload) + b\"\\n\")"
+tests = ["tests/test_cli_input_diagnostics.py::test_failed_calibration_export_preserves_previous_bundle"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-export-reports-output-refusal"
+label = "calibration CLI lets an atomic output refusal escape"
+target = "recall/cli_commands/calibration_admin_cmd.py"
+symbol = "cmd_admin"
+find = "                try:\n                    exported = admin.export(args.calibration_id, args.output)\n                except OSError as exc:\n                    raise SystemExit(f\"cannot export calibration to {args.output!r}: {exc}\") from exc"
+replace = "                exported = admin.export(args.calibration_id, args.output)"
+tests = ["tests/test_cli_input_diagnostics.py::test_calibration_export_reports_atomic_output_refusal"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "calibration-import-stores-the-bundle-lifecycle"
@@ -1249,6 +1389,16 @@ replace = """        assert store is not None
             lambda: publish_calibration("""
 tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_publish_answers_a_replay_with_the_receipt"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "calibration-publish-reuses-scoring-embedder"
+label = "calibration upkeep constructs independent embedders instead of reusing the scoring instance"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_rescue_after_publish"
+find = "    if make_embedder is None:\n        make_embedder = _rescue_embedder(args.embedder)\n"
+replace = "    make_embedder = _rescue_embedder(args.embedder)\n"
+tests = ["tests/test_calibration_cli_dispatch.py::test_calibration_publication_reuses_the_scoring_embedder[calibrate]", "tests/test_calibration_cli_dispatch.py::test_calibration_publication_reuses_the_scoring_embedder[carry-forward]", "tests/test_calibration_cli_dispatch.py::test_calibration_publication_reuses_the_scoring_embedder[auto]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "calibration-run-drops-queries"
@@ -1722,6 +1872,16 @@ tests = ["tests/test_red_proof_classify.py::test_an_unknown_expect_is_inconclusi
 recorded = "2026-11-28"
 
 [[proof]]
+id = "cli-abbreviated-options-select-correct-command"
+label = "lazy registration interprets an abbreviated root option value as a command"
+target = "recall/cli.py"
+symbol = "_command_from_argv"
+find = "        if token.startswith(\"-\"):\n            return None\n        return token\n"
+replace = "        if token.startswith(\"-\"):\n            continue\n        return token\n"
+tests = ["tests/test_cli_discoverability.py::test_abbreviated_root_option_keeps_the_requested_command"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "cli-abstention-code-value"
 label = "recall search reports abstention with the same exit code as an error"
 target = "recall/cli_commands/search_cmd.py"
@@ -1782,6 +1942,16 @@ find = "if done.returncode != 0:"
 replace = "if False:"
 tests = ["tests/test_red_proof_cli.py::test_check_collect_refuses_a_node_that_does_not_exist"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-command-registry-covers-calibrate"
+label = "the command registry omits the public calibrate parser"
+target = "recall/cli.py"
+symbol = "_COMMAND_REGISTRATIONS"
+find = 'frozenset({"calibrate", "calibration"})'
+replace = 'frozenset({"calibration"})'
+tests = ["tests/test_cli_discoverability.py::test_command_registry_matches_the_top_level_parser"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "cli-command-without-handler"
@@ -1874,6 +2044,47 @@ tests = ["tests/test_red_proof_cli.py::test_discover_reports_a_did_not_raise_and
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-driver-errors-use-safe-diagnostic"
+label = "the CLI passes an unhandled driver error through"
+target = "recall/cli.py"
+symbol = "main"
+find = "    except psycopg.Error:\n        raise SystemExit(\n            \"recall: database operation failed. Check the database configuration and connection.\"\n        ) from None\n"
+replace = ""
+tests = ["tests/test_cli_command_branches.py::test_cli_driver_errors_use_safe_diagnostic"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "cli-enterprise-retire-global-help"
+label = "retire help omits the database-wide effect"
+target = "recall/enterprise_cli.py"
+symbol = "_parser"
+find = "Retire a generation across the database."
+replace = "Retire a generation after checking its route."
+tests = ["tests/test_enterprise_cli_status_unit.py::test_retire_help_explains_global_scope_and_tenant_check"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "cli-enterprise-retire-pending-generation"
+label = "retirement ignores pending events for the generation"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.retire_generation"
+find = "            if generation_id in self._pending_event_generations(conn, tenant):"
+replace = "            if False and generation_id in self._pending_event_generations(conn, tenant):"
+tests = ["tests/test_enterprise_cli.py::test_retire_refuses_a_detached_generation_until_pending_replay_finishes"]
+recorded = "2026-12-13"
+db = true
+
+[[proof]]
+id = "cli-enterprise-retire-pending-help"
+label = "retirement help omits the named tenant's pending event check"
+target = "recall/enterprise_cli.py"
+symbol = "_parser"
+find = "check only this tenant's route and pending migration events."
+replace = "check this tenant's route only. It must not reference the generation."
+tests = ["tests/test_enterprise_cli_status_unit.py::test_retire_help_explains_global_scope_and_tenant_check"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "cli-erasure-generation-unseen-note"
 label = "a forget preview on the generation route stops naming the names it will not erase or tombstone"
 target = "recall/cli_commands/erasure.py"
@@ -1904,10 +2115,8 @@ id = "cli-forget-passes-no-embedder"
 label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
 target = "recall/cli_commands/erasure.py"
 symbol = "_erase"
-find = """                embedder=embedder,
-"""
-replace = """                embedder=None,
-"""
+find = "            message = _lite_erasure_upkeep(args, lite_meta, store, message)\n"
+replace = "            message = result.message\n"
 tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering"]
 recorded = "2026-12-03"
 
@@ -2229,14 +2438,59 @@ tests = ["tests/test_red_proof_cli.py::test_run_with_shards_runs_each_selected_r
 recorded = "2026-12-11"
 
 [[proof]]
+id = "cli-schema-compact-lite-vacuum-guidance"
+label = "compact ignores the Lite diagnostic fallback when a migration DSN is absent"
+target = "recall/backends.py"
+symbol = "lite_command_refusal"
+find = "        if dsn is None and getattr(args, \"schema_cmd\", None) == \"compact\":\n            dsn = getattr(args, \"dsn\", None)\n"
+replace = ""
+tests = ["tests/test_lite_cli_refusals.py::test_schema_compact_points_a_lite_store_to_vacuum"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "cli-schema-grants-distinct-roles"
+label = "help omits that controller grants need a separate invocation"
+target = "recall/cli_commands/schema_cmd.py"
+symbol = "register"
+find = "Run --controller separately for the controller role."
+replace = "Pair with --controller."
+tests = ["tests/test_cli_schema_errors.py::test_schema_grants_help_says_to_run_controller_grants_separately"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "cli-schema-grants-keeps-lite-store-lazy"
+label = "PostgreSQL schema grants loads the Lite store"
+target = "recall/cli_commands/schema_cmd.py"
+symbol = "_cmd_schema"
+find = "    from recall.schema import apply_migrations, schema_plan, schema_status\n"
+replace = "    import recall.backends\n    from recall.schema import apply_migrations, schema_plan, schema_status\n"
+tests = ["tests/test_lite_cli_refusals.py::test_r6_a_postgres_run_does_not_import_the_lite_store"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "cli-schema-grants-opens-no-database"
 label = "recall schema grants is held to the credential guard of a command that connects"
 target = "recall/cli.py"
 symbol = "_command_opens_db"
 find = "        opens_db = False  # prints SQL for an operator to run; opens nothing\n"
 replace = "        pass  # prints SQL for an operator to run; opens nothing\n"
-tests = ["tests/test_cli_command_branches.py::test_schema_grants_on_an_insecure_remote_dsn_prints_sql"]
+tests = ["tests/test_cli_command_branches.py::test_schema_grants_on_an_insecure_remote_dsn_prints_sql[broken-dotenv]"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-schema-selected-dsn-guard"
+label = "schema checks the unused serving credential"
+target = "recall/cli.py"
+symbol = "_main"
+find = "            if schema_dsn is not None:\n                _require_secure(schema_dsn)"
+replace = "            if schema_dsn is not None:\n                _require_secure(args.dsn)\n                _require_secure(schema_dsn)"
+tests = [
+    "tests/test_cli_schema_errors.py::test_schema_guards_only_the_selected_dsn[status-schema_status]",
+    "tests/test_cli_schema_errors.py::test_schema_guards_only_the_selected_dsn[plan-schema_plan]",
+    "tests/test_cli_schema_errors.py::test_schema_guards_only_the_selected_dsn[apply-apply_migrations]",
+    "tests/test_cli_schema_errors.py::test_schema_guards_only_the_selected_dsn[compact-compact_tables]",
+]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "cli-search-exit-abstained"
@@ -2287,6 +2541,16 @@ find = '''list(range(1, shard_count(len(selected)) + 1))'''
 replace = '''list(range(shard_count(len(selected))))'''
 tests = ["tests/test_red_proof_cli.py::test_shards_prints_the_shard_numbers_the_selection_needs"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "cli-shared-runtime-route-refusal"
+label = "CLI dispatch lets invalid runtime route settings escape as tracebacks"
+target = "recall/cli.py"
+symbol = "_main"
+find = "    try:\n        handler(args)\n    except RouteConfigurationError as exc:\n        raise SystemExit(f\"recall {args.cmd}: {exc}\") from exc"
+replace = "    handler(args)"
+tests = ["tests/test_cli_command_branches.py::test_reasoning_rejects_invalid_route_configuration", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[demo]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[code]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[index]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[search]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[forget]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[withdraw]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "cli-snapshot-exit-matches-bundle"
@@ -2643,6 +2907,17 @@ tests = ["tests/test_enterprise_control_plane.py::test_set_tenant_refuses_a_blan
 recorded = "2026-12-12"
 
 [[proof]]
+id = "controller-requires-public-fact-relations"
+label = "Controller accepts mismatched fact relations"
+target = "recall/fact_retraction.py"
+symbol = "fact_write_targets"
+find = "    if not same_relations:"
+replace = "    if False:"
+tests = ["tests/test_fact_retraction_hunt_cca.py::test_controller_requires_public_fact_relations"]
+recorded = "2026-12-13"
+expect = "did-not-raise"
+
+[[proof]]
 id = "core-voyage-admission"
 label = "original rank overrides Voyage admission inside the trusted bundle"
 target = "recall/evidence.py"
@@ -2714,6 +2989,39 @@ tests = ["tests/test_enterprise_control_plane.py::test_final_cutover_check_holds
 recorded = "2026-12-10"
 
 [[proof]]
+id = "cutover-flag-skips-host-facts"
+label = "the divergent-corpus flag skips parity entirely and leaves the host facts unchecked"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.cutover"
+find = """            if allow_divergent_corpus:
+                self._require_host_facts(conn, tenant, expected[0], expected[1])
+            else:
+"""
+replace = """            if not allow_divergent_corpus:
+"""
+expect = "did-not-raise"
+tests = [
+    "tests/test_cutover_host_facts.py::test_the_flag_does_not_promote_a_shadow_whose_index_is_invalid",
+    "tests/test_cutover_host_facts.py::test_the_flag_does_not_promote_a_generation_without_forced_rls",
+]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "cutover-host-refusal-advertises-flag"
+label = "a refusal caused by an invalid index or unforced RLS still offers --allow-divergent-corpus"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._require_parity"
+find = """            if not host_failures:
+"""
+replace = """            if host_failures is not None:
+"""
+tests = [
+    "tests/test_cutover_host_facts.py::test_a_default_path_host_refusal_does_not_name_the_flag",
+    "tests/test_cutover_host_facts.py::test_a_combined_refusal_reports_both_causes_without_naming_the_flag",
+]
+recorded = "2026-12-14"
+
+[[proof]]
 id = "dashboard-accept-omits-older-version"
 label = "dashboard approval omits the older reviewed version"
 target = "recall/dashboard/review_pages.py"
@@ -2734,6 +3042,46 @@ tests = ["tests/test_dashboard_server.py::test_dashboard_requires_both_review_di
 recorded = "2026-12-04"
 
 [[proof]]
+id = "dashboard-bind-failure-does-not-increment-port"
+label = "dashboard bind failure suggests an invalid port after 65535"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_cmd_dashboard"
+find = '                "or choose an available port and pass it with --port.",'
+replace = '                f"or start this one with --port {args.port + 1}.",'
+tests = ["tests/test_lite_dashboard.py::test_dashboard_bind_failure_suggests_an_available_port"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "dashboard-dsn-encoding-quotes-path"
+label = "dashboard displays the invalid-encoding file path without quoting it"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_database"
+find = '        print(f"recall dashboard: --db-dsn-file {str(path)!r} must be UTF-8", file=sys.stderr)'
+replace = '        print(f"recall dashboard: --db-dsn-file {path} must be UTF-8", file=sys.stderr)'
+tests = ["tests/test_lite_dashboard.py::test_dashboard_cli_refuses_a_non_utf8_dsn_file"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "dashboard-dsn-file-requires-utf8"
+label = "dashboard lets an invalid DSN file encoding escape its usage diagnostic"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_database"
+find = "    except UnicodeDecodeError:\n        print(f\"recall dashboard: --db-dsn-file {str(path)!r} must be UTF-8\", file=sys.stderr)\n        raise SystemExit(2) from None\n"
+replace = ""
+tests = ["tests/test_lite_dashboard.py::test_dashboard_cli_refuses_a_non_utf8_dsn_file"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "dashboard-explicit-lite-store"
+label = "dashboard dispatch drops the explicit Lite store selection"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_cmd_dashboard"
+find = "        _database(args.db_dsn_file, explicit_dsn=args.dsn)"
+replace = "        _database(args.db_dsn_file)"
+tests = ["tests/test_lite_dashboard.py::test_dashboard_cli_honors_the_selected_lite_store"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "dashboard-forgotten-window-cached"
 label = "an assembled graph ignores intraday bounds retained by forgotten successors"
 target = "recall/dashboard/corpus.py"
@@ -2752,6 +3100,16 @@ find = "    if not isinstance(args, (list, tuple)) or any(not isinstance(arg, st
 replace = ""
 tests = ["tests/test_dashboard_config.py::test_registration_inventory_skips_malformed_args_and_keeps_valid_servers"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "dashboard-refuses-broken-dotenv-root-fallback"
+label = "dashboard opens the current directory when dotenv root configuration was rejected"
+target = "recall/cli.py"
+symbol = "_main"
+find = "    _refuse_dashboard_root_fallback(args)\n"
+replace = ""
+tests = ["tests/test_lite_cli_broken_config.py::test_dashboard_refuses_broken_dotenv_before_using_its_working_directory"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "dashboard-reject-omits-reviewed-versions"
@@ -2784,6 +3142,16 @@ tests = ["tests/test_dashboard_server.py::test_dashboard_renders_the_snapshot_it
 recorded = "2026-12-04"
 
 [[proof]]
+id = "dashboard-reports-invalid-tunnel-ports"
+label = "dashboard tunnel parsing propagates a conversion error"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_parse_ports"
+find = "    try:\n        pair = int(local), int(remote)\n    except ValueError as exc:\n        print(diagnostic, file=sys.stderr)\n        raise SystemExit(2) from exc"
+replace = "    pair = int(local), int(remote)"
+tests = ["tests/test_cli_input_diagnostics.py::test_dashboard_reports_invalid_tunnel_ports[local]", "tests/test_cli_input_diagnostics.py::test_dashboard_reports_invalid_tunnel_ports[remote]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "dashboard-retrieval-counts-scope"
 label = "the retrieval page omits the out of scope count"
 target = "recall/dashboard/database_pages.py"
@@ -2792,6 +3160,16 @@ find = " · {out_of_scope} out of scope"
 replace = ""
 tests = ["tests/test_dashboard_refusal_outcomes.py::test_retrieval_keeps_answer_abstention_and_refusal_distinct"]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "dashboard-ssh-startup-reports-usage-error"
+label = "dashboard lets an SSH startup error escape the usage diagnostic"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_open_tunnel"
+find = "    try:\n        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)\n    except OSError as exc:\n        print(f\"recall dashboard: could not start ssh: {exc}\", file=sys.stderr)\n        raise SystemExit(2) from None\n"
+replace = "    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)\n"
+tests = ["tests/test_dashboard_cli_tunnel.py::test_ssh_launch_failure_prints_a_dashboard_diagnostic"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "dashboard-timed-state-cached"
@@ -2804,10 +3182,30 @@ tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an
 recorded = "2026-12-05"
 
 [[proof]]
+id = "dashboard-tunnel-handoff-reaps-process"
+label = "dashboard loses an owned SSH process when readiness output fails"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_open_tunnel"
+find = "        if not handed_off:\n            _stop_tunnel(process)\n"
+replace = "        if not handed_off:\n            pass\n"
+tests = ["tests/test_dashboard_tunnel_cleanup.py::test_readiness_output_failure_reaps_tunnel_before_handoff"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "dashboard-tunnel-shutdown-reaps-after-kill"
+label = "dashboard fails to reap its SSH process after a forced kill"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_stop_tunnel"
+find = "        process.kill()\n        process.wait()\n"
+replace = "        process.kill()\n"
+tests = ["tests/test_dashboard_tunnel_cleanup.py::test_dashboard_shutdown_reaps_tunnel_after_kill"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "dashboard-tunnel-timeout-reaps-process"
 label = "a tunnel timeout does not wait for or reap its SSH process"
 target = "recall/cli_commands/dashboard_cmd.py"
-symbol = "_open_tunnel"
+symbol = "_stop_tunnel"
 find = "        process.wait(timeout=5)"
 replace = "        process.poll()"
 tests = ["tests/test_dashboard_tunnel_cleanup.py::test_tunnel_timeout_kills_and_reaps_ssh_after_terminate_times_out"]
@@ -3874,24 +4272,55 @@ recorded = "2026-12-10"
 [[proof]]
 id = "enterprise-recovery-status-selects-tenant"
 label = "the documented recovery command does not list the tenant's pending events"
-target = "recall/enterprise_cli.py"
-symbol = "_cmd_status"
-find = "pending_count = control.pending_count(tenant)"
-replace = "pending_count = 0"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.status_snapshot"
+find = "                pending_event_count = self._pending_count(conn, tenant)"
+replace = "                pending_event_count = 0"
 tests = ["tests/test_enterprise_cli.py::test_documented_replay_recovery_lists_pending_events"]
 recorded = "2026-12-10"
 
 [[proof]]
 id = "enterprise-status-count-only-outbox"
 label = "enterprise status materializes the pending event summaries instead of counting them"
-target = "recall/enterprise_cli.py"
-symbol = "_cmd_status"
-find = "pending_count = control.pending_count(tenant)"
-replace = "pending_count = len(control.pending_event_summaries(tenant))"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.status_snapshot"
+find = "                pending_event_count = self._pending_count(conn, tenant)"
+replace = "                pending_event_count = len(self.pending_event_summaries(tenant))"
 tests = [
     "tests/test_enterprise_cli_status_unit.py::test_status_counts_pending_events_without_loading_summaries",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "enterprise-status-double-registry-scan"
+label = "enterprise status reads the generation registry twice"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.status_snapshot"
+find = "            generations, invalid = self._generation_registry(conn)"
+replace = "            generations, _ = self._generation_registry(conn)\n            _, invalid = self._generation_registry(conn)"
+tests = ["tests/test_enterprise_cli_status_unit.py::test_status_partitions_the_generation_registry_once"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "enterprise-status-mixed-snapshot"
+label = "enterprise status reads its registry, route and outbox from different snapshots"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.status_snapshot"
+find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY\")"
+replace = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED READ ONLY\")"
+tests = ["tests/test_enterprise_cli.py::test_status_reads_registry_route_and_outbox_in_one_snapshot"]
+recorded = "2026-12-13"
+db = true
+
+[[proof]]
+id = "enterprise-status-validates-routed-physical-table"
+label = "tenant status uses the serving route reader"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.status_snapshot"
+find = "                route = self._route_summary(conn, tenant)"
+replace = "                self.route(tenant)\n                route = self._route_summary(conn, tenant)"
+tests = ["tests/test_enterprise_cli.py::test_tenant_status_reports_an_unusable_routed_generation"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "env-loader-test-leaks-loaded-key"
@@ -4116,6 +4545,27 @@ tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_on
 recorded = "2026-12-12"
 
 [[proof]]
+id = "fact-backends-reuse-verified-target-pair"
+label = "each MCP backend construction revalidates the same PostgreSQL DSN pair"
+target = "recall_mcp/provenance.py"
+symbol = "_fact_backends"
+find = "    controller_dsn, serving_dsn = _fact_backend_dsns(\n        store.dsn, runtime_environment().get(FACT_WRITE_DSN_ENV, \"\").strip()\n    )\n"
+replace = "    controller_dsn, serving_dsn = fact_write_targets(store.dsn, runtime_environment())\n"
+tests = ["tests/test_provenance_apply_fact_reads.py::test_fact_backends_reuse_verified_target_pair"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "fact-backends-validate-controller-target"
+label = "the fact backend builds stores before validating their PostgreSQL target"
+target = "recall_mcp/provenance.py"
+symbol = "_fact_backends"
+find = "    controller_dsn, serving_dsn = _fact_backend_dsns(\n        store.dsn, runtime_environment().get(FACT_WRITE_DSN_ENV, \"\").strip()\n    )\n"
+replace = "    controller_dsn = runtime_environment().get(FACT_WRITE_DSN_ENV, \"\").strip() or store.dsn\n    serving_dsn = store.dsn\n"
+tests = ["tests/test_provenance_apply_fact_reads.py::test_fact_backends_refuse_inconsistent_controller_target[database]","tests/test_provenance_apply_fact_reads.py::test_fact_backends_refuse_inconsistent_controller_target[schema]"]
+expect = "did-not-raise"
+recorded = "2026-12-13"
+
+[[proof]]
 id = "fact-connections-reuse-a-dead-session"
 label = "an idle fact connection is reused without checking the server still holds it"
 target = "recall/fact_ledger.py"
@@ -4312,11 +4762,21 @@ recorded = "2026-12-05"
 id = "fact-listing-filters-materialized-support-episodes"
 label = "materialized support includes cards from retired assertion episodes"
 target = "recall/provenance_listing.py"
-symbol = "current_fact_listing"
+symbol = "listing_from_current_view"
 find = "    history = _current_episode_support(events, history)\n"
 replace = "    history = tuple(history)\n"
 tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_only_the_current_assertion_episode[lite]"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "fact-probe-refusal-sanitizes-internal-diagnostics"
+label = "a capture exception becomes the public measurement error without sanitization"
+target = "recall_mcp/provenance.py"
+symbol = "_measured"
+find = "    try:\n        captured_at = eval_clock.now() or datetime.now(UTC)\n        return capture(probe, now=captured_at, writer=writer, session_id=_SESSION_ID)\n    except ProbeError as exc:\n        raise ProbeError(\"probe measurement failed\") from exc\n"
+replace = "    captured_at = eval_clock.now() or datetime.now(UTC)\n    return capture(probe, now=captured_at, writer=writer, session_id=_SESSION_ID)\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_fact_probe_refusal_sanitizes_internal_diagnostics"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "fact-supersession-enters-an-unindexed-target"
@@ -4327,6 +4787,16 @@ find = "            for fact_id in target_positions[claim]:\n                if 
 replace = "            for fact_id in target_positions[claim]:\n                indexes[fact_id].enter(claim)\n"
 tests = ["tests/test_fact_supersession_unknown_targets.py::test_a_repeated_and_an_unknown_target_leave_the_known_one_hidden"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "fact-tools-bind-request-settings-before-worker"
+label = "a fact worker runs without the validated settings snapshot"
+target = "recall_mcp/server_common.py"
+symbol = "_to_thread_with_settings"
+find = "    token = activate_runtime_settings(_runtime_settings_for(state))\n    try:\n        return await _to_thread(fn)\n    finally:\n        reset_runtime_settings(token)"
+replace = "    return await _to_thread(fn)"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_fact_probe_uses_the_settings_from_request_state"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"
@@ -4647,6 +5117,17 @@ find = "primary_candidates = [primary_by_key[key] for key in primary_keys]"
 replace = "primary_candidates = [primary_by_key[_candidate_keys(hit)] for hit in valid_hits.get(0, [])]"
 tests = ["tests/test_federation.py::test_federation_hashes_each_accepted_hit_once"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "federation-primary-deadline-beats-late-worker"
+label = "the adapter uses a worker result after the federation deadline"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_BoundFederation._serve"
+find = "        primary_retrieval = None if primary_timed_out else retrievals.get(primary_tenant)\n"
+replace = "        primary_retrieval = retrievals.get(primary_tenant)\n"
+tests = ["tests/test_federation_adapter.py::test_federation_primary_deadline_beats_late_worker"]
+expect = "did-not-raise"
+recorded = "2026-12-13"
 
 [[proof]]
 id = "federation-secondary-duplicate-loses-best-lineage"
@@ -5280,6 +5761,58 @@ tests = ["tests/test_guards.py::test_gap_warning_requires_a_finite_score_at_the_
 recorded = "2026-12-10"
 
 [[proof]]
+id = "gc-inventory-before-retraction-lock"
+label = "generation cleanup uses an inventory read before a build restored the fact's memo"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin.retract_collected_facts"
+find = """
+            with erasure_lock_for(ledger, shared=False):
+                lock_generation_publication(conn, self.tenant_id, shared=False)
+                rows = self._surviving_source_rows(conn)
+"""
+replace = """
+            rows = self._surviving_source_rows(conn)
+            with erasure_lock_for(ledger, shared=False):
+                lock_generation_publication(conn, self.tenant_id, shared=False)
+"""
+tests = ["tests/test_gc_retraction.py::test_gc_keeps_a_fact_when_a_build_restores_its_memo_before_retraction"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "gc-retraction-without-publication-lock"
+label = "generation source publication can proceed while cleanup permanently retracts facts"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin.retract_collected_facts"
+find = "                lock_generation_publication(conn, self.tenant_id, shared=False)"
+replace = ""
+tests = [
+    "tests/test_gc_retraction.py::test_gc_holds_generation_source_publication_until_the_retraction_finishes[fresh]",
+    "tests/test_gc_retraction.py::test_gc_holds_generation_source_publication_until_the_retraction_finishes[reuse]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-13"
+
+[[proof]]
+id = "generation-auto-recalibrates-stable-child"
+label = "generation validate skips automatic calibration when drift is stable"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_report_drift_after_validation"
+find = "    if mode is AutoCalibrationMode.AUTO:\n        try:"
+replace = "    if mode is AutoCalibrationMode.AUTO and report.needs_action:\n        try:"
+tests = ["tests/test_cli_input_diagnostics.py::test_generation_auto_recalibrates_a_stable_child"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "generation-build-reports-invalid-manifest"
+label = "generation build leaks manifest decoding exceptions"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_decode_manifest"
+find = "    try:\n        return IndexManifestV1.from_json(data)\n    except (OverflowError, TypeError, ValueError) as exc:\n        raise SystemExit(f\"{command}: {exc}\") from exc"
+replace = "    return IndexManifestV1.from_json(data)"
+tests = ["tests/test_cli_input_diagnostics.py::test_generation_build_reports_invalid_manifest_json[syntax]", "tests/test_cli_input_diagnostics.py::test_generation_build_reports_invalid_manifest_json[field]", "tests/test_cli_input_diagnostics.py::test_manifest_verify_reports_invalid_json"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "generation-build-step-counters-follow-each-branch"
 label = "a source that chunks to nothing is not counted empty"
 target = "recall/generation_build_execution.py"
@@ -5344,6 +5877,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "generation-build-validation-hint-keeps-tenant"
+label = "generation build omits the selected tenant in validation guidance"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_cmd_build"
+find = "        \"reused; run `recall --tenant TENANT generation validate GENERATION_ID` with \"\n        f\"tenant {args.tenant!r} and generation {generation_stats.generation_id!r}, \"\n        \"using the same database selection\""
+replace = "        f\"reused; run `recall generation validate {generation_stats.generation_id}`\""
+tests = ["tests/test_generation_cmd_output.py::test_generation_build_validation_hint_preserves_the_selected_tenant"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "generation-cmd-build-drops-the-security-policy"
 label = "a generation build under a source policy is built without it"
 target = "recall/cli_commands/generation_cmd.py"
@@ -5396,11 +5939,9 @@ id = "generation-cmd-rollback-skips-stated-facts"
 label = "a rollback does not report what recording the stated facts did"
 target = "recall/cli_commands/generation_lifecycle_cmd.py"
 symbol = "_cmd_rollback"
-find = "    print(f\"active generation: {restored}\")\n    report_stated_facts(manager.last_stated_facts)\n"
+find = "    print(f\"active generation: {restored}\")\n    _report_stated_facts(manager.last_stated_facts, args.tenant, restored)\n"
 replace = "    print(f\"active generation: {restored}\")\n"
-tests = [
-    "tests/test_generation_cmd_output.py::test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts",
-]
+tests = ["tests/test_generation_cmd_output.py::test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts"]
 recorded = "2026-12-09"
 
 [[proof]]
@@ -5408,7 +5949,7 @@ id = "generation-cmd-s3-reader-unwrapped"
 label = "an S3 build reads its objects without format extraction"
 target = "recall/cli_commands/generation_cmd.py"
 symbol = "_read_manifest"
-find = "        reader = ExtractingS3ObjectReader(base_reader)\n"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: base_reader, required_scheme=\"s3\",\n        )\n"
 replace = "        reader = base_reader\n"
 tests = [
     "tests/test_generation_cmd_output.py::test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader",
@@ -5428,6 +5969,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "generation-drift-waits-for-validation"
+label = "generation build probes before the validated generation is readable"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_cmd_build"
+find = "        \"reused; run `recall --tenant TENANT generation validate GENERATION_ID` with \"\n        f\"tenant {args.tenant!r} and generation {generation_stats.generation_id!r}, \"\n        \"using the same database selection\"\n    )"
+replace = "        \"reused; run `recall --tenant TENANT generation validate GENERATION_ID` with \"\n        f\"tenant {args.tenant!r} and generation {generation_stats.generation_id!r}, \"\n        \"using the same database selection\"\n    )\n    _report_drift_after_validation(args, manager, generation_stats.generation_id)"
+tests = ["tests/test_generation_cmd_output.py::test_generation_drift_waits_for_validation[warn]", "tests/test_generation_cmd_output.py::test_generation_drift_waits_for_validation[auto]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "generation-gc-prunes-orphaned-query-sets"
 label = "generation GC preserves shared query sets and removes orphans"
 target = "recall/generation_retention.py"
@@ -5440,6 +5991,16 @@ tests = [
 recorded = "2026-12-11"
 
 [[proof]]
+id = "generation-manifest-reports-numeric-overflow"
+label = "the shared generation CLI decoder lets numeric overflow escape"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_decode_manifest"
+find = "    except (OverflowError, TypeError, ValueError) as exc:"
+replace = "    except (TypeError, ValueError) as exc:"
+tests = ["tests/test_cli_input_diagnostics.py::test_generation_build_reports_invalid_manifest_json[overflow]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "generation-reuse-requires-the-policy-build-digest"
 label = "generation reuse compares the read side policy digest, so a widened redaction rule reuses leaked text"
 target = "recall/generation_source_build.py"
@@ -5448,6 +6009,16 @@ find = "                security_policy_build_digest,\n                _POLICY_B
 replace = "                security_policy_digest,\n                \"security_policy_digest\",\n                security_policy_digest,\n                \"security_policy_digest\",\n                security_policy_digest,\n"
 tests = ["tests/test_code_anchor_chunks.py::test_a_widened_redaction_rule_rebuilds_instead_of_reusing[rules-widened]"]
 db = true
+recorded = "2026-12-12"
+
+[[proof]]
+id = "generation-s3-manifest-object-preflight"
+label = "S3 manifest transport bypasses object list validation"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_read_manifest"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: base_reader, required_scheme=\"s3\",\n        )\n"
+replace = "        from recall.manifest import ExtractingS3ObjectReader\n\n        reader = ExtractingS3ObjectReader(base_reader)\n"
+tests = ["tests/test_generation_cmd_output.py::test_an_s3_build_refuses_invalid_object_lists_before_building[empty]","tests/test_generation_cmd_output.py::test_an_s3_build_refuses_invalid_object_lists_before_building[mixed]", "tests/test_generation_build_assembly.py::test_generation_build_refuses_empty_s3_manifest_before_provider_or_writer"]
 recorded = "2026-12-12"
 
 [[proof]]
@@ -5485,6 +6056,36 @@ tests = [
     "tests/test_generation_source_chunks.py::test_a_memo_with_an_empty_validity_window_names_its_source",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-stated-facts-retry-target"
+label = "activation recovery advice drops the selected tenant and generation"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
+symbol = "_report_stated_facts"
+find = "            \"retry `recall --tenant TENANT generation stated-facts GENERATION_ID` with \"\n            f\"tenant {tenant!r} and generation {generation_id!r}, using the same database selection\"\n"
+replace = "            \"`recall generation stated-facts` retries it\"\n"
+tests = ["tests/test_generation_cmd_output.py::test_stated_facts_retry_preserves_the_activation_target[promote]","tests/test_generation_cmd_output.py::test_stated_facts_retry_preserves_the_activation_target[rollback]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "generation-validation-recalibrates-before-output"
+label = "the ready receipt can fail before automatic calibration"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_cmd_validate"
+find = "    drift_lines = _report_drift_after_validation(args, manager, result.generation_id)\n    print(f\"ready {result.generation_id}: {result.sources} sources, {result.chunks} chunks\")"
+replace = "    print(f\"ready {result.generation_id}: {result.sources} sources, {result.chunks} chunks\")\n    drift_lines = _report_drift_after_validation(args, manager, result.generation_id)"
+tests = ["tests/test_generation_cmd_output.py::test_validation_recalibrates_before_writing_to_stdout[ready-receipt]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "generation-validation-recalibrates-before-output-drift-report"
+label = "writing a drift report can fail before automatic calibration"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_report_drift_after_validation"
+find = "    if mode is AutoCalibrationMode.AUTO:\n        try:"
+replace = "    if mode is AutoCalibrationMode.AUTO:\n        print(report.format())\n        try:"
+tests = ["tests/test_generation_cmd_output.py::test_validation_recalibrates_before_writing_to_stdout[drift-report]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "gk-claim-unserialized"
@@ -5610,6 +6211,16 @@ tests = ["tests/test_graph_function_branches.py::test_a_queued_claim_against_a_s
 recorded = "2026-12-10"
 
 [[proof]]
+id = "graph-compile-dry-run-skips-embedder"
+label = "graph dry run constructs the embedder before estimating"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_compile"
+find = "    if args.dry_run:\n        _compile_estimate(args, env)\n        return\n"
+replace = "    if args.dry_run:\n        _make_embedder(args.embedder)\n        _compile_estimate(args, env)\n        return\n"
+tests = ["tests/test_compiled_graph_lite_hooks.py::test_cli_dry_run_does_not_initialize_the_embedder"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "graph-controls-use-runtime-settings"
 label = "graph precision ignores the validated settings snapshot"
 target = "recall_mcp/semantic_graph_cache.py"
@@ -5620,6 +6231,16 @@ tests = [
     "tests/test_semantic_graph.py::test_graph_controls_use_the_validated_runtime_settings",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-estimate-requires-object-metadata"
+label = "graph estimate silently substitutes empty metadata for a non-object value"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_iter_lite_compile_chunks"
+find = "                metadata = json.loads(stored_metadata)"
+replace = "                metadata = {}"
+tests = ["tests/test_compiled_graph_lite_hooks.py::test_cli_dry_run_refuses_non_object_chunk_metadata"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "graph-expansion-budgets-tail-replacement"
@@ -5680,6 +6301,16 @@ find = "if fill_slots == 0 and tail_replacement_margin is not None:"
 replace = "if fill_slots <= 0 and tail_replacement_margin is not None:"
 tests = ["tests/test_graph_expansion_steps.py::test_tail_replacement_preserves_an_oversized_direct_result"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-expansion-keeps-seed-calibration-binding"
+label = "post-trust graph expansion uses a different artifact from the seeds"
+target = "recall_mcp/graph_expansion.py"
+symbol = "expand_semantic_graph"
+find = "    if not defer_trust_evaluation and calibration_binding != (\n        retrieval.calibration_id, retrieval.query_set_digest,\n    ):\n        return run.refuse(retrieval, \"calibration_binding_mismatch\", readiness=\"ready\")\n"
+replace = ""
+tests = ["tests/test_graph_expansion_steps.py::test_trusted_expansion_keeps_seed_calibration_binding"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "graph-expansion-materialize-not-yet-valid-admitted"
@@ -5823,6 +6454,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "graph-materialization-avoids-work-without-capacity"
+label = "zero-capacity materialization still loads scoped candidate metadata"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_materialize_candidates"
+find = "if fetch_budget == 0:"
+replace = "if False:"
+tests = ["tests/test_graph_expansion_materialize.py::test_scoped_materialization_skips_metadata_without_capacity"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "graph-metadata-prefetch-keeps-normalized-mapping"
 label = "the metadata prefetch copies an already normalized mapping"
 target = "recall_mcp/graph_expansion.py"
@@ -5861,6 +6502,16 @@ find = "values = _settings.runtime_environment() if env is None else env"
 replace = "values = {} if env is None else env"
 tests = ["tests/test_authorized_graph_cache.py::test_graph_precision_uses_the_active_server_snapshot"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-ranking-rejects-nonfinite-cosines"
+label = "the graph scorer admits an undefined cosine and displaces finite evidence"
+target = "recall_mcp/graph_ranking.py"
+symbol = "_score_candidates"
+find = "        if not isfinite(cosine):\n            stats.reject(\"nonfinite_query_score\")\n            continue\n"
+replace = ""
+tests = ["tests/test_graph_expansion_steps.py::test_graph_first_keeps_finite_context_when_a_neighbor_cosine_is_undefined"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "graph-rejection-totals-count-only-candidates"
@@ -6032,6 +6683,36 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "idempotency-reconcile-bounds-result-before-parsing"
+label = "receipt reconciliation parses a normalized result that exceeds the UTF-8 byte limit"
+target = "recall/cli_commands/idempotency_cmd.py"
+symbol = "_read_result"
+find = "        check_result_size(result)\n"
+replace = "        pass\n"
+tests = ["tests/test_idempotency_reconciliation.py::test_result_file_checks_normalized_utf8_limit_before_parsing"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "idempotency-reconcile-concurrent-conflict"
+label = "reconciliation lets the conflict from a concurrent receipt escape without CLI translation"
+target = "recall/cli_commands/idempotency_cmd.py"
+symbol = "_cmd_idempotency"
+find = "        recorded = _read_receipt(store, args)"
+replace = "        recorded = store.get_operation_receipt(\n            args.key,\n            operation=args.operation,\n            request_fingerprint=args.fingerprint,\n        )"
+tests = ["tests/test_idempotency_reconciliation.py::test_reconciliation_reports_a_conflicting_receipt_that_wins_the_insert"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "idempotency-reconcile-refuses-scratch-table"
+label = "reconciliation opens the tenant receipt ledger for a scratch table selection"
+target = "recall/cli_commands/idempotency_cmd.py"
+symbol = "_cmd_idempotency"
+find = "    if args.table != DEFAULT_TABLE:\n        raise SystemExit(\n            f\"idempotency reconcile: --table {args.table!r} cannot select a receipt ledger. \"\n            \"Drop --table and use the database and --tenant to select the ledger.\"\n        )\n"
+replace = ""
+tests = ["tests/test_cli_receipt_table.py::test_reconcile_refuses_a_scratch_table_before_opening_the_receipt_store"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "image-admission-budget-after-decode"
@@ -6372,6 +7053,16 @@ tests = [
     "tests/test_image_memory.py::test_an_original_is_kept_once_under_its_digest_and_the_row_holds_no_bytes",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "image-lite-embedding-fingerprint"
+label = "Lite image ingestion writes vectors without their embedding fingerprint"
+target = "recall/images.py"
+symbol = "remember_images"
+find = '            chunk.metadata["lite_embedding_fingerprint"] = fingerprint'
+replace = "            pass"
+tests = ["tests/test_image_memory.py::test_lite_image_rows_record_the_embedding_fingerprint"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "image-original-discards-root-authority"
@@ -7016,8 +7707,8 @@ id = "index-fingerprint-folds-the-policy-build-digest"
 label = "the index fingerprint folds the read side policy digest, so a widened redaction rule skips the file"
 target = "recall/index.py"
 symbol = "Indexer._prepare_index_file"
-find = "            None if self._security_policy is None else self._security_policy.build_digest,\n            context_group_id,\n        )\n        shadow_fingerprint"
-replace = "            None if self._security_policy is None else self._security_policy.digest,\n            context_group_id,\n        )\n        shadow_fingerprint"
+find = "            None if self._security_policy is None else self._security_policy.build_digest,\n            context_group_id,\n        )"
+replace = "            None if self._security_policy is None else self._security_policy.digest,\n            context_group_id,\n        )"
 tests = ["tests/test_security_policy.py::test_a_widened_redaction_rule_reindexes_text_an_older_rule_stored[rules-widened]"]
 recorded = "2026-12-12"
 
@@ -7036,6 +7727,41 @@ tests = [
 ]
 expect = "did-not-raise"
 recorded = "2026-12-11"
+
+[[proof]]
+id = "index-lock-application-name-host-in-stored-form"
+label = "a non-ASCII host is capped in characters as sent, so the server's escaped copy loses the pid"
+target = "recall/index_lock.py"
+symbol = "_application_name"
+find = "    host = _clip(_server_form(socket.gethostname()), _HOST_BUDGET)"
+replace = "    host = socket.gethostname()[:20]"
+tests = [
+    "tests/test_index_lock.py::test_a_non_ascii_host_is_sent_in_the_form_the_server_stores",
+    "tests/test_index_lock.py::test_a_non_ascii_host_still_names_the_pid_in_pg_stat_activity",
+]
+db = true
+recorded = "2026-12-14"
+
+[[proof]]
+id = "index-lock-application-name-in-stored-form"
+label = "application_name is clipped as sent, not in the escaped form the server stores"
+target = "recall/index_lock.py"
+symbol = "_application_name"
+find = "    return _clip(_server_form(name), _APPLICATION_NAME_BUDGET)"
+replace = "    return name[:63]"
+tests = ["tests/test_index_lock.py::test_a_non_ascii_host_is_sent_in_the_form_the_server_stores"]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "index-lock-holder-scoped-to-database"
+label = "the holder lookup names a backend holding the same key in another database"
+target = "recall/index_lock.py"
+symbol = "_holder"
+find = "          AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())\n"
+replace = "          AND true\n"
+tests = ["tests/test_index_lock.py::test_the_holder_lookup_ignores_the_same_key_held_in_another_database"]
+db = true
+recorded = "2026-12-14"
 
 [[proof]]
 id = "index-memory-step-ambiguous-count"
@@ -7156,6 +7882,27 @@ tests = [
     "tests/test_index_memory_steps.py::test_shadow_indexing_needs_all_three_parts",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "index-progress-output-error-takes-precedence"
+label = "Rescue failure masks the earlier output error"
+target = "recall/cli_commands/index_cmd.py"
+symbol = "_lite_index_upkeep"
+find = "    if progress_error is not None:\n        raise progress_error\n    if upkeep.failure is not None:"
+replace = "    if progress_error is not None and upkeep.failure is None:\n        raise progress_error\n    if upkeep.failure is not None:"
+tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error[True]"]
+recorded = "2026-12-13"
+expect = "assertion"
+
+[[proof]]
+id = "index-summary-output-error-preserves-upkeep"
+label = "Failure writing the index summary stops upkeep"
+target = "recall/cli_commands/index_cmd.py"
+symbol = "_finish_index"
+find = "        summary_error = exc\n"
+replace = "        raise\n"
+tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_after_the_summary_write_fails"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "ingest-tools-register-out-of-order"
@@ -7576,6 +8323,47 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_calibration_report_and_re
 recorded = "2026-12-04"
 
 [[proof]]
+id = "lite-blank-embedder-is-not-a-model-choice"
+label = "Lite allows a model mismatch when an empty embedder option is treated as deliberate"
+target = "recall/cli_commands/_shared.py"
+symbol = "_refuse_unbound_embedder"
+find = "    typed, _ = _typed_and_shell_embedder(args)\n    if bound is None or switched or typed or embedder.name == bound:"
+replace = "    if bound is None or switched or getattr(args, \"embedder_given\", False) or embedder.name == bound:"
+tests = ["tests/test_lite_refresh.py::test_an_empty_embedder_does_not_authorize_a_model_switch[index]", "tests/test_lite_refresh.py::test_an_empty_embedder_does_not_authorize_a_model_switch[global-refresh]", "tests/test_lite_refresh.py::test_an_empty_embedder_does_not_authorize_a_model_switch[local-refresh]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-calibration-embedding-fingerprint"
+label = "trusted Lite search drops the recorded vector profile fingerprint"
+target = "recall/lite/store.py"
+symbol = "LiteStore._calibration_state"
+find = '                binding["embedder_profile_fingerprint"] = str(identity["profile_fingerprint"])'
+replace = ""
+tests = ["tests/test_lite_calibration.py::test_lite_calibration_requires_the_recorded_embedding_fingerprint"]
+expect = "did-not-raise"
+recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-calibration-inspection-requires-corpus"
+label = "calibration inspection opens a store from partial Lite identity"
+target = "recall/lite/calibration_admin.py"
+symbol = "open_lite_calibration_admin"
+find = "    meta = lite_file_meta(path, require_corpus=True)\n"
+replace = "    meta = lite_file_meta(path)\n"
+tests = ["tests/test_lite_cli_scopes.py::test_lite_admin_commands_refuse_incomplete_corpus[calibration-list]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-calibration-upkeep-fingerprint"
+label = "Lite upkeep reuses a fit with a different runtime embedding fingerprint"
+target = "recall/lite/calibration.py"
+symbol = "ensure_calibrated"
+find = "    if not vectors_match_embedding(store.embedding_fingerprints(), embedder):"
+replace = "    if False:"
+tests = ["tests/test_lite_calibration.py::test_lite_upkeep_refuses_a_different_runtime_fingerprint[calibration]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "lite-carry-forward-artifact-fields"
 label = "a carried lite artifact keeps the fit's generation"
 target = "recall/lite/calibration.py"
@@ -7646,6 +8434,102 @@ tests = [
     "tests/test_lite_calibration_split_characterisation.py::test_a_threshold_that_cannot_be_judged_is_refused",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-cli-erasure-ignores-inherited-profile"
+label = "an unrelated inherited profile blocks a Lite forget preview"
+target = "recall/cli_commands/erasure.py"
+symbol = "_cmd_remove"
+find = "            dim = int(lite_meta[\"dim\"])"
+replace = "            dim = _make_embedder(lite_meta.get(\"embedder_spec\") or str(args.embedder)).dim"
+tests = ["tests/test_lite_cli_forget.py::test_forget_ignores_an_inherited_embedder_profile"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-cli-erasure-ignores-profile-on-legacy-store"
+label = "a legacy Lite store with an embedder spec inherits an incompatible profile"
+target = "recall/cli_commands/erasure.py"
+symbol = "_cmd_remove"
+find = "            dim = int(lite_meta[\"dim\"])"
+replace = "            spec = lite_meta.get(\"embedder_spec\") or str(args.embedder)\n            dim = _make_embedder(spec, env={**os.environ, \"RECALL_EMBED_PROFILE\": lite_meta.get(\"embedder_profile\", \"\")}).dim"
+tests = ["tests/test_lite_cli_forget.py::test_forget_ignores_an_inherited_profile_on_a_legacy_lite_store"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-cli-erasure-interrupted-upkeep-receipt"
+label = "interrupted Lite erasure upkeep suppresses a committed receipt"
+target = "recall/cli_commands/erasure.py"
+symbol = "_erase"
+find = "        try:\n            if lite_meta is not None and result.chunks_removed:\n                message = _lite_erasure_upkeep(args, lite_meta, store, message)\n        finally:\n            print(message[:1].lower() + message[1:])"
+replace = "        if lite_meta is not None and result.chunks_removed:\n            message = _lite_erasure_upkeep(args, lite_meta, store, message)\n        print(message[:1].lower() + message[1:])"
+tests = [
+    "tests/test_lite_cli_forget.py::test_lite_erasure_prints_receipt_when_upkeep_is_interrupted[forget-forgot]",
+    "tests/test_lite_cli_forget.py::test_lite_erasure_prints_receipt_when_upkeep_is_interrupted[withdraw-withdrew]",
+]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-cli-erasure-skips-mismatched-profile-upkeep"
+label = "Lite erasure initializes a provider despite an incompatible upkeep profile"
+target = "recall/cli_commands/erasure.py"
+symbol = "_lite_erasure_upkeep"
+find = "    if restore is not None:\n"
+replace = "    if False:\n"
+tests = ["tests/test_lite_cli_forget.py::test_forget_checks_the_recorded_profile_before_upkeep[mismatch]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-cli-erasure-upkeep-uses-recorded-spec"
+label = "confirmed Lite erasure upkeep ignores the recorded embedder spec"
+target = "recall/cli_commands/erasure.py"
+symbol = "_lite_erasure_upkeep"
+find = "    spec = typed or lite_meta.get(\"embedder_spec\") or str(args.embedder)\n"
+replace = "    spec = typed or str(args.embedder)\n"
+tests = [
+    "tests/test_lite_refresh.py::test_search_and_forget_of_a_lite_store_build_the_embedder_it_recorded",
+    "tests/test_lite_refresh.py::test_forget_ignores_a_shell_embedder_and_uses_the_recorded_one",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-cli-index-rechecks-writer-binding"
+label = "The Lite index uses the binding it selected before waiting"
+target = "recall/cli_commands/index_cmd.py"
+symbol = "_cmd_index"
+find = "if binding is not None and (refusal := binding.refusal_if_changed(db)) is not None:"
+replace = "if False and binding is not None and (refusal := binding.refusal_if_changed(db)) is not None:"
+tests = ["tests/test_lite_cli.py::test_lite_index_rechecks_embedder_binding_after_waiting"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-commands-refuse-broken-dotenv"
+label = "Lite commands silently fall back to another store after rejecting dotenv"
+target = "recall/cli.py"
+symbol = "_main"
+find = "        (opens_db or args.cmd == \"lite\")\n        and args.cmd != \"wizard\""
+replace = "        opens_db\n        and args.cmd != \"wizard\""
+tests = ["tests/test_lite_cli_broken_config.py::test_lite_commands_refuse_broken_dotenv_before_resolving_store[refresh]", "tests/test_lite_cli_broken_config.py::test_lite_commands_refuse_broken_dotenv_before_resolving_store[refresh-check]", "tests/test_lite_cli_broken_config.py::test_lite_commands_refuse_broken_dotenv_before_resolving_store[review-list]", "tests/test_lite_cli_broken_config.py::test_lite_commands_refuse_broken_dotenv_before_resolving_store[review-accept]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-erase-preview-keeps-card-parse-failure"
+label = "Lite erasure preview silently ignores malformed stored evidence card JSON"
+target = "recall/fact_redaction.py"
+symbol = "_lite_plan_inputs"
+find = "        (str(card_id), json.loads(card)) for card_id, card in read("
+replace = "        (str(card_id), json.loads(\"{}\")) for card_id, card in read("
+tests = ["tests/test_provenance_preview_read_only.py::test_lite_provenance_erase_preview_refuses_unreadable_card"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-erase-preview-requires-corpus"
+label = "forget and withdraw preview open a store from partial Lite identity"
+target = "recall/cli_commands/erasure.py"
+symbol = "_check_lite_forget_target"
+find = "    meta = lite_file_meta(path, require_corpus=True)\n"
+replace = "    meta = lite_file_meta(path)\n"
+tests = ["tests/test_lite_cli_scopes.py::test_lite_admin_commands_refuse_incomplete_corpus[forget-preview]", "tests/test_lite_cli_scopes.py::test_lite_admin_commands_refuse_incomplete_corpus[withdraw-preview]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "lite-erasure-binding-read-outside-receipt"
@@ -7724,13 +8608,56 @@ tests = [
 recorded = "2026-12-03"
 
 [[proof]]
+id = "lite-graph-compile-refuses-a-mismatched-embedder-model"
+label = "Lite graph compilation goes ahead with an embedder that does not match the stored model"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_compile"
+find = "                refusal = embedder_refusal(store, embedder, settings) or profile_lineage_mismatch(\n                    embedder, settings.get(\"RECALL_EMBED_PROFILE\", \"\").strip()\n                )\n                if refusal is not None:\n                    raise SystemExit(f\"recall graph compile: {refusal}\")\n"
+replace = ""
+tests = ["tests/test_cli_graph_embedder_binding.py::test_lite_graph_compile_refuses_a_mismatched_embedder_model"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-graph-compile-refuses-alternate-embedder-before-initialization"
+label = "Lite graph compile borrows the search override and can initialize the wrong embedder"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_compile"
+find = "        _require_lite_read_profile(lite_meta.get(\"embedder_profile\"), lite_dsn_path(args.dsn), \"graph compile\")\n        typed, shell = _typed_and_shell_embedder(args)\n        recorded = lite_meta.get(\"embedder_spec\")\n        spec = typed or shell or recorded or str(args.embedder)\n        if recorded and spec != recorded:\n            selector = \"--embedder\" if typed else \"RECALL_EMBEDDER\"\n            raise SystemExit(\n                f\"recall graph compile: {selector}={spec!r} differs from the store's embedder \"\n                f\"{recorded!r}. Remove the override or use the recorded embedder\"\n            )\n"
+replace = "        from recall.cli_commands._shared import _lite_read_embedder\n\n        spec = _lite_read_embedder(args, \"graph compile\")\n"
+tests = ["tests/test_cli_graph_embedder_binding.py::test_lite_graph_compile_refuses_an_alternate_spec_before_provider_initialization[typed]", "tests/test_cli_graph_embedder_binding.py::test_lite_graph_compile_refuses_an_alternate_spec_before_provider_initialization[shell]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-graph-compile-refuses-alternate-table"
+label = "Lite graph compile discards a selected alternate table"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_compile"
+find = "    lite_meta = _require_lite_graph_target(args) if lite else None\n"
+replace = "    if lite:\n        args.table = \"chunks\"\n    lite_meta = _require_lite_graph_target(args) if lite else None\n"
+tests = ["tests/test_cli_graph_target.py::test_lite_graph_compile_refuses_an_alternate_table_before_initialization"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-graph-compile-refuses-generation"
+label = "Lite graph compile accepts a PostgreSQL generation selector and proceeds without applying it"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_compile"
+find = "    if lite and args.generation is not None:\n        raise SystemExit(\"recall graph compile: --generation is only supported on PostgreSQL\")\n"
+replace = ""
+tests = ["tests/test_cli_graph_target.py::test_lite_graph_compile_refuses_generation_before_initialization[build]", "tests/test_cli_graph_target.py::test_lite_graph_compile_refuses_generation_before_initialization[dry-run]"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "lite-index-finishes-upkeep-after-stdout-error"
 label = "a progress write error can stop Lite upkeep before rescue"
 target = "recall/cli_commands/index_cmd.py"
 symbol = "_lite_index_upkeep"
 find = "progress_error = exc"
 replace = "raise"
-tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error"]
+tests = [
+    "tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error[False]",
+    "tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error[True]",
+]
 recorded = "2026-12-02"
 
 [[proof]]
@@ -7820,6 +8747,26 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_calibration_report_and_re
 recorded = "2026-12-04"
 
 [[proof]]
+id = "lite-metadata-preflight-legacy-catalog"
+label = "Lite metadata preflight queries a catalog alias unavailable before SQLite 3.33.0"
+target = "recall/lite/inspect.py"
+symbol = "lite_file_meta"
+find = "FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'chunks')"
+replace = "FROM sqlite_schema WHERE type = 'table' AND name IN ('meta', 'chunks')"
+tests = ["tests/test_lite_doctor.py::test_lite_metadata_preflight_supports_legacy_sqlite_catalog"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-metadata-read-requires-chunks"
+label = "metadata-only reads accept a Lite identity without the corpus schema"
+target = "recall/cli_commands/_lite.py"
+symbol = "lite_read_meta"
+find = "lite_file_meta(path, require_corpus=True)"
+replace = "lite_file_meta(path)"
+tests = ["tests/test_lite_cli_scopes.py::test_metadata_read_refuses_a_lite_identity_without_chunks[foreign-command0]", "tests/test_lite_cli_scopes.py::test_metadata_read_refuses_a_lite_identity_without_chunks[foreign-command1]", "tests/test_lite_cli_scopes.py::test_metadata_read_refuses_a_lite_identity_without_chunks[damaged-command0]", "tests/test_lite_cli_scopes.py::test_metadata_read_refuses_a_lite_identity_without_chunks[damaged-command1]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "lite-missing-source-delete-overtakes-fit"
 label = "an ordinary zero-row deletion rejects a valid incoming fit"
 target = "recall/lite/store_mutations.py"
@@ -7828,6 +8775,16 @@ find = "            if mark_forgotten or removed or evidence_removed:"
 replace = "            if True:"
 tests = ["tests/test_lite_forget_recalibrates.py::test_missing_source_only_fences_a_fit_when_forgotten[False]"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-observations-list-keeps-existing-schema"
+label = "listing observations recreates an optional index in an existing Lite store"
+target = "recall/cli_commands/observations_cmd.py"
+symbol = "_list_lite"
+find = "    with _lite_fact_snapshot(path, args, \"observations list\") as (conn, snapshot_tables):\n        if OBSERVATION_TABLE not in snapshot_tables:\n            return ()\n        return sqlite_observation_rows(conn.execute, args.tenant)"
+replace = "    from recall.cli_commands.provenance_cmd import _open_lite\n\n    with _open_lite(args, int(meta[\"dim\"])) as store:\n        return SQLiteObservationStore(store).rows()"
+tests = ["tests/test_lite_cli_observations.py::test_list_keeps_existing_observation_schema"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "lite-parser-keeps-search-lazy"
@@ -7850,6 +8807,56 @@ tests = ["tests/test_security_policy.py::test_a_redaction_rules_version_bump_mak
 recorded = "2026-12-12"
 
 [[proof]]
+id = "lite-provenance-current-keeps-existing-schema"
+label = "listing current Lite facts recreates an optional projection index"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_current_lite"
+find = "    with _lite_fact_snapshot(path, args, \"provenance current\") as (conn, snapshot_tables):\n        if FACT_LEDGER_TABLE not in snapshot_tables:\n            return (), {}\n        ledger = SQLiteTables(conn, args.tenant)\n        current_tables = {CURRENT_EVENTS_TABLE, CURRENT_STATE_TABLE, CURRENT_TABLE}\n        if current_tables <= snapshot_tables and (view := current_view(ledger, instant, None)) is not None:\n            return listing_from_current_view(view.current, view.support, instant, None)\n        history = ledger.events(None)\n        return listing_from_current_view(project_current(history, instant), history, instant, None)"
+replace = "    from recall.lite.facts import LiteFactLedger\n    from recall.provenance_listing import current_fact_listing\n\n    with _open_lite(args, int(meta[\"dim\"])) as store:\n        return current_fact_listing(LiteFactLedger(store), args.tenant, instant, None)"
+tests = ["tests/test_provenance_cli_read_only.py::test_lite_provenance_current_keeps_existing_schema"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-provenance-erase-preview-keeps-existing-schema"
+label = "Lite fact cleanup preview upgrades SQLite instead of reading existing state"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = "            with _lite_fact_snapshot(path, args, \"provenance erase\") as (conn, snapshot_tables):\n                report = preview_lite_redaction(conn, args.tenant, snapshot_tables)"
+replace = "            with _open_lite(args, int(meta[\"dim\"])) as store:\n                report = LiteFactRedactor(store).preview()"
+tests = ["tests/test_provenance_preview_read_only.py::test_lite_provenance_erase_preview_leaves_schema_untouched"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-provenance-erase-receipt-survives-vacuum-failure"
+label = "an explicit vacuum failure suppresses the receipt for committed Lite fact erasure"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = "                try:\n                    store.vacuum()\n                except sqlite3.Error as exc:\n                    compaction_error = exc\n                    warning = f\"{warning} Explicit VACUUM failed after the erasure committed ({exc}).\".strip()"
+replace = "                store.vacuum()"
+tests = ["tests/test_lite_cli_provenance.py::test_erase_reports_the_committed_receipt_when_explicit_vacuum_fails"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-provenance-rebuild-check-keeps-existing-schema"
+label = "the Lite provenance check repairs an optional index in an existing projection"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_rebuild_lite"
+find = "    if action == \"check\":\n        return _check_lite(path, args)"
+replace = "    if action == \"check\":\n        if FACT_LEDGER_TABLE in tables:\n            with _open_lite(args, int(meta[\"dim\"])) as store:\n                ensure_fact_tables(store)\n        return _check_lite(path, args)"
+tests = ["tests/test_provenance_cli_read_only.py::test_lite_provenance_rebuild_check_keeps_existing_schema"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-provenance-write-requires-corpus"
+label = "provenance writes open a store from partial Lite identity"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_open_lite"
+find = "    if lite_file_meta(path, require_corpus=True) is None:\n        raise SystemExit(f\"{path} is not a lite store (it lacks the RE-call corpus schema); nothing was written\")\n"
+replace = ""
+tests = ["tests/test_lite_cli_scopes.py::test_lite_admin_commands_refuse_incomplete_corpus[provenance-rebuild]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "lite-refit-logs-provider-error"
 label = "a failed Lite refit logs provider exception text"
 target = "recall/lite/calibration.py"
@@ -7858,6 +8865,46 @@ find = "                job.error = type(exc).__name__"
 replace = "                job.error = f\"{type(exc).__name__}: {exc}\""
 tests = ["tests/test_lite_forget_recalibrates.py::test_refit_failure_logs_only_exception_type[refit]"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-refresh-check-inspects-corpus-once"
+label = "Lite refresh checks the whole corpus twice"
+target = "recall/cli_commands/lite_cmd.py"
+symbol = "_cmd_refresh"
+find = "    meta = (lite_file_meta(db) or {}) if exists else {}\n"
+replace = "    from recall.lite.inspect import inspect_lite_file\n    inspect_lite_file(db)\n    meta = (lite_file_meta(db) or {}) if exists else {}\n"
+tests = ["tests/test_lite_refresh.py::test_cli_refresh_check_inspects_the_corpus_once"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-refresh-coalesces-only-equivalent-embedder-bindings"
+label = "a valid ordinary refresh joins a waiter with a different recorded embedder binding"
+target = "recall/lite/refresh.py"
+symbol = "_refresh_queue_purpose"
+find = "        purpose += \":\" + hashlib.sha256(json.dumps(binding).encode(\"utf-8\")).hexdigest()\n"
+replace = ""
+tests = ["tests/test_lite_refresh_intent.py::test_lite_refresh_coalesces_only_equivalent_embedder_bindings"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-refresh-coalesces-only-equivalent-intent"
+label = "force and other explicit refresh intents coalesce with ordinary same-root work"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = "    coalesce = not (force or allow_prune or record_spec is not None)"
+replace = "    coalesce = True"
+tests = ["tests/test_lite_refresh_intent.py::test_lite_refresh_coalesces_only_equivalent_intent[force]", "tests/test_lite_refresh_intent.py::test_lite_refresh_coalesces_only_equivalent_intent[allow-prune]", "tests/test_lite_refresh_intent.py::test_lite_refresh_coalesces_only_equivalent_intent[switch-embedder]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-refresh-embedding-fingerprint"
+label = "unchanged Lite refresh drops the recorded vector profile fingerprint check"
+target = "recall/lite/refresh.py"
+symbol = "_unchanged"
+find = '        and last.get("embedder_fingerprint") == embedder_fingerprint'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_lite_refresh_reindexes_when_the_embedding_fingerprint_changes"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "lite-refresh-policy-without-context"
@@ -7870,6 +8917,16 @@ tests = [
     "tests/test_lite_calibration_split_characterisation.py::test_a_refresh_with_a_policy_and_no_context_is_refused",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-refresh-rechecks-writer-binding"
+label = "Lite refresh writes with an old embedder after the observed binding changes during wait"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = "            if expected_embedder_binding and (refusal := expected_embedder_binding.refusal_if_changed(db)):\n                report.outcome, report.reason, report.finished_utc = Outcome.FAILED, refusal, _utc()\n                return report\n"
+replace = ""
+tests = ["tests/test_lite_refresh_binding.py::test_lite_refresh_refuses_an_embedder_binding_changed_while_waiting"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "lite-refresh-resolves-rescue-root-once"
@@ -7926,6 +8983,16 @@ tests = ["tests/test_lite_store.py::test_a_file_from_another_root_keeps_its_firs
 recorded = "2026-12-12"
 
 [[proof]]
+id = "lite-rescue-embedding-fingerprint"
+label = "Lite builds derivatives with a runtime embedding fingerprint different from its vectors"
+target = "recall/lite/atomic.py"
+symbol = "ensure_rescue_artifact"
+find = "return vectors_match_embedding(store.embedding_fingerprints(), embedder) and ("
+replace = "return ("
+tests = ["tests/test_lite_calibration.py::test_lite_upkeep_refuses_a_different_runtime_fingerprint[rescue]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "lite-rescue-takes-the-file-mutex-first"
 label = "a Lite build asks for the file mutex before taking its store lock"
 target = "recall/lite/atomic.py"
@@ -7947,6 +9014,26 @@ replace = """        if carried.artifact is None:
 expect = "did-not-raise"
 tests = ["tests/test_lite_forget_recalibrates.py::test_forget_below_the_floor_still_refuses"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-review-reconciliation-exits-nonzero"
+label = "Lite review returns success when a decision requires reconciliation"
+target = "recall/cli_commands/lite_cmd.py"
+symbol = "_cmd_review"
+find = "    if result[\"decision\"] == \"reconciliation_required\":\n        raise SystemExit(EXIT_FAILED)\n"
+replace = "    if result[\"decision\"] == \"reconciliation_required\":\n        return\n"
+tests = ["tests/test_supersession_proposals.py::test_lite_review_reports_decision_exit[needs-reconciliation]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-review-validates-target-before-work"
+label = "Lite review reads or decides proposals for an unmatched selector"
+target = "recall/cli_commands/lite_cmd.py"
+symbol = "_cmd_review"
+find = "    if args.table != DEFAULT_TABLE:\n        raise SystemExit(\n            f\"recall lite review: a lite store has one table, {DEFAULT_TABLE!r}; --table \"\n            f\"{args.table!r} cannot be honoured. Use another sqlite:/// file instead\"\n        )\n\n    db = (\n        args.store\n        or (lite_dsn_path(args.dsn) if is_lite_dsn(args.dsn) else default_store_path(Path.cwd()))\n    ).resolve()\n    key_root = _key_root(db)\n    if args.memory is not None:\n        roots = [args.memory.resolve()]\n    else:\n        from recall.lite.refresh import _key_base\n\n        key_root = None if key_root is None else key_root.resolve()\n        roots = sorted({_key_base(folder.resolve(), key_root) for folder in _roots(args, db)})\n    try:\n        with closing(sqlite3.connect(db.as_uri() + \"?mode=ro\", uri=True, timeout=0.1)) as store:\n            if getattr(args, \"tenant_given\", False):\n                recorded = store.execute(\"SELECT value FROM meta WHERE key = 'tenant'\").fetchone()\n                if recorded is None:\n                    raise DecisionRefused(\"cannot verify the Lite store's recorded tenant for --tenant\")\n                if recorded != (args.tenant,):\n                    raise DecisionRefused(\n                        f\"this store holds tenant {recorded[0]!r}, but --tenant names {args.tenant!r}. \"\n                        \"Select the matching store or omit --tenant to use this store's tenant.\"\n                    )\n"
+replace = "    db = (\n        args.store\n        or (lite_dsn_path(args.dsn) if is_lite_dsn(args.dsn) else default_store_path(Path.cwd()))\n    ).resolve()\n    key_root = _key_root(db)\n    if args.memory is not None:\n        roots = [args.memory.resolve()]\n    else:\n        from recall.lite.refresh import _key_base\n\n        key_root = None if key_root is None else key_root.resolve()\n        roots = sorted({_key_base(folder.resolve(), key_root) for folder in _roots(args, db)})\n    try:\n        with closing(sqlite3.connect(db.as_uri() + \"?mode=ro\", uri=True, timeout=0.1)) as store:\n"
+tests = ["tests/test_lite_review_target.py::test_lite_review_refuses_target_before_work[list-tenant]", "tests/test_lite_review_target.py::test_lite_review_refuses_target_before_work[list-table]", "tests/test_lite_review_target.py::test_lite_review_refuses_target_before_work[reject-tenant]", "tests/test_lite_review_target.py::test_lite_review_refuses_target_before_work[reject-table]"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "lite-setup-failed-refresh"
@@ -8072,6 +9159,107 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "manifest-create-keeps-first-publisher-mode"
+label = "a concurrent first publisher loses the file mode it established"
+target = "recall/atomic_write.py"
+symbol = "atomic_publish_bytes"
+find = "    with _manifest_output_lock(target), tempfile.TemporaryDirectory("
+replace = "    with tempfile.TemporaryDirectory("
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_mode_when_another_writer_publishes_first"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-create-keeps-linux-output-metadata"
+label = "replacing an existing manifest drops its Linux extended attributes and access ACL"
+target = "recall/atomic_write.py"
+symbol = "_preserve_output_metadata"
+find = "            _copy_output_xattrs(fd, staged_fd)"
+replace = "            pass"
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_existing_linux_metadata[user-attribute]", "tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_existing_linux_metadata[access-acl]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-create-keeps-output-permissions"
+label = "new manifest mode ignores the normal file creation mask"
+target = "recall/atomic_write.py"
+symbol = "atomic_publish_bytes"
+find = "        with staged.open(\"wb\") as handle:"
+replace = "        with os.fdopen(os.open(staged, os.O_CREAT | os.O_WRONLY, 0o600), \"wb\") as handle:"
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_creation_and_replacement_permissions"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-create-keeps-previous-output"
+label = "manifest create can overwrite the previous complete output before publication succeeds"
+target = "recall/cli_commands/manifest_cmd.py"
+symbol = "_cmd_manifest"
+find = "            atomic_publish_bytes(Path(args.output), data)"
+replace = "            Path(args.output).write_bytes(data)"
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_previous_output_if_publication_fails"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-create-pins-own-publication"
+label = "manifest create rereads the destination for byte pins after another complete publication"
+target = "recall/cli_commands/manifest_cmd.py"
+symbol = "_cmd_manifest"
+find = "f\"{_file_pins(data)}\""
+replace = "f\"{_file_pins(Path(args.output).read_bytes())}\""
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_prints_pins_for_its_own_publication"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-create-refuses-hard-linked-output"
+label = "atomic manifest publication silently splits existing hard links"
+target = "recall/atomic_write.py"
+symbol = "_require_replaceable_output"
+find = "    if info.st_nlink != 1:\n        raise OSError(f\"{path} has multiple hard links; choose a different output path\")\n"
+replace = ""
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_refuses_a_multiply_linked_output"]
+expect = "did-not-raise"
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-publication-no-stage-alias"
+label = "a new manifest is briefly visible with a second link to its private stage"
+target = "recall/atomic_write.py"
+symbol = "atomic_publish_bytes"
+find = "        os.replace(staged, target)"
+replace = "        os.link(staged, target)"
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_is_visible_without_a_second_link_to_its_staged_file"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-publish-needs-no-hard-links"
+label = "first publication refuses filesystems that provide rename but no hard links"
+target = "recall/atomic_write.py"
+symbol = "atomic_publish_bytes"
+find = "        os.replace(staged, target)"
+replace = "        os.link(staged, target)"
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_publishes_on_a_filesystem_without_hard_links"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-s3-scheme-checked-before-reader"
+label = "local reader initialization precedes the S3 object scheme refusal"
+target = "recall/manifest.py"
+symbol = "reader_for_manifest"
+find = "    if required_scheme is not None and scheme != required_scheme:\n        raise ValueError(\"an S3 manifest must contain only S3 objects\")\n"
+replace = "    if required_scheme is not None and scheme != required_scheme:\n        if scheme == \"file\":\n            ExtractingLocalObjectReader.from_environment()\n        raise ValueError(\"an S3 manifest must contain only S3 objects\")\n"
+tests = ["tests/test_manifest_cli.py::test_s3_verify_checks_the_object_scheme_before_initializing_a_reader"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-s3-verify-rejects-empty-inventory"
+label = "manifest verify reports an empty S3 inventory as verified"
+target = "recall/cli_commands/manifest_cmd.py"
+symbol = "_verify_manifest"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: s3_reader, required_scheme=\"s3\",\n        )\n"
+replace = "        from recall.manifest import ExtractingS3ObjectReader\n\n        reader = ExtractingS3ObjectReader(s3_reader)\n"
+tests = ["tests/test_manifest_cli.py::test_s3_verify_refuses_an_empty_object_inventory"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "materialization-failure-handling-is-skipped"
 label = "materialization failure handling is skipped"
 target = "recall/provenance_controller.py"
@@ -8154,6 +9342,69 @@ find = "            histograms = {k: tuple(v) for k, v in self._histograms.items
 replace = "            histograms = {k: sorted(v) for k, v in self._histograms.items()}\n            totals = dict(self._histogram_totals)\n        summary: dict[str, Any] = {}\n        for key, samples in histograms.items():\n            if not samples:\n                continue\n"
 tests = ["tests/test_observability.py::test_snapshot_sorts_captured_histograms_outside_writer_lock"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "migration-host-gate-both-invalid-names-both-generations"
+label = "the both-invalid index failure names neither generation, so an operator cannot map it"
+target = "recall/migration.py"
+symbol = "_generation_host_failures"
+find = '        failures.append("one or more generation indexes are invalid on both generations")'
+replace = '        failures.append("one or more generation indexes are invalid")'
+expect = "assertion"
+tests = ["tests/test_generation_host_facts.py::test_the_both_invalid_index_message_names_both_generations"]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "migration-host-gate-reads-readiness-facts"
+label = "the host gate runs the readiness count aggregate instead of reading the catalog facts"
+target = "recall/migration.py"
+symbol = "generation_host_failures"
+find = "    return _generation_host_failures(active.catalog_facts(), shadow.catalog_facts())"
+replace = "    return _generation_host_failures(active.readiness_facts(), shadow.readiness_facts())"
+expect = "assertion"
+tests = ["tests/test_generation_host_facts.py::test_host_gate_reads_catalog_facts_and_never_the_readiness_counts"]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "migration-parity-counts-per-source-chunks"
+label = "generation parity accepts a chunking change whose per-source counts differ but cancel in the total"
+target = "recall/migration.py"
+symbol = "validate_generation_parity"
+find = """    active_by_source = active.source_chunk_counts()
+    shadow_by_source = shadow.source_chunk_counts()
+    rechunked = sum(
+        1
+        for source in active_sources & shadow_sources
+        if active_by_source.get(source, 0) != shadow_by_source.get(source, 0)
+    )
+    if rechunked:
+        failures.append(f"per-source chunk counts differ for {rechunked} sources")
+"""
+replace = ""
+tests = ["tests/test_generation_parity.py::test_a_chunking_change_whose_totals_cancel"]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "migration-parity-equality-and-hash-read-the-evidence-map"
+label = "the record's equality and hash read the hash map it carries as evidence"
+target = "recall/migration.py"
+symbol = "GenerationParity.active_hashes"
+find = "    active_hashes: dict[str, str] = field(default_factory=dict, compare=False, hash=False)\n"
+replace = "    active_hashes: dict[str, str] = field(default_factory=dict)\n"
+expect = "assertion"
+tests = ["tests/test_generation_parity.py::test_the_verdict_hashes_and_equality_ignores_the_attached_evidence"]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "migration-parity-re-reads-the-raw-hashes"
+label = "the parity controls call source_raw_hashes instead of attesting to the verdict's hash maps"
+target = "benchmarks/check_generation_parity.py"
+symbol = "_parity"
+find = "    active_hashes = result.active_hashes\n    shadow_hashes = result.shadow_hashes\n"
+replace = "    active_hashes = active.source_raw_hashes()\n    shadow_hashes = shadow.source_raw_hashes()\n"
+expect = "assertion"
+tests = ["tests/test_generation_parity_harness.py::test_parity_uses_the_verdicts_hash_maps_and_reads_each_once"]
+recorded = "2026-12-14"
 
 [[proof]]
 id = "module-size-at-limit-fails"
@@ -8345,6 +9596,47 @@ tests = ["tests/test_lite_cli_observations.py::test_observe_runs_the_local_regis
 recorded = "2026-12-11"
 
 [[proof]]
+id = "observation-postgres-probe-history-uses-application-cutoff"
+label = "PostgreSQL probe admission omits the application-clock observation history window"
+target = "recall/fact_observations.py"
+symbol = "PostgresObservationStore.reserve_probe"
+find = "            history_since = datetime.now(UTC) - cooldown\n"
+replace = "            history_since = datetime.now(UTC)\n"
+tests = ["tests/test_provenance_apply_fact_reads.py::test_postgres_probe_admission_binds_application_history_cutoff","tests/test_fact_observations_postgres.py::test_a_postgres_probe_uses_application_time_for_observation_history"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "observation-probe-context-requires-canonical-values"
+label = "the probe registry accepts context unsupported by canonical provenance"
+target = "recall/fact_probes.py"
+symbol = "_probe"
+find = "    try:\n        canonical_json(context)\n    except (TypeError, ValueError) as exc:\n        raise ProbeError(\n            f\"probe {entry['id']!r}: context must contain canonical provenance data\"\n        ) from exc\n"
+replace = ""
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_probe_context_with_unsupported_values_is_refused"]
+expect = "did-not-raise"
+recorded = "2026-12-13"
+
+[[proof]]
+id = "observation-probe-cooldown-uses-admission-time"
+label = "Lite records a probe reservation before its actual admission time"
+target = "recall/fact_observations.py"
+symbol = "SQLiteObservationStore.reserve_probe"
+find = "                 \"now\": _sqlite_stamp(now), \"since\": _sqlite_stamp(since)},\n"
+replace = "                 \"now\": _sqlite_stamp(now - cooldown / 2), \"since\": _sqlite_stamp(since)},\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_probe_cooldown_starts_at_admission_after_registry_loading"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "observation-probe-registry-read-refusal-is-stable"
+label = "the MCP response exposes local diagnostics for an unreadable probe registry"
+target = "recall_mcp/provenance.py"
+symbol = "_measured"
+find = "    try:\n        probe = load_registry(path).get(probe_id)\n    except ProbeRegistryReadError as exc:\n        raise ProbeError(\"probe registry cannot be read\") from exc\n"
+replace = "    probe = load_registry(path).get(probe_id)\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_an_unreadable_probe_registry_has_a_stable_refusal"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "observation-remove-writes-nothing"
 label = "removing an already removed observation appends another removal"
 target = "recall/cli_commands/observations_cmd.py"
@@ -8363,6 +9655,26 @@ find = "        if key is not None:\n            sql += \" AND conflict_key = %s
 replace = ""
 tests = ["tests/test_fact_observations_postgres.py::test_rows_round_trip_by_key_and_tenant"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-server-probe-rechecks-captured-history"
+label = "the server skips the history check after measuring a probe"
+target = "recall_mcp/provenance.py"
+symbol = "observe_fact_memory"
+find = "        if any(row.probe == measured.probe and row.recorded_at > since for row in rows):\n"
+replace = "        if signed and any(row.probe == measured.probe and row.recorded_at > since for row in rows):\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_server_probe_defers_to_a_signed_observation_recorded_during_capture"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "observation-server-probe-reservation-bypassed"
+label = "the server measures even when it cannot reserve a probe attempt"
+target = "recall_mcp/provenance.py"
+symbol = "_measured"
+find = "    if not observations.reserve_probe(probe.id, key, cooldown=cooldown):\n"
+replace = "    if False:\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_failed_probe_reserves_the_lite_cooldown_across_server_restarts","tests/test_fact_observations_postgres.py::test_a_probe_reserves_before_concurrent_postgres_capture"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "observation-signature-unchecked"
@@ -8824,9 +10136,9 @@ recorded = "2026-12-10"
 id = "pending-event-generations-are-distinct"
 label = "pending replay generation ids contain no per-event duplicates"
 target = "recall/control_plane.py"
-symbol = "ControlPlane.pending_event_generations"
-find = "                \"UNION \"\n"
-replace = "                \"UNION ALL \"\n"
+symbol = "ControlPlane._pending_event_generations"
+find = "            \"UNION \"\n"
+replace = "            \"UNION ALL \"\n"
 tests = [
     "tests/test_enterprise_control_plane.py::test_pending_event_generations_returns_distinct_generation_ids",
 ]
@@ -9237,6 +10549,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "probe-registry-validates-before-coercion"
+label = "the registry attempts to coerce a non-table context before validation"
+target = "recall/fact_probes.py"
+symbol = "_probe"
+find = "    context = entry.get(\"context\", {})\n    if not isinstance(context, dict):\n        raise ProbeError(f\"probe {entry['id']!r}: context must be a table\")\n"
+replace = "    context = dict(entry.get(\"context\") or {})\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_an_invalid_probe_registry_is_refused_without_recording"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "production-calibration-gate-is-removed"
 label = "production calibration gate is removed"
 target = "recall/generations.py"
@@ -9443,6 +10765,27 @@ tests = [
 recorded = "2026-12-11"
 
 [[proof]]
+id = "provenance-checks-controller-dsn"
+label = "the actual PostgreSQL controller connection skips secure DSN validation"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_controller_dsn"
+find = "            require_secure_dsn(controller_dsn)"
+replace = "            pass"
+tests = ["tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[rebuild]", "tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[reconcile]", "tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[erase]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "provenance-erase-binds-controller-database"
+label = "PostgreSQL provenance accepts an independently selected controller database"
+target = "recall/fact_retraction.py"
+symbol = "fact_write_targets"
+find = "        same_target = _database_target(serving_dsn) == _database_target(controller_dsn)"
+replace = "        same_target = True"
+tests = ["tests/test_cli_provenance.py::test_cli_provenance_erase_refuses_a_different_controller_database", "tests/test_fact_retraction_hunt_cca.py::test_fact_write_siblings_bind_controller_database[redactor]", "tests/test_fact_retraction_hunt_cca.py::test_fact_write_siblings_bind_controller_database[ledger]", "tests/test_fact_retraction_hunt_cca.py::test_fact_write_siblings_bind_controller_database[generation-gc]"]
+recorded = "2026-12-12"
+expect = "did-not-raise"
+
+[[proof]]
 id = "provenance-ledger-imports-the-controller"
 label = "the split-out ledger module imports the controller back"
 target = "recall/provenance_ledger.py"
@@ -9461,6 +10804,17 @@ find = "if 0 <= now - float(saved[1]) < PRUNE_INTERVAL_SECONDS:"
 replace = "if 0 <= now - stamp.stat().st_mtime < PRUNE_INTERVAL_SECONDS:"
 tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle_ignores_a_stamp_mtime_ahead_of_the_clock"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "prune-validates-controller-before-journal"
+label = "Prune removes request journal state before validating its controller"
+target = "recall/index_pruning.py"
+symbol = "_IndexPruning._prune_vanished"
+find = "        ledger = fact_ledger_for(self._store, self._env) if postgres else None\n        journal_root = Path(key_root).resolve() if key_root is not None else root\n        forget_memo_requests(vanished, index_roots={source: [str(journal_root)] for source in vanished})"
+replace = "        journal_root = Path(key_root).resolve() if key_root is not None else root\n        forget_memo_requests(vanished, index_roots={source: [str(journal_root)] for source in vanished})\n        ledger = fact_ledger_for(self._store, self._env) if postgres else None"
+tests = ["tests/test_fact_retraction_hunt_cca.py::test_prune_validates_controller_before_erasing_request_journal"]
+recorded = "2026-12-13"
+expect = "assertion"
 
 [[proof]]
 id = "publish-warning-retains-invalid-policy"
@@ -9905,6 +11259,26 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "query-construction-reports-final-graph-evidence"
+label = "the summary omits the last trusted graph result"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_finish_round"
+find = "    new_ids = _new_trusted_ids(baseline, graph_result)"
+replace = "    new_ids = _new_trusted_ids(baseline, replace(graph_result, hits=graph_result.hits[:-1]))"
+tests = ["tests/test_query_construction_service.py::test_query_construction_reports_final_graph_evidence"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "query-construction-reuses-matching-graph-query-vector"
+label = "the graph request discards the matching vector already computed by retrieval"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_query_construction_graph"
+find = "    graph_request._context.query_vector = query_vector"
+replace = "    graph_request._context.query_vector = None"
+tests = ["tests/test_query_construction_service.py::test_query_construction_reuses_matching_graph_query_vector"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "query-construction-round-index-message-hard-coded"
 label = "the round_index refusal states a hard-coded range instead of the configured round limit"
 target = "recall_mcp/query_construction_api.py"
@@ -10005,6 +11379,39 @@ tests = ["tests/test_query_review_batch.py::test_record_batches_review_inserts"]
 recorded = "2026-12-10"
 
 [[proof]]
+id = "quickstart-dsn-compose-guidance"
+label = "quickstart omits the DSN format from plugin setup guidance"
+target = "recall/quickstart.py"
+symbol = "next_steps"
+find = "Enter postgresql://USER:PASSWORD@127.0.0.1:HOST_PORT/DATABASE in the plugin."
+replace = "Enter the quickstart DSN in the plugin."
+tests = ["tests/test_quickstart.py::test_next_steps_explains_how_to_build_the_quickstart_dsn"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "quickstart-ignores-compose-prerequisite"
+label = "quickstart ignores the availability of its Compose plugin"
+target = "recall/quickstart.py"
+symbol = "docker_unavailable_reason"
+find = "    if missing or (version is not None and version < MIN_COMPOSE_VERSION):"
+replace = "    if missing and version is not None and version < MIN_COMPOSE_VERSION:"
+tests = [
+    "tests/test_quickstart.py::test_cli_refuses_unusable_compose_before_writing[missing]",
+    "tests/test_quickstart.py::test_cli_refuses_unusable_compose_before_writing[outdated]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "quickstart-lifecycle-lock-survives-compose-unlink"
+label = "quickstart locks the mutable Compose leaf instead of a stable root marker"
+target = "recall/quickstart.py"
+symbol = "_lifecycle_lock"
+find = "root.resolve() / _LIFECYCLE_LOCK_MARKER"
+replace = "root / COMPOSE_NAME"
+tests = ["tests/test_quickstart.py::test_quickstart_keeps_lifecycle_lock_after_unlinking_compose_symlink"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "quickstart-no-password-in-closing-dsn"
 label = "quickstart closing steps do not print the generated database password"
 target = "recall/quickstart.py"
@@ -10013,6 +11420,56 @@ find = '    shown = "<quickstart DSN>" if provisioned else "<your dsn>"'
 replace = '    shown = dsn if provisioned else "<your dsn>"'
 tests = ["tests/test_quickstart.py::test_next_steps_prints_the_quickstarts_own_dsn_in_full"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "quickstart-records-docker-engine"
+label = "quickstart publishes its Compose file without the Docker engine identity"
+target = "recall/quickstart.py"
+symbol = "_provision_locked"
+find = "    document[_DOCKER_ENGINE_ID] = engine_id"
+replace = "    document.pop(_DOCKER_ENGINE_ID, None)"
+tests = ["tests/test_quickstart.py::test_provision_records_the_local_docker_engine_id"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "quickstart-records-unique-compose-project"
+label = "quickstart publishes its Compose file under the legacy fixed project name"
+target = "recall/quickstart.py"
+symbol = "_provision_locked"
+find = '        project_name = f"{PROJECT_NAME}-{uuid4().hex}"'
+replace = "        project_name = PROJECT_NAME"
+tests = ["tests/test_quickstart.py::test_provision_records_the_local_docker_engine_id"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "quickstart-reports-lifecycle-lock-error"
+label = "quickstart lets a lock-entry failure escape as an OSError"
+target = "recall/quickstart.py"
+symbol = "_lifecycle_lock"
+find = "raise SystemExit(f\"could not lock the quickstart stack at {root}: {exc}\") from exc"
+replace = "raise"
+tests = ["tests/test_quickstart.py::test_quickstart_reports_lock_entry_failure[provision]", "tests/test_quickstart.py::test_quickstart_reports_lock_entry_failure[remove]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "quickstart-serializes-compose-lifecycle"
+label = "quickstart provisions without the shared lifecycle lock"
+target = "recall/quickstart.py"
+symbol = "provision"
+find = "    with _lifecycle_lock(target):\n        return _provision_locked(compose_path)"
+replace = "    return _provision_locked(compose_path)"
+tests = ["tests/test_quickstart.py::test_quickstart_holds_a_shared_lock_during_docker_operations[provision]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "quickstart-serializes-compose-removal"
+label = "quickstart removes without the shared lifecycle lock"
+target = "recall/quickstart.py"
+symbol = "remove_stack"
+find = "    with _lifecycle_lock(target):\n        return _remove_locked(compose_path)"
+replace = "    return _remove_locked(compose_path)"
+tests = ["tests/test_quickstart.py::test_quickstart_holds_a_shared_lock_during_docker_operations[remove]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "quickstart-transcript-already-indexed"
@@ -10125,6 +11582,41 @@ tests = [
     "tests/test_ratchet_rise.py::test_the_command_fails_on_a_rise_passes_when_approved_and_passes_a_fall",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "readiness-facts-splits-into-two-units"
+label = "readiness_facts runs its catalog statements and its counts as two execution units"
+target = "recall/store.py"
+symbol = "PgVectorStore.readiness_facts"
+find = """        def _op(conn: "psycopg.Connection") -> ReadinessFacts:
+            facts = self._catalog_facts_in(conn, self._table)
+            counts = conn.execute(
+                f"SELECT count(*), count(*) FILTER (WHERE NOT metadata ? 'embedding_profile') "
+                f"FROM {self._table} WHERE tenant_id = %s",
+                (self._tenant,),
+            ).fetchone()
+            return {
+                **facts,
+                "rows": int(counts[0]) if counts else 0,
+                "rows_without_profile": int(counts[1]) if counts else 0,
+            }
+
+        return self._with_retry(_op)"""
+replace = """        counts = self._with_retry(
+            lambda conn: conn.execute(
+                f"SELECT count(*), count(*) FILTER (WHERE NOT metadata ? 'embedding_profile') "
+                f"FROM {self._table} WHERE tenant_id = %s",
+                (self._tenant,),
+            ).fetchone()
+        )
+        return {
+            **self.catalog_facts(),
+            "rows": int(counts[0]) if counts else 0,
+            "rows_without_profile": int(counts[1]) if counts else 0,
+        }"""
+expect = "assertion"
+tests = ["tests/test_generation_host_facts.py::test_readiness_facts_still_answers_the_five_keys_it_always_answered"]
+recorded = "2026-12-14"
 
 [[proof]]
 id = "readiness-older-probe-overwrites-cache"
@@ -10664,6 +12156,16 @@ tests = ["tests/test_reasoning_graph.py::test_graph_identity_pins_each_kind_of_a
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-projection-keeps-lite-generation"
+label = "the projector stringifies a missing snapshot identity"
+target = "recall/reasoning_graph.py"
+symbol = "project_store_graph"
+find = "            generation_id = store.generation_id if pinned is None else str(pinned)"
+replace = "            generation_id = str(pinned)"
+tests = ["tests/test_mcp_graph_projection_cache.py::test_reasoning_projection_keeps_lite_generation"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "reasoning-proposal-stop-drops-failures"
 label = "a reasoning run stopped by a proposal provider failure reports no provider failures"
 target = "recall/reasoning.py"
@@ -10722,7 +12224,20 @@ target = "recall/receipt_fields.py"
 symbol = "_parse_receipt"
 find = "        if _CHARGE_LABEL.search(name):\n            return None\n"
 replace = ""
-tests = ["tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item"]
+tests = [
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[GST]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[VAT]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Sales VAT]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[PPN]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Pajak]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Taxes]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[State Tax]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Service]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Svc Chg]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Tip]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Delivery]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Booking Fee]",
+]
 recorded = "2026-12-15"
 
 [[proof]]
@@ -10996,6 +12511,30 @@ tests = [
     "tests/test_records_lookup_steps.py::test_a_row_whose_record_cannot_be_read_is_not_a_record",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "records-missing-lite-validates-anchors"
+label = "records defers anchor validation until opening the store"
+target = "recall/cli_commands/records_cmd.py"
+symbol = "_cmd_records"
+find = "anchors = validated_anchor_query(args.repo, _read_anchors(args.anchors))"
+replace = "anchors = _read_anchors(args.anchors)"
+tests = [
+    "tests/test_records_cli.py::test_a_missing_lite_file_still_refuses_invalid_anchor_queries[null]",
+    "tests/test_records_cli.py::test_a_missing_lite_file_still_refuses_invalid_anchor_queries[object]",
+    "tests/test_records_cli.py::test_a_missing_lite_file_still_refuses_invalid_anchor_queries[missing-repo]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "records-select-fix-legacy-read-snapshot"
+label = "verified fix selection ignores the legacy read snapshot"
+target = "recall/cli_commands/records_cmd.py"
+symbol = "_select"
+find = "if records_read_snapshot(store) is None:"
+replace = "if not callable(getattr(store, \"snapshot\", None)):"
+tests = ["tests/test_records_cli.py::test_fix_selection_accepts_the_legacy_read_snapshot"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "redis-check-fallback-never-spent"
@@ -12597,6 +14136,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "rewrite-parser-preserves-handler-helpers"
+label = "registration restores cached compatibility helpers over the rewrite handlers' own references"
+target = "recall/cli_commands/extract_rewrite.py"
+symbol = "register"
+find = "    extract_cmd.register(sub)\n    rewrite_cmd.register(sub)\n"
+replace = "    extract_cmd.register(sub)\n    rewrite_cmd._declared_state = _declared_state\n    rewrite_cmd._rejected_claims = _rejected_claims\n    rewrite_cmd.register(sub)\n"
+tests = ["tests/test_cli_rewrite_output.py::test_rewrite_parser_registration_preserves_handler_helpers"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "rewrite-plan-blocked-reads-as-review"
 label = "a proposal blocked by a declared value is listed as ordinary review work"
 target = "recall/cli_commands/rewrite_cmd.py"
@@ -13040,6 +14589,16 @@ tests = ["tests/test_runtime_options_characterisation.py::test_textual_packing_l
 recorded = "2026-12-10"
 
 [[proof]]
+id = "schema-apply-infers-dimension-before-guard"
+label = "schema apply initializes the embedder before checking for credentials"
+target = "recall/cli_commands/schema_cmd.py"
+symbol = "_cmd_schema"
+find = "    if args.schema_cmd == \"apply\" and not dsn:"
+replace = "    if args.schema_cmd == \"apply\" and not dsn:\n        if args.dim is None:\n            _make_embedder(args.embedder)"
+tests = ["tests/test_cli_schema_errors.py::test_schema_apply_checks_missing_migration_dsn_before_embedder"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "schema-compact-restores-timeouts-under-the-migration-lock"
 label = "the shared migration lock protocol leaves lock_timeout as the migration set it, so compaction and migration hand back a connection with a changed setting"
 target = "recall/schema.py"
@@ -13196,6 +14755,16 @@ tests = [
     "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tool_definitions_are_unchanged",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "secret-verify-accepts-repeated-expected-names"
+label = "secret verify collapses repeated expectations while parsing"
+target = "recall/cli_commands/secret_cmd.py"
+symbol = "_cmd_secret"
+find = "versions = json.loads(args.versions, object_pairs_hook=_unique_versions)"
+replace = "versions = json.loads(args.versions)"
+tests = ["tests/test_rotation_task_health.py::test_secret_verify_refuses_repeated_expected_names"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "select-any-edit-to-the-target"
@@ -13542,6 +15111,16 @@ tests = [
     "tests/test_semantic_lint.py::test_semantic_lint_counts_equivalent_reference_stems",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "semantic-lint-guard-precedes-work"
+label = "semantic lint starts work under a configured source policy"
+target = "recall/cli_commands/lint_check.py"
+symbol = "_cmd_lint"
+find = "    if args.semantic:\n        from recall.cli_commands.policy import _refuse_under_source_policy\n\n        _refuse_under_source_policy(\n            \"recall lint --semantic\", \"semantic lint cannot enforce source authorization\"\n        )\n"
+replace = ""
+tests = ["tests/test_semantic_lint.py::test_cli_semantic_lint_refuses_before_work_under_source_policy"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "semantic-lint-ignores-warm-passage-cache"
@@ -14295,6 +15874,36 @@ tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-apply-refreshes-unreadable-corpus"
+label = "a lint batch keeps stale empty metadata after a transient memo read error"
+target = "recall/fix.py"
+symbol = "_apply_proposal_batch"
+find = "            if snapshot is None or not snapshot.complete or snapshot.versions != versions:\n"
+replace = "            if snapshot is None or snapshot.versions != versions:\n"
+tests = ["tests/test_fix.py::test_lint_fix_batch_rechecks_a_memo_that_was_temporarily_unreadable[False]", "tests/test_fix.py::test_lint_fix_batch_rechecks_a_memo_that_was_temporarily_unreadable[True]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "supersession-apply-refuses-incomplete-corpus-scan"
+label = "a lint batch publishes after a memo is omitted from its admitted graph"
+target = "recall/fix.py"
+symbol = "_apply_proposal_batch"
+find = "                if versions.keys() != {name for name, _ in documents}:\n                    raise UnreadableMemo(\"the corpus scan missed a memo while its edge was being checked; run again\")\n"
+replace = ""
+tests = ["tests/test_fix.py::test_lint_fix_batch_refuses_a_proposal_when_scan_omits_a_memo"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "supersession-apply-shares-corpus-graph"
+label = "applying reviewed edges rereads every memo and rebuilds the corpus graph for each edge"
+target = "recall/fix.py"
+symbol = "_apply_proposal_batch"
+find = "            if snapshot is None or not snapshot.complete or snapshot.versions != versions:\n"
+replace = "            if True:\n"
+tests = ["tests/test_fix.py::test_lint_fix_batch_reuses_the_corpus_graph"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "supersession-corpus-admission"
 label = "corpus reads bypass root admission"
 target = "recall/lint.py"
@@ -14749,7 +16358,7 @@ recorded = "2026-12-04"
 id = "supersession-write-admission"
 label = "supersession write bypasses the selected corpus boundary"
 target = "recall/fix.py"
-symbol = "apply_proposal"
+symbol = "_read_proposal_file"
 find = "    f = confinement.confined(root, p.edit_file) if root.is_dir() else root"
 replace = "    f = root / p.edit_file if root.is_dir() else root"
 tests = ["tests/test_fix_confinement.py::test_apply_honors_the_write_admission_decision"]

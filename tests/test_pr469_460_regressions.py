@@ -64,7 +64,14 @@ def test_existing_dsn_is_checked_before_initialization(monkeypatch):
 def test_teardown_failure_retains_retry_metadata(tmp_path, monkeypatch):
     """BUG-001: Docker failure cannot erase metadata or announce successful removal."""
     compose = tmp_path / quickstart.COMPOSE_NAME
-    compose.write_text("services: {}\n", encoding="utf8")
+    document = quickstart.compose_document(quickstart.QUICKSTART_PORT)
+    document["name"] = f"{quickstart.PROJECT_NAME}-123e4567e89b42d3a456426614174000"
+    document["x-recall-docker-engine-id"] = "test-docker-engine"
+    quickstart.write_compose(compose, document)
+    monkeypatch.setattr(
+        quickstart, "_local_docker_engine",
+        lambda: ("unix:///var/run/docker.sock", "test-docker-engine"), raising=False,
+    )
     monkeypatch.setattr(
         quickstart.subprocess, "run",
         lambda *args, **kwargs: subprocess.CompletedProcess(

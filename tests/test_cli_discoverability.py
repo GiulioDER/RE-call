@@ -15,7 +15,7 @@ import argparse
 
 import pytest
 
-from recall.cli import build_parser, main
+from recall.cli import _COMMAND_REGISTRATIONS, build_parser, main
 
 
 def _subparsers() -> dict[str, argparse.ArgumentParser]:
@@ -24,6 +24,12 @@ def _subparsers() -> dict[str, argparse.ArgumentParser]:
     ]
     assert len(actions) == 1, "the CLI grew a second subparser group; this test assumes one"
     return dict(actions[0].choices)
+
+
+def test_command_registry_matches_the_top_level_parser() -> None:
+    """Red proof: red_proofs.toml#cli-command-registry-covers-calibrate."""
+    registered = {name for names, _, _ in _COMMAND_REGISTRATIONS for name in names}
+    assert set(_subparsers()) == registered
 
 
 def test_the_top_level_help_says_which_command_to_start_with() -> None:
@@ -142,3 +148,20 @@ def test_the_executable_parser_registers_doctor(monkeypatch: pytest.MonkeyPatch)
     assert len(seen) == 1
     assert seen[0].cmd == "doctor"
     assert seen[0].as_json is True
+
+
+def test_abbreviated_root_option_keeps_the_requested_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """See red_proofs.toml#cli-abbreviated-options-select-correct-command."""
+    import recall.cli_commands.doctor_cmd as doctor_cmd
+
+    seen: list[tuple[str, str, bool]] = []
+    monkeypatch.setattr(doctor_cmd, "_cmd_doctor", lambda args: seen.append((args.cmd, args.tenant, args.as_json)))
+
+    exit_code = None
+    try:
+        main(["--ten", "search", "doctor", "--json"])
+    except SystemExit as exc:
+        exit_code = exc.code
+
+    assert exit_code is None, f"the abbreviated tenant flag made doctor exit with {exit_code!r}"
+    assert seen == [("doctor", "search", True)]

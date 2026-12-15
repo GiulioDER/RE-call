@@ -424,6 +424,11 @@ def test_calibration_report_and_refit_pin_the_rescue_binding(
 
     store = _certified(tmp_path, 48)
     embedder = ContentWordEmbedder()
+    # A store from before vectors recorded their profile: only the fit's binding can show a model change.
+    legacy = list(store.iter_chunks())
+    for chunk in legacy:
+        del chunk.metadata["lite_embedding_fingerprint"]
+    store.upsert(legacy, embedder.embed([chunk.text for chunk in legacy]))
     fit = calibration.auto_calibrate
     attempted = []
 

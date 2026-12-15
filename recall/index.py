@@ -307,6 +307,19 @@ class _IndexTally:
     unrepresentable: int = 0
 
 
+def _lite_fingerprint(store: object, embedder: Embedder) -> str | None:
+    """The embedding identity stamped on a Lite store's rows; None for any other store."""
+    from recall.lite.store import LiteStore
+
+    return embedding_profile(embedder).fingerprint() if isinstance(store, LiteStore) else None
+
+
+def _require_shadow_context(shadow: ShadowIndexTarget) -> None:
+    expected = context_version_for(shadow.context_policy.mode, shadow.context_policy.version)
+    if embedding_profile(shadow.embedder).context_version != expected:
+        raise ValueError("shadow embedding profile does not match its context policy")
+
+
 class Indexer(_IndexPruning):
     def __init__(
         self,
@@ -328,6 +341,7 @@ class Indexer(_IndexPruning):
         indexed_via: str | None = None,
     ) -> None:
         self._store = store
+        self._lite_embedding_fingerprint = _lite_fingerprint(store, embedder)
         #: The write channel (`recall index`, `recall_index`, `recall_ingest`, ...) stamped on each
         #: chunk as `indexed_via` when its source enters the index; a re-index keeps the first one
         #: (`_flush`), so a person re-indexing a file an agent wrote does not relabel it.
@@ -411,12 +425,7 @@ class Indexer(_IndexPruning):
                 f"index context {expected_context!r}"
             )
         if shadow is not None:
-            shadow_expected = context_version_for(
-                shadow.context_policy.mode, shadow.context_policy.version
-            )
-            shadow_profile = embedding_profile(shadow.embedder)
-            if shadow_profile.context_version != shadow_expected:
-                raise ValueError("shadow embedding profile does not match its context policy")
+            _require_shadow_context(shadow)
 
     def apply_provenance(self, meta: dict) -> dict:
         """Frontmatter first, provenance LAST, so a document cannot relabel its own origin.
@@ -696,6 +705,12 @@ class Indexer(_IndexPruning):
                 "the folder that holds it (with --glob to narrow it), or omit --project"
             )
 
+    def _lineage_marked(self, index_fingerprint: str) -> str:
+        """On a Lite store, mark the hash so legacy rows are refreshed once and record their embedding."""
+        if self._lite_embedding_fingerprint is None:
+            return index_fingerprint
+        return f"{index_fingerprint}:lite-embedding-lineage-v1"
+
     def _prepare_index_file(
         self,
         f: Path,
@@ -735,13 +750,13 @@ class Indexer(_IndexPruning):
             else content_hash
         )
         context_group_id = group_for_file[str(f)]
-        index_fingerprint = _index_fingerprint(
+        index_fingerprint = self._lineage_marked(_index_fingerprint(
             derived_hash,
             self._embedder,
             self._context_policy,
             None if self._security_policy is None else self._security_policy.build_digest,
             context_group_id,
-        )
+        ))
         shadow_fingerprint = (
             None if self._shadow is None
             else _index_fingerprint(
@@ -1123,6 +1138,8 @@ class Indexer(_IndexPruning):
                    if embedding_text != raw_chunks[i] else {}),
                 **extra_metadata,
                 **self.apply_provenance(meta),
+                **({"lite_embedding_fingerprint": self._lite_embedding_fingerprint}
+                   if self._lite_embedding_fingerprint is not None and embedder is self._embedder else {}),
                 **({"file": rel[f], "security_policy_digest": self._security_policy.digest}
                    if self._security_policy is not None else {}),
             }

@@ -5,22 +5,30 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
-from pathlib import Path
-from collections.abc import Callable, Sequence
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from recall.provenance_controller import (
     FactApplicationRequest,
     ProvenanceController,
+    decision_payload,
     evidence_card_from_payload,
     source_digest,
 )
 from recall.types import AtomicFact, EvidenceCard
 
 if TYPE_CHECKING:
+    import sqlite3
+
+    from recall.fact_current import CurrentFactsStatus
+    from recall.fact_events import FactEvent
+    from recall.fact_retraction import FactOperation
     from recall.lite import LiteStore
+    from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
 
 
@@ -56,8 +64,9 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
             "Rebuild the tenant's materialized current facts (recall.fact_current) from its "
             "immutable fact ledger. They are derived state: a read replays the ledger whenever "
             "they lag it, so this changes how fast a read is answered, never what it answers. "
-            "--check reports without writing; --reconcile materializes only the ledger events "
-            "the tables lack, through the materialization outbox on PostgreSQL. --check --verify "
+            "--check reports without writing. --reconcile materializes only the events the tables lack. "
+            "On PostgreSQL it repairs derived rows directly in bounded batches while preserving the "
+            "materialization outbox's delivery state. --check --verify "
             "also recomputes every row from the ledger and compares, so an edited table is found "
             "even when the counts agree; it exits 1 on a difference."
         ),
@@ -106,19 +115,6 @@ def _read_cards(path: str) -> tuple[EvidenceCard, ...]:
         raise SystemExit(f"invalid evidence card payload: {exc}") from exc
 
 
-def _decision_payload(decision: Any) -> dict[str, object]:
-    return {
-        "allowed": decision.allowed,
-        "decision_code": str(decision.code),
-        "request_id": decision.request_id,
-        "fact_id": decision.fact_id,
-        "retried": decision.retried,
-        "detail": decision.detail,
-        "event_id": decision.event.event_id if decision.event else None,
-        "evidence_card_ids": [card.card_id for card in decision.cards],
-    }
-
-
 def _lite_file(path: Path) -> tuple[dict[str, str] | None, set[str]]:
     """A lite file's `meta` table (None when it has none) and its table names, read-only."""
     import sqlite3
@@ -160,15 +156,19 @@ def _lite_target(args: argparse.Namespace) -> tuple[Path, dict[str, str], set[st
         raise SystemExit(f"{path} does not exist; nothing was read or created (build it with `recall setup --lite`)")
     meta, tables = _lite_file(path)
     if meta is None or "dim" not in meta:
-        raise SystemExit(f"{path} is not a lite store (it has no RE-call meta table); nothing was read or written")
+        raise SystemExit(f"{path} is not a lite store (its RE-call metadata is incomplete); nothing was read or written")
     return path, meta, tables
 
 
 def _open_lite(args: argparse.Namespace, dim: int) -> LiteStore:
     """The lite store at the width `dim`, a mismatch refused by name instead of a traceback."""
     from recall.backends import open_legacy_store
-    from recall.lite import LiteStoreError
+    from recall.lite import LiteStoreError, lite_dsn_path
+    from recall.lite.inspect import lite_file_meta
 
+    path = lite_dsn_path(args.dsn)
+    if lite_file_meta(path, require_corpus=True) is None:
+        raise SystemExit(f"{path} is not a lite store (it lacks the RE-call corpus schema); nothing was written")
     try:
         store = open_legacy_store(args.dsn, dim=dim, table=args.table, tenant=args.tenant)
     except LiteStoreError as exc:
@@ -176,14 +176,38 @@ def _open_lite(args: argparse.Namespace, dim: int) -> LiteStore:
     return cast("LiteStore", store)
 
 
-def _rebuild_postgres(args: argparse.Namespace, action: str) -> tuple[Any, int, dict[str, object] | None]:
-    from recall.fact_current import PostgresCurrentFacts
-    from recall.fact_retraction import FACT_WRITE_DSN_ENV
+def _controller_dsn(serving_dsn: str) -> str:
     import os
 
-    dsn = args.dsn
-    if action != "check":
-        dsn = os.environ.get(FACT_WRITE_DSN_ENV, "").strip() or dsn
+    from recall.dsn_security import redacted_dsn, require_secure_dsn
+    from recall.fact_retraction import FACT_WRITE_DSN_ENV
+
+    controller_dsn = os.environ.get(FACT_WRITE_DSN_ENV, "").strip()
+    if controller_dsn and controller_dsn != serving_dsn:
+        try:
+            require_secure_dsn(controller_dsn)
+        except PermissionError as exc:
+            reason = str(exc).replace(redacted_dsn(controller_dsn), "the controller connection")
+            raise SystemExit(f"provenance: {FACT_WRITE_DSN_ENV}: {reason}") from None
+    return controller_dsn
+
+
+def _fact_write_targets(serving_dsn: str, operation: FactOperation) -> tuple[str, str]:
+    from recall.fact_retraction import FACT_WRITE_DSN_ENV, fact_write_targets
+
+    controller_dsn = _controller_dsn(serving_dsn)
+    try:
+        return fact_write_targets(
+            serving_dsn, {FACT_WRITE_DSN_ENV: controller_dsn}, operation=operation,
+        )
+    except ValueError as exc:
+        raise SystemExit(f"provenance: {exc}") from None
+
+
+def _rebuild_postgres(args: argparse.Namespace, action: str) -> tuple[Any, int, dict[str, object] | None]:
+    from recall.fact_current import PostgresCurrentFacts
+
+    dsn = args.dsn if action == "check" else _fact_write_targets(args.dsn, "projection")[0]
     facts = PostgresCurrentFacts(dsn, tenant_id=args.tenant)
     if action == "check":
         return facts.status(), 0, facts.verify().to_payload() if args.verify else None
@@ -197,32 +221,82 @@ def _rebuild_postgres(args: argparse.Namespace, action: str) -> tuple[Any, int, 
     return facts.status(), reconciled, None
 
 
+@contextmanager
+def _lite_fact_snapshot(
+    path: Path, args: argparse.Namespace, command: str,
+) -> Iterator[tuple[sqlite3.Connection, set[str]]]:
+    import sqlite3
+
+    from recall.db_constants import DEFAULT_TABLE
+
+    if args.table != DEFAULT_TABLE:
+        raise SystemExit(
+            f"{command}: a lite store has one table, {DEFAULT_TABLE!r}. "
+            f"--table {args.table!r} cannot be honoured"
+        )
+    try:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+            conn.execute("BEGIN")
+            tables = {str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if conn.execute("SELECT value FROM meta WHERE key = 'tenant'").fetchone() != (args.tenant,):
+                raise SystemExit(f"{command}: the store tenant changed during inspection. Retry the command.")
+            yield conn, tables
+    except sqlite3.Error as exc:
+        raise SystemExit(f"{command}: cannot read the Lite fact tables ({type(exc).__name__})") from None
+
+
+def _check_lite(path: Path, args: argparse.Namespace) -> tuple[CurrentFactsStatus, int, dict[str, object] | None]:
+    from recall.fact_current import (
+        CURRENT_EVENTS_TABLE,
+        CURRENT_STATE_TABLE,
+        CURRENT_TABLE,
+        CurrentFactsStatus,
+        SQLiteCurrentFacts,
+    )
+    from recall.fact_ledger import FACT_LEDGER_TABLE
+
+    with _lite_fact_snapshot(path, args, "provenance rebuild") as (conn, tables):
+        if FACT_LEDGER_TABLE not in tables:
+            empty: dict[str, object] | None = (
+                {"matches": True, "reason": "no fact was ever applied"} if args.verify else None
+            )
+            return CurrentFactsStatus(args.tenant, 0, 0, 0, "table", None), 0, empty
+        current_tables = {CURRENT_EVENTS_TABLE, CURRENT_STATE_TABLE, CURRENT_TABLE}
+        if current_tables <= tables:
+            facts = SQLiteCurrentFacts(conn, tenant_id=args.tenant)
+            return facts.status(), 0, facts.verify().to_payload() if args.verify else None
+        row = conn.execute(
+            "SELECT count(*) FROM recall_fact_ledger_events WHERE tenant_id = ?", (args.tenant,)
+        ).fetchone()
+        assert row is not None
+        count = int(row[0])
+        if tables & current_tables:
+            reason = "the current-facts schema is incomplete. Run recall provenance rebuild to repair it"
+            verification: dict[str, object] | None = (
+                {"matches": False, "reason": reason} if args.verify else None
+            )
+            return CurrentFactsStatus(args.tenant, count, 0, 0, "replay", reason), 0, verification
+        reason = "the file has no current-facts tables yet"
+        verification = {"matches": count == 0, "reason": reason} if args.verify else None
+        return CurrentFactsStatus(args.tenant, count, 0, 0, "table", reason), 0, verification
+
+
 def _rebuild_lite(args: argparse.Namespace, action: str) -> tuple[Any, int, dict[str, object] | None]:
-    from recall.fact_current import CURRENT_EVENTS_TABLE, CurrentFactsStatus, SQLiteCurrentFacts
+    from recall.fact_current import CurrentFactsStatus, SQLiteCurrentFacts
     from recall.fact_ledger import FACT_LEDGER_TABLE
     from recall.lite.facts import ensure_fact_tables
 
     path, meta, tables = _lite_target(args)
     if meta.get("tenant") != args.tenant:
         raise SystemExit(f"provenance rebuild: {path} holds tenant {meta.get('tenant')!r}; pass --tenant {meta.get('tenant')}")
+    if action == "check":
+        return _check_lite(path, args)
     if FACT_LEDGER_TABLE not in tables:
         # No fact was ever applied: nothing to rebuild, and opening the ledger would create it.
-        empty = {"matches": True, "reason": "no fact was ever applied"} if args.verify else None
-        return CurrentFactsStatus(args.tenant, 0, 0, 0, "table", None), 0, empty
+        return CurrentFactsStatus(args.tenant, 0, 0, 0, "table", None), 0, None
     with _open_lite(args, int(meta["dim"])) as store:
-        if action == "check" and CURRENT_EVENTS_TABLE not in tables:
-            (count,), = store._metadata_values(
-                "SELECT count(*) FROM recall_fact_ledger_events WHERE tenant_id = ?", (args.tenant,)
-            )
-            reason = "the file has no current-facts tables yet"
-            # Nothing is created by a check, so there is no row to compare: the tables answer
-            # nothing until a rebuild, and reads replay.
-            missing = {"matches": int(count) == 0, "reason": reason} if args.verify else None
-            return CurrentFactsStatus(args.tenant, int(count), 0, 0, "table", reason), 0, missing
         ensure_fact_tables(store)
         facts = SQLiteCurrentFacts(store._conn, tenant_id=args.tenant, write=store._write)
-        if action == "check":
-            return facts.status(), 0, facts.verify().to_payload() if args.verify else None
         if action == "rebuild":
             return facts.rebuild(), 0, None
         # A lite file has no outbox: its appends materialize in their own transaction, so what
@@ -249,6 +323,36 @@ def _cmd_rebuild(args: argparse.Namespace, lite: bool) -> None:
         raise SystemExit(1)
 
 
+def _current_lite(
+    args: argparse.Namespace, instant: datetime,
+) -> tuple[tuple[FactEvent, ...], dict[str, tuple[EvidenceCard, ...]]]:
+    from recall.fact_current import (
+        CURRENT_EVENTS_TABLE,
+        CURRENT_STATE_TABLE,
+        CURRENT_TABLE,
+        SQLiteTables,
+        current_view,
+    )
+    from recall.fact_ledger import FACT_LEDGER_TABLE
+    from recall.provenance_listing import listing_from_current_view, project_current
+
+    path, meta, tables = _lite_target(args)
+    if meta.get("tenant") != args.tenant:
+        print(f"{path} holds tenant {meta.get('tenant')!r}; pass --tenant {meta.get('tenant')} to read it", file=sys.stderr)
+        return (), {}
+    if FACT_LEDGER_TABLE not in tables:
+        return (), {}
+    with _lite_fact_snapshot(path, args, "provenance current") as (conn, snapshot_tables):
+        if FACT_LEDGER_TABLE not in snapshot_tables:
+            return (), {}
+        ledger = SQLiteTables(conn, args.tenant)
+        current_tables = {CURRENT_EVENTS_TABLE, CURRENT_STATE_TABLE, CURRENT_TABLE}
+        if current_tables <= snapshot_tables and (view := current_view(ledger, instant, None)) is not None:
+            return listing_from_current_view(view.current, view.support, instant, None)
+        history = ledger.events(None)
+        return listing_from_current_view(project_current(history, instant), history, instant, None)
+
+
 def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
     """`recall provenance current`: the tenant's current facts, read from its ledger alone."""
     from recall.fact_ledger import PostgresFactLedger, SQLiteFactLedger
@@ -273,20 +377,7 @@ def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
         with SQLiteFactLedger(args.sqlite_path, tenant_id=args.tenant) as ledger:
             listing = current_fact_listing(ledger, args.tenant, instant, None)
     elif lite:
-        from recall.fact_ledger import FACT_LEDGER_TABLE
-        from recall.lite.facts import LiteFactLedger
-
-        # A read needs no embedder: the width is the one the file records.
-        path, meta, tables = _lite_target(args)
-        if meta.get("tenant") != args.tenant:
-            # As on PostgreSQL, a tenant with no rows reads no facts; a lite file holds one.
-            print(f"{path} holds tenant {meta.get('tenant')!r}; pass --tenant {meta.get('tenant')} to read it", file=sys.stderr)
-            listing = ((), {})
-        elif FACT_LEDGER_TABLE not in tables:
-            listing = ((), {})  # no fact was ever applied; opening the ledger would create its tables
-        else:
-            with _open_lite(args, int(meta["dim"])) as lite_store:
-                listing = current_fact_listing(LiteFactLedger(lite_store), args.tenant, instant, None)
+        listing = _current_lite(args, instant)
     else:
         listing = current_fact_listing(
             PostgresFactLedger(args.dsn, tenant_id=args.tenant), args.tenant, instant, None
@@ -300,6 +391,20 @@ def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
         **listing_payload(*listing, permitted),
         "served_state": "unchecked",
     }, ensure_ascii=False, indent=2, sort_keys=True))
+
+
+def _managed_apply_access(tenant: str) -> tuple[SourceSecurityPolicy | None, AccessContext | None]:
+    from recall.security_policy import access_context_from_environment, load_source_policy
+
+    try:
+        policy = load_source_policy()
+        if policy is None:
+            return None, None
+        return policy, access_context_from_environment(tenant, purpose="retrieval")
+    except (OSError, TypeError, ValueError) as exc:
+        raise SystemExit(
+            f"provenance apply: invalid source policy or access context ({type(exc).__name__})"
+        ) from None
 
 
 def _cmd_provenance(args: argparse.Namespace) -> None:
@@ -361,12 +466,13 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
                 source_digest_for=current_digest,
                 writer=args.writer,
             ).apply_fact(request)
-        print(json.dumps(_decision_payload(decision), ensure_ascii=False, indent=2, sort_keys=True))
+        print(json.dumps(decision_payload(decision), ensure_ascii=False, indent=2, sort_keys=True))
         return
 
     from recall.cli_commands._shared import _make_embedder
     from recall.store import PgVectorStore
 
+    security_policy, access_context = _managed_apply_access(args.tenant)
     embedder = _make_embedder(args.embedder)
     if lite:
         path, meta, _tables = _lite_target(args)
@@ -386,7 +492,10 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
                     f"provenance apply: --generation {args.generation!r} is not this lite store's; "
                     f"it is {lite_store.generation_id} now (it moves with every write to the store)"
                 )
-            _print_applied(cast("PgVectorStore", lite_store), embedder, claim_payload, cards, args)
+            _print_applied(
+                cast("PgVectorStore", lite_store), embedder, claim_payload, cards, args,
+                security_policy=security_policy, access_context=access_context,
+            )
         return
     with PgVectorStore(
         args.dsn,
@@ -395,12 +504,15 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
         tenant=args.tenant,
         generation_id=args.generation,
     ) as store:
-        _print_applied(store, embedder, claim_payload, cards, args)
+        _print_applied(
+            store, embedder, claim_payload, cards, args,
+            security_policy=security_policy, access_context=access_context,
+        )
 
 
 def _erase(args: argparse.Namespace, *, lite: bool) -> None:
     """`recall provenance erase`: redact every fact value of the tenant (`recall.fact_redaction`)."""
-    import os
+    import sqlite3
 
     from recall.fact_ledger import FACT_LEDGER_TABLE
     from recall.fact_redaction import (
@@ -408,8 +520,8 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
         LiteFactRedactor,
         PostgresFactRedactor,
         RedactionReport,
+        preview_lite_redaction,
     )
-    from recall.fact_retraction import FACT_WRITE_DSN_ENV
 
     def emit(report: RedactionReport, *, dry_run: bool, warning: str = "") -> None:
         print(json.dumps({
@@ -427,14 +539,16 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
         path, meta, tables = _lite_target(args)
         if meta.get("tenant") != args.tenant:
             raise SystemExit(f"provenance erase: {path} holds tenant {meta.get('tenant')!r}; pass --tenant {meta.get('tenant')}")
+        if not args.yes:
+            with _lite_fact_snapshot(path, args, "provenance erase") as (conn, snapshot_tables):
+                report = preview_lite_redaction(conn, args.tenant, snapshot_tables)
+            emit(report, dry_run=True)
+            return
         if FACT_LEDGER_TABLE not in tables:
-            emit(RedactionReport(), dry_run=not args.yes)  # no fact was ever recorded here
+            emit(RedactionReport(), dry_run=False)
             return
         with _open_lite(args, int(meta["dim"])) as store:
             redactor = LiteFactRedactor(store)
-            if not args.yes:
-                emit(redactor.preview(), dry_run=True)
-                return
             with store.erasing():
                 report = redactor.redact(everything=True, reason="tenant_erase", writer=TENANT_ERASE_WRITER)
             from recall.lite.store import erase_note
@@ -442,17 +556,24 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
             # A blocked closing checkpoint or a failed one-time VACUUM leaves erased bytes on disk,
             # which `recall forget` reports and this did not.
             warning = erase_note(store, "recall provenance erase --yes --vacuum")
+            compaction_error: sqlite3.Error | None = None
             if args.vacuum:
-                store.vacuum()
+                try:
+                    store.vacuum()
+                except sqlite3.Error as exc:
+                    compaction_error = exc
+                    warning = f"{warning} Explicit VACUUM failed after the erasure committed ({exc}).".strip()
         emit(report, dry_run=False, warning=warning)
+        if compaction_error is not None:
+            raise SystemExit(1) from compaction_error
         return
     if args.vacuum:
         raise SystemExit(
             "provenance erase: --vacuum applies to a lite store; on PostgreSQL, VACUUM the fact "
             "tables yourself; nothing erased"
         )
-    ledger_dsn = os.environ.get(FACT_WRITE_DSN_ENV, "").strip() or args.dsn
-    pg = PostgresFactRedactor(ledger_dsn, tenant_id=args.tenant, card_dsn=args.dsn)
+    ledger_dsn, card_dsn = _fact_write_targets(args.dsn, "redaction" if args.yes else "ledger")
+    pg = PostgresFactRedactor(ledger_dsn, tenant_id=args.tenant, card_dsn=card_dsn)
     if not args.yes:
         emit(pg.preview(), dry_run=True)
         return
@@ -465,6 +586,9 @@ def _print_applied(
     claim_payload: Any,
     cards: Sequence[EvidenceCard],
     args: argparse.Namespace,
+    *,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
 ) -> None:
     """Apply the claim through the MCP path on `store` and print its decision, for either backend."""
     from recall_mcp.provenance import apply_fact_memory
@@ -476,4 +600,6 @@ def _print_applied(
         evidence_card_ids=[card.card_id for card in cards],
         request_id=args.request_id,
         writer=args.writer,
+        security_policy=security_policy,
+        access_context=access_context,
     ), ensure_ascii=False, indent=2, sort_keys=True))

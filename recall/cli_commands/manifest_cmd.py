@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 
 from recall.lint import DEFAULT_GLOB
@@ -14,7 +15,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_manifest.set_defaults(func=_cmd_manifest)
     manifest_sub = p_manifest.add_subparsers(dest="manifest_cmd", required=True)
     p_manifest_create = manifest_sub.add_parser(
-        "create", help="canonicalise an S3 object inventory"
+        "create", help="create a manifest from an object inventory"
     )
     p_manifest_create.add_argument("--corpus-version", required=True)
     p_manifest_create.add_argument("--objects", required=True, help="JSON array of object entries")
@@ -32,7 +33,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         help="file glob to inventory — e.g. '**/*.py' for code. Default: markdown.",
     )
     p_manifest_inventory.add_argument("--output", required=True)
-    p_manifest_verify = manifest_sub.add_parser("verify", help="verify every immutable S3 object")
+    p_manifest_verify = manifest_sub.add_parser("verify", help="verify local or S3 objects in a manifest")
     p_manifest_verify.add_argument("manifest")
     p_manifest_verify.add_argument(
         "--version-id", help="the S3 manifest's object version; refused for a local manifest"
@@ -46,14 +47,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
 
 
 def _cmd_manifest(args: argparse.Namespace) -> None:
-    from recall.lineage import IndexManifestV1, ManifestObjectV1
-    from recall.manifest import (
-        ExtractingS3ObjectReader,
-        ObjectReader,
-        S3ObjectReader,
-        load_inventory,
-        reader_for_manifest,
-    )
+    from recall.lineage import IndexManifestV1
+    from recall.manifest import load_inventory
 
     if args.manifest_cmd == "inventory":
         # Handled before anything tenant- or reader-shaped is built. An inventory describes a
@@ -89,15 +84,30 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
             args.corpus_version,
             load_inventory(args.objects),
         )
-        Path(args.output).write_text(manifest.to_json(), encoding="utf-8")
+        from recall.atomic_write import atomic_publish_bytes
+
+        data = manifest.to_json().replace("\n", os.linesep).encode("utf-8")
+        try:
+            atomic_publish_bytes(Path(args.output), data)
+        except OSError as exc:
+            raise SystemExit(f"cannot publish manifest: {exc}") from exc
         print(
             f"wrote {args.output} sha256={manifest.digest} objects={len(manifest.objects)} "
-            f"{_file_pins(Path(args.output).read_bytes())}"
+            f"{_file_pins(data)}"
         )
         return
+
+    _verify_manifest(args)
+
+
+def _verify_manifest(args: argparse.Namespace) -> None:
+    from recall.cli_commands.generation_cmd import _decode_manifest, _verify_local_manifest
+    from recall.lineage import ManifestObjectV1
+    from recall.manifest import S3ObjectReader, reader_for_manifest
+
     # Chosen from the manifest's own objects rather than assumed. `manifest verify` on a
     # file:// manifest previously failed with an S3 allowlist error before reading anything.
-    reader: ObjectReader | None = None
+    base_reader: S3ObjectReader | None = None
     pins = ""
     if args.manifest.startswith("s3://"):
         if args.version_id is None or args.sha256 is None or args.size is None:
@@ -110,30 +120,34 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
             args.sha256,
         )
         base_reader = S3ObjectReader.from_environment()
-        manifest = IndexManifestV1.from_json(base_reader.fetch(reference).data)
-        reader = ExtractingS3ObjectReader(base_reader)
+        manifest = _decode_manifest(
+            base_reader.fetch(reference).data, command="recall manifest verify",
+        )
     else:
         if args.version_id is not None:
             raise SystemExit(
                 "--version-id pins an S3 object version, and a local manifest has none. "
                 "Pin a local manifest with --sha256 and --size instead."
             )
-        from recall.cli_commands.generation_cmd import _verify_local_manifest
-
         # "development" because production's admission rule (both pins required) governs
         # builds; verify compares the pins it is given, and the reader still enforces
         # RECALL_LOCAL_ALLOWLIST on every object.
         data = _verify_local_manifest(
             args.manifest, sha256=args.sha256, size=args.size, environment="development"
         )
-        manifest = IndexManifestV1.from_json(data)
+        manifest = _decode_manifest(data, command="recall manifest verify")
         pins = f" {_file_pins(data)}"
     if manifest.tenant_id != args.tenant:
         raise SystemExit(
             f"manifest tenant {manifest.tenant_id!r} does not match --tenant {args.tenant!r}"
         )
-    if reader is None:
+    if base_reader is None:
         reader = reader_for_manifest(manifest)
+    else:
+        s3_reader = base_reader
+        reader = reader_for_manifest(
+            manifest, s3_factory=lambda: s3_reader, required_scheme="s3",
+        )
     reader.verify(manifest)
     print(f"verified sha256={manifest.digest} objects={len(manifest.objects)}{pins}")
 
