@@ -384,3 +384,35 @@ def test_registration_inventory_skips_malformed_args_and_keeps_valid_servers(tmp
 
     assert servers is not None, "malformed args prevented the MCP server inventory"
     assert [server.name for server in servers] == ["valid"]
+
+
+@pytest.mark.parametrize("unit", ["a.", "a-", "1a", "a://", "a:@"])
+def test_a_long_value_is_redacted_in_linear_time(unit: str) -> None:
+    """A long run of URL scheme characters is tried once, not once per letter in it.
+
+    Proof: red_proofs.toml#config-report-url-scheme-starts-a-run.
+    """
+    import time
+
+    from recall_mcp.config_report import redact_value
+
+    started = time.process_time()
+    redact_value(unit * 12000)
+    assert time.process_time() - started < 1.0
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("1http://u:p@h", "1http://***@h"),
+        ("+.-http://tok@h", "+.-http://***@h"),
+        ("http://u:p@http://v:q@h", "http://***@http://***@h"),
+        ("1://u:p@h", "1://u:p@h"),
+    ],
+    ids=["digit-first", "signs-first", "url-after-userinfo", "no-letter-in-scheme"],
+)
+def test_url_userinfo_is_withheld_wherever_its_run_starts(value: str, shown: str) -> None:
+    """Proof: red_proofs.toml#config-report-url-scheme-follows-other-characters."""
+    from recall_mcp.config_report import redact_value
+
+    assert redact_value(value) == shown

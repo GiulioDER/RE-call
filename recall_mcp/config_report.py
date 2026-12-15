@@ -67,8 +67,9 @@ _FLAG_WORD = (
 #: password's, so the
 #: host, port and query are withheld up to that `@`: over-redaction, chosen over showing a password
 #: that starts with digits and holds a `?`.
+#: A match starts where a run of scheme characters starts, so a long run is tried once.
 _URL_USERINFO = re.compile(
-    r"(?P<head>[a-z][a-z0-9+.-]*://)(?P<userinfo>[^\s/?#:]*:[^\s/]*|[^\s/?#]*)@", re.I
+    r"(?<![a-z0-9+.-])(?P<head>[0-9+.-]*+[a-z][a-z0-9+.-]*+://)(?P<userinfo>[^\s/?#:]*:[^\s/]*|[^\s/?#]*)@", re.I
 )
 #: A query parameter whose NAME ends in a whole credential word: `?key=`, `?apiKey=`,
 #: `?access_token=`, `&sig=`, `X-Amz-Signature=`, `X-Amz-Credential=`, `?password=`, libpq's
