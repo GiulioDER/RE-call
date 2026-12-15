@@ -61,6 +61,7 @@ def tenant() -> str:
 @example(CASES[4])
 @example(CASES[5])
 @example(CASES[6])
+@example(CASES[7])
 def test_postgres_tables_answer_as_the_replay_on_any_ledger(served_mode: int, ops: list[Op]) -> None:
     """Random ledgers on PostgreSQL: writes decide as on a replaying lite file, and every table
     read equals the replay.

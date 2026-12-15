@@ -4661,6 +4661,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "fact-absence-reads-only-live-support"
+label = "a table read judges a restated fact without the events that retired its earlier assertion"
+target = "recall/fact_current.py"
+symbol = "current_view"
+find = "    history = support if served is None else _absence_history(tables, support, listed)\n"
+replace = "    history = support\n"
+tests = ["tests/test_fact_current.py::test_the_tables_answer_as_the_replay_on_any_ledger"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "fact-absent-facts-ignore-retired-episodes"
 label = "a retired assertion keeps a reasserted fact visible"
 target = "recall/provenance_listing.py"
