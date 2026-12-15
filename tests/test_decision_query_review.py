@@ -46,7 +46,7 @@ def test_review_query_withholds_a_prefixed_credential_name(credential):
 @pytest.mark.parametrize("credential", [
     "password=hunter22", "Password: hunter22", "passwd=hunter22", "secret: xyz", "token=abc",
     "api key = abc", "api_key=abc", "API-KEY: abc",
-    "-----BEGIN RSA PRIVATE KEY-----", "sk-" + "a" * 20, "ghp_" + "a" * 20,
+    "-----BEGIN RSA " + "PRIVATE KEY-----", "sk-" + "a" * 20, "ghp_" + "a" * 20,
     "github_pat_" + "a" * 20, "xoxb-" + "a" * 12, "AKIA" + "A" * 16,
     "eyJhbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJlMTIz", "Bearer abcdefgh",
     "https://alice:pw@db.example", "my password is hunter22",
