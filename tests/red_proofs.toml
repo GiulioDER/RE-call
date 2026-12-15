@@ -4000,6 +4000,36 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "doctor-advises-a-version-change-for-a-managed-table"
+label = "doctor treats a managed table name as a version mismatch"
+target = "recall/doctor.py"
+symbol = "_migration_check"
+find = "Check(\"migrations\", \"fail\", str(exc), managed_table_repair(table))"
+replace = "Check(\"migrations\", \"fail\", str(exc), \"upgrade or downgrade recall so it matches this database\")"
+tests = [
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[exists-recall_chunks_v1]",
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[missing-recall_chunks_v1]",
+]
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "doctor-advises-schema-apply-for-a-managed-table"
+label = "doctor advises schema apply for a name schema apply refuses"
+target = "recall/doctor_corpus.py"
+symbol = "_schema_repair"
+find = "    if table in MANAGED_RELATIONS:\n        return managed_table_repair(table)\n"
+replace = ""
+tests = [
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[exists-recall_chunks_v1]",
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[exists-RECALL_SCHEMA_MIGRATIONS]",
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[missing-recall_chunks_v1]",
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[missing-RECALL_SCHEMA_MIGRATIONS]",
+]
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
 id = "doctor-cross-tenant-scan-authority"
 label = "doctor mistakes an owner credential for cross-tenant read authority"
 target = "recall/doctor_corpus.py"
