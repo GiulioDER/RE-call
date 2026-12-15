@@ -25,8 +25,8 @@ which read nothing outside the key, so the tables can always be rebuilt from the
 (`rebuild_tables`). A read uses them only when, in one snapshot, they file every event the ledger
 holds for the tenant and every id they name resolves there (`current_view`, `key_history`);
 otherwise it replays the ledger, which is the definition the tables must equal. `project_key`
-cuts every interval to the instants from `_EARLIEST` up to, not including, `_LATEST`, so a read whose
-answer turns on what holds outside them replays too. That is chosen over failing closed because a replay can never
+cuts every interval to the instants from `_EARLIEST` up to, not including, `_LATEST`, so a read at
+any other instant replays too. That is chosen over failing closed because a replay can never
 answer differently, while a lag is routine: an older build writing the same database feeds nothing.
 A read does not notice rows an older build filed by another rule; `verify` reports them and
 `rebuild` replaces them.
@@ -61,7 +61,6 @@ from recall.fact_current_replay import (
     Verification as Verification,
     derive_tables,
     file_events,
-    leaves_utc_range,
     project_key,
     resolve_key,
 )
@@ -75,13 +74,14 @@ from recall.fact_ledger import (
     decode_ledger_row,
     lock_fact_keys,
 )
-from recall.fact_projection import _EARLIEST, _LATEST, asserts_fact
+from recall.fact_projection import _EARLIEST, _LATEST
 from recall.observability import get_logger
 from recall.provenance_controller import (
     FactEvent,
     ServedSources,
     _as_utc,
     absent_fact_ids,
+    asserts_fact,
     fact_conflict_key,
 )
 from recall.types import AtomicFact
@@ -199,9 +199,7 @@ class Tables(Protocol):
         names an event the ledger does not hold."""
         ...
 
-    def support_ids(self, fact_ids: Sequence[str]) -> list[tuple[str, bool]]:
-        """Every live assertion of `fact_ids`, and whether the tables hold an interval of it."""
-        ...
+    def support_ids(self, fact_ids: Sequence[str]) -> list[str]: ...
 
     def unfiled(self, *, limit: int | None = None) -> list[str]:
         """The ids of the tenant's ledger events the tables do not file, in ledger order."""
@@ -234,10 +232,7 @@ def current_view(tables: Tables, now: datetime, served: ServedSources | None) ->
 
     Of each fact's assertions in force at `now`, the first in ledger order is listed, as
     `project_current` lists it; a fact none of whose live assertions has a card the store serves
-    is left out. `absent_fact_ids` reads those assertions alone, which do not say what superseded or
-    withdrew an application, so it is told which ones are in force: those with an interval. A
-    DUPLICATE with none repeats the application before it, as in a replay. One with none whose fact
-    `leaves_utc_range` may be in force there alone, which the tables cannot say: the read replays.
+    is left out (`absent_fact_ids` over `_absence_history`).
     """
     if not _EARLIEST <= _as_utc(now) < _LATEST:
         # The tables store an absent end as the first or last instant of the UTC years 1 to 9999:
@@ -251,26 +246,41 @@ def current_view(tables: Tables, now: datetime, served: ServedSources | None) ->
     first: dict[str, str] = {}
     for event_id, fact_id in rows:
         first.setdefault(fact_id, event_id)
-    effective = dict(tables.support_ids(list(first)))
-    support = tables.events(list(effective))
-    if len(support) != len(effective) or not set(first.values()) <= {event.event_id for event in support}:
-        return None
-    if served is not None and any(
-        not effective[event.event_id] and event.fact is not None and leaves_utc_range(event.fact)
-        for event in support
-    ):
+    ids = list(dict.fromkeys(tables.support_ids(list(first))))
+    support = tables.events(ids)
+    if len(support) != len(ids) or not set(first.values()) <= {event.event_id for event in support}:
         return None
     listed = set(first.values())
-    in_force = {
-        event.event_id: effective[event.event_id]
-        for event in support
-        if effective[event.event_id] or asserts_fact(event)
-    }
-    absent = absent_fact_ids(support, served, now, in_force=in_force)
+    history = support if served is None else _absence_history(tables, support, listed)
+    if history is None:
+        return None
+    absent = absent_fact_ids(history, served, now)
     return CurrentView(
         tuple(event for event in support if event.event_id in listed and event.fact_id not in absent),
         tuple(support),
     )
+
+
+def _absence_history(
+    tables: Tables, support: Sequence[FactEvent], listed: set[str]
+) -> list[FactEvent] | None:
+    """The events `absent_fact_ids` must read for the listed facts, or None when one is missing.
+
+    It counts only the cards of assertions still in force, and what retired an earlier assertion
+    of a fact is another event of its conflict key, which `support` does not hold. So a fact with
+    more than its one listed assertion live is judged on its key's whole history.
+    """
+    keys = {event.fact_id: fact_conflict_key(event.fact)
+            for event in support if event.event_id in listed and event.fact is not None}
+    restated = {keys[event.fact_id] for event in support
+                if event.fact_id in keys and (event.event_id not in listed or not asserts_fact(event))}
+    history = [event for event in support if keys.get(event.fact_id) not in restated]
+    for key in sorted(restated):
+        events = tables.key_events(key)
+        if events is None:
+            return None
+        history.extend(events)
+    return history
 
 
 def key_history(tables: Tables, fact: AtomicFact) -> list[FactEvent] | None:
@@ -385,11 +395,6 @@ def _placeholders(count: int) -> str:
 
 #: SQLite's default host-parameter limit is 32,766; ids are fetched in batches well under it.
 _SQLITE_BATCH = 900
-
-#: Whether the filed event `f` has an interval; a lookup on the primary key of `CURRENT_TABLE`.
-_HAS_INTERVAL_SQL = (
-    f"EXISTS (SELECT 1 FROM {CURRENT_TABLE} c WHERE c.tenant_id = f.tenant_id AND c.event_id = f.event_id)"
-)
 
 #: `_ledger_key`'s two reads, written once for both backends (`{p}` is the placeholder, `?` or `%s`).
 _NAMED_KEY_FACT_SQL = (
@@ -549,14 +554,13 @@ class SQLiteTables:
             return None
         return [(str(row[0]), str(row[1])) for row in rows]
 
-    def support_ids(self, fact_ids: Sequence[str]) -> list[tuple[str, bool]]:
-        out: list[tuple[str, bool]] = []
+    def support_ids(self, fact_ids: Sequence[str]) -> list[str]:
+        out: list[str] = []
         for start in range(0, len(fact_ids), _SQLITE_BATCH):
             batch = list(fact_ids[start:start + _SQLITE_BATCH])
-            out.extend((str(row[0]), bool(row[1])) for row in self._conn.execute(
-                f"SELECT f.event_id, {_HAS_INTERVAL_SQL} FROM {CURRENT_EVENTS_TABLE} f "
-                "WHERE f.tenant_id = ? AND f.live = 1 "
-                f"AND f.fact_id IN ({_placeholders(len(batch))})",
+            out.extend(str(row[0]) for row in self._conn.execute(
+                f"SELECT event_id FROM {CURRENT_EVENTS_TABLE} WHERE tenant_id = ? AND live = 1 "
+                f"AND fact_id IN ({_placeholders(len(batch))})",
                 (self.tenant_id, *batch),
             ).fetchall())
         return out
@@ -703,10 +707,10 @@ class PostgresTables:
             return None
         return [(str(row[0]), str(row[1])) for row in rows]
 
-    def support_ids(self, fact_ids: Sequence[str]) -> list[tuple[str, bool]]:
-        return [(str(row[0]), bool(row[1])) for row in self._conn.execute(
-            f"SELECT f.event_id, {_HAS_INTERVAL_SQL} FROM {CURRENT_EVENTS_TABLE} f "
-            "WHERE f.tenant_id = %s AND f.live AND f.fact_id = ANY(%s::text[])",
+    def support_ids(self, fact_ids: Sequence[str]) -> list[str]:
+        return [str(row[0]) for row in self._conn.execute(
+            f"SELECT event_id FROM {CURRENT_EVENTS_TABLE} WHERE tenant_id = %s AND live "
+            "AND fact_id = ANY(%s::text[])",
             (self.tenant_id, list(fact_ids)),
         ).fetchall()]
 

@@ -119,10 +119,11 @@ class _ServedDepthLedger(DecisionLedger):
         *,
         query: str,
         k: int | None = None,
+        valid_time: datetime | None = None,
         known_as_of: datetime | None = None,
     ) -> str | None:
         return super().record_refusal(
-            refusal, query=query, k=self._k(k), known_as_of=known_as_of
+            refusal, query=query, k=self._k(k), valid_time=valid_time, known_as_of=known_as_of
         )
 
 

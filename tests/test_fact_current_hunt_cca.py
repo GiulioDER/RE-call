@@ -375,7 +375,7 @@ def test_sec001_a_retired_episodes_memo_does_not_vouch_for_the_reasserted_value(
     Only m3 stands behind the current Paris: with m3 not served nothing is listed, though m1 is
     served. With m1 missing instead, Paris is listed from m3.
 
-    Red proof: red_proofs.toml#fact-current-served-check-partial-history.
+    Red proof: red_proofs.toml#fact-absence-reads-only-live-support.
     """
     rome = city("rome")
     with lite(tmp_path / "f.db") as (store, ledger):
@@ -393,7 +393,7 @@ def test_sec001_a_duplicate_standing_in_for_a_withdrawn_application_needs_its_ow
     not named: the DUPLICATE stands in. With c not served Paris is not listed, not even without a
     source. With a missing instead, Paris is listed from c.
 
-    Red proof: red_proofs.toml#fact-current-served-check-partial-history.
+    Red proof: red_proofs.toml#fact-absence-reads-only-live-support.
     """
     with lite(tmp_path / "f.db") as (store, ledger):
         apply(ledger, PARIS, "a", now=NOW)
@@ -445,8 +445,7 @@ def test_sec001_the_tables_list_what_the_replay_lists_for_any_served_set(tmp_pat
     """SEC-001. On random short ledgers, after every write, at a random instant and for a random set
     of served memos, the tables list the assertions `project_current` lists.
 
-    Red proof: red_proofs.toml#fact-current-served-check-partial-history, and
-    red_proofs.toml#fact-current-duplicate-support-dropped.
+    Red proof: red_proofs.toml#fact-absence-reads-only-live-support.
     """
     compared = hidden = 0
     for seed in range(40):
@@ -565,8 +564,7 @@ def test_num001_an_application_in_force_only_outside_the_utc_years_vouches_as_in
     hides the first Paris, so the tables hold no interval of it, and the replay counts m1 behind
     Paris: with m3 not served the read must list what the replay lists.
 
-    Red proof: red_proofs.toml#fact-current-unstored-interval-read-as-hidden, and
-    red_proofs.toml#fact-current-bounds-not-clamped.
+    Red proof: red_proofs.toml#fact-current-bounds-not-clamped.
     """
     paris, rome, oslo = (
         replace(fact, cardinality="set") for fact in (city("paris", *window), city("rome"), city("oslo"))

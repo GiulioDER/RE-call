@@ -7,7 +7,7 @@ from typing import Any, Iterator
 from psycopg import Error, sql
 
 from recall.doctor_result import Check, repair_command
-from recall.schema import _table_identifier
+from recall.schema import MANAGED_RELATIONS, _table_identifier
 
 #: Bound on any single statement this command issues, milliseconds.
 #:
@@ -205,6 +205,17 @@ def _generation_corpus_check(conn: Any, tenant: str) -> tuple[Check, str | None]
     return Check("corpus", "ok", f"{count} chunk(s) in {label}"), generation_id
 
 
+def managed_table_repair(table: str) -> str:
+    """The repair for a managed name: no migration or other version makes it a chunk table."""
+    return f"point --table at a chunk table; {table!r} is one RE-call manages itself"
+
+
+def _schema_repair(table: str, otherwise: str) -> str:
+    if table in MANAGED_RELATIONS:
+        return managed_table_repair(table)
+    return f"recall --table {table} --migration-dsn <owner dsn> schema apply   ({otherwise})"
+
+
 def _corpus_checks(conn: Any, *, table: str, tenant: str) -> Iterator[Check]:
     """⚠️ The headline check, and the one the other tools cannot substitute for.
 
@@ -221,8 +232,7 @@ def _corpus_checks(conn: Any, *, table: str, tenant: str) -> Iterator[Check]:
             "schema",
             "fail",
             f"table {table!r} does not exist anywhere on this connection's search_path",
-            f"recall --table {table} --migration-dsn <owner dsn> schema apply   "
-            "(or point --table at a table that does exist)",
+            _schema_repair(table, "or point --table at a table that does exist"),
         )
         populated, unreadable = _populated_corpora(conn, columns)
         yield from _scan_caveats(conn, unreadable)
@@ -248,8 +258,7 @@ def _corpus_checks(conn: Any, *, table: str, tenant: str) -> Iterator[Check]:
             "schema",
             "fail",
             f"table {table!r} exists but is not a recall corpus: missing {sorted(missing)}",
-            f"recall --table {table} --migration-dsn <owner dsn> schema apply   "
-            "(or point --table at a real corpus)",
+            _schema_repair(table, "or point --table at a real corpus"),
         )
         populated, unreadable = _populated_corpora(conn, columns)
         yield from _scan_caveats(conn, unreadable)

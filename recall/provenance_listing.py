@@ -129,8 +129,7 @@ def card_liveness(
 
 
 def absent_fact_ids(
-    events: Sequence[FactEvent], served: ServedSources | None, now: datetime | None = None,
-    *, in_force: Mapping[str, bool] | None = None,
+    events: Sequence[FactEvent], served: ServedSources | None, now: datetime | None = None
 ) -> frozenset[str]:
     """Facts none of whose evidence the store serves now: every card names a memo it lacks.
 
@@ -142,15 +141,11 @@ def absent_fact_ids(
     while the store's supersession graph retires its memo (`card_liveness`).
     `recall_forget` is the decision, and writes a `retracted` event instead. `served` None checks
     nothing (every fact counts as present), which is how a caller without a store reads the
-    ledger. Which applications are in force is worked out from `events`, so they must be the whole
-    history of their facts' conflict keys, unless `in_force` says it (`assertion_cards`).
+    ledger.
     """
     if served is None:
         return frozenset()
-    if in_force is None:
-        cards = assertion_cards(events, index=fact_supersession(events))
-    else:
-        cards = assertion_cards(events, in_force=in_force)
+    cards = assertion_cards(events, index=fact_supersession(events))
     names = frozenset(card.source for group in cards.values() for card in group)
     live = card_liveness(served, names, now)
     return frozenset(
@@ -161,7 +156,6 @@ def absent_fact_ids(
 
 def assertion_cards(
     events: Sequence[FactEvent], *, index: FactSupersession | None = None,
-    in_force: Mapping[str, bool] | None = None,
 ) -> dict[str, tuple[EvidenceCard, ...]]:
     """Per fact id, the cards of every application of it not retracted, DUPLICATE ones included.
 
@@ -170,20 +164,17 @@ def assertion_cards(
     linking the second was refused as a contradiction, and the listing cited the first memo after
     the store stopped serving it (2026-10-21 supersession audit). With an index, only applications
     still in force contribute support. DUPLICATE cards belong to the latest unretracted APPLIED
-    episode of their fact, rather than creating an independently surviving assertion. A caller
-    that holds only part of the history gives `in_force` instead of an index: per application's
-    event id, whether it is in force; an assertion it does not name repeats the one before it.
+    episode of their fact, rather than creating an independently surviving assertion.
     """
     retracted = retracted_keys(events)
-    if index is not None:
-        in_force = {event_id: bool(index.in_force(event)) for event_id, event in applications(events).items()}
+    counted = applications(events) if index is not None else {}
     cards: dict[str, dict[str, EvidenceCard]] = {}
     episode_in_force: dict[str, bool] = {}
     for event in events:
         if event.event_type == "asserted" and event.fact_id is not None and retraction_key(event) not in retracted:
-            if in_force is not None:
-                if event.event_id in in_force:
-                    episode_in_force[event.fact_id] = in_force[event.event_id]
+            if index is not None:
+                if event.event_id in counted:
+                    episode_in_force[event.fact_id] = bool(index.in_force(event))
                 if not episode_in_force.get(event.fact_id, False):
                     continue
             group = cards.setdefault(event.fact_id, {})

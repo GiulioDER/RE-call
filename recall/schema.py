@@ -122,6 +122,24 @@ _RESERVED_GRANTEES = frozenset(
 #: its sequence. It is the only sequence in the shipped schema, and the omission of this one line
 #: is why table-level grants alone still failed.
 CONTROL_PLANE_SEQUENCES = ("recall_migration_events_sequence_id_seq",)
+#: Every relation RE-call creates under a fixed name, which a chunk table may therefore not take.
+#: The sequence is here because PostgreSQL accepts one where a GRANT names a table.
+MANAGED_RELATIONS = frozenset(
+    {
+        LEDGER_TABLE,
+        SPARSE_TABLE,
+        *GENERATION_TABLES,
+        *IDEMPOTENCY_RECEIPT_TABLES,
+        *FACT_CURRENT_TABLES,
+        *FACT_REDACTION_TABLES,
+        *SUPERSESSION_REVISION_TABLES,
+        *FACT_OBSERVATION_TABLES,
+        *FACT_PROBE_RESERVATION_TABLES,
+        *CONTROL_PLANE_READ_TABLES,
+        *CONTROL_PLANE_WRITE_TABLES,
+        *CONTROL_PLANE_SEQUENCES,
+    }
+)
 GLOBAL_MIGRATION_TARGET = "__global__"
 GLOBAL_MIGRATION_START = "0008"
 
@@ -148,6 +166,10 @@ class CompactionUnsupported(SchemaError):
 
 class SchemaIncompatible(SchemaError, ValueError):
     """The selected table is not a compatible RE-call v0.8 table."""
+
+
+class ManagedTableName(SchemaIncompatible):
+    """The chunk table name belongs to a relation RE-call manages itself."""
 
 
 @dataclass(frozen=True)
@@ -187,8 +209,24 @@ def _table_identifier(table: str) -> str:
     return table.translate(str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"))
 
 
-def _validate_target(table: str, dim: int) -> str:
+def _chunk_table(table: str) -> str:
+    """`table` as PostgreSQL folds it, refused when it names a relation RE-call manages itself.
+
+    The one check for a caller's chunk table: the grants, the migrator, the serving check and
+    compaction all treat it as theirs to write. `_table_identifier` alone is for a diagnosis, which
+    must be able to look at any table.
+    """
     table = _table_identifier(table)
+    if table in MANAGED_RELATIONS:
+        raise ManagedTableName(
+            f"{table!r} is managed by RE-call and cannot be used as a chunk table; "
+            "choose another table name"
+        )
+    return table
+
+
+def _validate_target(table: str, dim: int) -> str:
+    table = _chunk_table(table)
     if not isinstance(dim, int) or dim <= 0:
         raise ValueError("dim must be a positive int")
     return table
@@ -225,9 +263,10 @@ def serving_grants(
     `role` is emitted QUOTED and is therefore case-sensitive: it must match the role as
     stored. `CREATE ROLE recall_server` (unquoted) stores `recall_server`, so passing
     `RECALL_SERVER` raises `UndefinedObject` rather than silently granting elsewhere.
-    `table` is emitted UNQUOTED, matching the migrator's own DDL.
+    `table` is emitted UNQUOTED, matching the migrator's own DDL. It is granted full DML, so a name
+    in `MANAGED_RELATIONS` raises `ManagedTableName`.
     """
-    role, table = _quoted_grantee(role), _table_identifier(table)
+    role, table = _quoted_grantee(role), _chunk_table(table)
     # Do NOT quote the TABLE. The migrator creates it with unquoted DDL (`__RECALL_TABLE__`
     # substitution in `_render`) and `PgVectorStore` interpolates it unquoted everywhere else,
     # so PostgreSQL folds every table this project creates to lower case. A quoted GRANT would
@@ -622,12 +661,44 @@ def _validate_idempotency_receipt_schema(conn: Connection) -> None:
         )
 
 
+def _require_enabled_triggers(
+    conn: Connection, triggers: tuple[tuple[str, str], ...], family: str
+) -> None:
+    """Refuse unless every `(trigger, table)` exists and fires for an ordinary session, read in
+    one catalog query however many triggers are named.
+    """
+    rows = conn.execute(
+        "SELECT w.trigger_name, w.table_name, t.tgenabled "
+        "FROM unnest(%s::text[], %s::text[]) WITH ORDINALITY AS w(trigger_name, table_name, ord) "
+        "LEFT JOIN pg_trigger t ON t.tgrelid = w.table_name::regclass "
+        "AND t.tgname = w.trigger_name AND NOT t.tgisinternal ORDER BY w.ord",
+        ([trigger for trigger, _ in triggers], [table for _, table in triggers]),
+    ).fetchall()
+    for trigger, table, enabled in rows:
+        if enabled not in {"O", "A"}:
+            raise SchemaIncompatible(
+                f"{family} schema drift: trigger {trigger} on {table} is missing or not enabled for ordinary sessions"
+            )
+
+
 #: The schema that fact and supersession state depends on: tenant-isolated
 #: tables, and triggers with the table each fires on. The revision trigger is what moves
 #: `GenerationStore.supersession_graph`'s cache key on a withdrawal; without it a stale supersession
 #: graph keeps being served.
 _FACT_STATE_OBJECTS: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...]]] = {
-    "0029": (FACT_REDACTION_TABLES, (("recall_fact_redactions_no_update", "recall_fact_redactions"),)),
+    "0018": ((), (("recall_fact_ledger_no_update", "recall_fact_ledger_events"),)),
+    "0019": ((), (("recall_evidence_cards_no_update", "recall_evidence_cards"),)),
+    "0021": (
+        (),
+        (("recall_fact_materialization_immutable_event", "recall_fact_materialization_outbox"),),
+    ),
+    "0029": (
+        FACT_REDACTION_TABLES,
+        (
+            ("recall_fact_redactions_no_update", "recall_fact_redactions"),
+            ("recall_fact_materialization_no_delete", "recall_fact_materialization_outbox"),
+        ),
+    ),
     "0030": (FACT_CURRENT_TABLES, ()),
     "0034": (
         SUPERSESSION_REVISION_TABLES,
@@ -657,17 +728,8 @@ def _validate_fact_state_schema(conn: Connection, packaged: set[str]) -> None:
         raise SchemaIncompatible(f"fact state schema drift: missing table {missing[0]}")
     if drifted := _tenant_isolation_drift(conn, tables):
         raise SchemaIncompatible(f"fact state table {drifted[0]!r} row-level-security policy drift")
-    for _, triggers in shipped:
-        for trigger, table in triggers:
-            enabled = conn.execute(
-                "SELECT t.tgenabled FROM pg_trigger t WHERE t.tgrelid = %s::regclass "
-                "AND t.tgname = %s AND NOT t.tgisinternal",
-                (table, trigger),
-            ).fetchone()
-            if not enabled or enabled[0] == "D":
-                raise SchemaIncompatible(
-                    f"fact state schema drift: trigger {trigger} on {table} is missing or disabled"
-                )
+    triggers = tuple(trigger for _, version_triggers in shipped for trigger in version_triggers)
+    _require_enabled_triggers(conn, triggers, "fact state")
 
 
 #: The uniqueness keys recall_chunks_v1 writes rely on, by the migration that creates each: the
@@ -677,6 +739,12 @@ _CHUNK_UNIQUE_KEYS: dict[str, tuple[str, ...]] = {
     "0008": ("tenant_id", "generation_id", "chunk_id"),
     "0036": ("tenant_id", "generation_id", "source_uri", "chunk_ordinal"),
 }
+
+#: The triggers of migration 0011 that keep a published calibration and its query set immutable.
+_CALIBRATION_TRIGGERS: tuple[tuple[str, str], ...] = (
+    ("recall_calibrations_payload_immutable", "recall_calibrations"),
+    ("recall_calibration_query_sets_immutable", "recall_calibration_query_sets"),
+)
 
 #: The migration that creates the tenant-isolated learned sparse table `SPARSE_TABLE`.
 _LEARNED_SPARSE_MIGRATION = "0012"
@@ -693,6 +761,8 @@ def _validate_generation_schema(
         raise SchemaIncompatible(
             f"generation table {drifted[0]!r} row-level-security policy drift"
         )
+    if "0011" in packaged:
+        _require_enabled_triggers(conn, _CALIBRATION_TRIGGERS, "calibration")
 
     rows = conn.execute(
         "SELECT c.relname, i.indisvalid FROM pg_index i "
@@ -968,7 +1038,7 @@ def compact_tables(migration_dsn: str, *, table: str = DEFAULT_TABLE) -> tuple[s
     returns one report line per table. Needs the tables' owner (the migration role) and holds the
     migration lock, so it never overlaps `apply_migrations`.
     """
-    table = _table_identifier(table)
+    table = _chunk_table(table)
     lines: list[str] = []
     with _connect(migration_dsn) as conn:
 

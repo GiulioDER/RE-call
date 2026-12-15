@@ -167,6 +167,16 @@ recall schema grants --role recall_server --enterprise   # if RECALL_ENTERPRISE_
 ```
 
 The command prints SQL and runs nothing, so it needs no DSN. Run the output as the object owner.
+
+The table named by `--table` receives `SELECT`, `INSERT`, `UPDATE` and `DELETE`, so `grants` refuses
+the name of any relation RE-call manages itself, in any letter case: the migration ledger
+(`recall_schema_migrations`), the generation, fact, learned sparse and receipt tables, and the
+control-plane tables and their sequence. `status`, `plan`, `apply`, `compact` and the serving schema
+check refuse the same names. If an earlier version printed grants for such a name and they were
+applied, revoke the writes from the serving role, for example
+`REVOKE INSERT, UPDATE, DELETE ON recall_schema_migrations FROM recall_server`, then apply the output
+generated for your real chunk table.
+
 Treat applying migrations and applying this generated grant output as one deployment gate. The
 serving process checks at startup that the receipt table exists with forced row level security and
 its tenant policy. It does not check table privileges, so a skipped grant step is not caught at

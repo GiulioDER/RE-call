@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from recall import _env, decision_ledger
 from recall.decision_ledger import (
     MAX_QUERY_CHARS_RECORDED,
     SEARCH_DECISION_EVENT,
@@ -313,6 +314,31 @@ def test_from_env_defaults_off_and_rejects_gibberish():
     assert DecisionLedger.from_env(store, env={"RECALL_DECISION_LEDGER": "ture"}) is None
 
 
+def test_from_env_reads_the_owner_set_of_true_values(monkeypatch, caplog):
+    """red_proofs.toml#decision-ledger-env-true-values-follow-the-owner
+
+    The values the warning names: red_proofs.toml#decision-ledger-env-warning-names-the-owner-values
+    """
+    monkeypatch.setattr(_env, "_TRUE_VALUES", frozenset({"1", "enabled"}))
+    monkeypatch.setattr(decision_ledger, "_WARNED", set())
+    store = _RecordingStore()
+    with caplog.at_level("WARNING"):
+        assert DecisionLedger.from_env(store, env={"RECALL_DECISION_LEDGER": "ture"}) is None
+    assert "Use one of ['1', 'enabled'] to enable it." in caplog.text
+    assert DecisionLedger.from_env(store, env={"RECALL_DECISION_LEDGER": "Enabled"}) is not None
+    assert DecisionLedger.from_env(store, env={"RECALL_DECISION_LEDGER": "yes"}) is None
+
+
+def test_from_env_reads_the_owner_set_of_false_values(monkeypatch):
+    """red_proofs.toml#decision-ledger-env-false-values-follow-the-owner"""
+    monkeypatch.setattr(_env, "_FALSE_VALUES", frozenset({"", "disabled"}))
+    warned: set[str] = set()
+    monkeypatch.setattr(decision_ledger, "_WARNED", warned)
+    store = _RecordingStore()
+    assert DecisionLedger.from_env(store, env={"RECALL_DECISION_LEDGER": "disabled"}) is None
+    assert warned == set()
+
+
 def test_wrapper_records_the_final_result_once(monkeypatch):
     import recall.trust as trust
 
@@ -350,6 +376,53 @@ def test_wrapper_witnesses_a_refusal_and_reraises_it(monkeypatch):
     assert [e[0] for e in store.events] == [SEARCH_REFUSAL_EVENT]
     assert store.events[0][1]["failure_code"] == "CALIBRATION_MISSING"
     assert store.events[0][1]["query"] == "who set the rate limit?"
+
+
+def _refused_under_now(monkeypatch, ledger, now: datetime) -> None:
+    """One search at the caller's `now`, without `known_as_of`, that the gate refuses."""
+    import recall.trust as trust
+
+    def _refuse(*a, **k):
+        raise TrustRefusal(
+            code=TrustFailureCode.CALIBRATION_MISSING,
+            calibration_status="missing",
+            tenant_id="default",
+            generation_id="gen_1",
+        )
+
+    monkeypatch.setattr(trust, "_trusted_search", _refuse)
+    with pytest.raises(TrustRefusal):
+        trust.trusted_search(object(), object(), "who set the rate limit?", now=now, ledger=ledger)
+
+
+def test_a_refusal_under_now_is_reviewed_as_a_historical_replay(monkeypatch):
+    """A refused call is labelled as the same call answered would be.
+
+    red_proofs.toml#refusal-record-passes-the-valid-time
+    """
+    store = _RecordingStore()
+    _refused_under_now(
+        monkeypatch, DecisionLedger(store, query_review=True), datetime(2026, 1, 1, 12, 0)
+    )
+    assert len(store.events) == 1
+    row = store.events[0][1]
+    assert row["query_origin"] == "historical_replay"
+    assert (row["query"], row["query_status"]) == (None, "withheld")
+    assert row.get("valid_time") == "2026-01-01T12:00:00+00:00"
+
+
+def test_the_mcp_ledger_records_the_valid_time_of_a_refusal(monkeypatch):
+    """red_proofs.toml#refusal-valid-time-reaches-the-mcp-ledger"""
+    from recall_mcp.trusted_retrieval import _ServedDepthLedger
+
+    store = _RecordingStore()
+    _refused_under_now(
+        monkeypatch,
+        _ServedDepthLedger(store, actor="mcp-service", served_k=lambda: 5),
+        datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    assert len(store.events) == 1
+    assert store.events[0][1].get("valid_time") == "2026-01-01T00:00:00+00:00"
 
 
 def test_no_ledger_means_no_record(monkeypatch):
@@ -602,3 +675,53 @@ def test_query_review_opt_in_records_margin_and_redacts():
     assert changed["score_margin"] is None
     assert changed["query_status"] == "redacted"
     assert "fixture@example.invalid" not in changed["query"]
+
+
+def _review_rows(query: str, valid_time: datetime | None = None) -> list[dict]:
+    """The review payloads of an answered, an abstained and a refused call for `query`."""
+    store = _RecordingStore()
+    ledger = DecisionLedger(store, query_review=True)
+    answered = replace(_result([_hit("ok", "a.md", 0.7)]), query=query)
+    abstained = replace(answered, abstained=True, reason="no certified hit")
+    refusal = TrustRefusal(
+        code=TrustFailureCode.CALIBRATION_MISSING,
+        calibration_status="missing",
+        tenant_id="default",
+        generation_id="gen_1",
+    )
+    ledger.record_decision(answered, valid_time=valid_time)
+    ledger.record_decision(abstained, valid_time=valid_time)
+    ledger.record_refusal(refusal, query=query, valid_time=valid_time)
+    rows = [event[1] for event in store.events]
+    assert [row["outcome"] for row in rows] == ["answered", "abstained", "refused"]
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("query", "valid_time"),
+    [("password=hunter22", None), ("who set the rate limit?", datetime(2026, 1, 1, tzinfo=UTC))],
+    ids=["credential", "replay"],
+)
+def test_a_withheld_review_row_holds_no_field_of_the_recorded_query(monkeypatch, query, valid_time):
+    """red_proofs.toml#review-payload-strips-every-query-field"""
+    bounded = decision_ledger._bounded_query
+    monkeypatch.setattr(
+        decision_ledger, "_bounded_query", lambda text: {**bounded(text), "query_tail": text[-8:]}
+    )
+    for row in _review_rows(query, valid_time):
+        assert row["query_status"] == "withheld"
+        assert "query_tail" not in row
+
+
+def test_a_refusal_review_row_carries_every_review_score_field(monkeypatch):
+    """red_proofs.toml#review-payload-refusal-scores-follow-the-owner"""
+    nulls = {"score_kind": None, "score": None, "score_cutoff": None, "score_margin": None}
+    review_fields = decision_ledger._review_fields
+    monkeypatch.setattr(
+        decision_ledger,
+        "_review_fields",
+        lambda result: {**(nulls if result is None else review_fields(result)), "score_rank": None},
+    )
+    for row in _review_rows("who set the rate limit?"):
+        assert "score_rank" in row
+        assert nulls.keys() <= row.keys()

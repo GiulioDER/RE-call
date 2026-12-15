@@ -628,7 +628,8 @@ def check_equivalence(
 # The window-rule cases, each guaranteed rather than left to the search: a future-dated
 # successor, an expired bounded successor, a retroactive correction, a value flipped back, a
 # set-valued predicate, a retraction of a split fact, and the withdrawal of the middle of a chain
-# (Paris, then Rome for a while, then Oslo from day 30 superseding Rome; Rome withdrawn).
+# (Paris, then Rome for a while, then Oslo from day 30 superseding Rome; Rome withdrawn). The
+# last is an address superseded and then stated again from another memo.
 CASES = (
     [Op("assert"), Op("assert", value=1, window=(30, None), supersede=1)],
     [Op("assert"), Op("assert", value=1, window=(30, 60), supersede=1)],
@@ -639,6 +640,11 @@ CASES = (
     [
         Op("assert"), Op("assert", value=1, window=(-30, 60), supersede=1, source=1),
         Op("assert", value=2, window=(30, None), supersede=1, source=2), Op("withdraw", source=1),
+    ],
+    [
+        Op("assert", predicate="email", window=(-400, None), source=1),
+        Op("assert", predicate="email", window=(400, None), supersede=1),
+        Op("assert", predicate="email", window=(-400, None), supersede=1),
     ],
 )
 
@@ -655,6 +661,7 @@ CASES = (
 @example(CASES[4])
 @example(CASES[5])
 @example(CASES[6])
+@example(CASES[7])
 def test_the_tables_answer_as_the_replay_on_any_ledger(ops: list[Op]) -> None:
     """Random ledgers: every write decides the same with and without the tables, and every read
     from them equals the replay at sixteen instants and five served sets.

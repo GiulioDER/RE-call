@@ -966,3 +966,16 @@ tests = [
 ]
 docs = ["docs/API.md"]
 change = ["docs/verify/fact-observations.md", "docs/PROVENANCE_CONTROLLER.md", "recall/migrations/sql/0037_fact_observations.sql"]
+
+[[feature]]
+id = "receipt-fields"
+area = "Read path"
+name = "Receipt evidence fields"
+summary = "Extract item names, quantities and reconciled integer amounts from one trusted receipt chunk."
+kind = "tool"
+verify = "docs/verify/receipt-fields.md"
+mcp = ["recall_sum_receipt_items"]
+modules = ["recall/receipt_fields.py", "recall_mcp/server_caller_model.py#async def recall_sum_receipt_items"]
+tests = ["tests/test_receipt_fields.py", "tests/test_caller_model_tools.py"]
+docs = ["docs/API.md", "docs/ENVIRONMENT.md"]
+change = ["docs/API.md", "docs/verify/receipt-fields.md"]

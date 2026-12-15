@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from recall.fact_projection import _EARLIEST, _LATEST, fact_window
+from recall.fact_projection import _EARLIEST, _LATEST
 from recall.provenance_controller import (
     FactEvent,
     applications,
@@ -15,7 +15,6 @@ from recall.provenance_controller import (
     retracted_keys,
     retraction_key,
 )
-from recall.types import AtomicFact
 
 
 #: One effective interval: the assertion, its fact, and ``[low, high)``.
@@ -32,13 +31,6 @@ class KeyProjection:
     #: The assertions no retraction names, DUPLICATE ones included: what `absent_fact_ids` and
     #: `live_sources` read a fact's cards from.
     live: frozenset[str]
-
-
-def leaves_utc_range(fact: AtomicFact) -> bool:
-    """Whether `fact` starts before `_EARLIEST` or ends after `_LATEST`, where `project_key` stores
-    no interval. An absent bound counts as neither."""
-    start, end = fact_window(fact)
-    return (start is not None and start < _EARLIEST) or (end is not None and end > _LATEST)
 
 
 def project_key(events: Sequence[FactEvent]) -> KeyProjection:

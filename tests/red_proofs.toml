@@ -1776,6 +1776,19 @@ tests = [
 recorded = "2026-12-11"
 
 [[proof]]
+id = "chunk-table-check-ignores-postgresql-folding"
+label = "the managed name check compares the name as typed, not as PostgreSQL folds it"
+target = "recall/schema.py"
+symbol = "_chunk_table"
+find = "    table = _table_identifier(table)\n    if table in MANAGED_RELATIONS:"
+replace = "    typed, table = table, _table_identifier(table)\n    if typed in MANAGED_RELATIONS:"
+tests = [
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[upper-default]",
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[upper-strict]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "citation-scan-freezes-ok-verdicts"
 label = "the citation scan freezes OK verdicts in frozen documents too"
 target = "scripts/check_citation_anchors.py"
@@ -2652,6 +2665,74 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "config-report-argument-value-reads-a-leading-delimiter"
+label = "a launch argument value that starts with a semicolon is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_ARGUMENT_VALUE"
+find = "credential_value(r\"'[^']*'|\\\"[^\\\"]*\\\"|[^\\s;&|]+\")"
+replace = "r\"(?:'[^']*'|\\\"[^\\\"]*\\\"|[^\\s;&|]+)\""
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-assignment-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-flag-value-starts-with-semicolon]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-keyword-value-reads-a-leading-delimiter"
+label = "a keyword password that starts with a semicolon is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_KEYWORD_PASSWORD"
+find = "credential_value(r\"'(?:[^'\\\\]|\\\\.)*'|[^\\s&;]+\")"
+replace = "r\"(?:'(?:[^'\\\\]|\\\\.)*'|[^\\s&;]+)\""
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-dsn-keyword-semicolon-password]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-query-value-reads-a-leading-delimiter"
+label = "a query credential that starts with a semicolon is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_QUERY_CREDENTIAL"
+find = "credential_value(r\"[^&\\s;]+\")"
+replace = "r\"[^&\\s;]+\""
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[config_report._scrub_message-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[config_report._scrub_message-url-query-value-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-url-query-value-starts-with-semicolon]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-url-scheme-follows-other-characters"
+label = "a URL scheme after digits or signs is not read, so its password is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_URL_USERINFO"
+find = "(?<![a-z0-9+.-])(?P<head>[0-9+.-]*+[a-z][a-z0-9+.-]*+://)(?P<userinfo>"
+replace = "(?<![a-z0-9+.-])(?P<head>[a-z][a-z0-9+.-]*+://)(?P<userinfo>"
+tests = [
+    "tests/test_dashboard_config.py::test_url_userinfo_is_withheld_wherever_its_run_starts[digit-first]",
+    "tests/test_dashboard_config.py::test_url_userinfo_is_withheld_wherever_its_run_starts[signs-first]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-url-scheme-starts-a-run"
+label = "the URL rule starts at every letter of a run"
+target = "recall_mcp/config_report.py"
+symbol = "_URL_USERINFO"
+find = "(?<![a-z0-9+.-])(?P<head>[0-9+.-]*+[a-z][a-z0-9+.-]*+://)(?P<userinfo>"
+replace = "(?P<head>[a-z][a-z0-9+.-]*://)(?P<userinfo>"
+tests = [
+    "tests/test_dashboard_config.py::test_a_long_value_is_redacted_in_linear_time[1a]",
+    "tests/test_dashboard_config.py::test_a_long_value_is_redacted_in_linear_time[a-]",
+    "tests/test_dashboard_config.py::test_a_long_value_is_redacted_in_linear_time[a.]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "context-heading-events-rescan-per-chunk"
 label = "heading events are rescanned from the beginning for every chunk"
 target = "recall/context.py"
@@ -2979,6 +3060,59 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "current-state-hashes-each-record-once"
+label = "the authored state of a source is hashed again before its served record is"
+target = "recall/current_state.py"
+symbol = "_record"
+find = "    return _AuthoredState(\n"
+replace = "    canonical_sha256({\"source\": source, \"state\": state, \"as_of\": as_of.isoformat()})\n    return _AuthoredState(\n"
+tests = ["tests/test_current_state.py::test_current_state_hashes_each_served_record_once"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "current-state-lite-transaction-time"
+label = "the lite timed reader drops first_indexed_at, so a replay before it reads current"
+target = "recall/lite/store_chunks.py"
+symbol = "LiteChunkReadsMixin._iter_chunks_with_times"
+find = "_parse_time(first_indexed_at)"
+replace = "None"
+tests = [
+    "tests/test_current_state.py::test_lite_projection_reports_a_chunk_first_indexed_after_known_as_of",
+    "tests/test_current_state.py::test_lite_projection_refuses_a_malformed_first_indexed_at_under_known_as_of",
+]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "current-state-names-files-by-the-dependency-rule"
+label = "the records are keyed by a copy of the file rule the dependency nodes are keyed by"
+target = "recall/current_state.py"
+symbol = "_project"
+find = "_grouped(rows_by_file, source_file)"
+replace = "_grouped(rows_by_file, lambda chunk: chunk.metadata.get(\"file\") or chunk.source)"
+tests = ["tests/test_current_state.py::test_current_state_keys_its_records_by_the_dependency_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "current-state-normalises-known-as-of-once"
+label = "known_as_of travels into the projection in the offset its caller gave it"
+target = "recall/current_state.py"
+symbol = "project_current_state"
+find = "    known_instant = None if known_as_of is None else _utc(known_as_of)\n"
+replace = "    known_instant = known_as_of\n"
+tests = ["tests/test_current_state.py::test_current_state_hands_the_dependency_build_a_utc_known_as_of"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "current-state-untimed-store-refuses-known-as-of"
+label = "a store without assertion times answers a known_as_of replay as undated"
+target = "recall/current_state.py"
+symbol = "_rows_by_file"
+find = "    elif needs_times:\n"
+replace = "    elif False:\n"
+tests = ["tests/test_current_state.py::test_current_state_refuses_known_as_of_on_a_store_without_assertion_times"]
+recorded = "2026-12-14"
+
+[[proof]]
 id = "cutover-check-holds-outbox-lock"
 label = "the final cutover check does not exclude outbox writers"
 target = "recall/control_plane.py"
@@ -3231,6 +3365,36 @@ replace = "    if attempts < 1 or backoff_seconds < 0:\n"
 tests = ["tests/test_db_retry.py::test_retry_refuses_nonfinite_backoff_before_running_operation[read-1-nan]", "tests/test_db_retry.py::test_retry_refuses_nonfinite_backoff_before_running_operation[write-3-positive-infinity]"]
 expect = "did-not-raise"
 recorded = "2026-12-10"
+
+[[proof]]
+id = "decision-ledger-env-false-values-follow-the-owner"
+label = "the ledger flag keeps its own copy of the false values"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger.from_env"
+find = "if raw in _env._FALSE_VALUES:"
+replace = "if raw in {\"\", \"0\", \"false\", \"no\", \"off\"}:"
+tests = ["tests/test_decision_ledger.py::test_from_env_reads_the_owner_set_of_false_values"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "decision-ledger-env-true-values-follow-the-owner"
+label = "the ledger flag keeps its own copy of the true values"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger.from_env"
+find = "if raw not in _env._TRUE_VALUES:"
+replace = "if raw not in {\"1\", \"true\", \"yes\", \"on\"}:"
+tests = ["tests/test_decision_ledger.py::test_from_env_reads_the_owner_set_of_true_values"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "decision-ledger-env-warning-names-the-owner-values"
+label = "the ledger flag warning names its own copy of the true values"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger.from_env"
+find = "sorted(_env._TRUE_VALUES),"
+replace = "sorted({\"1\", \"true\", \"yes\", \"on\"}),"
+tests = ["tests/test_decision_ledger.py::test_from_env_reads_the_owner_set_of_true_values"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "decision-ledger-out-of-scope-outcome"
@@ -3904,6 +4068,36 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "doctor-advises-a-version-change-for-a-managed-table"
+label = "doctor treats a managed table name as a version mismatch"
+target = "recall/doctor.py"
+symbol = "_migration_check"
+find = "Check(\"migrations\", \"fail\", str(exc), managed_table_repair(table))"
+replace = "Check(\"migrations\", \"fail\", str(exc), \"upgrade or downgrade recall so it matches this database\")"
+tests = [
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[exists-recall_chunks_v1]",
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[missing-recall_chunks_v1]",
+]
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "doctor-advises-schema-apply-for-a-managed-table"
+label = "doctor advises schema apply for a name schema apply refuses"
+target = "recall/doctor_corpus.py"
+symbol = "_schema_repair"
+find = "    if table in MANAGED_RELATIONS:\n        return managed_table_repair(table)\n"
+replace = ""
+tests = [
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[exists-recall_chunks_v1]",
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[exists-RECALL_SCHEMA_MIGRATIONS]",
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[missing-recall_chunks_v1]",
+    "tests/test_doctor_db.py::test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version[missing-RECALL_SCHEMA_MIGRATIONS]",
+]
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
 id = "doctor-cross-tenant-scan-authority"
 label = "doctor mistakes an owner credential for cross-tenant read authority"
 target = "recall/doctor_corpus.py"
@@ -4535,6 +4729,21 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "fact-absence-reads-only-live-support"
+label = "a table read judges a restated fact without the events that retired its earlier assertion"
+target = "recall/fact_current.py"
+symbol = "current_view"
+find = "    history = support if served is None else _absence_history(tables, support, listed)\n"
+replace = "    history = support\n"
+tests = [
+    "tests/test_fact_current.py::test_the_tables_answer_as_the_replay_on_any_ledger",
+    "tests/test_fact_current_hunt_cca.py::test_sec001_a_retired_episodes_memo_does_not_vouch_for_the_reasserted_value[m3.md-None]",
+    "tests/test_fact_current_hunt_cca.py::test_sec001_a_duplicate_standing_in_for_a_withdrawn_application_needs_its_own_memo[c.md-None]",
+    "tests/test_fact_current_hunt_cca.py::test_sec001_the_tables_list_what_the_replay_lists_for_any_served_set",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-absent-facts-ignore-retired-episodes"
 label = "a retired assertion keeps a reasserted fact visible"
 target = "recall/provenance_listing.py"
@@ -4672,18 +4881,6 @@ db = true
 recorded = "2026-12-15"
 
 [[proof]]
-id = "fact-current-duplicate-support-dropped"
-label = "a DUPLICATE with no interval of its own no longer supports the application it repeats"
-target = "recall/fact_current.py"
-symbol = "current_view"
-find = "        if effective[event.event_id] or asserts_fact(event)\n"
-replace = ""
-tests = [
-    "tests/test_fact_current_hunt_cca.py::test_sec001_the_tables_list_what_the_replay_lists_for_any_served_set",
-]
-recorded = "2026-12-15"
-
-[[proof]]
 id = "fact-current-instant-index"
 label = "the index of the current-facts read puts the conflict key before the interval bounds"
 target = "recall/fact_current.py"
@@ -4802,20 +4999,6 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
-id = "fact-current-served-check-partial-history"
-label = "the served check works out the applications in force from the live assertions alone"
-target = "recall/fact_current.py"
-symbol = "current_view"
-find = "    absent = absent_fact_ids(support, served, now, in_force=in_force)\n"
-replace = "    absent = absent_fact_ids(support, served, now)\n"
-tests = [
-    "tests/test_fact_current_hunt_cca.py::test_sec001_a_retired_episodes_memo_does_not_vouch_for_the_reasserted_value[m3.md-None]",
-    "tests/test_fact_current_hunt_cca.py::test_sec001_a_duplicate_standing_in_for_a_withdrawn_application_needs_its_own_memo[c.md-None]",
-    "tests/test_fact_current_hunt_cca.py::test_sec001_the_tables_list_what_the_replay_lists_for_any_served_set",
-]
-recorded = "2026-12-15"
-
-[[proof]]
 id = "fact-current-unparsable-superseded-ids-skipped"
 label = "a ledger row whose superseded ids are not valid JSON is read as superseding nothing"
 target = "recall/fact_current.py"
@@ -4839,19 +5022,6 @@ tests = [
     "tests/test_fact_current_hunt_cca.py::test_num001_postgres_verify_reports_a_bound_an_older_build_stored_outside_the_utc_years[until-past-latest]",
 ]
 db = true
-recorded = "2026-12-15"
-
-[[proof]]
-id = "fact-current-unstored-interval-read-as-hidden"
-label = "an application in force only where the tables store no interval is read as hidden"
-target = "recall/fact_current.py"
-symbol = "current_view"
-find = "        not effective[event.event_id] and event.fact is not None and leaves_utc_range(event.fact)\n"
-replace = "        False\n"
-tests = [
-    "tests/test_fact_current_hunt_cca.py::test_num001_an_application_in_force_only_outside_the_utc_years_vouches_as_in_the_replay[before-earliest]",
-    "tests/test_fact_current_hunt_cca.py::test_num001_an_application_in_force_only_outside_the_utc_years_vouches_as_in_the_replay[past-latest]",
-]
 recorded = "2026-12-15"
 
 [[proof]]
@@ -8192,6 +8362,18 @@ tests = ["tests/test_provenance_controller.py::test_in_memory_materialization_ou
 recorded = "2026-12-12"
 
 [[proof]]
+id = "install-report-withholds-passwd"
+label = "the install report prints the value of a variable ending in _PASSWD"
+target = "recall/wizard/headless_report.py"
+symbol = "_CREDENTIAL_SUFFIXES"
+find = ", \"_PASSWD\")"
+replace = ")"
+tests = [
+    "tests/test_wizard_owner_decisions.py::test_the_install_report_never_prints_a_profile_api_key[VOYAGE_PASSWD]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "iso-date-reads-a-space-as-a-separator"
 label = "a space separates an ISO year from its month"
 target = "recall/query_entity_resolution.py"
@@ -8219,6 +8401,30 @@ tests = [
     "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-token-header]",
 ]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "knowledge-failure-value-reads-a-leading-delimiter"
+label = "a failure signature keeps a credential that starts with a comma or semicolon"
+target = "recall_hooks/knowledge_failure.py"
+symbol = "_redact_credential_pairs"
+find = "re.compile(credential_value(_PAIR_VALUE_RUN))"
+replace = "re.compile(_PAIR_VALUE_RUN)"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-comma-in-value-position]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-comma-then-quoted]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-value-starts-with-comma]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-value-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-value-starts-with-comma]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-value-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-comma-in-value-position]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-comma-then-quoted]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-value-starts-with-comma]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-value-starts-with-semicolon]",
+]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "label-date-prefilter-misses-a-form"
@@ -8296,6 +8502,26 @@ find = "    if observation.outcome == \"fail\" and rule_stem in observation.foll
 replace = ""
 tests = ["tests/test_lessons.py::test_a_later_failure_that_followed_the_rule_contests_it", "tests/test_lessons.py::test_only_established_rules_in_scope_are_rules_and_candidates_only_on_request"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-names-files-by-the-dependency-rule"
+label = "a claim looks its memo's state up by a copy of the file rule the states are keyed by"
+target = "recall/lessons.py"
+symbol = "claim_records"
+find = "source = source_file(chunk)"
+replace = "source = str(chunk.metadata.get(\"file\") or chunk.source)"
+tests = ["tests/test_lessons.py::test_claims_are_named_by_the_current_state_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "lessons-names-hits-by-the-dependency-rule"
+label = "a ranked hit looks its claim up by a copy of the file rule the claims are keyed by"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "source = source_file(hit.chunk)"
+replace = "source = str(hit.chunk.metadata.get(\"file\") or hit.chunk.source)"
+tests = ["tests/test_lessons.py::test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "lessons-only-established-rules"
@@ -9422,6 +9648,16 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "managed-relations-omit-a-created-table"
+label = "a table a migration creates is left out of the reserved names"
+target = "recall/schema.py"
+symbol = "MANAGED_RELATIONS"
+find = "        *FACT_PROBE_RESERVATION_TABLES,\n"
+replace = ""
+tests = ["tests/test_schema_managed_tables.py::test_every_relation_the_package_creates_is_reserved"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "manifest-create-keeps-first-publisher-mode"
@@ -10667,6 +10903,115 @@ tests = ["tests/test_security_policy.py::test_a_redaction_rule_change_reindexes_
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-credential-value-follows-an-empty-assignment"
+label = "a redactor's value ends at an empty assignment and the value after it is shown"
+target = "recall/security_policy.py"
+symbol = "credential_value"
+find = "(?:{run})(?:(?<==){_LEADING_DELIMITER}(?:{run}))*+"
+replace = "(?:{run})"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[config_report._scrub_message-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-url-query-chain-then-semicolon]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-delimiter-may-end-an-empty-field"
+label = "a delimiter after an empty field starts its value"
+target = "recall/security_policy.py"
+symbol = "_LEADING_DELIMITER"
+find = "r\"(?!\\Z|[\\s,;)\\]}>\\\\`|]|[\\\"'](?!\\w)|[\\\"']?[\\w.-]{1,64}[\\\"']?[ \\t]*[:=](?!=))\""
+replace = "r\"(?!\\Z|[\\s,;])\""
+tests = [
+    "tests/test_dashboard_config.py::test_ordinary_urls_stay_readable",
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[delimiter-ends-a-quoted-string]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[empty-field-in-a-connection-string]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[empty-field-then-quoted-field]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[empty-last-argument]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-email-starts-where-the-previous-one-ended"
+label = "an address that starts where the previous one ended loses its first characters"
+target = "recall/security_policy.py"
+symbol = "_EMAIL"
+find = "(?:(?<=\\w)|[.+-]*+(?=\\w))"
+replace = "[.+-]*+(?=\\w)"
+tests = [
+    "tests/test_security_policy.py::test_email_rule_redacts_whole_addresses[address-starts-where-one-ended]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-email-tries-a-run-once"
+label = "the email rule starts at every word of a run"
+target = "recall/security_policy.py"
+symbol = "_EMAIL"
+find = "r\"(?:(?<=\\w)|[.+-]*+(?=\\w))([\\w.+-]++@[\\w.-]+\\.[A-Za-z]{2,}\\b)|[\\w.+-]++\""
+replace = "r\"\\b([\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}\\b)\""
+tests = [
+    "tests/test_security_policy.py::test_email_rule_scans_a_long_run_in_linear_time[a-]",
+    "tests/test_security_policy.py::test_email_rule_scans_a_long_run_in_linear_time[a.]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-empty-assignment-has-no-value"
+label = "an assignment followed by a value is taken as empty"
+target = "recall/security_policy.py"
+symbol = "_EMPTY_ASSIGNMENT"
+find = "[:=](?!\\s*+[^\\s,;]|\" + _LEADING_DELIMITER + r\")\""
+replace = "[:=]\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[chain-then-semicolon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[chain-then-value-on-next-line]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-empty-assignment-reads-one-link"
+label = "each label of a chain scans the whole chain for its empty end"
+target = "recall/security_policy.py"
+symbol = "_EMPTY_ASSIGNMENT"
+find = "r\"[ \\t]*+\" + _CREDENTIAL_NAME + r\"[\\\"']?[ \\t]*+[:=](?!"
+replace = "r\"(?:[ \\t]*+\" + _CREDENTIAL_NAME + r\"[\\\"']?[ \\t]*+[:=])+(?!"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_scans_repeated_assignments_in_linear_time[passwd=a_]",
+    "tests/test_security_policy.py::test_secret_rule_scans_repeated_assignments_in_linear_time[token=]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-empty-assignment-sits-on-its-line"
+label = "an empty assignment on the next line is a value"
+target = "recall/security_policy.py"
+symbol = "_EMPTY_ASSIGNMENT"
+find = "r\"[ \\t]*+\" + _CREDENTIAL_NAME"
+replace = "r\"\\s*+\" + _CREDENTIAL_NAME"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[nested-empty-yaml]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-passwd-path-is-no-credential"
+label = "the passwd file or command before a colon is a credential name"
+target = "recall/security_policy.py"
+symbol = "_CREDENTIAL_WORD"
+find = "(?<!/etc/|/bin/)passwd"
+replace = "passwd"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[etc-passwd-path]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[passwd-command-path]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "policy-phone-date-years-not-only-1900s"
 label = "only years 1900 to 2099 make a date"
 target = "recall/security_policy.py"
@@ -10729,6 +11074,38 @@ find = '''_ISO_DATE = re.compile(r"(?<!\d)[12]\d{3}-'''
 replace = '''_ISO_DATE = re.compile(r"(?<!\d)\d{4}-'''
 tests = ["tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_number_ending_in_a_date_shaped_group[plus-4-2-2]", "tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_number_ending_in_a_date_shaped_group[local-4-2-2]"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-rules-version-covers-the-wider-secret-rule"
+label = "the wider secret rule ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 3"
+replace = "_REDACTION_RULES_VERSION = 2"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[passwd=hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[password=,hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=;hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=secret=]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-secret-rule-reads-passwd"
+label = "the secret rule does not know the name passwd"
+target = "recall/security_policy.py"
+symbol = "_CREDENTIAL_WORD"
+find = "|(?<!/etc/|/bin/)passwd)"
+replace = ")"
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[passwd=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[PASSWD: hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[passwd=hunter22]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[passwd]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[prefixed-passwd]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[passwd=hunter22]",
+]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "policy-secret-rule-reads-userinfo"
@@ -10807,6 +11184,50 @@ tests = ["tests/test_security_policy.py::test_secret_rule_leaves_prose_and_plain
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-value-may-be-an-empty-assignment"
+label = "a value that is an empty assignment is not read"
+target = "recall/security_policy.py"
+symbol = "_SECRET_PATTERN"
+find = "[:=](?:\" + _EMPTY_ASSIGNMENT\n    + r\"|(?:\""
+replace = "[:=](?:\" + r\"(?:\""
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then nothing]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=DB_PASSWORD=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=api key=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=password=]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[empty-assignment-then-comma]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[empty-assignment-then-last-comma]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-is-an-empty-assignment]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=secret=]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-value-may-start-with-a-delimiter"
+label = "a value starting with a comma or semicolon is not read"
+target = "recall/security_policy.py"
+symbol = "_SECRET_PATTERN"
+find = "r\"|(?:\" + _LEADING_DELIMITER + r\"|\\s*)\""
+replace = "r\"|\\s*\""
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then comma]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then semicolon]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[password=,hunter2]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[secret: , x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=;x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=password=secret=;x]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[chain-then-semicolon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[comma-in-value-position]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[comma-then-base64-padding]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[comma-then-quoted]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-starts-with-comma]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-starts-with-semicolon]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[password=,hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=;hunter22]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "postgres-carry-forward-bounds"
 label = "the postgres carry accepts a negative error bound"
 target = "recall/calibration_v2.py"
@@ -10841,6 +11262,22 @@ tests = [
     "tests/test_reasoning_hunt3_cca.py::test_primary_retrieval_stamps_the_bound_generation",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "printed-grants-open-a-managed-table-to-the-role"
+label = "the grants printed for a managed name give the serving role writes PostgreSQL then allows"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = "_quoted_grantee(role), _chunk_table(table)"
+replace = "_quoted_grantee(role), _table_identifier(table)"
+tests = [
+    "tests/test_schema_managed_tables.py::test_a_role_given_the_printed_grants_cannot_write_a_managed_table[ledger-default]",
+    "tests/test_schema_managed_tables.py::test_a_role_given_the_printed_grants_cannot_write_a_managed_table[ledger-strict]",
+    "tests/test_schema_managed_tables.py::test_a_role_given_the_printed_grants_cannot_write_a_managed_table[tenant-routes]",
+    "tests/test_schema_managed_tables.py::test_a_role_given_the_printed_grants_cannot_write_a_managed_table[fact-ledger-default]",
+]
+db = true
+recorded = "2026-12-15"
 
 [[proof]]
 id = "probe-registry-validates-before-coercion"
@@ -11663,6 +12100,16 @@ tests = ["tests/test_decision_query_review.py::test_query_review_cli_roundtrip"]
 recorded = "2026-12-05"
 
 [[proof]]
+id = "query-review-reads-ledger-event-names"
+label = "query review finds a review row under the event name the ledger writes"
+target = "recall/cli_commands/query_review.py"
+symbol = "_visible_params"
+find = "decision_ledger.REVIEW_REFUSAL_EVENT"
+replace = "\"search_review_refusal\""
+tests = ["tests/test_decision_query_review.py::test_query_review_reads_the_event_the_ledger_writes"]
+recorded = "2026-12-14"
+
+[[proof]]
 id = "query-review-record-batches-inserts"
 label = "query reviews insert rows in one batch"
 target = "recall/cli_commands/query_review.py"
@@ -12440,6 +12887,26 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-graph-names-chunks-by-the-dependency-rule"
+label = "the chunk nodes are named by a copy of the file rule the source nodes are named by"
+target = "recall/reasoning_graph.py"
+symbol = "_chunk_nodes"
+find = "file = source_file(chunk)"
+replace = "file = str(chunk.metadata.get(\"file\") or chunk.source)"
+tests = ["tests/test_reasoning_graph.py::test_chunk_nodes_are_named_by_the_dependency_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "reasoning-graph-names-files-by-the-dependency-rule"
+label = "the source nodes are named by a copy of the file rule the dependency edges name them by"
+target = "recall/reasoning_graph.py"
+symbol = "_source_nodes"
+find = "file = source_file(first)"
+replace = "file = str(first.metadata.get(\"file\") or first.source)"
+tests = ["tests/test_reasoning_graph.py::test_source_nodes_are_named_by_the_dependency_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "reasoning-graph-structured-payload-keeps-supersession-only-nodes"
 label = "a chunk whose only authored structure is a supersession reference drops out of the graph id's structured payload"
 target = "recall/reasoning_graph.py"
@@ -12500,6 +12967,253 @@ find = "if root not in cache:"
 replace = "if True:"
 tests = ["tests/test_cli_check.py::test_multi_file_check_enumerates_a_shared_corpus_once", "tests/test_cli_check.py::test_precommit_check_enumerates_a_shared_corpus_once"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "receipt-fields-before-parsing-source-scope"
+label = "an unverified source is parsed even if the caller identifies a different receipt"
+target = "recall/receipt_fields.py"
+symbol = "extract_receipt_fields"
+find = "    scoped_items = (item for item in bundle.items if source is None or item.source == source)"
+replace = "    scoped_items = iter(bundle.items)"
+tests = ["tests/test_receipt_fields.py::test_verified_source_can_select_one_receipt_from_several", "tests/test_receipt_fields.py::test_missing_source_cannot_use_another_receipt"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-charge-row"
+label = "a tax, service, tip or delivery row before the total is summed as an item"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        if _CHARGE_LABEL.search(name):\n            return None\n"
+replace = ""
+tests = [
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[GST]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[VAT]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Sales VAT]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[PPN]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Pajak]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Taxes]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[State Tax]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Service]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Svc Chg]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Tip]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Delivery]",
+    "tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item[Booking Fee]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "receipt-fields-charge-word-boundary"
+label = "an item whose name starts with a charge word is refused as a charge"
+target = "recall/receipt_fields.py"
+symbol = "_CHARGE_LABEL"
+find = "r\"delivery|shipping|surcharge|fees?)\\b\""
+replace = "r\"delivery|shipping|surcharge|fees?)\""
+tests = ["tests/test_receipt_fields.py::test_item_names_containing_charge_letters_stay_items"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "receipt-fields-footer-amount"
+label = "a footer prefix hides a trailing item"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "            if footer is None or _FOOTER_VALUE.fullmatch(text, footer.end()) is None:"
+replace = "            if footer is None:"
+tests = ["tests/test_receipt_fields.py::test_footer_prefix_cannot_hide_a_trailing_item"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "receipt-fields-lexical-item-name"
+label = "an unresolved numeric column is accepted as part of the name"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        if any(_NUMERIC_COLUMN.fullmatch(word) for word in item_name.split()):\n            return None\n"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_decimal_quantity_cannot_become_part_of_the_item_name", "tests/test_receipt_fields.py::test_unresolved_numeric_column_cannot_become_part_of_the_item_name[sku]", "tests/test_receipt_fields.py::test_unresolved_numeric_column_cannot_become_part_of_the_item_name[unit-price]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "receipt-fields-marked-quantity"
+label = "unsupported marked quantities become part of the item name"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        if _MARKED_QUANTITY.match(name) and _QUANTITY.fullmatch(name) is None:\n            return None\n"
+replace = ""
+tests = [
+    "tests/test_receipt_fields.py::test_unsupported_marked_quantity_cannot_become_part_of_the_item_name[1.5x]",
+    "tests/test_receipt_fields.py::test_unsupported_marked_quantity_cannot_become_part_of_the_item_name[100x]",
+]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "receipt-fields-offset-origin"
+label = "receipt fields use line-local offsets in a multiline chunk"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        start = offset"
+replace = "        start = 0"
+tests = ["tests/test_receipt_fields.py::test_reconciled_receipt_keeps_original_spans"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-quantity-layout"
+label = "mixed explicit and unspecified quantities can pass as item names"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "    if layout is None and any("
+replace = "    if False and any("
+tests = ["tests/test_receipt_fields.py::test_incoherent_quantity_layout_refuses_the_receipt"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "receipt-fields-reconciliation"
+label = "a printed subtotal is accepted without checking its item amounts"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = " or sum(int(field.value) for field in amounts) != subtotal.value"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_reconciliation_requires_the_complete_item_amounts"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-serving-unit"
+label = "a serving-unit token becomes part of the accepted item name"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        if _SERVING_UNIT.match(name):\n            return None\n"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_serving_unit_cannot_become_part_of_the_item_name"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "receipt-fields-single-receipt-scope"
+label = "the first receipt is silently picked from several"
+target = "recall/receipt_fields.py"
+symbol = "extract_receipt_fields"
+find = "    if len(receipts) != 1:"
+replace = "    if not receipts:"
+tests = ["tests/test_receipt_fields.py::test_multiple_receipts_have_no_implicit_scope"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-sum-keeps-repeated-amounts"
+label = "repeated amounts are deduplicated before adding the printed item lines"
+target = "recall/receipt_fields.py"
+symbol = "sum_receipt_item_totals"
+find = "sum(int(field.value) for field in operands)"
+replace = "sum({int(field.value) for field in operands})"
+tests = ["tests/test_receipt_fields.py::test_whole_receipt_sum_keeps_each_printed_line"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-sum-requires-explicit-source"
+label = "the aggregate can use an implicit receipt source"
+target = "recall/receipt_fields.py"
+symbol = "sum_receipt_item_totals"
+find = "    if not source:\n        return None\n"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_whole_receipt_sum_requires_a_source_even_for_one_receipt"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-sum-requires-one-item"
+label = "the aggregate ignores another evidence item from the same source"
+target = "recall/receipt_fields.py"
+symbol = "sum_receipt_item_totals"
+find = "    if sum(item.source == source for item in bundle.items) > 1:\n        return None\n"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_whole_receipt_sum_refuses_multiple_items_from_one_source"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "receipt-fields-trailing-item"
+label = "an additional item after the subtotal is ignored"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "            footer = _FOOTER_ROW.match(text)\n            if footer is None or _FOOTER_VALUE.fullmatch(text, footer.end()) is None:\n                return None\n            continue"
+replace = "            continue"
+tests = ["tests/test_receipt_fields.py::test_item_after_subtotal_leaves_scope_ambiguous"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-trusted-bundle"
+label = "degraded evidence may produce actionable receipt fields"
+target = "recall/receipt_fields.py"
+symbol = "extract_receipt_fields"
+find = "        or bundle.trust_state != \"trusted\"\n"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_trust_degradation_rejects_a_balanced_receipt", "tests/test_receipt_fields.py::test_whole_receipt_sum_preserves_the_evidence_trust_gate"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-complete-source"
+label = "a related chunk can hide additional item lines"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_whole_receipt_sum"
+find = "            if related is not None and not related[1]:"
+replace = "            if related is not None:"
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_only_accepts_a_complete_source"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-default-off"
+label = "the receipt calculator is published without an operator opt-in"
+target = "recall_mcp/server_caller_model.py"
+symbol = "caller_model_tools_off"
+find = "        off.add(RECEIPT_SUM_TOOL)"
+replace = "        pass"
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_is_opt_in"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-explicit-scope"
+label = "the published scope admits a filtered calculation"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_register_recall_receipt_sum"
+find = "        scope: Literal[\"whole_receipt\"],"
+replace = "        scope: Literal[\"whole_receipt\", \"filtered\"],"
+tests = ["tests/test_caller_model_tools.py::test_the_gated_tools_match_their_golden_schemas"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-fallback-scope"
+label = "fallback can carry evidence from another receipt"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_receipt_sum_fallback"
+find = "if item.source == source and item.verdict == \"ok\""
+replace = "if item.verdict == \"ok\""
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_fallback_only_forwards_current_scoped_evidence"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-fallback-trust"
+label = "fallback can carry evidence from a degraded bundle"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_receipt_sum_fallback"
+find = "        or bundle.trust_state != \"trusted\"\n"
+replace = ""
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_fallback_only_forwards_current_scoped_evidence"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-one-snapshot"
+label = "receipt evidence and the source check can read different corpus views"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_whole_receipt_sum"
+find = "    with read_snapshot(), snapshot():"
+replace = "    with snapshot():"
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_only_accepts_a_complete_source"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-read-scope"
+label = "the receipt calculation can run before verifying the caller's read scope"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_register_recall_receipt_sum"
+find = "        store = await deps.require(SCOPE_READ, ctx)\n        if scope != \"whole_receipt\""
+replace = "        store = cast(PgVectorStore, object())\n        if scope != \"whole_receipt\""
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_requires_read_scope_before_retrieval"]
+expect = "did-not-raise"
+recorded = "2026-12-13"
 
 [[proof]]
 id = "recorded-sources-keep-pruned-ones"
@@ -12702,6 +13416,26 @@ find = "Set a strong password in this connection string before"
 replace = "Set a strong password via RECALL_DSN before"
 tests = ["tests/test_security_hardening.py::test_the_refusal_names_no_environment_variable_as_the_dsn_source"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "refusal-record-passes-the-valid-time"
+label = "a refusal is recorded without the instant the search was judged against"
+target = "recall/trust.py"
+symbol = "trusted_search"
+find = "ledger.record_refusal(refusal, query=query, k=k, valid_time=now, known_as_of=known_as_of)"
+replace = "ledger.record_refusal(refusal, query=query, k=k, known_as_of=known_as_of)"
+tests = ["tests/test_decision_ledger.py::test_a_refusal_under_now_is_reviewed_as_a_historical_replay"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "refusal-valid-time-reaches-the-mcp-ledger"
+label = "the MCP ledger drops the valid time of a refusal"
+target = "recall_mcp/trusted_retrieval.py"
+symbol = "_ServedDepthLedger.record_refusal"
+find = "refusal, query=query, k=self._k(k), valid_time=valid_time, known_as_of=known_as_of"
+replace = "refusal, query=query, k=self._k(k), known_as_of=known_as_of"
+tests = ["tests/test_decision_ledger.py::test_the_mcp_ledger_records_the_valid_time_of_a_refusal"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "refused-single-file-index-keeps-the-forgotten-mark"
@@ -14171,6 +14905,160 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "review-payload-refusal-scores-follow-the-owner"
+label = "a refusal review row builds its empty score block from its own list of keys"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger._review_payload"
+find = "        payload.update(_review_fields(result))\n"
+replace = "        payload.update(\n            _review_fields(result) if result is not None else\n            dict(score_kind=None, score=None, score_cutoff=None, score_margin=None)\n        )\n"
+tests = ["tests/test_decision_ledger.py::test_a_refusal_review_row_carries_every_review_score_field"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-payload-strips-every-query-field"
+label = "a review row strips a fixed list of query fields, so a new one is recorded unscreened"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger._review_payload"
+find = "for key in (*_bounded_query(query), \"reason\"):"
+replace = "for key in (\"query\", \"query_chars\", \"query_truncated\", \"query_sanitized\", \"reason\"):"
+tests = [
+    "tests/test_decision_ledger.py::test_a_withheld_review_row_holds_no_field_of_the_recorded_query[credential]",
+    "tests/test_decision_ledger.py::test_a_withheld_review_row_holds_no_field_of_the_recorded_query[replay]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-emails-in-linear-time"
+label = "the email scan restarts at every character of a run"
+target = "recall/decision_ledger.py"
+symbol = "_EMAIL"
+find = '(?<![\w.+%-])[\w.+%-]++@'
+replace = '[\w.+%-]+@'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[dotted]",
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[word]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-signed-tokens-in-linear-time"
+label = "the signed token scan restarts at every eyJ of a run"
+target = "recall/decision_ledger.py"
+symbol = "_CREDENTIAL"
+find = '(?<![\w-])(?>[\w-]*?\beyJ)[\w-]{8,}+'
+replace = '\beyJ[\w-]{8,}'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[jwt]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-url-credentials-in-linear-time"
+label = "the URL credential scan restarts at every word of a run"
+target = "recall/decision_ledger.py"
+symbol = "_CREDENTIAL"
+find = '(?<![\w+.-])(?>[\w+.-]*?\b[a-z])[\w+.-]*+://'
+replace = '\b[a-z][\w+.-]*://'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[dotted]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-urls-in-linear-time"
+label = "the URL scan restarts at every character of a run"
+target = "recall/decision_ledger.py"
+symbol = "_URL_SCHEME"
+find = '(?<![\w+.-])[\w+.-]++://'
+replace = '[\w+.-]+://'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[dotted]",
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[word]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-redacts-a-url-inside-a-run"
+label = "a URL is redacted only where a run of scheme characters starts"
+target = "recall/decision_ledger.py"
+symbol = "_URL_START"
+find = '(?i)\b[a-z]")'
+replace = '(?i)(?<![\w+.-])[a-z]")'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[digit-url]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-url]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[plus-url]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-redacts-an-email-inside-a-run"
+label = "an email is redacted only where a run of address characters starts"
+target = "recall/decision_ledger.py"
+symbol = "_redact_personal"
+find = 'email.end() - 1 <= done:'
+replace = 'email.start() < done:'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-email]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-plus-email]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[phone-email]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-uses-policy-credential-detector"
+label = "query review screens credentials without the source policy's secret rule"
+target = "recall/decision_ledger.py"
+symbol = "review_query"
+find = "    if contains_credential(query):"
+replace = "    if False and contains_credential(query):"
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[API-KEY: abc]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[Password: hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[api key = abc]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[api_key=abc]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[passwd=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[password=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[secret: xyz]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[token=abc]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[AWS_SECRET_ACCESS_KEY=abc]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[DB_PASSWORD = x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[DB_PASSWORD=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[RECALL_API_KEY=abc]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[client_secret: xyz]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[apikey-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[apikey-plain-word-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[bearer-colon-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[bearer-glued-plain-word-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[digest-glued-params-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[digest-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[env-api-key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[env-password]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[json-password]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[nested-label-in-params-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[nested-label-in-quoted-param-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[pgpassword]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[token-colon-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[token-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-query-access-token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-query-api-key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-userinfo-token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then comma]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then nothing]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then semicolon]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[PASSWD: hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[passwd=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[password=,hunter2]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[secret: , x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=;x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=DB_PASSWORD=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=api key=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=password=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=password=secret=;x]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"
 label = "the apply preview promises a write for a claim a reviewer already rejected"
 target = "recall/cli_commands/rewrite_cmd.py"
@@ -14646,6 +15534,16 @@ tests = ["tests/test_cli_schema_errors.py::test_schema_apply_checks_missing_migr
 recorded = "2026-12-12"
 
 [[proof]]
+id = "schema-compact-accepts-a-managed-table"
+label = "schema compact takes any identifier as its chunk table"
+target = "recall/schema.py"
+symbol = "compact_tables"
+find = "    table = _chunk_table(table)\n    lines: list[str] = []"
+replace = "    table = _table_identifier(table)\n    lines: list[str] = []"
+tests = ["tests/test_schema_managed_tables.py::test_the_schema_commands_refuse_a_managed_table_before_the_database[compact]"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "schema-compact-restores-timeouts-under-the-migration-lock"
 label = "the shared migration lock protocol leaves lock_timeout as the migration set it, so compaction and migration hand back a connection with a changed setting"
 target = "recall/schema.py"
@@ -14664,6 +15562,57 @@ find = "if drifted := _tenant_isolation_drift(conn, GENERATION_TABLES):"
 replace = "if drifted := [t for t in GENERATION_TABLES if _tenant_isolation_drift(conn, (t,))]:"
 tests = ["tests/test_schema_migrations.py::test_generation_schema_check_names_the_first_drifted_table_in_a_bounded_number_of_queries"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-refuses-missing-trigger"
+label = "the serving schema gate accepts a trigger that does not exist"
+target = "recall/schema.py"
+symbol = "_require_enabled_triggers"
+find = 'if enabled not in {"O", "A"}:'
+replace = 'if enabled not in {"O", "A", None}:'
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[fact-ledger-missing]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[evidence-cards-missing]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[outbox-delete-missing]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibrations-missing]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibration-query-sets-missing]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "schema-refuses-replica-only-fact-state-trigger"
+label = "the serving schema gate accepts a trigger that fires only on a replica"
+target = "recall/schema.py"
+symbol = "_require_enabled_triggers"
+find = 'if enabled not in {"O", "A"}:'
+replace = 'if enabled not in {"O", "A", "R"}:'
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-replica-only-trigger]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[fact-ledger-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[evidence-cards-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[outbox-delete-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibrations-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibration-query-sets-replica-only]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "schema-target-accepts-a-managed-table"
+label = "the migrator, the status report and the serving check take any identifier as their chunk table"
+target = "recall/schema.py"
+symbol = "_validate_target"
+find = "    table = _chunk_table(table)\n    if not isinstance(dim, int)"
+replace = "    table = _table_identifier(table)\n    if not isinstance(dim, int)"
+tests = [
+    "tests/test_schema_managed_tables.py::test_the_schema_commands_refuse_a_managed_table_before_the_database[apply]",
+    "tests/test_schema_managed_tables.py::test_the_schema_commands_refuse_a_managed_table_before_the_database[status]",
+    "tests/test_schema_managed_tables.py::test_the_schema_commands_refuse_a_managed_table_before_the_database[check]",
+]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "schema-tenant-isolation-counts-permissive-policies-for-every-role"
@@ -14694,6 +15643,57 @@ expect = "did-not-raise"
 recorded = "2026-12-11"
 
 [[proof]]
+id = "schema-validates-calibration-triggers"
+label = "the serving schema gate stops checking the calibration immutability triggers"
+target = "recall/schema.py"
+symbol = "_validate_generation_schema"
+find = '_require_enabled_triggers(conn, _CALIBRATION_TRIGGERS, "calibration")'
+replace = '_require_enabled_triggers(conn, (), "calibration")'
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibrations-disabled]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibrations-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibrations-missing]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibration-query-sets-disabled]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibration-query-sets-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibration-query-sets-missing]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "schema-validates-evidence-card-trigger"
+label = "the serving schema gate stops checking the evidence card immutability trigger"
+target = "recall/schema.py"
+symbol = "_FACT_STATE_OBJECTS"
+find = '(("recall_evidence_cards_no_update", "recall_evidence_cards"),)'
+replace = '()'
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[evidence-cards-disabled]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[evidence-cards-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[evidence-cards-missing]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "schema-validates-fact-ledger-trigger"
+label = "the serving schema gate stops checking the fact ledger immutability trigger"
+target = "recall/schema.py"
+symbol = "_FACT_STATE_OBJECTS"
+find = '(("recall_fact_ledger_no_update", "recall_fact_ledger_events"),)'
+replace = '()'
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[fact-ledger-disabled]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[fact-ledger-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[fact-ledger-missing]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
 id = "schema-validates-generation-unique-keys"
 label = "the serving gate stops checking recall_chunks_v1's primary key and source ordinal unique index"
 target = "recall/schema.py"
@@ -14720,6 +15720,37 @@ tests = [
 ]
 expect = "did-not-raise"
 recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-validates-outbox-delete-trigger"
+label = "the serving schema gate stops checking the outbox deletion trigger"
+target = "recall/schema.py"
+symbol = "_FACT_STATE_OBJECTS"
+find = '("recall_fact_materialization_no_delete", "recall_fact_materialization_outbox"),'
+replace = ''
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[outbox-delete-disabled]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[outbox-delete-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[outbox-delete-missing]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "schema-validates-outbox-event-trigger"
+label = "the serving schema gate stops checking the outbox immutability trigger"
+target = "recall/schema.py"
+symbol = "_FACT_STATE_OBJECTS"
+find = '(("recall_fact_materialization_immutable_event", "recall_fact_materialization_outbox"),),'
+replace = "(),"
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-immutable-event-trigger]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-replica-only-trigger]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
 
 [[proof]]
 id = "scope-argument-is-replaced-with-read-scope"
@@ -15214,12 +16245,36 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
-id = "serving-grants-table-identifier"
-label = "serving_grants emits the table as typed instead of folding it with _table_identifier"
+id = "serving-grants-accept-a-managed-table"
+label = "serving_grants checks only how the table name is spelled, so it grants DML on a managed relation"
 target = "recall/schema.py"
 symbol = "serving_grants"
-find = "role, table = _quoted_grantee(role), _table_identifier(table)"
-replace = "role, table = _quoted_grantee(role), table if table.isidentifier() else _table_identifier(table)"
+find = "_quoted_grantee(role), _chunk_table(table)"
+replace = "_quoted_grantee(role), _table_identifier(table)"
+tests = [
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[lower-default]",
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[lower-strict]",
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[upper-default]",
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[upper-strict]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[default-recall_schema_migrations]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[default-RECALL_SCHEMA_MIGRATIONS]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[default-recall_fact_ledger_events]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[strict-recall_schema_migrations]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[strict-RECALL_SCHEMA_MIGRATIONS]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[strict-recall_fact_ledger_events]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[enterprise-recall_schema_migrations]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[enterprise-RECALL_SCHEMA_MIGRATIONS]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[enterprise-recall_fact_ledger_events]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "serving-grants-table-identifier"
+label = "serving_grants emits the table as typed instead of folding it with _chunk_table"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = "role, table = _quoted_grantee(role), _chunk_table(table)"
+replace = "role, table = _quoted_grantee(role), table if table.isidentifier() else _chunk_table(table)"
 tests = ["tests/test_schema_migrations.py::test_serving_grants_name_the_table_as_the_migrator_folds_it"]
 recorded = "2026-12-11"
 
@@ -16479,6 +17534,26 @@ replace = "if False and k < 1:"
 tests = ["tests/test_temporal_scope.py::test_out_of_scope_still_requires_positive_k"]
 expect = "did-not-raise"
 recorded = "2026-12-06"
+
+[[proof]]
+id = "textless-batch-size-current-state"
+label = "the current state scan probes the textless reader itself, with its own batch size"
+target = "recall/current_state.py"
+symbol = "_rows_by_file"
+find = "    textless_rows = textless_chunk_rows(store)\n"
+replace = "    reader = getattr(store, \"_iter_chunks_with_times\", None)\n    textless_rows = reader(1000, include_text=False) if callable(reader) else None\n"
+tests = ["tests/test_facts_family_cca.py::test_code007_textless_readers_take_their_batch_size_from_one_owner[current_state]"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "textless-batch-size-stated-facts"
+label = "the stated facts scan probes the textless reader itself, with its own batch size"
+target = "recall/stated_facts.py"
+symbol = "_admitted_memos"
+find = "    rows = textless_chunk_rows(store)\n"
+replace = "    reader = getattr(store, \"_iter_chunks_with_times\", None)\n    rows = reader(1000, include_text=False) if callable(reader) else None\n"
+tests = ["tests/test_facts_family_cca.py::test_code007_textless_readers_take_their_batch_size_from_one_owner[stated_facts]"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "threshold-evaluations-accept-malformed-labels"
@@ -18298,6 +19373,16 @@ tests = [
     "tests/test_wizard_split_characterisation.py::test_a_non_string_optional_value_is_refused_by_its_key",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-database-image-follows-the-moving-tag"
+label = "the wizard's database image follows pg18 across Debian releases"
+target = "recall/wizard/stack.py"
+symbol = "DB_IMAGE"
+find = 'DB_IMAGE = "pgvector/pgvector:pg18-bookworm"'
+replace = 'DB_IMAGE = "pgvector/pgvector:pg18"'
+tests = ["tests/test_wizard_stack.py::test_every_database_image_names_the_debian_release_it_stays_on"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "wizard-extras-codex-report-drops-kept"
