@@ -447,3 +447,107 @@ def test_secret_rule_scans_a_long_run_without_a_scheme_in_linear_time() -> None:
     started = time.perf_counter()
     assert _redact("secret", text) == text
     assert time.perf_counter() - started < 2.0
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param(f"passwd={_KEY} next", "[REDACTED:secret] next", id="passwd"),
+        pytest.param(f"DB_PASSWD: {_KEY} next", "[REDACTED:secret] next", id="prefixed-passwd"),
+        pytest.param(f"password=,{_KEY} next", "[REDACTED:secret] next", id="value-starts-with-comma"),
+        pytest.param(f"token=;{_KEY} next", "[REDACTED:secret] next", id="value-starts-with-semicolon"),
+        pytest.param(f"secret: , {_KEY} next", "[REDACTED:secret] next", id="comma-in-value-position"),
+        pytest.param(f'password=,"{_KEY}" next', "[REDACTED:secret] next", id="comma-then-quoted"),
+        pytest.param("password=,dGVzdA== next", "[REDACTED:secret] next", id="comma-then-base64-padding"),
+        pytest.param("token=secret=", "[REDACTED:secret]", id="value-is-an-empty-assignment"),
+        pytest.param("token=secret=, next", "[REDACTED:secret], next", id="empty-assignment-then-comma"),
+        pytest.param("token=secret=,", "[REDACTED:secret],", id="empty-assignment-then-last-comma"),
+        pytest.param(f"token=secret=;{_KEY} next", "token=[REDACTED:secret] next", id="chain-then-semicolon"),
+        pytest.param(f"token: secret:\n  {_KEY} next", "token: [REDACTED:secret] next",
+                     id="chain-then-value-on-next-line"),
+    ],
+)
+def test_secret_rule_reads_assignments_it_used_to_miss(text: str, redacted: str) -> None:
+    """The whole value is hidden, and the text after it survives.
+
+    Proofs: red_proofs.toml#policy-secret-rule-reads-passwd,
+    #policy-value-may-start-with-a-delimiter, #policy-value-may-be-an-empty-assignment,
+    #policy-empty-assignment-has-no-value.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Password=;Server=db;Port=5432", id="empty-field-in-a-connection-string"),
+        pytest.param('password=,"user":"bob"', id="empty-field-then-quoted-field"),
+        pytest.param("connect(password=, user=1)", id="empty-argument"),
+        pytest.param("connect(password=,)", id="empty-last-argument"),
+        pytest.param('{"url": "x?token=;", "next": "kept"}', id="delimiter-ends-a-quoted-string"),
+        pytest.param("columns password:, token:, and owner", id="labels-in-prose"),
+        pytest.param("password =\n; the next setting is the host\nhost = db", id="ini-comment-line"),
+        pytest.param("password = ; set at deploy time", id="ini-inline-comment"),
+        pytest.param("secret:\n  token:\n", id="nested-empty-yaml"),
+        pytest.param("token=,,;\n", id="delimiters-only"),
+        pytest.param("mount /etc/passwd:/etc/passwd:ro", id="etc-passwd-path"),
+        pytest.param("/usr/bin/passwd: permission denied", id="passwd-command-path"),
+        pytest.param("run passwd to change it, then read htpasswd: the manual", id="passwd-in-prose"),
+    ],
+)
+def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
+    """An empty field, a comment after one, and the passwd file or command hold no credential.
+
+    Proofs: red_proofs.toml#policy-delimiter-may-end-an-empty-field,
+    #policy-empty-assignment-sits-on-its-line, #policy-passwd-path-is-no-credential.
+    """
+    assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize(
+    "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;"],
+)
+def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
+    """A chain of labels or empty fields costs one scan, not one per label.
+
+    Proof: red_proofs.toml#policy-empty-assignment-reads-one-link.
+    """
+    import time
+
+    text = "token=" + unit * 8000 + "x"
+    started = time.process_time()
+    _redact("secret", text)
+    assert time.process_time() - started < 2.0
+
+
+@pytest.mark.parametrize("stored", ["passwd=hunter22", "password=,hunter22", "token=;hunter22", "token=secret="])
+def test_text_stored_under_rules_version_2_is_redacted_again(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    """An unchanged file indexed while the secret rule missed a shape is not reused with that text.
+
+    Proof: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule.
+    """
+    import recall.security_policy as security_policy
+    from recall.lite.store import LiteStore
+
+    root = tmp_path / "corpus"
+    (root / "finance").mkdir(parents=True)
+    (root / "finance" / "budget.md").write_text(f"contact {stored}", encoding="utf-8")
+    store = LiteStore(tmp_path / "store" / "memory.db", dim=64, tenant="tenant")
+
+    def index() -> IndexStats:
+        return Indexer(
+            store,
+            HashingEmbedder(dim=64),
+            security_policy=_policy(),
+            security_context=AccessContext("alice", "tenant", clearance="confidential"),
+        ).index_path(root)
+
+    with monkeypatch.context() as version_2:
+        version_2.setitem(security_policy._REDACTIONS, "secret", lambda text: iter(()))
+        version_2.setattr(security_policy, "_REDACTION_RULES_VERSION", 2)
+        index()
+    assert any(stored in chunk.text for chunk in store.iter_chunks())
+    index()
+    assert [chunk.text for chunk in store.iter_chunks() if stored in chunk.text] == []
