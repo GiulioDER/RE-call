@@ -1776,6 +1776,19 @@ tests = [
 recorded = "2026-12-11"
 
 [[proof]]
+id = "chunk-table-check-ignores-postgresql-folding"
+label = "the managed name check compares the name as typed, not as PostgreSQL folds it"
+target = "recall/schema.py"
+symbol = "_chunk_table"
+find = "    table = _table_identifier(table)\n    if table in MANAGED_RELATIONS:"
+replace = "    typed, table = table, _table_identifier(table)\n    if typed in MANAGED_RELATIONS:"
+tests = [
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[upper-default]",
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[upper-strict]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "citation-scan-freezes-ok-verdicts"
 label = "the citation scan freezes OK verdicts in frozen documents too"
 target = "scripts/check_citation_anchors.py"
@@ -9159,6 +9172,16 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "managed-relations-omit-a-created-table"
+label = "a table a migration creates is left out of the reserved names"
+target = "recall/schema.py"
+symbol = "MANAGED_RELATIONS"
+find = "        *FACT_PROBE_RESERVATION_TABLES,\n"
+replace = ""
+tests = ["tests/test_schema_managed_tables.py::test_every_relation_the_package_creates_is_reserved"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "manifest-create-keeps-first-publisher-mode"
 label = "a concurrent first publisher loses the file mode it established"
 target = "recall/atomic_write.py"
@@ -10547,6 +10570,22 @@ tests = [
     "tests/test_reasoning_hunt3_cca.py::test_primary_retrieval_stamps_the_bound_generation",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "printed-grants-open-a-managed-table-to-the-role"
+label = "the grants printed for a managed name give the serving role writes PostgreSQL then allows"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = "_quoted_grantee(role), _chunk_table(table)"
+replace = "_quoted_grantee(role), _table_identifier(table)"
+tests = [
+    "tests/test_schema_managed_tables.py::test_a_role_given_the_printed_grants_cannot_write_a_managed_table[ledger-default]",
+    "tests/test_schema_managed_tables.py::test_a_role_given_the_printed_grants_cannot_write_a_managed_table[ledger-strict]",
+    "tests/test_schema_managed_tables.py::test_a_role_given_the_printed_grants_cannot_write_a_managed_table[tenant-routes]",
+    "tests/test_schema_managed_tables.py::test_a_role_given_the_printed_grants_cannot_write_a_managed_table[fact-ledger-default]",
+]
+db = true
+recorded = "2026-12-15"
 
 [[proof]]
 id = "probe-registry-validates-before-coercion"
@@ -14599,6 +14638,16 @@ tests = ["tests/test_cli_schema_errors.py::test_schema_apply_checks_missing_migr
 recorded = "2026-12-12"
 
 [[proof]]
+id = "schema-compact-accepts-a-managed-table"
+label = "schema compact takes any identifier as its chunk table"
+target = "recall/schema.py"
+symbol = "compact_tables"
+find = "    table = _chunk_table(table)\n    lines: list[str] = []"
+replace = "    table = _table_identifier(table)\n    lines: list[str] = []"
+tests = ["tests/test_schema_managed_tables.py::test_the_schema_commands_refuse_a_managed_table_before_the_database[compact]"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "schema-compact-restores-timeouts-under-the-migration-lock"
 label = "the shared migration lock protocol leaves lock_timeout as the migration set it, so compaction and migration hand back a connection with a changed setting"
 target = "recall/schema.py"
@@ -14628,6 +14677,20 @@ replace = 'if not enabled or enabled[0] == "D":'
 tests = ["tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-replica-only-trigger]"]
 expect = "did-not-raise"
 db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "schema-target-accepts-a-managed-table"
+label = "the migrator, the status report and the serving check take any identifier as their chunk table"
+target = "recall/schema.py"
+symbol = "_validate_target"
+find = "    table = _chunk_table(table)\n    if not isinstance(dim, int)"
+replace = "    table = _table_identifier(table)\n    if not isinstance(dim, int)"
+tests = [
+    "tests/test_schema_managed_tables.py::test_the_schema_commands_refuse_a_managed_table_before_the_database[apply]",
+    "tests/test_schema_managed_tables.py::test_the_schema_commands_refuse_a_managed_table_before_the_database[status]",
+    "tests/test_schema_managed_tables.py::test_the_schema_commands_refuse_a_managed_table_before_the_database[check]",
+]
 recorded = "2026-12-15"
 
 [[proof]]
@@ -15194,12 +15257,36 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
-id = "serving-grants-table-identifier"
-label = "serving_grants emits the table as typed instead of folding it with _table_identifier"
+id = "serving-grants-accept-a-managed-table"
+label = "serving_grants checks only how the table name is spelled, so it grants DML on a managed relation"
 target = "recall/schema.py"
 symbol = "serving_grants"
-find = "role, table = _quoted_grantee(role), _table_identifier(table)"
-replace = "role, table = _quoted_grantee(role), table if table.isidentifier() else _table_identifier(table)"
+find = "_quoted_grantee(role), _chunk_table(table)"
+replace = "_quoted_grantee(role), _table_identifier(table)"
+tests = [
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[lower-default]",
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[lower-strict]",
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[upper-default]",
+    "tests/test_schema_managed_tables.py::test_serving_grants_refuse_every_managed_relation[upper-strict]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[default-recall_schema_migrations]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[default-RECALL_SCHEMA_MIGRATIONS]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[default-recall_fact_ledger_events]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[strict-recall_schema_migrations]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[strict-RECALL_SCHEMA_MIGRATIONS]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[strict-recall_fact_ledger_events]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[enterprise-recall_schema_migrations]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[enterprise-RECALL_SCHEMA_MIGRATIONS]",
+    "tests/test_schema_managed_tables.py::test_the_grants_command_prints_nothing_for_a_managed_table[enterprise-recall_fact_ledger_events]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "serving-grants-table-identifier"
+label = "serving_grants emits the table as typed instead of folding it with _chunk_table"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = "role, table = _quoted_grantee(role), _chunk_table(table)"
+replace = "role, table = _quoted_grantee(role), table if table.isidentifier() else _chunk_table(table)"
 tests = ["tests/test_schema_migrations.py::test_serving_grants_name_the_table_as_the_migrator_folds_it"]
 recorded = "2026-12-11"
 
