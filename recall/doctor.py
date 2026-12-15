@@ -59,6 +59,7 @@ from recall.doctor_corpus import (
     _corpus_checks,
     _embedding_width,
     _generation_corpus_check,
+    managed_table_repair,
 )
 from recall.doctor_corpus import (
     _chunk_tables as _chunk_tables,
@@ -433,7 +434,9 @@ def _migration_check(dsn: str, *, table: str, dim: int | None, conn: Any = None)
 
     `schema_status` runs only SELECTs on the diagnostic connection.
     """
-    from recall.schema import MigrationChecksumMismatch, SchemaError, schema_status
+    from recall.schema import (
+        ManagedTableName, MigrationChecksumMismatch, SchemaError, schema_status,
+    )
 
     if dim is None:
         return Check(
@@ -444,6 +447,8 @@ def _migration_check(dsn: str, *, table: str, dim: int | None, conn: Any = None)
         )
     try:
         status = schema_status(dsn, table=table, dim=dim, conn=conn)
+    except ManagedTableName as exc:
+        return Check("migrations", "fail", str(exc), managed_table_repair(table))
     except SchemaError as exc:
         # SchemaTooNew and MigrationChecksumMismatch both land here. The first means the install
         # and the database disagree about who is ahead; the second has its own repair below.
