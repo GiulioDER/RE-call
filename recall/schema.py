@@ -625,14 +625,18 @@ def _validate_idempotency_receipt_schema(conn: Connection) -> None:
 def _require_enabled_triggers(
     conn: Connection, triggers: tuple[tuple[str, str], ...], family: str
 ) -> None:
-    """Refuse unless every `(trigger, table)` exists and fires for an ordinary session."""
-    for trigger, table in triggers:
-        enabled = conn.execute(
-            "SELECT t.tgenabled FROM pg_trigger t WHERE t.tgrelid = %s::regclass "
-            "AND t.tgname = %s AND NOT t.tgisinternal",
-            (table, trigger),
-        ).fetchone()
-        if not enabled or enabled[0] not in {"O", "A"}:
+    """Refuse unless every `(trigger, table)` exists and fires for an ordinary session, read in
+    one catalog query however many triggers are named.
+    """
+    rows = conn.execute(
+        "SELECT w.trigger_name, w.table_name, t.tgenabled "
+        "FROM unnest(%s::text[], %s::text[]) WITH ORDINALITY AS w(trigger_name, table_name, ord) "
+        "LEFT JOIN pg_trigger t ON t.tgrelid = w.table_name::regclass "
+        "AND t.tgname = w.trigger_name AND NOT t.tgisinternal ORDER BY w.ord",
+        ([trigger for trigger, _ in triggers], [table for _, table in triggers]),
+    ).fetchall()
+    for trigger, table, enabled in rows:
+        if enabled not in {"O", "A"}:
             raise SchemaIncompatible(
                 f"{family} schema drift: trigger {trigger} on {table} is missing or not enabled for ordinary sessions"
             )
@@ -685,8 +689,8 @@ def _validate_fact_state_schema(conn: Connection, packaged: set[str]) -> None:
         raise SchemaIncompatible(f"fact state schema drift: missing table {missing[0]}")
     if drifted := _tenant_isolation_drift(conn, tables):
         raise SchemaIncompatible(f"fact state table {drifted[0]!r} row-level-security policy drift")
-    for _, triggers in shipped:
-        _require_enabled_triggers(conn, triggers, "fact state")
+    triggers = tuple(trigger for _, version_triggers in shipped for trigger in version_triggers)
+    _require_enabled_triggers(conn, triggers, "fact state")
 
 
 #: The uniqueness keys recall_chunks_v1 writes rely on, by the migration that creates each: the
