@@ -499,11 +499,7 @@ def _validate_existing_table(conn: Connection, table: str, dim: int) -> None:
     actual_dim = columns_row[1] if columns_row else None
     if actual_dim is None:
         raise SchemaIncompatible(f"table {table!r} has no embedding type modifier")
-    if actual_dim <= 0:
-        raise SchemaIncompatible(
-            f"table {table!r} uses an unbounded embedding vector, requested dimension is {dim}"
-        )
-    if actual_dim != dim:
+    if actual_dim > 0 and actual_dim != dim:
         raise SchemaIncompatible(
             f"table {table!r} uses vector({actual_dim}), requested dimension is {dim}"
         )

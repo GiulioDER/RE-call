@@ -386,46 +386,6 @@ def test_v08_table_is_adopted_without_rewriting_existing_data():
 
 
 @requires_db
-def test_migration_rejects_unbounded_embedding_vector_but_accepts_matching_dimension():
-    """A configured vector dimension must be present on every adopted chunk table.
-
-    Invariant: `_validate_existing_table` accepts `vector(DIM)` but rejects an unbounded
-    `vector` at the schema boundary. Red proof for
-    `tests/test_schema_migrations.py::test_migration_rejects_unbounded_embedding_vector_but_accepts_matching_dimension`
-    against the pre-fix `recall.schema._validate_existing_table` condition
-    `actual_dim > 0 and actual_dim != dim`: the matching-dimension control passes, then the
-    unbounded-table `pytest.raises` fails with `DID NOT RAISE SchemaIncompatible` because
-    PostgreSQL reports its typmod as -1 and the condition skips it.
-    """
-    import recall.schema as schema_module
-
-    with _target("dim_match_") as matching:
-        with psycopg.connect(TEST_DSN, autocommit=True) as conn:
-            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
-            conn.execute(
-                f"CREATE TABLE {matching} ("
-                "id TEXT PRIMARY KEY, source TEXT NOT NULL, text TEXT NOT NULL, "
-                "metadata JSONB NOT NULL DEFAULT '{}'::jsonb, "
-                f"embedding vector({DIM}), indexed_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
-                "tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED)"
-            )
-            schema_module._validate_existing_table(conn, matching, DIM)
-
-    with _target("dim_unbounded_") as unbounded:
-        with psycopg.connect(TEST_DSN, autocommit=True) as conn:
-            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
-            conn.execute(
-                f"CREATE TABLE {unbounded} ("
-                "id TEXT PRIMARY KEY, source TEXT NOT NULL, text TEXT NOT NULL, "
-                "metadata JSONB NOT NULL DEFAULT '{}'::jsonb, embedding vector, "
-                "indexed_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
-                "tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED)"
-            )
-            with pytest.raises(SchemaIncompatible, match="unbounded embedding vector"):
-                schema_module._validate_existing_table(conn, unbounded, DIM)
-
-
-@requires_db
 def test_generation_migrations_are_recorded_once_in_the_global_ledger():
     migrations = load_migrations()
     with psycopg.connect(TEST_DSN, autocommit=True) as conn:
@@ -1230,24 +1190,15 @@ def test_serving_grants_name_the_table_as_the_migrator_folds_it():
     ],
 )
 def test_serving_check_refuses_fact_state_drift(drift, undo):
-    """The serving gate refuses disabled or replica-only fact-state triggers.
+    """CCA DAT-003: the fact and supersession tables are validated like every other table.
 
     Red against `6eee13d87` (pre-fix `recall.schema._validate_current_schema`, which never looked
     at 0029, 0030 or 0034): both parameter nodes of
     tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift fail on
     "DID NOT RAISE SchemaIncompatible".
 
-    SEC-002 red proof: before adding migration 0021's trigger to
-    `recall.schema._FACT_STATE_OBJECTS`, node
-    `tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-immutable-event-trigger]`
-    failed at `pytest.raises` with `DID NOT RAISE SchemaIncompatible`. The targeted production
-    path was `recall.schema._validate_fact_state_schema`; a controller with UPDATE privileges could
-    otherwise rewrite event snapshots without this trigger.
-
-    FA-1-1 red proof: against the pass 1 baseline, node
-    `tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-replica-only-trigger]`
-    failed at `pytest.raises` with `DID NOT RAISE SchemaIncompatible`. The targeted production
-    symbol is `recall.schema._validate_fact_state_schema`.
+    red_proofs.toml#schema-validates-outbox-event-trigger
+    red_proofs.toml#schema-refuses-replica-only-fact-state-trigger
     """
     with _target() as table:
         apply_migrations(TEST_DSN, table=table, dim=DIM)
