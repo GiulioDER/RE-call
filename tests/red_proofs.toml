@@ -14619,13 +14619,38 @@ tests = ["tests/test_schema_migrations.py::test_generation_schema_check_names_th
 recorded = "2026-12-11"
 
 [[proof]]
+id = "schema-refuses-missing-trigger"
+label = "the serving schema gate accepts a trigger that does not exist"
+target = "recall/schema.py"
+symbol = "_require_enabled_triggers"
+find = 'if not enabled or enabled[0] not in {"O", "A"}:'
+replace = 'if enabled and enabled[0] not in {"O", "A"}:'
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[fact-ledger-missing]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[evidence-cards-missing]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[outbox-delete-missing]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibrations-missing]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibration-query-sets-missing]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
 id = "schema-refuses-replica-only-fact-state-trigger"
 label = "the serving schema gate accepts a trigger that fires only on a replica"
 target = "recall/schema.py"
-symbol = "_validate_fact_state_schema"
+symbol = "_require_enabled_triggers"
 find = 'if not enabled or enabled[0] not in {"O", "A"}:'
 replace = 'if not enabled or enabled[0] == "D":'
-tests = ["tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-replica-only-trigger]"]
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-replica-only-trigger]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[fact-ledger-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[evidence-cards-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[outbox-delete-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibrations-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibration-query-sets-replica-only]",
+]
 expect = "did-not-raise"
 db = true
 recorded = "2026-12-15"
@@ -14659,6 +14684,57 @@ expect = "did-not-raise"
 recorded = "2026-12-11"
 
 [[proof]]
+id = "schema-validates-calibration-triggers"
+label = "the serving schema gate stops checking the calibration immutability triggers"
+target = "recall/schema.py"
+symbol = "_validate_generation_schema"
+find = '_require_enabled_triggers(conn, _CALIBRATION_TRIGGERS, "calibration")'
+replace = '_require_enabled_triggers(conn, (), "calibration")'
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibrations-disabled]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibrations-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibrations-missing]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibration-query-sets-disabled]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibration-query-sets-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[calibration-query-sets-missing]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "schema-validates-evidence-card-trigger"
+label = "the serving schema gate stops checking the evidence card immutability trigger"
+target = "recall/schema.py"
+symbol = "_FACT_STATE_OBJECTS"
+find = '(("recall_evidence_cards_no_update", "recall_evidence_cards"),)'
+replace = '()'
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[evidence-cards-disabled]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[evidence-cards-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[evidence-cards-missing]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "schema-validates-fact-ledger-trigger"
+label = "the serving schema gate stops checking the fact ledger immutability trigger"
+target = "recall/schema.py"
+symbol = "_FACT_STATE_OBJECTS"
+find = '(("recall_fact_ledger_no_update", "recall_fact_ledger_events"),)'
+replace = '()'
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[fact-ledger-disabled]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[fact-ledger-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[fact-ledger-missing]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
 id = "schema-validates-generation-unique-keys"
 label = "the serving gate stops checking recall_chunks_v1's primary key and source ordinal unique index"
 target = "recall/schema.py"
@@ -14685,6 +14761,22 @@ tests = [
 ]
 expect = "did-not-raise"
 recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-validates-outbox-delete-trigger"
+label = "the serving schema gate stops checking the outbox deletion trigger"
+target = "recall/schema.py"
+symbol = "_FACT_STATE_OBJECTS"
+find = '("recall_fact_materialization_no_delete", "recall_fact_materialization_outbox"),'
+replace = ''
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[outbox-delete-disabled]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[outbox-delete-replica-only]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_lost_immutability_trigger[outbox-delete-missing]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
 
 [[proof]]
 id = "schema-validates-outbox-event-trigger"
