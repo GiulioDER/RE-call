@@ -227,7 +227,7 @@ _PERSONAL = re.compile(
 
 
 def _redact_personal(text: str) -> str:
-    """`text` with each URL, email and `_PERSONAL` match replaced, leftmost first.
+    """`text` with each URL, email and `_PERSONAL` match replaced, earliest first.
 
     The URL wins a tie, then the email. A URL starts at any word start letter of its run
     (`1-http://x/y` keeps `1-`). An email starts where its run starts or, when the previous match
