@@ -283,3 +283,161 @@ def test_current_state_reads_the_corpus_without_its_text() -> None:
     with_text = Store(chunks, candidates)
     with_text.iter_chunks_with_times = lambda batch_size=1000: ((c, NOW) for c in chunks)
     assert projection == project_current_state(with_text, as_of=NOW)
+
+
+def test_lite_projection_reports_a_chunk_first_indexed_after_known_as_of(tmp_path) -> None:
+    """A LiteStore dates each record by its `first_indexed_at`, so a replay before it is not yet known.
+
+    red_proofs.toml#current-state-lite-transaction-time
+    """
+    from datetime import timedelta
+
+    from recall.lite.store import LiteStore
+
+    store = LiteStore(tmp_path / "memory.db", dim=2, tenant="tenant-a")
+    try:
+        store.upsert([Chunk("a", "a.md", "text", {"file": "a.md"})], [[1.0, 0.0]])
+        indexed = datetime.now(UTC)
+        before = project_current_state(store, as_of=indexed, known_as_of=indexed - timedelta(days=30))
+        after = project_current_state(store, as_of=indexed, known_as_of=indexed + timedelta(days=1))
+    finally:
+        store.close()
+
+    assert [(record.source, record.state) for record in before.records] == [("a.md", "not_yet_known")]
+    assert [(record.source, record.state) for record in after.records] == [("a.md", "current")]
+
+
+def test_lite_projection_refuses_a_malformed_first_indexed_at_under_known_as_of(tmp_path) -> None:
+    """A `first_indexed_at` that does not parse is refused by the replay and by the timed chunk reader itself.
+
+    The replay alone would not show the reader refuses it: the supersession read parses the same column.
+
+    red_proofs.toml#current-state-lite-transaction-time
+    """
+    import sqlite3
+    from datetime import timedelta
+
+    from recall.lite.store import LiteStore
+
+    path = tmp_path / "memory.db"
+    store = LiteStore(path, dim=2, tenant="tenant-a")
+    try:
+        store.upsert([Chunk("a", "a.md", "text", {"file": "a.md"})], [[1.0, 0.0]])
+        indexed = datetime.now(UTC)
+        with sqlite3.connect(path) as conn:
+            conn.execute("UPDATE chunks SET first_indexed_at = 'not-a-time' WHERE id = 'a'")
+        projected = None
+        try:
+            project_current_state(store, as_of=indexed, known_as_of=indexed + timedelta(days=1))
+        except ValueError as exc:
+            projected = exc
+        read = None
+        try:
+            list(store._iter_chunks_with_times(1000, include_text=False))
+        except ValueError as exc:
+            read = exc
+    finally:
+        store.close()
+
+    assert projected is not None, "a malformed first_indexed_at was projected"
+    assert "not-a-time" in str(projected)
+    assert read is not None, "the timed chunk reader accepted a malformed first_indexed_at"
+    assert "not-a-time" in str(read)
+
+
+def test_current_state_refuses_known_as_of_on_a_store_without_assertion_times() -> None:
+    """A store that cannot date its chunks cannot answer a transaction time replay, so it is refused.
+
+    red_proofs.toml#current-state-untimed-store-refuses-known-as-of
+    """
+    store = Store([Chunk("a", "a.md", "text", {"file": "a.md"})])
+
+    raised = None
+    try:
+        project_current_state(store, as_of=NOW, known_as_of=NOW)
+    except ValueError as exc:
+        raised = exc
+    assert raised is not None, "an untimed store answered a known_as_of replay"
+    assert "known_as_of" in str(raised)
+    # Without a transaction time instant the untimed read still serves.
+    assert [record.state for record in project_current_state(store, as_of=NOW).records] == ["current"]
+
+
+def test_current_state_hashes_each_served_record_once(monkeypatch) -> None:
+    """For three sources, `recall.current_state` hashes three record ids and the projection's id, once each.
+
+    red_proofs.toml#current-state-hashes-each-record-once
+    """
+    import recall.current_state as current_state
+
+    hashed = []
+    digest = current_state.canonical_sha256
+
+    def counted(payload):
+        hashed.append(payload)
+        return digest(payload)
+
+    monkeypatch.setattr(current_state, "canonical_sha256", counted)
+    store = Store([Chunk(name, f"{name}.md", name, {"file": f"{name}.md"}) for name in "abc"])
+
+    projection = project_current_state(store, as_of=NOW)
+
+    assert len(projection.records) == 3
+    assert len(hashed) == 4
+
+
+def test_current_state_hands_the_dependency_build_a_utc_known_as_of(monkeypatch) -> None:
+    """`known_as_of` is normalised once at the boundary, so every consumer receives the same UTC instant.
+
+    red_proofs.toml#current-state-normalises-known-as-of-once
+    """
+    from datetime import timedelta, timezone
+
+    import recall.current_state as current_state
+
+    received = []
+    build = current_state.build_dependency_projection
+
+    def recorded(*args, **kwargs):
+        received.append(kwargs["known_as_of"])
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(current_state, "build_dependency_projection", recorded)
+    store = Store([])
+    store.iter_chunks_with_times = lambda: iter([(Chunk("a", "a.md", "text", {"file": "a.md"}), NOW)])
+    known = NOW.astimezone(timezone(timedelta(hours=2)))
+
+    projection = project_current_state(store, as_of=NOW, known_as_of=known)
+
+    assert received == [NOW]
+    assert received[0].utcoffset() == timedelta(0)
+    assert projection.known_as_of == NOW
+
+
+def test_current_state_keys_its_records_by_the_dependency_projections_file_rule(monkeypatch) -> None:
+    """Records and dependency nodes are joined by file name, so one rule must name both.
+
+    red_proofs.toml#current-state-names-files-by-the-dependency-rule
+    """
+    import recall.current_state as current_state
+    import recall.dependency_invalidation as dependency_invalidation
+
+    owner_rule = dependency_invalidation.source_file
+
+    def prefixed(chunk):
+        return "corpus/" + owner_rule(chunk)
+
+    monkeypatch.setattr(dependency_invalidation, "source_file", prefixed)
+    monkeypatch.setattr(current_state, "source_file", prefixed, raising=False)
+    prerequisite = {"file": "prereq.md", "valid_until": "2026-08-01"}
+    dependent = {"file": "dependent.md", "recall_graph": {"depends_on": ["corpus/prereq.md"]}}
+    store = Store(
+        [Chunk("p", "prereq.md", "old", prerequisite), Chunk("d", "dependent.md", "text", dependent)]
+    )
+
+    states = {r.source: r.state for r in project_current_state(store, as_of=NOW).records}
+
+    assert states == {
+        "corpus/prereq.md": "expired",
+        "corpus/dependent.md": "dependency_invalidated",
+    }

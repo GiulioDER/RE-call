@@ -94,16 +94,40 @@ class LiteChunkReadsMixin:
             params, 1000,
         )
 
+    def iter_chunks_with_times(self, batch_size: int = 1000) -> Iterator[tuple[Chunk, datetime | None]]:
+        """Yield chunks with their first transaction-time visibility instant.
+
+        The instant is the row's `first_indexed_at`, the one `supersession_graph` dates its edges
+        by, returned beside the chunk as `PgVectorStore.iter_chunks_with_times` returns it.
+        """
+        yield from self._iter_chunks_with_times(batch_size, include_text=True)
+
+    def _iter_chunks_with_times(
+        self, batch_size: int, *, include_text: bool
+    ) -> Iterator[tuple[Chunk, datetime | None]]:
+        """`iter_chunks_with_times`, optionally without reading chunk text (yielded as "")."""
+        if not isinstance(batch_size, int) or batch_size < 1:
+            raise ValueError("batch_size must be a positive int")
+        text_column = "text" if include_text else "''"
+        statement = f"SELECT id, source, {text_column}, metadata, first_indexed_at FROM chunks ORDER BY id"  # noqa: S608  # a fixed column choice, no data
+        for cid, source, text, metadata, first_indexed_at in self._iter_rows(statement, (), batch_size):
+            yield Chunk(id=cid, source=source, text=text, metadata=json.loads(metadata)), _parse_time(first_indexed_at)
+
     def _iter_chunk_rows(
         self, statement: str, params: Sequence[str], batch_size: int,
     ) -> Iterator[Chunk]:
+        for cid, source, text, metadata in self._iter_rows(statement, params, batch_size):
+            yield Chunk(id=cid, source=source, text=text, metadata=json.loads(metadata))
+
+    def _iter_rows(
+        self, statement: str, params: Sequence[str], batch_size: int,
+    ) -> Iterator[tuple[Any, ...]]:
         with self._lock:
             if self._conn.in_transaction:
                 cursor = self._conn.execute(statement, params)
                 try:
                     while rows := cursor.fetchmany(batch_size):
-                        for cid, source, text, metadata in rows:
-                            yield Chunk(id=cid, source=source, text=text, metadata=json.loads(metadata))
+                        yield from rows
                 finally:
                     cursor.close()
                 return
@@ -111,8 +135,7 @@ class LiteChunkReadsMixin:
         try:
             cursor = reader.execute(statement, params)
             while rows := cursor.fetchmany(batch_size):
-                for cid, source, text, metadata in rows:
-                    yield Chunk(id=cid, source=source, text=text, metadata=json.loads(metadata))
+                yield from rows
         finally:
             reader.close()
 

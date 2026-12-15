@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, cast, get_args
 
 from recall.current_state import StateStore, project_current_state
+from recall.dependency_invalidation import source_file
 from recall.frontmatter import GRAPH_KEY, reference_path_key
 from recall.frontmatter_validity import parse_bound
 from recall.types import Chunk, TrustedResult
@@ -153,11 +154,6 @@ def claim_of(chunk: Chunk) -> Claim | None:
         return None
 
 
-def _file(chunk: Chunk) -> str:
-    value = chunk.metadata.get("file")
-    return value if isinstance(value, str) and value else chunk.source
-
-
 def _stem(source: str) -> str:
     return reference_path_key(source).rsplit("/", 1)[-1]
 
@@ -168,7 +164,7 @@ def claim_records(store: StateStore, as_of: datetime | None = None) -> dict[str,
     states = {record.source: record.state for record in project_current_state(store, as_of=instant).records}
     records: dict[str, ClaimRecord] = {}
     for chunk in store.iter_chunks():
-        source = _file(chunk)
+        source = source_file(chunk)
         claim = claim_of(chunk)
         if claim is None or source in records:
             continue
@@ -261,7 +257,7 @@ def task_lessons(
     blocks: dict[str, list[Lesson]] = {"rules": [], "candidates": [], "cases": []}
     seen: set[str] = set()
     for hit in result.hits:
-        source = _file(hit.chunk)
+        source = source_file(hit.chunk)
         record = records.get(source)
         if hit.verdict != "ok" or record is None or source in seen:
             continue

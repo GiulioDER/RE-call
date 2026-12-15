@@ -2992,6 +2992,59 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "current-state-hashes-each-record-once"
+label = "the authored state of a source is hashed again before its served record is"
+target = "recall/current_state.py"
+symbol = "_record"
+find = "    return _AuthoredState(\n"
+replace = "    canonical_sha256({\"source\": source, \"state\": state, \"as_of\": as_of.isoformat()})\n    return _AuthoredState(\n"
+tests = ["tests/test_current_state.py::test_current_state_hashes_each_served_record_once"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "current-state-lite-transaction-time"
+label = "the lite timed reader drops first_indexed_at, so a replay before it reads current"
+target = "recall/lite/store_chunks.py"
+symbol = "LiteChunkReadsMixin._iter_chunks_with_times"
+find = "_parse_time(first_indexed_at)"
+replace = "None"
+tests = [
+    "tests/test_current_state.py::test_lite_projection_reports_a_chunk_first_indexed_after_known_as_of",
+    "tests/test_current_state.py::test_lite_projection_refuses_a_malformed_first_indexed_at_under_known_as_of",
+]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "current-state-names-files-by-the-dependency-rule"
+label = "the records are keyed by a copy of the file rule the dependency nodes are keyed by"
+target = "recall/current_state.py"
+symbol = "_project"
+find = "_grouped(rows_by_file, source_file)"
+replace = "_grouped(rows_by_file, lambda chunk: chunk.metadata.get(\"file\") or chunk.source)"
+tests = ["tests/test_current_state.py::test_current_state_keys_its_records_by_the_dependency_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "current-state-normalises-known-as-of-once"
+label = "known_as_of travels into the projection in the offset its caller gave it"
+target = "recall/current_state.py"
+symbol = "project_current_state"
+find = "    known_instant = None if known_as_of is None else _utc(known_as_of)\n"
+replace = "    known_instant = known_as_of\n"
+tests = ["tests/test_current_state.py::test_current_state_hands_the_dependency_build_a_utc_known_as_of"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "current-state-untimed-store-refuses-known-as-of"
+label = "a store without assertion times answers a known_as_of replay as undated"
+target = "recall/current_state.py"
+symbol = "_rows_by_file"
+find = "    elif needs_times:\n"
+replace = "    elif False:\n"
+tests = ["tests/test_current_state.py::test_current_state_refuses_known_as_of_on_a_store_without_assertion_times"]
+recorded = "2026-12-14"
+
+[[proof]]
 id = "cutover-check-holds-outbox-lock"
 label = "the final cutover check does not exclude outbox writers"
 target = "recall/control_plane.py"
@@ -3244,6 +3297,36 @@ replace = "    if attempts < 1 or backoff_seconds < 0:\n"
 tests = ["tests/test_db_retry.py::test_retry_refuses_nonfinite_backoff_before_running_operation[read-1-nan]", "tests/test_db_retry.py::test_retry_refuses_nonfinite_backoff_before_running_operation[write-3-positive-infinity]"]
 expect = "did-not-raise"
 recorded = "2026-12-10"
+
+[[proof]]
+id = "decision-ledger-env-false-values-follow-the-owner"
+label = "the ledger flag keeps its own copy of the false values"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger.from_env"
+find = "if raw in _env._FALSE_VALUES:"
+replace = "if raw in {\"\", \"0\", \"false\", \"no\", \"off\"}:"
+tests = ["tests/test_decision_ledger.py::test_from_env_reads_the_owner_set_of_false_values"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "decision-ledger-env-true-values-follow-the-owner"
+label = "the ledger flag keeps its own copy of the true values"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger.from_env"
+find = "if raw not in _env._TRUE_VALUES:"
+replace = "if raw not in {\"1\", \"true\", \"yes\", \"on\"}:"
+tests = ["tests/test_decision_ledger.py::test_from_env_reads_the_owner_set_of_true_values"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "decision-ledger-env-warning-names-the-owner-values"
+label = "the ledger flag warning names its own copy of the true values"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger.from_env"
+find = "sorted(_env._TRUE_VALUES),"
+replace = "sorted({\"1\", \"true\", \"yes\", \"on\"}),"
+tests = ["tests/test_decision_ledger.py::test_from_env_reads_the_owner_set_of_true_values"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "decision-ledger-out-of-scope-outcome"
@@ -8046,6 +8129,26 @@ tests = ["tests/test_lessons.py::test_a_later_failure_that_followed_the_rule_con
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lessons-names-files-by-the-dependency-rule"
+label = "a claim looks its memo's state up by a copy of the file rule the states are keyed by"
+target = "recall/lessons.py"
+symbol = "claim_records"
+find = "source = source_file(chunk)"
+replace = "source = str(chunk.metadata.get(\"file\") or chunk.source)"
+tests = ["tests/test_lessons.py::test_claims_are_named_by_the_current_state_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "lessons-names-hits-by-the-dependency-rule"
+label = "a ranked hit looks its claim up by a copy of the file rule the claims are keyed by"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "source = source_file(hit.chunk)"
+replace = "source = str(hit.chunk.metadata.get(\"file\") or hit.chunk.source)"
+tests = ["tests/test_lessons.py::test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "lessons-only-established-rules"
 label = "only established rules in scope are served as rules"
 target = "recall/lessons.py"
@@ -11408,6 +11511,16 @@ tests = ["tests/test_decision_query_review.py::test_query_review_cli_roundtrip"]
 recorded = "2026-12-05"
 
 [[proof]]
+id = "query-review-reads-ledger-event-names"
+label = "query review finds a review row under the event name the ledger writes"
+target = "recall/cli_commands/query_review.py"
+symbol = "_visible_params"
+find = "decision_ledger.REVIEW_REFUSAL_EVENT"
+replace = "\"search_review_refusal\""
+tests = ["tests/test_decision_query_review.py::test_query_review_reads_the_event_the_ledger_writes"]
+recorded = "2026-12-14"
+
+[[proof]]
 id = "query-review-record-batches-inserts"
 label = "query reviews insert rows in one batch"
 target = "recall/cli_commands/query_review.py"
@@ -12185,6 +12298,26 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-graph-names-chunks-by-the-dependency-rule"
+label = "the chunk nodes are named by a copy of the file rule the source nodes are named by"
+target = "recall/reasoning_graph.py"
+symbol = "_chunk_nodes"
+find = "file = source_file(chunk)"
+replace = "file = str(chunk.metadata.get(\"file\") or chunk.source)"
+tests = ["tests/test_reasoning_graph.py::test_chunk_nodes_are_named_by_the_dependency_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "reasoning-graph-names-files-by-the-dependency-rule"
+label = "the source nodes are named by a copy of the file rule the dependency edges name them by"
+target = "recall/reasoning_graph.py"
+symbol = "_source_nodes"
+find = "file = source_file(first)"
+replace = "file = str(first.metadata.get(\"file\") or first.source)"
+tests = ["tests/test_reasoning_graph.py::test_source_nodes_are_named_by_the_dependency_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "reasoning-graph-structured-payload-keeps-supersession-only-nodes"
 label = "a chunk whose only authored structure is a supersession reference drops out of the graph id's structured payload"
 target = "recall/reasoning_graph.py"
@@ -12694,6 +12827,26 @@ find = "Set a strong password in this connection string before"
 replace = "Set a strong password via RECALL_DSN before"
 tests = ["tests/test_security_hardening.py::test_the_refusal_names_no_environment_variable_as_the_dsn_source"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "refusal-record-passes-the-valid-time"
+label = "a refusal is recorded without the instant the search was judged against"
+target = "recall/trust.py"
+symbol = "trusted_search"
+find = "ledger.record_refusal(refusal, query=query, k=k, valid_time=now, known_as_of=known_as_of)"
+replace = "ledger.record_refusal(refusal, query=query, k=k, known_as_of=known_as_of)"
+tests = ["tests/test_decision_ledger.py::test_a_refusal_under_now_is_reviewed_as_a_historical_replay"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "refusal-valid-time-reaches-the-mcp-ledger"
+label = "the MCP ledger drops the valid time of a refusal"
+target = "recall_mcp/trusted_retrieval.py"
+symbol = "_ServedDepthLedger.record_refusal"
+find = "refusal, query=query, k=self._k(k), valid_time=valid_time, known_as_of=known_as_of"
+replace = "refusal, query=query, k=self._k(k), known_as_of=known_as_of"
+tests = ["tests/test_decision_ledger.py::test_the_mcp_ledger_records_the_valid_time_of_a_refusal"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "refused-single-file-index-keeps-the-forgotten-mark"
@@ -14161,6 +14314,171 @@ tests = [
     "tests/test_delivery_record.py::test_recall_search_on_the_cli_records_what_it_listed_and_what_the_cut_left_out",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "review-payload-refusal-scores-follow-the-owner"
+label = "a refusal review row builds its empty score block from its own list of keys"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger._review_payload"
+find = "        payload.update(_review_fields(result))\n"
+replace = "        payload.update(\n            _review_fields(result) if result is not None else\n            dict(score_kind=None, score=None, score_cutoff=None, score_margin=None)\n        )\n"
+tests = ["tests/test_decision_ledger.py::test_a_refusal_review_row_carries_every_review_score_field"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-payload-strips-every-query-field"
+label = "a review row strips a fixed list of query fields, so a new one is recorded unscreened"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger._review_payload"
+find = "for key in (*_bounded_query(query), \"reason\"):"
+replace = "for key in (\"query\", \"query_chars\", \"query_truncated\", \"query_sanitized\", \"reason\"):"
+tests = [
+    "tests/test_decision_ledger.py::test_a_withheld_review_row_holds_no_field_of_the_recorded_query[credential]",
+    "tests/test_decision_ledger.py::test_a_withheld_review_row_holds_no_field_of_the_recorded_query[replay]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-emails-in-linear-time"
+label = "the email scan restarts at every character of a run"
+target = "recall/decision_ledger.py"
+symbol = "_EMAIL"
+find = '(?<![\w.+%-])[\w.+%-]++@'
+replace = '[\w.+%-]+@'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[dotted]",
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[word]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-signed-tokens-in-linear-time"
+label = "the signed token scan restarts at every eyJ of a run"
+target = "recall/decision_ledger.py"
+symbol = "_CREDENTIAL"
+find = '(?<![\w-])(?>[\w-]*?\beyJ)[\w-]{8,}+'
+replace = '\beyJ[\w-]{8,}'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[jwt]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-url-credentials-in-linear-time"
+label = "the URL credential scan restarts at every word of a run"
+target = "recall/decision_ledger.py"
+symbol = "_CREDENTIAL"
+find = '(?<![\w+.-])(?>[\w+.-]*?\b[a-z])[\w+.-]*+://'
+replace = '\b[a-z][\w+.-]*://'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[dotted]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-urls-in-linear-time"
+label = "the URL scan restarts at every character of a run"
+target = "recall/decision_ledger.py"
+symbol = "_URL_SCHEME"
+find = '(?<![\w+.-])[\w+.-]++://'
+replace = '[\w+.-]+://'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[dotted]",
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[word]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-redacts-a-url-inside-a-run"
+label = "a URL is redacted only where a run of scheme characters starts"
+target = "recall/decision_ledger.py"
+symbol = "_URL_START"
+find = '(?i)\b[a-z]")'
+replace = '(?i)(?<![\w+.-])[a-z]")'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[digit-url]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-url]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[plus-url]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-redacts-an-email-inside-a-run"
+label = "an email is redacted only where a run of address characters starts"
+target = "recall/decision_ledger.py"
+symbol = "_redact_personal"
+find = 'email.end() - 1 <= done:'
+replace = 'email.start() < done:'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-email]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-plus-email]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[phone-email]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-uses-policy-credential-detector"
+label = "query review screens credentials without the source policy's secret rule"
+target = "recall/decision_ledger.py"
+symbol = "review_query"
+find = "    if contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):"
+replace = "    if False and contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):"
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[API-KEY: abc]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[Password: hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[api key = abc]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[api_key=abc]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[password=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[secret: xyz]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[token=abc]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[AWS_SECRET_ACCESS_KEY=abc]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[DB_PASSWORD = x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[DB_PASSWORD=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[RECALL_API_KEY=abc]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[client_secret: xyz]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[apikey-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[apikey-plain-word-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[bearer-colon-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[bearer-glued-plain-word-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[digest-glued-params-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[digest-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[env-api-key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[env-password]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[json-password]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[nested-label-in-params-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[nested-label-in-quoted-param-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[pgpassword]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[token-colon-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[token-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-query-access-token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-query-api-key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-userinfo-token]",
+]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "review-query-withholds-policy-gap-assignments"
+label = "query review drops the assignments the source policy's secret rule does not read"
+target = "recall/decision_ledger.py"
+symbol = "review_query"
+find = "    if contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):"
+replace = "    if contains_credential(query) or False:"
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[passwd=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[13 links then comma]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[13 links then nothing]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[13 links then semicolon]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[PASSWD: hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[passwd=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[password=,hunter2]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[secret: , x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=;x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=DB_PASSWORD=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=api key=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=password=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=password=secret=;x]",
+]
+recorded = "2026-12-14"
 
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"
@@ -16546,6 +16864,26 @@ replace = "if False and k < 1:"
 tests = ["tests/test_temporal_scope.py::test_out_of_scope_still_requires_positive_k"]
 expect = "did-not-raise"
 recorded = "2026-12-06"
+
+[[proof]]
+id = "textless-batch-size-current-state"
+label = "the current state scan probes the textless reader itself, with its own batch size"
+target = "recall/current_state.py"
+symbol = "_rows_by_file"
+find = "    textless_rows = textless_chunk_rows(store)\n"
+replace = "    reader = getattr(store, \"_iter_chunks_with_times\", None)\n    textless_rows = reader(1000, include_text=False) if callable(reader) else None\n"
+tests = ["tests/test_facts_family_cca.py::test_code007_textless_readers_take_their_batch_size_from_one_owner[current_state]"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "textless-batch-size-stated-facts"
+label = "the stated facts scan probes the textless reader itself, with its own batch size"
+target = "recall/stated_facts.py"
+symbol = "_admitted_memos"
+find = "    rows = textless_chunk_rows(store)\n"
+replace = "    reader = getattr(store, \"_iter_chunks_with_times\", None)\n    rows = reader(1000, include_text=False) if callable(reader) else None\n"
+tests = ["tests/test_facts_family_cca.py::test_code007_textless_readers_take_their_batch_size_from_one_owner[stated_facts]"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "threshold-evaluations-accept-malformed-labels"

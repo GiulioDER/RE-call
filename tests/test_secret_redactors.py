@@ -145,6 +145,9 @@ REDACTORS: dict[str, tuple[Callable[[Shape], str], frozenset[str], tuple[str, ..
 #: Functions named like a redactor that do not redact credentials, with what they do instead.
 NOT_CREDENTIAL: dict[str, str] = {
     "recall.control_plane:ControlPlane._scrub_locked": "erases a forgotten source from outbox events",
+    "recall.decision_ledger:_redact_personal": (
+        "hides URLs, emails, phone like numbers and paths; a credential withholds the whole query in `review_query`"
+    ),
     "recall.fact_redaction:redacted_fact": "builds the redacted form of an erased fact",
     "recall.fact_redaction:redacted_card": "builds the redacted form of an erased card",
     "recall.fact_redaction:LiteFactRedactor.redact": "erases forgotten memo values from the fact ledger",

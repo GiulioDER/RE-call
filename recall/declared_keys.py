@@ -107,7 +107,9 @@ def successor_pairs(
     pairs: list[tuple[KeyedMemo, KeyedMemo]] = []
     seen: set[tuple[str, str]] = set()
     for key in sorted(by_key):
+        # Only dated memos enter `by_key`; mypy loses that narrowing through the dict.
         dated = sorted(by_key[key], key=lambda m: (_utc(m.valid_from), m.name))  # type: ignore[arg-type]
+        # Same here: every `valid_from` in `dated` is set, which its type cannot say.
         groups = [list(g) for _start, g in groupby(dated, key=lambda m: _utc(m.valid_from))]  # type: ignore[arg-type]
         for earlier, later in zip(groups, groups[1:], strict=False):
             incident_later = [memo for memo in later if memo.name == incident_to] if incident_to is not None else later
