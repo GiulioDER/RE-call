@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 
+from recall.provenance_card_hash import canonical_mapping
 from recall.types import AtomicFact, EvidenceCard
 
 
@@ -58,13 +59,7 @@ def _canonical(value: object) -> object:
         instant = _as_utc(value)
         return instant.isoformat().replace("+00:00", "Z")
     if isinstance(value, Mapping):
-        return {
-            unicodedata.normalize("NFC", str(key)): _canonical(item)
-            for key, item in sorted(
-                value.items(),
-                key=lambda pair: unicodedata.normalize("NFC", str(pair[0])),
-            )
-        }
+        return canonical_mapping(value, _canonical)
     if isinstance(value, (list, tuple)):
         return [_canonical(item) for item in value]
     if isinstance(value, float):

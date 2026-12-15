@@ -104,6 +104,31 @@ def test_a_parser_that_reads_nothing_raises() -> None:
         parse(probe, b"no number here")
 
 
+@pytest.mark.parametrize(
+    ("value", "problem"),
+    [
+        ('{"caf\\u00e9": "private", "cafe\\u0301": 2}', "mapping keys collide"),
+        ('["private", NaN]', "non-finite"),
+    ],
+    ids=["twin-keys", "nan"],
+)
+def test_a_local_capture_refuses_a_value_that_cannot_be_signed(
+    tmp_path: Path, value: str, problem: str
+) -> None:
+    """`recall observe` signs what `capture` returns and reports its `ProbeError`, which names the
+    problem and not the value.
+
+    Red proof: red_proofs.toml#observation-probe-value-requires-canonical-data
+    """
+    reading = tmp_path / "reading.json"
+    reading.write_text(f'{{"x": {value}}}', encoding="utf-8")
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                  path=str(reading), parser="json_pointer", pointer="/x")
+    with pytest.raises(ProbeError, match=problem) as refused:
+        capture(probe, now=NOW, writer="w", session_id="s", provenance="captured-local")
+    assert "private" not in str(refused.value)
+
+
 def test_number_parser_preserves_decimal_precision() -> None:
     """red_proofs.toml#observation-number-parser-preserves-decimal-precision"""
     probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x",

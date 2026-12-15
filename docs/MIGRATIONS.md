@@ -261,3 +261,30 @@ server probes. Migration `0040_fact_observations_probe_cooldown_index.sql` build
 the recent observation lookup concurrently. After applying the migrations, generate and apply
 `recall schema grants --role <fact writer> --controller` for the login that writes facts. With a
 single fact-serving login, use that login as the grant target.
+
+### Migration 0041: Current facts read by instant
+
+Migration `0041_fact_current_instant_index.sql` builds `recall_fact_current_instant_idx`
+concurrently. A read of the current facts asks for every interval of a tenant that holds one
+instant, and this index lets it skip the intervals that closed before that instant. The index needs
+no new grants and no rebuild of the tables. Apply it before starting a serving build that ships it,
+which refuses a database at an earlier migration. A lite file gets the same index when its fact
+ledger is next opened, or at its next `recall provenance rebuild`. A command that only reads the
+file, such as `recall provenance current`, does not add it.
+
+The release that ships this migration does need one rebuild for each tenant whose current facts
+tables an older build wrote. A rebuild by an older build, which erasing a forgotten value also runs,
+could misfile a withdrawal stamped before the assertion it names when that assertion's value had
+been erased, so the older value it superseded stays hidden.
+After the migration, and after every writer runs the new build, run once per tenant:
+
+```bash
+recall --serving-dsn <dsn> --tenant <tenant> provenance rebuild
+```
+
+Set `RECALL_FACT_WRITE_DSN` for it on an install with a separate controller role. For a lite store,
+pass `--serving-dsn sqlite:///<path>`. An older build that rebuilds later misfiles the rows again.
+
+To find the affected tenants, run the same command with `--check --verify`, which compares every row
+with the ledger and exits 1 on a difference. `--check` alone compares only counts and does not see
+them, and `--reconcile` does not repair them, because their events are already filed.

@@ -38,5 +38,6 @@
   "0037_fact_observations.sql": "4f1c61c6bffdbb8966b9b9f70439eb93cfc20161fcc2a76fae4cfc2e64a5b8c1",
   "0038_tenant_indexed_at_index.sql": "2b4ab29cb252a3ff04331c0977b4acee8675ae2a972529ea97b73461082751b9",
   "0039_fact_probe_reservations.sql": "82713789f59c406f74bdd9fc427b67b7307641a165319593463fc4b29c4b14f5",
-  "0040_fact_observations_probe_cooldown_index.sql": "71451397189cd2ae8cecb9579a5895b489ec102df97bc1ec5ed35b90ea250c99"
+  "0040_fact_observations_probe_cooldown_index.sql": "71451397189cd2ae8cecb9579a5895b489ec102df97bc1ec5ed35b90ea250c99",
+  "0041_fact_current_instant_index.sql": "56a69fd64d1b2379d6ad50e7993519dd61c7eb78c3f06ba46aa28e2b1bf6470f"
 }

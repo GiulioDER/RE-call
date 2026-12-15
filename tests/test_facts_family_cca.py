@@ -138,7 +138,7 @@ class _RewrittenUnderTheLock:
     def __init__(self, events: Sequence[FactEvent], rewritten: str) -> None:
         self.ledger = {event.event_id: event for event in events}
         self.rewritten = rewritten
-        self.filed_rows: list[tuple[str, str | None, str | None, str]] = []
+        self.filed_rows: list[tuple[str, str | None, str | None, str, bool]] = []
 
     def filed(self, event_ids: Sequence[str]) -> set[str]:
         return {row[0] for row in self.filed_rows} & set(event_ids)
@@ -156,7 +156,7 @@ class _RewrittenUnderTheLock:
     def lock_tenant(self, *, exclusive: bool) -> None:
         self.ledger.pop(self.rewritten, None)
 
-    def file(self, rows: Sequence[tuple[str, str | None, str | None, str]]) -> None:
+    def file(self, rows: Sequence[tuple[str, str | None, str | None, str, bool]]) -> None:
         self.filed_rows.extend(rows)
 
     def key_events(self, key: str) -> list[FactEvent] | None:
