@@ -116,9 +116,6 @@
  "recall/dashboard/server.py": {
   "bare-suppression": 2
  },
- "recall/declared_keys.py": {
-  "bare-suppression": 2
- },
  "recall/embedding_providers/local.py": {
   "bare-suppression": 2
  },

@@ -2979,6 +2979,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "current-state-hashes-each-record-once"
+label = "the authored state of a source is hashed again before its served record is"
+target = "recall/current_state.py"
+symbol = "_record"
+find = "    return _AuthoredState(\n"
+replace = "    canonical_sha256({\"source\": source, \"state\": state, \"as_of\": as_of.isoformat()})\n    return _AuthoredState(\n"
+tests = ["tests/test_current_state.py::test_current_state_hashes_each_served_record_once"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "current-state-lite-transaction-time"
 label = "the lite timed reader drops first_indexed_at, so a replay before it reads current"
 target = "recall/lite/store_chunks.py"
@@ -2990,6 +3000,26 @@ tests = [
     "tests/test_current_state.py::test_lite_projection_refuses_a_malformed_first_indexed_at_under_known_as_of",
 ]
 recorded = "2026-12-14"
+
+[[proof]]
+id = "current-state-names-files-by-the-dependency-rule"
+label = "the records are keyed by a copy of the file rule the dependency nodes are keyed by"
+target = "recall/current_state.py"
+symbol = "_project"
+find = "_grouped(rows_by_file, source_file)"
+replace = "_grouped(rows_by_file, lambda chunk: chunk.metadata.get(\"file\") or chunk.source)"
+tests = ["tests/test_current_state.py::test_current_state_keys_its_records_by_the_dependency_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "current-state-normalises-known-as-of-once"
+label = "known_as_of travels into the projection in the offset its caller gave it"
+target = "recall/current_state.py"
+symbol = "project_current_state"
+find = "    known_instant = None if known_as_of is None else _utc(known_as_of)\n"
+replace = "    known_instant = known_as_of\n"
+tests = ["tests/test_current_state.py::test_current_state_hands_the_dependency_build_a_utc_known_as_of"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "current-state-untimed-store-refuses-known-as-of"
@@ -3254,6 +3284,36 @@ replace = "    if attempts < 1 or backoff_seconds < 0:\n"
 tests = ["tests/test_db_retry.py::test_retry_refuses_nonfinite_backoff_before_running_operation[read-1-nan]", "tests/test_db_retry.py::test_retry_refuses_nonfinite_backoff_before_running_operation[write-3-positive-infinity]"]
 expect = "did-not-raise"
 recorded = "2026-12-10"
+
+[[proof]]
+id = "decision-ledger-env-false-values-follow-the-owner"
+label = "the ledger flag keeps its own copy of the false values"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger.from_env"
+find = "if raw in _env._FALSE_VALUES:"
+replace = "if raw in {\"\", \"0\", \"false\", \"no\", \"off\"}:"
+tests = ["tests/test_decision_ledger.py::test_from_env_reads_the_owner_set_of_false_values"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "decision-ledger-env-true-values-follow-the-owner"
+label = "the ledger flag keeps its own copy of the true values"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger.from_env"
+find = "if raw not in _env._TRUE_VALUES:"
+replace = "if raw not in {\"1\", \"true\", \"yes\", \"on\"}:"
+tests = ["tests/test_decision_ledger.py::test_from_env_reads_the_owner_set_of_true_values"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "decision-ledger-env-warning-names-the-owner-values"
+label = "the ledger flag warning names its own copy of the true values"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger.from_env"
+find = "sorted(_env._TRUE_VALUES),"
+replace = "sorted({\"1\", \"true\", \"yes\", \"on\"}),"
+tests = ["tests/test_decision_ledger.py::test_from_env_reads_the_owner_set_of_true_values"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "decision-ledger-out-of-scope-outcome"
@@ -8056,6 +8116,26 @@ tests = ["tests/test_lessons.py::test_a_later_failure_that_followed_the_rule_con
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lessons-names-files-by-the-dependency-rule"
+label = "a claim looks its memo's state up by a copy of the file rule the states are keyed by"
+target = "recall/lessons.py"
+symbol = "claim_records"
+find = "source = source_file(chunk)"
+replace = "source = str(chunk.metadata.get(\"file\") or chunk.source)"
+tests = ["tests/test_lessons.py::test_claims_are_named_by_the_current_state_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "lessons-names-hits-by-the-dependency-rule"
+label = "a ranked hit looks its claim up by a copy of the file rule the claims are keyed by"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "source = source_file(hit.chunk)"
+replace = "source = str(hit.chunk.metadata.get(\"file\") or hit.chunk.source)"
+tests = ["tests/test_lessons.py::test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "lessons-only-established-rules"
 label = "only established rules in scope are served as rules"
 target = "recall/lessons.py"
@@ -12179,6 +12259,26 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-graph-names-chunks-by-the-dependency-rule"
+label = "the chunk nodes are named by a copy of the file rule the source nodes are named by"
+target = "recall/reasoning_graph.py"
+symbol = "_chunk_nodes"
+find = "file = source_file(chunk)"
+replace = "file = str(chunk.metadata.get(\"file\") or chunk.source)"
+tests = ["tests/test_reasoning_graph.py::test_chunk_nodes_are_named_by_the_dependency_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "reasoning-graph-names-files-by-the-dependency-rule"
+label = "the source nodes are named by a copy of the file rule the dependency edges name them by"
+target = "recall/reasoning_graph.py"
+symbol = "_source_nodes"
+find = "file = source_file(first)"
+replace = "file = str(first.metadata.get(\"file\") or first.source)"
+tests = ["tests/test_reasoning_graph.py::test_source_nodes_are_named_by_the_dependency_projections_file_rule"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "reasoning-graph-structured-payload-keeps-supersession-only-nodes"
 label = "a chunk whose only authored structure is a supersession reference drops out of the graph id's structured payload"
 target = "recall/reasoning_graph.py"
@@ -12441,6 +12541,26 @@ find = "Set a strong password in this connection string before"
 replace = "Set a strong password via RECALL_DSN before"
 tests = ["tests/test_security_hardening.py::test_the_refusal_names_no_environment_variable_as_the_dsn_source"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "refusal-record-passes-the-valid-time"
+label = "a refusal is recorded without the instant the search was judged against"
+target = "recall/trust.py"
+symbol = "trusted_search"
+find = "ledger.record_refusal(refusal, query=query, k=k, valid_time=now, known_as_of=known_as_of)"
+replace = "ledger.record_refusal(refusal, query=query, k=k, known_as_of=known_as_of)"
+tests = ["tests/test_decision_ledger.py::test_a_refusal_under_now_is_reviewed_as_a_historical_replay"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "refusal-valid-time-reaches-the-mcp-ledger"
+label = "the MCP ledger drops the valid time of a refusal"
+target = "recall_mcp/trusted_retrieval.py"
+symbol = "_ServedDepthLedger.record_refusal"
+find = "refusal, query=query, k=self._k(k), valid_time=valid_time, known_as_of=known_as_of"
+replace = "refusal, query=query, k=self._k(k), known_as_of=known_as_of"
+tests = ["tests/test_decision_ledger.py::test_the_mcp_ledger_records_the_valid_time_of_a_refusal"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "refused-single-file-index-keeps-the-forgotten-mark"
@@ -13908,6 +14028,29 @@ tests = [
     "tests/test_delivery_record.py::test_recall_search_on_the_cli_records_what_it_listed_and_what_the_cut_left_out",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "review-payload-refusal-scores-follow-the-owner"
+label = "a refusal review row builds its empty score block from its own list of keys"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger._review_payload"
+find = "        payload.update(_review_fields(result))\n"
+replace = "        payload.update(\n            _review_fields(result) if result is not None else\n            dict(score_kind=None, score=None, score_cutoff=None, score_margin=None)\n        )\n"
+tests = ["tests/test_decision_ledger.py::test_a_refusal_review_row_carries_every_review_score_field"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-payload-strips-every-query-field"
+label = "a review row strips a fixed list of query fields, so a new one is recorded unscreened"
+target = "recall/decision_ledger.py"
+symbol = "DecisionLedger._review_payload"
+find = "for key in (*_bounded_query(query), \"reason\"):"
+replace = "for key in (\"query\", \"query_chars\", \"query_truncated\", \"query_sanitized\", \"reason\"):"
+tests = [
+    "tests/test_decision_ledger.py::test_a_withheld_review_row_holds_no_field_of_the_recorded_query[credential]",
+    "tests/test_decision_ledger.py::test_a_withheld_review_row_holds_no_field_of_the_recorded_query[replay]",
+]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "review-query-finds-emails-in-linear-time"
@@ -16360,6 +16503,26 @@ replace = "if False and k < 1:"
 tests = ["tests/test_temporal_scope.py::test_out_of_scope_still_requires_positive_k"]
 expect = "did-not-raise"
 recorded = "2026-12-06"
+
+[[proof]]
+id = "textless-batch-size-current-state"
+label = "the current state scan probes the textless reader itself, with its own batch size"
+target = "recall/current_state.py"
+symbol = "_rows_by_file"
+find = "    textless_rows = textless_chunk_rows(store)\n"
+replace = "    reader = getattr(store, \"_iter_chunks_with_times\", None)\n    textless_rows = reader(1000, include_text=False) if callable(reader) else None\n"
+tests = ["tests/test_facts_family_cca.py::test_code007_textless_readers_take_their_batch_size_from_one_owner[current_state]"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "textless-batch-size-stated-facts"
+label = "the stated facts scan probes the textless reader itself, with its own batch size"
+target = "recall/stated_facts.py"
+symbol = "_admitted_memos"
+find = "    rows = textless_chunk_rows(store)\n"
+replace = "    reader = getattr(store, \"_iter_chunks_with_times\", None)\n    rows = reader(1000, include_text=False) if callable(reader) else None\n"
+tests = ["tests/test_facts_family_cca.py::test_code007_textless_readers_take_their_batch_size_from_one_owner[stated_facts]"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "threshold-evaluations-accept-malformed-labels"

@@ -761,7 +761,7 @@ They are observations, not automatic failures.
 | `recall.constants` | 0 | 0 |
 | `recall.context` | 2 | 16 |
 | `recall.control_plane` | 5 | 57 |
-| `recall.current_state` | 5 | 33 |
+| `recall.current_state` | 6 | 36 |
 | `recall.dashboard` | 0 | 0 |
 | `recall.dashboard.activity` | 5 | 235 |
 | `recall.dashboard.activity_health_pages` | 7 | 237 |
@@ -783,7 +783,7 @@ They are observations, not automatic failures.
 | `recall.dashboard.server` | 16 | 320 |
 | `recall.dashboard.triage` | 6 | 234 |
 | `recall.db_constants` | 1 | 1 |
-| `recall.decision_ledger` | 4 | 234 |
+| `recall.decision_ledger` | 5 | 234 |
 | `recall.declared_keys` | 2 | 234 |
 | `recall.delivery` | 2 | 235 |
 | `recall.dependency_invalidation` | 5 | 29 |
@@ -907,7 +907,7 @@ They are observations, not automatic failures.
 | `recall.integrations` | 1 | 5 |
 | `recall.integrations.langchain` | 10 | 236 |
 | `recall.integrations.llamaindex` | 10 | 236 |
-| `recall.lessons` | 4 | 34 |
+| `recall.lessons` | 5 | 37 |
 | `recall.lineage` | 4 | 16 |
 | `recall.lint` | 6 | 35 |
 | `recall.lite` | 2 | 234 |
@@ -1028,7 +1028,7 @@ They are observations, not automatic failures.
 | `recall.sqlite_rules` | 2 | 8 |
 | `recall.stale_reports` | 5 | 234 |
 | `recall.state_dir` | 0 | 0 |
-| `recall.stated_facts` | 12 | 234 |
+| `recall.stated_facts` | 13 | 234 |
 | `recall.store` | 18 | 55 |
 | `recall.store_chunks` | 3 | 7 |
 | `recall.store_connection` | 4 | 55 |
@@ -1039,7 +1039,7 @@ They are observations, not automatic failures.
 | `recall.store_sources` | 2 | 33 |
 | `recall.store_sparse` | 6 | 55 |
 | `recall.store_sql` | 0 | 0 |
-| `recall.store_supersession` | 6 | 35 |
+| `recall.store_supersession` | 6 | 38 |
 | `recall.supersession` | 5 | 27 |
 | `recall.supersession_arbiter` | 5 | 34 |
 | `recall.supersession_cues` | 0 | 0 |

@@ -50,6 +50,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from recall import _env
 from recall.observability import METRICS, get_logger
 from recall.security_policy import contains_credential
 from recall.trust_policy import TrustRefusal
@@ -65,8 +66,9 @@ REVIEW_DECISION_EVENT = "search_review_decision"
 REVIEW_REFUSAL_EVENT = "search_review_refusal"
 
 #: Payload schema version, bumped when a field changes meaning. A ledger is read years after it
-#: is written, by code that no longer remembers this release; the version is what lets that
-#: reader tell a missing field from a field that did not exist yet.
+#: is written, by code that no longer remembers this release. Adding a field does not bump it: a key
+#: this release writes in every row of an event type, absent from a row of that type, means the
+#: release that wrote the row did not record that field.
 RECORD_VERSION = 1
 
 #: Schema version of the review fields `_review_payload` adds, bumped when one changes meaning.
@@ -86,12 +88,9 @@ MAX_QUERY_CHARS_RECORDED = 2000
 #: the caller's string, applied to the corpus author's.
 MAX_REF_CHARS_RECORDED = 512
 
-#: The env flag `from_env` reads, and the values it accepts. Same vocabulary as
-#: `recall._env.strict_bool` so operators learn one boolean dialect.
+#: The env flag `from_env` reads.
 LEDGER_ENV = "RECALL_DECISION_LEDGER"
 REVIEW_TENANTS_ENV = "RECALL_QUERY_REVIEW_TENANTS"
-_TRUE = frozenset({"1", "true", "yes", "on"})
-_FALSE = frozenset({"", "0", "false", "no", "off"})
 
 #: Warnings already emitted, keyed by kind, so a per-query failure (dead table, revoked grant)
 #: is reported once per process instead of once per search. The metric still counts every one.
@@ -286,10 +285,10 @@ def review_query(query: str) -> dict[str, Any]:
     return {**fields, "query": fields["query"] if text.strip() else None, "query_status": status}
 
 
-def _review_fields(result: TrustedResult) -> dict[str, Any]:
-    threshold = _score(result.score_threshold) if result.calibrated else None
+def _review_fields(result: TrustedResult | None) -> dict[str, Any]:
+    threshold = _score(result.score_threshold) if result is not None and result.calibrated else None
     scores = [
-        score for hit in result.hits
+        score for hit in (result.hits if result is not None else ())
         if hit.score_kind == "dense_cosine" and hit.verdict in {"ok", "low_confidence"}
         and (score := _score(hit.cosine)) is not None
     ]
@@ -391,6 +390,7 @@ def refusal_payload(
     *,
     query: str,
     k: int | None = None,
+    valid_time: datetime | None = None,
     known_as_of: datetime | None = None,
 ) -> dict[str, Any]:
     """The JSON body of one refusal record.
@@ -401,7 +401,8 @@ def refusal_payload(
     the strict gate is consulted, and it is recorded the same way; ``failure_code`` says which. The fields
     are the ones `TrustRefusal` itself carries (all system-controlled identity, no corpus
     bytes), plus the query, which the exception deliberately omits and the record deliberately
-    keeps: see the module docstring for why those rules differ.
+    keeps (see the module docstring for why those rules differ), and the call's inputs ``k``,
+    ``valid_time`` and ``known_as_of``, which mean what they mean in `decision_payload`.
     """
     return {
         "record_version": RECORD_VERSION,
@@ -416,6 +417,7 @@ def refusal_payload(
         "pipeline_fingerprint": refusal.pipeline_fingerprint,
         "corpus_fingerprint": refusal.corpus_fingerprint,
         "query_set_digest": refusal.query_set_digest,
+        "valid_time": _iso_instant(valid_time),
         "known_as_of": _iso_instant(known_as_of),
     }
 
@@ -462,9 +464,9 @@ class DecisionLedger:
         if tenant and tenant in tenants and isinstance(getattr(store, "dsn", None), str):
             return cls(store, actor=actor, query_review=True)
         raw = source.get(LEDGER_ENV, "").strip().lower()
-        if raw in _FALSE:
+        if raw in _env._FALSE_VALUES:
             return None
-        if raw not in _TRUE:
+        if raw not in _env._TRUE_VALUES:
             # Keyed on a CONSTANT, not the raw value: the docstring promises once per process,
             # and a key domain the caller controls would grow _WARNED without bound.
             _warn_once(
@@ -473,7 +475,7 @@ class DecisionLedger:
                 "enable it.",
                 LEDGER_ENV,
                 raw,
-                sorted(_TRUE),
+                sorted(_env._TRUE_VALUES),
             )
             return None
         return cls(store, actor=actor)
@@ -526,9 +528,9 @@ class DecisionLedger:
     ) -> dict[str, Any]:
         if not self.query_review:
             return payload
-        for key in ("query", "query_chars", "query_truncated", "query_sanitized", "reason"):
+        for key in (*_bounded_query(query), "reason"):
             payload.pop(key, None)
-        replay = payload["known_as_of"] is not None or payload.get("valid_time") is not None
+        replay = payload["known_as_of"] is not None or payload["valid_time"] is not None
         payload.update(
             review_version=REVIEW_VERSION,
             answerability_label="unreviewed",
@@ -538,11 +540,7 @@ class DecisionLedger:
         for hit in payload.get("hits", []):
             for key in ("source", "file", "superseded_by"):
                 del hit[key]
-        fields = (
-            _review_fields(result) if result is not None else
-            dict(score_kind=None, score=None, score_cutoff=None, score_margin=None)
-        )
-        payload.update(fields)
+        payload.update(_review_fields(result))
         if result is None:
             payload["trust_state"] = "refused"
         else:
@@ -575,6 +573,7 @@ class DecisionLedger:
         *,
         query: str,
         k: int | None = None,
+        valid_time: datetime | None = None,
         known_as_of: datetime | None = None,
     ) -> str | None:
         """Witness one refusal (strict gate, or a dependency fault in any mode)."""
@@ -582,7 +581,10 @@ class DecisionLedger:
             REVIEW_REFUSAL_EVENT if self.query_review else SEARCH_REFUSAL_EVENT,
             lambda: (
                 self._review_payload(
-                    refusal_payload(refusal, query=query, k=k, known_as_of=known_as_of), query,
+                    refusal_payload(
+                        refusal, query=query, k=k, valid_time=valid_time, known_as_of=known_as_of,
+                    ),
+                    query,
                 ),
                 refusal.generation_id,
             ),

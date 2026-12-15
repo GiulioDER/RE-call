@@ -9,15 +9,17 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from typing import Literal, NamedTuple, Protocol
 
 from recall.dependency_invalidation import (
     MAX_INVALIDATION_CHAIN,
     DependencyProjection,
     build_dependency_projection,
+    source_file,
 )
 from recall.frontmatter import supersedes_key, validity_bounds
 from recall.lineage import canonical_sha256
+from recall.store_chunks import textless_chunk_rows
 from recall.supersession import (
     EdgeCandidates,
     SupersessionGraph,
@@ -88,11 +90,6 @@ def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-def _file(chunk: Chunk) -> str:
-    value = chunk.metadata.get("file")
-    return value if isinstance(value, str) and value else chunk.source
-
-
 def _chain(
     source: str, graph: SupersessionGraph, as_of: datetime, known_as_of: datetime | None
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -112,16 +109,26 @@ def _chain(
     return chain, ()
 
 
+class _AuthoredState(NamedTuple):
+    """What a source's own chunks and edges say of it, before its dependencies are read."""
+
+    source: str
+    state: CurrentState
+    chunk_ids: tuple[str, ...]
+    successor_chain: tuple[str, ...]
+    valid_from: datetime | None
+    valid_until: datetime | None
+    diagnostics: tuple[str, ...]
+
+
 def _record(
     source: str,
     chunks: list[Chunk],
     graph: SupersessionGraph,
     as_of: datetime,
-    tenant_id: str,
-    generation_id: str,
     known_as_of: datetime | None = None,
     asserted_at: datetime | None = None,
-) -> CurrentStateRecord:
+) -> _AuthoredState:
     chunk_ids = tuple(sorted(chunk.id for chunk in chunks))
     diagnostics: list[str] = []
     valid_from: datetime | None = None
@@ -172,18 +179,7 @@ def _record(
         else:
             state = "current"
 
-    payload = {
-        "schema_version": CURRENT_STATE_SCHEMA_VERSION,
-        "tenant_id": tenant_id,
-        "generation_id": generation_id,
-        "source": source,
-        "state": state,
-        "chunk_ids": chunk_ids,
-        "successor_chain": chain,
-        "as_of": as_of.isoformat(),
-    }
-    return CurrentStateRecord(
-        state_id=f"state_{canonical_sha256(payload)[:24]}",
+    return _AuthoredState(
         source=source,
         state=state,
         chunk_ids=chunk_ids,
@@ -191,7 +187,6 @@ def _record(
         valid_from=valid_from,
         valid_until=valid_until,
         diagnostics=tuple(sorted(set(diagnostics))),
-        base_state=state,
     )
 
 
@@ -207,10 +202,23 @@ def project_current_state(
     """Build a deterministic current state view from one generation snapshot.
 
     Pass an explicit ``as_of`` instant when the projection must be reproducible across calls.
-    ``max_records`` is an optional fail closed bound for serving surfaces.  The complete library
-    projection remains available when it is ``None``.
-    ``known_as_of`` needs a store that offers ``iter_chunks_with_times``; any other store raises
+    ``known_as_of`` is transaction time: supersession claims asserted after that instant are
+    ignored, except one whose reference could name several files: each of those still reads
+    ``ambiguous`` (unless ``invalid``).  A source first indexed after that instant is
+    ``not_yet_known`` unless it is already ``invalid`` or ``ambiguous``.  ``None`` replays
+    nothing.  It needs a store that offers ``iter_chunks_with_times``; any other store raises
     ``ValueError``.
+
+    ``source`` keeps the records whose key, file path or any chunk's ``source`` equals it exactly.
+    ``source_allowed`` keeps the records for which it accepts both the file path and the key.
+    Neither narrows what is read: a source that is filtered out still decides the state of the
+    others, and may be named in their ``successor_chain``.
+
+    ``max_records`` is an optional fail closed bound for serving surfaces.  It counts only the
+    records those two filters keep, while every source of the tenant is still read.  The complete
+    library projection remains available when it is ``None``.  ``ValueError`` is raised when it is
+    not a positive int, when it is over ``MAX_CURRENT_STATE_RECORDS``, and when more records are
+    kept than it allows.
     """
     if max_records is not None and (
         isinstance(max_records, bool) or not isinstance(max_records, int) or max_records < 1
@@ -219,6 +227,7 @@ def project_current_state(
     if max_records is not None and max_records > MAX_CURRENT_STATE_RECORDS:
         raise ValueError(f"max_records must be <= {MAX_CURRENT_STATE_RECORDS}")
     instant = _utc(as_of or datetime.now(UTC))
+    known_instant = None if known_as_of is None else _utc(known_as_of)
     snapshot = getattr(store, "snapshot", None)
     if callable(snapshot):
         with snapshot() as generation_id:
@@ -226,10 +235,10 @@ def project_current_state(
             if generation_id is None:
                 generation_id = getattr(store, "generation_id", "legacy")
             return _project(
-                store, instant, known_as_of, source, str(generation_id), max_records, source_allowed
+                store, instant, known_instant, source, str(generation_id), max_records, source_allowed
             )
     generation_id = str(getattr(store, "generation_id", "legacy"))
-    return _project(store, instant, known_as_of, source, generation_id, max_records, source_allowed)
+    return _project(store, instant, known_instant, source, generation_id, max_records, source_allowed)
 
 
 def _project(
@@ -252,7 +261,7 @@ def _project(
         ) > max_records:
             raise ValueError("current state projection exceeds max_records")
 
-    chunks_by_source, asserted_at_by_source = _grouped(rows_by_file, _file)
+    chunks_by_source, asserted_at_by_source = _grouped(rows_by_file, source_file)
     # `max_records` refuses rather than trims, so it is decided before the supersession scan, a
     # record per source and the dependency build, and again once collided paths are split, which
     # adds records (2026-10-21 audit, SEC-008).
@@ -262,7 +271,7 @@ def _project(
         # A root-relative path two roots hold is two documents, keyed by source
         # (`SupersessionGraph.key`); grouped by path they would be one record.
         chunks_by_source, asserted_at_by_source = _grouped(
-            rows_by_file, lambda chunk: graph.key(_file(chunk), chunk.source)
+            rows_by_file, lambda chunk: graph.key(source_file(chunk), chunk.source)
         )
         check_bound()
     all_records = tuple(
@@ -271,9 +280,7 @@ def _project(
             chunks,
             graph,
             as_of,
-            str(store.tenant),
-            generation_id,
-            None if known_as_of is None else _utc(known_as_of),
+            known_as_of,
             asserted_at_by_source.get(key),
         )
         for key, chunks in sorted(chunks_by_source.items())
@@ -307,7 +314,7 @@ def _project(
         "tenant_id": str(store.tenant),
         "generation_id": generation_id,
         "as_of": as_of.isoformat(),
-        "known_as_of": _utc(known_as_of).isoformat() if known_as_of else None,
+        "known_as_of": known_as_of.isoformat() if known_as_of else None,
         "records": [record.state_id for record in records],
         "dependency_projection_id": dependency_projection.projection_id,
     }
@@ -321,7 +328,7 @@ def _project(
         as_of=as_of,
         records=records,
         dependency_projection=dependency_projection,
-        known_as_of=_utc(known_as_of) if known_as_of is not None else None,
+        known_as_of=known_as_of,
     )
 
 
@@ -335,10 +342,10 @@ def _rows_by_file(
     """
     # Nothing here reads chunk text, so a store that can leave it out does: it is most of the
     # bytes each row carries, and this reads every row of the corpus.
-    textless_reader = getattr(store, "_iter_chunks_with_times", None)
+    textless_rows = textless_chunk_rows(store)
     timed_reader = getattr(store, "iter_chunks_with_times", None)
-    if callable(textless_reader):
-        chunk_rows = textless_reader(1000, include_text=False)
+    if textless_rows is not None:
+        chunk_rows = textless_rows
     elif callable(timed_reader):
         chunk_rows = timed_reader()
     elif needs_times:
@@ -350,7 +357,7 @@ def _rows_by_file(
         chunk_rows = ((chunk, None) for chunk in store.iter_chunks())
     rows_by_file: dict[str, list[tuple[Chunk, datetime | None]]] = {}
     for chunk, asserted_at in chunk_rows:
-        rows_by_file.setdefault(_file(chunk), []).append((chunk, asserted_at))
+        rows_by_file.setdefault(source_file(chunk), []).append((chunk, asserted_at))
     return rows_by_file
 
 
@@ -376,18 +383,18 @@ def _selected(
     key: str, chunks: list[Chunk], source: str | None, source_allowed: Callable[[str], bool] | None
 ) -> bool:
     """The final loop's filter: `source` names the record, its path, or one of its chunks."""
-    if source_allowed is not None and (not source_allowed(_file(chunks[0])) or not source_allowed(key)):
+    if source_allowed is not None and (not source_allowed(source_file(chunks[0])) or not source_allowed(key)):
         return False
     return (
         source is None
         or key == source
-        or _file(chunks[0]) == source
+        or source_file(chunks[0]) == source
         or any(chunk.source == source for chunk in chunks)
     )
 
 
 def _projected_record(
-    record: CurrentStateRecord,
+    record: _AuthoredState,
     dependency_projection: DependencyProjection,
     tenant_id: str,
     generation_id: str,
@@ -429,7 +436,7 @@ def _projected_record(
             "generation_id": generation_id,
             "source": record.source,
             "state": state,
-            "base_state": record.base_state,
+            "base_state": record.state,
             "authority": authority,
             "dependencies": dependencies,
             "invalidation_chain": invalidation_chain,
@@ -445,7 +452,7 @@ def _projected_record(
         valid_from=record.valid_from,
         valid_until=record.valid_until,
         diagnostics=diagnostics,
-        base_state=record.base_state,
+        base_state=record.state,
         authority=authority,
         dependencies=dependencies,
         invalidation_chain=invalidation_chain,

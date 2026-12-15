@@ -427,3 +427,33 @@ def test_perf004_admitted_memos_reads_the_text_free_scan_when_the_store_has_one(
 
     found = _admitted_memos(_Store(), StatingRule(prefixes=("memos",)))
     assert [(name, chunk.id) for name, chunk in found] == [("memos/a.md", "c1")]
+
+
+@pytest.mark.parametrize("caller", ["current_state", "stated_facts"])
+def test_code007_textless_readers_take_their_batch_size_from_one_owner(
+    caller: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CODE-007. Both corpus scans that read no text ask the store for the owner's batch size.
+
+    red_proofs.toml#textless-batch-size-current-state
+    red_proofs.toml#textless-batch-size-stated-facts
+    """
+    from recall import store_chunks
+    from recall.current_state import _rows_by_file
+    from recall.stated_facts import StatingRule, _admitted_memos
+
+    batch_sizes: list[int] = []
+
+    class _Store:
+        def _iter_chunks_with_times(self, batch_size: int, *, include_text: bool) -> Any:
+            batch_sizes.append(batch_size)
+            return iter(())
+
+    store: Any = _Store()
+    monkeypatch.setattr(store_chunks, "TEXTLESS_BATCH_SIZE", 7, raising=False)
+    if caller == "current_state":
+        _rows_by_file(store, needs_times=True)
+    else:
+        _admitted_memos(store, StatingRule(prefixes=("memos",)))
+
+    assert batch_sizes == [7]

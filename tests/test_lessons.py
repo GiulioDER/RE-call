@@ -188,3 +188,44 @@ def test_a_written_claim_reaches_the_store_and_a_bad_one_is_refused(tmp_path: Pa
         assert report.outcome is Outcome.REFRESHED, report.to_dict()
         records = claim_records(store, NOW)
     assert [(record.claim.episode, record.current) for record in records.values()] == [("ep-1", True)]
+
+
+def _prefix_the_file_rule(monkeypatch, *modules) -> None:
+    import recall.dependency_invalidation as dependency_invalidation
+
+    owner_rule = dependency_invalidation.source_file
+
+    def prefixed(chunk: Chunk) -> str:
+        return "corpus/" + owner_rule(chunk)
+
+    for module in (dependency_invalidation, *modules):
+        monkeypatch.setattr(module, "source_file", prefixed, raising=False)
+
+
+def test_claims_are_named_by_the_current_state_projections_file_rule(monkeypatch) -> None:
+    """A claim finds its memo's state by file name, so one rule must name both.
+
+    red_proofs.toml#lessons-names-files-by-the-dependency-rule
+    """
+    import recall.current_state as current_state
+    import recall.lessons as lessons
+
+    _prefix_the_file_rule(monkeypatch, current_state, lessons)
+    records = claim_records(Store({"o1": _obs("ep-1", "2026-12-01")}), NOW)
+
+    assert [(record.claim.episode, record.current) for record in records.values()] == [("ep-1", True)]
+
+
+def test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule(monkeypatch) -> None:
+    """A ranked hit finds its claim record by file name, so one rule must name both.
+
+    red_proofs.toml#lessons-names-hits-by-the-dependency-rule
+    """
+    import recall.current_state as current_state
+    import recall.lessons as lessons
+
+    _prefix_the_file_rule(monkeypatch, current_state, lessons)
+    store = Store({"o1": _obs("ep-1", "2026-12-01", instance={"merchant": "Acme"})})
+    served = task_lessons(store, store.result("o1"), scope={}, instance={"merchant": "Acme"}, as_of=NOW)
+
+    assert [lesson.source for lesson in served.cases] == ["corpus/m/o1.md"]

@@ -15,6 +15,7 @@ from recall.dependency_invalidation import (
     authority_from_metadata,
     build_dependency_projection,
     dependencies_from_metadata,
+    source_file,
 )
 from recall.frontmatter import supersedes_key, validity_bounds
 from recall.lineage import canonical_sha256
@@ -184,13 +185,6 @@ def _authored_refs(chunk: Chunk, key: str) -> tuple[str, ...]:
     return tuple(str(item) for item in raw if isinstance(item, str) and item.strip())
 
 
-def _source_file(chunk: Chunk) -> str:
-    value = chunk.metadata.get("file")
-    if isinstance(value, str) and value:
-        return value
-    return chunk.source
-
-
 def _source_nodes(
     chunks: list[Chunk], *, tenant_id: str, generation_id: str
 ) -> tuple[list[ReasoningGraphNode], dict[str, str]]:
@@ -202,7 +196,7 @@ def _source_nodes(
     source_node_by_source: dict[str, str] = {}
     for source in sorted(by_source):
         first = sorted(by_source[source], key=lambda item: item.id)[0]
-        file = _source_file(first)
+        file = source_file(first)
         try:
             authority = authority_from_metadata(first.metadata)
             dependencies = dependencies_from_metadata(first.metadata)
@@ -244,7 +238,7 @@ def _chunk_nodes(
     nodes: list[ReasoningGraphNode] = []
     diagnostics: list[ReasoningGraphDiagnostic] = []
     for chunk in sorted(chunks, key=lambda item: item.id):
-        file = _source_file(chunk)
+        file = source_file(chunk)
         reference = supersession.key(file, chunk.source)
         valid_from: datetime | None = None
         valid_until: datetime | None = None

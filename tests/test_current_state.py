@@ -361,3 +361,83 @@ def test_current_state_refuses_known_as_of_on_a_store_without_assertion_times() 
     assert "known_as_of" in str(raised)
     # Without a transaction time instant the untimed read still serves.
     assert [record.state for record in project_current_state(store, as_of=NOW).records] == ["current"]
+
+
+def test_current_state_hashes_each_served_record_once(monkeypatch) -> None:
+    """For three sources, `recall.current_state` hashes three record ids and the projection's id, once each.
+
+    red_proofs.toml#current-state-hashes-each-record-once
+    """
+    import recall.current_state as current_state
+
+    hashed = []
+    digest = current_state.canonical_sha256
+
+    def counted(payload):
+        hashed.append(payload)
+        return digest(payload)
+
+    monkeypatch.setattr(current_state, "canonical_sha256", counted)
+    store = Store([Chunk(name, f"{name}.md", name, {"file": f"{name}.md"}) for name in "abc"])
+
+    projection = project_current_state(store, as_of=NOW)
+
+    assert len(projection.records) == 3
+    assert len(hashed) == 4
+
+
+def test_current_state_hands_the_dependency_build_a_utc_known_as_of(monkeypatch) -> None:
+    """`known_as_of` is normalised once at the boundary, so every consumer receives the same UTC instant.
+
+    red_proofs.toml#current-state-normalises-known-as-of-once
+    """
+    from datetime import timedelta, timezone
+
+    import recall.current_state as current_state
+
+    received = []
+    build = current_state.build_dependency_projection
+
+    def recorded(*args, **kwargs):
+        received.append(kwargs["known_as_of"])
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(current_state, "build_dependency_projection", recorded)
+    store = Store([])
+    store.iter_chunks_with_times = lambda: iter([(Chunk("a", "a.md", "text", {"file": "a.md"}), NOW)])
+    known = NOW.astimezone(timezone(timedelta(hours=2)))
+
+    projection = project_current_state(store, as_of=NOW, known_as_of=known)
+
+    assert received == [NOW]
+    assert received[0].utcoffset() == timedelta(0)
+    assert projection.known_as_of == NOW
+
+
+def test_current_state_keys_its_records_by_the_dependency_projections_file_rule(monkeypatch) -> None:
+    """Records and dependency nodes are joined by file name, so one rule must name both.
+
+    red_proofs.toml#current-state-names-files-by-the-dependency-rule
+    """
+    import recall.current_state as current_state
+    import recall.dependency_invalidation as dependency_invalidation
+
+    owner_rule = dependency_invalidation.source_file
+
+    def prefixed(chunk):
+        return "corpus/" + owner_rule(chunk)
+
+    monkeypatch.setattr(dependency_invalidation, "source_file", prefixed)
+    monkeypatch.setattr(current_state, "source_file", prefixed, raising=False)
+    prerequisite = {"file": "prereq.md", "valid_until": "2026-08-01"}
+    dependent = {"file": "dependent.md", "recall_graph": {"depends_on": ["corpus/prereq.md"]}}
+    store = Store(
+        [Chunk("p", "prereq.md", "old", prerequisite), Chunk("d", "dependent.md", "text", dependent)]
+    )
+
+    states = {r.source: r.state for r in project_current_state(store, as_of=NOW).records}
+
+    assert states == {
+        "corpus/prereq.md": "expired",
+        "corpus/dependent.md": "dependency_invalidated",
+    }
