@@ -35,7 +35,7 @@ import sys
 from collections.abc import Mapping
 from typing import Any
 
-from recall.security_policy import splice_spans
+from recall.security_policy import _LEADING_DELIMITER, credential_value, splice_spans
 from recall_mcp.settings import ENVIRONMENT_SCHEMA, Settings
 
 __all__ = ["REPORT_VERSION", "build_report", "main", "redact_argv", "redact_value", "withheld"]
@@ -77,13 +77,13 @@ _URL_USERINFO = re.compile(
 #: `&design=` and `&keyword=` stay readable.
 _QUERY_CREDENTIAL = re.compile(
     r"(?P<head>[?&;](?:[\w.-]*[_.-])?(?:api_?key|key|token|secret|(?:ssl)?passw(?:or)?d|pwd|sig|signature|auth"
-    r"|credentials?)=)(?P<value>[^&\s;]+)",
+    r"|credentials?)=)(?P<value>" + credential_value(r"[^&\s;]+") + r")",
     re.I,
 )
 #: libpq keyword form, `host=x password=y` or `password = 'a b'`, as `recall.store` parses it.
 _KEYWORD_PASSWORD = re.compile(
-    r"(?P<head>(?:^|\s)(?:password|passwd|sslpassword|api_key|apikey|token|secret)\s*=\s*)"
-    r"(?P<pw>'(?:[^'\\]|\\.)*'|[^\s&;]+)",
+    r"(?P<head>(?:^|\s)(?:password|passwd|sslpassword|api_key|apikey|token|secret)\s*="
+    r"(?:(?=" + _LEADING_DELIMITER + r")|\s*+))(?P<pw>" + credential_value(r"'(?:[^'\\]|\\.)*'|[^\s&;]+") + r")",
     re.I,
 )
 #: An HTTP authorization value: `Authorization: Bearer x`, `Basic x`.
@@ -139,13 +139,15 @@ def redact_value(value: str) -> str:
     return value
 
 
+#: A value in an argument: quoted, or up to what ends a word in a shell.
+_ARGUMENT_VALUE = r"(?P<value>" + credential_value(r"'[^']*'|\"[^\"]*\"|[^\s;&|]+") + r")"
 #: `NAME=value` inside an argument, as an ssh command string or `env NAME=value` carries it.
-_ASSIGNMENT = re.compile(r"(?P<name>\b[A-Za-z_][A-Za-z0-9_]*)=(?P<value>'[^']*'|\"[^\"]*\"|[^\s;&|]+)")
+_ASSIGNMENT = re.compile(r"(?P<name>\b[A-Za-z_][A-Za-z0-9_]*)=" + _ARGUMENT_VALUE)
 #: A flag whose NEXT argument is a credential: `--api-key`, `--auth-token`, `--access-token`, ...
 _CREDENTIAL_FLAG = re.compile(rf"^--?{_FLAG_WORD}$", re.I)
 #: The same flag with its value inside one argument: `--api-key=x`, or `--api-key x` in an ssh
 #: command string.
-_INLINE_FLAG = re.compile(rf"(?P<flag>(?:^|\s)--?{_FLAG_WORD}(?:=|\s+))(?P<value>'[^']*'|\"[^\"]*\"|[^\s;&|]+)", re.I)
+_INLINE_FLAG = re.compile(rf"(?P<flag>(?:^|\s)--?{_FLAG_WORD}(?:=|\s++))" + _ARGUMENT_VALUE, re.I)
 
 
 def redact_argv(argv: list[str]) -> list[str]:

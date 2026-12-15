@@ -224,12 +224,14 @@ def test_a_shown_value_loses_every_credential_shape(value: str) -> None:
 
 
 def test_ordinary_urls_stay_readable() -> None:
-    """F6, the other side: nothing is replaced in a URL that carries no credential."""
+    """F6, the other side: nothing is replaced in a URL that carries no credential, nor in an
+    empty field. red_proofs.toml#policy-delimiter-may-end-an-empty-field"""
     from recall_mcp.config_report import redact_value
 
     for plain in ("https://api.openai.com/v1", "https://h.example/x?lang=it&top=5", "https://host/path/@user",
                   "https://h.example/x?author=me&design=a&keyword=k", "https://host.example?x=a@b",
-                  "postgresql://dbhost?user=bob@corp.example", "https://host.example#me@x"):
+                  "postgresql://dbhost?user=bob@corp.example", "https://host.example#me@x",
+                  "https://h.example/x?token=;lang=it", "host=h password=;dbname=recall"):
         assert redact_value(plain) == plain
 
 

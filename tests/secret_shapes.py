@@ -52,6 +52,11 @@ SHAPES: dict[str, Shape] = {
         secrets=("S3cret Pw9xQ7mZ2kL8vN",),
         dsn="host=db.example user=alice password='S3cret Pw9xQ7mZ2kL8vN' dbname=recall",
     ),
+    "dsn-keyword-semicolon-password": Shape(
+        "dsn",
+        f"host=db.example user=alice password=;{SECRET} dbname=recall",
+        dsn=f"host=db.example user=alice password=;{SECRET} dbname=recall",
+    ),
     "libpq-quotes-the-password": Shape(
         "dsn-in-text", f'missing "=" after "{SECRET}" in connection info string', dsn=DSN_KEYWORD
     ),
@@ -65,6 +70,12 @@ SHAPES: dict[str, Shape] = {
     "env-api-key": Shape("assignment", f"OPENAI_API_KEY={SECRET}"),
     "pgpassword": Shape("assignment", f"PGPASSWORD={SECRET} psql -h db.example"),
     "json-password": Shape("assignment", f'{{"password": "{SECRET}"}}'),
+    "env-passwd": Shape("assignment", f"DB_PASSWD={SECRET}"),
+    "value-starts-with-comma": Shape("assignment", f"password=,{SECRET}"),
+    "value-starts-with-semicolon": Shape("assignment", f"token=;{SECRET}"),
+    "comma-in-value-position": Shape("assignment", f"secret: , {SECRET}"),
+    "comma-then-quoted": Shape("assignment", f'password=,"{SECRET}"'),
+    "chain-then-semicolon": Shape("assignment", f"token=secret=;{SECRET}"),
     "bearer-header": Shape("header", f"Authorization: Bearer {SECRET}"),
     "token-header": Shape("header", f"Authorization: Token {SECRET}"),
     "token-colon-header": Shape("header", f"Authorization: Token: {SECRET}"),
@@ -88,11 +99,18 @@ SHAPES: dict[str, Shape] = {
     ),
     "url-query-api-key": Shape("url", f"https://api.example.com/v1/x?api_key={SECRET}"),
     "url-query-access-token": Shape("url", f"https://h.example/cb?access_token={SECRET}&state=1"),
+    "url-query-passwd": Shape("url", f"https://h.example/cb?passwd={SECRET}&state=1"),
+    "url-query-value-starts-with-comma": Shape("url", f"https://h.example/cb?token=,{SECRET}&state=1"),
+    "url-query-value-starts-with-semicolon": Shape("url", f"https://h.example/cb?token=;{SECRET}&state=1"),
+    "url-query-chain-then-semicolon": Shape("url", f"https://h.example/cb?token=secret=;{SECRET}&state=1"),
     "url-userinfo-token": Shape("url", f"https://{SECRET}@github.com/org/repo.git"),
     "argv-token-flag": Shape("argv", f"recall-mcp --auth-token {SECRET}"),
     "argv-token-equals": Shape("argv", f"recall-mcp --access-token={SECRET}"),
     "argv-bearer-header": Shape("argv", f"curl -H 'Authorization: Bearer {SECRET}' https://h.example"),
     "argv-pgpassword": Shape("argv", f"env PGPASSWORD={SECRET} psql -h db.example"),
+    "argv-flag-value-starts-with-semicolon": Shape("argv", f"recall-mcp --access-token=;{SECRET}"),
+    "argv-assignment-starts-with-semicolon": Shape("argv", f"env 'PGPASSWORD=;{SECRET}' psql -h db.example"),
+    "argv-chain-then-semicolon": Shape("argv", f"env 'API_TOKEN=secret=;{SECRET}' psql -h db.example"),
     "argv-dsn": Shape("argv", f"psql {DSN_URL}"),
 }
 
