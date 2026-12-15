@@ -2706,6 +2706,33 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "config-report-url-scheme-follows-other-characters"
+label = "a URL scheme after digits or signs is not read, so its password is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_URL_USERINFO"
+find = "(?<![a-z0-9+.-])(?P<head>[0-9+.-]*+[a-z][a-z0-9+.-]*+://)(?P<userinfo>"
+replace = "(?<![a-z0-9+.-])(?P<head>[a-z][a-z0-9+.-]*+://)(?P<userinfo>"
+tests = [
+    "tests/test_dashboard_config.py::test_url_userinfo_is_withheld_wherever_its_run_starts[digit-first]",
+    "tests/test_dashboard_config.py::test_url_userinfo_is_withheld_wherever_its_run_starts[signs-first]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-url-scheme-starts-a-run"
+label = "the URL rule starts at every letter of a run"
+target = "recall_mcp/config_report.py"
+symbol = "_URL_USERINFO"
+find = "(?<![a-z0-9+.-])(?P<head>[0-9+.-]*+[a-z][a-z0-9+.-]*+://)(?P<userinfo>"
+replace = "(?P<head>[a-z][a-z0-9+.-]*://)(?P<userinfo>"
+tests = [
+    "tests/test_dashboard_config.py::test_a_long_value_is_redacted_in_linear_time[1a]",
+    "tests/test_dashboard_config.py::test_a_long_value_is_redacted_in_linear_time[a-]",
+    "tests/test_dashboard_config.py::test_a_long_value_is_redacted_in_linear_time[a.]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "context-heading-events-rescan-per-chunk"
 label = "heading events are rescanned from the beginning for every chunk"
 target = "recall/context.py"
