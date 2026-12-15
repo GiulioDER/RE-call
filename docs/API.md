@@ -16,6 +16,7 @@ Compatibility and upgrade rules for this surface are in [COMPATIBILITY.md](COMPA
 | Multimodal provenance | `recall.multimodal.build_media_ref`, `project_media_evidence` | Validate bounded media references and authorize original object references in the isolated multimodal tenant. |
 | Image memory | `recall.images.remember_images`, `ImageMemory` | Validate images, keep each original once under its digest in a `file://` object root, and write one row per image (reference and supplied text, no bytes) with its multimodal vector. |
 | Delivery record | `recall.delivery.record_delivery`; `recall.evidence.Exclusion` | Log what one search answer retrieved, delivered (and how: `image`, `caption` or `text`) and left out, with a reason per tenant and hashed chunk ID ([MULTIMODAL.md](MULTIMODAL.md#the-delivery-record)); a bundle names every hit it left out and the step that did, as `Exclusion` items in `EvidenceBundle.excluded`. |
+| Receipt evidence fields | `recall.receipt_fields.extract_receipt_fields` | Extract reconciled item names, amounts, and quantities from trusted receipt text. |
 | Generation store | `recall.generation_store.GenerationStore` | Serve immutable, tenant-scoped generations. |
 | pgvector store | `recall.store.PgVectorStore` | Local indexing and retrieval over PostgreSQL plus pgvector. |
 | Related evidence | `recall.related.trusted_related` | Opt in, independently trusted source, ordinal, supersession, or `caused_by` related evidence, returning at most 50 items. Supersession evaluates the complete matching lineage before limiting returned items; source, ordinal, and `caused_by` relations also limit candidates. `caused_by` follows the regression edge between audit records in both directions. The result's `trust_state` and `failure_code` say when the trust gate could not certify it. |
@@ -40,6 +41,40 @@ no UTC offset for either bound, the bounds follow Python's native datetime compa
 Callers that need only an evidence bundle's selection and decision can pass `EvidencePolicy(include_cards=False)`
 to `build_evidence_bundle`. The bundle still contains the selected items and
 decision, with an empty `cards` tuple. The default includes provenance cards.
+
+### Receipt evidence fields
+
+`extract_receipt_fields(bundle, source=None)` is an explicit Python call. It handles a receipt in one
+current, certified evidence item. The supported format contains item rows with a name
+and a final printed integer amount, followed by a subtotal or total that reconciles with
+those rows. Quantities are integers from 1 to 99 and require an explicit multiplication marker
+or a consistent position across multiple rows. Recognized footer rows after the subtotal or total
+contain a footer label and an integer amount. Grouped thousands separators denote integer grouping
+in this format.
+
+When the caller knows the receipt's canonical source, pass that exact `EvidenceItem.source`
+value as `source`. Extraction then considers only items from the selected source. An
+unresolved numeric column in an item name makes the receipt ineligible. So does a row before the
+subtotal or total whose label contains a recognized tax, service, tip, delivery or fee word. The
+vocabulary is finite: an unrecognized charge label that reconciles is counted as an item line.
+
+The result gives each field's value, chunk ID, and character offsets into the original text.
+Use `field.quote(item.text)` with the matching evidence item to obtain its exact source span.
+The caller receives `None` if the bundle is degraded or abstained, the layout is ambiguous,
+or the selected evidence contains zero or multiple reconciled receipts.
+
+`sum_receipt_item_totals(bundle, source=source)` computes the whole receipt's item-line sum
+in printed integer units and returns the operand fields. Use it when the caller explicitly
+requests every item line and has verified that the canonical source is complete in one evidence
+item. The result retains repeated lines as separate operands. An unresolved source, multiple
+items from that source in the bundle, or an ineligible receipt returns `None`.
+
+The opt-in MCP tool `recall_sum_receipt_items(query, source, scope)` requires
+`scope="whole_receipt"` and the exact canonical source. Its read-scoped response
+includes the value, operand spans and index generation when calculated. A source
+with multiple indexed chunks gets `status="fallback"`. A fallback with current
+trusted evidence includes its scoped reader prompt, so the caller can continue
+without another retrieval. Trust failures use the server's standard refusal.
 
 ## Unknown-term vocabulary check
 
@@ -498,6 +533,7 @@ the same drift test diffs this table against the `@mcp.tool` registrations:
 | `recall_stats` | Report the store's size and freshness. A local stdio store also includes process counters and latency metrics. Tenant-routed servers return an empty metrics object. |
 | `recall_sql_plan` | Registered only when `RECALL_SQLITE_SNAPSHOT_ROOT` names a directory. Writes read-only SQLite SQL from trusted field notes with the calling agent as the model, in three calls: `plan` (returns the planning prompt), `write` (checks the agent's plan in the snapshot, returns the SQL prompt) and `validate` (compiles the agent's SQL under a read-only authorizer). No state is kept between calls; see [Snapshot-checked SQL planning](#snapshot-checked-sql-planning). `snapshot` is a file name inside `<root>/<tenant>/`; anything else is refused as `snapshot_not_allowed`, and a WAL database missing its `-wal` or `-shm` file as `snapshot_wal_files_missing`, since opening it would create them; a snapshot or `-wal` file that cannot be examined returns `sqlite_snapshot_unavailable`. The agent receives the schema of every ordinary table, up to three verified notes, whether the values of each equality filter in its plan are stored and whether each join's two fields share a stored value, and for at most three of the `code_fields` it names up to three stored values each. The server never runs the SQL. Scope `recall:read`. |
 | `recall_repair_checks` | Registered only when `RECALL_MCP_REPAIR_CHECKS` is on. The three phases of `recall repair-checks` (see [Repair check selection](#repair-check-selection)) with the calling agent as the selector: inputs are the CLI's JSON documents as text, outputs are its JSON. Reads no store or file. Scope `recall:read`. |
+| `recall_sum_receipt_items` | Registered only when `RECALL_MCP_RECEIPT_SUM` is on. Sums all item lines from one complete verified receipt in printed integer units. Requires an exact canonical source and `scope="whole_receipt"`. See [Receipt evidence fields](#receipt-evidence-fields). Scope `recall:read`. |
 | `recall_remember` | Assistant surface (`RECALL_ASSISTANT_MEMOS` names a memo folder inside `RECALL_INDEX_ROOT`): write ONE fact as one memo, with `valid_from` and `valid_until` (a date, read as a UTC day, or a date-time with its offset; a date-time without one is refused), `supersedes` (only a memo the assistant wrote: of this folder by its memo id, or of another assistant's memo folder under the same `RECALL_INDEX_ROOT` by the id search names it by, such as `agent-b/note-0001`; written into the memo as the target's path under the index root) and an optional structured `fact`, and, on a lite store, index it before returning `{memo_id}` (on PostgreSQL the memo is left to the next build of the corpus, a receipt says `index_state` `pending`, and `settle` reads only what the served generation holds; a legacy call raises if indexing fails; with a receipt the failure is reported as `index_state`, see [Memo corrections](MEMO_CORRECTIONS.md)). Optional `request_id`, `expected_revision` and `include_receipt` provide recoverable corrections as described below. With `include_receipt` and a `fact`, the receipt's `fact_key` names the fact's key, its `state` (`current`, `contested`, `not_in_force`, `not_single_valued` or `unchecked`), the values `in_force` with their memos, and the `proposals` rule `deterministic.stated_key_successor` makes (each `requires_review`): of the memos stating one single-valued key, each supersedes the one of the latest earlier `valid_from`, whatever the value. Optional `settle` writes that proposal into the new memo as its `supersedes`, when the operator has set `RECALL_ASSISTANT_SETTLE_SUCCESSORS` (otherwise the call is refused): only when the writer named no `supersedes`, the caller has the read scope, no source security policy is configured, the memo is dated, RE-call's predicate table calls the predicate single-valued (spaces and hyphens in it read as underscores, so `phone number` is the table's `phone_number`), the one earlier memo it would supersede is the only memo holding the key, and that memo is an assistant memo file with no successor yet, indexed or not. The answer's `settle` is `{"settled": <memo id>}`, `{"settled": null}` (nothing to settle) or `{"declined": <reason>}` (`writer_named_supersedes`, `no_fact`, `unchecked`, `invalid`, `not_single_in_table`, `not_single_valued`, `undated`, `several_older_memos`, `other_memos_hold_key`, `not_assistant_memo`, `target_has_successor`, `target_missing`), and a declined call is written without the edge. Each settled memo is listed under `settled` in the folder's authorship ledger. With the surface on, `recall_search`, `recall_evidence`, `recall_current_facts` and `recall_apply_fact` answer in a compact view naming each hit by its memo id; the `assistant` preset serves exactly these six tools. Unset, none of this is registered. Scope `recall:write`. |
 | `recall_forget_memo` | Assistant surface: forget one memo of the memo folder by its id, retracting the facts whose only evidence it was and erasing their values from the fact ledger, then delete its file. `{deleted: 0}` for an id that names no memo there. Scope `recall:forget`. |
 
