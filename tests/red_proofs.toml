@@ -14619,6 +14619,18 @@ tests = ["tests/test_schema_migrations.py::test_generation_schema_check_names_th
 recorded = "2026-12-11"
 
 [[proof]]
+id = "schema-refuses-replica-only-fact-state-trigger"
+label = "the serving schema gate accepts a trigger that fires only on a replica"
+target = "recall/schema.py"
+symbol = "_validate_fact_state_schema"
+find = 'if not enabled or enabled[0] not in {"O", "A"}:'
+replace = 'if not enabled or enabled[0] == "D":'
+tests = ["tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-replica-only-trigger]"]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
 id = "schema-tenant-isolation-counts-permissive-policies-for-every-role"
 label = "the extra permissive policy check only counts policies granted to a role the checking session belongs to"
 target = "recall/schema.py"
@@ -14673,6 +14685,21 @@ tests = [
 ]
 expect = "did-not-raise"
 recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-validates-outbox-event-trigger"
+label = "the serving schema gate stops checking the outbox immutability trigger"
+target = "recall/schema.py"
+symbol = "_FACT_STATE_OBJECTS"
+find = '(("recall_fact_materialization_immutable_event", "recall_fact_materialization_outbox"),),'
+replace = "(),"
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-immutable-event-trigger]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift[outbox-replica-only-trigger]",
+]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-15"
 
 [[proof]]
 id = "scope-argument-is-replaced-with-read-scope"

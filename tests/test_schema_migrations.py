@@ -1169,8 +1169,25 @@ def test_serving_grants_name_the_table_as_the_migrator_folds_it():
             "ALTER TABLE recall_audit_events DISABLE TRIGGER recall_supersession_revision_insert",
             "ALTER TABLE recall_audit_events ENABLE TRIGGER recall_supersession_revision_insert",
         ),
+        (
+            "ALTER TABLE recall_fact_materialization_outbox DISABLE TRIGGER "
+            "recall_fact_materialization_immutable_event",
+            "ALTER TABLE recall_fact_materialization_outbox ENABLE TRIGGER "
+            "recall_fact_materialization_immutable_event",
+        ),
+        (
+            "ALTER TABLE recall_fact_materialization_outbox ENABLE REPLICA TRIGGER "
+            "recall_fact_materialization_immutable_event",
+            "ALTER TABLE recall_fact_materialization_outbox ENABLE TRIGGER "
+            "recall_fact_materialization_immutable_event",
+        ),
     ],
-    ids=["fact-current-rls", "supersession-revision-trigger"],
+    ids=[
+        "fact-current-rls",
+        "supersession-revision-trigger",
+        "outbox-immutable-event-trigger",
+        "outbox-replica-only-trigger",
+    ],
 )
 def test_serving_check_refuses_fact_state_drift(drift, undo):
     """CCA DAT-003: the fact and supersession tables are validated like every other table.
@@ -1179,6 +1196,9 @@ def test_serving_check_refuses_fact_state_drift(drift, undo):
     at 0029, 0030 or 0034): both parameter nodes of
     tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift fail on
     "DID NOT RAISE SchemaIncompatible".
+
+    red_proofs.toml#schema-validates-outbox-event-trigger
+    red_proofs.toml#schema-refuses-replica-only-fact-state-trigger
     """
     with _target() as table:
         apply_migrations(TEST_DSN, table=table, dim=DIM)
