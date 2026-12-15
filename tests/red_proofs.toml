@@ -19088,6 +19088,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "wizard-database-image-follows-the-moving-tag"
+label = "the wizard's database image follows pg18 across Debian releases"
+target = "recall/wizard/stack.py"
+symbol = "DB_IMAGE"
+find = 'DB_IMAGE = "pgvector/pgvector:pg18-bookworm"'
+replace = 'DB_IMAGE = "pgvector/pgvector:pg18"'
+tests = ["tests/test_wizard_stack.py::test_every_database_image_names_the_debian_release_it_stays_on"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "wizard-extras-codex-report-drops-kept"
 label = "the Codex report line leaves out the servers an earlier run registered"
 target = "recall/wizard/wiring.py"

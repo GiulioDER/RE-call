@@ -78,7 +78,7 @@ this as `docker-compose.yml`:
 ```yaml
 services:
   db:
-    image: pgvector/pgvector:pg18
+    image: pgvector/pgvector:pg18-bookworm
     environment:
       POSTGRES_USER: recall
       POSTGRES_PASSWORD: recall

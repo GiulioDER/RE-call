@@ -90,8 +90,10 @@ __all__ = [
 
 #: The image the database runs. Pinned to a major version because the data directory is not
 #: portable across them: a bump needs `pg_upgrade`, which is exactly what the mount point above is
-#: chosen to keep possible.
-DB_IMAGE = "pgvector/pgvector:pg18"
+#: chosen to keep possible. Pinned to a Debian release because text indexes are sorted by its C
+#: library: the plain `pg18` tag moved to trixie with pgvector 1.0.0 (2026-12-08), and PostgreSQL
+#: then asks for every text index of an existing database to be rebuilt.
+DB_IMAGE = "pgvector/pgvector:pg18-bookworm"
 
 #: Where the database lives. A named volume inside the Docker VM; see `compose_document` for the
 #: measured reason it is not a bind mount into the user's chosen directory.

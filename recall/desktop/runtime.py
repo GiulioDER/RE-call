@@ -802,7 +802,7 @@ class DockerRuntime(RuntimeManager):
         is not a step to take from inside the running app, so the page says where to get it instead.
 
         ⚠️ No `docker compose pull` first. The wizard's stack names its database by the moving tag
-        `pgvector/pgvector:pg18` (`recall.wizard.stack.DB_IMAGE`), so a pull fetched a newer build
+        `pgvector/pgvector:pg18-bookworm` (`recall.wizard.stack.DB_IMAGE`), so a pull fetched a newer build
         and `up` recreated the running database on it, while the button said "pinned images".
         `up` still pulls an image that is missing, which is all `stack.bring_up` asks for too
         (`--policy missing`).
