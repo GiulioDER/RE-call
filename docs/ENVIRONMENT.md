@@ -32,6 +32,7 @@ read the MCP registration, so apply those settings when running CLI searches or 
 | `RECALL_SUPERSESSION_PROPOSALS` | On | Controls local Lite proposal generation, MCP responses, and the prompt hook. `0`, `false`, `no` and `off` disable it. The refresh reports malformed values in `proposal_error` and skips proposals. Lite setup carries the explicit setting into the registered server and its project hook. A configured source policy disables local proposals. See [LITE](LITE.md). |
 | `RECALL_SQLITE_SNAPSHOT_ROOT` | Unset (off) | An existing directory whose `<tenant>/` subdirectories hold the SQLite snapshots `recall_sql_plan` may read; unset, the tool is not registered. A directory that does not exist stops the server at startup. Only the operator should place files there: the server reads them as given. Place unwritten copies: a database a process still writes to can have its `-wal` and `-shm` files recreated by a read. |
 | `RECALL_MCP_REPAIR_CHECKS` | `0` (off) | Registers `recall_repair_checks`. Accepts 1/true/yes/on, and 0/false/no/off or empty for off; any other value stops the server at startup. |
+| `RECALL_MCP_RECEIPT_SUM` | `0` (off) | Registers `recall_sum_receipt_items` when the configured tool surface includes it. Accepts the same boolean values as `RECALL_MCP_REPAIR_CHECKS`. |
 | `RECALL_STATED_FACT_SOURCES` | Unset: the folders refresh follows | Prefixes of the stored memo names whose stated facts are recorded, comma or space separated; `none` records none. On PostgreSQL it names URIs, absolute paths or paths under `RECALL_INDEX_ROOT`, and unset records none. An absolute path is matched after its symlinks are resolved, so name the folder the memos are stored under; a prefix that resolves elsewhere is logged as a warning. |
 | `RECALL_PROBE_REGISTRY` | Unset (no probes) | A TOML file of the probes `recall_observe_fact` may run, written by the operator; the server reads it on every call and refuses a malformed one. A probe runs as the server's own user, so it must be read-only. See [PROVENANCE_CONTROLLER](PROVENANCE_CONTROLLER.md#observations). |
 | `RECALL_LOCAL_PROBE_KEY_FILE` | Unset (signed observations refused) | The server's copy of the key `recall observe` signs local observations with (`~/.recall/probe.key` on the workstation, at least 32 bytes). Keep it readable by the server's user only. See [PROVENANCE_CONTROLLER](PROVENANCE_CONTROLLER.md#local-probes). |
@@ -375,14 +376,16 @@ OPENROUTER_API_KEY=
 # --- Which tools the MCP server serves ---
 # Unset serves the tools in `ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py` that are available
 # for this server's backend and configuration. `recall_decide_supersession` is available only on Lite. Under any preset, `recall_sql_plan` and
-# `recall_repair_checks` also need RECALL_SQLITE_SNAPSHOT_ROOT and RECALL_MCP_REPAIR_CHECKS, the
+# `recall_repair_checks` also need RECALL_SQLITE_SNAPSHOT_ROOT and RECALL_MCP_REPAIR_CHECKS;
+# `recall_sum_receipt_items` needs RECALL_MCP_RECEIPT_SUM. The
 # assistant tools need RECALL_ASSISTANT_MEMOS, and a lite store never serves recall_calibration_publish. Every tool definition is re-sent on every turn whether or not it is
 # ever called: measured 2026-08-27 on claude-haiku-4.5, when the server had 18 tools, about
 # 153 input tokens per tool per turn, so all 18 cost 5,727 input tokens against 3,731 for the
 # `search` preset. A read-only client pays for the indexing and calibration tools regardless,
 # because scopes gate EXECUTION and not LISTING.
 # Presets: `all`; `search` (recall_search, recall_evidence); `read` (those plus recall_related,
-# recall_current_state, recall_stats); `caller-model` (recall_sql_plan, recall_repair_checks).
+# recall_current_state, recall_stats); `caller-model` (recall_sql_plan, recall_repair_checks,
+# recall_sum_receipt_items).
 # Explicit tool names compose with presets, separated by commas or spaces. A name that is neither
 # a tool nor a preset REFUSES to start, rather than serving a smaller surface silently, and so does
 # a surface that keeps no tool once the tools this server does not serve are removed.
