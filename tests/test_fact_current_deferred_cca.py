@@ -132,7 +132,9 @@ def test_sec002_a_redaction_during_a_reconcile_leaves_no_erased_id_in_the_replay
 
 
 @requires_db
-def test_sec002_postgres_a_redaction_during_a_reconcile_leaves_no_erased_id_in_the_replay_reason() -> None:
+def test_sec002_postgres_a_redaction_during_a_reconcile_leaves_no_erased_id_in_the_replay_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """SEC-002 on PostgreSQL, with two connections. Rome supersedes Paris and is not filed yet. One
     connection reconciles in a transaction; after its first read of Rome's event, another erases
     Paris and commits. The test checks that the reconcile finishes, that it writes no row to the
@@ -142,6 +144,7 @@ def test_sec002_postgres_a_redaction_during_a_reconcile_leaves_no_erased_id_in_t
     """
     name = f"current-{uuid4().hex}"
     # A connection that waits for a lock of the other one fails instead of hanging.
+    monkeypatch.setattr("recall.fact_ledger.ERASURE_LOCK_WAIT_S", 3)
     dsn = make_conninfo(TEST_DSN, options="-c lock_timeout=3000")
     ledger = PostgresFactLedger(dsn, tenant_id=name)
     erased_id = apply(ledger, PARIS, "paris", now=NOW, tenant=name).fact_id
@@ -181,7 +184,7 @@ def test_sec002_postgres_a_redaction_during_a_reconcile_leaves_no_erased_id_in_t
 
 
 @pytest.fixture
-def repeatable_read_dsn() -> Iterator[str]:
+def repeatable_read_dsn(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     """`TEST_DSN` as a role of its own, whose transactions are REPEATABLE READ by default."""
     role = f"recall_snapshot_probe_{uuid4().hex[:12]}"
     with psycopg.connect(TEST_DSN, autocommit=True) as admin:
@@ -190,6 +193,7 @@ def repeatable_read_dsn() -> Iterator[str]:
         with psycopg.connect(TEST_DSN, autocommit=True) as admin:
             admin.execute(f"ALTER ROLE {role} SET default_transaction_isolation = 'repeatable read'")
         # A connection that waits for a lock of another one fails instead of hanging.
+        monkeypatch.setattr("recall.fact_ledger.ERASURE_LOCK_WAIT_S", 3)
         login = {"user": role, "password": "probe", "options": "-c lock_timeout=3000"}
         yield make_conninfo(**{**conninfo_to_dict(TEST_DSN), **login})
     finally:
@@ -334,7 +338,7 @@ def test_perf004_postgres_a_reconcile_issues_as_many_statements_for_many_keys_as
 
     class Counted(psycopg.Cursor[Any]):
         def execute(self, query: Any, *args: Any, **kwargs: Any) -> Counted:
-            (key_locks if "pg_advisory_xact_lock(" in str(query) else calls)[-1] += 1
+            (key_locks if "advisory_xact_lock(" in str(query) else calls)[-1] += 1
             return super().execute(query, *args, **kwargs)
 
         def executemany(self, *args: Any, **kwargs: Any) -> None:

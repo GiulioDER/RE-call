@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from typing import Any, cast, get_args
 
 from recall import eval_clock
-from recall.evidence import evidence_source_digest
+from recall.evidence import evidence_card_for_hit
 from recall.observability import get_logger
 from recall.supersession import reference_path_key, reference_stem_key
 from recall.types import (
@@ -1316,71 +1316,13 @@ def _decision_code(value: str) -> DecisionCode:
         return DecisionCode.LEDGER_UNAVAILABLE
 
 
-def _evidence_links(
-    graph: Mapping[str, object], metadata: Mapping[str, object], key: str
-) -> tuple[str, ...]:
-    values: list[str] = []
-    raw_values = [graph.get(key, metadata.get(key, ()))]
-    if key == "authored_supersedes":
-        raw_values.append(metadata.get("supersedes"))
-    for raw in raw_values:
-        if isinstance(raw, str):
-            raw = (raw,)
-        if isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
-            values.extend(item for item in raw if isinstance(item, str) and item)
-    return tuple(dict.fromkeys(values))
-
-
 def cards_from_trusted_result(result: Any, *, selected_only: bool = True) -> tuple[EvidenceCard, ...]:
     """Build write cards from ok hits with complete identity and structured fact support."""
-    cards: list[EvidenceCard] = []
-    rank = 0
-    for hit in result.hits:
-        if hit.verdict != "ok":
-            continue
-        rank += 1
-        if selected_only and hasattr(result, "selected_chunk_ids") and hit.chunk.id not in result.selected_chunk_ids:
-            continue
-        metadata = hit.chunk.metadata or {}
-        graph = metadata.get("recall_graph", {})
-        if not isinstance(graph, Mapping):
-            graph = {}
-        # One malformed authored fact (no subject, a bad date) is skipped, as `recall.evidence`
-        # skips it; it raised out of the public `recall.cards_from_trusted_result` and discarded
-        # every card of the result (2026-11-04 hunt, CODE-001).
-        facts: list[AtomicFact] = []
-        raw_facts = graph.get("facts", metadata.get("facts", []))
-        for item in raw_facts if isinstance(raw_facts, Sequence) and not isinstance(raw_facts, str) else ():
-            if isinstance(item, Mapping):
-                try:
-                    facts.append(AtomicFact.from_payload(item))
-                except (TypeError, ValueError, KeyError):
-                    continue
-        file_name = hit.provenance.file or hit.chunk.source
-        card = EvidenceCard(
-            card_id="",
-            chunk_id=hit.chunk.id,
-            source=file_name,
-            source_digest=evidence_source_digest(hit.chunk),
-            valid_from=hit.validity.valid_from,
-            valid_until=hit.validity.valid_until,
-            first_indexed_at=hit.provenance.first_indexed_at or hit.provenance.indexed_at,
-            indexed_at=hit.provenance.indexed_at,
-            tenant_id=result.tenant_id or "legacy",
-            generation_id=result.generation_id or result.diagnostics.index_generation,
-            pipeline_fingerprint=result.pipeline_fingerprint,
-            corpus_fingerprint=result.corpus_fingerprint,
-            calibration_id=result.calibration_id,
-            calibration_status=result.calibration_status,
-            trust_state=result.trust_state,
-            verdict=hit.verdict,
-            confidence=hit.confidence,
-            rank=rank,
-            supersession_links=_evidence_links(graph, metadata, "authored_supersedes"),
-            contradiction_links=_evidence_links(graph, metadata, "authored_contradicts"),
-            support_refs=_evidence_links(graph, metadata, "support_refs"),
-            structured_facts=tuple(facts),
-        )
-        if card.has_usable_support:
-            cards.append(card)
-    return tuple(cards)
+    selected = getattr(result, "selected_chunk_ids", None) if selected_only else None
+    ok = [hit for hit in result.hits if hit.verdict == "ok"]
+    cards = (
+        evidence_card_for_hit(result, hit, rank)
+        for rank, hit in enumerate(ok, start=1)
+        if selected is None or hit.chunk.id in selected
+    )
+    return tuple(card for card in cards if card is not None)

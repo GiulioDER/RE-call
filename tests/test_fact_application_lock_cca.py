@@ -16,8 +16,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from recall import stated_facts
-from recall.fact_current import PostgresTables
-from recall.fact_ledger import PostgresFactLedger, fact_erasure_lock
+from recall.fact_ledger import PostgresFactLedger, fact_current_lock, fact_erasure_lock
 from recall.fact_retraction import FACT_WRITE_DSN_ENV
 from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import (
@@ -45,7 +44,7 @@ Lock = Callable[[psycopg.Connection, str], None]
 
 
 def _rebuild_lock(conn: psycopg.Connection, name: str) -> None:
-    PostgresTables(conn, name).lock_tenant(exclusive=True)
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (fact_current_lock(name),))
 
 
 def _erasure_lock(conn: psycopg.Connection, name: str) -> None:
