@@ -320,10 +320,11 @@ class FactMaterializationOutbox(Protocol):
         now: datetime | None = None,
     ) -> tuple[FactEvent, ...]: ...
 
-    def leased_event(self, event_id: str, lease_token: str | None) -> FactEvent | None:
+    def leased_event(self, event_id: str, lease_token: str) -> FactEvent | None:
         """The event as stored now, carrying `lease_token`, or None when that token holds no lease on it.
 
-        A claim returns a copy, and an erase may rewrite or delete the row afterwards."""
+        A claim returns a copy, and an erase may rewrite or delete the row afterwards. So `claim` must
+        give every event a `lease_token` of its own."""
         ...
 
     def mark_applied(self, *, tenant_id: str, event_id: str, lease_token: str | None = None) -> None: ...
@@ -341,6 +342,8 @@ class MaterializationRecovery:
         outbox: FactMaterializationOutbox,
         materializer: FactMaterializer,
     ) -> None:
+        if not callable(getattr(outbox, "leased_event", None)):
+            raise TypeError("outbox must implement leased_event")
         self.tenant_id = tenant_id
         self.outbox = outbox
         self.materializer = materializer
@@ -351,6 +354,8 @@ class MaterializationRecovery:
             raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
         delivered = 0
         for claimed in self.outbox.claim(tenant_id=self.tenant_id, limit=limit, now=now):
+            if claimed.lease_token is None:
+                raise ValueError("outbox claimed an event without a lease token")
             # Not the claimed copy: it still holds what an erase since the claim took from the row.
             event = self.outbox.leased_event(claimed.event_id, claimed.lease_token)
             if event is None:

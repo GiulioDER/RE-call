@@ -411,9 +411,9 @@ class InMemoryMaterializationOutbox:
             state = self._state.get(event_id)
             return state[0] if state is not None else None
 
-    def leased_event(self, event_id: str, lease_token: str | None) -> FactEvent | None:
+    def leased_event(self, event_id: str, lease_token: str) -> FactEvent | None:
         with self._lock:
-            if lease_token is None or self._lease_tokens.get(event_id) != lease_token:
+            if self._lease_tokens.get(event_id) != lease_token:
                 return None
             return replace(self._events[event_id], lease_token=lease_token)
 
@@ -502,7 +502,7 @@ class SQLiteMaterializationOutbox:
             ).fetchone()
         return str(row[0]) if row else None
 
-    def leased_event(self, event_id: str, lease_token: str | None) -> FactEvent | None:
+    def leased_event(self, event_id: str, lease_token: str) -> FactEvent | None:
         with self._lock:
             row = self._conn.execute(
                 "SELECT event FROM recall_fact_materialization_outbox "

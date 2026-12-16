@@ -156,8 +156,9 @@ attempted events first, and the oldest first among equals, so events that keep f
 back newer ones. A process crash after
 claiming is recoverable when the lease expires. The controller enqueues and claims the event before
 calling the materializer, so a successful replay never creates a second fact event.
-An outbox of your own must implement `leased_event(event_id, lease_token)`: the event as it stores it
-now, or None when that token holds no lease on it.
+An outbox of your own must give every event it claims a `lease_token`, and implement
+`leased_event(event_id, lease_token)`: the event as it stores it now, or None when that token holds no
+lease on it. `MaterializationRecovery` refuses an outbox without them.
 An event ID names one immutable snapshot: re-enqueueing that ID with a different tenant or event
 payload is refused by the durable outbox adapters. For a tenant that had a redaction, the PostgreSQL
 outbox, and a `SQLiteMaterializationOutbox` in a lite store's own file, also refuse an event the ledger
@@ -177,7 +178,8 @@ events again and repeat the call. The pass reads each event from the outbox agai
 and skips one it no longer holds the lease of. So an event erased while the pass runs is not delivered,
 one that lost only an evidence card never arrives with that card, and the rest of the pass goes on. The
 one being delivered at that moment may still arrive with what was erased; if the erase took the event
-from the outbox, it is not counted. A pass over a SQLite outbox in a file of its own cannot see the erase. Reopen a
+from the outbox, it is not counted, and if another worker has queued it again by then, the pass ends
+with `ValueError`. A pass over a SQLite outbox in a file of its own cannot see the erase. Reopen a
 `SQLiteFactLedger` that was held open before each `reconcile(ledger.events)`: its `events` do not show
 what another handle committed since it loaded them.
 

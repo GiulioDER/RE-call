@@ -6042,7 +6042,7 @@ label = "the in-memory outbox returns an event to a worker that lost its lease"
 target = "recall/fact_ledger_local.py"
 symbol = "InMemoryMaterializationOutbox.leased_event"
 find = '''
-            if lease_token is None or self._lease_tokens.get(event_id) != lease_token:
+            if self._lease_tokens.get(event_id) != lease_token:
 '''
 replace = '''
             if event_id not in self._events:
@@ -12178,6 +12178,21 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "materialization-pass-claims-from-an-outbox-without-leased-event"
+label = "a delivery pass claims from an outbox that cannot return the stored event"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.__init__"
+find = '''
+        if not callable(getattr(outbox, "leased_event", None)):
+            raise TypeError("outbox must implement leased_event")
+'''
+replace = ''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_pass_refuses_an_outbox_whose_lease_it_cannot_check[no-leased-event]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "materialization-pass-delivers-an-event-erased-since-the-claim"
 label = "a delivery pass sends a claimed event whose value was erased before its turn"
 target = "recall/provenance_ledger.py"
@@ -12226,6 +12241,21 @@ replace = '''
 '''
 tests = [
     "tests/test_fact_outbox_erasure.py::test_a_lease_lost_to_another_worker_still_stops_the_pass",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "materialization-pass-skips-an-event-without-a-token"
+label = "a delivery pass passes over an event claimed without a lease token"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.run_once"
+find = '''
+            if claimed.lease_token is None:
+                raise ValueError("outbox claimed an event without a lease token")
+'''
+replace = ''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_pass_refuses_an_outbox_whose_lease_it_cannot_check[no-token]",
 ]
 recorded = "2026-12-16"
 
