@@ -67,6 +67,7 @@ from recall.fact_projection import (  # re-exported: moved verbatim, same object
     RETRACTION_REQUEST_PREFIX as RETRACTION_REQUEST_PREFIX,
     RetractionKey as RetractionKey,
     STATED_REQUEST_PREFIX as STATED_REQUEST_PREFIX,
+    SUPERSESSION_EVENT_SUFFIX as SUPERSESSION_EVENT_SUFFIX,
     SUPERSESSION_REQUEST_SUFFIX as SUPERSESSION_REQUEST_SUFFIX,
     WITHDRAWAL_REQUEST_PREFIX as WITHDRAWAL_REQUEST_PREFIX,
     withdrawn_event_ids as withdrawn_event_ids,
@@ -124,9 +125,6 @@ from recall.fact_observations import Observation, contradiction, refuted_ids
 #: The writer and policy version of the events the stated path appends.
 STATED_WRITER = "recall_stated"
 STATED_POLICY_VERSION = "stated-facts-v1"
-
-#: The suffix of the `superseded` event's id after its assertion's (`supersession_ids`).
-SUPERSESSION_EVENT_SUFFIX = "_sup"
 
 
 def supersession_ids(event_id: str, request_id: str) -> tuple[str, str]:
@@ -332,6 +330,48 @@ def project_candidates(
     )
 
 
+def assertion_is_duplicate(
+    candidates: Sequence[FactEvent],
+    fact: AtomicFact,
+    supersedes_fact_ids: Sequence[str],
+    absent: frozenset[str] = frozenset(),
+    *,
+    history: Sequence[FactEvent],
+    stated: bool = False,
+    index: FactSupersession | None = None,
+    moment: datetime | None = None,
+) -> bool:
+    """Whether `fact` repeats a current candidate; refuses one it contradicts without superseding.
+
+    The decision every ledger makes before it appends an `asserted` event, so that PostgreSQL and
+    a lite store decide the same application the same way. A fact in `absent` (its memos are
+    not served now) still makes a re-application a DUPLICATE, so it is never listed twice when its
+    memo returns, but it is never a conflict: a deleted memo cannot block a new value.
+
+    `stated` is the path a memo's own facts take (`recall.stated_facts`): a disagreement is
+    recorded, not refused, and the projection lists both values as contested
+    (`recall.provenance_controller.split_contested`).
+
+    A repeat is a DUPLICATE only when it adds nothing (`repeats_assertion`). A conflict is judged
+    over `history` as if `fact` were already recorded (`unresolved_conflicts`), the rule the
+    controller refuses on; `index` is that history's supersession index, when the caller has it.
+    The fallback that judged `candidates` alone was unreachable once every ledger passed its
+    history, and was removed (2026-10-21 audit, CODE-003).
+    """
+    if repeats_assertion(candidates, fact, supersedes_fact_ids):
+        return True
+    if stated:
+        return False
+    if unresolved_conflicts(history, fact, supersedes_fact_ids, absent, moment=moment, index=index):
+        raise ValueError(DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION)
+    return False
+
+
+def decision_event_type(decision_code: str) -> str:
+    """A refusal is `abstained` when fresh evidence was insufficient, `rejected` otherwise."""
+    return "abstained" if decision_code == DecisionCode.FRESH_SEARCH_INSUFFICIENT else "rejected"
+
+
 class InMemoryFactLedger:
     """Reference ledger used by local workflows and deterministic tests."""
 
@@ -426,7 +466,11 @@ class InMemoryFactLedger:
             index = fact_supersession(history)
             candidates = project_candidates(history, index=index)
             now = ordered_after(now or datetime.now(UTC), history, fact)
-            if repeats_assertion(candidates, fact, supersedes_fact_ids):
+            absent = absent_fact_ids(history, served, now) | refuted
+            if assertion_is_duplicate(
+                candidates, fact, supersedes_fact_ids, absent, stated=stated, index=index,
+                history=history, moment=now,
+            ):
                 event = self._event(
                     event_type="asserted",
                     tenant_id=tenant_id,
@@ -442,14 +486,6 @@ class InMemoryFactLedger:
                 self._events.append(event)
                 self._by_request[(tenant_id, request_id)] = event
                 return LedgerApplyResult(event, duplicate=True)
-            # A fact whose memos the store no longer serves is a DUPLICATE above (a re-application
-            # must not list it twice) but never a conflict: a deleted memo cannot block a new value.
-            absent = absent_fact_ids(history, served, now) | refuted
-            # A stated fact that disagrees is recorded, not refused (`assertion_is_duplicate`).
-            if not stated and unresolved_conflicts(
-                history, fact, supersedes_fact_ids, absent, moment=now, index=index
-            ):
-                raise ValueError(DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION)
             event = self._event(
                 event_type="asserted",
                 tenant_id=tenant_id,
@@ -494,7 +530,7 @@ class InMemoryFactLedger:
             if prior is not None:
                 return prior
             event = self._event(
-                event_type="rejected" if decision_code != DecisionCode.FRESH_SEARCH_INSUFFICIENT else "abstained",
+                event_type=decision_event_type(decision_code),
                 tenant_id=tenant_id,
                 generation_id=generation_id,
                 request_id=request_id,

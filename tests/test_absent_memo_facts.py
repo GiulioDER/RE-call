@@ -139,7 +139,7 @@ def test_z2_a_fact_stays_while_any_of_its_memos_is_served(store: LiteStore, fold
 def test_z3_a_hidden_fact_does_not_block_a_new_value(store: LiteStore, folder: Path) -> None:
     """Node tests/test_absent_memo_facts.py::test_z3_a_hidden_fact_does_not_block_a_new_value.
 
-    Red, mutation of `assertion_is_duplicate` (recall/fact_ledger.py) ignoring `absent` in its
+    Red, mutation of `assertion_is_duplicate` (recall/provenance_controller.py) ignoring `absent` in its
     conflict test: the lite ledger refuses inside its append, and it fails on "a hidden value still
     contradicts the new one: CONTRADICTION_WITHOUT_SUPERSESSION". Against #931's tip the
     controller has no served lookup, so this test applies without one and fails the same way.

@@ -66,7 +66,7 @@ def _append(ledger: object, tenant: str, fact: AtomicFact, source: str, request_
 def test_l1_a_stated_disagreement_appends_on_a_lite_ledger(store: LiteStore) -> None:
     """Node tests/test_stated_facts_ledger.py::test_l1_a_stated_disagreement_appends_on_a_lite_ledger.
 
-    Red, mutation of `assertion_is_duplicate` (recall/fact_ledger.py): delete its `if stated:
+    Red, mutation of `assertion_is_duplicate` (recall/provenance_controller.py): delete its `if stated:
     return False` branch. Fails on "a stated disagreement was refused: CONTRADICTION_WITHOUT_SUPERSESSION".
     """
     ledger = LiteFactLedger(store)

@@ -2,6 +2,7 @@
 import json
 import sqlite3
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
@@ -18,14 +19,16 @@ from recall.fact_ledger import (
     PostgresFactLedger,
     PostgresMaterializationOutbox,
     SQLiteMaterializationOutbox,
+    assertion_event_id,
     connect_tenant,
 )
 from recall.fact_ledger_records import _event_to_payload
 from recall.provenance_cards import PostgresEvidenceCardStore
-from recall.provenance_controller import FactApplicationRequest, ProvenanceController
+from recall.provenance_controller import DecisionCode, FactApplicationRequest, ProvenanceController
 from recall.provenance_ledger import FactMaterializationOutbox, MaterializationRecovery
 from tests.conftest import TEST_DSN, requires_db
-from tests.test_provenance_controller import NOW, fact
+from tests.test_fact_ledger_requests import _wait_until_blocked
+from tests.test_provenance_controller import NOW, card, fact
 from tests.test_provenance_postgres import _fixture
 
 
@@ -210,6 +213,62 @@ def test_the_earlier_instant_is_claimed_first_whatever_its_offset(
     assert claimed == ["event-b", "event-a"]
 
 
+def _last_error(outbox: FactMaterializationOutbox, event_id: str) -> str | None:
+    """The delivery error `outbox` keeps for the event."""
+    if isinstance(outbox, InMemoryMaterializationOutbox):
+        return outbox._state[event_id][3]
+    query = "SELECT last_error FROM recall_fact_materialization_outbox WHERE event_id = "
+    if isinstance(outbox, SQLiteMaterializationOutbox):
+        return outbox._conn.execute(f"{query}?", (event_id,)).fetchone()[0]
+    assert isinstance(outbox, PostgresMaterializationOutbox)
+    with outbox._connections.borrow() as conn:
+        row = conn.execute(f"{query}%s", (event_id,)).fetchone()
+    assert row is not None
+    return row[0]
+
+
+@every_outbox
+def test_a_claim_is_bounded_by_the_shared_limit(
+    tmp_path: Path, open_outbox: Callable[[Path, str], FactMaterializationOutbox], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every adapter checks, and names, the one limit `MaterializationRecovery` checks.
+
+    See red_proofs.toml#fact-ledger-memory-outbox-copies-the-claim-limit,
+    red_proofs.toml#fact-ledger-postgres-outbox-copies-the-claim-limit and
+    red_proofs.toml#fact-ledger-sqlite-outbox-copies-the-claim-limit.
+    """
+    tenant = f"limit-{uuid4().hex}"
+    outbox = open_outbox(tmp_path, tenant)
+    monkeypatch.setattr(f"{type(outbox).__module__}.MAX_OUTBOX_CLAIM_LIMIT", 2, raising=False)
+    refusals: list[str | None] = []
+    for limit in (2, 3):
+        try:
+            outbox.claim(tenant_id=tenant, limit=limit, now=NOW)
+        except ValueError as error:
+            refusals.append(str(error))
+        else:
+            refusals.append(None)
+    assert refusals == [None, "limit must be between 1 and 2"]
+
+
+@every_outbox
+def test_a_delivery_error_is_cut_at_the_shared_length(
+    tmp_path: Path, open_outbox: Callable[[Path, str], FactMaterializationOutbox], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every adapter keeps as much of an error as `MAX_OUTBOX_ERROR_CHARS` says.
+
+    See red_proofs.toml#fact-ledger-memory-outbox-copies-the-error-length,
+    red_proofs.toml#fact-ledger-postgres-outbox-copies-the-error-length and
+    red_proofs.toml#fact-ledger-sqlite-outbox-copies-the-error-length.
+    """
+    tenant, event_id = f"error-{uuid4().hex}", f"evt_{uuid4().hex}"
+    outbox = open_outbox(tmp_path, tenant)
+    monkeypatch.setattr(f"{type(outbox).__module__}.MAX_OUTBOX_ERROR_CHARS", 7, raising=False)
+    outbox.enqueue(_event(tenant, event_id))
+    refusal = _mark(outbox, "failed", tenant_id=tenant, lease_token=None, event_id=event_id)
+    assert (refusal, _last_error(outbox, event_id)) == (None, "OSError")
+
+
 #: Rome's offset in summer, fixed so a test needs no time zone database.
 ROME = timezone(timedelta(hours=2))
 
@@ -302,6 +361,103 @@ def test_a_changed_event_under_a_stored_id_is_refused(
     changed = (replace(event, fact=fact("team:security")), replace(event, created_at=NOW + timedelta(seconds=1)))
     refusals = [_enqueue(outbox, item) for item in (event, *changed)]
     assert refusals == [None, *[f"materialization event collision for {event_id}"] * 2]
+
+
+def _queued(tenant_id: str, event_id: str) -> tuple[object, ...] | None:
+    """The whole PostgreSQL outbox row `tenant_id` holds under `event_id`, or None."""
+    conn = connect_tenant(TEST_DSN, tenant_id, 15000)
+    try:
+        return conn.execute(
+            "SELECT * FROM recall_fact_materialization_outbox WHERE tenant_id = %s AND event_id = %s",
+            (tenant_id, event_id),
+        ).fetchone()
+    finally:
+        conn.close()
+
+
+@requires_db
+def test_postgres_refuses_an_event_id_another_tenant_holds() -> None:
+    """One id names one event in the whole table, and the refusal does not say who holds it.
+
+    See red_proofs.toml#fact-ledger-postgres-outbox-drops-another-tenants-id.
+    """
+    holder, other, event_id = f"holder-{uuid4().hex}", f"other-{uuid4().hex}", f"evt_{uuid4().hex}"
+    first, second = (PostgresMaterializationOutbox(TEST_DSN, tenant_id=tenant) for tenant in (holder, other))
+    accepted = [_enqueue(first, _event(holder, event_id)) for _ in range(2)]
+    held = _queued(holder, event_id)
+    refusal = _enqueue(second, _event(other, event_id))
+    assert (accepted, refusal) == ([None, None], f"materialization event collision for {event_id}")
+    assert held is not None
+    assert (_queued(holder, event_id), _queued(other, event_id)) == (held, None)
+    assert _enqueue(second, _event(other, f"evt_{uuid4().hex}")) is None
+
+
+@requires_db
+@pytest.mark.parametrize("subject,refused", [
+    pytest.param("service:web", True, id="another-event"), pytest.param("service:api", False, id="same-event"),
+])
+def test_an_enqueue_racing_an_uncommitted_one_is_told_whose_event_is_queued(subject: str, refused: bool) -> None:
+    """The second writer cannot see the first's row until it commits, and then compares it.
+
+    See red_proofs.toml#fact-ledger-postgres-outbox-drops-a-racing-event.
+    """
+    tenant, event_id = f"race-{uuid4().hex}", f"evt_{uuid4().hex}"
+    outbox, event = PostgresMaterializationOutbox(TEST_DSN, tenant_id=tenant), _event(tenant, event_id)
+    assert event.fact is not None
+    second = replace(event, fact=replace(event.fact, subject=subject))
+    first = connect_tenant(TEST_DSN, tenant, 15000)
+    try:
+        with ThreadPoolExecutor(1) as pool, psycopg.connect(TEST_DSN, autocommit=True) as observer:
+            with first.transaction():
+                outbox._enqueue_in_transaction(first, event)
+                following = pool.submit(_enqueue, outbox, second)
+                _wait_until_blocked(observer, first.info.backend_pid, following)
+                assert not following.done()
+            refusal = following.result(30)
+    finally:
+        first.close()
+    assert refusal == (f"materialization event collision for {event_id}" if refused else None)
+    assert [item.fact for item in outbox.claim(tenant_id=tenant, now=NOW)] == [event.fact]
+
+
+@requires_db
+@pytest.mark.parametrize("value", [
+    pytest.param('a\\u0000b "quoted" \\ \n\t\x01', id="escaped-text"), pytest.param("e\u0301", id="decomposed"),
+    pytest.param(-0.0, id="negative-zero"), pytest.param(1e300, id="exponent"), pytest.param(5e-324, id="tiny"),
+    pytest.param(1.0, id="whole-float"), pytest.param({"b": [1, None, True], "a": {}}, id="nested"),
+])
+def test_a_value_jsonb_respells_is_still_the_event_that_was_queued(value: object) -> None:
+    """Control: the stored payload of an ordinary enqueue reads back as its event, card included."""
+    tenant, event_id = f"spelling-{uuid4().hex}", f"evt_{uuid4().hex}"
+    claim = replace(fact("x"), object=value, context={"value": value})
+    event = replace(_event(tenant, event_id), fact=claim, evidence_cards=(card(claim),))
+    outbox = PostgresMaterializationOutbox(TEST_DSN, tenant_id=tenant)
+    assert [_enqueue(outbox, event) for _ in range(2)] == [None, None]
+    assert [item.fact for item in outbox.claim(tenant_id=tenant, now=NOW)] == [claim]
+
+
+@requires_db
+def test_an_application_whose_event_cannot_be_queued_asserts_nothing() -> None:
+    """The append and its delivery share a transaction, so the refused delivery takes the fact with it.
+
+    See red_proofs.toml#fact-ledger-postgres-outbox-drops-another-tenants-id.
+    """
+    tenant, generation, claim, card = _fixture()
+    request_id, holder = f"request-{uuid4().hex}", f"holder-{uuid4().hex}"
+    event_id = assertion_event_id(tenant, claim, request_id)
+    PostgresMaterializationOutbox(TEST_DSN, tenant_id=holder).enqueue(_event(holder, event_id))
+    cards = PostgresEvidenceCardStore(TEST_DSN, tenant_id=tenant)
+    cards.put((card,))
+    ledger, sink = PostgresFactLedger(TEST_DSN, tenant_id=tenant), _RefusingSink()
+    decision = ProvenanceController(
+        tenant_id=tenant, generation_id=generation, cards=cards, ledger=ledger,
+        source_digest_for=lambda _card: "digest", materializer=sink,
+        materialization_outbox=PostgresMaterializationOutbox(TEST_DSN, tenant_id=tenant),
+        now=lambda: NOW, writer="collision-test",
+    ).apply_fact(FactApplicationRequest(claim, (card.card_id,), request_id))
+    assert (decision.code, [event.event_type for event in ledger.events], sink.offered) == (
+        DecisionCode.LEDGER_UNAVAILABLE, ["rejected"], [],
+    )
 
 
 @requires_db

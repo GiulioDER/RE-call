@@ -46,6 +46,8 @@ from recall.fact_ledger import (
     withdrawal_ids,
     supersession_ids,
 )
+from recall.fact_ledger_local import SQLITE_FACT_LEDGER_NO_REPLACE_DDL
+from recall.fact_ledger_records import refuse_foreign_cards
 from recall.lite.store import LiteStore
 from recall.observability import get_logger
 from recall.provenance_cards import (
@@ -173,10 +175,10 @@ def _admit_retraction(store: LiteStore) -> None:
     keeping its rows.
 
     SQLite cannot alter a CHECK, so the table is renamed, recreated from the current DDL, refilled
-    and the old one dropped; the append-only triggers are recreated with it. A row the current
-    CHECKs refuse (a file older than the fact-shape CHECK can hold one) rolls the whole rebuild
-    back: the ledger stays as it was and serves as before, and only a retraction fails, which
-    `recall_forget` reports.
+    and the old one dropped; its update and delete triggers are recreated with it, and the next
+    append adds the one that refuses a REPLACE. A row the current CHECKs refuse (a file older than
+    the fact-shape CHECK can hold one) rolls the whole rebuild back: the ledger stays as it was and
+    serves as before, and only a retraction fails, which `recall_forget` reports.
     """
     old = FACT_LEDGER_TABLE + "_before_retraction"
     try:
@@ -299,7 +301,9 @@ class LiteFactLedger:
         now: datetime,
         policy_version: str = CONTROLLER_POLICY_VERSION,
     ) -> FactEvent:
+        refuse_foreign_cards(event_type, self.tenant_id, generation_id, cards)
         fact_id = fact_identity(fact) if fact else None
+        self._store._conn.execute(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)
         self._store._conn.execute(
             f"INSERT INTO {FACT_LEDGER_TABLE} ({LEDGER_COLUMNS}, fact_id) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

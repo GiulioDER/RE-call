@@ -18,11 +18,10 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from recall.fact_ledger import SQLITE_REDACTION_SESSION_DDL
+from recall.fact_ledger import SQLITE_REDACTION_SESSION_DDL, connect_tenant
 from recall.fact_ledger_local import _immediate_transaction
 from recall.provenance_controller import EvidenceCardStore, evidence_card_from_payload
 from recall.provenance_json import encode_jsonb
-from recall.store import TENANT_GUC
 from recall.types import EvidenceCard, RedactedEvidenceCard
 
 
@@ -202,10 +201,7 @@ class PostgresEvidenceCardStore:
         self._held: psycopg.Connection | None = None
 
     def _connect(self) -> psycopg.Connection:
-        conn = psycopg.connect(self.dsn, autocommit=True, connect_timeout=10)
-        conn.execute(f"SELECT set_config('{TENANT_GUC}', %s, false)", (self.tenant_id,))
-        conn.execute(f"SET statement_timeout = {int(self.statement_timeout_ms)}")
-        return conn
+        return connect_tenant(self.dsn, self.tenant_id, self.statement_timeout_ms)
 
     def put(self, cards: Iterable[EvidenceCard]) -> None:
         """Insert cards idempotently, rejecting an identity collision with different content."""

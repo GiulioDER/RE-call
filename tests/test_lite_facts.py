@@ -25,9 +25,11 @@ from pathlib import Path
 import pytest
 
 from recall.lite import LiteStore
+from recall.lite import facts as lite_facts
 from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
 from recall.provenance_controller import DecisionCode, FactApplicationRequest, ProvenanceController
-from recall.types import AtomicFact, EvidenceCard
+from recall.types import AtomicFact, Chunk, EvidenceCard
+from recall_mcp.lifecycle import forget_memory
 from tests.fact_fixtures import COFFEE, NOW, TEA, evidence_card
 
 def card_for(fact: AtomicFact, *, chunk: str = "c1", source: str = "memo.md") -> EvidenceCard:
@@ -186,3 +188,64 @@ def test_f10_a_refusal_without_its_fact_is_refused(store: LiteStore) -> None:
     except sqlite3.IntegrityError:
         pass
     assert ledger.events == (), "a rejected event with no fact was stored"
+
+
+def test_a_fact_is_retracted_in_the_generation_of_its_cards(store: LiteStore) -> None:
+    """A memo forgotten after a newer generation recorded facts still retracts what it stated
+    (`red_proofs.toml#fact-ledger-lite-retraction-takes-the-newest-generation`)."""
+    ledger = LiteFactLedger(store)
+    cards = LiteEvidenceCardStore(store)
+    old = card_for(TEA)
+    cards.put((old,))
+    assert controller(store, cards).apply_fact(FactApplicationRequest(TEA, (old.card_id,), "r1")).allowed
+    ledger.record_decision(
+        tenant_id=store.tenant, generation_id="g2", request_id="r2", writer="lite-test",
+        decision_code="UNSUPPORTED_CLAIM", fact=COFFEE, now=NOW,
+    )
+    refused = None
+    try:
+        ledger.retract_forgotten(
+            tenant_id=store.tenant, touched=lambda card: card.source == "memo.md",
+            gone=lambda card: card.source == "memo.md", now=NOW,
+        )
+    except ValueError as error:
+        refused = str(error)
+    retracted = [
+        (event.generation_id, event.evidence_cards) for event in ledger.events if event.event_type == "retracted"
+    ]
+    assert (refused, retracted) == (None, [("g1", (old,))])
+
+
+@pytest.mark.parametrize("whose", [
+    pytest.param({"tenant": "other", "generation": "g1"}, id="tenant"),
+    pytest.param({"tenant": "default", "generation": "g2"}, id="generation"),
+])
+def test_a_memo_is_forgotten_whose_stored_event_holds_a_foreign_card(
+    store: LiteStore, monkeypatch: pytest.MonkeyPatch, whose: dict[str, str]
+) -> None:
+    """An event an older version stored is retracted and its value erased
+    (`red_proofs.toml#fact-ledger-lite-retraction-refuses-a-stored-foreign-card`)."""
+    fact = AtomicFact(namespace="memory", subject="user", predicate="flower", object="heliotrope")
+    store.upsert([Chunk("chunk-memo", "/notes/memo.md", "text", {"file": "memo.md"})], [[1.0] + [0.0] * 7])
+    own = card_for(fact, chunk="chunk-memo")
+    LiteEvidenceCardStore(store).put((own,))
+    ledger = LiteFactLedger(store)
+    with monkeypatch.context() as older:
+        older.setattr(lite_facts, "refuse_foreign_cards", lambda *_: None)
+        with store._write():
+            ledger._insert(
+                event_id="evt_" + "0" * 32, event_type="asserted", generation_id="g1", fact=fact,
+                cards=(own, evidence_card(fact, chunk="chunk-memo", source="memo.md", **whose)),
+                supersedes_fact_ids=(), request_id="r1", writer="lite-test",
+                decision_code=DecisionCode.APPLIED, now=NOW,
+            )
+
+    result = forget_memory(store, ["memo.md"])
+
+    assert (result.facts_retracted, result.facts_redacted) == (1, 1)
+    assert sorted(event.event_type for event in ledger.events) == ["asserted", "retracted"]
+    stored = [
+        str(tuple(row)) for table in ("recall_fact_ledger_events", "recall_evidence_cards")
+        for row in store._conn.execute(f"SELECT * FROM {table}")
+    ]
+    assert len(stored) == 3 and not any("heliotrope" in row for row in stored)

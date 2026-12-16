@@ -50,6 +50,8 @@ from recall.fact_projection import (
 from recall.provenance_controller import (
     CONTROLLER_POLICY_VERSION,
     CONTROLLER_SCHEMA_VERSION,
+    MAX_OUTBOX_CLAIM_LIMIT,
+    MAX_OUTBOX_ERROR_CHARS,
     DecisionCode,
     FactEvent,
     InMemoryFactLedger as InMemoryFactLedger,
@@ -57,15 +59,14 @@ from recall.provenance_controller import (
     FactApplicationPermit,
     _consume_permit,
     _as_utc,
-    FactSupersession,
     ServedSources,
     absent_fact_ids,
+    assertion_is_duplicate as assertion_is_duplicate,
+    decision_event_type as decision_event_type,
     fact_supersession,
     ordered_after,
     project_candidates,
     project_current,
-    repeats_assertion,
-    unresolved_conflicts,
     replays_request,
     RETRACTION_REQUEST_PREFIX,
     SUPERSESSION_REQUEST_SUFFIX,
@@ -83,6 +84,11 @@ def fact_key_lock(tenant_id: str, key: str) -> str:
     """The advisory lock string a PostgreSQL writer of conflict key `key` holds (`lock_fact_keys`).
     `record_decision` takes none: a refusal or abstention changes no interval."""
     return f"fact\x1f{tenant_id}\x1f{key}"
+
+
+def fact_request_lock(tenant_id: str, request_id: str) -> str:
+    """The advisory lock string a PostgreSQL writer of request `request_id` holds (`lock_fact_request`)."""
+    return f"fact-request\x1f{tenant_id}\x1f{request_id}"
 
 
 def fact_erasure_lock(tenant_id: str) -> str:
@@ -104,7 +110,9 @@ def connect_tenant(dsn: str, tenant_id: str, statement_timeout_ms: int) -> psyco
 
     The one place the facts family binds its tenant (CODE-004): the ledger, the outbox, the
     current-facts tables and the redactor each held a copy, so a change to the binding made in
-    three of them would have left the fourth reading under the wrong tenant scope.
+    three of them would have left the fourth reading under the wrong tenant scope. The evidence
+    card store (`recall.provenance_cards`) and the fact observations (`recall.fact_observations`)
+    connect through it too.
     """
     conn = psycopg.connect(dsn, autocommit=True, connect_timeout=CONNECT_TIMEOUT_S)
     conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant_id,))
@@ -175,6 +183,17 @@ def _alive(conn: psycopg.Connection) -> bool:
     return True
 
 
+def lock_fact_request(conn: psycopg.Connection, tenant_id: str, request_id: str) -> None:
+    """Take the transaction's advisory lock on a request id, before its prior event is read.
+
+    Always before any conflict key lock, so every writer takes the two in one order. The wait is bounded
+    by the connection's statement timeout, as for a key.
+    """
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (fact_request_lock(tenant_id, request_id),)
+    )
+
+
 def lock_fact_keys(conn: psycopg.Connection, tenant_id: str, keys: Sequence[str]) -> None:
     """Take the transaction's advisory lock on each conflict key in `keys`, in sorted order.
 
@@ -220,56 +239,21 @@ def retraction_ids(tenant_id: str, assertion: FactEvent) -> tuple[str, str]:
 
 
 def assertion_event_id(tenant_id: str, fact: AtomicFact, request_id: str) -> str:
-    """The id of an `asserted` event: the same on every backend for the same application."""
+    """The id of an `asserted` event: the same on PostgreSQL and in a lite store for the same application.
+
+    `InMemoryFactLedger` and `SQLiteFactLedger` do not use it: their ids also depend on the
+    event's position in the ledger (`InMemoryFactLedger._event`).
+    """
     return "evt_" + hashlib.sha256(
         f"{tenant_id}\0{fact_identity(fact)}\0{request_id}\0asserted".encode("utf-8")
     ).hexdigest()[:32]
 
 
-def assertion_is_duplicate(
-    candidates: Sequence[FactEvent],
-    fact: AtomicFact,
-    supersedes_fact_ids: Sequence[str],
-    absent: frozenset[str] = frozenset(),
-    *,
-    history: Sequence[FactEvent],
-    stated: bool = False,
-    index: FactSupersession | None = None,
-    moment: datetime | None = None,
-) -> bool:
-    """Whether `fact` repeats a current candidate; refuses one it contradicts without superseding.
-
-    The decision every ledger makes before it appends an `asserted` event, so that PostgreSQL and
-    a lite store decide the same application the same way. A fact in `absent` (its memos are
-    not served now) still makes a re-application a DUPLICATE, so it is never listed twice when its
-    memo returns, but it is never a conflict: a deleted memo cannot block a new value.
-
-    `stated` is the path a memo's own facts take (`recall.stated_facts`): a disagreement is
-    recorded, not refused, and the projection lists both values as contested
-    (`recall.provenance_controller.split_contested`).
-
-    A repeat is a DUPLICATE only when it adds nothing (`repeats_assertion`). A conflict is judged
-    over `history` as if `fact` were already recorded (`unresolved_conflicts`), the rule the
-    controller refuses on; `index` is that history's supersession index, when the caller has it.
-    The fallback that judged `candidates` alone was unreachable once every ledger passed its
-    history, and was removed (2026-10-21 audit, CODE-003).
-    """
-    if repeats_assertion(candidates, fact, supersedes_fact_ids):
-        return True
-    if stated:
-        return False
-    if unresolved_conflicts(history, fact, supersedes_fact_ids, absent, moment=moment, index=index):
-        raise ValueError(DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION)
-    return False
-
-
-def decision_event_type(decision_code: str) -> str:
-    """A refusal is `abstained` when fresh evidence was insufficient, `rejected` otherwise."""
-    return "abstained" if decision_code == DecisionCode.FRESH_SEARCH_INSUFFICIENT else "rejected"
-
-
 def decision_event_id(tenant_id: str, request_id: str, event_type: str) -> str:
-    """The id of a refusal event: the same on every backend for the same request."""
+    """The id of a refusal event: the same on PostgreSQL and in a lite store for the same request.
+
+    Not on `InMemoryFactLedger` or `SQLiteFactLedger`, as for `assertion_event_id`.
+    """
     return "evt_" + hashlib.sha256(
         f"{tenant_id}\0{request_id}\0{event_type}".encode("utf-8")
     ).hexdigest()[:32]
@@ -488,6 +472,7 @@ class PostgresFactLedger:
                 fact=fact,
                 cards=cards,
             )
+            lock_fact_request(conn, self.tenant_id, request_id)
             lock_fact_keys(conn, self.tenant_id, (fact_conflict_key(fact),))
             prior = self._events(conn, request_id=request_id)
             if prior:
@@ -567,7 +552,8 @@ class PostgresFactLedger:
         keys' advisory locks (the ones `apply_assertion` takes), so an application of a locked key
         that lands between the two reads is seen before anything is retracted. Only the first
         plan's keys are locked: an assertion first selected by the second read is retracted
-        without its key's lock.
+        without its key's lock. A first plan that selects nothing locks no key, so it is final: what
+        keeps an application from landing after it is the erasure lock the caller holds (`erasure_lock`).
         """
         if tenant_id != self.tenant_id:
             raise ValueError("ledger tenant mismatch")
@@ -576,6 +562,8 @@ class PostgresFactLedger:
         moment = _as_utc(now or datetime.now(UTC))
         with self._connections.borrow() as conn, conn.transaction():
             first = plan_retractions(self._events(conn), touched=touched, gone=gone)
+            if not first:
+                return ()
             lock_fact_keys(conn, self.tenant_id, _planned_keys(first))
             written: list[FactEvent] = []
             for assertion in plan_retractions(self._events(conn), touched=touched, gone=gone):
@@ -607,6 +595,8 @@ class PostgresFactLedger:
         moment = _as_utc(now or datetime.now(UTC))
         with self._connections.borrow() as conn, conn.transaction():
             first = plan_withdrawals(self._events(conn), touched=touched, gone=gone)
+            if not first:
+                return ()
             lock_fact_keys(conn, self.tenant_id, _planned_keys(first))
             written: list[FactEvent] = []
             for assertion in plan_withdrawals(self._events(conn), touched=touched, gone=gone):
@@ -631,6 +621,7 @@ class PostgresFactLedger:
         event_type = decision_event_type(decision_code)
         event_id = decision_event_id(self.tenant_id, request_id, event_type)
         with self._connections.borrow() as conn, conn.transaction():
+            lock_fact_request(conn, self.tenant_id, request_id)
             prior = self._events(conn, request_id=request_id)
             if prior:
                 return prior[0]
@@ -726,6 +717,14 @@ class PostgresMaterializationOutbox:
             f"SELECT {FACT_MATERIALIZATION_APPEND_FUNCTION}(%s, %s, %s)",
             (event.event_id, self.tenant_id, Jsonb(event_payload)),
         )
+        # The append function inserts nothing, and says nothing, when the id was taken: by another
+        # tenant, or by a writer of this one that committed after the read above.
+        stored = conn.execute(
+            f"SELECT event FROM {self.TABLE} WHERE event_id = %s AND tenant_id = %s",
+            (event.event_id, self.tenant_id),
+        ).fetchone()
+        if stored is None or not _is_stored_event(stored[0], event):
+            raise ValueError(f"materialization event collision for {event.event_id}")
 
     def claim(
         self, *, tenant_id: str, event_id: str | None = None, limit: int = 100,
@@ -733,8 +732,8 @@ class PostgresMaterializationOutbox:
     ) -> tuple[FactEvent, ...]:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
-        if not isinstance(limit, int) or not 1 <= limit <= 1000:
-            raise ValueError("limit must be between 1 and 1000")
+        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
+            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
         moment = _as_utc(now or datetime.now(UTC)).astimezone(UTC)
         with self._connections.borrow() as conn, conn.transaction():
             where = (
@@ -760,7 +759,7 @@ class PostgresMaterializationOutbox:
                 token = uuid4().hex
                 updates.append((lease_until, token, moment, row_event_id, self.tenant_id))
                 events.append(replace(_event_from_payload(payload), lease_token=token))
-            # One batch, not a round trip per row while the FOR UPDATE locks are held (up to 1000).
+            # One batch, not a round trip per row while the FOR UPDATE locks are held (up to `limit`).
             with conn.cursor() as cursor:
                 cursor.executemany(
                     f"UPDATE {self.TABLE} SET status = 'processing', attempts = attempts + 1, "
@@ -791,7 +790,7 @@ class PostgresMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._connections.borrow() as conn:
-            params: list[Any] = [error[:2000], event_id, self.tenant_id]
+            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = %s"

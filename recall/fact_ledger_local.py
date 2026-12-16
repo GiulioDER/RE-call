@@ -17,14 +17,21 @@ from uuid import uuid4
 from recall.fact_events import FactEvent, _as_utc
 from recall.fact_ledger_records import (
     FACT_LEDGER_TABLE,
+    FACT_REDACTIONS_TABLE,
     LEDGER_COLUMNS,
     _event_from_payload,
     _event_to_payload,
     _is_stored_event,
     _parse_time,
     decode_ledger_row,
+    refuse_foreign_cards,
 )
-from recall.provenance_controller import InMemoryFactLedger, LedgerApplyResult
+from recall.provenance_controller import (
+    MAX_OUTBOX_CLAIM_LIMIT,
+    MAX_OUTBOX_ERROR_CHARS,
+    InMemoryFactLedger,
+    LedgerApplyResult,
+)
 from recall.types import AtomicFact
 
 
@@ -95,6 +102,19 @@ CREATE TRIGGER IF NOT EXISTS recall_fact_ledger_no_delete BEFORE DELETE ON {FACT
 BEGIN SELECT RAISE(ABORT, 'recall fact ledger is append-only'); END;
 """
 
+# REPLACE deletes the row it conflicts with and fires no DELETE trigger, so this one refuses the insert
+# on each key it can conflict on. SQLite gives NEW.rowid as -1 when the insert names none, so -1 is not
+# checked, and a row stored at exactly -1 can be replaced by an insert that names it.
+# Each append runs it in its own transaction, not the open: an older file lacks it, and adding it needs
+# the write lock, which a file only being read may not give.
+SQLITE_FACT_LEDGER_NO_REPLACE_DDL = f"""
+CREATE TRIGGER IF NOT EXISTS recall_fact_ledger_no_replace BEFORE INSERT ON {FACT_LEDGER_TABLE}
+WHEN EXISTS (SELECT 1 FROM {FACT_LEDGER_TABLE} WHERE event_id = NEW.event_id)
+    OR EXISTS (SELECT 1 FROM {FACT_LEDGER_TABLE} WHERE tenant_id = NEW.tenant_id AND request_id = NEW.request_id)
+    OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM {FACT_LEDGER_TABLE} WHERE rowid = NEW.rowid))
+BEGIN SELECT RAISE(ABORT, 'recall fact ledger is append-only'); END;
+"""
+
 #: The ledger's update triggers, by name: an old file's unconditional `no_update` is replaced by
 #: these (`recall.lite.facts`), and a table rebuild drops them with the table's other triggers.
 SQLITE_FACT_LEDGER_TRIGGERS = (
@@ -133,7 +153,12 @@ def _immediate_transaction(
 
 
 class SQLiteFactLedger(InMemoryFactLedger):
-    """Durable local adapter that preserves the controller's in-memory semantics."""
+    """Durable local adapter that preserves the controller's in-memory semantics.
+
+    `current` and `events` answer from the snapshot this handle loaded, which a completed write of
+    this handle refreshes when the file changed. `request_event` and `conflict_history` answer from
+    the file. To see in `current` and `events` what another handle committed, open a new ledger.
+    """
 
     def __init__(self, path: str, *, tenant_id: str) -> None:
         if not path or not tenant_id:
@@ -143,21 +168,19 @@ class SQLiteFactLedger(InMemoryFactLedger):
         self.tenant_id = tenant_id
         self._sqlite_lock = threading.RLock()
         self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn.executescript(SQLITE_FACT_LEDGER_DDL)
+        self._reload_from_db()
+        # That load ran outside a transaction, so a redaction may have committed between its reads.
         # None forces the first write to load the existing tenant history. Thereafter PRAGMA
         # data_version lets this connection notice commits made by other connections without
         # re-reading its own already committed events on every write.
         self._data_version: int | None = None
-        self._conn.executescript(SQLITE_FACT_LEDGER_DDL)
-        rows = self._conn.execute(
-            f"SELECT {LEDGER_COLUMNS} FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ? ORDER BY created_at, event_id",
-            (tenant_id,),
-        ).fetchall()
-        for event in _by_instant(decode_ledger_row(row) for row in rows):
-            self._events.append(event)
-            self._by_request[(event.tenant_id, event.request_id)] = event
+        self._loaded_redaction: int | None = None
 
     def _persist_in_transaction(self, events: tuple[FactEvent, ...]) -> None:
         for event in events:
+            refuse_foreign_cards(event.event_type, event.tenant_id, event.generation_id, event.evidence_cards)
+            self._conn.execute(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)
             self._conn.execute(
                 "INSERT INTO recall_fact_ledger_events "
                 "(event_id, tenant_id, generation_id, event_type, fact_id, fact, evidence_cards, "
@@ -183,8 +206,31 @@ class SQLiteFactLedger(InMemoryFactLedger):
         ).fetchall()
         return _by_instant(decode_ledger_row(row) for row in rows)
 
+    def _latest_redaction(self) -> int:
+        """The file's newest redaction, of any tenant; 0 when it never had one."""
+        if not self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (FACT_REDACTIONS_TABLE,)
+        ).fetchone():
+            return 0
+        return int(self._conn.execute(f"SELECT coalesce(max(rowid), 0) FROM {FACT_REDACTIONS_TABLE}").fetchone()[0])
+
+    def _events_are_current(self) -> bool:
+        """Whether `_events` is what the file holds.
+
+        A commit to any table of the file moves `data_version`. The ledger's triggers let its rows
+        change only by an append, which the count shows, or by a redaction, which records itself.
+        Neither number ever falls, so a commit between the two reads cannot make stale events match.
+        """
+        if self._database_version() == self._data_version:
+            return True
+        held = self._conn.execute(
+            f"SELECT count(*) FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ?", (self.tenant_id,)
+        ).fetchone()[0]
+        return held == len(self._events) and self._latest_redaction() == self._loaded_redaction
+
     def _reload_from_db(self) -> None:
         self._events[:] = self._read_events()
+        self._loaded_redaction = self._latest_redaction()
         self._by_request.clear()
         self._by_request.update({(event.tenant_id, event.request_id): event for event in self._events})
 
@@ -192,20 +238,21 @@ class SQLiteFactLedger(InMemoryFactLedger):
         return int(self._conn.execute("PRAGMA data_version").fetchone()[0])
 
     def _refresh_if_database_changed(self) -> int:
-        version = self._database_version()
-        if self._data_version is None or version != self._data_version:
+        if not self._events_are_current():
             self._reload_from_db()
-        return version
+        return self._database_version()
 
     def _restore_point(self) -> Callable[[], None]:
         """Return what puts the events served now back after a failed write."""
         old_events = tuple(self._events)
         old_requests = dict(self._by_request)
+        old_redaction = self._loaded_redaction
 
         def restore() -> None:
             self._events[:] = old_events
             self._by_request.clear()
             self._by_request.update(old_requests)
+            self._loaded_redaction = old_redaction
             # An interrupt can arrive after COMMIT, and `data_version` does not show this
             # connection its own commit: the next write must read the file again.
             self._data_version = None
@@ -236,6 +283,15 @@ class SQLiteFactLedger(InMemoryFactLedger):
             self._data_version = data_version
             return event
 
+    def current(self, **kwargs: Any) -> tuple[FactEvent, ...]:
+        with self._sqlite_lock:
+            return super().current(**kwargs)
+
+    @property
+    def events(self) -> tuple[FactEvent, ...]:
+        with self._sqlite_lock:
+            return super().events
+
     def request_event(self, *, tenant_id: str, request_id: str) -> FactEvent | None:
         if tenant_id != self.tenant_id:
             raise ValueError("ledger tenant mismatch")
@@ -258,7 +314,7 @@ class SQLiteFactLedger(InMemoryFactLedger):
         if tenant_id != self.tenant_id:
             raise ValueError("ledger tenant mismatch")
         with self._sqlite_lock:
-            if self._database_version() == self._data_version:
+            if self._events_are_current():
                 return tuple(self._events)
             return tuple(self._read_events())
 
@@ -300,8 +356,8 @@ class InMemoryMaterializationOutbox:
     ) -> tuple[FactEvent, ...]:
         if not isinstance(tenant_id, str) or not tenant_id:
             raise ValueError("outbox tenant must be non-empty")
-        if not isinstance(limit, int) or not 1 <= limit <= 1000:
-            raise ValueError("limit must be between 1 and 1000")
+        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
+            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
         moment = _as_utc(now or datetime.now(UTC)).astimezone(UTC)
         with self._lock:
             selected: list[FactEvent] = []
@@ -343,7 +399,7 @@ class InMemoryMaterializationOutbox:
             if lease_token is not None and self._lease_tokens.get(event_id) != lease_token:
                 raise ValueError("outbox lease lost")
             _status, attempts, _lease, _old_error = self._state[event_id]
-            self._state[event_id] = ("failed", attempts, None, error[:2000])
+            self._state[event_id] = ("failed", attempts, None, error[:MAX_OUTBOX_ERROR_CHARS])
             self._lease_tokens.pop(event_id, None)
 
     def status(self, event_id: str) -> str | None:
@@ -434,8 +490,8 @@ class SQLiteMaterializationOutbox:
             limit = kwargs.get("limit", 100)
             if tenant_id != self.tenant_id:
                 raise ValueError("outbox tenant mismatch")
-            if not isinstance(limit, int) or not 1 <= limit <= 1000:
-                raise ValueError("limit must be between 1 and 1000")
+            if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
+                raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
             moment = _as_utc(kwargs.get("now") or datetime.now(UTC)).astimezone(UTC)
             with _immediate_transaction(self._conn):
                 params: list[Any] = [self.tenant_id]
@@ -494,7 +550,7 @@ class SQLiteMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._lock:
-            params: list[Any] = [error[:2000], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = ?"

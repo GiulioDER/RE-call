@@ -169,7 +169,9 @@ the materializer names in its `materializes` attribute (asserted events when it 
 canonical order and then runs the same bounded delivery pass. This closes the delivery gap without
 granting the recovery job authority to assert facts. Read `ledger.events` immediately before the
 call: on PostgreSQL, if facts were erased since the read, `reconcile` raises `ValueError` at the first
-event the erase changed, and delivers nothing. Read the events again and repeat the call.
+event the erase changed, and delivers nothing. Read the events again and repeat the call. Reopen a
+`SQLiteFactLedger` that was held open before each `reconcile(ledger.events)`: its `events` do not show
+what another handle committed since it loaded them.
 
 The preregistered deterministic fixture is runnable with
 `python -m benchmarks.provenance_controller_eval --out results/provenance_controller_eval.json`.

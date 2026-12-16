@@ -640,6 +640,13 @@ BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_delete BEFORE DELETE ON {FACT_REDACTIONS_TABLE}
 BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
 """
+#: Run by each insert, as the ledger's is (`recall.fact_ledger_local.SQLITE_FACT_LEDGER_NO_REPLACE_DDL`).
+SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL = f"""
+CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_replace BEFORE INSERT ON {FACT_REDACTIONS_TABLE}
+WHEN EXISTS (SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE redaction_id = NEW.redaction_id)
+    OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE rowid = NEW.rowid))
+BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
+"""
 
 
 def _lite_row(row: Sequence[Any]) -> LedgerRow:
@@ -783,6 +790,7 @@ class LiteFactRedactor:
                         "WHERE length(needle.value) > 0 AND instr(result, needle.value) > 0)",
                         (self.tenant_id, json.dumps(list(plan.needles))),
                     ).rowcount
+            conn.execute(SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL)
             conn.execute(
                 f"INSERT INTO {FACT_REDACTIONS_TABLE} (redaction_id, tenant_id, reason, writer, "
                 "facts_redacted, events_rewritten, cards_redacted, receipts_deleted, created_at) "

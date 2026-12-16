@@ -913,3 +913,73 @@ def test_a_non_ascii_name_deletes_its_receipts_escaped_or_not(backend: Backend) 
     raw = backend.store.get_operation_receipt("k-raw", operation="recall_apply_fact")
     assert escaped is None, f"the escaped receipt survived: {escaped}"
     assert raw is None, f"the raw receipt survived: {raw}"
+
+
+def _replace_first_redaction(store: LiteStore, rowid: str, redaction_id: str) -> tuple[str | None, bool]:
+    """Why the file refused an `INSERT OR REPLACE` of its first redaction record with another writer
+    (None: it did not), and whether its rows are unchanged."""
+    everything = "SELECT rowid, * FROM recall_fact_redactions ORDER BY rowid"
+    columns = [row[1] for row in store._conn.execute("PRAGMA table_info(recall_fact_redactions)")]
+    new = {"redaction_id": redaction_id, "writer": "'forged'"}
+    before = store._conn.execute(everything).fetchall()
+    refused = None
+    try:
+        store._conn.execute(
+            f"INSERT OR REPLACE INTO recall_fact_redactions (rowid, {', '.join(columns)}) "
+            f"SELECT {rowid}, {', '.join(new.get(name, name) for name in columns)} "
+            "FROM recall_fact_redactions ORDER BY rowid LIMIT 1"
+        )
+    except sqlite3.IntegrityError as error:
+        refused = str(error)
+    return refused, store._conn.execute(everything).fetchall() == before
+
+
+def _forget_one(backend: Backend, name: str) -> None:
+    backend.remember(name)
+    assert backend.apply(DOOR, name, name) == "APPLIED"
+    forget_memory(backend.store, [name])
+
+
+@pytest.mark.parametrize("backend", ["lite"], indirect=True)
+@pytest.mark.parametrize(("rowid", "redaction_id"), [
+    pytest.param("NULL", "redaction_id", id="redaction_id"),
+    pytest.param("rowid", f"'{_MARKER_ID}'", id="rowid"),
+])
+def test_a_stored_lite_redaction_record_cannot_be_replaced(
+    backend: Backend, rowid: str, redaction_id: str
+) -> None:
+    """Whichever key the new row shares with it
+    (`red_proofs.toml#fact-ledger-sqlite-redaction-replace-by-id`,
+    `red_proofs.toml#fact-ledger-sqlite-redaction-replace-by-rowid`); a later redaction is still recorded."""
+    _forget_one(backend, "a.md")
+    refused = _replace_first_redaction(backend.store, rowid, redaction_id)
+    assert refused == ("recall fact redactions are append-only", True)
+    _forget_one(backend, "b.md")
+    assert backend.store._metadata_values("SELECT count(*) FROM recall_fact_redactions") == [(2,)]
+
+
+@pytest.mark.parametrize("backend", ["lite"], indirect=True)
+@pytest.mark.parametrize("rowid", [-1, -2, -3])
+def test_a_stored_negative_redaction_rowid_does_not_stop_a_later_one(backend: Backend, rowid: int) -> None:
+    """An older file may hold one
+    (`red_proofs.toml#fact-ledger-sqlite-redaction-negative-rowid-blocks-appends`)."""
+    _forget_one(backend, "a.md")
+    backend.store._conn.execute("DROP TRIGGER recall_fact_redactions_no_update")
+    backend.store._conn.execute("UPDATE recall_fact_redactions SET rowid = ?", (rowid,))
+    for name in ("b.md", "c.md", "d.md"):
+        _forget_one(backend, name)
+    rowids = backend.store._metadata_values("SELECT rowid FROM recall_fact_redactions ORDER BY rowid")
+    assert rowids == [(rowid + n,) for n in range(4)]
+
+
+@pytest.mark.parametrize("backend", ["lite"], indirect=True)
+def test_an_older_lite_file_refuses_a_replaced_redaction_record_once_written(backend: Backend) -> None:
+    """A file made without the trigger gains it with its next redaction
+    (`red_proofs.toml#fact-ledger-sqlite-redaction-replace-is-not-watched`,
+    `red_proofs.toml#fact-ledger-sqlite-redaction-write-adds-no-trigger`)."""
+    _forget_one(backend, "a.md")
+    backend.store._conn.execute("DROP TRIGGER IF EXISTS recall_fact_redactions_no_replace")
+    assert _replace_first_redaction(backend.store, "NULL", "redaction_id") == (None, False)
+    _forget_one(backend, "b.md")
+    refused = _replace_first_redaction(backend.store, "NULL", "redaction_id")
+    assert refused == ("recall fact redactions are append-only", True)
