@@ -834,6 +834,39 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "backfill-writes-inside-the-chunk-scan"
+label = "backfill_learned_sparse writes each batch while its chunk scan is still open, so on a direct connection the lock its writes hold against erasures lasts until the whole backfill ends"
+target = "recall/sparse.py"
+symbol = "backfill_learned_sparse"
+find = """
+    with closing(store.iter_chunks(batch_size=batch_size)) as chunks:
+        ids = [chunk.id for chunk in chunks]
+
+    def _items() -> Iterator[tuple[str, str]]:
+        for start in range(0, len(ids), batch_size):
+            for chunk in store.chunks_by_ids(ids[start : start + batch_size]).values():
+                yield chunk.id, chunk.text
+
+    return store_sparse_vectors(
+        store, encoder, _items(), batch_size=batch_size, progress=progress
+    )
+"""
+replace = """
+    with closing(store.iter_chunks(batch_size=batch_size)) as chunks:
+        return store_sparse_vectors(
+            store,
+            encoder,
+            ((chunk.id, chunk.text) for chunk in chunks),
+            batch_size=batch_size,
+            progress=progress,
+        )
+"""
+tests = [
+    "tests/test_sparse_indexing.py::test_an_erasure_does_not_wait_for_a_whole_backfill",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "backup-create-requires-snapshot-encryption"
 label = "backup create continues without affirmative snapshot encryption"
 target = "recall/ops/backup.py"
@@ -3469,10 +3502,12 @@ recorded = "2026-12-10"
 
 [[proof]]
 id = "delete-tenant-data-sparse-ids-from-delete"
-label = "delete_tenant_data takes sparse ids from a SELECT before the DELETE, stranding a concurrent chunk's sparse row"
+label = "delete_tenant_data takes no lock against sparse writes and takes sparse ids from a SELECT before the DELETE, stranding a concurrent chunk's sparse row"
 target = "recall/store.py"
 symbol = "PgVectorStore.delete_tenant_data"
-find = """                    statement = psycopg.sql.SQL(
+find = """                _lock_sparse_writes(conn, self._table, self._tenant, exclusive=True)
+                if _sparse_sidecar_exists(conn):
+                    statement = psycopg.sql.SQL(
                         "WITH gone AS (DELETE FROM {} WHERE tenant_id = %s RETURNING id),"
                         " scrubbed AS ({}) SELECT count(*) FROM gone"
                     ).format(
@@ -3482,7 +3517,8 @@ find = """                    statement = psycopg.sql.SQL(
                     params = (self._tenant, self._tenant, self._table)
                     row = conn.execute(statement, params).fetchone()
                     deleted = row[0] if row else 0"""
-replace = """                    ids = [
+replace = """                if _sparse_sidecar_exists(conn):
+                    ids = [
                         r[0]
                         for r in conn.execute(
                             f"SELECT id FROM {self._table} WHERE tenant_id = %s", (self._tenant,)
@@ -3493,7 +3529,7 @@ replace = """                    ids = [
                         f"DELETE FROM {self._table} WHERE tenant_id = %s", (self._tenant,)
                     ).rowcount"""
 tests = ["tests/test_store.py::test_delete_tenant_data_strands_no_sparse_row_for_a_concurrent_insert"]
-recorded = "2026-12-12"
+recorded = "2026-12-16"
 
 [[proof]]
 id = "delivery-caption-misuses-exclusion"
@@ -4586,6 +4622,21 @@ tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_a_refused_clearance
 recorded = "2026-12-10"
 
 [[proof]]
+id = "erasure-default-isolation"
+label = "a read committed store transaction keeps the session's default isolation, so under REPEATABLE READ an erasure scrubs from the snapshot it took before waiting and misses the sparse row committed meanwhile"
+target = "recall/store_connection.py"
+symbol = "_read_committed_transaction"
+find = "        conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n"
+replace = ""
+tests = [
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[tenant]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[sources]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[sources-across]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[replace]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "erasure-records-only-cited-aliases"
 label = "an erasure records only cited card names as aliases, so a re-run by the name typed cannot find its source"
 target = "recall/fact_retraction.py"
@@ -4614,6 +4665,21 @@ find = "                rest.append(str(assistant.path_of(memo)))"
 replace = "                rest.append(memo)"
 tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_a_folder_memo_the_assistant_cannot_erase_goes_to_the_plain_eraser_by_path"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "erasures-share-the-sparse-writer-lock"
+label = "erasures take the sparse write lock shared, so an erasure runs beside an uncommitted sparse upsert, misses its row, and the upsert commits it for a deleted chunk"
+target = "recall/store_sparse.py"
+symbol = "_lock_sparse_writes"
+find = "    function = \"pg_advisory_xact_lock\" if exclusive else \"pg_advisory_xact_lock_shared\"\n"
+replace = "    function = \"pg_advisory_xact_lock_shared\"\n"
+tests = [
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[tenant]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[sources]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[sources-across]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[replace]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "evidence-admission-prices-whole-message-per-item"
@@ -19170,6 +19236,16 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "sparse-loader-exits-zero-on-skipped-vectors"
+label = "load_sparse exits 0 when the store skipped vectors that have no chunk in the table"
+target = "scripts/load_sparse.py"
+symbol = "main"
+find = "    return 1 if skipped else 0\n"
+replace = "    return 0\n"
+tests = ["tests/test_sparse_scripts.py::test_a_load_reports_vectors_without_a_chunk[one-without-a-chunk]"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "sparse-local-settings-nest-a-transaction"
 label = "the learned sparse leg opens conn.transaction() even inside the shared pool's tenant transaction, adding a SAVEPOINT and RELEASE"
 target = "recall/store_sparse.py"
@@ -20460,6 +20536,64 @@ tests = [
     "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[semantic graph]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "upsert-sparse-default-isolation"
+label = "upsert_sparse runs at the session's default isolation, so under REPEATABLE READ it looks for its chunk in the snapshot it took before waiting for the erasure and writes a row for an erased chunk"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin.upsert_sparse"
+find = "        return self._with_read_committed_transaction(_op)\n"
+replace = """
+        def _transaction(conn: "psycopg.Connection") -> int:
+            with conn.transaction():
+                return _op(conn)
+
+        return self._with_retry(_transaction)
+"""
+tests = [
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[tenant]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[sources]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[sources-across]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[replace]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "upsert-sparse-takes-no-erasure-lock"
+label = "upsert_sparse writes without the lock erasures hold, so it writes a row for a chunk an uncommitted erasure has deleted and already scrubbed"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin.upsert_sparse"
+find = "            _lock_sparse_writes(conn, self._table, self._tenant, exclusive=False)\n"
+replace = ""
+tests = [
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[tenant]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[sources]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[sources-across]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[replace]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "upsert-sparse-writes-rows-for-absent-chunks"
+label = "upsert_sparse inserts a sidecar row by chunk id whether or not the chunk exists, so weights encoded before an erasure are written after it"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin.upsert_sparse"
+find = """
+                    SELECT c.tenant_id, %s, %s, c.id, %s, %s
+                    FROM {self._table} c
+                    WHERE c.tenant_id = %s AND c.id = %s
+"""
+replace = """
+                    SELECT v.tenant_id, %s, %s, v.id, %s, %s
+                    FROM (SELECT %s::text AS tenant_id, %s::text AS id) v
+"""
+tests = [
+    "tests/test_store.py::test_a_sparse_upsert_after_the_erasure_writes_nothing[tenant]",
+    "tests/test_store.py::test_a_sparse_upsert_after_the_erasure_writes_nothing[sources]",
+    "tests/test_store.py::test_a_sparse_upsert_after_the_erasure_writes_nothing[sources-across]",
+    "tests/test_store.py::test_a_sparse_upsert_after_the_erasure_writes_nothing[replace]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "use-report-source-free-enumerates-inventory"
