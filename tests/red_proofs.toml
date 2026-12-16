@@ -18514,6 +18514,18 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "rule-scope-missing-from-compact-hit"
+label = "a compact hit leaves the author's scope out"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "                    **({\"rule_scope\": h[\"rule_scope\"]} if h.get(\"rule_scope\") else {}),\n"
+replace = ""
+tests = [
+    "tests/test_assistant_surface.py::test_a_stated_scope_is_in_the_compact_view_and_an_absent_one_is_not",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "rule-scope-missing-from-hit"
 label = "a search hit leaves the stored scope out"
 target = "recall_mcp/response_shaping.py"
@@ -18549,6 +18561,18 @@ tests = [
     "tests/test_rule_scope_search.py::test_a_non_string_rule_scope_is_served_as_null",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-null-in-compact-hit"
+label = "a compact hit without a scope carries a null one"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "                    **({\"rule_scope\": h[\"rule_scope\"]} if h.get(\"rule_scope\") else {}),\n"
+replace = "                    \"rule_scope\": h.get(\"rule_scope\"),\n"
+tests = [
+    "tests/test_assistant_surface.py::test_a_stated_scope_is_in_the_compact_view_and_an_absent_one_is_not",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "rule-scope-open-quote-read-as-text"

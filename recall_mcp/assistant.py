@@ -726,6 +726,7 @@ class AssistantMemos(MemoFolder):
                     "valid_from": h.get("valid_from"),
                     "valid_until": h.get("valid_until"),
                     "superseded_by": h.get("superseded_by"),
+                    **({"rule_scope": h["rule_scope"]} if h.get("rule_scope") else {}),
                 }
                 for h in payload.get("hits", [])
             ],
