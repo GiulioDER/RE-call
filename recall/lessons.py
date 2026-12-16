@@ -22,13 +22,12 @@ harness-injected arm, which reads it in process.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, cast, get_args
 
 from recall.current_state import StateStore, project_current_state
-from recall.dependency_invalidation import source_file
 from recall.frontmatter import GRAPH_KEY, reference_path_key
 from recall.frontmatter_validity import parse_bound
 from recall.types import Chunk, TrustedResult
@@ -158,18 +157,28 @@ def _stem(source: str) -> str:
     return reference_path_key(source).rsplit("/", 1)[-1]
 
 
-def claim_records(store: StateStore, as_of: datetime | None = None) -> dict[str, ClaimRecord]:
-    """Every served memo with a valid claim, keyed by source, read in one generation."""
-    instant = as_of or datetime.now(UTC)
-    states = {record.source: record.state for record in project_current_state(store, as_of=instant).records}
+def _named_claims(
+    store: StateStore, as_of: datetime | None
+) -> tuple[dict[str, ClaimRecord], Callable[[Chunk], str]]:
+    """The claims of `claim_records`, and the projection's rule that names a chunk's memo."""
+    projection = project_current_state(store, as_of=as_of or datetime.now(UTC))
+    assert projection.dependency_projection is not None
+    key_for = projection.dependency_projection.key_for
+    states = {record.source: record.state for record in projection.records}
     records: dict[str, ClaimRecord] = {}
     for chunk in store.iter_chunks():
-        source = source_file(chunk)
+        source = key_for(chunk)
         claim = claim_of(chunk)
         if claim is None or source in records:
             continue
         records[source] = ClaimRecord(source, claim, states.get(source) == "current")
-    return records
+    return records, key_for
+
+
+def claim_records(store: StateStore, as_of: datetime | None = None) -> dict[str, ClaimRecord]:
+    """Every served memo with a valid claim, keyed as the current state projection keys it: by
+    its root-relative file, or by its absolute source when two roots hold that file."""
+    return _named_claims(store, as_of)[0]
 
 
 def _by_stem(records: Iterable[ClaimRecord]) -> dict[str, ClaimRecord]:
@@ -252,12 +261,12 @@ def task_lessons(
     Only hits with verdict `ok` are read, so the trust gate decides first and an abstention
     yields three empty blocks. Each memo appears at most once, by its best ranked chunk.
     """
-    records = claim_records(store, as_of)
+    records, key_for = _named_claims(store, as_of)
     statuses = rule_statuses(records, k)
     blocks: dict[str, list[Lesson]] = {"rules": [], "candidates": [], "cases": []}
     seen: set[str] = set()
     for hit in result.hits:
-        source = source_file(hit.chunk)
+        source = key_for(hit.chunk)
         record = records.get(source)
         if hit.verdict != "ok" or record is None or source in seen:
             continue
