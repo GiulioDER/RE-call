@@ -2665,6 +2665,74 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "config-report-argument-value-reads-a-leading-delimiter"
+label = "a launch argument value that starts with a semicolon is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_ARGUMENT_VALUE"
+find = "credential_value(r\"'[^']*'|\\\"[^\\\"]*\\\"|[^\\s;&|]+\")"
+replace = "r\"(?:'[^']*'|\\\"[^\\\"]*\\\"|[^\\s;&|]+)\""
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-assignment-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-flag-value-starts-with-semicolon]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-keyword-value-reads-a-leading-delimiter"
+label = "a keyword password that starts with a semicolon is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_KEYWORD_PASSWORD"
+find = "credential_value(r\"'(?:[^'\\\\]|\\\\.)*'|[^\\s&;]+\")"
+replace = "r\"(?:'(?:[^'\\\\]|\\\\.)*'|[^\\s&;]+)\""
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-dsn-keyword-semicolon-password]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-query-value-reads-a-leading-delimiter"
+label = "a query credential that starts with a semicolon is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_QUERY_CREDENTIAL"
+find = "credential_value(r\"[^&\\s;]+\")"
+replace = "r\"[^&\\s;]+\""
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[config_report._scrub_message-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[config_report._scrub_message-url-query-value-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-url-query-value-starts-with-semicolon]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-url-scheme-follows-other-characters"
+label = "a URL scheme after digits or signs is not read, so its password is shown"
+target = "recall_mcp/config_report.py"
+symbol = "_URL_USERINFO"
+find = "(?<![a-z0-9+.-])(?P<head>[0-9+.-]*+[a-z][a-z0-9+.-]*+://)(?P<userinfo>"
+replace = "(?<![a-z0-9+.-])(?P<head>[a-z][a-z0-9+.-]*+://)(?P<userinfo>"
+tests = [
+    "tests/test_dashboard_config.py::test_url_userinfo_is_withheld_wherever_its_run_starts[digit-first]",
+    "tests/test_dashboard_config.py::test_url_userinfo_is_withheld_wherever_its_run_starts[signs-first]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "config-report-url-scheme-starts-a-run"
+label = "the URL rule starts at every letter of a run"
+target = "recall_mcp/config_report.py"
+symbol = "_URL_USERINFO"
+find = "(?<![a-z0-9+.-])(?P<head>[0-9+.-]*+[a-z][a-z0-9+.-]*+://)(?P<userinfo>"
+replace = "(?P<head>[a-z][a-z0-9+.-]*://)(?P<userinfo>"
+tests = [
+    "tests/test_dashboard_config.py::test_a_long_value_is_redacted_in_linear_time[1a]",
+    "tests/test_dashboard_config.py::test_a_long_value_is_redacted_in_linear_time[a-]",
+    "tests/test_dashboard_config.py::test_a_long_value_is_redacted_in_linear_time[a.]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "context-heading-events-rescan-per-chunk"
 label = "heading events are rescanned from the beginning for every chunk"
 target = "recall/context.py"
@@ -4659,6 +4727,16 @@ tests = [
     "tests/test_cli_extract.py::test_recheck_without_cache_does_not_read_the_corpus",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "fact-absence-reads-only-live-support"
+label = "a table read judges a restated fact without the events that retired its earlier assertion"
+target = "recall/fact_current.py"
+symbol = "current_view"
+find = "    history = support if served is None else _absence_history(tables, support, listed)\n"
+replace = "    history = support\n"
+tests = ["tests/test_fact_current.py::test_the_tables_answer_as_the_replay_on_any_ledger"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "fact-absent-facts-ignore-retired-episodes"
@@ -8760,6 +8838,18 @@ tests = ["tests/test_provenance_controller.py::test_in_memory_materialization_ou
 recorded = "2026-12-12"
 
 [[proof]]
+id = "install-report-withholds-passwd"
+label = "the install report prints the value of a variable ending in _PASSWD"
+target = "recall/wizard/headless_report.py"
+symbol = "_CREDENTIAL_SUFFIXES"
+find = ", \"_PASSWD\")"
+replace = ")"
+tests = [
+    "tests/test_wizard_owner_decisions.py::test_the_install_report_never_prints_a_profile_api_key[VOYAGE_PASSWD]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "iso-date-reads-a-space-as-a-separator"
 label = "a space separates an ISO year from its month"
 target = "recall/query_entity_resolution.py"
@@ -8787,6 +8877,30 @@ tests = [
     "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-token-header]",
 ]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "knowledge-failure-value-reads-a-leading-delimiter"
+label = "a failure signature keeps a credential that starts with a comma or semicolon"
+target = "recall_hooks/knowledge_failure.py"
+symbol = "_redact_credential_pairs"
+find = "re.compile(credential_value(_PAIR_VALUE_RUN))"
+replace = "re.compile(_PAIR_VALUE_RUN)"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-comma-in-value-position]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-comma-then-quoted]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-value-starts-with-comma]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-value-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-value-starts-with-comma]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-value-starts-with-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-comma-in-value-position]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-comma-then-quoted]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-value-starts-with-comma]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-value-starts-with-semicolon]",
+]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "label-date-prefilter-misses-a-form"
@@ -11236,6 +11350,115 @@ tests = ["tests/test_security_policy.py::test_a_redaction_rule_change_reindexes_
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-credential-value-follows-an-empty-assignment"
+label = "a redactor's value ends at an empty assignment and the value after it is shown"
+target = "recall/security_policy.py"
+symbol = "credential_value"
+find = "(?:{run})(?:(?<==){_LEADING_DELIMITER}(?:{run}))*+"
+replace = "(?:{run})"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[config_report._scrub_message-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-url-query-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact_credential_pairs-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_argv-argv-chain-then-semicolon]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[redact_value-url-query-chain-then-semicolon]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-delimiter-may-end-an-empty-field"
+label = "a delimiter after an empty field starts its value"
+target = "recall/security_policy.py"
+symbol = "_LEADING_DELIMITER"
+find = "r\"(?!\\Z|[\\s,;)\\]}>\\\\`|]|[\\\"'](?!\\w)|[\\\"']?[\\w.-]{1,64}[\\\"']?[ \\t]*[:=](?!=))\""
+replace = "r\"(?!\\Z|[\\s,;])\""
+tests = [
+    "tests/test_dashboard_config.py::test_ordinary_urls_stay_readable",
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[delimiter-ends-a-quoted-string]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[empty-field-in-a-connection-string]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[empty-field-then-quoted-field]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[empty-last-argument]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-email-starts-where-the-previous-one-ended"
+label = "an address that starts where the previous one ended loses its first characters"
+target = "recall/security_policy.py"
+symbol = "_EMAIL"
+find = "(?:(?<=\\w)|[.+-]*+(?=\\w))"
+replace = "[.+-]*+(?=\\w)"
+tests = [
+    "tests/test_security_policy.py::test_email_rule_redacts_whole_addresses[address-starts-where-one-ended]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-email-tries-a-run-once"
+label = "the email rule starts at every word of a run"
+target = "recall/security_policy.py"
+symbol = "_EMAIL"
+find = "r\"(?:(?<=\\w)|[.+-]*+(?=\\w))([\\w.+-]++@[\\w.-]+\\.[A-Za-z]{2,}\\b)|[\\w.+-]++\""
+replace = "r\"\\b([\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}\\b)\""
+tests = [
+    "tests/test_security_policy.py::test_email_rule_scans_a_long_run_in_linear_time[a-]",
+    "tests/test_security_policy.py::test_email_rule_scans_a_long_run_in_linear_time[a.]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-empty-assignment-has-no-value"
+label = "an assignment followed by a value is taken as empty"
+target = "recall/security_policy.py"
+symbol = "_EMPTY_ASSIGNMENT"
+find = "[:=](?!\\s*+[^\\s,;]|\" + _LEADING_DELIMITER + r\")\""
+replace = "[:=]\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[chain-then-semicolon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[chain-then-value-on-next-line]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-empty-assignment-reads-one-link"
+label = "each label of a chain scans the whole chain for its empty end"
+target = "recall/security_policy.py"
+symbol = "_EMPTY_ASSIGNMENT"
+find = "r\"[ \\t]*+\" + _CREDENTIAL_NAME + r\"[\\\"']?[ \\t]*+[:=](?!"
+replace = "r\"(?:[ \\t]*+\" + _CREDENTIAL_NAME + r\"[\\\"']?[ \\t]*+[:=])+(?!"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_scans_repeated_assignments_in_linear_time[passwd=a_]",
+    "tests/test_security_policy.py::test_secret_rule_scans_repeated_assignments_in_linear_time[token=]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-empty-assignment-sits-on-its-line"
+label = "an empty assignment on the next line is a value"
+target = "recall/security_policy.py"
+symbol = "_EMPTY_ASSIGNMENT"
+find = "r\"[ \\t]*+\" + _CREDENTIAL_NAME"
+replace = "r\"\\s*+\" + _CREDENTIAL_NAME"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[nested-empty-yaml]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-passwd-path-is-no-credential"
+label = "the passwd file or command before a colon is a credential name"
+target = "recall/security_policy.py"
+symbol = "_CREDENTIAL_WORD"
+find = "(?<!/etc/|/bin/)passwd"
+replace = "passwd"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[etc-passwd-path]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[passwd-command-path]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "policy-phone-date-years-not-only-1900s"
 label = "only years 1900 to 2099 make a date"
 target = "recall/security_policy.py"
@@ -11298,6 +11521,38 @@ find = '''_ISO_DATE = re.compile(r"(?<!\d)[12]\d{3}-'''
 replace = '''_ISO_DATE = re.compile(r"(?<!\d)\d{4}-'''
 tests = ["tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_number_ending_in_a_date_shaped_group[plus-4-2-2]", "tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_number_ending_in_a_date_shaped_group[local-4-2-2]"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-rules-version-covers-the-wider-secret-rule"
+label = "the wider secret rule ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 3"
+replace = "_REDACTION_RULES_VERSION = 2"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[passwd=hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[password=,hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=;hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=secret=]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-secret-rule-reads-passwd"
+label = "the secret rule does not know the name passwd"
+target = "recall/security_policy.py"
+symbol = "_CREDENTIAL_WORD"
+find = "|(?<!/etc/|/bin/)passwd)"
+replace = ")"
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[passwd=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[PASSWD: hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[passwd=hunter22]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[passwd]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[prefixed-passwd]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[passwd=hunter22]",
+]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "policy-secret-rule-reads-userinfo"
@@ -11374,6 +11629,50 @@ find = "following in _FIELD_CLOSE"
 replace = "following in \"\""
 tests = ["tests/test_security_policy.py::test_secret_rule_leaves_prose_and_plain_uris_alone[uri-in-compact-json-then-email]"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-value-may-be-an-empty-assignment"
+label = "a value that is an empty assignment is not read"
+target = "recall/security_policy.py"
+symbol = "_SECRET_PATTERN"
+find = "[:=](?:\" + _EMPTY_ASSIGNMENT\n    + r\"|(?:\""
+replace = "[:=](?:\" + r\"(?:\""
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then nothing]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=DB_PASSWORD=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=api key=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=password=]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[empty-assignment-then-comma]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[empty-assignment-then-last-comma]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-is-an-empty-assignment]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=secret=]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-value-may-start-with-a-delimiter"
+label = "a value starting with a comma or semicolon is not read"
+target = "recall/security_policy.py"
+symbol = "_SECRET_PATTERN"
+find = "r\"|(?:\" + _LEADING_DELIMITER + r\"|\\s*)\""
+replace = "r\"|\\s*\""
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then comma]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then semicolon]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[password=,hunter2]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[secret: , x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=;x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=password=secret=;x]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[chain-then-semicolon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[comma-in-value-position]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[comma-then-base64-padding]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[comma-then-quoted]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-starts-with-comma]",
+    "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-starts-with-semicolon]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[password=,hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=;hunter22]",
+]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "postgres-carry-forward-bounds"
@@ -15158,13 +15457,14 @@ id = "review-query-uses-policy-credential-detector"
 label = "query review screens credentials without the source policy's secret rule"
 target = "recall/decision_ledger.py"
 symbol = "review_query"
-find = "    if contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):"
-replace = "    if False and contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):"
+find = "    if contains_credential(query):"
+replace = "    if False and contains_credential(query):"
 tests = [
     "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[API-KEY: abc]",
     "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[Password: hunter22]",
     "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[api key = abc]",
     "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[api_key=abc]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[passwd=hunter22]",
     "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[password=hunter22]",
     "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[secret: xyz]",
     "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[token=abc]",
@@ -15190,32 +15490,20 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-query-access-token]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-query-api-key]",
     "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-userinfo-token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then comma]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then nothing]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then semicolon]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[PASSWD: hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[passwd=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[password=,hunter2]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[secret: , x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=;x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=DB_PASSWORD=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=api key=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=password=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=password=secret=;x]",
 ]
-recorded = "2026-12-14"
-
-[[proof]]
-id = "review-query-withholds-policy-gap-assignments"
-label = "query review drops the assignments the source policy's secret rule does not read"
-target = "recall/decision_ledger.py"
-symbol = "review_query"
-find = "    if contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):"
-replace = "    if contains_credential(query) or False:"
-tests = [
-    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[passwd=hunter22]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[13 links then comma]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[13 links then nothing]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[13 links then semicolon]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[PASSWD: hunter22]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[passwd=hunter22]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[password=,hunter2]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[secret: , x]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=;x]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=DB_PASSWORD=]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=api key=]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=password=]",
-    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=password=secret=;x]",
-]
-recorded = "2026-12-14"
+recorded = "2026-12-15"
 
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"
@@ -19533,6 +19821,16 @@ tests = [
     "tests/test_wizard_split_characterisation.py::test_a_non_string_optional_value_is_refused_by_its_key",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-database-image-follows-the-moving-tag"
+label = "the wizard's database image follows pg18 across Debian releases"
+target = "recall/wizard/stack.py"
+symbol = "DB_IMAGE"
+find = 'DB_IMAGE = "pgvector/pgvector:pg18-bookworm"'
+replace = 'DB_IMAGE = "pgvector/pgvector:pg18"'
+tests = ["tests/test_wizard_stack.py::test_every_database_image_names_the_debian_release_it_stays_on"]
+recorded = "2026-12-15"
 
 [[proof]]
 id = "wizard-extras-codex-report-drops-kept"

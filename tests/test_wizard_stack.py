@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from recall.wizard.stack import (
+    DB_IMAGE,
     DB_VOLUME,
     DOCKERFILE_NAME,
     DB_INTERNAL_PORT,
@@ -106,6 +107,21 @@ def test_the_database_lives_on_a_named_volume_not_the_users_directory(tmp_path: 
         "the database must not reference the user's directory at all; a stray path here is how a "
         "bind mount would creep back in"
     )
+
+
+def test_every_database_image_names_the_debian_release_it_stays_on() -> None:
+    """A moving tag that changes its Debian release changes the C library under an existing volume.
+
+    tests/red_proofs.toml#wizard-database-image-follows-the-moving-tag
+    """
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    images = [DB_IMAGE] + [
+        yaml.safe_load((root / name).read_text(encoding="utf-8"))["services"]["db"]["image"]
+        for name in ("docker-compose.yml", "docker-compose.desktop.yml")
+    ]
+    assert [image.split("@")[0].rpartition("-")[2] for image in images] == ["bookworm"] * 3
 
 
 def test_the_first_install_is_given_time_to_initdb(tmp_path: Path) -> None:

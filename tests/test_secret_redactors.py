@@ -211,6 +211,12 @@ CASES = [
 
 @pytest.mark.parametrize(("redactor", "shape_name"), CASES)
 def test_redactor_hides_every_shape_it_promises(redactor: str, shape_name: str) -> None:
+    """Proofs: red_proofs.toml#config-report-query-value-reads-a-leading-delimiter,
+    #config-report-keyword-value-reads-a-leading-delimiter,
+    #config-report-argument-value-reads-a-leading-delimiter,
+    #knowledge-failure-value-reads-a-leading-delimiter,
+    #policy-credential-value-follows-an-empty-assignment.
+    """
     call = REDACTORS[redactor][0]
     shape = SHAPES[shape_name]
     assert leaked(call(shape), shape) == []

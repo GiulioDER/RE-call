@@ -30,7 +30,7 @@ _CLI_ROUTE_DEFAULTS = (
 )
 
 #: Variable-name endings the install report never prints the value of.
-_CREDENTIAL_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
+_CREDENTIAL_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PASSWD")
 
 
 @dataclass(frozen=True)

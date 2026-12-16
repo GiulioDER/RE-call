@@ -52,8 +52,7 @@ def test_review_query_withholds_a_prefixed_credential_name(credential):
     "https://alice:pw@db.example", "my password is hunter22",
 ])
 def test_review_query_still_withholds_what_it_withheld_before(credential):
-    """red_proofs.toml#review-query-uses-policy-credential-detector and
-    red_proofs.toml#review-query-withholds-policy-gap-assignments"""
+    """red_proofs.toml#review-query-uses-policy-credential-detector"""
     assert review_query(f"why does {credential} fail")["query_status"] == "withheld"
 
 
@@ -64,8 +63,8 @@ def test_review_query_still_withholds_what_it_withheld_before(credential):
     pytest.param("token=" + "DB_PASSWORD=" * 13 + ";x", id="13 links then semicolon"),
     pytest.param("token=" + "DB_PASSWORD=" * 13, id="13 links then nothing"),
 ])
-def test_review_query_withholds_what_the_policy_grammar_does_not_read(credential):
-    """red_proofs.toml#review-query-withholds-policy-gap-assignments"""
+def test_review_query_withholds_what_the_policy_grammar_once_missed(credential):
+    """red_proofs.toml#review-query-uses-policy-credential-detector"""
     assert review_query(f"why does {credential}")["query_status"] == "withheld"
 
 

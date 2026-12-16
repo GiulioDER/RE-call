@@ -390,15 +390,17 @@ def test_an_unreadable_compose_answer_is_not_a_blocker(
     assert started == ["run"]
 
 
-def test_the_install_report_never_prints_a_profile_api_key(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["VOYAGE_API_KEY", "VOYAGE_PASSWD"])
+def test_the_install_report_never_prints_a_profile_api_key(tmp_path: Path, name: str) -> None:
     """Invariant: a hosted profile's API key rides in the server blocks but the printed report shows
-    it only as set. Mutation proof: rendering every block variable by value printed the key."""
+    it only as set. Mutation proof: rendering every block variable by value printed the key.
+    red_proofs.toml#install-report-withholds-passwd"""
     from recall.wizard.headless import run_headless
     from tests.test_wizard_state import _CountingSpy, _config
 
     class _Hosted(_CountingSpy):
         def server_embedding_env(self) -> dict[str, str]:
-            return {"RECALL_EMBED_PROFILE": "hosted", "VOYAGE_API_KEY": "fake-key-not-to-print"}
+            return {"RECALL_EMBED_PROFILE": "hosted", name: "fake-key-not-to-print"}
 
     root = tmp_path / "project"
     root.mkdir()
@@ -407,7 +409,7 @@ def test_the_install_report_never_prints_a_profile_api_key(tmp_path: Path) -> No
     report = run_headless(
         _config(tmp_path, project_root=str(root)), services=_Hosted(), claude_config_path=client
     )
-    assert any(b.env.get("VOYAGE_API_KEY") for b in report.servers), "the key must still be registered"
+    assert any(b.env.get(name) for b in report.servers), "the key must still be registered"
     rendered = report.render()
     assert "fake-key-not-to-print" not in rendered
-    assert "VOYAGE_API_KEY=<set>" in rendered
+    assert f"{name}=<set>" in rendered

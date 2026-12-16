@@ -234,7 +234,7 @@ _EMAIL_LOCAL_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789._%+-")
 #: The characters of a `name` in `name=value`, a credential word in it, and the value after `=`.
 _PAIR_NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_.-")
 _CREDENTIAL_NAME = re.compile(r"token|secret|password|passwd|key|auth")
-_PAIR_VALUE = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|[^\s,;&]+")
+_PAIR_VALUE_RUN = r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|[^\s,;&]+"
 _PAIR_SEPARATOR = re.compile(r"[=:]")
 #: IPv4, and IPv6 candidates (checked by `_ipv6_or_text`, so a time such as `12:30:45` stays).
 _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d]|\.\d)")
@@ -304,6 +304,9 @@ def _redact_credential_pairs(line: str) -> str:
     The name may be any length, and a pair that is NOT a credential keeps its value AND has it
     scanned, so `url=https://x/?token=abc` redacts the nested `token`.
     """
+    from recall.security_policy import credential_value
+
+    pair_value = re.compile(credential_value(_PAIR_VALUE_RUN))
     out: list[str] = []
     kept = 0
     position = 0
@@ -326,9 +329,11 @@ def _redact_credential_pairs(line: str) -> str:
         if _CREDENTIAL_NAME.search(line, start, end) is None:
             continue
         value_start = position
-        while value_start < len(line) and line[value_start].isspace():
-            value_start += 1
-        value = _PAIR_VALUE.match(line, value_start)
+        value = pair_value.match(line, value_start)
+        if value is None:
+            while value_start < len(line) and line[value_start].isspace():
+                value_start += 1
+            value = pair_value.match(line, value_start)
         if value is None:
             continue
         out.append(line[kept:value_start])

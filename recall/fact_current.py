@@ -70,6 +70,7 @@ from recall.provenance_controller import (
     ServedSources,
     _as_utc,
     absent_fact_ids,
+    asserts_fact,
     fact_conflict_key,
 )
 from recall.types import AtomicFact
@@ -210,7 +211,7 @@ def current_view(tables: Tables, now: datetime, served: ServedSources | None) ->
 
     Of each fact's assertions in force at `now`, the first in ledger order is listed, as
     `project_current` lists it; a fact none of whose live assertions has a card the store serves
-    is left out (`absent_fact_ids` over those assertions, which is what it reads of the history).
+    is left out (`absent_fact_ids` over `_absence_history`).
     """
     if _as_utc(now) == datetime.max.replace(tzinfo=UTC):
         # Replay preserves the distinction between an absent end and an explicit max end.
@@ -228,11 +229,36 @@ def current_view(tables: Tables, now: datetime, served: ServedSources | None) ->
     if len(support) != len(ids) or not set(first.values()) <= {event.event_id for event in support}:
         return None
     listed = set(first.values())
-    absent = absent_fact_ids(support, served, now)
+    history = support if served is None else _absence_history(tables, support, listed)
+    if history is None:
+        return None
+    absent = absent_fact_ids(history, served, now)
     return CurrentView(
         tuple(event for event in support if event.event_id in listed and event.fact_id not in absent),
         tuple(support),
     )
+
+
+def _absence_history(
+    tables: Tables, support: Sequence[FactEvent], listed: set[str]
+) -> list[FactEvent] | None:
+    """The events `absent_fact_ids` must read for the listed facts, or None when one is missing.
+
+    It counts only the cards of assertions still in force, and what retired an earlier assertion
+    of a fact is another event of its conflict key, which `support` does not hold. So a fact with
+    more than its one listed assertion live is judged on its key's whole history.
+    """
+    keys = {event.fact_id: fact_conflict_key(event.fact)
+            for event in support if event.event_id in listed and event.fact is not None}
+    restated = {keys[event.fact_id] for event in support
+                if event.fact_id in keys and (event.event_id not in listed or not asserts_fact(event))}
+    history = [event for event in support if keys.get(event.fact_id) not in restated]
+    for key in sorted(restated):
+        events = tables.key_events(key)
+        if events is None:
+            return None
+        history.extend(events)
+    return history
 
 
 def key_history(tables: Tables, fact: AtomicFact) -> list[FactEvent] | None:
