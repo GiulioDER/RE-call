@@ -17047,6 +17047,16 @@ tests = ["tests/test_red_proof_shard.py::test_shards_balance_rows_not_node_sets"
 recorded = "2026-12-11"
 
 [[proof]]
+id = "shared-pool-idle-session-timeout"
+label = "the shared pool keeps the server's idle_session_timeout, so a quiet period leaves dead connections in it"
+target = "recall/pool.py"
+symbol = "SharedPool._configure"
+find = "        conn.execute(\"SET idle_session_timeout = 0\")\n"
+replace = ""
+tests = ["tests/test_shared_pool_tenant_isolation.py::TestConnectionsAreActuallyReused::test_a_pooled_connection_outlives_the_servers_idle_session_timeout"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "shared-pool-stats-reads-pool-once"
 label = "stats() re-reads self._pool after its None check, so a close() in between raises AttributeError"
 target = "recall/pool.py"

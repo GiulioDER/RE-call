@@ -58,6 +58,7 @@ case "$1" in
     # mutation testing"; FAKE_PREPARING keeps it in the earlier phases, where SIGINT saves nothing.
     # `sleep & wait` lets the trap fire now.
     if [ -z "${FAKE_PREPARING:-}" ]; then echo "Running mutation testing"; fi
+    if [ -n "${FAKE_RUN_MESSAGE:-}" ]; then echo "$FAKE_RUN_MESSAGE"; fi
     trap 'echo "Stopping..."; exit 0' INT
     sleep "${FAKE_RUN_SECONDS:-0}" &
     wait $!
@@ -182,3 +183,23 @@ def test_a_large_survivor_diff_is_truncated_without_failing_the_report(tmp_path:
     assert returncode == 0
     assert summary.count("+mutated line") == 39
     assert "</details>" in summary
+
+
+def test_mutants_that_no_selected_test_reaches_are_reported_not_failed(tmp_path: Path) -> None:
+    """mutmut exits 1 when every mutant lacks a test, as for code only database tests cover.
+
+    Red against the script at origin/master `256c53dc8`: `assert 1 == 0` on the exit status.
+    """
+    repo, env = _repository(tmp_path)
+    env["MUTATION_BUDGET_SECONDS"] = "30"
+    env["FAKE_PREPARING"] = "1"
+    env["FAKE_RUN_EXIT"] = "1"
+    env["FAKE_RUN_MESSAGE"] = (
+        "Stopping early, because we could not find any test case for any mutant."
+    )
+
+    returncode, _elapsed, summary = _run(repo, env)
+
+    assert returncode == 0
+    assert "No selected test reached any mutant" in summary
+    assert "No survivors." not in summary
