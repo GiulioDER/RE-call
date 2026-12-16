@@ -1112,6 +1112,7 @@ def check(
     `policy` is the `policy_key` a refresh would apply (None for no policy): a refresh under a
     different policy or context is not current.
     """
+    from recall.index_fingerprint import METADATA_RULE_VERSION
     from recall.lite.inspect import inspect_lite_file
 
     target = Path(db).resolve()
@@ -1126,6 +1127,7 @@ def check(
         and last_success.get("fingerprint") == snap.fingerprint
         and last_success.get("generation_id") == info.generation_id
         and last_success.get("policy") == policy
+        and last_success.get("metadata_rule") == METADATA_RULE_VERSION
     )
     lane = lite_lane_status(target, "write")
     last = state.get("last")

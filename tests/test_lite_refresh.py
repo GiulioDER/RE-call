@@ -1720,3 +1720,16 @@ def test_a_folder_indexed_before_the_scope_rule_is_read_once_more(
     assert scopes == {"scoped.md": "When servicing the quillon manifold"}
     assert embedder.texts and all("quillon" in text.lower() for text in embedder.texts), embedder.texts
     assert _run(store, project).outcome is Outcome.UNCHANGED
+
+
+def test_check_reports_a_folder_without_the_metadata_rule_as_not_current(store: LiteStore, project: Path) -> None:
+    """A state file written before the metadata rule was recorded is not current, until one refresh."""
+    db, roots = Path(store.path), [project / "memory"]
+    _run(store, project)
+    assert check(db, roots).current
+    document = json.loads(state_path(db).read_text(encoding="utf-8"))
+    del document["last_success"]["metadata_rule"]
+    state_path(db).write_text(json.dumps(document), encoding="utf-8")
+    assert not check(db, roots).current
+    assert _run(store, project).outcome is Outcome.REFRESHED
+    assert check(db, roots).current

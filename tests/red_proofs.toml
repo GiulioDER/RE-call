@@ -12111,6 +12111,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_refit_failure_logs_only_e
 recorded = "2026-12-03"
 
 [[proof]]
+id = "lite-refresh-check-ignores-metadata-rule"
+label = "the Lite refresh check reports current without comparing the metadata rule"
+target = "recall/lite/refresh.py"
+symbol = "check"
+find = '        and last_success.get("metadata_rule") == METADATA_RULE_VERSION'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_check_reports_a_folder_without_the_metadata_rule_as_not_current"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "lite-refresh-check-inspects-corpus-once"
 label = "Lite refresh checks the whole corpus twice"
 target = "recall/cli_commands/lite_cmd.py"
