@@ -11541,6 +11541,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "lite-auto-refresh-adopts-success-without-metadata-rule"
+label = "the Lite auto refresher adopts a success recorded without the current metadata rule"
+target = "recall_mcp/lite_refresh.py"
+symbol = "LiteAutoRefresher._refreshed_elsewhere"
+find = '        if last.get("metadata_rule") != METADATA_RULE_VERSION:'
+replace = "        if False:"
+tests = ["tests/test_lite_auto_refresh_mcp.py::test_a_success_from_before_the_metadata_rule_is_not_adopted"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "lite-background-refit-rebuild-uses-overtaken-binding"
 label = "an overtaken background fit builds rescue with an obsolete embedder"
 target = "recall/lite/calibration.py"
