@@ -889,7 +889,7 @@ They are observations, not automatic failures.
 | `recall.generation_promotion` | 6 | 235 |
 | `recall.generation_queries` | 5 | 57 |
 | `recall.generation_rescue` | 14 | 234 |
-| `recall.generation_retention` | 10 | 234 |
+| `recall.generation_retention` | 11 | 234 |
 | `recall.generation_source_build` | 18 | 64 |
 | `recall.generation_store` | 18 | 234 |
 | `recall.generation_types` | 2 | 16 |
