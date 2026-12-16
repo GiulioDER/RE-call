@@ -30,6 +30,7 @@ _CONTROL_CHARACTER = "it holds a control character or a line separator"
 #: every character PostgreSQL refuses to store.
 _REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
 _DOUBLE_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_SINGLE_QUOTED = re.compile(r"'((?:[^']|'')*)'")
 _ESCAPE = re.compile(r"\\(.)")
 _BLOCK_HEADER = re.compile(r"[|>][-+0-9]*(?:\s+#.*)?")
 
@@ -73,8 +74,11 @@ def _decode(value: str) -> str:
         if any(char not in '"\\' for char in _ESCAPE.findall(inner)):
             raise ValueError('it holds an escape other than \\" and \\\\')
         return _ESCAPE.sub(r"\1", inner)
-    if len(value) >= 2 and value[0] == value[-1] == "'":
-        return value[1:-1]
+    if value.startswith("'") and value.endswith("'"):
+        quoted = _SINGLE_QUOTED.fullmatch(value)
+        if quoted is None:
+            raise ValueError("it holds a single quote that is not doubled inside single quotes")
+        return quoted.group(1).replace("''", "'")
     return value
 
 
