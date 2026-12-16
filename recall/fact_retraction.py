@@ -136,6 +136,16 @@ def fact_write_dsn_for(serving_dsn: str, env: Mapping[str, str] | None = None) -
     return controller_dsn
 
 
+def fact_backend_for(store: Any, backend: Callable[..., _V], dsn: str) -> _V:
+    """Open the fact family's PostgreSQL `backend` on `dsn` for `store`: its tenant, and its
+    statement timeout when it has one. A store with none, or with its limit disabled (0), leaves
+    the backend's own default, which refuses to run without a limit."""
+    timeout_ms = getattr(store, "_statement_timeout_ms", None)
+    if not timeout_ms:
+        return backend(dsn, tenant_id=store.tenant)
+    return backend(dsn, tenant_id=store.tenant, statement_timeout_ms=timeout_ms)
+
+
 def fact_ledger_for(store: object, env: Mapping[str, str] | None = None) -> Any | None:
     """The fact ledger `recall_apply_fact` writes for `store`, or None for a store that has none.
 
@@ -155,7 +165,7 @@ def fact_ledger_for(store: object, env: Mapping[str, str] | None = None) -> Any 
     if isinstance(store, PgVectorStore):
         from recall.fact_ledger import PostgresFactLedger
 
-        return PostgresFactLedger(fact_write_dsn_for(store.dsn, env), tenant_id=store.tenant)
+        return fact_backend_for(store, PostgresFactLedger, fact_write_dsn_for(store.dsn, env))
     return None
 
 
@@ -815,6 +825,7 @@ def _retires(
 __all__ = [
     "FACT_WRITE_DSN_ENV",
     "FactErasure",
+    "fact_backend_for",
     "fact_ledger_for",
     "fact_write_dsn_for",
     "prepare_fact_erasure",

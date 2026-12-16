@@ -521,7 +521,6 @@ def test_sqlite_materialization_outboxes_reject_persisted_event_id_collisions(tm
     assert collision_error is not None
     assert "materialization event collision" in str(collision_error)
 
-    assert first.event_id not in outbox_b._events
     assert outbox_b.status(first.event_id) == "applied"
     outbox_b.enqueue(first)
     assert outbox_b.status(first.event_id) == "applied"

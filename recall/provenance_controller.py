@@ -125,6 +125,14 @@ from recall.fact_observations import Observation, contradiction, refuted_ids
 STATED_WRITER = "recall_stated"
 STATED_POLICY_VERSION = "stated-facts-v1"
 
+#: The suffix of the `superseded` event's id after its assertion's (`supersession_ids`).
+SUPERSESSION_EVENT_SUFFIX = "_sup"
+
+
+def supersession_ids(event_id: str, request_id: str) -> tuple[str, str]:
+    """The event id and request id of the `superseded` event that follows an applied assertion."""
+    return event_id + SUPERSESSION_EVENT_SUFFIX, request_id + SUPERSESSION_REQUEST_SUFFIX
+
 
 def _link_names(link: str, sources: Sequence[str]) -> bool:
     """Whether a `supersedes:` link designates one of `sources`, by the store's rule.
@@ -458,18 +466,10 @@ class InMemoryFactLedger:
             self._events.append(event)
             self._by_request[(tenant_id, request_id)] = event
             if supersedes_fact_ids:
-                replacement = self._event(
-                    event_type="superseded",
-                    tenant_id=tenant_id,
-                    generation_id=generation_id,
-                    request_id=request_id + SUPERSESSION_REQUEST_SUFFIX,
-                    writer=writer,
-                    decision_code=DecisionCode.APPLIED,
-                    fact=fact,
-                    cards=cards,
-                    supersedes_fact_ids=tuple(supersedes_fact_ids),
-                    now=now,
-                    policy_version=policy_version,
+                sup_event_id, sup_request_id = supersession_ids(event.event_id, request_id)
+                replacement = replace(
+                    event, event_id=sup_event_id, event_type="superseded", fact=None, fact_id=None,
+                    request_id=sup_request_id,
                 )
                 self._events.append(replacement)
                 # Registered as every durable ledger holds it (its id is unique per tenant there),

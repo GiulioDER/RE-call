@@ -11,8 +11,9 @@ these rewrites and nothing else:
   that keeps its tenant, generation and memo name (`recall.types.RedactedEvidenceCard`) under a
   fresh random id: the old id is a hash of the content, so keeping it would keep a low-entropy
   value (a four-digit code) recoverable by enumeration.
-- A FACT VALUE is erased when at least one of its cards is erased now and every card on every
-  event holding the value (asserted, DUPLICATE, rejected, abstained) is erased now or was before.
+- A FACT VALUE is erased when it has cards and every card on every event holding the value
+  (asserted, DUPLICATE, rejected, abstained, and a `superseded` event an old SQLite ledger wrote
+  with it) is erased now or was before.
   A fact with evidence in a memo that survives is not touched, nor is one a memo this forget did
   not name still holds (a memo gc removed: name it in the forget too). Each holding event's
   payload becomes `{fact_id, redacted, redaction_id}` with a fresh fact id, and its event and
@@ -50,18 +51,21 @@ from typing import TYPE_CHECKING, Any
 
 from recall.fact_ledger import (
     FACT_LEDGER_TABLE,
-    SUPERSESSION_EVENT_SUFFIX,
+    PostgresMaterializationOutbox,
     connect_tenant,
     decision_event_id,
     lock_fact_keys,
-    supersession_ids,
 )
+from recall.fact_ledger_records import FACT_REDACTIONS_TABLE
 from recall.observability import get_logger
 from recall.provenance_controller import (
     RETRACTION_REQUEST_PREFIX,
+    SUPERSESSION_EVENT_SUFFIX,
+    SUPERSESSION_REQUEST_SUFFIX,
     WITHDRAWAL_REQUEST_PREFIX,
     fact_conflict_key,
     fact_identity,
+    supersession_ids,
 )
 from recall.schema import FACT_REDACTION_FUNCTION
 from recall.types import AtomicFact, is_redaction_marker
@@ -73,15 +77,15 @@ _log = get_logger("fact_redaction")
 
 #: The protected function migration 0029 adds; the controller role is granted EXECUTE on it.
 REDACTION_FUNCTION = FACT_REDACTION_FUNCTION
-FACT_REDACTIONS_TABLE = "recall_fact_redactions"
 EVIDENCE_CARD_TABLE = "recall_evidence_cards"
 RECEIPTS_TABLE = "recall_idempotency_receipts"
 #: The writer a forget's redaction records; `recall provenance erase` records its own.
 REDACTION_WRITER = "recall_forget"
 TENANT_ERASE_WRITER = "recall_provenance_erase"
 REASONS = frozenset({"forget", "tenant_erase"})
-#: The event types that hold a fact value: an application, a refusal, an abstention.
-_HOLDERS = frozenset({"asserted", "rejected", "abstained"})
+#: The event types that may hold a fact value: an application, a refusal, an abstention, and the
+#: `superseded` event, which `SQLiteFactLedger` wrote with its successor's value until 2026-12-15.
+_HOLDERS = frozenset({"asserted", "rejected", "abstained", "superseded"})
 #: The events whose request id names the assertion they take back, by its event id; their own
 #: event id is `decision_event_id` of that request id (`recall.fact_ledger.retraction_ids`,
 #: `withdrawal_ids`), so both follow a renamed assertion.
@@ -312,7 +316,7 @@ def _erased_values(
     rows: Sequence[LedgerRow], cards_now: set[str], *, everything: bool,
 ) -> tuple[dict[str, list[LedgerRow]], list[str]]:
     """The events holding each value, and the values erased: every value with `everything`, else
-    one with a card erased now whose every card is erased now or was before."""
+    one with cards, each erased now or before."""
     holders: dict[str, list[LedgerRow]] = {}
     for row in rows:
         value = _value_id(row) if row.event_type in _HOLDERS else None
@@ -322,7 +326,7 @@ def _erased_values(
     for value, group in holders.items():
         cards = [card for row in group for card in row.evidence_cards]
         if everything or (
-            any(str(card.get("card_id")) in cards_now for card in cards)
+            bool(cards)
             and all(is_redaction_marker(card) or str(card.get("card_id")) in cards_now for card in cards)
         ):
             erased_facts.append(value)
@@ -339,6 +343,8 @@ class _IdMap:
     event_map: dict[str, str]
     request_map: dict[str, str]
     holder_value: dict[str, str]
+    #: The holding event each `superseded` event's request id names.
+    superseded_by: dict[str, str]
 
     @classmethod
     def mint(
@@ -359,9 +365,20 @@ class _IdMap:
             event_map[row.event_id] = "evt_" + token()
             request_map[row.event_id] = "redacted:" + token()
             holder_value[row.event_id] = str(_value_id(row))
-        return cls(tenant_id, fact_map, card_map, event_map, request_map, holder_value)
+        superseded_by = {row.request_id + SUPERSESSION_REQUEST_SUFFIX: row.event_id for row in holder_rows}
+        return cls(tenant_id, fact_map, card_map, event_map, request_map, holder_value, superseded_by)
 
     def new_ids(self, event_id: str, event_type: str, request_id: str) -> tuple[str, str]:
+        if event_type == "superseded":
+            # An event written with the value has an id of its own: its request id names the holder.
+            holder = (
+                event_id.removesuffix(SUPERSESSION_EVENT_SUFFIX)
+                if event_id.endswith(SUPERSESSION_EVENT_SUFFIX)
+                else self.superseded_by.get(request_id, "")
+            )
+            if holder in self.event_map:
+                # Minted as the ledger mints them, so the pair migration 0029 checks always holds.
+                return supersession_ids(self.event_map[holder], self.request_map[holder])
         if event_id in self.event_map:
             return self.event_map[event_id], self.request_map[event_id]
         prefix = _NAMING_PREFIXES.get(event_type)
@@ -370,11 +387,6 @@ class _IdMap:
             if named in self.event_map:
                 new_request = prefix + self.event_map[named]
                 return decision_event_id(self.tenant_id, new_request, event_type), new_request
-        if event_type == "superseded" and event_id.endswith(SUPERSESSION_EVENT_SUFFIX):
-            holder = event_id[: -len(SUPERSESSION_EVENT_SUFFIX)]
-            if holder in self.event_map:
-                # Minted as the ledger mints them, so the pair migration 0029 checks always holds.
-                return supersession_ids(self.event_map[holder], self.request_map[holder])
         return event_id, request_id
 
     def new_cards(self, cards: Sequence[Mapping[str, Any]], redaction_id: str) -> list[dict[str, Any]]:
@@ -508,6 +520,19 @@ class PostgresFactRedactor:
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
         return _preview(plan_redaction(self.tenant_id, rows, stored, erased=None, everything=everything))
 
+    def _clear_delivery_errors(self, conn: Any, event_ids: Sequence[str] | None) -> None:
+        """Clear the materializer errors of these events' deliveries, or of every delivery for None:
+        an error may quote the fact value, and migration 0029's function does not touch it."""
+        sql = (
+            f"UPDATE {PostgresMaterializationOutbox.TABLE} SET last_error = NULL "
+            "WHERE tenant_id = %s AND last_error IS NOT NULL"
+        )
+        params: list[Any] = [self.tenant_id]
+        if event_ids is not None:
+            sql += " AND event_id = ANY(%s)"
+            params.append(list(event_ids))
+        conn.execute(sql, params)
+
     def redact(
         self,
         *,
@@ -540,6 +565,8 @@ class PostgresFactRedactor:
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
             if first.empty:
+                if everything:  # an erase before 2026-12-15 left the errors beside the markers
+                    self._clear_delivery_errors(conn, None)
                 return RedactionReport()
             lock_fact_keys(conn, self.tenant_id, conflict_keys(rows, first))
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
@@ -548,6 +575,8 @@ class PostgresFactRedactor:
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
             if plan.empty:
+                if everything:
+                    self._clear_delivery_errors(conn, None)
                 return RedactionReport()
             # The function checks that this plan is a redaction and nothing else, and rebuilds the
             # outbox snapshots from the rows it rewrites (migration 0029).
@@ -561,6 +590,7 @@ class PostgresFactRedactor:
                     Jsonb(list(plan.needles)), everything,
                 ),
             ).fetchone()
+            self._clear_delivery_errors(conn, None if everything else [item.new_event_id for item in plan.events])
             _rebuild_pg_current_facts(conn, self.tenant_id)
         counts = dict(row[0]) if row and isinstance(row[0], Mapping) else {}
         return RedactionReport(

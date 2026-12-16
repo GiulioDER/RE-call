@@ -12,7 +12,7 @@ import hashlib
 import threading
 import weakref
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from dataclasses import replace
 from typing import Any, Protocol
@@ -32,13 +32,16 @@ from recall.fact_ledger_local import (
 from recall.fact_ledger_records import (
     CREATED_AT_COLUMN as CREATED_AT_COLUMN,
     FACT_LEDGER_TABLE,
+    FACT_REDACTIONS_TABLE,
     LEDGER_COLUMNS,
     LEDGER_COLUMN_NAMES as LEDGER_COLUMN_NAMES,
     _decode_fact as _decode_fact,
     _event_from_payload,
     _event_from_row,
     _event_to_payload,
+    _is_stored_event,
     decode_ledger_row as decode_ledger_row,
+    refuse_erased_event,
 )
 from recall.fact_projection import (
     plan_retractions as plan_retractions,
@@ -67,7 +70,7 @@ from recall.provenance_controller import (
     RETRACTION_REQUEST_PREFIX,
     SUPERSESSION_REQUEST_SUFFIX,
     WITHDRAWAL_REQUEST_PREFIX,
-    canonical_json,
+    supersession_ids as supersession_ids,
     fact_conflict_key,
     fact_identity,
 )
@@ -258,15 +261,6 @@ def assertion_is_duplicate(
     if unresolved_conflicts(history, fact, supersedes_fact_ids, absent, moment=moment, index=index):
         raise ValueError(DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION)
     return False
-
-
-#: The suffix of the `superseded` event's id after its assertion's (`supersession_ids`).
-SUPERSESSION_EVENT_SUFFIX = "_sup"
-
-
-def supersession_ids(event_id: str, request_id: str) -> tuple[str, str]:
-    """The event id and request id of the `superseded` event that follows an applied assertion."""
-    return event_id + SUPERSESSION_EVENT_SUFFIX, request_id + SUPERSESSION_REQUEST_SUFFIX
 
 
 def decision_event_type(decision_code: str) -> str:
@@ -675,23 +669,62 @@ class PostgresMaterializationOutbox:
         with self._connections.borrow() as conn, conn.transaction():
             self._enqueue_in_transaction(conn, event)
 
+    def _erasure_keys(self, conn: psycopg.Connection, event: FactEvent) -> list[str]:
+        """The conflict keys a redaction that rewrites `event` locks (`recall.fact_redaction.conflict_keys`).
+
+        An event without a fact is rewritten only with one that has it: an assertion of a fact it
+        names, or the assertion its supersession was written beside."""
+        if event.fact is not None:
+            return [fact_conflict_key(event.fact)]
+        rows = conn.execute(
+            f"SELECT fact FROM {FACT_LEDGER_TABLE} WHERE tenant_id = %s AND fact IS NOT NULL "
+            "AND (fact_id = ANY(%s::text[]) OR request_id = %s)",
+            (
+                self.tenant_id, list(event.supersedes_fact_ids),
+                event.request_id.removesuffix(SUPERSESSION_REQUEST_SUFFIX),
+            ),
+        ).fetchall()
+        facts = [_decode_fact(payload)[0] for (payload,) in rows]
+        return [fact_conflict_key(fact) for fact in facts if fact is not None]
+
+    def _refuse_erased_event(self, conn: psycopg.Connection, event: FactEvent) -> None:
+        """`refuse_erased_event`, when the tenant had a redaction; waits for one that is running.
+
+        The caller's transaction keeps the key locks, so a later redaction sees the queued row. It
+        must hold no outbox row yet: a redaction locks the keys first. Not the erasure lock: a
+        waiting forget would block this shared request while the application it waits for makes it."""
+        lock_fact_keys(conn, self.tenant_id, self._erasure_keys(conn, event))
+        if conn.execute(
+            f"SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE tenant_id = %s LIMIT 1", (self.tenant_id,)
+        ).fetchone() is None:
+            return
+        row = conn.execute(
+            f"SELECT {LEDGER_COLUMNS} FROM {FACT_LEDGER_TABLE} WHERE tenant_id = %s AND event_id = %s",
+            (self.tenant_id, event.event_id),
+        ).fetchone()
+        refuse_erased_event(_event_from_row(row) if row else None, event)
+
     def _enqueue_in_transaction(self, conn: psycopg.Connection, event: FactEvent) -> None:
         if event.tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
-        event_payload = _event_to_payload(event)
-        if event.fact is not None:
-            event_payload["fact"] = encode_jsonb(event.fact.to_payload())
-        event_payload["evidence_cards"] = [encode_jsonb(card.to_payload()) for card in event.evidence_cards]
-        payload = Jsonb(event_payload)
+        # A database before migration 0029, or a role its grants were not renewed for, cannot check.
+        with suppress(psycopg.errors.UndefinedTable, psycopg.errors.InsufficientPrivilege), conn.transaction():
+            self._refuse_erased_event(conn, event)
         prior = conn.execute(
             f"SELECT event FROM {self.TABLE} WHERE event_id = %s AND tenant_id = %s FOR UPDATE",
             (event.event_id, self.tenant_id),
         ).fetchone()
-        if prior is not None and canonical_json(_event_to_payload(_event_from_payload(prior[0]))) != canonical_json(_event_to_payload(event)):
-            raise ValueError(f"materialization event collision for {event.event_id}")
+        if prior is not None:
+            if not _is_stored_event(prior[0], event):
+                raise ValueError(f"materialization event collision for {event.event_id}")
+            return
+        event_payload = _event_to_payload(event)
+        if event.fact is not None:
+            event_payload["fact"] = encode_jsonb(event.fact.to_payload())
+        event_payload["evidence_cards"] = [encode_jsonb(card.to_payload()) for card in event.evidence_cards]
         conn.execute(
             f"SELECT {FACT_MATERIALIZATION_APPEND_FUNCTION}(%s, %s, %s)",
-            (event.event_id, self.tenant_id, payload),
+            (event.event_id, self.tenant_id, Jsonb(event_payload)),
         )
 
     def claim(
@@ -715,7 +748,7 @@ class PostgresMaterializationOutbox:
             params.append(limit)
             rows = conn.execute(
                 f"SELECT event_id, event FROM {self.TABLE} WHERE {where} "
-                "ORDER BY created_at, event_id FOR UPDATE SKIP LOCKED LIMIT %s",
+                "ORDER BY attempts, created_at, event_id FOR UPDATE SKIP LOCKED LIMIT %s",
                 params,
             ).fetchall()
             if not rows:
@@ -747,8 +780,8 @@ class PostgresMaterializationOutbox:
                 lease_clause = " AND lease_token = %s"
                 params.append(lease_token)
             result = conn.execute(
-                f"UPDATE {self.TABLE} SET status = 'applied', lease_until = NULL, updated_at = clock_timestamp() "
-                f"WHERE event_id = %s AND tenant_id = %s{lease_clause}",
+                f"UPDATE {self.TABLE} SET status = 'applied', lease_until = NULL, lease_token = NULL, "
+                f"updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
@@ -764,8 +797,8 @@ class PostgresMaterializationOutbox:
                 lease_clause = " AND lease_token = %s"
                 params.append(lease_token)
             result = conn.execute(
-                f"UPDATE {self.TABLE} SET status = 'failed', lease_until = NULL, last_error = %s, "
-                f"updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
+                f"UPDATE {self.TABLE} SET status = 'failed', lease_until = NULL, lease_token = NULL, "
+                f"last_error = %s, updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
                 params,
             )
             if result.rowcount != 1:

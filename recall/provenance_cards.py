@@ -19,6 +19,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from recall.fact_ledger import SQLITE_REDACTION_SESSION_DDL
+from recall.fact_ledger_local import _immediate_transaction
 from recall.provenance_controller import EvidenceCardStore, evidence_card_from_payload
 from recall.provenance_json import encode_jsonb
 from recall.store import TENANT_GUC
@@ -284,21 +285,16 @@ class SQLiteEvidenceCardStore(EvidenceCardStore):
             raise ValueError("evidence card tenant mismatch")
         if not materialized:
             return
-        self._conn.execute("BEGIN IMMEDIATE")
-        try:
+        with self._lock, _immediate_transaction(self._conn):
             _sqlite_put_cards(self._conn, self.tenant_id, materialized)
-            self._conn.execute("COMMIT")
-        except Exception:  # BROAD-CATCH: fail-closed
-            if self._conn.in_transaction:
-                self._conn.execute("ROLLBACK")
-            raise
 
     def resolve(self, card_id: str) -> EvidenceCard | None:
-        row = self._conn.execute(
-            f"SELECT generation_id, chunk_id, source_digest, indexed_at, card "
-            f"FROM {EVIDENCE_CARD_TABLE} WHERE tenant_id = ? AND card_id = ?",
-            (self.tenant_id, card_id),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT generation_id, chunk_id, source_digest, indexed_at, card "
+                f"FROM {EVIDENCE_CARD_TABLE} WHERE tenant_id = ? AND card_id = ?",
+                (self.tenant_id, card_id),
+            ).fetchone()
         if row is None:
             return None
         card = _sqlite_resolved_card(card_id, self.tenant_id, tuple(row))

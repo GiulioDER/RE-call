@@ -870,12 +870,12 @@ They are observations, not automatic failures.
 | `recall.fact_current_replay` | 1 | 234 |
 | `recall.fact_events` | 1 | 5 |
 | `recall.fact_ledger` | 8 | 234 |
-| `recall.fact_ledger_local` | 3 | 234 |
+| `recall.fact_ledger_local` | 4 | 234 |
 | `recall.fact_ledger_records` | 3 | 234 |
 | `recall.fact_observations` | 8 | 234 |
 | `recall.fact_probes` | 5 | 235 |
 | `recall.fact_projection` | 2 | 6 |
-| `recall.fact_redaction` | 10 | 234 |
+| `recall.fact_redaction` | 11 | 234 |
 | `recall.fact_retraction` | 15 | 234 |
 | `recall.federation` | 4 | 234 |
 | `recall.file_lock` | 0 | 0 |
@@ -958,7 +958,7 @@ They are observations, not automatic failures.
 | `recall.proof_obligations` | 3 | 8 |
 | `recall.proof_provider` | 4 | 12 |
 | `recall.provenance_card_hash` | 0 | 0 |
-| `recall.provenance_cards` | 5 | 234 |
+| `recall.provenance_cards` | 6 | 234 |
 | `recall.provenance_controller` | 11 | 234 |
 | `recall.provenance_json` | 0 | 0 |
 | `recall.provenance_ledger` | 2 | 6 |

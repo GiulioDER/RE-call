@@ -412,14 +412,14 @@ def _fact_stores(store: Any, write_env: Mapping[str, str] | None = None) -> tupl
         from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
 
         return LiteFactLedger(store), LiteEvidenceCardStore(store)
-    from recall.fact_retraction import _public_fact_dsn, fact_ledger_for
+    from recall.fact_retraction import _public_fact_dsn, fact_backend_for, fact_ledger_for
     from recall.provenance_cards import PostgresEvidenceCardStore
 
     ledger = fact_ledger_for(store, write_env)
     if ledger is None:
         raise TypeError("stated facts require a PostgreSQL fact ledger")
     card_dsn = _public_fact_dsn(store.dsn) if ledger.dsn != store.dsn else store.dsn
-    return ledger, PostgresEvidenceCardStore(card_dsn, tenant_id=store.tenant)
+    return ledger, fact_backend_for(store, PostgresEvidenceCardStore, card_dsn)
 
 
 def _current_request_ids(events: Sequence[Any]) -> tuple[set[str], set[str]]:
