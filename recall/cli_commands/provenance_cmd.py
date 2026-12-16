@@ -517,7 +517,7 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
     """`recall provenance erase`: redact every fact value of the tenant (`recall.fact_redaction`)."""
     import sqlite3
 
-    from recall.fact_ledger import FACT_LEDGER_TABLE, PostgresFactLedger
+    from recall.fact_ledger import FACT_LEDGER_TABLE, PostgresFactLedger, PostgresMaterializationOutbox
     from recall.fact_redaction import (
         TENANT_ERASE_WRITER,
         LiteFactRedactor,
@@ -547,7 +547,7 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
                 report = preview_lite_redaction(conn, args.tenant, snapshot_tables)
             emit(report, dry_run=True)
             return
-        if FACT_LEDGER_TABLE not in tables:
+        if not tables & {FACT_LEDGER_TABLE, PostgresMaterializationOutbox.TABLE}:
             emit(RedactionReport(), dry_run=False)
             return
         with _open_lite(args, int(meta["dim"])) as store:
