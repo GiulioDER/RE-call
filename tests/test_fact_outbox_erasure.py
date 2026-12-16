@@ -861,6 +861,24 @@ def test_a_delivery_after_the_erase_records_its_own_error(pg: Backend) -> None:
 
 
 @requires_db
+def test_a_delivery_that_succeeds_after_the_erase_records_no_error(pg: Backend) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-postgres-outbox-applied-keeps-the-erase-note`."""
+    outbox = _pg_queue(pg)
+    shared = _queue_shared_fact(pg, outbox, tried=False)
+
+    class Erasing(_Sink):
+        def materialize(self, event: FactEvent) -> None:
+            super().materialize(event)
+            if event.event_id == shared.event_id:
+                forget_memory(pg.store, ["a.md"])
+
+    MaterializationRecovery(tenant_id=pg.tenant, outbox=outbox, materializer=Erasing()).run_once()
+
+    row = _row(pg, shared.event_id)
+    assert (row["status"], row["last_error"]) == ("applied", None)
+
+
+@requires_db
 def test_an_erase_leaves_the_error_of_another_delivery_in_flight(pg: Backend) -> None:
     """Red proof: `red_proofs.toml#fact-ledger-forget-clears-every-delivery-error`."""
     _apply(pg, DOOR, "a.md")

@@ -320,9 +320,11 @@ row. A delivery's recorded error may quote the value, so on PostgreSQL the same 
 error of every rewritten event, and `recall provenance erase --yes`, which erases every fact value of the
 tenant, clears every error of the tenant.
 The materializer of an event that is being delivered at that moment may still fail with an error that
-quotes the value. The transaction therefore leaves a fixed note as the error of such an event, which
-says the error was withheld, and `mark_failed` keeps the note instead of the error it is given. The next
-claim of the event removes the note, so a later failure is recorded as usual.
+quotes the value. The transaction therefore leaves a fixed note as the error of every rewritten event
+that a worker has claimed (of every claimed event, for `recall provenance erase --yes`), and
+`mark_failed` keeps the note instead of the error it is given, even when the delivery itself began after
+the erase. `mark_applied` and the next claim of the event remove the note, so a later failure is recorded
+as usual. A worker of RE-call 0.18.0 or earlier overwrites the note: stop it before the erase.
 
 A lite redaction deletes, in its own transaction, every queued event of the tenant in a
 `SQLiteMaterializationOutbox` kept in the store's own file that the rewritten ledger does not hold

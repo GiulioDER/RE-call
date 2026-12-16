@@ -6393,6 +6393,18 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-ledger-postgres-outbox-applied-keeps-the-erase-note"
+label = "a delivery that succeeds keeps the note of an erase as its error"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.mark_applied"
+find = "params: list[Any] = [self.ERASED_IN_DELIVERY, event_id, self.tenant_id]"
+replace = "params: list[Any] = ['', event_id, self.tenant_id]"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_delivery_that_succeeds_after_the_erase_records_no_error",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-postgres-outbox-claim-keeps-the-erase-note"
 label = "a claim keeps the note an erase left, so a later error of the event is withheld too"
 target = "recall/fact_ledger.py"

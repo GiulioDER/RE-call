@@ -700,8 +700,8 @@ class PostgresMaterializationOutbox:
 
     TABLE = "recall_fact_materialization_outbox"
     #: What an erase writes as the error of an event in delivery (`recall.fact_redaction`). The
-    #: materializer may still hold what was erased, so `mark_failed` keeps this in place of its error,
-    #: until the next claim, which reads the event as the erase left it.
+    #: materializer may still hold what was erased, so `mark_failed` keeps this in place of its error.
+    #: A delivery that succeeds removes it, and so does the next claim, which reads the redacted event.
     ERASED_IN_DELIVERY = "error withheld: facts were erased while this event was being delivered"
 
     def __init__(self, dsn: str, *, tenant_id: str, lease_seconds: int = 300,
@@ -837,14 +837,14 @@ class PostgresMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._connections.borrow() as conn:
-            params: list[Any] = [event_id, self.tenant_id]
+            params: list[Any] = [self.ERASED_IN_DELIVERY, event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = %s"
                 params.append(lease_token)
             result = conn.execute(
                 f"UPDATE {self.TABLE} SET status = 'applied', lease_until = NULL, lease_token = NULL, "
-                f"updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
+                f"last_error = NULLIF(last_error, %s), updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
