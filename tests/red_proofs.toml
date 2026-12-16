@@ -3005,6 +3005,7 @@ symbol = "ControlPlane.__init__"
 find = "        if statement_timeout_ms is not None and statement_timeout_ms < 1:\n"
 replace = "        if False:\n"
 tests = ["tests/test_fact_current_deferred_cca.py::test_the_control_plane_refuses_a_statement_timeout_below_one[-1]", "tests/test_fact_current_deferred_cca.py::test_the_control_plane_refuses_a_statement_timeout_below_one[0]"]
+expect = "did-not-raise"
 recorded = "2026-12-16"
 
 [[proof]]
@@ -11686,6 +11687,7 @@ symbol = "_probe"
 find = "    if _holds_nul(entry):\n"
 replace = "    if False:\n"
 tests = ["tests/test_fact_probes.py::test_a_malformed_registry_is_refused_whole[nul]"]
+expect = "did-not-raise"
 recorded = "2026-12-16"
 
 [[proof]]
@@ -11706,6 +11708,7 @@ symbol = "_check"
 find = "    if ttl is not None and ttl > PROBE_MAX_TTL_S:\n"
 replace = "    if False:\n"
 tests = ["tests/test_fact_probes.py::test_a_malformed_registry_is_refused_whole[ttl-too-large]"]
+expect = "did-not-raise"
 recorded = "2026-12-16"
 
 [[proof]]
@@ -11716,6 +11719,7 @@ symbol = "capture"
 find = "        if _holds_nul(value):\n"
 replace = "        if False:\n"
 tests = ["tests/test_fact_probes.py::test_a_local_capture_refuses_a_value_that_cannot_be_signed[nested-nul-key]", "tests/test_fact_probes.py::test_a_local_capture_refuses_a_value_that_cannot_be_signed[nul]"]
+expect = "did-not-raise"
 recorded = "2026-12-16"
 
 [[proof]]
