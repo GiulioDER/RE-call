@@ -4628,6 +4628,18 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "evidence-card-close-takes-no-lock"
+label = "closing the card store does not wait for a write in progress"
+target = "recall/provenance_cards.py"
+symbol = "SQLiteEvidenceCardStore.close"
+find = "        with self._lock:\n            self._conn.close()\n"
+replace = "        self._conn.close()\n"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_closing_the_card_store_waits_for_a_write_in_progress",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "evidence-card-connection-keeps-the-idle-timeout"
 label = "the evidence card connection an application holds while it waits is ended by the server's idle-session timeout"
 target = "recall/provenance_cards.py"
@@ -4638,6 +4650,47 @@ tests = [
     "tests/test_fact_application_lock_cca.py::test_env001_the_evidence_card_connection_outlives_an_idle_session_timeout",
 ]
 db = true
+recorded = "2026-12-16"
+
+[[proof]]
+id = "evidence-card-negative-rowid-blocks-puts"
+label = "a card stored at rowid -1 stops every later card"
+target = "recall/provenance_cards.py"
+symbol = "SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL"
+find = "NEW.rowid <> -1 AND "
+replace = ""
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-1-lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-1-sqlite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-2-lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-2-sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "evidence-card-replace-by-card-id"
+label = "an INSERT OR REPLACE rewrites the card of the same id"
+target = "recall/provenance_cards.py"
+symbol = "SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL"
+find = "WHERE card_id = NEW.card_id"
+replace = "WHERE 0"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_cannot_be_replaced[card_id-lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_cannot_be_replaced[card_id-sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "evidence-card-replace-by-rowid"
+label = "an INSERT OR REPLACE deletes the card at the rowid it names"
+target = "recall/provenance_cards.py"
+symbol = "SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL"
+find = "WHERE rowid = NEW.rowid"
+replace = "WHERE 0"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_cannot_be_replaced[rowid-lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_cannot_be_replaced[rowid-sqlite]",
+]
 recorded = "2026-12-16"
 
 [[proof]]
@@ -4663,6 +4716,19 @@ tests = [
     "tests/test_provenance_controller_hunt_cca.py::test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it[controller]",
     "tests/test_provenance_controller_hunt_cca.py::test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it[evidence]",
     "tests/test_search_evidence.py::test_a_malformed_authored_fact_does_not_fail_search[lone-surrogate-link]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "evidence-card-trigger-refuses-a-repeat"
+label = "the replace trigger aborts the put of a card already stored"
+target = "recall/provenance_cards.py"
+symbol = "SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL"
+find = "RAISE(IGNORE)"
+replace = "RAISE(ABORT, 'recall evidence cards are immutable')"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_may_be_put_again[lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_may_be_put_again[sqlite]",
 ]
 recorded = "2026-12-16"
 
@@ -4693,6 +4759,19 @@ tests = [
     "tests/test_fact_supersession_windows.py::test_evidence_card_validity_preserves_offsetless_wall_time",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "evidence-card-write-adds-no-trigger"
+label = "a card file of an older release never gains the replace trigger"
+target = "recall/provenance_cards.py"
+symbol = "_sqlite_put_cards"
+find = "    conn.execute(SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL)\n"
+replace = ""
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_an_older_card_file_keeps_its_cards_once_written[lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_an_older_card_file_keeps_its_cards_once_written[sqlite]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "evidence-explanation-related-seed-dropped"
@@ -4972,6 +5051,19 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-connection-left-open-when-settings-fail"
+label = "a tenant connection whose settings fail is left open"
+target = "recall/fact_ledger.py"
+symbol = "connect_tenant"
+find = "        conn.close()\n        raise\n"
+replace = "        raise\n"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_tenant_connection_whose_settings_fail_is_closed[set_config]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_tenant_connection_whose_settings_fail_is_closed[statement_timeout]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-connections-reuse-a-dead-session"
 label = "an idle fact connection is reused without checking the server still holds it"
 target = "recall/fact_ledger.py"
@@ -5058,6 +5150,18 @@ tests = [
     "tests/test_fact_current_deferred_cca.py::test_sec002_postgres_a_redaction_during_a_reconcile_leaves_no_erased_id_in_the_replay_reason",
 ]
 db = true
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-failed-commit-leaves-the-transaction-open"
+label = "a failed COMMIT is not rolled back"
+target = "recall/fact_ledger_local.py"
+symbol = "_immediate_transaction"
+find = "        yield\n        conn.execute(\"COMMIT\")\n    except BaseException:"
+replace = "        yield\n        conn.execute(\"COMMIT\")\n    except sqlite3.IntegrityError:\n        raise\n    except BaseException:"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_current_facts_write_whose_commit_fails_is_rolled_back",
+]
 recorded = "2026-12-16"
 
 [[proof]]

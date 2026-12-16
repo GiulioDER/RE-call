@@ -125,11 +125,15 @@ def connect_tenant(dsn: str, tenant_id: str, statement_timeout_ms: int) -> psyco
     committed while it waited, and an older snapshot would repeat the first read.
     """
     conn = psycopg.connect(dsn, autocommit=True, connect_timeout=CONNECT_TIMEOUT_S)
-    conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant_id,))
-    conn.execute(
-        "SET default_transaction_isolation = 'read committed'; "
-        f"SET statement_timeout = {int(statement_timeout_ms)}"
-    )
+    try:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant_id,))
+        conn.execute(
+            "SET default_transaction_isolation = 'read committed'; "
+            f"SET statement_timeout = {int(statement_timeout_ms)}"
+        )
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 
