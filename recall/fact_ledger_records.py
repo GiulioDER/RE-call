@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
-from datetime import datetime
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
-from recall.fact_events import FactEvent, _as_utc, fact_identity
+from recall.fact_events import FactEvent, _as_utc, canonical_json, fact_identity
 from recall.provenance_controller import evidence_card_from_payload
-from recall.types import AtomicFact, is_redaction_marker
+from recall.types import AtomicFact, EvidenceCard, is_redaction_marker
 
 
 FACT_LEDGER_TABLE = "recall_fact_ledger_events"
+FACT_REDACTIONS_TABLE = "recall_fact_redactions"
 
 
 def _decode_fact(payload: object) -> tuple[AtomicFact | None, str | None, str | None]:
@@ -90,7 +91,7 @@ def _event_to_payload(event: FactEvent) -> dict[str, Any]:
         "decision_code": event.decision_code,
         "policy_version": event.policy_version,
         "controller_version": event.controller_version,
-        "created_at": _as_utc(event.created_at).isoformat(),
+        "created_at": _as_utc(event.created_at).astimezone(UTC).isoformat(),
     }
 
 
@@ -117,6 +118,34 @@ def _event_from_payload(payload: dict[str, Any]) -> FactEvent:
         controller_version=int(payload["controller_version"]),
         created_at=_as_utc(created),
     )
+
+
+def _is_stored_event(stored: dict[str, Any], event: FactEvent) -> bool:
+    """Whether a stored outbox payload holds `event`, whatever offset its `created_at` was written with."""
+    return canonical_json(_event_to_payload(_event_from_payload(stored))) == canonical_json(_event_to_payload(event))
+
+
+def refuse_foreign_cards(
+    event_type: str, tenant_id: str, generation_id: str, cards: Iterable[EvidenceCard]
+) -> None:
+    """Refuse an event that brings a card of another tenant or generation into a SQLite ledger.
+
+    PostgreSQL's `recall_append_fact_ledger_event` refuses a `retracted` event's too. That event only
+    copies its assertion's cards, and a SQLite file written before this check may hold a foreign one:
+    refused here, its memo could never be forgotten."""
+    if event_type != "retracted" and any(
+        card.tenant_id != tenant_id or card.generation_id != generation_id for card in cards
+    ):
+        raise ValueError("evidence card tenant or generation mismatch")
+
+
+def refuse_erased_event(stored: FactEvent | None, event: FactEvent) -> None:
+    """Refuse to queue `event` when a ledger that had a redaction does not hold it as given.
+
+    `stored` is the ledger's event under that id now, or None. An event read before the erase
+    would put the value back in the outbox. The message names no id, since the old one hashes it."""
+    if stored is None or not _is_stored_event(_event_to_payload(stored), event):
+        raise ValueError("the ledger does not hold this event since a redaction; read it from the ledger again")
 
 
 LEDGER_COLUMN_NAMES = (

@@ -3,6 +3,7 @@ and the listing that serves a refuted fact beside the observation that refuted i
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -220,3 +221,92 @@ def test_the_lite_table_round_trips_and_is_append_only(tmp_path: Path) -> None:
         store._conn.execute("UPDATE recall_fact_observations SET value = '1'")
     with pytest.raises(Exception, match="append-only"):
         store._conn.execute("DELETE FROM recall_fact_observations")
+
+
+def _replace_first_observation(store: LiteStore, rowid: str, observation_id: str) -> tuple[str | None, bool]:
+    """Why the file refused an `INSERT OR REPLACE` of its first observation with another value
+    (None: it did not), and whether its rows are unchanged."""
+    everything = "SELECT rowid, * FROM recall_fact_observations ORDER BY rowid"
+    columns = [row[1] for row in store._conn.execute("PRAGMA table_info(recall_fact_observations)")]
+    new = {"observation_id": observation_id, "value": "'1'"}
+    before = store._conn.execute(everything).fetchall()
+    refused = None
+    try:
+        store._conn.execute(
+            f"INSERT OR REPLACE INTO recall_fact_observations (rowid, {', '.join(columns)}) "
+            f"SELECT {rowid}, {', '.join(new.get(name, name) for name in columns)} "
+            "FROM recall_fact_observations ORDER BY rowid LIMIT 1"
+        )
+    except sqlite3.IntegrityError as error:
+        refused = str(error)
+    return refused, store._conn.execute(everything).fetchall() == before
+
+
+@pytest.mark.parametrize(("rowid", "observation_id"), [
+    pytest.param("NULL", "observation_id", id="observation_id"),
+    pytest.param("rowid", "'obs_other'", id="rowid"),
+])
+def test_a_stored_lite_observation_cannot_be_replaced(
+    tmp_path: Path, rowid: str, observation_id: str
+) -> None:
+    """Whichever key the new row shares with it
+    (`red_proofs.toml#fact-ledger-sqlite-observation-replace-by-id`,
+    `red_proofs.toml#fact-ledger-sqlite-observation-replace-by-rowid`); a new one is still appended."""
+    store = LiteStore(tmp_path / "lite.db", dim=4, tenant=TENANT)
+    table = SQLiteObservationStore(store)
+    first = table.append(seen(5433))
+    refused = _replace_first_observation(store, rowid, observation_id)
+    assert refused == ("recall fact observations are append-only", True)
+    second = table.append(seen(5434, at=NOW + timedelta(minutes=1)))
+    assert table.rows() == (first, second)
+
+
+@pytest.mark.parametrize("rowid", [-1, -2, -3])
+def test_a_stored_negative_observation_rowid_does_not_stop_the_appends(tmp_path: Path, rowid: int) -> None:
+    """An older file may hold one
+    (`red_proofs.toml#fact-ledger-sqlite-observation-negative-rowid-blocks-appends`)."""
+    store = LiteStore(tmp_path / "lite.db", dim=4, tenant=TENANT)
+    SQLiteObservationStore(store).append(seen(5433))
+    store._conn.execute("DROP TRIGGER recall_fact_observations_no_update")
+    store._conn.execute("UPDATE recall_fact_observations SET rowid = ?", (rowid,))
+    table = SQLiteObservationStore(store)
+    refused = None
+    try:
+        for n in range(1, 4):
+            table.append(seen(5433 + n, at=NOW + timedelta(minutes=n)))
+    except sqlite3.IntegrityError as error:
+        refused = str(error)
+    rowids = store._conn.execute("SELECT rowid FROM recall_fact_observations ORDER BY rowid").fetchall()
+    assert (refused, rowids) == (None, [(rowid + n,) for n in range(4)])
+
+
+def test_an_older_lite_file_opens_its_observations_while_another_connection_writes(tmp_path: Path) -> None:
+    """Opening them needs no write lock (`red_proofs.toml#fact-ledger-sqlite-observation-open-adds-the-trigger`)."""
+    path = tmp_path / "lite.db"
+    store = LiteStore(path, dim=4, tenant=TENANT)
+    first = SQLiteObservationStore(store).append(seen(5433))
+    store._conn.execute("DROP TRIGGER IF EXISTS recall_fact_observations_no_replace")
+    store._conn.execute("PRAGMA busy_timeout = 100")
+    writer = sqlite3.connect(path, isolation_level=None)
+    listed, refused = None, None
+    try:
+        writer.execute("BEGIN IMMEDIATE")
+        listed = SQLiteObservationStore(store).rows()
+    except sqlite3.OperationalError as error:
+        refused = str(error)
+    finally:
+        writer.close()
+    assert (listed, refused) == ((first,), None)
+
+
+def test_an_older_lite_file_refuses_a_replaced_observation_once_written(tmp_path: Path) -> None:
+    """A file made without the trigger gains it with its next observation
+    (`red_proofs.toml#fact-ledger-sqlite-observation-replace-is-not-watched`,
+    `red_proofs.toml#fact-ledger-sqlite-observation-write-adds-no-trigger`)."""
+    store = LiteStore(tmp_path / "lite.db", dim=4, tenant=TENANT)
+    SQLiteObservationStore(store).append(seen(5433))
+    store._conn.execute("DROP TRIGGER IF EXISTS recall_fact_observations_no_replace")
+    assert _replace_first_observation(store, "NULL", "observation_id") == (None, False)
+    SQLiteObservationStore(store).append(seen(5434, at=NOW + timedelta(minutes=1)))
+    refused = _replace_first_observation(store, "NULL", "observation_id")
+    assert refused == ("recall fact observations are append-only", True)

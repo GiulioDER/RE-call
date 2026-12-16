@@ -151,17 +151,27 @@ uses the same tenant boundary as the chunk store.
 `recall_fact_materialization_outbox` stores an immutable snapshot of every authorized event that
 has a downstream materializer. Delivery state is separate from the append-only fact ledger, with
 short leases, retry attempts, and failure diagnostics. `MaterializationRecovery.run_once()` claims
-bounded pending work and retries it without re-running fact authorization. A process crash after
+bounded pending work and retries it without re-running fact authorization. It claims the least
+attempted events first, and the oldest first among equals, so events that keep failing do not hold
+back newer ones. A process crash after
 claiming is recoverable when the lease expires. The controller enqueues and claims the event before
 calling the materializer, so a successful replay never creates a second fact event.
 An event ID names one immutable snapshot: re-enqueueing that ID with a different tenant or event
-payload is refused by the durable outbox adapters.
+payload is refused by the durable outbox adapters. For a tenant that had a redaction, the PostgreSQL
+outbox also refuses an event the ledger does not hold as given: an event read before the erase would
+put the value back. An enqueue there takes the same conflict key locks as an erase of its fact, so it
+waits for one that is running. A role that cannot read `recall_fact_redactions` queues without this
+check: renew its grants with `recall schema grants` (below).
 
 If a process crashes after the ledger commit but before the outbox insert, a recovery job calls
 `MaterializationRecovery.reconcile(ledger.events)`. It re-enqueues the immutable events of the types
 the materializer names in its `materializes` attribute (asserted events when it names none) in
 canonical order and then runs the same bounded delivery pass. This closes the delivery gap without
-granting the recovery job authority to assert facts.
+granting the recovery job authority to assert facts. Read `ledger.events` immediately before the
+call: on PostgreSQL, if facts were erased since the read, `reconcile` raises `ValueError` at the first
+event the erase changed, and delivers nothing. Read the events again and repeat the call. Reopen a
+`SQLiteFactLedger` that was held open before each `reconcile(ledger.events)`: its `events` do not show
+what another handle committed since it loaded them.
 
 The preregistered deterministic fixture is runnable with
 `python -m benchmarks.provenance_controller_eval --out results/provenance_controller_eval.json`.
@@ -254,8 +264,8 @@ memo was forgotten. Since migration 0029, `recall_forget` (CLI, MCP, and the ass
   after a failure completes the erasure. A generation store reads chunks one generation at a
   time, so there a card is decided by its memo name, and a namesake under another root keeps it.
 - A fact value is erased when every card on every event holding it (asserted, DUPLICATE, rejected,
-  abstained) cites a forgotten memo, at least one of them in this forget: its payload becomes
-  `{fact_id, redacted, redaction_id}`. A value another surviving memo states stays.
+  abstained, and a `superseded` event written by an older SQLite ledger) cites a forgotten memo:
+  its payload becomes `{fact_id, redacted, redaction_id}`. A value another surviving memo states stays.
 - Every id that hashes erased content (fact, card, event and request ids) is replaced by a fresh
   random one, consistently, so a retraction still pairs with its assertion and every projection
   lists what it listed before. Unkeyed hashes would leave a low-entropy value (a four-digit code)
@@ -285,7 +295,10 @@ granted UPDATE on the outbox's delivery columns cannot raise it for itself. Nor 
 the controller's plan on trust: it derives which fact and card ids the plan replaces and refuses any
 row that is not exactly what those replacements make of it (an event renamed although its value is
 not erased, a superseded id remapped), and it rebuilds each outbox snapshot from its rewritten ledger
-row. A redaction that fails reports
+row. A delivery's recorded error may quote the value, so on PostgreSQL the same transaction clears the
+error of every rewritten event, and `recall provenance erase --yes`, which erases every fact value of the
+tenant, clears every error of the tenant. A lite redaction does not touch a
+`SQLiteMaterializationOutbox`, its events or its errors. A redaction that fails reports
 `facts_redacted: -1`, and the same forget re-run completes it; a name that matches no chunk still
 does. `recall provenance erase` erases every value of a tenant. A memo forgotten on a lite store or
 the legacy table and indexed again byte for byte states its facts again, with its chunks: the

@@ -7,7 +7,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,13 +17,22 @@ from uuid import uuid4
 from recall.fact_events import FactEvent, _as_utc
 from recall.fact_ledger_records import (
     FACT_LEDGER_TABLE,
+    FACT_REDACTIONS_TABLE,
     LEDGER_COLUMNS,
     _event_from_payload,
     _event_to_payload,
+    _is_stored_event,
     _parse_time,
     decode_ledger_row,
+    refuse_foreign_cards,
 )
-from recall.provenance_controller import InMemoryFactLedger, LedgerApplyResult
+from recall.provenance_controller import (
+    MAX_OUTBOX_CLAIM_LIMIT,
+    MAX_OUTBOX_ERROR_CHARS,
+    InMemoryFactLedger,
+    LedgerApplyResult,
+)
+from recall.types import AtomicFact
 
 
 #: The SQLite stand-in for PostgreSQL's transaction-local `recall.redaction` setting (migration
@@ -92,6 +102,19 @@ CREATE TRIGGER IF NOT EXISTS recall_fact_ledger_no_delete BEFORE DELETE ON {FACT
 BEGIN SELECT RAISE(ABORT, 'recall fact ledger is append-only'); END;
 """
 
+# REPLACE deletes the row it conflicts with and fires no DELETE trigger, so this one refuses the insert
+# on each key it can conflict on. SQLite gives NEW.rowid as -1 when the insert names none, so -1 is not
+# checked, and a row stored at exactly -1 can be replaced by an insert that names it.
+# Each append runs it in its own transaction, not the open: an older file lacks it, and adding it needs
+# the write lock, which a file only being read may not give.
+SQLITE_FACT_LEDGER_NO_REPLACE_DDL = f"""
+CREATE TRIGGER IF NOT EXISTS recall_fact_ledger_no_replace BEFORE INSERT ON {FACT_LEDGER_TABLE}
+WHEN EXISTS (SELECT 1 FROM {FACT_LEDGER_TABLE} WHERE event_id = NEW.event_id)
+    OR EXISTS (SELECT 1 FROM {FACT_LEDGER_TABLE} WHERE tenant_id = NEW.tenant_id AND request_id = NEW.request_id)
+    OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM {FACT_LEDGER_TABLE} WHERE rowid = NEW.rowid))
+BEGIN SELECT RAISE(ABORT, 'recall fact ledger is append-only'); END;
+"""
+
 #: The ledger's update triggers, by name: an old file's unconditional `no_update` is replaced by
 #: these (`recall.lite.facts`), and a table rebuild drops them with the table's other triggers.
 SQLITE_FACT_LEDGER_TRIGGERS = (
@@ -106,8 +129,36 @@ def _by_instant(events: Iterable[FactEvent]) -> list[FactEvent]:
     return sorted(events, key=lambda event: (_as_utc(event.created_at), event.event_id))
 
 
+@contextmanager
+def _immediate_transaction(
+    conn: sqlite3.Connection, restore: Callable[[], None] = lambda: None
+) -> Iterator[None]:
+    """One `BEGIN IMMEDIATE` transaction: any exception, an interrupt included, undoes it.
+
+    On a connection already in a transaction, BEGIN is refused and that transaction is left alone.
+    """
+    outer = conn.in_transaction
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield
+        conn.execute("COMMIT")
+    except BaseException:  # BROAD-CATCH: fail-closed
+        # Restored first, and ROLLBACK only while a transaction is open: after SQLITE_FULL
+        # or an I/O error SQLite has already rolled back, and a bare ROLLBACK raised "no
+        # transaction is active", masking the error and leaving unpersisted events served.
+        restore()
+        if conn.in_transaction and not outer:
+            conn.execute("ROLLBACK")
+        raise
+
+
 class SQLiteFactLedger(InMemoryFactLedger):
-    """Durable local adapter that preserves the controller's in-memory semantics."""
+    """Durable local adapter that preserves the controller's in-memory semantics.
+
+    `current` and `events` answer from the snapshot this handle loaded, which a completed write of
+    this handle refreshes when the file changed. `request_event` and `conflict_history` answer from
+    the file. To see in `current` and `events` what another handle committed, open a new ledger.
+    """
 
     def __init__(self, path: str, *, tenant_id: str) -> None:
         if not path or not tenant_id:
@@ -117,21 +168,19 @@ class SQLiteFactLedger(InMemoryFactLedger):
         self.tenant_id = tenant_id
         self._sqlite_lock = threading.RLock()
         self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn.executescript(SQLITE_FACT_LEDGER_DDL)
+        self._reload_from_db()
+        # That load ran outside a transaction, so a redaction may have committed between its reads.
         # None forces the first write to load the existing tenant history. Thereafter PRAGMA
         # data_version lets this connection notice commits made by other connections without
         # re-reading its own already committed events on every write.
         self._data_version: int | None = None
-        self._conn.executescript(SQLITE_FACT_LEDGER_DDL)
-        rows = self._conn.execute(
-            f"SELECT {LEDGER_COLUMNS} FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ? ORDER BY created_at, event_id",
-            (tenant_id,),
-        ).fetchall()
-        for event in _by_instant(decode_ledger_row(row) for row in rows):
-            self._events.append(event)
-            self._by_request[(event.tenant_id, event.request_id)] = event
+        self._loaded_redaction: int | None = None
 
     def _persist_in_transaction(self, events: tuple[FactEvent, ...]) -> None:
         for event in events:
+            refuse_foreign_cards(event.event_type, event.tenant_id, event.generation_id, event.evidence_cards)
+            self._conn.execute(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)
             self._conn.execute(
                 "INSERT INTO recall_fact_ledger_events "
                 "(event_id, tenant_id, generation_id, event_type, fact_id, fact, evidence_cards, "
@@ -149,77 +198,99 @@ class SQLiteFactLedger(InMemoryFactLedger):
                 ),
             )
 
-    def _reload_from_db(self) -> None:
+    def _read_events(self) -> list[FactEvent]:
+        """The tenant's events as the file holds them now, in time order."""
         rows = self._conn.execute(
             f"SELECT {LEDGER_COLUMNS} FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ? ORDER BY created_at, event_id",
             (self.tenant_id,),
         ).fetchall()
-        events: list[FactEvent] = []
-        requests: dict[tuple[str, str], FactEvent] = {}
-        for event in _by_instant(decode_ledger_row(row) for row in rows):
-            events.append(event)
-            requests[(event.tenant_id, event.request_id)] = event
-        self._events[:] = events
+        return _by_instant(decode_ledger_row(row) for row in rows)
+
+    def _latest_redaction(self) -> int:
+        """The file's newest redaction, of any tenant; 0 when it never had one."""
+        if not self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (FACT_REDACTIONS_TABLE,)
+        ).fetchone():
+            return 0
+        return int(self._conn.execute(f"SELECT coalesce(max(rowid), 0) FROM {FACT_REDACTIONS_TABLE}").fetchone()[0])
+
+    def _events_are_current(self) -> bool:
+        """Whether `_events` is what the file holds.
+
+        A commit to any table of the file moves `data_version`. The ledger's triggers let its rows
+        change only by an append, which the count shows, or by a redaction, which records itself.
+        Neither number ever falls, so a commit between the two reads cannot make stale events match.
+        """
+        if self._database_version() == self._data_version:
+            return True
+        held = self._conn.execute(
+            f"SELECT count(*) FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ?", (self.tenant_id,)
+        ).fetchone()[0]
+        return held == len(self._events) and self._latest_redaction() == self._loaded_redaction
+
+    def _reload_from_db(self) -> None:
+        self._events[:] = self._read_events()
+        self._loaded_redaction = self._latest_redaction()
         self._by_request.clear()
-        self._by_request.update(requests)
+        self._by_request.update({(event.tenant_id, event.request_id): event for event in self._events})
+
+    def _database_version(self) -> int:
+        return int(self._conn.execute("PRAGMA data_version").fetchone()[0])
 
     def _refresh_if_database_changed(self) -> int:
-        version = int(self._conn.execute("PRAGMA data_version").fetchone()[0])
-        if self._data_version is None or version != self._data_version:
+        if not self._events_are_current():
             self._reload_from_db()
-        return version
+        return self._database_version()
+
+    def _restore_point(self) -> Callable[[], None]:
+        """Return what puts the events served now back after a failed write."""
+        old_events = tuple(self._events)
+        old_requests = dict(self._by_request)
+        old_redaction = self._loaded_redaction
+
+        def restore() -> None:
+            self._events[:] = old_events
+            self._by_request.clear()
+            self._by_request.update(old_requests)
+            self._loaded_redaction = old_redaction
+            # An interrupt can arrive after COMMIT, and `data_version` does not show this
+            # connection its own commit: the next write must read the file again.
+            self._data_version = None
+
+        return restore
 
     def apply_assertion(self, **kwargs: Any) -> LedgerApplyResult:
         if kwargs.get("tenant_id") != self.tenant_id:
             raise ValueError("ledger tenant mismatch")
         with self._sqlite_lock:
-            old_events = tuple(self._events)
-            old_requests = dict(self._by_request)
-            self._conn.execute("BEGIN IMMEDIATE")
-            try:
+            with _immediate_transaction(self._conn, self._restore_point()):
                 data_version = self._refresh_if_database_changed()
                 before = len(self._events)
                 result = super().apply_assertion(**kwargs)
                 self._persist_in_transaction(tuple(self._events[before:]))
-                self._conn.execute("COMMIT")
-                self._data_version = data_version
-                return result
-            except Exception:  # BROAD-CATCH: fail-closed
-                # Restored first, and ROLLBACK only while a transaction is open: after SQLITE_FULL
-                # or an I/O error SQLite has already rolled back, and a bare ROLLBACK raised "no
-                # transaction is active", masking the error and leaving unpersisted events served.
-                self._events[:] = old_events
-                self._by_request.clear()
-                self._by_request.update(old_requests)
-                if self._conn.in_transaction:
-                    self._conn.execute("ROLLBACK")
-                raise
+            self._data_version = data_version
+            return result
 
     def record_decision(self, **kwargs: Any) -> FactEvent:
         if kwargs.get("tenant_id") != self.tenant_id:
             raise ValueError("ledger tenant mismatch")
         with self._sqlite_lock:
-            old_events = tuple(self._events)
-            old_requests = dict(self._by_request)
-            self._conn.execute("BEGIN IMMEDIATE")
-            try:
+            with _immediate_transaction(self._conn, self._restore_point()):
                 data_version = self._refresh_if_database_changed()
                 before = len(self._events)
                 event = super().record_decision(**kwargs)
                 self._persist_in_transaction(tuple(self._events[before:]))
-                self._conn.execute("COMMIT")
-                self._data_version = data_version
-                return event
-            except Exception:  # BROAD-CATCH: fail-closed
-                # Restored first, and ROLLBACK only while a transaction is open: after SQLITE_FULL
-                # or an I/O error SQLite has already rolled back, and a bare ROLLBACK raised "no
-                # transaction is active", masking the error and leaving unpersisted events served.
-                self._events[:] = old_events
-                self._by_request.clear()
-                self._by_request.update(old_requests)
-                if self._conn.in_transaction:
-                    self._conn.execute("ROLLBACK")
-                raise
+            self._data_version = data_version
+            return event
+
+    def current(self, **kwargs: Any) -> tuple[FactEvent, ...]:
+        with self._sqlite_lock:
+            return super().current(**kwargs)
+
+    @property
+    def events(self) -> tuple[FactEvent, ...]:
+        with self._sqlite_lock:
+            return super().events
 
     def request_event(self, *, tenant_id: str, request_id: str) -> FactEvent | None:
         if tenant_id != self.tenant_id:
@@ -232,6 +303,20 @@ class SQLiteFactLedger(InMemoryFactLedger):
             if row is None:
                 return None
             return decode_ledger_row(row)
+
+    def conflict_history(self, *, tenant_id: str, fact: AtomicFact) -> tuple[FactEvent, ...]:
+        """The tenant's events as the file holds them now, which `apply_assertion` judges on.
+
+        Every key's, as `PostgresFactLedger.conflict_history` answers without its materialized
+        tables: this ledger keeps none. `current` and `events` stay the loaded snapshot.
+        """
+        del fact
+        if tenant_id != self.tenant_id:
+            raise ValueError("ledger tenant mismatch")
+        with self._sqlite_lock:
+            if self._events_are_current():
+                return tuple(self._events)
+            return tuple(self._read_events())
 
     def close(self) -> None:
         with self._sqlite_lock:
@@ -271,12 +356,13 @@ class InMemoryMaterializationOutbox:
     ) -> tuple[FactEvent, ...]:
         if not isinstance(tenant_id, str) or not tenant_id:
             raise ValueError("outbox tenant must be non-empty")
-        if not isinstance(limit, int) or not 1 <= limit <= 1000:
-            raise ValueError("limit must be between 1 and 1000")
+        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
+            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
         moment = _as_utc(now or datetime.now(UTC)).astimezone(UTC)
         with self._lock:
             selected: list[FactEvent] = []
-            for key, event in self._events.items():
+            # `sorted` is stable, so equally attempted events keep their enqueue order.
+            for key, event in sorted(self._events.items(), key=lambda item: self._state[item[0]][1]):
                 if event.tenant_id != tenant_id or (event_id is not None and key != event_id):
                     continue
                 status, attempts, lease_until, error = self._state[key]
@@ -303,6 +389,7 @@ class InMemoryMaterializationOutbox:
                 raise ValueError("outbox lease lost")
             _status, attempts, _lease, error = self._state[event_id]
             self._state[event_id] = ("applied", attempts, None, error)
+            self._lease_tokens.pop(event_id, None)
 
     def mark_failed(self, *, tenant_id: str, event_id: str, error: str, lease_token: str | None = None) -> None:
         with self._lock:
@@ -312,7 +399,8 @@ class InMemoryMaterializationOutbox:
             if lease_token is not None and self._lease_tokens.get(event_id) != lease_token:
                 raise ValueError("outbox lease lost")
             _status, attempts, _lease, _old_error = self._state[event_id]
-            self._state[event_id] = ("failed", attempts, None, error[:2000])
+            self._state[event_id] = ("failed", attempts, None, error[:MAX_OUTBOX_ERROR_CHARS])
+            self._lease_tokens.pop(event_id, None)
 
     def status(self, event_id: str) -> str | None:
         with self._lock:
@@ -320,15 +408,18 @@ class InMemoryMaterializationOutbox:
             return state[0] if state is not None else None
 
 
-class SQLiteMaterializationOutbox(InMemoryMaterializationOutbox):
+class SQLiteMaterializationOutbox:
     """Durable local materialization queue with immutable event snapshots."""
 
     def __init__(self, path: str, *, tenant_id: str, lease_seconds: int = 300) -> None:
-        super().__init__(lease_seconds=lease_seconds)
+        if lease_seconds < 1:
+            raise ValueError("lease_seconds must be positive")
         if not path or not tenant_id:
             raise ValueError("path and tenant_id must be non-empty")
         self.path = path
         self.tenant_id = tenant_id
+        self.lease_seconds = lease_seconds
+        self._lock = threading.RLock()
         self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._conn.execute(
             """CREATE TABLE IF NOT EXISTS recall_fact_materialization_outbox (
@@ -363,44 +454,25 @@ class SQLiteMaterializationOutbox(InMemoryMaterializationOutbox):
                BEFORE UPDATE OF event_id, tenant_id, event ON recall_fact_materialization_outbox
                BEGIN SELECT RAISE(ABORT, 'recall materialization event is immutable'); END;"""
         )
-        rows = self._conn.execute(
-            "SELECT event_id, tenant_id, event, status, attempts, lease_until, lease_token, last_error "
-            "FROM recall_fact_materialization_outbox WHERE tenant_id = ? ORDER BY created_at, event_id",
-            (tenant_id,),
-        ).fetchall()
-        for event_id, _row_tenant, payload, status, attempts, lease_until, lease_token, error in rows:
-            event = _event_from_payload(json.loads(payload))
-            self._events[str(event_id)] = event
-            self._state[str(event_id)] = (
-                str(status), int(attempts), _parse_time(lease_until), error,
-            )
-            if lease_token:
-                self._lease_tokens[str(event_id)] = str(lease_token)
 
     def enqueue(self, event: FactEvent) -> None:
         if event.tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         now = _as_utc(event.created_at).isoformat()
         payload = json.dumps(_event_to_payload(event), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-        with self._lock:
-            super().enqueue(event)
-            try:
-                self._conn.execute(
-                    "INSERT INTO recall_fact_materialization_outbox "
-                    "(event_id, tenant_id, event, status, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?) "
-                    "ON CONFLICT(event_id) DO NOTHING",
-                    (event.event_id, event.tenant_id, payload, now, now),
-                )
-                row = self._conn.execute(
-                    "SELECT tenant_id, event FROM recall_fact_materialization_outbox WHERE event_id = ?",
-                    (event.event_id,),
-                ).fetchone()
-                if row is None or row[0] != event.tenant_id or row[1] != payload:
-                    raise ValueError(f"materialization event collision for {event.event_id}")
-            except Exception:  # BROAD-CATCH: fail-closed
-                self._events.pop(event.event_id, None)
-                self._state.pop(event.event_id, None)
-                raise
+        with self._lock, _immediate_transaction(self._conn):
+            self._conn.execute(
+                "INSERT INTO recall_fact_materialization_outbox "
+                "(event_id, tenant_id, event, status, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?) "
+                "ON CONFLICT(event_id) DO NOTHING",
+                (event.event_id, event.tenant_id, payload, now, now),
+            )
+            row = self._conn.execute(
+                "SELECT tenant_id, event FROM recall_fact_materialization_outbox WHERE event_id = ?",
+                (event.event_id,),
+            ).fetchone()
+            if row is None or row[0] != event.tenant_id or not _is_stored_event(json.loads(row[1]), event):
+                raise ValueError(f"materialization event collision for {event.event_id}")
 
     def status(self, event_id: str) -> str | None:
         """Read delivery state from SQLite, including changes made by another worker."""
@@ -418,38 +490,30 @@ class SQLiteMaterializationOutbox(InMemoryMaterializationOutbox):
             limit = kwargs.get("limit", 100)
             if tenant_id != self.tenant_id:
                 raise ValueError("outbox tenant mismatch")
-            if not isinstance(limit, int) or not 1 <= limit <= 1000:
-                raise ValueError("limit must be between 1 and 1000")
+            if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
+                raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
             moment = _as_utc(kwargs.get("now") or datetime.now(UTC)).astimezone(UTC)
-            self._conn.execute("BEGIN IMMEDIATE")
-            try:
+            with _immediate_transaction(self._conn):
                 params: list[Any] = [self.tenant_id]
                 where = "tenant_id = ? AND status IN ('pending', 'failed', 'processing')"
                 if event_id is not None:
                     where += " AND event_id = ?"
                     params.append(event_id)
-                # Existing rows may hold any UTC offset. Compare parsed instants, including
+                # Existing rows may hold any UTC offset. Compare and order parsed instants, including
                 # microseconds, rather than ISO text or SQLite's millisecond date functions.
-                cursor = self._conn.execute(
-                    "SELECT event_id, event, attempts, last_error, status, lease_until FROM "
-                    "recall_fact_materialization_outbox WHERE " + where +
-                    " ORDER BY created_at, event_id",
+                rows = self._conn.execute(
+                    "SELECT event_id, status, lease_until, attempts, created_at FROM "
+                    "recall_fact_materialization_outbox WHERE " + where,
                     params,
-                )
-                rows = []
-                try:
-                    for row in cursor:
-                        expiry = _parse_time(row[5])
-                        if row[4] == "processing" and (expiry is None or expiry > moment):
-                            continue
-                        rows.append(row[:4])
-                        if len(rows) == limit:
-                            break
-                finally:
-                    cursor.close()
+                ).fetchall()
+                due = [
+                    row for row in rows
+                    if row[1] != "processing" or ((expiry := _parse_time(row[2])) is not None and expiry <= moment)
+                ]
+                due.sort(key=lambda row: (row[3], _parse_time(row[4]), row[0]))
                 lease_until = moment + timedelta(seconds=self.lease_seconds)
                 events: list[FactEvent] = []
-                for row_event_id, payload, attempts, error in rows:
+                for row_event_id, *_ in due[:limit]:
                     token = uuid4().hex
                     updated = self._conn.execute(
                         "UPDATE recall_fact_materialization_outbox SET status = 'processing', "
@@ -459,60 +523,45 @@ class SQLiteMaterializationOutbox(InMemoryMaterializationOutbox):
                     )
                     if updated.rowcount != 1:
                         continue
-                    event = replace(_event_from_payload(json.loads(payload)), lease_token=token)
-                    self._events[str(row_event_id)] = replace(event, lease_token=None)
-                    self._state[str(row_event_id)] = (
-                        "processing", int(attempts) + 1, lease_until, error,
-                    )
-                    self._lease_tokens[str(row_event_id)] = token
-                    events.append(event)
-                self._conn.execute("COMMIT")
-                return tuple(events)
-            except Exception:  # BROAD-CATCH: fail-closed
-                if self._conn.in_transaction:  # SQLite may have rolled back already (BUG-006)
-                    self._conn.execute("ROLLBACK")
-                raise
+                    payload = self._conn.execute(
+                        "SELECT event FROM recall_fact_materialization_outbox WHERE event_id = ?", (row_event_id,),
+                    ).fetchone()[0]
+                    events.append(replace(_event_from_payload(json.loads(payload)), lease_token=token))
+            return tuple(events)
 
     def mark_applied(self, *, tenant_id: str, event_id: str, lease_token: str | None = None) -> None:
+        if tenant_id != self.tenant_id:
+            raise ValueError("outbox tenant mismatch")
         with self._lock:
-            _status, attempts, _lease, error = self._state[event_id]
-            params: list[Any] = ["applied", attempts, error, datetime.now(UTC).isoformat(), event_id, tenant_id]
+            params: list[Any] = [datetime.now(UTC).isoformat(), event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = ?"
                 params.append(lease_token)
             result = self._conn.execute(
-                "UPDATE recall_fact_materialization_outbox SET status = ?, attempts = ?, lease_until = NULL, "
-                "lease_token = NULL, "
-                f"last_error = ? , updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
+                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
                 raise ValueError("outbox lease lost")
-            super().mark_applied(tenant_id=tenant_id, event_id=event_id, lease_token=lease_token)
 
     def mark_failed(self, *, tenant_id: str, event_id: str, error: str, lease_token: str | None = None) -> None:
+        if tenant_id != self.tenant_id:
+            raise ValueError("outbox tenant mismatch")
         with self._lock:
-            _status, attempts, _lease, _saved_error = self._state[event_id]
-            params: list[Any] = ["failed", attempts, error[:2000], datetime.now(UTC).isoformat(), event_id, tenant_id]
+            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = ?"
                 params.append(lease_token)
             result = self._conn.execute(
-                "UPDATE recall_fact_materialization_outbox SET status = ?, attempts = ?, lease_until = NULL, "
-                "lease_token = NULL, "
-                f"last_error = ? , updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
                 raise ValueError("outbox lease lost")
-            super().mark_failed(
-                tenant_id=tenant_id,
-                event_id=event_id,
-                error=error,
-                lease_token=lease_token,
-            )
 
     def close(self) -> None:
         with self._lock:

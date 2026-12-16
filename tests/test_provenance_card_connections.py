@@ -52,3 +52,19 @@ def test_a_card_resolved_alone_opens_and_closes_its_own_connection(monkeypatch) 
     store.resolve("c2")
 
     assert log == ["open", "close", "open", "close"]
+
+
+def test_a_card_connection_comes_from_the_shared_tenant_binding(monkeypatch) -> None:
+    """red_proofs.toml#fact-ledger-card-store-binds-its-own-tenant"""
+    _counting_connect(monkeypatch)
+    bound: list[tuple[object, ...]] = []
+
+    def connect_tenant(*args: object) -> _Connection:
+        bound.append(args)
+        return _Connection([])
+
+    monkeypatch.setattr(provenance_cards, "connect_tenant", connect_tenant, raising=False)
+
+    PostgresEvidenceCardStore("postgresql://x", tenant_id="t", statement_timeout_ms=1234).resolve("c1")
+
+    assert bound == [("postgresql://x", "t", 1234)]

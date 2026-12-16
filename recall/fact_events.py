@@ -85,8 +85,10 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
-#: The event types whose fact value a redaction erases, leaving its marker in the value's place.
-FACT_VALUE_EVENT_TYPES = frozenset({"asserted", "rejected", "abstained"})
+#: The event types whose fact value a redaction erases, leaving its marker in the value's place: an
+#: application, a refusal, an abstention, and the `superseded` event, which `SQLiteFactLedger` wrote
+#: with its successor's value until 2026-12-15.
+FACT_VALUE_EVENT_TYPES = frozenset({"asserted", "rejected", "abstained", "superseded"})
 
 
 @dataclass(frozen=True)

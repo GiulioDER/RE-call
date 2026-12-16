@@ -5462,6 +5462,18 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "fact-ledger-card-store-binds-its-own-tenant"
+label = "the evidence card store opens and binds its connection with its own copy of the tenant binding"
+target = "recall/provenance_cards.py"
+symbol = "PostgresEvidenceCardStore._connect"
+find = "        return connect_tenant(self.dsn, self.tenant_id, self.statement_timeout_ms)"
+replace = "        conn = psycopg.connect(self.dsn, autocommit=True, connect_timeout=10)\n        conn.execute(\"SELECT set_config('recall.tenant_id', %s, false)\", (self.tenant_id,))\n        conn.execute(f\"SET statement_timeout = {int(self.statement_timeout_ms)}\")\n        return conn"
+tests = [
+    "tests/test_provenance_card_connections.py::test_a_card_connection_comes_from_the_shared_tenant_binding",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-connects-per-operation"
 label = "the fact stores open a new connection for every operation"
 target = "recall/fact_ledger.py"
@@ -5472,6 +5484,1480 @@ tests = [
     "tests/test_fact_connection_reuse.py::test_one_ledger_answers_many_operations_on_one_connection",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "fact-ledger-empty-erase-keeps-the-delivery-error"
+label = "a tenant erase with no value left to erase keeps the errors that quote one"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor.redact"
+find = "                if everything:  # an erase"
+replace = "                if False:  # an erase"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_second_tenant_erase_erases_an_error_the_first_left",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-forget-clears-every-delivery-error"
+label = "a forget clears the delivery errors of facts it does not touch"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor.redact"
+find = "None if everything else [item.new_event_id for item in plan.events]"
+replace = "None"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_forget_erases_the_error_of_its_fact_and_no_other",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-ignores-store-statement-timeout"
+label = "the fact backends opened for a store keep their own statement timeout instead of the store's"
+target = "recall/fact_retraction.py"
+symbol = "fact_backend_for"
+find = "    return backend(dsn, tenant_id=store.tenant, statement_timeout_ms=timeout_ms)\n"
+replace = "    return backend(dsn, tenant_id=store.tenant)\n"
+tests = [
+    "tests/test_fact_statement_timeout.py::test_a_fact_backend_sends_the_timeout_of_its_store[server-ledger]",
+    "tests/test_fact_statement_timeout.py::test_a_fact_backend_sends_the_timeout_of_its_store[server-cards]",
+    "tests/test_fact_statement_timeout.py::test_a_fact_backend_sends_the_timeout_of_its_store[server-observations]",
+    "tests/test_fact_statement_timeout.py::test_a_fact_backend_sends_the_timeout_of_its_store[retraction-ledger]",
+    "tests/test_fact_statement_timeout.py::test_a_fact_backend_sends_the_timeout_of_its_store[stated-facts-ledger]",
+    "tests/test_fact_statement_timeout.py::test_a_fact_backend_sends_the_timeout_of_its_store[stated-facts-cards]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-lite-event-takes-a-foreign-card"
+label = "a lite ledger stores an event whose card is of another tenant or generation"
+target = "recall/lite/facts.py"
+symbol = "LiteFactLedger._insert"
+find = "        refuse_foreign_cards(event_type, self.tenant_id, generation_id, cards)\n"
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-generation-apply_assertion]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-generation-record_decision]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-tenant-apply_assertion]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-tenant-record_decision]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-open-adds-the-trigger"
+label = "opening an older lite ledger needs the write lock"
+target = "recall/lite/facts.py"
+symbol = "_schema"
+find = "+ SQLITE_FACT_REDACTIONS_DDL"
+replace = "+ SQLITE_FACT_REDACTIONS_DDL + SQLITE_FACT_LEDGER_NO_REPLACE_DDL"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_older_ledger_opens_while_another_connection_writes[lite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-retraction-refuses-a-stored-foreign-card"
+label = "a retraction is refused when the stored assertion it copies holds a foreign card"
+target = "recall/fact_ledger_records.py"
+symbol = "refuse_foreign_cards"
+find = "event_type != \"retracted\" and "
+replace = ""
+tests = [
+    "tests/test_lite_facts.py::test_a_memo_is_forgotten_whose_stored_event_holds_a_foreign_card[generation]",
+    "tests/test_lite_facts.py::test_a_memo_is_forgotten_whose_stored_event_holds_a_foreign_card[tenant]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-retraction-takes-the-newest-generation"
+label = "a lite retraction is recorded in the newest generation instead of its assertion's"
+target = "recall/lite/facts.py"
+symbol = "LiteFactLedger.retract_forgotten"
+find = "event_type=\"retracted\", generation_id=assertion.generation_id,"
+replace = "event_type=\"retracted\", generation_id=max(event.generation_id for event in self._events()),"
+tests = [
+    "tests/test_lite_facts.py::test_a_fact_is_retracted_in_the_generation_of_its_cards",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-write-adds-no-trigger"
+label = "an event a lite ledger appends can be replaced"
+target = "recall/lite/facts.py"
+symbol = "LiteFactLedger._insert"
+find = "        self._store._conn.execute(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)\n"
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_older_file_refuses_a_replaced_event_once_written[lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_first_write_that_fails_leaves_an_older_file_as_it_was[lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_rebuilt_lite_ledger_refuses_a_replaced_event",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[event_id-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[request_id-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[rowid-lite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-write-commits-the-trigger-first"
+label = "a lite append adds the trigger outside its transaction"
+target = "recall/lite/facts.py"
+symbol = "LiteFactLedger._insert"
+find = "        self._store._conn.execute(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)\n"
+replace = "        self._store._conn.executescript(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)\n        self._store._conn.execute(\"BEGIN IMMEDIATE\")\n"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_first_write_that_fails_leaves_an_older_file_as_it_was[lite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-memory-copies-the-duplicate-rule"
+label = "the in memory ledger decides a duplicate or a contradiction with its own copy of the rule"
+target = "recall/provenance_controller.py"
+symbol = "InMemoryFactLedger.apply_assertion"
+find = "            if assertion_is_duplicate(\n                candidates, fact, supersedes_fact_ids, absent, stated=stated, index=index,\n                history=history, moment=now,\n            ):\n"
+replace = "            repeated = repeats_assertion(candidates, fact, supersedes_fact_ids)\n            if not repeated and not stated and unresolved_conflicts(\n                history, fact, supersedes_fact_ids, absent, moment=now, index=index\n            ):\n                raise ValueError(DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION)\n            if repeated:\n"
+tests = [
+    "tests/test_fact_ledger_rules.py::test_the_in_memory_ledger_asks_the_shared_duplicate_rule",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-memory-copies-the-refusal-type"
+label = "the in memory ledger names a refusal with its own copy of the rule"
+target = "recall/provenance_controller.py"
+symbol = "InMemoryFactLedger.record_decision"
+find = "event_type=decision_event_type(decision_code),"
+replace = "event_type=\"rejected\" if decision_code != DecisionCode.FRESH_SEARCH_INSUFFICIENT else \"abstained\","
+tests = [
+    "tests/test_fact_ledger_rules.py::test_the_in_memory_ledger_asks_the_shared_refusal_type",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-memory-outbox-accepts-a-changed-event"
+label = "the in-memory outbox accepts another event under a queued id"
+target = "recall/fact_ledger_local.py"
+symbol = "InMemoryMaterializationOutbox.enqueue"
+find = '''
+            if prior is not None and _event_to_payload(prior) != _event_to_payload(event):
+'''
+replace = '''
+            if False:
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_changed_event_under_a_stored_id_is_refused[memory]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-memory-outbox-applied-ends-the-lease"
+label = "the in-memory outbox keeps the lease token of a delivery it marked applied"
+target = "recall/fact_ledger_local.py"
+symbol = "InMemoryMaterializationOutbox.mark_applied"
+find = '''
+            self._state[event_id] = ("applied", attempts, None, error)
+            self._lease_tokens.pop(event_id, None)
+'''
+replace = '''
+            self._state[event_id] = ("applied", attempts, None, error)
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_lease_finishes_its_delivery_once[applied-failed-memory]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-memory-outbox-claims-fewest-attempts-first"
+label = "the in-memory outbox claims in enqueue order however often an event has failed"
+target = "recall/fact_ledger_local.py"
+symbol = "InMemoryMaterializationOutbox.claim"
+find = "sorted(self._events.items(), key=lambda item: self._state[item[0]][1])"
+replace = "self._events.items()"
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_failing_events_do_not_keep_a_newer_event_waiting[memory]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-memory-outbox-copies-the-claim-limit"
+label = "the in-memory outbox holds its own copy of the claim limit"
+target = "recall/fact_ledger_local.py"
+symbol = "InMemoryMaterializationOutbox.claim"
+find = '''
+            raise ValueError("outbox tenant must be non-empty")
+        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
+            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+'''
+replace = '''
+            raise ValueError("outbox tenant must be non-empty")
+        if not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_claim_is_bounded_by_the_shared_limit[memory]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-memory-outbox-copies-the-error-length"
+label = "the in-memory outbox holds its own copy of the error length"
+target = "recall/fact_ledger_local.py"
+symbol = "InMemoryMaterializationOutbox.mark_failed"
+find = '("failed", attempts, None, error[:MAX_OUTBOX_ERROR_CHARS])'
+replace = '("failed", attempts, None, error[:2000])'
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_delivery_error_is_cut_at_the_shared_length[memory]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-memory-outbox-failed-ends-the-lease"
+label = "the in-memory outbox keeps the lease token of a delivery it marked failed"
+target = "recall/fact_ledger_local.py"
+symbol = "InMemoryMaterializationOutbox.mark_failed"
+find = '''
+            self._state[event_id] = ("failed", attempts, None, error[:MAX_OUTBOX_ERROR_CHARS])
+            self._lease_tokens.pop(event_id, None)
+'''
+replace = '''
+            self._state[event_id] = ("failed", attempts, None, error[:MAX_OUTBOX_ERROR_CHARS])
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_lease_finishes_its_delivery_once[failed-applied-memory]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-outbox-ignores-a-changed-ledger-event"
+label = "an event is queued when the redacted ledger holds another one under its id"
+target = "recall/fact_ledger_records.py"
+symbol = "refuse_erased_event"
+find = "if stored is None or not _is_stored_event(_event_to_payload(stored), event):"
+replace = "if stored is None:"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_postgres_refuses_a_card_erased_under_an_unchanged_event_id[not-queued]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-outbox-payload-keeps-the-offset"
+label = "an outbox payload keeps the offset its event's created_at was read with"
+target = "recall/fact_ledger_records.py"
+symbol = "_event_to_payload"
+find = '''
+        "created_at": _as_utc(event.created_at).astimezone(UTC).isoformat(),
+'''
+replace = '''
+        "created_at": _as_utc(event.created_at).isoformat(),
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_one_instant_in_two_zones_is_one_event[rome-first-memory]",
+    "tests/test_fact_outbox_hunt.py::test_one_instant_in_two_zones_is_one_event[rome-first-sqlite]",
+    "tests/test_fact_outbox_hunt.py::test_one_instant_in_two_zones_is_one_event[rome-first-postgres]",
+    "tests/test_fact_outbox_hunt.py::test_one_instant_in_two_zones_is_one_event[utc-first-memory]",
+    "tests/test_fact_outbox_hunt.py::test_one_instant_in_two_zones_is_one_event[utc-first-sqlite]",
+    "tests/test_fact_outbox_hunt.py::test_one_instant_in_two_zones_is_one_event[utc-first-postgres]",
+    "tests/test_fact_outbox_hunt.py::test_reconcile_accepts_events_read_in_the_sessions_time_zone",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-application-ignores-its-request"
+label = "a PostgreSQL application reads the prior event of its request without the request's lock"
+target = "recall/fact_ledger.py"
+symbol = "PostgresFactLedger.apply_assertion"
+find = '''
+            lock_fact_request(conn, self.tenant_id, request_id)
+            lock_fact_keys(conn, self.tenant_id, (fact_conflict_key(fact),))
+'''
+replace = '''
+            lock_fact_keys(conn, self.tenant_id, (fact_conflict_key(fact),))
+'''
+tests = [
+    "tests/test_fact_ledger_requests.py::test_a_concurrent_application_of_another_fact_is_refused_as_a_reused_request",
+    "tests/test_fact_ledger_requests.py::test_an_application_during_a_refusal_of_its_request_is_answered_from_the_refusal",
+    "tests/test_fact_ledger_requests.py::test_a_request_lock_that_is_not_released_ends_the_wait_and_records_nothing",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-postgres-application-locks-its-key-first"
+label = "a PostgreSQL application takes its conflict key's lock before its request's"
+target = "recall/fact_ledger.py"
+symbol = "PostgresFactLedger.apply_assertion"
+find = '''
+            lock_fact_request(conn, self.tenant_id, request_id)
+            lock_fact_keys(conn, self.tenant_id, (fact_conflict_key(fact),))
+'''
+replace = '''
+            lock_fact_keys(conn, self.tenant_id, (fact_conflict_key(fact),))
+            lock_fact_request(conn, self.tenant_id, request_id)
+'''
+tests = [
+    "tests/test_fact_ledger_requests.py::test_an_application_holds_its_request_while_it_waits_for_its_conflict_key",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-postgres-empty-retraction-reads-twice"
+label = "a retraction that selects no fact reads the tenant's history a second time"
+target = "recall/fact_ledger.py"
+symbol = "PostgresFactLedger.retract_forgotten"
+find = '''
+            first = plan_retractions(self._events(conn), touched=touched, gone=gone)
+            if not first:
+                return ()
+'''
+replace = '''
+            first = plan_retractions(self._events(conn), touched=touched, gone=gone)
+'''
+tests = [
+    "tests/test_fact_retraction_postgres.py::test_an_erasure_that_selects_no_fact_reads_the_history_once[retract_forgotten]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-postgres-empty-withdrawal-reads-twice"
+label = "a withdrawal that selects no fact reads the tenant's history a second time"
+target = "recall/fact_ledger.py"
+symbol = "PostgresFactLedger.withdraw_forgotten"
+find = '''
+            first = plan_withdrawals(self._events(conn), touched=touched, gone=gone)
+            if not first:
+                return ()
+'''
+replace = '''
+            first = plan_withdrawals(self._events(conn), touched=touched, gone=gone)
+'''
+tests = [
+    "tests/test_fact_retraction_postgres.py::test_an_erasure_that_selects_no_fact_reads_the_history_once[withdraw_forgotten]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-postgres-enqueue-ignores-a-running-erase"
+label = "an enqueue does not wait for an erase of its fact that has not committed"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._refuse_erased_event"
+find = "lock_fact_keys(conn, self.tenant_id, self._erasure_keys(conn, event))"
+replace = "self._erasure_keys(conn, event)"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_enqueue_waits_for_the_erase_of_its_fact[asserted]",
+    "tests/test_fact_outbox_erasure.py::test_an_enqueue_waits_for_the_erase_of_its_fact[superseded]",
+    "tests/test_fact_outbox_erasure.py::test_an_enqueue_waits_for_the_erase_of_its_fact[superseded-fact-erased]",
+    "tests/test_fact_outbox_erasure.py::test_an_enqueue_waits_for_the_erase_of_its_fact[retracted]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-enqueue-ignores-the-named-fact"
+label = "an enqueue of an event without a fact locks no key of the facts it names"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._erasure_keys"
+find = "(fact_id = ANY(%s::text[]) OR"
+replace = "(fact_id = ANY((%s::text[])[:0]) OR"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_enqueue_waits_for_the_erase_of_its_fact[retracted]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-enqueue-ignores-the-superseding-fact"
+label = "an enqueue of a superseded event locks no key of the assertion that superseded"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._erasure_keys"
+find = "OR request_id = %s)"
+replace = "OR request_id = left(%s, 0))"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_enqueue_waits_for_the_erase_of_its_fact[superseded-fact-erased]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-accepts-a-changed-event"
+label = "the PostgreSQL outbox accepts another event under a stored id"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._enqueue_in_transaction"
+find = '''
+            if not _is_stored_event(prior[0], event):
+'''
+replace = '''
+            if False:
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_changed_event_under_a_stored_id_is_refused[postgres]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-appends-a-stored-event"
+label = "the PostgreSQL outbox appends an event it already stores, so the append function refuses a row stored with another offset"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._enqueue_in_transaction"
+find = '''
+                raise ValueError(f"materialization event collision for {event.event_id}")
+            return
+'''
+replace = '''
+                raise ValueError(f"materialization event collision for {event.event_id}")
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_row_stored_with_another_offset_is_the_same_event[postgres]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-applied-ends-the-lease"
+label = "the PostgreSQL outbox keeps the lease token of a delivery it marked applied"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.mark_applied"
+find = "'applied', lease_until = NULL, lease_token = NULL, "
+replace = "'applied', lease_until = NULL, "
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_lease_finishes_its_delivery_once[applied-failed-postgres]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-claims-fewest-attempts-first"
+label = "the PostgreSQL outbox claims the oldest events however often they have failed"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.claim"
+find = "ORDER BY attempts, created_at"
+replace = "ORDER BY created_at"
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_failing_events_do_not_keep_a_newer_event_waiting[postgres]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-copies-the-claim-limit"
+label = "the PostgreSQL outbox holds its own copy of the claim limit"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.claim"
+find = '''
+        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
+            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+'''
+replace = '''
+        if not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_claim_is_bounded_by_the_shared_limit[postgres]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-copies-the-error-length"
+label = "the PostgreSQL outbox holds its own copy of the error length"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.mark_failed"
+find = 'params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS]'
+replace = 'params: list[Any] = [error[:2000]'
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_delivery_error_is_cut_at_the_shared_length[postgres]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-drops-a-racing-event"
+label = "the PostgreSQL outbox reports an event queued when a concurrent writer queued another under its id"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._enqueue_in_transaction"
+find = "if stored is None or not _is_stored_event(stored[0], event):"
+replace = "if stored is None:"
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_an_enqueue_racing_an_uncommitted_one_is_told_whose_event_is_queued[another-event]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-drops-another-tenants-id"
+label = "the PostgreSQL outbox reports an event queued when another tenant holds its id"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._enqueue_in_transaction"
+find = "if stored is None or not _is_stored_event(stored[0], event):"
+replace = "if stored is not None and not _is_stored_event(stored[0], event):"
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_postgres_refuses_an_event_id_another_tenant_holds",
+    "tests/test_fact_outbox_hunt.py::test_an_application_whose_event_cannot_be_queued_asserts_nothing",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-failed-ends-the-lease"
+label = "the PostgreSQL outbox keeps the lease token of a delivery it marked failed"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.mark_failed"
+find = "'failed', lease_until = NULL, lease_token = NULL, "
+replace = "'failed', lease_until = NULL, "
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_lease_finishes_its_delivery_once[failed-applied-postgres]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-finds-no-ledger-event"
+label = "the PostgreSQL outbox refuses every event once its tenant had a redaction"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._refuse_erased_event"
+find = "refuse_erased_event(_event_from_row(row) if row else None, event)"
+replace = "refuse_erased_event(None, event)"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_controller_still_delivers_after_an_unrelated_erase",
+    "tests/test_fact_outbox_erasure.py::test_postgres_queues_a_held_event_after_an_unrelated_erase",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-needs-the-ledger-without-a-redaction"
+label = "the PostgreSQL outbox refuses an event of another ledger for a tenant without a redaction"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._refuse_erased_event"
+find = '''
+        ).fetchone() is None:
+            return
+'''
+replace = '''
+        ).fetchone() is None:
+            pass
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_postgres_queues_an_event_of_another_ledger_without_a_redaction",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-needs-the-redactions-grant"
+label = "an enqueue fails for a role that may not read the redactions"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._enqueue_in_transaction"
+find = "psycopg.errors.UndefinedTable, psycopg.errors.InsufficientPrivilege"
+replace = "psycopg.errors.UndefinedTable"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_outbox_that_cannot_read_the_redactions_queues[grant]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-needs-the-redactions-table"
+label = "an enqueue fails in a database without the redactions table"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._enqueue_in_transaction"
+find = "psycopg.errors.UndefinedTable, psycopg.errors.InsufficientPrivilege"
+replace = "psycopg.errors.InsufficientPrivilege"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_outbox_that_cannot_read_the_redactions_queues[table]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-queues-an-erased-event"
+label = "the PostgreSQL outbox queues an event the erase replaced"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox._refuse_erased_event"
+find = "refuse_erased_event(_event_from_row(row) if row else None, event)"
+replace = "pass"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_postgres_refuses_an_event_read_before_the_erase",
+    "tests/test_fact_outbox_erasure.py::test_postgres_refuses_a_card_erased_under_an_unchanged_event_id[not-queued]",
+    "tests/test_fact_outbox_erasure.py::test_an_enqueue_waits_for_the_erase_of_its_fact[asserted]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-refusal-ignores-its-request"
+label = "a PostgreSQL refusal reads the prior event of its request without the request's lock"
+target = "recall/fact_ledger.py"
+symbol = "PostgresFactLedger.record_decision"
+find = '''
+            lock_fact_request(conn, self.tenant_id, request_id)
+            prior = self._events(conn, request_id=request_id)
+'''
+replace = '''
+            prior = self._events(conn, request_id=request_id)
+'''
+tests = [
+    "tests/test_fact_ledger_requests.py::test_a_concurrent_refusal_gets_the_event_the_request_already_has[refusal]",
+    "tests/test_fact_ledger_requests.py::test_a_concurrent_refusal_gets_the_event_the_request_already_has[application]",
+    "tests/test_fact_ledger_requests.py::test_a_request_lock_that_is_not_released_ends_the_wait_and_records_nothing",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-redaction-keeps-a-value-with-erased-cards"
+label = "a value whose cards an earlier redaction erased is never erased"
+target = "recall/fact_redaction.py"
+symbol = "_erased_values"
+find = "            bool(cards)\n"
+replace = "            any(str(card.get(\"card_id\")) in cards_now for card in cards)\n"
+tests = [
+    "tests/test_fact_superseded_erasure.py::test_a_value_an_earlier_erase_left_in_a_superseded_row_goes_with_the_next",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-redaction-keeps-the-delivery-error"
+label = "a redaction keeps the delivery error that quotes the erased value"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor.redact"
+find = "            self._clear_delivery_errors(conn, None if everything else [item.new_event_id for item in plan.events])\n"
+replace = ""
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_forget_erases_the_error_of_its_fact_and_no_other",
+    "tests/test_fact_outbox_erasure.py::test_a_tenant_erase_erases_every_delivery_error",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-redaction-skips-superseded-values"
+label = "an erase reports success and leaves the value in a superseded row"
+target = "recall/fact_redaction.py"
+symbol = "_erased_values"
+find = "if row.event_type in FACT_VALUE_EVENT_TYPES else None"
+replace = "if row.event_type in FACT_VALUE_EVENT_TYPES - {\"superseded\"} else None"
+tests = [
+    "tests/test_fact_superseded_erasure.py::test_a_superseded_row_written_with_the_value_is_erased[forget-own-id]",
+    "tests/test_fact_superseded_erasure.py::test_a_superseded_row_written_with_the_value_is_erased[forget-paired-id]",
+    "tests/test_fact_superseded_erasure.py::test_a_superseded_row_written_with_the_value_is_erased[tenant-erase-own-id]",
+    "tests/test_fact_superseded_erasure.py::test_a_superseded_row_written_with_the_value_is_erased[tenant-erase-paired-id]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-redaction-unpairs-an-old-superseded-row"
+label = "a superseded row with an id of its own loses its assertion once redacted"
+target = "recall/fact_redaction.py"
+symbol = "_IdMap.new_ids"
+find = "else self.superseded_by.get(request_id, \"\")"
+replace = "else \"\""
+tests = [
+    "tests/test_fact_superseded_erasure.py::test_a_superseded_row_written_with_the_value_is_erased[forget-own-id]",
+    "tests/test_fact_superseded_erasure.py::test_a_superseded_row_written_with_the_value_is_erased[tenant-erase-own-id]",
+    "tests/test_fact_superseded_erasure.py::test_a_withdrawn_successor_stays_withdrawn_once_its_old_row_is_erased",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-refuses-store-with-disabled-timeout"
+label = "a store whose statement limit is disabled passes 0 to a fact ledger that refuses it"
+target = "recall/fact_retraction.py"
+symbol = "fact_backend_for"
+find = "    if not timeout_ms:\n"
+replace = "    if timeout_ms is None:\n"
+tests = [
+    "tests/test_fact_statement_timeout.py::test_a_store_with_its_timeout_disabled_keeps_the_backend_default",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-another-tenants-append-decodes"
+label = "another tenant's append makes a SQLite ledger decode its own history again"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._events_are_current"
+find = "WHERE tenant_id = ?\", (self.tenant_id,)\n"
+replace = "\"\n"
+tests = [
+    "tests/test_fact_sqlite_conflict_history.py::test_a_handle_decodes_the_history_once_when_its_rows_changed[another-tenant-False]",
+    "tests/test_fact_sqlite_conflict_history.py::test_a_handle_decodes_the_history_once_when_its_rows_changed[another-tenant-True]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-any-commit-decodes-the-history"
+label = "any commit to a SQLite ledger's file makes it decode its history again"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._events_are_current"
+find = "return held == len(self._events) and self._latest_redaction() == self._loaded_redaction"
+replace = "return False"
+tests = [
+    "tests/test_fact_sqlite_conflict_history.py::test_a_handle_decodes_the_history_once_when_its_rows_changed[another-tenant-False]",
+    "tests/test_fact_sqlite_conflict_history.py::test_a_handle_decodes_the_history_once_when_its_rows_changed[another-tenant-True]",
+    "tests/test_fact_sqlite_conflict_history.py::test_a_rebuilt_table_is_not_decoded_again",
+    "tests/test_fact_sqlite_conflict_history.py::test_deliveries_in_the_ledgers_file_decode_no_history",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-append-elsewhere-is-missed"
+label = "a SQLite ledger decides over a history without another handle's event"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._events_are_current"
+find = "held == len(self._events) and "
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_conflict_history.py::test_a_handle_decodes_the_history_once_when_its_rows_changed[append-False]",
+    "tests/test_fact_sqlite_conflict_history.py::test_a_handle_decodes_the_history_once_when_its_rows_changed[append-True]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-begin-outside-the-rollback"
+label = "an interrupt right after a SQLite BEGIN leaves the transaction open"
+target = "recall/fact_ledger_local.py"
+symbol = "_immediate_transaction"
+find = """    try:\n        conn.execute("BEGIN IMMEDIATE")\n"""
+replace = """    conn.execute("BEGIN IMMEDIATE")\n    try:\n"""
+tests = ["tests/test_fact_sqlite_ledger_hunt.py::test_an_interrupt_right_after_begin_is_rolled_back"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-card-puts-share-a-transaction"
+label = "two threads put cards inside one SQLite transaction"
+target = "recall/provenance_cards.py"
+symbol = "SQLiteEvidenceCardStore.put"
+find = "with self._lock, _immediate_transaction(self._conn):"
+replace = "with _immediate_transaction(self._conn):"
+tests = ["tests/test_fact_sqlite_ledger_hunt.py::test_two_threads_put_cards_one_after_the_other"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-card-resolve-reads-an-open-put"
+label = "a SQLite card is resolved from another thread's uncommitted put"
+target = "recall/provenance_cards.py"
+symbol = "SQLiteEvidenceCardStore.resolve"
+find = "with self._lock:"
+replace = "if True:"
+tests = ["tests/test_fact_sqlite_ledger_hunt.py::test_a_card_is_not_resolved_before_its_put_commits"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-conflict-check-reads-the-snapshot"
+label = "a SQLite ledger's conflict read answers from the events its handle loaded"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger.conflict_history"
+find = "            if self._events_are_current():"
+replace = "            if True:"
+tests = [
+    "tests/test_fact_sqlite_conflict_history.py::test_a_stale_handle_supersedes_a_fact_another_handle_applied[False]",
+    "tests/test_fact_sqlite_conflict_history.py::test_a_stale_handle_supersedes_a_fact_another_handle_applied[True]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-conflict-read-always-decodes"
+label = "a SQLite ledger's conflict read decodes the file again when nothing changed"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger.conflict_history"
+find = "            if self._events_are_current():"
+replace = "            if False:"
+tests = [
+    "tests/test_fact_sqlite_conflict_history.py::test_the_conflict_read_reuses_current_events",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-conflict-read-any-tenant"
+label = "a SQLite ledger's conflict read answers for another tenant"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger.conflict_history"
+find = "        del fact\n        if tenant_id != self.tenant_id:"
+replace = "        del fact\n        if False:"
+tests = [
+    "tests/test_fact_sqlite_conflict_history.py::test_the_conflict_read_refuses_another_tenant",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-conflict-read-reloads-the-snapshot"
+label = "a SQLite ledger's conflict read replaces the snapshot its events are served from"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger.conflict_history"
+find = "            return tuple(self._read_events())"
+replace = "            self._reload_from_db()\n            return tuple(self._events)"
+tests = [
+    "tests/test_fact_sqlite_conflict_history.py::test_the_conflict_read_leaves_the_handles_snapshot",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-current-reads-an-open-write"
+label = "a SQLite ledger's current facts include another thread's uncommitted write"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger.current"
+find = "        with self._sqlite_lock:\n            return super().current(**kwargs)"
+replace = "        if True:\n            return super().current(**kwargs)"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_another_thread_reads_only_committed_events[current-committed]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_another_thread_reads_only_committed_events[current-rolled_back]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-event-takes-a-foreign-card"
+label = "the SQLite ledger stores an event whose card is of another tenant or generation"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._persist_in_transaction"
+find = "            refuse_foreign_cards(event.event_type, event.tenant_id, event.generation_id, event.evidence_cards)\n"
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-generation-apply_assertion]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-generation-record_decision]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-tenant-apply_assertion]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-tenant-record_decision]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-event-takes-another-generations-card"
+label = "a SQLite ledger event may carry a card of another generation"
+target = "recall/fact_ledger_records.py"
+symbol = "refuse_foreign_cards"
+find = " or card.generation_id != generation_id"
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-generation-apply_assertion]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-generation-record_decision]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-generation-apply_assertion]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-generation-record_decision]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-event-takes-another-tenants-card"
+label = "a SQLite ledger event may carry a card of another tenant"
+target = "recall/fact_ledger_records.py"
+symbol = "refuse_foreign_cards"
+find = "card.tenant_id != tenant_id or "
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-tenant-apply_assertion]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-tenant-record_decision]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-tenant-apply_assertion]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-tenant-record_decision]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-events-read-an-open-write"
+label = "a SQLite ledger's events include another thread's uncommitted write"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger.events"
+find = "        with self._sqlite_lock:\n            return super().events"
+replace = "        if True:\n            return super().events"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_another_thread_reads_only_committed_events[events-committed]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_another_thread_reads_only_committed_events[events-rolled_back]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_another_thread_reads_only_committed_events[events_of_a_decision-committed]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_another_thread_reads_only_committed_events[events_of_a_decision-rolled_back]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-failed-write-hides-a-redaction"
+label = "after a failed write a SQLite ledger keeps serving values redacted elsewhere"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._restore_point"
+find = "            self._loaded_redaction = old_redaction\n"
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_conflict_history.py::test_a_failed_write_does_not_hide_a_redaction",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-interrupt-hides-a-committed-event"
+label = "a write interrupted after its COMMIT leaves its event out of the next write's history"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._restore_point"
+find = "            self._data_version = None\n"
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_interrupt_after_the_commit_does_not_hide_the_committed_event[apply_assertion]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_interrupt_after_the_commit_does_not_hide_the_committed_event[record_decision]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-interrupt-leaves-the-transaction-open"
+label = "an interrupt inside a SQLite ledger, outbox or card store transaction is not rolled back"
+target = "recall/fact_ledger_local.py"
+symbol = "_immediate_transaction"
+find = "    except BaseException:"
+replace = "    except Exception:"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_interrupted_ledger_write_is_rolled_back[apply_assertion]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_interrupted_ledger_write_is_rolled_back[record_decision]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_interrupted_card_write_is_rolled_back",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_interrupted_claim_is_rolled_back",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-later-redaction-is-missed"
+label = "a SQLite ledger sees only the first redaction made elsewhere"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._latest_redaction"
+find = "coalesce(max(rowid), 0)"
+replace = "count(*) > 0"
+tests = [
+    "tests/test_fact_sqlite_conflict_history.py::test_a_handle_decodes_the_history_once_when_its_rows_changed[redaction-True]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-negative-rowid-blocks-appends"
+label = "a stored event at rowid -1 makes the ledger refuse every append"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLITE_FACT_LEDGER_NO_REPLACE_DDL"
+find = "NEW.rowid <> -1 AND "
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_negative_rowid_does_not_stop_the_appends[-1-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_negative_rowid_does_not_stop_the_appends[-2-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_negative_rowid_does_not_stop_the_appends[-3-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_negative_rowid_does_not_stop_the_appends[-1-sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_negative_rowid_does_not_stop_the_appends[-2-sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_negative_rowid_does_not_stop_the_appends[-3-sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-observation-negative-rowid-blocks-appends"
+label = "a stored lite observation at rowid -1 makes the table refuse every append"
+target = "recall/fact_observations.py"
+symbol = "SQLITE_OBSERVATION_NO_REPLACE_DDL"
+find = "NEW.rowid <> -1 AND "
+replace = ""
+tests = [
+    "tests/test_fact_observations.py::test_a_stored_negative_observation_rowid_does_not_stop_the_appends[-1]",
+    "tests/test_fact_observations.py::test_a_stored_negative_observation_rowid_does_not_stop_the_appends[-2]",
+    "tests/test_fact_observations.py::test_a_stored_negative_observation_rowid_does_not_stop_the_appends[-3]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-observation-open-adds-the-trigger"
+label = "opening an older file's observations needs the write lock"
+target = "recall/fact_observations.py"
+symbol = "SQLiteObservationStore.__init__"
+find = "(SQLITE_OBSERVATION_DDL)"
+replace = "(SQLITE_OBSERVATION_DDL + SQLITE_OBSERVATION_NO_REPLACE_DDL)"
+tests = [
+    "tests/test_fact_observations.py::test_an_older_lite_file_opens_its_observations_while_another_connection_writes",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-observation-replace-by-id"
+label = "INSERT OR REPLACE rewrites a lite observation under its stored id"
+target = "recall/fact_observations.py"
+symbol = "SQLITE_OBSERVATION_NO_REPLACE_DDL"
+find = "observation_id = NEW.observation_id"
+replace = "0"
+tests = [
+    "tests/test_fact_observations.py::test_a_stored_lite_observation_cannot_be_replaced[observation_id]",
+    "tests/test_fact_observations.py::test_an_older_lite_file_refuses_a_replaced_observation_once_written",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-observation-replace-by-rowid"
+label = "INSERT OR REPLACE rewrites a lite observation by its rowid"
+target = "recall/fact_observations.py"
+symbol = "SQLITE_OBSERVATION_NO_REPLACE_DDL"
+find = "rowid = NEW.rowid"
+replace = "0"
+tests = [
+    "tests/test_fact_observations.py::test_a_stored_lite_observation_cannot_be_replaced[rowid]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-observation-replace-is-not-watched"
+label = "no trigger watches the insert of a lite observation"
+target = "recall/fact_observations.py"
+symbol = "SQLITE_OBSERVATION_NO_REPLACE_DDL"
+find = "BEFORE INSERT"
+replace = "BEFORE UPDATE"
+tests = [
+    "tests/test_fact_observations.py::test_a_stored_lite_observation_cannot_be_replaced[observation_id]",
+    "tests/test_fact_observations.py::test_a_stored_lite_observation_cannot_be_replaced[rowid]",
+    "tests/test_fact_observations.py::test_an_older_lite_file_refuses_a_replaced_observation_once_written",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-observation-write-adds-no-trigger"
+label = "an observation a lite store appends can be replaced"
+target = "recall/fact_observations.py"
+symbol = "SQLiteObservationStore.append"
+find = "            self._store._conn.execute(SQLITE_OBSERVATION_NO_REPLACE_DDL)\n"
+replace = ""
+tests = [
+    "tests/test_fact_observations.py::test_an_older_lite_file_refuses_a_replaced_observation_once_written",
+    "tests/test_fact_observations.py::test_a_stored_lite_observation_cannot_be_replaced[observation_id]",
+    "tests/test_fact_observations.py::test_a_stored_lite_observation_cannot_be_replaced[rowid]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-open-adds-the-trigger"
+label = "opening an older SQLite ledger writes to its file"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger.__init__"
+find = "executescript(SQLITE_FACT_LEDGER_DDL)"
+replace = "executescript(SQLITE_FACT_LEDGER_DDL + SQLITE_FACT_LEDGER_NO_REPLACE_DDL)"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_older_ledger_opens_while_another_connection_writes[sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_older_read_only_ledger_still_opens",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-open-copies-the-loader"
+label = "a SQLite ledger opens with its own copy of the history loader"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger.__init__"
+find = "(SQLITE_FACT_LEDGER_DDL)\n        self._reload_from_db()\n"
+replace = "(SQLITE_FACT_LEDGER_DDL)\n        rows = self._conn.execute(\n            f\"SELECT {LEDGER_COLUMNS} FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ? ORDER BY created_at, event_id\",\n            (tenant_id,),\n        ).fetchall()\n        for event in _by_instant(decode_ledger_row(row) for row in rows):\n            self._events.append(event)\n            self._by_request[(event.tenant_id, event.request_id)] = event\n"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_handle_opens_and_first_writes_with_what_the_loader_reads",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-open-counts-as-current"
+label = "a SQLite ledger takes what it read while opening as current at its first write"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger.__init__"
+find = "        self._loaded_redaction: int | None = None\n"
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_handle_opens_and_first_writes_with_what_the_loader_reads",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-applied-ends-the-lease"
+label = "the SQLite outbox keeps the lease token of a delivery it marked applied"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_applied"
+find = '''
+                "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
+                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+'''
+replace = '''
+                "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
+                f"updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_lease_finishes_its_delivery_once[applied-failed-sqlite]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-applied-keeps-attempts"
+label = "marking a delivery applied resets the attempts another handle counted"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_applied"
+find = "SET status = 'applied', "
+replace = "SET status = 'applied', attempts = 0, "
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_handle_marks_a_delivery_another_handle_claimed[applied-None-before the enqueue]",
+    "tests/test_fact_outbox_hunt.py::test_a_handle_marks_a_delivery_another_handle_claimed[applied-None-before the claim]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-applied-needs-a-row"
+label = "marking an event applied succeeds although no row matched"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_applied"
+find = '''
+                "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
+                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                params,
+            )
+            if result.rowcount != 1:
+'''
+replace = '''
+                "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
+                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                params,
+            )
+            if False:
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_marking_an_event_the_table_does_not_hold_is_a_lost_lease[applied]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-applied-tenant"
+label = "a handle accepts another tenant's id when it marks an event applied"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_applied"
+find = '''
+    def mark_applied(self, *, tenant_id: str, event_id: str, lease_token: str | None = None) -> None:
+        if tenant_id != self.tenant_id:
+'''
+replace = '''
+    def mark_applied(self, *, tenant_id: str, event_id: str, lease_token: str | None = None) -> None:
+        if False:
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_handle_cannot_mark_another_tenants_event[applied]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-claims-by-instant"
+label = "the SQLite outbox orders its claims by the text of created_at, not by the instant"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.claim"
+find = "(row[3], _parse_time(row[4]), row[0])"
+replace = "(row[3], row[4], row[0])"
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_the_earlier_instant_is_claimed_first_whatever_its_offset[sqlite]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-claims-fewest-attempts-first"
+label = "the SQLite outbox claims the oldest events however often they have failed"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.claim"
+find = "(row[3], _parse_time(row[4]), row[0])"
+replace = "(_parse_time(row[4]), row[0])"
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_failing_events_do_not_keep_a_newer_event_waiting[sqlite]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-compares-stored-text"
+label = "the SQLite outbox compares the stored text, so a row stored with another offset collides"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.enqueue"
+find = '''
+            if row is None or row[0] != event.tenant_id or not _is_stored_event(json.loads(row[1]), event):
+'''
+replace = '''
+            if row is None or row[0] != event.tenant_id or row[1] != payload:
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_row_stored_with_another_offset_is_the_same_event[sqlite]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-copies-the-claim-limit"
+label = "the SQLite outbox holds its own copy of the claim limit"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.claim"
+find = '''
+                raise ValueError("outbox tenant mismatch")
+            if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
+                raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+'''
+replace = '''
+                raise ValueError("outbox tenant mismatch")
+            if not isinstance(limit, int) or not 1 <= limit <= 1000:
+                raise ValueError("limit must be between 1 and 1000")
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_claim_is_bounded_by_the_shared_limit[sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-copies-the-error-length"
+label = "the SQLite outbox holds its own copy of the error length"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_failed"
+find = 'params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS]'
+replace = 'params: list[Any] = [error[:2000]'
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_delivery_error_is_cut_at_the_shared_length[sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-failed-ends-the-lease"
+label = "the SQLite outbox keeps the lease token of a delivery it marked failed"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_failed"
+find = '''
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+'''
+replace = '''
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                f"updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_lease_finishes_its_delivery_once[failed-applied-sqlite]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-failed-keeps-attempts"
+label = "marking a delivery failed resets the attempts another handle counted"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_failed"
+find = "SET status = 'failed', "
+replace = "SET status = 'failed', attempts = 0, "
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_handle_marks_a_delivery_another_handle_claimed[failed-OSError: offline-before the enqueue]",
+    "tests/test_fact_outbox_hunt.py::test_a_handle_marks_a_delivery_another_handle_claimed[failed-OSError: offline-before the claim]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-failed-needs-a-row"
+label = "marking an event failed succeeds although no row matched"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_failed"
+find = '''
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                params,
+            )
+            if result.rowcount != 1:
+'''
+replace = '''
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                params,
+            )
+            if False:
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_marking_an_event_the_table_does_not_hold_is_a_lost_lease[failed]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-failed-tenant"
+label = "a handle accepts another tenant's id when it marks an event failed"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_failed"
+find = '''
+    def mark_failed(self, *, tenant_id: str, event_id: str, error: str, lease_token: str | None = None) -> None:
+        if tenant_id != self.tenant_id:
+'''
+replace = '''
+    def mark_failed(self, *, tenant_id: str, event_id: str, error: str, lease_token: str | None = None) -> None:
+        if False:
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_handle_cannot_mark_another_tenants_event[failed]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-redaction-elsewhere-is-missed"
+label = "a SQLite ledger keeps serving values redacted elsewhere"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._events_are_current"
+find = " and self._latest_redaction() == self._loaded_redaction"
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_conflict_history.py::test_a_handle_decodes_the_history_once_when_its_rows_changed[redaction-False]",
+    "tests/test_fact_sqlite_conflict_history.py::test_a_handle_decodes_the_history_once_when_its_rows_changed[redaction-True]",
+    "tests/test_fact_sqlite_conflict_history.py::test_a_failed_write_does_not_hide_a_redaction",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-redaction-negative-rowid-blocks-appends"
+label = "a stored lite redaction record at rowid -1 makes every later redaction fail"
+target = "recall/fact_redaction.py"
+symbol = "SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL"
+find = "NEW.rowid <> -1 AND "
+replace = ""
+tests = [
+    "tests/test_fact_redaction.py::test_a_stored_negative_redaction_rowid_does_not_stop_a_later_one[-1-lite]",
+    "tests/test_fact_redaction.py::test_a_stored_negative_redaction_rowid_does_not_stop_a_later_one[-2-lite]",
+    "tests/test_fact_redaction.py::test_a_stored_negative_redaction_rowid_does_not_stop_a_later_one[-3-lite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-redaction-replace-by-id"
+label = "INSERT OR REPLACE rewrites a lite redaction record under its stored id"
+target = "recall/fact_redaction.py"
+symbol = "SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL"
+find = "redaction_id = NEW.redaction_id"
+replace = "0"
+tests = [
+    "tests/test_fact_redaction.py::test_a_stored_lite_redaction_record_cannot_be_replaced[redaction_id-lite]",
+    "tests/test_fact_redaction.py::test_an_older_lite_file_refuses_a_replaced_redaction_record_once_written[lite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-redaction-replace-by-rowid"
+label = "INSERT OR REPLACE rewrites a lite redaction record by its rowid"
+target = "recall/fact_redaction.py"
+symbol = "SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL"
+find = "rowid = NEW.rowid"
+replace = "0"
+tests = [
+    "tests/test_fact_redaction.py::test_a_stored_lite_redaction_record_cannot_be_replaced[rowid-lite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-redaction-replace-is-not-watched"
+label = "no trigger watches the insert of a lite redaction record"
+target = "recall/fact_redaction.py"
+symbol = "SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL"
+find = "BEFORE INSERT"
+replace = "BEFORE UPDATE"
+tests = [
+    "tests/test_fact_redaction.py::test_a_stored_lite_redaction_record_cannot_be_replaced[redaction_id-lite]",
+    "tests/test_fact_redaction.py::test_a_stored_lite_redaction_record_cannot_be_replaced[rowid-lite]",
+    "tests/test_fact_redaction.py::test_an_older_lite_file_refuses_a_replaced_redaction_record_once_written[lite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-redaction-write-adds-no-trigger"
+label = "a redaction record a lite store appends can be replaced"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "            conn.execute(SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL)\n"
+replace = ""
+tests = [
+    "tests/test_fact_redaction.py::test_an_older_lite_file_refuses_a_replaced_redaction_record_once_written[lite]",
+    "tests/test_fact_redaction.py::test_a_stored_lite_redaction_record_cannot_be_replaced[redaction_id-lite]",
+    "tests/test_fact_redaction.py::test_a_stored_lite_redaction_record_cannot_be_replaced[rowid-lite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-refused-begin-rolls-back-the-open-transaction"
+label = "a refused SQLite BEGIN rolls back the transaction another caller opened"
+target = "recall/fact_ledger_local.py"
+symbol = "_immediate_transaction"
+find = " and not outer"
+replace = ""
+tests = ["tests/test_fact_sqlite_ledger_hunt.py::test_a_refused_begin_leaves_the_open_transaction_alone"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-replace-by-event-id"
+label = "INSERT OR REPLACE rewrites an event under its stored id"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLITE_FACT_LEDGER_NO_REPLACE_DDL"
+find = "event_id = NEW.event_id"
+replace = "0"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[event_id-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[event_id-sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-replace-by-request-id"
+label = "INSERT OR REPLACE rewrites the event of a stored request"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLITE_FACT_LEDGER_NO_REPLACE_DDL"
+find = "tenant_id = NEW.tenant_id AND request_id = NEW.request_id"
+replace = "0"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[request_id-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[request_id-sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-replace-by-rowid"
+label = "INSERT OR REPLACE rewrites an event by its rowid"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLITE_FACT_LEDGER_NO_REPLACE_DDL"
+find = "rowid = NEW.rowid"
+replace = "0"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[rowid-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[rowid-sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-replace-is-not-watched"
+label = "no trigger watches the inserts of a SQLite ledger"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLITE_FACT_LEDGER_NO_REPLACE_DDL"
+find = "BEFORE INSERT"
+replace = "BEFORE UPDATE"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[event_id-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[event_id-sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[request_id-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[request_id-sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[rowid-lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[rowid-sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_older_file_refuses_a_replaced_event_once_written[lite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_older_file_refuses_a_replaced_event_once_written[sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_rebuilt_lite_ledger_refuses_a_replaced_event",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-write-adds-no-trigger"
+label = "an event a SQLite ledger appends can be replaced"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._persist_in_transaction"
+find = "            self._conn.execute(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)\n"
+replace = ""
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_an_older_file_refuses_a_replaced_event_once_written[sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_first_write_that_fails_leaves_an_older_file_as_it_was[sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[event_id-sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[request_id-sqlite]",
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_cannot_be_replaced[rowid-sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-write-commits-the-trigger-first"
+label = "a SQLite append adds the trigger outside its transaction"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._persist_in_transaction"
+find = "            self._conn.execute(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)\n"
+replace = "            self._conn.executescript(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)\n            self._conn.execute(\"BEGIN IMMEDIATE\")\n"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_first_write_that_fails_leaves_an_older_file_as_it_was[sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-superseded-event-holds-the-value"
+label = "the superseded event carries its successor's value"
+target = "recall/provenance_controller.py"
+symbol = "InMemoryFactLedger.apply_assertion"
+find = "event_type=\"superseded\", fact=None, fact_id=None,"
+replace = "event_type=\"superseded\","
+tests = [
+    "tests/test_fact_superseded_erasure.py::test_a_superseded_row_holds_no_value_and_pairs_with_its_assertion",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-superseded-event-takes-its-own-id"
+label = "the superseded event's id does not name its assertion"
+target = "recall/provenance_controller.py"
+symbol = "InMemoryFactLedger.apply_assertion"
+find = "event, event_id=sup_event_id,"
+replace = "event, event_id=\"evt_\" + hashlib.sha256(sup_event_id.encode()).hexdigest()[:32],"
+tests = [
+    "tests/test_fact_superseded_erasure.py::test_a_superseded_row_holds_no_value_and_pairs_with_its_assertion",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-withdrawal-hard-codes-the-event-suffix"
+label = "pairing a superseded event with its withdrawn assertion ignores the named event suffix"
+target = "recall/fact_projection.py"
+symbol = "_withdrawn_for"
+find = "successor.event_id.endswith(SUPERSESSION_EVENT_SUFFIX)"
+replace = "successor.event_id.endswith(\"_sup\")"
+tests = [
+    "tests/test_fact_supersession_unknown_targets.py::test_a_withdrawal_pairs_a_superseded_event_by_the_named_suffix",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-listing-cites-withdrawn-support"
@@ -17193,19 +18679,19 @@ recorded = "2026-12-12"
 [[proof]]
 id = "sqlite-card-store-preserves-write-error"
 label = "a card store rollback masks the original SQLite write error"
-target = "recall/provenance_cards.py"
-symbol = "SQLiteEvidenceCardStore.put"
-find = "if self._conn.in_transaction:"
+target = "recall/fact_ledger_local.py"
+symbol = "_immediate_transaction"
+find = "if conn.in_transaction and not outer:"
 replace = "if True:"
 tests = ["tests/test_provenance_cards.py::test_sqlite_card_store_preserves_original_error_when_commit_has_rolled_back"]
-recorded = "2026-12-12"
+recorded = "2026-12-15"
 
 [[proof]]
 id = "sqlite-ledger-reloads-only-after-external-commit"
 label = "a SQLite ledger reloads its full history on every local write"
 target = "recall/fact_ledger_local.py"
 symbol = "SQLiteFactLedger._refresh_if_database_changed"
-find = "        if self._data_version is None or version != self._data_version:\n"
+find = "        if not self._events_are_current():\n"
 replace = "        if True:\n"
 tests = [
     "tests/test_fact_supersession_windows.py::test_sqlite_ledger_reloads_only_for_external_commits",
@@ -17217,12 +18703,13 @@ id = "sqlite-materialization-persisted-event-id-collision"
 label = "a persisted event ID accepts a different event snapshot"
 target = "recall/fact_ledger_local.py"
 symbol = "SQLiteMaterializationOutbox.enqueue"
-find = "                if row is None or row[0] != event.tenant_id or row[1] != payload:\n"
-replace = "                if False:\n"
+find = "            if row is None or row[0] != event.tenant_id or not _is_stored_event(json.loads(row[1]), event):\n"
+replace = "            if False:\n"
 tests = [
     "tests/test_provenance_controller.py::test_sqlite_materialization_outboxes_reject_persisted_event_id_collisions",
+    "tests/test_fact_outbox_hunt.py::test_a_changed_event_under_a_stored_id_is_refused[sqlite]",
 ]
-recorded = "2026-12-11"
+recorded = "2026-12-15"
 
 [[proof]]
 id = "sqlite-snapshot-exclusions-unrecorded"

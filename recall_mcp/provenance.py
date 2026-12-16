@@ -33,7 +33,12 @@ from recall.fact_probes import (
 )
 from recall.fact_projection import fact_conflict_key
 from recall.fact_retraction import FACT_WRITE_DSN_ENV as FACT_WRITE_DSN_ENV
-from recall.fact_retraction import fact_write_dsn_for, fact_write_targets, served_sources
+from recall.fact_retraction import (
+    fact_backend_for,
+    fact_write_dsn_for,
+    fact_write_targets,
+    served_sources,
+)
 from recall.frontmatter import validity_bounds
 from recall.generations import NoActiveGeneration
 from recall.provenance_cards import PostgresEvidenceCardStore
@@ -91,9 +96,9 @@ def _fact_backends(
         store.dsn, runtime_environment().get(FACT_WRITE_DSN_ENV, "").strip()
     )
     return (
-        PostgresFactLedger(controller_dsn, tenant_id=store.tenant),
-        PostgresEvidenceCardStore(serving_dsn, tenant_id=store.tenant),
-        PostgresObservationStore(controller_dsn, tenant_id=store.tenant),
+        fact_backend_for(store, PostgresFactLedger, controller_dsn),
+        fact_backend_for(store, PostgresEvidenceCardStore, serving_dsn),
+        fact_backend_for(store, PostgresObservationStore, controller_dsn),
     )
 
 

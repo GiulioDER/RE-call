@@ -409,6 +409,10 @@ OPENROUTER_API_KEY=
 # RECALL_TENANT=default                      # stdio only; on HTTP the token carries the tenant
 # RECALL_POOL_SIZE=8                          # process-wide serving pool size
 # RECALL_CONNECTION_BUDGET=8                 # hard ceiling; pool size cannot exceed it
+# RECALL_STATEMENT_TIMEOUT_MS=15000           # limit on each database statement of the server's
+#                                             # stores, and of the fact ledger, evidence cards and
+#                                             # observations it opens for them; erasing a forgotten
+#                                             # memo's fact values keeps its own 60000
 # RECALL_MAX_TENANTS=1000                     # maximum configured authenticated tenants
 # RECALL_READINESS_TENANT_PROBES=3            # representative tenant stores checked by readiness,
 #                                             # not every configured tenant; max 10

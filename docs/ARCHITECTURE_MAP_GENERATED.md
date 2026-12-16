@@ -870,12 +870,12 @@ They are observations, not automatic failures.
 | `recall.fact_current_replay` | 3 | 234 |
 | `recall.fact_events` | 2 | 5 |
 | `recall.fact_ledger` | 8 | 234 |
-| `recall.fact_ledger_local` | 3 | 234 |
+| `recall.fact_ledger_local` | 4 | 234 |
 | `recall.fact_ledger_records` | 3 | 234 |
 | `recall.fact_observations` | 8 | 234 |
 | `recall.fact_probes` | 5 | 235 |
 | `recall.fact_projection` | 2 | 6 |
-| `recall.fact_redaction` | 11 | 234 |
+| `recall.fact_redaction` | 12 | 234 |
 | `recall.fact_retraction` | 15 | 234 |
 | `recall.federation` | 4 | 234 |
 | `recall.file_lock` | 0 | 0 |
@@ -916,7 +916,7 @@ They are observations, not automatic failures.
 | `recall.lite.atomic` | 11 | 234 |
 | `recall.lite.calibration` | 13 | 234 |
 | `recall.lite.calibration_admin` | 8 | 236 |
-| `recall.lite.facts` | 9 | 234 |
+| `recall.lite.facts` | 11 | 234 |
 | `recall.lite.graph` | 5 | 234 |
 | `recall.lite.inspect` | 3 | 234 |
 | `recall.lite.memo_requests` | 6 | 234 |

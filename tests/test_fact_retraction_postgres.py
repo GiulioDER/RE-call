@@ -95,6 +95,43 @@ def test_p1_forgetting_a_facts_only_memo_retracts_it_on_postgres(make_store: Cal
         store.close()
 
 
+@pytest.mark.parametrize("method", ["retract_forgotten", "withdraw_forgotten"])
+def test_an_erasure_that_selects_no_fact_reads_the_history_once(
+    make_store: Callable[[int], PgVectorStore], monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    """red_proofs.toml#fact-ledger-postgres-empty-retraction-reads-twice and
+    red_proofs.toml#fact-ledger-postgres-empty-withdrawal-reads-twice.
+
+    The control is the same call for the memo that does state a fact: planned twice, and appended.
+    """
+    tenant = f"retract-reads-{uuid4().hex}"
+    ledger = PostgresFactLedger(TEST_DSN, tenant_id=tenant)
+    store = _pg(make_store, tenant)
+    try:
+        assert _apply(store, PostgresEvidenceCardStore(TEST_DSN, tenant_id=tenant), ledger, "door.md", "r1") == "APPLIED"
+    finally:
+        store.close()
+    real = PostgresFactLedger._events
+    reads: list[int] = []
+
+    def counted(self: PostgresFactLedger, conn: Any, **kwargs: Any) -> Any:
+        events = real(self, conn, **kwargs)
+        reads.append(len(events))
+        return events
+
+    monkeypatch.setattr(PostgresFactLedger, "_events", counted)
+
+    def erase(name: str) -> tuple[int, list[int]]:
+        reads.clear()
+        written = getattr(ledger, method)(
+            tenant_id=tenant, touched=lambda card: card.source == name, gone=lambda card: card.source == name
+        )
+        return len(written), list(reads)
+
+    assert erase("other.md") == (0, [1]), "an erasure that selects no fact read the history again"
+    assert erase("door.md") == (1, [1, 1]), "an erasure that selects a fact did not plan again under its locks"
+
+
 def _scenario(store: Any, cards: Any, ledger: Callable[[], Any]) -> list[tuple[str, Any]]:
     out: list[tuple[str, Any]] = []
 

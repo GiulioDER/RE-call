@@ -273,6 +273,13 @@ CREATE TABLE IF NOT EXISTS {PROBE_RESERVATION_TABLE} (
     PRIMARY KEY (tenant_id, probe)
 );
 """
+#: Run by each append, as the ledger's is (`recall.fact_ledger_local.SQLITE_FACT_LEDGER_NO_REPLACE_DDL`).
+SQLITE_OBSERVATION_NO_REPLACE_DDL = f"""
+CREATE TRIGGER IF NOT EXISTS {OBSERVATION_TABLE}_no_replace BEFORE INSERT ON {OBSERVATION_TABLE}
+    WHEN EXISTS (SELECT 1 FROM {OBSERVATION_TABLE} WHERE observation_id = NEW.observation_id)
+        OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM {OBSERVATION_TABLE} WHERE rowid = NEW.rowid))
+    BEGIN SELECT RAISE(ABORT, 'recall fact observations are append-only'); END;
+"""
 
 
 def removal(target: Observation, *, writer: str, now: datetime) -> Observation:
@@ -372,6 +379,7 @@ class SQLiteObservationStore:
             raise ValueError("observation tenant mismatch")
         placeholders = ", ".join("?" for _ in _COLUMNS)
         with self._store._write():
+            self._store._conn.execute(SQLITE_OBSERVATION_NO_REPLACE_DDL)
             self._store._conn.execute(
                 f"INSERT INTO {OBSERVATION_TABLE} ({', '.join(_COLUMNS)}) VALUES ({placeholders})",
                 _row(observation, _sqlite_stamp),
