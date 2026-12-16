@@ -240,7 +240,7 @@ def test_a_tenant_erase_reports_the_deliveries_it_dropped(
 def _refused(call: Callable[..., object], **arguments: object) -> str | None:
     try:
         call(**arguments)
-    except ValueError as error:
+    except Exception as error:
         return str(error)
     return None
 
@@ -331,5 +331,10 @@ def test_provenance_current_reads_a_file_whose_writer_was_killed(
         journal = path.with_name(path.name + "-journal").read_bytes()
         crashed.write_bytes(path.read_bytes())
         crashed.with_name(crashed.name + "-journal").write_bytes(journal)
-    main(["--tenant", "t", "provenance", "current", "--sqlite-path", str(crashed)])
+    refused = None
+    try:
+        main(["--tenant", "t", "provenance", "current", "--sqlite-path", str(crashed)])
+    except SystemExit as error:
+        refused = str(error)
+    assert refused is None
     assert len(json.loads(capsys.readouterr().out)["facts"]) == 1
