@@ -1,15 +1,17 @@
-"""On PostgreSQL, erasing a fact erases it from the materialization outbox, and nothing queues it again.
+"""Erasing a fact erases it from the materialization outbox, and nothing queues it again.
 
 An outbox row holds a snapshot of the event and, after a failed delivery, the materializer's error
-text, which may quote the fact value.
+text, which may quote the fact value. A lite erase reaches the outbox kept in the store's own file.
 """
 
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import replace
+from pathlib import Path
 from threading import Event
 from time import monotonic
 from typing import Any
@@ -21,8 +23,10 @@ from psycopg.conninfo import make_conninfo
 
 from recall import fact_ledger, fact_redaction
 from recall.fact_events import FactEvent
-from recall.fact_ledger import PostgresMaterializationOutbox
-from recall.fact_redaction import PostgresFactRedactor
+from recall.fact_ledger import PostgresMaterializationOutbox, SQLiteMaterializationOutbox
+from recall.fact_redaction import LiteFactRedactor, PostgresFactRedactor
+from recall.lite import LiteStore
+from recall.lite.facts import LiteEvidenceCardStore
 from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import (
     FactApplicationRequest,
@@ -33,10 +37,10 @@ from recall.provenance_controller import (
 from recall.schema import controller_grants
 from recall.store import PgVectorStore
 from recall.types import AtomicFact
-from recall_mcp.lifecycle import forget_memory
+from recall_mcp.lifecycle import forget_memory, withdraw_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
-from tests.test_fact_redaction import CITY, DIM, DOOR, GEN, PET, REFUSED, Backend, _holds
+from tests.test_fact_redaction import CITY, DIM, DOOR, GEN, PET, PLATE, REFUSED, Backend, _holds
 
 UNRELATED_ERROR = "TimeoutError: Turin did not answer"
 
@@ -118,10 +122,12 @@ def test_a_second_tenant_erase_erases_an_error_the_first_left(pg: Backend) -> No
     assert not _holds("4512", json.dumps(rows)), f"the outbox still holds the value: {rows}"
 
 
-def _refusal(outbox: PostgresMaterializationOutbox, event: FactEvent) -> str | None:
+def _refusal(
+    outbox: PostgresMaterializationOutbox | SQLiteMaterializationOutbox, event: FactEvent,
+) -> str | None:
     try:
         outbox.enqueue(event)
-    except ValueError as error:
+    except (ValueError, sqlite3.Error) as error:
         return str(error)
     return None
 
@@ -351,3 +357,356 @@ def test_an_outbox_that_cannot_read_the_redactions_queues(
         failure = repr(error)
     assert failure is None, f"the outbox needs the redactions table: {failure}"
     assert [row["event_id"] for row in _outbox(pg)] == [event.event_id]
+
+
+# ------------------------------------------------------------------ a lite store and its own outbox
+
+#: The delete trigger of a file made by 0.18.0 or earlier.
+OLD_DELETE_TRIGGER = """CREATE TRIGGER recall_fact_materialization_no_delete
+    BEFORE DELETE ON recall_fact_materialization_outbox
+    BEGIN SELECT RAISE(ABORT, 'recall materialization outbox is append-only history'); END"""
+QUEUE_ROW = (
+    "INSERT INTO recall_fact_materialization_outbox (event_id, tenant_id, event, status, created_at, updated_at) "
+    "VALUES ('{0}', 't', {1}, 'pending', '2026-10-12T12:00:00+00:00', '2026-10-12T12:00:00+00:00')"
+)
+
+
+@pytest.fixture
+def lite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Backend]:
+    """A lite store. Some SQLite builds zero freed bytes by default; here only code that asks does."""
+    connect = sqlite3.connect
+
+    def unzeroed(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        conn = connect(*args, **kwargs)
+        conn.execute("PRAGMA secure_delete = OFF")
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", unzeroed)
+    store = LiteStore(tmp_path / "memory.db", dim=DIM, tenant="t")
+    yield Backend("lite", store, "t", LiteEvidenceCardStore(store))
+    store.close()
+
+
+def _queue(lite: Backend, tenant: str = "t") -> SQLiteMaterializationOutbox:
+    return SQLiteMaterializationOutbox(str(lite.store.path), tenant_id=tenant)
+
+
+def _sql(path: object, *statements: str) -> list[dict[str, Any]]:
+    """The outbox rows after `statements`, read on a connection of their own."""
+    conn = sqlite3.connect(str(path), isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.text_factory = lambda raw: raw.decode("utf-8", "replace")
+    try:
+        for statement in statements:
+            conn.execute(statement)
+        return [dict(row) for row in conn.execute("SELECT * FROM recall_fact_materialization_outbox")]
+    finally:
+        conn.close()
+
+
+def _event(lite: Backend, name: str) -> FactEvent:
+    event: FactEvent
+    [event] = [event for event in lite.ledger().events if event.request_id == f"r-{name}"]
+    return event
+
+
+def _queue_fact(lite: Backend, fact: AtomicFact, name: str, links: tuple[str, ...] = ()) -> FactEvent:
+    _apply(lite, fact, name, links)
+    event = _event(lite, name)
+    with _queue(lite) as outbox:
+        outbox.enqueue(event)
+    return event
+
+
+def _erase(lite: Backend, name: str | None) -> str | None:
+    """Forget `name`, or erase the tenant for None; return the failure, or None."""
+    try:
+        with lite.store.erasing():
+            LiteFactRedactor(lite.store).redact(erased=lambda memo: memo == name, everything=name is None)
+    except (ValueError, sqlite3.Error) as error:
+        return repr(error)
+    return None
+
+
+def _erase_as_before(lite: Backend, name: str) -> None:
+    """Forget `name` as 0.18.0 and earlier did: the outbox keeps its events as queued."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(LiteFactRedactor, "_drop_erased_deliveries", lambda *_a, **_k: None, raising=False)
+        assert forget_memory(lite.store, [name]).facts_redacted >= 0
+
+
+def _reconcile(lite: Backend) -> tuple[list[str], str | None]:
+    """The ids delivered after queueing every event the ledger holds now, and the failure or None."""
+    sink = _Sink()
+    with _queue(lite) as outbox:
+        try:
+            MaterializationRecovery(tenant_id="t", outbox=outbox, materializer=sink).reconcile(lite.ledger().events)
+        except ValueError as error:
+            return sink.offered, str(error)
+    return sink.offered, None
+
+
+@pytest.mark.parametrize("name", ["a.md", None], ids=["forget", "tenant-erase"])
+@pytest.mark.parametrize("old_file", [False, True], ids=["new-file", "old-file"])
+def test_a_lite_erase_drops_the_delivery_of_its_fact(lite: Backend, name: str | None, old_file: bool) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-lite-redaction-skips-the-outbox`,
+    `red_proofs.toml#fact-ledger-lite-redaction-meets-the-old-delete-trigger`,
+    `red_proofs.toml#fact-ledger-lite-forget-drops-every-delivery`,
+    `red_proofs.toml#fact-ledger-lite-forget-clears-every-delivery-error` and
+    `red_proofs.toml#fact-ledger-lite-redaction-drops-another-tenants-delivery`."""
+    door, city = _queue_fact(lite, DOOR, "a.md"), _queue_fact(lite, CITY, "k.md")
+    with _queue(lite) as outbox, _queue(lite, "other") as other:
+        other.enqueue(replace(door, event_id="evt_other", tenant_id="other"))
+        for event, error in ((door, "ValueError: cannot store 4512"), (city, UNRELATED_ERROR)):
+            outbox.mark_failed(tenant_id="t", event_id=event.event_id, error=error)
+        [flying, _] = sorted(outbox.claim(tenant_id="t"), key=lambda event: event.event_id != door.event_id)
+    before = {row["event_id"]: row for row in _sql(lite.store.path)}
+    if old_file:
+        _sql(
+            lite.store.path, "DROP TRIGGER IF EXISTS recall_fact_materialization_delete_in_redaction",
+            "DROP TRIGGER IF EXISTS recall_fact_materialization_no_delete", OLD_DELETE_TRIGGER,
+        )
+
+    failure = _erase(lite, name)
+
+    assert failure is None, f"the erase failed: {failure}"
+    rows = {row["event_id"]: row for row in _sql(lite.store.path)}
+    kept = {"evt_other"} if name is None else {"evt_other", city.event_id}
+    assert rows == {event_id: before[event_id] for event_id in kept}, f"the outbox holds other rows: {rows}"
+    with _queue(lite) as outbox:
+        lost = None
+        try:
+            outbox.mark_applied(tenant_id="t", event_id=door.event_id, lease_token=flying.lease_token)
+        except ValueError as error:
+            lost = str(error)
+        assert lost == "outbox lease lost", f"a delivery in flight during the erase ended as: {lost}"
+    offered, failure = _reconcile(lite)
+    [redacted] = [e for e in lite.ledger().events if e.event_type == "asserted" and e.evidence_cards[0].source == "a.md"]
+    assert failure is None and redacted.event_id in offered and door.event_id not in offered
+
+
+def test_a_lite_erase_zeroes_the_rows_a_delivery_moved(lite: Backend) -> None:
+    """An error text makes the row longer, so SQLite writes it elsewhere on its page.
+
+    Red proof: `red_proofs.toml#fact-ledger-sqlite-outbox-leaves-freed-bytes`."""
+    door = _queue_fact(lite, DOOR, "a.md")
+    with _queue(lite) as outbox:
+        for number in range(6):
+            outbox.enqueue(replace(door, event_id=f"evt_{number}", fact=CITY, evidence_cards=()))
+        outbox.mark_failed(tenant_id="t", event_id=door.event_id, error="x" * 100)
+
+    assert _erase(lite, "a.md") is None
+
+    assert not _holds("4512", lite.file_bytes()), "the value is still in the file's bytes"
+
+
+def _left_raw(lite: Backend) -> None:
+    _queue_fact(lite, DOOR, "a.md")
+    _erase_as_before(lite, "a.md")
+
+
+def _left_card(lite: Backend) -> None:
+    """PET stays, for s.md states it too, and its queued event keeps a.md's card."""
+    _apply(lite, PET, "s.md")
+    _queue_fact(lite, PET, "a.md")
+    _erase_as_before(lite, "a.md")
+
+
+def _left_superseded_id(lite: Backend) -> None:
+    """The successor keeps its event id; only the fact id it supersedes changed."""
+    _apply(lite, DOOR, "a.md")
+    _queue_fact(lite, REFUSED, "s.md", ("a.md",))
+    _erase_as_before(lite, "a.md")
+
+
+def _other_superseded_count(lite: Backend, *, applied: bool = False) -> None:
+    """An event of the ledger's id, queued from another ledger file with one superseded fact more."""
+    _apply(lite, PLATE, "s.md")
+    event = _event(lite, "s.md")
+    with _queue(lite) as outbox:
+        outbox.enqueue(replace(event, supersedes_fact_ids=(fact_identity(DOOR),)))
+        if applied:
+            outbox.mark_applied(tenant_id="t", event_id=event.event_id)
+    _left_raw(lite)
+
+
+def _applied_superseded_count(lite: Backend) -> None:
+    _other_superseded_count(lite, applied=True)
+
+
+def _damaged_payload(lite: Backend) -> None:
+    """A queued payload that is neither UTF-8 nor JSON, under an id the ledger holds."""
+    _apply(lite, PLATE, "s.md")
+    event = _event(lite, "s.md")
+    _left_raw(lite)
+    _sql(lite.store.path, QUEUE_ROW.format(event.event_id, "CAST(X'FF2034353132' AS TEXT)"))
+
+
+#: A queued event whose id is not UTF-8.
+DAMAGED_ID = QUEUE_ROW.replace("'{0}'", "CAST(X'FF34353132' AS TEXT)").format(None, "'{}'")
+
+
+def _damaged_id(lite: Backend) -> None:
+    _left_raw(lite)
+    _sql(lite.store.path, DAMAGED_ID)
+
+
+@pytest.mark.parametrize("name", ["a.md", "s.md", "k.md", "none.md", None], ids=[
+    "same-forget", "its-memo", "another-memo", "no-memo", "tenant-erase",
+])
+@pytest.mark.parametrize("leave", [
+    _left_raw, _left_card, _left_superseded_id, _other_superseded_count, _applied_superseded_count, _damaged_payload,
+    _damaged_id,
+])
+def test_the_next_lite_erase_heals_the_outbox(
+    lite: Backend, leave: Callable[[Backend], None], name: str | None,
+) -> None:
+    """Whatever an earlier erase left queued, the next one leaves only events the ledger holds.
+
+    Red proof: `red_proofs.toml#fact-ledger-lite-empty-redaction-skips-the-outbox`,
+    `red_proofs.toml#fact-ledger-lite-empty-redaction-keeps-its-session`,
+    `red_proofs.toml#fact-ledger-lite-redaction-keeps-a-changed-event`,
+    `red_proofs.toml#fact-ledger-lite-redaction-stops-at-a-damaged-id` and
+    `red_proofs.toml#fact-ledger-lite-redaction-stops-at-a-damaged-payload`."""
+    _apply(lite, CITY, "k.md")
+    leave(lite)
+    assert _sql(lite.store.path) != []
+
+    failure = _erase(lite, name)
+
+    assert failure is None, f"the erase failed: {failure}"
+    rows = _sql(lite.store.path)
+    assert rows == [], f"the outbox still holds an event the ledger does not: {rows}"
+    assert lite.store._metadata_values("SELECT * FROM recall_redaction_session") == [], "the session stayed open"
+    offered, failure = _reconcile(lite)
+    asserted = {event.event_id for event in lite.ledger().events if event.event_type == "asserted"}
+    assert failure is None and set(offered) == asserted, f"the recovery failed: {failure}"
+
+
+@pytest.mark.parametrize("remove", [forget_memory, withdraw_memory])
+def test_a_repeated_forget_heals_the_outbox(lite: Backend, remove: Callable[..., Any]) -> None:
+    """The memo is gone already, and the repeat still reaches the outbox.
+
+    Red proof: `red_proofs.toml#fact-ledger-lite-empty-redaction-skips-the-outbox`."""
+    _left_raw(lite)
+    result = remove(lite.store, ["a.md"])
+    rows = _sql(lite.store.path)
+    assert result.facts_redacted == 0 and rows == [], f"the outbox still holds the erased event: {rows}"
+
+
+def test_an_erase_passes_a_ledger_row_that_does_not_decode(lite: Backend) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-sqlite-ledger-event-must-decode`."""
+    _left_raw(lite)
+    _queue_fact(lite, CITY, "k.md")
+    _sql(
+        lite.store.path, "DROP TRIGGER recall_fact_ledger_no_update",
+        "UPDATE recall_fact_ledger_events SET created_at = 'damaged' WHERE request_id = 'r-k.md'",
+    )
+
+    failure = _erase(lite, "a.md")
+
+    assert failure is None and _sql(lite.store.path) == [], f"the erase stopped at a damaged row: {failure}"
+
+
+def test_a_second_lite_tenant_erase_clears_an_error_and_records_nothing(lite: Backend) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-lite-tenant-erase-keeps-the-delivery-error`."""
+    _apply(lite, DOOR, "a.md")
+    assert _erase(lite, None) is None
+    offered, failure = _reconcile(lite)
+    assert failure is None and len(offered) == 1
+    with _queue(lite) as outbox:
+        outbox.mark_failed(tenant_id="t", event_id=offered[0], error="ValueError: cannot store 4512")
+
+    assert _erase(lite, None) is None
+
+    [row] = _sql(lite.store.path)
+    assert (row["event_id"], row["status"], row["last_error"]) == (offered[0], "failed", None)
+    assert len(lite.store._metadata_values("SELECT * FROM recall_fact_redactions")) == 1
+
+
+@pytest.mark.parametrize(("earlier", "name", "kept"), [
+    (False, "a.md", True), (True, "k.md", False), (False, None, False),
+], ids=["first-forget", "later-forget", "tenant-erase"])
+def test_only_a_first_forget_keeps_an_event_of_another_ledger(
+    lite: Backend, earlier: bool, name: str | None, kept: bool,
+) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-lite-first-forget-drops-a-foreign-event`,
+    `red_proofs.toml#fact-ledger-lite-later-forget-keeps-an-unknown-event` and
+    `red_proofs.toml#fact-ledger-sqlite-outbox-needs-the-ledger-without-a-redaction`."""
+    _apply(lite, DOOR, "a.md")
+    _apply(lite, CITY, "k.md")
+    with _queue(lite) as outbox:
+        refusal = _refusal(outbox, replace(lite.ledger().events[0], event_id="evt_foreign", fact=PLATE))
+    assert refusal is None, f"an event of another ledger was refused: {refusal}"
+    before = _sql(lite.store.path)
+    if earlier:
+        _erase_as_before(lite, "a.md")
+
+    assert _erase(lite, name) is None
+
+    rows = _sql(lite.store.path)
+    assert rows == (before if kept else []), f"the erase left: {rows}"
+
+
+def test_a_first_forget_drops_an_event_whose_id_does_not_decode(lite: Backend) -> None:
+    """No ledger can hold it, and it stops every claim of the outbox.
+
+    Red proof: `red_proofs.toml#fact-ledger-lite-first-forget-keeps-a-damaged-id`."""
+    _apply(lite, DOOR, "a.md")
+    with _queue(lite):
+        _sql(lite.store.path, DAMAGED_ID)
+
+    failure = _erase(lite, "a.md")
+
+    rows = _sql(lite.store.path)
+    assert failure is None and rows == [], f"the erase left: {failure}, {rows}"
+
+
+@pytest.mark.parametrize("queued", [False, True], ids=["not-queued", "queued-before"])
+@pytest.mark.parametrize("fact", [DOOR, PET], ids=["erased-value", "erased-card"])
+def test_a_lite_outbox_refuses_an_event_read_before_the_erase(lite: Backend, fact: AtomicFact, queued: bool) -> None:
+    """PET stays, for s.md states it too, so only the card of its event changes.
+
+    Red proof: `red_proofs.toml#fact-ledger-sqlite-outbox-queues-an-erased-event`."""
+    _apply(lite, CITY, "k.md")
+    _apply(lite, PET, "s.md")
+    _apply(lite, fact, "a.md")
+    held, stale = _event(lite, "k.md"), _event(lite, "a.md")
+    with _queue(lite) as outbox:
+        if queued:
+            outbox.enqueue(stale)
+        assert _erase(lite, "a.md") is None
+
+        refusal = _refusal(outbox, stale)
+
+        rows = _sql(lite.store.path)
+        assert refusal is not None and rows == [], f"the erased event was queued again: {rows}"
+        assert stale.event_id not in refusal, "the refusal names an id that may hash the value"
+        assert _refusal(outbox, held) is None and len(_sql(lite.store.path)) == 1
+
+
+@pytest.mark.parametrize("own_file", [False, True], ids=["shared-file", "own-file"])
+def test_a_sqlite_outbox_stays_append_only(lite: Backend, tmp_path: Path, own_file: bool) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-sqlite-outbox-admits-any-delete`,
+    `red_proofs.toml#fact-ledger-sqlite-outbox-event-is-mutable-in-a-redaction` and
+    `red_proofs.toml#fact-ledger-sqlite-outbox-needs-the-ledger-tables`."""
+    _apply(lite, DOOR, "a.md")
+    path = tmp_path / "outbox.db" if own_file else lite.store.path
+    with SQLiteMaterializationOutbox(str(path), tenant_id="t") as outbox:
+        refusal = _refusal(outbox, lite.ledger().events[0])
+    assert refusal is None, f"the outbox refused an event: {refusal}"
+    before = _sql(path)
+    session = "INSERT INTO recall_redaction_session VALUES ('red_x')"
+    admitted = []
+    for statements in (
+        ["DELETE FROM recall_fact_materialization_outbox"],
+        ["UPDATE recall_fact_materialization_outbox SET event = '{}'"],
+        ["BEGIN", session, "UPDATE recall_fact_materialization_outbox SET event = '{}'"],
+        ["BEGIN", session, "UPDATE recall_fact_materialization_outbox SET event_id = 'evt_x'"],
+    ):
+        try:
+            _sql(path, *statements)
+            admitted.append(statements[-1])
+        except sqlite3.IntegrityError as refused:
+            assert "append-only" in str(refused) or "immutable" in str(refused)
+    assert admitted == [] and _sql(path) == before, f"the outbox admitted: {admitted}"

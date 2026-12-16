@@ -5,15 +5,32 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from recall.fact_events import FactEvent, _as_utc, canonical_json, fact_identity
 from recall.provenance_controller import evidence_card_from_payload
 from recall.types import AtomicFact, EvidenceCard, is_redaction_marker
 
+if TYPE_CHECKING:
+    import sqlite3
+
 
 FACT_LEDGER_TABLE = "recall_fact_ledger_events"
 FACT_REDACTIONS_TABLE = "recall_fact_redactions"
+
+#: The triggers of a `SQLiteMaterializationOutbox`, one statement each, so a redaction can run them
+#: inside its transaction. They read the table `recall_redaction_session`. The last statement takes
+#: away the trigger of a file made by 0.18.0 or earlier, which refused a redaction's DELETE too.
+SQLITE_OUTBOX_TRIGGERS = (
+    """CREATE TRIGGER IF NOT EXISTS recall_fact_materialization_delete_in_redaction
+    BEFORE DELETE ON recall_fact_materialization_outbox
+    WHEN NOT EXISTS (SELECT 1 FROM recall_redaction_session)
+    BEGIN SELECT RAISE(ABORT, 'recall materialization outbox is append-only history'); END""",
+    """CREATE TRIGGER IF NOT EXISTS recall_fact_materialization_immutable_event
+    BEFORE UPDATE OF event_id, tenant_id, event ON recall_fact_materialization_outbox
+    BEGIN SELECT RAISE(ABORT, 'recall materialization event is immutable'); END""",
+    "DROP TRIGGER IF EXISTS recall_fact_materialization_no_delete",
+)
 
 
 def _decode_fact(payload: object) -> tuple[AtomicFact | None, str | None, str | None]:
@@ -168,3 +185,23 @@ def decode_ledger_row(row: Sequence[Any]) -> FactEvent:
     values[_EVIDENCE_CARDS_AT] = json.loads(values[_EVIDENCE_CARDS_AT])
     values[_SUPERSEDES_AT] = json.loads(values[_SUPERSEDES_AT])
     return _event_from_row(tuple(values))
+
+
+def sqlite_ledger_event(conn: sqlite3.Connection, tenant_id: str, event_id: str) -> FactEvent | None:
+    """The event a SQLite ledger holds under this id, or None, also for a row that does not decode."""
+    row = conn.execute(
+        f"SELECT {LEDGER_COLUMNS} FROM {FACT_LEDGER_TABLE} "  # noqa: S608 (fixed column and table names)
+        "WHERE tenant_id = ? AND event_id = ?", (tenant_id, event_id),
+    ).fetchone()
+    try:
+        return decode_ledger_row(row) if row else None
+    except Exception:  # BROAD-CATCH: fail-closed, an event that cannot be read is not held
+        return None
+
+
+def is_queued_as_held(queued: bytes, stored: FactEvent | None) -> bool:
+    """Whether a queued payload is exactly the ledger's event `stored`; one that does not decode is not."""
+    try:
+        return stored is not None and _is_stored_event(json.loads(queued), stored)
+    except Exception:  # BROAD-CATCH: fail-closed, a damaged payload must not stop an erase
+        return False

@@ -5527,6 +5527,43 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-ledger-lite-empty-redaction-keeps-its-session"
+label = "an erase with nothing left to rewrite leaves the redaction session open"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = '''
+                conn.execute("DELETE FROM recall_redaction_session")
+                return RedactionReport()
+'''
+replace = '''
+                return RedactionReport()
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-no-memo]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-empty-redaction-skips-the-outbox"
+label = "an erase with nothing left to rewrite keeps what an earlier one left queued"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "            if plan.empty and known is not None:"
+replace = "            if plan.empty:"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_card-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_card-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_superseded_id-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_superseded_id-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_a_repeated_forget_heals_the_outbox[forget_memory]",
+    "tests/test_fact_outbox_erasure.py::test_a_repeated_forget_heals_the_outbox[withdraw_memory]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-lite-event-takes-a-foreign-card"
 label = "a lite ledger stores an event whose card is of another tenant or generation"
 target = "recall/lite/facts.py"
@@ -5542,6 +5579,91 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-lite-first-forget-drops-a-foreign-event"
+label = "a tenant's first forget drops the queued event of another ledger"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+                stays = (known is not None and event_id not in known) or is_queued_as_held(
+                    payload, sqlite_ledger_event(conn, self.tenant_id, event_id)
+                )
+'''
+replace = '''
+                stays = is_queued_as_held(
+                    payload, sqlite_ledger_event(conn, self.tenant_id, event_id)
+                )
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_only_a_first_forget_keeps_an_event_of_another_ledger[first-forget]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-first-forget-keeps-a-damaged-id"
+label = "a first forget keeps a queued event whose id is not UTF-8"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+                stays = False
+'''
+replace = '''
+                stays = known is not None
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_first_forget_drops_an_event_whose_id_does_not_decode",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-forget-clears-every-delivery-error"
+label = "a forget clears the delivery errors of facts it does not touch"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+        if everything:
+            conn.execute(
+'''
+replace = '''
+        if True:
+            conn.execute(
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-forget-drops-every-delivery"
+label = "a forget drops the deliveries of facts it does not touch"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+            if not stays:
+'''
+replace = '''
+            if True:
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-later-forget-keeps-an-unknown-event"
+label = "a later forget keeps a queued event that may be a leftover of an earlier one"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "None if everything or self._had_redaction(conn) else"
+replace = "None if everything else"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_only_a_first_forget_keeps_an_event_of_another_ledger[later-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-same-forget]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-lite-open-adds-the-trigger"
 label = "opening an older lite ledger needs the write lock"
 target = "recall/lite/facts.py"
@@ -5550,6 +5672,118 @@ find = "+ SQLITE_FACT_REDACTIONS_DDL"
 replace = "+ SQLITE_FACT_REDACTIONS_DDL + SQLITE_FACT_LEDGER_NO_REPLACE_DDL"
 tests = [
     "tests/test_fact_sqlite_ledger_hunt.py::test_an_older_ledger_opens_while_another_connection_writes[lite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-drops-another-tenants-delivery"
+label = "a lite erase drops the queued events of every tenant in the file"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+FROM {outbox} WHERE tenant_id = ?",
+            (self.tenant_id,),
+'''
+replace = '''
+FROM {outbox} WHERE tenant_id <> ?",
+            ("",),
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-tenant-erase]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-keeps-a-changed-event"
+label = "a lite erase keeps a queued event that differs from the ledger's under the same id"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+                stays = (known is not None and event_id not in known) or is_queued_as_held(
+                    payload, sqlite_ledger_event(conn, self.tenant_id, event_id)
+                )
+'''
+replace = '''
+                stays = (known is not None and event_id not in known) or (
+                    sqlite_ledger_event(conn, self.tenant_id, event_id) is not None
+                )
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_card-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_card-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_superseded_id-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_superseded_id-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_other_superseded_count-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_other_superseded_count-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_applied_superseded_count-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_applied_superseded_count-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_payload-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_payload-another-memo]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-meets-the-old-delete-trigger"
+label = "the delete trigger of an older file aborts a lite erase"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = "            conn.execute(statement)"
+replace = "            pass"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-skips-the-outbox"
+label = "a lite erase leaves the queued events of what it erased"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = '''
+            self._drop_erased_deliveries(conn, known, everything=everything)
+            conn.execute("DELETE FROM recall_redaction_session")
+            # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
+'''
+replace = '''
+            conn.execute("DELETE FROM recall_redaction_session")
+            # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-tenant-erase]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-stops-at-a-damaged-id"
+label = "a queued id that is not UTF-8 stops every lite erase"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = 'SELECT rowid, CAST(event_id AS BLOB), CAST'
+replace = 'SELECT rowid, event_id, CAST'
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_id-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_id-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_id-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_id-tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-stops-at-a-damaged-payload"
+label = "a queued payload that does not decode stops every lite erase"
+target = "recall/fact_ledger_records.py"
+symbol = "is_queued_as_held"
+find = "    except Exception:  # BROAD-CATCH: fail-closed, a damaged"
+replace = "    except KeyError:  # BROAD-CATCH: fail-closed, a damaged"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_payload-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_payload-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_payload-no-memo]",
 ]
 recorded = "2026-12-16"
 
@@ -5575,6 +5809,24 @@ find = "event_type=\"retracted\", generation_id=assertion.generation_id,"
 replace = "event_type=\"retracted\", generation_id=max(event.generation_id for event in self._events()),"
 tests = [
     "tests/test_lite_facts.py::test_a_fact_is_retracted_in_the_generation_of_its_cards",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-tenant-erase-keeps-the-delivery-error"
+label = "a lite tenant erase keeps an error that quotes an erased value"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+        if everything:
+            conn.execute(
+'''
+replace = '''
+        if False:
+            conn.execute(
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_second_lite_tenant_erase_clears_an_error_and_records_nothing",
 ]
 recorded = "2026-12-16"
 
@@ -6395,6 +6647,18 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-sqlite-ledger-event-must-decode"
+label = "a ledger row that does not decode stops a lite erase"
+target = "recall/fact_ledger_records.py"
+symbol = "sqlite_ledger_event"
+find = "    except Exception:  # BROAD-CATCH: fail-closed, an event"
+replace = "    except KeyError:  # BROAD-CATCH: fail-closed, an event"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_erase_passes_a_ledger_row_that_does_not_decode",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-sqlite-negative-rowid-blocks-appends"
 label = "a stored event at rowid -1 makes the ledger refuse every append"
 target = "recall/fact_ledger_local.py"
@@ -6524,6 +6788,23 @@ find = "        self._loaded_redaction: int | None = None\n"
 replace = ""
 tests = [
     "tests/test_fact_sqlite_ledger_hunt.py::test_a_handle_opens_and_first_writes_with_what_the_loader_reads",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-admits-any-delete"
+label = "the SQLite outbox admits a DELETE outside a redaction"
+target = "recall/fact_ledger_records.py"
+symbol = "SQLITE_OUTBOX_TRIGGERS"
+find = '''
+    WHEN NOT EXISTS (SELECT 1 FROM recall_redaction_session)
+'''
+replace = '''
+    WHEN 0
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_sqlite_outbox_stays_append_only[shared-file]",
+    "tests/test_fact_outbox_erasure.py::test_a_sqlite_outbox_stays_append_only[own-file]",
 ]
 recorded = "2026-12-16"
 
@@ -6673,6 +6954,24 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-sqlite-outbox-event-is-mutable-in-a-redaction"
+label = "a redaction session can change a queued event"
+target = "recall/fact_ledger_records.py"
+symbol = "SQLITE_OUTBOX_TRIGGERS"
+find = '''
+    BEFORE UPDATE OF event_id, tenant_id, event ON recall_fact_materialization_outbox
+'''
+replace = '''
+    BEFORE UPDATE OF event_id, tenant_id, event ON recall_fact_materialization_outbox
+    WHEN NOT EXISTS (SELECT 1 FROM recall_redaction_session)
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_sqlite_outbox_stays_append_only[shared-file]",
+    "tests/test_fact_outbox_erasure.py::test_a_sqlite_outbox_stays_append_only[own-file]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-sqlite-outbox-failed-ends-the-lease"
 label = "the SQLite outbox keeps the lease token of a delivery it marked failed"
 target = "recall/fact_ledger_local.py"
@@ -6744,6 +7043,58 @@ tests = [
     "tests/test_fact_outbox_hunt.py::test_a_handle_cannot_mark_another_tenants_event[failed]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-leaves-freed-bytes"
+label = "a delivery update leaves the old copy of the event in the file's free bytes"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.__init__"
+find = "PRAGMA secure_delete = ON"
+replace = "PRAGMA secure_delete = OFF"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_zeroes_the_rows_a_delivery_moved",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-needs-the-ledger-tables"
+label = "an outbox in a file without a ledger cannot queue"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox._refuse_erased_event"
+find = "        if tables == 2 and"
+replace = "        if"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_sqlite_outbox_stays_append_only[own-file]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-needs-the-ledger-without-a-redaction"
+label = "the SQLite outbox refuses another ledger's event for a tenant that had no redaction"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox._refuse_erased_event"
+find = "WHERE tenant_id = ? LIMIT 1"
+replace = "WHERE tenant_id = ? UNION ALL SELECT 1 LIMIT 1"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_only_a_first_forget_keeps_an_event_of_another_ledger[first-forget]",
+    "tests/test_fact_outbox_erasure.py::test_only_a_first_forget_keeps_an_event_of_another_ledger[tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-queues-an-erased-event"
+label = "the SQLite outbox queues an event read before the erase"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.enqueue"
+find = "            self._refuse_erased_event(event)"
+replace = "            pass"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_outbox_refuses_an_event_read_before_the_erase[erased-value-not-queued]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_outbox_refuses_an_event_read_before_the_erase[erased-value-queued-before]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_outbox_refuses_an_event_read_before_the_erase[erased-card-not-queued]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_outbox_refuses_an_event_read_before_the_erase[erased-card-queued-before]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-sqlite-redaction-elsewhere-is-missed"
@@ -11172,6 +11523,22 @@ find = "    with _lite_fact_snapshot(path, args, \"provenance current\") as (con
 replace = "    from recall.lite.facts import LiteFactLedger\n    from recall.provenance_listing import current_fact_listing\n\n    with _open_lite(args, int(meta[\"dim\"])) as store:\n        return current_fact_listing(LiteFactLedger(store), args.tenant, instant, None)"
 tests = ["tests/test_provenance_cli_read_only.py::test_lite_provenance_current_keeps_existing_schema"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-provenance-erase-needs-a-ledger-table"
+label = "provenance erase skips an outbox in a file that has no ledger"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = '''
+        if not tables & {FACT_LEDGER_TABLE, PostgresMaterializationOutbox.TABLE}:
+'''
+replace = '''
+        if FACT_LEDGER_TABLE not in tables:
+'''
+tests = [
+    "tests/test_lite_cli_provenance.py::test_erase_reaches_an_outbox_in_a_file_without_a_ledger",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "lite-provenance-erase-preview-keeps-existing-schema"

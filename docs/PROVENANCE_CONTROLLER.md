@@ -158,9 +158,10 @@ claiming is recoverable when the lease expires. The controller enqueues and clai
 calling the materializer, so a successful replay never creates a second fact event.
 An event ID names one immutable snapshot: re-enqueueing that ID with a different tenant or event
 payload is refused by the durable outbox adapters. For a tenant that had a redaction, the PostgreSQL
-outbox also refuses an event the ledger does not hold as given: an event read before the erase would
-put the value back. An enqueue there takes the same conflict key locks as an erase of its fact, so it
-waits for one that is running. A role that cannot read `recall_fact_redactions` queues without this
+outbox, and a `SQLiteMaterializationOutbox` in a lite store's own file, also refuse an event the ledger
+does not hold as given: an event read before the erase would put the value back. An enqueue on
+PostgreSQL takes the same conflict key locks as an erase of its fact, so it waits for one that is
+running. A role that cannot read `recall_fact_redactions` queues without this
 check: renew its grants with `recall schema grants` (below).
 
 If a process crashes after the ledger commit but before the outbox insert, a recovery job calls
@@ -168,8 +169,8 @@ If a process crashes after the ledger commit but before the outbox insert, a rec
 the materializer names in its `materializes` attribute (asserted events when it names none) in
 canonical order and then runs the same bounded delivery pass. This closes the delivery gap without
 granting the recovery job authority to assert facts. Read `ledger.events` immediately before the
-call: on PostgreSQL, if facts were erased since the read, `reconcile` raises `ValueError` at the first
-event the erase changed, and delivers nothing. Read the events again and repeat the call. Reopen a
+call: if facts were erased since the read, `reconcile` raises `ValueError` at the first event the
+erase changed, and delivers nothing (a SQLite outbox in a file of its own cannot check). Read the events again and repeat the call. Reopen a
 `SQLiteFactLedger` that was held open before each `reconcile(ledger.events)`: its `events` do not show
 what another handle committed since it loaded them.
 
@@ -297,8 +298,28 @@ row that is not exactly what those replacements make of it (an event renamed alt
 not erased, a superseded id remapped), and it rebuilds each outbox snapshot from its rewritten ledger
 row. A delivery's recorded error may quote the value, so on PostgreSQL the same transaction clears the
 error of every rewritten event, and `recall provenance erase --yes`, which erases every fact value of the
-tenant, clears every error of the tenant. A lite redaction does not touch a
-`SQLiteMaterializationOutbox`, its events or its errors. A redaction that fails reports
+tenant, clears every error of the tenant.
+
+A lite redaction deletes, in its own transaction, every queued event of the tenant in a
+`SQLiteMaterializationOutbox` kept in the store's own file that the rewritten ledger does not hold
+exactly as queued, its recorded error with it, whatever its delivery status. The delivery is dropped,
+and a delivery in flight ends as a lease another worker took over: `mark_applied` and `mark_failed`
+raise `ValueError`. `reconcile(ledger.events)` queues the rewritten event, under its new id when the
+value was erased, so a materializer may be given an event again in its redacted form. The outbox's
+triggers refuse every other DELETE, and every change of a queued event. An event whose id the ledger
+never held belongs to a ledger in another file: a forget or withdraw keeps it until a redaction of the
+tenant was recorded. After that every forget and withdraw drops it, since it can no longer be told from
+one an earlier erase left behind, and so does every `recall provenance erase --yes`. The tenant erase
+also clears the errors of the events that stay.
+
+A lite erase by 0.18.0 or earlier left the queued events as they were. Any later forget of the tenant
+drops them: repeat an earlier one, whose memo may be gone. Do not run the tenant erase only for this,
+because it erases every fact value of the tenant for good. Delivery updates made by those releases can
+also have left copies in the file's free space: running SQLite's `VACUUM` on the file after the forget
+removes them. The preview of `recall provenance erase` does not count queued events. An outbox in a
+file of its own cannot be reached: deliver what it holds before the erase, then delete that file.
+
+A redaction that fails reports
 `facts_redacted: -1`, and the same forget re-run completes it; a name that matches no chunk still
 does. `recall provenance erase` erases every value of a tenant. A memo forgotten on a lite store or
 the legacy table and indexed again byte for byte states its facts again, with its chunks: the
