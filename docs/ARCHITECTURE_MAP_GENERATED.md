@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 517
-Cross package edges: 563
+Cross package edges: 564
 
 ## Highest fan in modules
 
@@ -74,16 +74,16 @@ Cross package edges: 563
 | 22 | `recall_mcp.indexing` |
 | 22 | `recall_mcp.provenance` |
 | 21 | `recall.cli_commands.provenance_cmd` |
+| 21 | `recall.index` |
 | 21 | `recall.rewrite` |
 | 21 | `recall_mcp.server_ingest` |
 | 21 | `recall_mcp.trusted_retrieval` |
 | 20 | `recall.doctor` |
-| 20 | `recall.index` |
 | 20 | `recall_mcp.settings` |
 | 19 | `recall.cli_commands.graph_cmd` |
 | 19 | `recall.cli_commands.search_cmd` |
+| 19 | `recall.generation_source_build` |
 | 19 | `recall.wizard.headless_services` |
-| 18 | `recall.generation_source_build` |
 | 18 | `recall.generation_store` |
 | 18 | `recall.generations` |
 | 18 | `recall.store` |
@@ -439,6 +439,7 @@ They are observations, not automatic failures.
 | `recall_mcp.rescue_builder` | `recall.rescue_build` |
 | `recall_mcp.response_shaping` | `recall.evidence` |
 | `recall_mcp.response_shaping` | `recall.frontmatter` |
+| `recall_mcp.response_shaping` | `recall.rule_scope` |
 | `recall_mcp.response_shaping` | `recall.types` |
 | `recall_mcp.retrieval` | `recall.answerability` |
 | `recall_mcp.retrieval` | `recall.calibration` |
@@ -890,7 +891,7 @@ They are observations, not automatic failures.
 | `recall.generation_queries` | 5 | 58 |
 | `recall.generation_rescue` | 14 | 235 |
 | `recall.generation_retention` | 11 | 235 |
-| `recall.generation_source_build` | 18 | 65 |
+| `recall.generation_source_build` | 19 | 65 |
 | `recall.generation_store` | 18 | 235 |
 | `recall.generation_types` | 2 | 16 |
 | `recall.generation_validation` | 9 | 41 |
@@ -899,7 +900,7 @@ They are observations, not automatic failures.
 | `recall.guards` | 1 | 6 |
 | `recall.idempotency_receipts` | 3 | 18 |
 | `recall.images` | 7 | 235 |
-| `recall.index` | 20 | 235 |
+| `recall.index` | 21 | 235 |
 | `recall.index_budget` | 0 | 0 |
 | `recall.index_discovery` | 4 | 16 |
 | `recall.index_fingerprint` | 6 | 25 |
@@ -1167,7 +1168,7 @@ They are observations, not automatic failures.
 | `recall_mcp.related_api` | 8 | 238 |
 | `recall_mcp.repair_rules` | 4 | 236 |
 | `recall_mcp.rescue_builder` | 7 | 236 |
-| `recall_mcp.response_shaping` | 4 | 13 |
+| `recall_mcp.response_shaping` | 5 | 13 |
 | `recall_mcp.retrieval` | 30 | 261 |
 | `recall_mcp.semantic_graph_cache` | 17 | 251 |
 | `recall_mcp.server` | 28 | 321 |

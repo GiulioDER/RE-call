@@ -23,6 +23,7 @@ from recall.cache import (
 from recall.document import parse_document
 from recall.derived_block import has_legacy_derived_block
 from recall.records import admit_record
+from recall.rule_scope import admit_rule_scope
 from recall.embedding_registry import CONTEXT_POLICY_VERSION, context_version_for
 from recall.embeddings import (
     Embedder,
@@ -355,7 +356,8 @@ def _source_metadata(
         # `recall.cli_commands.index_cmd` refuses), so hooking only the index path would
         # leave the one build path that runs in production reading derived blocks as evidence.
         document = parse_document(text)
-        metadata = {**metadata, **admit_record(document.meta, entry.uri)}
+        admitted = admit_rule_scope(admit_record(document.meta, entry.uri), entry.uri)
+        metadata = {**metadata, **admitted}
         body = document.human_body
         try:
             validity_bounds(metadata)

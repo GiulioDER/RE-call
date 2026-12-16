@@ -18292,6 +18292,30 @@ tests = [
 recorded = "2026-11-29"
 
 [[proof]]
+id = "rule-scope-bad-line-stored-by-generation"
+label = "a generation stores the marker of a refused scope"
+target = "recall/generation_source_build.py"
+symbol = "_source_metadata"
+find = "        admitted = admit_rule_scope(admit_record(document.meta, entry.uri), entry.uri)\n"
+replace = "        admitted = admit_record(document.meta, entry.uri)\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_generation_indexes_a_memo_with_a_bad_scope_without_it",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-bad-line-stored-by-index"
+label = "the index stores the marker of a refused scope"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "            meta = admit_rule_scope(admit_record(document.meta, str(f)), str(f))\n"
+replace = "            meta = admit_record(document.meta, str(f))\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_memo_with_a_bad_scope_is_indexed_without_it",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "rule-scope-block-form-read-as-text"
 label = "a block scalar header is read as the scope text"
 target = "recall/rule_scope.py"
@@ -18386,6 +18410,42 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "rule-scope-first-chunk-only-in-generation"
+label = "a generation stores the scope on the first chunk only"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._chunks_for_source"
+find = "                    {**metadata, **piece_metadata[ordinal]},\n"
+replace = "                    {**{k: v for k, v in metadata.items() if not ordinal or k != \"rule_scope\"}, **piece_metadata[ordinal]},\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_generation_stores_the_scope_on_every_chunk",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-first-chunk-only-in-index"
+label = "the index stores the scope on the first chunk only"
+target = "recall/index.py"
+symbol = "Indexer._queue_chunks"
+find = "                **self.apply_provenance(meta),\n"
+replace = "                **self.apply_provenance({k: v for k, v in meta.items() if not i or k != \"rule_scope\"}),\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_postgres_index_stores_the_scope_on_every_chunk",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-in-chunk-text"
+label = "the scope is appended to the body that is chunked and embedded"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "            body = document.human_body\n"
+replace = "            body = document.human_body + str(meta.get(\"rule_scope\", \"\"))\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_scope_changes_nothing_else",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "rule-scope-length-unbounded"
 label = "a scope longer than the limit is served"
 target = "recall/rule_scope.py"
@@ -18414,6 +18474,18 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "rule-scope-missing-from-hit"
+label = "a search hit leaves the stored scope out"
+target = "recall_mcp/response_shaping.py"
+symbol = "_search_hit_model"
+find = "        rule_scope=rule_scope if isinstance(rule_scope, str) else None,\n"
+replace = ""
+tests = [
+    "tests/test_rule_scope_search.py::test_a_hit_on_the_rule_chunk_carries_the_scope",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "rule-scope-nested-key-read"
 label = "a scope key nested under another key is read as the memo's own"
 target = "recall/frontmatter.py"
@@ -18423,6 +18495,18 @@ replace = "            elif key == SCOPE_KEY:\n"
 tests = [
     "tests/test_rule_scope.py::test_only_a_top_level_scope_counts[nested]",
     "tests/test_rule_scope.py::test_a_nested_scope_does_not_repeat_the_top_level_one",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-non-string-served"
+label = "a stored scope that is not text reaches the response model"
+target = "recall_mcp/response_shaping.py"
+symbol = "_search_hit_model"
+find = "        rule_scope=rule_scope if isinstance(rule_scope, str) else None,\n"
+replace = "        rule_scope=rule_scope,\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_non_string_rule_scope_is_served_as_null",
 ]
 recorded = "2026-12-16"
 
@@ -18440,6 +18524,42 @@ tests = [
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-quote-crlf]",
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[escaped-last-quote-lf]",
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[escaped-last-quote-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-read-from-text-file"
+label = "the index reads front matter from a file that is not markdown"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "        if is_markdown:\n            # `body` is the human authored body."
+replace = "        if True:\n            # `body` is the human authored body."
+tests = [
+    "tests/test_rule_scope_search.py::test_a_text_file_has_no_scope",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-read-from-text-object"
+label = "a generation reads front matter from an object that is not markdown"
+target = "recall/generation_source_build.py"
+symbol = "_source_metadata"
+find = "    if entry.media_type in _MARKDOWN_MEDIA_TYPES:\n        # Not optional."
+replace = "    if True:\n        # Not optional."
+tests = [
+    "tests/test_rule_scope_search.py::test_a_text_object_has_no_scope_in_a_generation",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-removal-missed"
+label = "a memo whose front matter alone changed is skipped as unchanged"
+target = "recall/index.py"
+symbol = "Indexer._prepare_index_file"
+find = "            content_hash = hashlib.sha256(raw.encode(\"utf-8\")).hexdigest()\n"
+replace = "            content_hash = hashlib.sha256(parse_document(raw).human_body.encode(\"utf-8\")).hexdigest()\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_removed_scope_is_no_longer_served",
 ]
 recorded = "2026-12-16"
 
