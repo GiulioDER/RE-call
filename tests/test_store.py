@@ -7,7 +7,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
+from psycopg.conninfo import make_conninfo
 
+from recall.generations import GenerationManager
 from recall.schema import apply_migrations
 from recall.store import (
     TENANT_GUC,
@@ -813,6 +815,51 @@ def test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row(er
 
     assert _stranded_sparse_ids(eraser.table, eraser.tenant) == []
     assert eraser.count() == 0
+    assert waited
+
+
+def _forget_legacy(store, dsn=TEST_DSN):
+    return GenerationManager(dsn, store.tenant, actor="pytest", environment="test").forget(
+        "x.md", legacy_table=store.table
+    )
+
+
+@requires_db
+def test_a_legacy_forget_scrubs_the_sparse_rows_of_its_chunks_only(erasure_race):
+    """Forgetting a source erases its adopted chunks' term weights under every profile, no others.
+
+    red_proofs.toml#legacy-forget-leaves-sparse-rows
+    """
+    eraser, _, _ = erasure_race
+    eraser.upsert([Chunk("kept", "kept.md", "kept")], [[0.0, 1.0, 0.0]])
+    for profile in ("profile", "other"):
+        eraser.upsert_sparse(profile, {"x": {1: 1.0}, "kept": {2: 1.0}})
+
+    assert _forget_legacy(eraser).chunks_removed == 1
+
+    assert _stranded_sparse_ids(eraser.table, eraser.tenant) == []
+    assert [eraser.sparse_row_count(profile) for profile in ("profile", "other")] == [1, 1]
+
+
+@requires_db
+def test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row(erasure_race):
+    """A forget started while a sparse upsert is uncommitted waits for it, then scrubs its row.
+
+    The manager's session defaults to REPEATABLE READ, as the stores' sessions do.
+
+    red_proofs.toml#legacy-forget-takes-no-sparse-lock
+    red_proofs.toml#legacy-forget-default-isolation
+    """
+    eraser, writer, pool = erasure_race
+    dsn = make_conninfo(TEST_DSN, options=r"-c default_transaction_isolation=repeatable\ read")
+    with writer._direct.transaction():
+        writer._direct.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        writer.upsert_sparse("profile", {"x": {1: 1.0}})
+        erasure = pool.submit(_forget_legacy, eraser, dsn)
+        waited = _blocked_on_an_advisory_lock(erasure)
+    assert erasure.result(timeout=30).chunks_removed == 1
+
+    assert _stranded_sparse_ids(eraser.table, eraser.tenant) == []
     assert waited
 
 
