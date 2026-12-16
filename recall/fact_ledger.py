@@ -105,7 +105,8 @@ def fact_current_lock(tenant_id: str) -> str:
 
 #: How long an application or an erasure waits for the other before it gives up, in seconds. A
 #: forget erases values in place and can outlast the ledger's statement timeout. An application
-#: waits as long for a rebuild first (`PostgresFactLedger.application_lock`).
+#: waits as long for a rebuild first (`PostgresFactLedger.application_lock`), and every writer as
+#: long for a request id, a conflict key or the tenant's tables (`wait_for_xact_lock`).
 ERASURE_LOCK_WAIT_S = 300
 
 #: Seconds a facts-family PostgreSQL connection may take to open.
@@ -195,15 +196,32 @@ def _alive(conn: psycopg.Connection) -> bool:
     return True
 
 
+def wait_for_xact_lock(conn: psycopg.Connection, name: str) -> None:
+    """Take the transaction's exclusive advisory lock `name`, waiting up to `ERASURE_LOCK_WAIT_S`.
+
+    The statement timeout bounds the caller's own work. A wait is another writer's work, which can be
+    a whole rebuild or erase, so while this waits the transaction's two limits are replaced, and then
+    put back. Raises `LockNotAvailable` when the wait runs out. A free lock costs one statement.
+    """
+    row = conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))", (name,)).fetchone()
+    if row is not None and row[0]:
+        return
+    limits = conn.execute(
+        "SELECT current_setting('lock_timeout'), current_setting('statement_timeout')"
+    ).fetchone()
+    wait_ms = int(ERASURE_LOCK_WAIT_S * 1000)
+    set_limits = "SELECT set_config('lock_timeout', %s, true), set_config('statement_timeout', %s, true)"
+    conn.execute(set_limits, (str(wait_ms), str(wait_ms + 1000)))
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (name,))
+    conn.execute(set_limits, limits)
+
+
 def lock_fact_request(conn: psycopg.Connection, tenant_id: str, request_id: str) -> None:
     """Take the transaction's advisory lock on a request id, before its prior event is read.
 
-    Always before any conflict key lock, so every writer takes the two in one order. The wait is bounded
-    by the connection's statement timeout, as for a key.
+    Always before any conflict key lock, so every writer takes the two in one order.
     """
-    conn.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (fact_request_lock(tenant_id, request_id),)
-    )
+    wait_for_xact_lock(conn, fact_request_lock(tenant_id, request_id))
 
 
 def lock_fact_keys(conn: psycopg.Connection, tenant_id: str, keys: Sequence[str]) -> None:
@@ -213,9 +231,7 @@ def lock_fact_keys(conn: psycopg.Connection, tenant_id: str, keys: Sequence[str]
     the current-facts tables: they exclude each other only while they lock the same strings.
     """
     for key in sorted(set(keys)):
-        conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (fact_key_lock(tenant_id, key),)
-        )
+        wait_for_xact_lock(conn, fact_key_lock(tenant_id, key))
 
 #: The writer `recall_forget` records on the retractions it appends.
 RETRACTION_WRITER = "recall_forget"

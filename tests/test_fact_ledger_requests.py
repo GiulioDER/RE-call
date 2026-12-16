@@ -156,20 +156,23 @@ def test_an_application_holds_its_request_while_it_waits_for_its_conflict_key() 
         assert applied.result(30).code == DecisionCode.APPLIED
 
 
-def test_a_request_lock_that_is_not_released_ends_the_wait_and_records_nothing() -> None:
-    """The ledger's statement timeout bounds the wait, as it does for a conflict key.
+def test_a_request_lock_that_is_not_released_ends_the_wait_and_records_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`ERASURE_LOCK_WAIT_S` bounds the wait, as it does for a conflict key.
 
     Red proof: `red_proofs.toml#fact-ledger-postgres-application-ignores-its-request` and
     `red_proofs.toml#fact-ledger-postgres-refusal-ignores-its-request`."""
-    ledger = PostgresFactLedger(TEST_DSN, tenant_id=f"requests-{uuid4().hex}", statement_timeout_ms=1000)
+    monkeypatch.setattr(fact_ledger, "ERASURE_LOCK_WAIT_S", 0.5)
+    ledger = PostgresFactLedger(TEST_DSN, tenant_id=f"requests-{uuid4().hex}")
     with psycopg.connect(TEST_DSN) as holder:
         fact_ledger.lock_fact_request(holder, ledger.tenant_id, REQUEST)
         applied = _apply(TEA)(ledger)
         refused = _refuse(DecisionCode.CARD_NOT_FOUND)(ledger)
         assert (applied.code, applied.detail, applied.event) == (
-            DecisionCode.LEDGER_UNAVAILABLE, "QueryCanceled", None,
+            DecisionCode.LEDGER_UNAVAILABLE, "LockNotAvailable", None,
         )
-        assert refused == "QueryCanceled"
+        assert refused == "LockNotAvailable"
         assert ledger.events == ()
 
     assert _apply(TEA)(ledger).code == DecisionCode.APPLIED

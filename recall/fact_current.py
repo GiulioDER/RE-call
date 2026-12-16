@@ -77,6 +77,7 @@ from recall.fact_ledger import (
     decode_ledger_row,
     fact_current_lock,
     lock_fact_keys,
+    wait_for_xact_lock,
 )
 from recall.fact_projection import _EARLIEST, _LATEST
 from recall.observability import get_logger
@@ -824,10 +825,15 @@ class PostgresTables:
         lock_fact_keys(self._conn, self.tenant_id, keys)
 
     def lock_tenant(self, *, exclusive: bool) -> None:
-        function = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
-        self._conn.execute(
-            f"SELECT {function}(hashtextextended(%s, 0))", (fact_current_lock(self.tenant_id),)
-        )
+        """Exclusive for a rebuild, an erase's included, which waits as long as any writer's lock
+        (`wait_for_xact_lock`). Shared for a conflict check or a materialization, under the
+        connection's statement timeout: an application has waited for a rebuild already
+        (`PostgresFactLedger.application_lock`)."""
+        name = fact_current_lock(self.tenant_id)
+        if exclusive:
+            wait_for_xact_lock(self._conn, name)
+        else:
+            self._conn.execute("SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))", (name,))
 
 
 #: The errors a read of the tables degrades on: a database migrated before 0030, a role not yet
