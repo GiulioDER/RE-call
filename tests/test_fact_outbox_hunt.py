@@ -164,6 +164,27 @@ def test_a_lease_finishes_its_delivery_once(
     assert (refusals, outbox.status(event_id)) == ([None, "ValueError('outbox lease lost')"], first)
 
 
+@every_outbox
+def test_only_the_token_of_a_live_lease_reads_the_stored_event(
+    tmp_path: Path, open_outbox: Callable[[Path, str], FactMaterializationOutbox],
+) -> None:
+    """See red_proofs.toml#fact-ledger-memory-outbox-leased-event-ignores-the-token,
+    red_proofs.toml#fact-ledger-postgres-outbox-leased-event-ignores-the-token and
+    red_proofs.toml#fact-ledger-sqlite-outbox-leased-event-ignores-the-token.
+    """
+    tenant, event_id = f"lease-{uuid4().hex}", f"evt_{uuid4().hex}"
+    outbox = open_outbox(tmp_path, tenant)
+    outbox.enqueue(_event(tenant, event_id))
+    unclaimed = outbox.leased_event(event_id, None)
+    [first] = outbox.claim(tenant_id=tenant, now=NOW)
+    held = outbox.leased_event(event_id, first.lease_token)
+    [second] = outbox.claim(tenant_id=tenant, now=NOW + timedelta(days=1))
+    taken_over = outbox.leased_event(event_id, first.lease_token)
+    outbox.mark_applied(tenant_id=tenant, event_id=event_id, lease_token=second.lease_token)
+    finished = outbox.leased_event(event_id, second.lease_token)
+    assert (unclaimed, held, taken_over, finished) == (None, first, None, None)
+
+
 class _RefusingSink:
     """A materializer that refuses the events in `refused`, and keeps every id it was offered."""
 

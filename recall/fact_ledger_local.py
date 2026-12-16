@@ -411,6 +411,12 @@ class InMemoryMaterializationOutbox:
             state = self._state.get(event_id)
             return state[0] if state is not None else None
 
+    def leased_event(self, event_id: str, lease_token: str | None) -> FactEvent | None:
+        with self._lock:
+            if lease_token is None or self._lease_tokens.get(event_id) != lease_token:
+                return None
+            return replace(self._events[event_id], lease_token=lease_token)
+
 
 class SQLiteMaterializationOutbox:
     """Durable local materialization queue with immutable event snapshots."""
@@ -495,6 +501,15 @@ class SQLiteMaterializationOutbox:
                 "WHERE event_id = ? AND tenant_id = ?", (event_id, self.tenant_id),
             ).fetchone()
         return str(row[0]) if row else None
+
+    def leased_event(self, event_id: str, lease_token: str | None) -> FactEvent | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT event FROM recall_fact_materialization_outbox "
+                "WHERE event_id = ? AND tenant_id = ? AND lease_token = ?",
+                (event_id, self.tenant_id, lease_token),
+            ).fetchone()
+        return replace(_event_from_payload(json.loads(row[0])), lease_token=lease_token) if row else None
 
     def claim(self, **kwargs: Any) -> tuple[FactEvent, ...]:
         with self._lock:

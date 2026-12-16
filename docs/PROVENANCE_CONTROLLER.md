@@ -156,6 +156,8 @@ attempted events first, and the oldest first among equals, so events that keep f
 back newer ones. A process crash after
 claiming is recoverable when the lease expires. The controller enqueues and claims the event before
 calling the materializer, so a successful replay never creates a second fact event.
+An outbox of your own must implement `leased_event(event_id, lease_token)`: the event as it stores it
+now, or None when that token holds no lease on it.
 An event ID names one immutable snapshot: re-enqueueing that ID with a different tenant or event
 payload is refused by the durable outbox adapters. For a tenant that had a redaction, the PostgreSQL
 outbox, and a `SQLiteMaterializationOutbox` in a lite store's own file, also refuse an event the ledger
@@ -171,9 +173,11 @@ canonical order and then runs the same bounded delivery pass. This closes the de
 granting the recovery job authority to assert facts. Read `ledger.events` immediately before the
 call: if facts were erased since the read, `reconcile` raises `ValueError` at the first event the
 erase changed, and delivers nothing (a SQLite outbox in a file of its own cannot check). Read the
-events again and repeat the call. An event erased while the delivery pass runs is not delivered when its
-turn comes, and the rest of the pass goes on; the one being delivered at that moment may still arrive,
-and is not counted. A pass over a SQLite outbox in a file of its own cannot see the erase. Reopen a
+events again and repeat the call. The pass reads each event from the outbox again when its turn comes,
+and skips one it no longer holds the lease of. So an event erased while the pass runs is not delivered,
+one that lost only an evidence card never arrives with that card, and the rest of the pass goes on. The
+one being delivered at that moment may still arrive with what was erased; if the erase took the event
+from the outbox, it is not counted. A pass over a SQLite outbox in a file of its own cannot see the erase. Reopen a
 `SQLiteFactLedger` that was held open before each `reconcile(ledger.events)`: its `events` do not show
 what another handle committed since it loaded them.
 
@@ -313,7 +317,8 @@ A lite redaction deletes, in its own transaction, every queued event of the tena
 exactly as queued, its recorded error with it, whatever its delivery status. The delivery is
 dropped, and a delivery in flight ends as a lease another worker took over: `mark_applied` and
 `mark_failed` raise `ValueError`. The event being delivered during the erase may still reach its
-materializer, and so may every event a worker of your own had claimed. `reconcile(ledger.events)`
+materializer, and so may every event a worker of your own had claimed, unless it delivers what
+`leased_event(event_id, lease_token)` returns at that moment instead of the claimed copy. `reconcile(ledger.events)`
 queues the rewritten event, under its new id when the value was erased, so a materializer may be
 given an event again in its redacted form. The outbox's triggers refuse every other DELETE
 statement, and every UPDATE of a queued event; they do not refuse an `INSERT OR REPLACE`. The tenant
