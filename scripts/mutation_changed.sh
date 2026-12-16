@@ -372,6 +372,15 @@ elif [ "$status" -ne 0 ]; then
     } >>"$SUMMARY"
     exit 0
   fi
+  if grep -q "could not find any test case for any mutant" "$run_log"; then
+    {
+      echo
+      echo "Mutated: $(printf '`%s` ' "${files[@]}")"
+      echo
+      echo "**No selected test reached any mutant**, so none was tested (often: covered only by database tests, which skip here, or by tests that need a package this job does not install). Look for the coverage in the \`test\` job and the red proof ledger."
+    } >>"$SUMMARY"
+    exit 0
+  fi
   exit 1
 fi
 
