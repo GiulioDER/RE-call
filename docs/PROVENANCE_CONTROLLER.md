@@ -235,12 +235,17 @@ failure leaves the tables behind and never fails the append. `recall provenance 
 tenant from its ledger; `--reconcile` files only what the derived tables lack. On PostgreSQL,
 reconciliation uses bounded batches of direct repairs and preserves external materializer delivery
 state; `--check` reports. An event that names a fact of another
-conflict key, which no write path produces, puts the tenant in replay until a rebuild. On
+conflict key, which no write path produces, puts the tenant in replay for as long as the ledger holds
+that event: a rebuild derives the same answer from it again. On
 PostgreSQL, an application that arrives during a rebuild waits for it, up to `ERASURE_LOCK_WAIT_S`
 (300 seconds), before it takes the erasure lock (below). Past that it goes on, and is refused
 `LEDGER_UNAVAILABLE` if its conflict check then waits for the rebuild longer than the ledger's
 statement timeout (15 seconds by default). A rebuild that starts after the wait can still refuse it
 in the same way.
+
+On PostgreSQL these waits also last up to `ERASURE_LOCK_WAIT_S`, whatever the statement timeout: an
+application, a forget's retraction or an outbox enqueue that waits for the writer holding its request id
+or conflict key, and an erase or a rebuild that waits for a running rebuild.
 
 The tables are writable by the role that appends the ledger (the controller role, or the single
 role of a non-strict install), so an edit to them changes what a read returns without leaving a

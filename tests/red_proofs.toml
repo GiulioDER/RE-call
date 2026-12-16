@@ -4653,6 +4653,20 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "evidence-card-that-cannot-be-built-raises"
+label = "one hit whose evidence card cannot be built fails the whole search and loses every other card"
+target = "recall/evidence.py"
+symbol = "evidence_card_for_hit"
+find = "    except (TypeError, ValueError):\n        return None\n"
+replace = "    except ZeroDivisionError:\n        return None\n"
+tests = [
+    "tests/test_provenance_controller_hunt_cca.py::test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it[controller]",
+    "tests/test_provenance_controller_hunt_cca.py::test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it[evidence]",
+    "tests/test_search_evidence.py::test_a_malformed_authored_fact_does_not_fail_search[lone-surrogate-link]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "evidence-card-validity-compares-local-wall-time"
 label = "the evidence card validator compares wall times during a daylight saving rollback"
 target = "recall/types.py"
@@ -4689,6 +4703,19 @@ find = "related_seed_chunk_id=(related_result.seed_chunk_id if related_result el
 replace = "related_seed_chunk_id=None,"
 tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_trust_and_related_expansion"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "evidence-fact-without-canonical-bytes-kept"
+label = "an authored fact with no canonical bytes is kept, and costs its memo the evidence card of its other facts"
+target = "recall/types.py"
+symbol = "authored_facts"
+find = "                fact_identity(fact)\n"
+replace = ""
+tests = [
+    "tests/test_provenance_controller_hunt_cca.py::test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it[controller]",
+    "tests/test_provenance_controller_hunt_cca.py::test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it[evidence]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "evidence-registration-busy-retry"
@@ -5303,6 +5330,19 @@ tests = [
     "tests/test_fact_current_deferred_cca.py::test_code003_reads_and_the_reported_status_follow_one_rule",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-erase-rebuild-wait-under-the-statement-timeout"
+label = "an erase that meets a rebuild waits for it no longer than its own statement timeout, and keeps the value"
+target = "recall/fact_current.py"
+symbol = "PostgresTables.lock_tenant"
+find = "            wait_for_xact_lock(self._conn, name)\n"
+replace = "            self._conn.execute(\"SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))\", (name,))\n"
+tests = [
+    "tests/test_fact_writer_lock_waits.py::test_an_erase_waits_for_a_rebuild_longer_than_its_statement_timeout",
+]
+recorded = "2026-12-16"
+db = true
 
 [[proof]]
 id = "fact-erasure-step-plan-everything"
@@ -7068,6 +7108,35 @@ tests = [
     "tests/test_fact_events_hunt_cca.py::test_env004_the_replay_and_the_redactor_read_one_set_of_value_holding_event_types",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-writer-lock-wait-limits-kept"
+label = "a fact writer that waited for a lock runs the rest of its transaction under the limits of the wait"
+target = "recall/fact_ledger.py"
+symbol = "wait_for_xact_lock"
+find = "    conn.execute(set_limits, limits)\n"
+replace = ""
+tests = [
+    "tests/test_fact_writer_lock_waits.py::test_a_writer_that_waited_works_under_its_own_limits_again",
+]
+recorded = "2026-12-16"
+db = true
+
+[[proof]]
+id = "fact-writer-lock-wait-under-the-statement-timeout"
+label = "a fact writer gives up on another writer's lock at its own statement timeout"
+target = "recall/fact_ledger.py"
+symbol = "wait_for_xact_lock"
+find = "    conn.execute(set_limits, (str(wait_ms), str(wait_ms + 1000)))\n"
+replace = ""
+tests = [
+    "tests/test_fact_writer_lock_waits.py::test_a_forget_waits_for_another_writer_longer_than_its_statement_timeout",
+    "tests/test_fact_writer_lock_waits.py::test_an_application_waits_for_another_writer_longer_than_its_statement_timeout[conflict-key]",
+    "tests/test_fact_writer_lock_waits.py::test_an_application_waits_for_another_writer_longer_than_its_statement_timeout[request]",
+    "tests/test_fact_writer_lock_waits.py::test_an_erase_waits_for_a_rebuild_longer_than_its_statement_timeout",
+]
+recorded = "2026-12-16"
+db = true
 
 [[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"

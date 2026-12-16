@@ -25,7 +25,6 @@ from recall.evidence_contract import (
     validate_premise_answer as validate_premise_answer,
 )
 from recall.types import (
-    AtomicFact,
     CalibrationCoverage as CalibrationCoverage,
     Chunk,
     QuerySupport,
@@ -33,6 +32,7 @@ from recall.types import (
     EvidenceCard,
     TrustedHit,
     TrustedResult,
+    authored_facts,
     metadata_ordinal,
     source_content_digest,
 )
@@ -122,26 +122,6 @@ def _evidence_links(
     return tuple(dict.fromkeys(values))
 
 
-def _structured_facts(raw: object) -> tuple[AtomicFact, ...]:
-    """The well-formed facts a memo states, skipping any that do not parse.
-
-    Authored `recall_graph` metadata is stored as written, so a fact without a subject, a bad
-    date or a `facts` that is not a list reaches this projection. Skipped as
-    `recall.reasoning_graph._structured_facts` skips them: one malformed fact must not fail the
-    search or evidence call that returns its chunk.
-    """
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray)):
-        return ()
-    facts: list[AtomicFact] = []
-    for item in raw:
-        if isinstance(item, Mapping):
-            try:
-                facts.append(AtomicFact.from_payload(item))
-            except (TypeError, ValueError, KeyError):
-                continue
-    return tuple(facts)
-
-
 def evidence_source_digest(chunk: Chunk) -> str:
     """Use the declared source digest when present, falling back to the chunk's text."""
     metadata = chunk.metadata or {}
@@ -149,20 +129,17 @@ def evidence_source_digest(chunk: Chunk) -> str:
     return str(declared) if isinstance(declared, str) and declared else source_content_digest(chunk.text)
 
 
-def cards_from_trusted_result(result: TrustedResult) -> tuple[EvidenceCard, ...]:
-    """Project trusted hits into compact cards without adding a retrieval dependency."""
-    cards: list[EvidenceCard] = []
-    rank = 0
-    for hit in result.hits:
-        if hit.verdict != "ok":
-            continue
-        rank += 1
-        metadata = hit.chunk.metadata or {}
-        graph = metadata.get("recall_graph", {})
-        if not isinstance(graph, Mapping):
-            graph = {}
-        facts = _structured_facts(graph.get("facts", metadata.get("facts", ())))
+def evidence_card_for_hit(result: TrustedResult, hit: TrustedHit, rank: int) -> EvidenceCard | None:
+    """The card for an `ok` hit, or None when the hit supports no structured fact.
 
+    None too when no card can hold what the hit carries (an authored link with no canonical bytes, an
+    incomplete source identity): one memo's metadata must not fail the call that returns its chunk.
+    """
+    metadata = hit.chunk.metadata or {}
+    graph = metadata.get("recall_graph", {})
+    if not isinstance(graph, Mapping):
+        graph = {}
+    try:
         card = EvidenceCard(
             card_id="",
             chunk_id=hit.chunk.id,
@@ -185,11 +162,18 @@ def cards_from_trusted_result(result: TrustedResult) -> tuple[EvidenceCard, ...]
             supersession_links=_evidence_links(graph, metadata, "authored_supersedes"),
             contradiction_links=_evidence_links(graph, metadata, "authored_contradicts"),
             support_refs=_evidence_links(graph, metadata, "support_refs"),
-            structured_facts=facts,
+            structured_facts=authored_facts(graph.get("facts", metadata.get("facts", ()))),
         )
-        if card.has_usable_support:
-            cards.append(card)
-    return tuple(cards)
+    except (TypeError, ValueError):
+        return None
+    return card if card.has_usable_support else None
+
+
+def cards_from_trusted_result(result: TrustedResult) -> tuple[EvidenceCard, ...]:
+    """Project trusted hits into compact cards without adding a retrieval dependency."""
+    ok = [hit for hit in result.hits if hit.verdict == "ok"]
+    cards = (evidence_card_for_hit(result, hit, rank) for rank, hit in enumerate(ok, start=1))
+    return tuple(card for card in cards if card is not None)
 
 
 SYSTEM_PROMPT = (

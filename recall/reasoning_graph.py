@@ -39,7 +39,7 @@ from recall.supersession import (
     reference_stem_key,
     resolve_supersession_graph,
 )
-from recall.types import AtomicFact, Chunk
+from recall.types import AtomicFact, Chunk, authored_facts
 
 EVIDENCE_TEXT_METADATA_KEY = "_recall_evidence_text"
 
@@ -159,17 +159,7 @@ def _graph_metadata(chunk: Chunk) -> Mapping[str, Any]:
 
 def _structured_facts(chunk: Chunk) -> tuple[AtomicFact, ...]:
     graph = _graph_metadata(chunk)
-    raw = graph.get("facts", chunk.metadata.get("facts", ()))
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray)):
-        return ()
-    facts: list[AtomicFact] = []
-    for item in raw:
-        if isinstance(item, Mapping):
-            try:
-                facts.append(AtomicFact.from_payload(item))
-            except (TypeError, ValueError, KeyError):
-                continue
-    return tuple(facts)
+    return authored_facts(graph.get("facts", chunk.metadata.get("facts", ())))
 
 
 def structured_facts_of(chunk: Chunk) -> tuple[AtomicFact, ...]:
