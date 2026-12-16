@@ -6,6 +6,7 @@ Each behaviour test cites its row in `tests/red_proofs.toml`.
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -229,3 +230,69 @@ def test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule(monkey
     served = task_lessons(store, store.result("o1"), scope={}, instance={"merchant": "Acme"}, as_of=NOW)
 
     assert [lesson.source for lesson in served.cases] == ["corpus/m/o1.md"]
+
+
+def _memo(source: str, claim: dict[str, Any], **metadata: Any) -> Chunk:
+    """One memo indexed from the folder that holds `source`, under its root-relative name."""
+    name = source.rsplit("/", 1)[-1]
+    return Chunk(source, source, f"text of {source}", {"file": name, "ord": 0, "recall_graph": {"claim": claim}, **metadata})
+
+
+def _indexed(tmp_path: Path, memos: list[Chunk]) -> LiteStore:
+    store = LiteStore(tmp_path / "memory.db", dim=DIM)
+    store.upsert(memos, ContentWordEmbedder().embed([memo.text for memo in memos]))
+    return store
+
+
+def _hits(*memos: Chunk) -> Any:
+    return SimpleNamespace(hits=[SimpleNamespace(chunk=memo, verdict="ok") for memo in memos])
+
+
+def _rule_under_two_roots() -> list[Chunk]:
+    """`r.md` in both roots, superseded in root one only; its evidence has names of its own."""
+    return [
+        _memo("/one/r.md", _rule("2026-12-03", ["o1", "o2"])),
+        _memo("/two/r.md", _rule("2026-12-03", ["o1", "o2"])),
+        _memo("/one/r2.md", _rule("2026-12-04", ["o1", "o2"]), supersedes="r"),
+        _memo("/one/o1.md", _obs("ep-1", "2026-12-01")),
+        _memo("/two/o2.md", _obs("ep-2", "2026-12-02")),
+    ]
+
+
+def test_each_roots_claim_keeps_its_own_state(tmp_path: Path) -> None:
+    """red_proofs.toml#lessons-names-files-by-the-dependency-rule"""
+    with closing(_indexed(tmp_path, _rule_under_two_roots())) as store:
+        records = claim_records(store, NOW)
+
+    assert {source: record.current for source, record in records.items()} == {
+        "/one/r.md": False, "/two/r.md": True, "r2.md": True, "o1.md": True, "o2.md": True}
+
+
+def test_a_live_rule_two_roots_hold_is_not_retired(tmp_path: Path) -> None:
+    """red_proofs.toml#lessons-names-files-by-the-dependency-rule"""
+    with closing(_indexed(tmp_path, _rule_under_two_roots())) as store:
+        statuses = rule_statuses(claim_records(store, NOW), 2)
+
+    assert statuses == {"/one/r.md": ("retired", 2), "/two/r.md": ("established", 2), "r2.md": ("established", 2)}
+
+
+def test_a_hit_finds_its_own_roots_claim(tmp_path: Path) -> None:
+    """red_proofs.toml#lessons-names-hits-by-the-dependency-rule"""
+    rules = _rule_under_two_roots()
+    cases = [_memo("/one/case.md", _obs("ep-3", "2026-12-01", instance={"merchant": "Globex"})),
+             _memo("/two/case.md", _obs("ep-4", "2026-12-01", instance={"merchant": "Acme"}))]
+    with closing(_indexed(tmp_path, rules + cases)) as store:
+        served = task_lessons(store, _hits(rules[0], rules[1], *cases), scope={}, instance={"merchant": "Acme"}, as_of=NOW)
+
+    assert [(lesson.source, lesson.chunk_id, lesson.status) for lesson in served.rules] == [
+        ("/two/r.md", "/two/r.md", "established")]
+    assert [lesson.chunk_id for lesson in served.cases] == ["/two/case.md"]
+
+
+def test_a_path_one_root_holds_keeps_its_root_relative_name(tmp_path: Path) -> None:
+    """red_proofs.toml#lessons-one-root-keeps-its-path"""
+    with closing(_indexed(tmp_path, [_memo("/one/a.md", _obs("ep-1", "2026-12-01")),
+                                     _memo("/two/b.md", _obs("ep-2", "2026-12-02"))])) as store:
+        records = claim_records(store, NOW)
+
+    assert {source: record.current for source, record in records.items()} == {"a.md": True, "b.md": True}
