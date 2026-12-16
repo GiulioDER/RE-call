@@ -252,7 +252,8 @@ class ApplicationLockLedger(Protocol):
 def erasure_lock_for(ledger: object, *, shared: bool) -> AbstractContextManager[Any]:
     """`ledger`'s erasure lock (`ErasureLockLedger`), or nothing for a ledger without one.
 
-    Forget and withdraw take it here; an application asks `application_lock_for` (CODE-002).
+    A forget, a withdrawal, a generation gc and an index prune take it here; an application asks
+    `application_lock_for` (CODE-002).
     """
     if callable(getattr(ledger, "erasure_lock", None)):
         return cast(ErasureLockLedger, ledger).erasure_lock(shared=shared)

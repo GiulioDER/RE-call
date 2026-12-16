@@ -26,6 +26,7 @@ from recall.fact_current import (
     CURRENT_EVENTS_TABLE,
     CURRENT_TABLE,
     PostgresCurrentFacts,
+    PostgresTables,
     SQLiteCurrentFacts,
     SQLiteTables,
     current_view,
@@ -822,7 +823,7 @@ def test_perf001_postgres_rebuild_issues_as_many_statements_for_many_keys_as_for
         with facts._connect() as conn, conn.transaction():
             conn.cursor_factory = Counted
             calls.append(0)
-            facts.rebuild_in(conn)
+            rebuild_tables(PostgresTables(conn, name))
         _check_rebuilt(ledger, facts, keys)
     assert calls[2] == calls[1], f"calls made for 0, 3 and 12 keys: {calls}"
 

@@ -185,7 +185,7 @@ def test_l3_withdrawing_a_forgotten_memo_gives_back_what_the_forget_kept(ledgere
     (`and retraction_key(event) not in retracted` added to its collection): fails on
     "withdrawing a forgotten memo did not give tea back".
     Since PR 950 the forget erases coffee's value first: red (2026-10-24), mutation of both
-    tables' `named_key` (recall/fact_current.py) answering no key for a redacted fact, so the
+    tables' `named_key` (since replaced by `resolve_key`) answering no key for a redacted fact, so the
     later withdrawal is filed under no key: fails on the same line, both backends.
     """
     ledgered.remember("tea.md")

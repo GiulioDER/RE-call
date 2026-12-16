@@ -2606,6 +2606,16 @@ tests = ["tests/test_red_proof_cli.py::test_a_survived_row_exits_one"]
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-time-limit-reported-as-a-connection-problem"
+label = "a lock or statement timeout prints the generic database message"
+target = "recall/cli.py"
+symbol = "main"
+find = "    except (psycopg.errors.LockNotAvailable, psycopg.errors.QueryCanceled):\n"
+replace = "    except psycopg.errors.DeadlockDetected:\n"
+tests = ["tests/test_fact_lock_waits_cca.py::test_a_command_stopped_by_a_time_limit_is_not_sent_to_check_its_connection[LockNotAvailable]", "tests/test_fact_lock_waits_cca.py::test_a_command_stopped_by_a_time_limit_is_not_sent_to_check_its_connection[QueryCanceled]"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "cli-unconfirmed-listing"
 label = "the CLI listing prints an unconfirmed ok hit as a plain ok"
 target = "recall/cli_commands/_shared.py"
@@ -2986,6 +2996,16 @@ replace = """        if not tenant:
             raise ValueError("tenant must be non-empty")"""
 tests = ["tests/test_enterprise_control_plane.py::test_set_tenant_refuses_a_blank_tenant_before_setting_the_guc[spaces]", "tests/test_enterprise_control_plane.py::test_set_tenant_refuses_a_blank_tenant_before_setting_the_guc[tab]"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "control-plane-timeout-unchecked"
+label = "the control plane accepts a statement timeout below 1"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.__init__"
+find = "        if statement_timeout_ms is not None and statement_timeout_ms < 1:\n"
+replace = "        if False:\n"
+tests = ["tests/test_fact_current_deferred_cca.py::test_the_control_plane_refuses_a_statement_timeout_below_one[-1]", "tests/test_fact_current_deferred_cca.py::test_the_control_plane_refuses_a_statement_timeout_below_one[0]"]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "controller-requires-public-fact-relations"
@@ -5054,6 +5074,16 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-current-missing-events-named"
+label = "the error for events missing from the ledger holds their ids"
+target = "recall/fact_current.py"
+symbol = "materialize_events"
+find = "{len(wanted) - len(events)} of these events are"
+replace = "2 of these events, {wanted}, are"
+tests = ["tests/test_fact_current_deferred_cca.py::test_an_event_missing_from_the_ledger_is_counted_not_named"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-current-now-outside-utc-years"
 label = "the tables answer a read at an instant outside the years 1 to 9999 in UTC"
 target = "recall/fact_current.py"
@@ -5443,6 +5473,16 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "fact-listing-cites-withdrawn-support"
+label = "a listing cites the memo of a withdrawn assertion"
+target = "recall/provenance_listing.py"
+symbol = "_current_episode_support"
+find = "        if event.fact_id in started and retraction_key(event) not in retracted:\n"
+replace = "        if event.fact_id in started:\n"
+tests = ["tests/test_fact_listing_episodes_cca.py::test_a_listing_does_not_cite_the_memo_of_a_withdrawn_assertion[lite]"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-listing-filters-materialized-support-episodes"
 label = "materialized support includes cards from retired assertion episodes"
 target = "recall/provenance_listing.py"
@@ -5451,6 +5491,16 @@ find = "    history = _current_episode_support(events, history)\n"
 replace = "    history = tuple(history)\n"
 tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_only_the_current_assertion_episode[lite]"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "fact-listing-later-episode-dropped"
+label = "a fact's later assertion in force cites no memo"
+target = "recall/provenance_listing.py"
+symbol = "_current_episode_support"
+find = "        if event.fact_id in started and retraction_key(event) not in retracted:\n"
+replace = "        if event.event_id == first.get(event.fact_id) and retraction_key(event) not in retracted:\n"
+tests = ["tests/test_fact_listing_episodes_cca.py::test_a_fact_in_force_under_two_assertions_is_listed_from_either_memo[lite]", "tests/test_fact_listing_episodes_cca.py::test_a_fact_in_force_under_two_assertions_is_listed_from_either_memo[memory]", "tests/test_fact_listing_episodes_cca.py::test_a_fact_in_force_under_two_assertions_is_listed_from_either_memo[sqlite]"]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-observations-timeout-unchecked"
@@ -6150,6 +6200,36 @@ find = "withdraw=withdraw, mark_forgotten=True)"
 replace = "withdraw=withdraw)"
 tests = ["tests/test_forget_erasure_steps.py::test_a_lite_forget_marks_the_file_forgotten_and_erases_its_rescue"]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "forget-lock-body-timeout-reported-as-busy"
+label = "a lock timeout after the erasure lock is taken reads as nothing deleted"
+target = "recall_mcp/lifecycle.py"
+symbol = "_erasure_lock"
+find = "            held.enter_context(erasure_lock_for(_fact_ledger_for(store), shared=False))\n"
+replace = "            held.enter_context(erasure_lock_for(_fact_ledger_for(store), shared=False))\n            yield\n            return\n"
+tests = ["tests/test_fact_lock_waits_cca.py::test_only_the_wait_for_the_erasure_lock_is_reported_as_busy"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "forget-lock-wait-bare-tool-error"
+label = "the client of a forget that gave up on the erasure lock reads no reason"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "        if isinstance(refused, ErasureLockBusy):\n"
+replace = "        if False:\n"
+tests = ["tests/test_fact_lock_waits_cca.py::test_a_forget_that_gives_up_on_the_erasure_lock_says_so_and_frees_its_key"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "forget-lock-wait-keeps-the-reservation"
+label = "a forget that gives up on the erasure lock is not a refusal before the first write"
+target = "recall_mcp/lifecycle.py"
+symbol = "_erasure_lock"
+find = "        except psycopg.errors.LockNotAvailable as exc:\n            raise ErasureLockBusy("
+replace = "        except psycopg.errors.LockNotAvailable as exc:\n            raise RuntimeError("
+tests = ["tests/test_fact_lock_waits_cca.py::test_a_forget_that_gives_up_on_the_erasure_lock_says_so_and_frees_its_key"]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "forget-loses-the-recorded-root-notice"
@@ -10441,7 +10521,7 @@ id = "observation-probe-value-raises-from-the-tool"
 label = "recall_observe_fact raises for a probe value the observation table cannot hold"
 target = "recall/fact_probes.py"
 symbol = "capture"
-find = "    try:\n        canonical_json(value).encode(\"utf-8\")\n    except ValueError as exc:\n        raise ProbeError(f\"probe {probe.id!r}: the parsed value cannot be stored: {exc}\") from exc\n"
+find = "    try:\n        canonical_json(value).encode(\"utf-8\")\n        if _holds_nul(value):\n            raise ValueError(\"it holds a NUL character\")\n    except (ValueError, RecursionError) as exc:\n        raise ProbeError(f\"probe {probe.id!r}: the parsed value cannot be stored: {exc}\") from exc\n"
 replace = ""
 tests = [
     "tests/test_fact_observations_lite_mcp.py::test_a_probe_value_the_store_cannot_hold_is_refused_not_raised[twin-keys]",
@@ -10456,7 +10536,7 @@ id = "observation-probe-value-requires-canonical-data"
 label = "a capture returns a value that cannot be signed or stored"
 target = "recall/fact_probes.py"
 symbol = "capture"
-find = "    try:\n        canonical_json(value).encode(\"utf-8\")\n    except ValueError as exc:\n        raise ProbeError(f\"probe {probe.id!r}: the parsed value cannot be stored: {exc}\") from exc\n"
+find = "    try:\n        canonical_json(value).encode(\"utf-8\")\n        if _holds_nul(value):\n            raise ValueError(\"it holds a NUL character\")\n    except (ValueError, RecursionError) as exc:\n        raise ProbeError(f\"probe {probe.id!r}: the parsed value cannot be stored: {exc}\") from exc\n"
 replace = ""
 tests = [
     "tests/test_fact_probes.py::test_a_local_capture_refuses_a_value_that_cannot_be_signed[twin-keys]",
@@ -11579,6 +11659,36 @@ db = true
 recorded = "2026-12-15"
 
 [[proof]]
+id = "probe-json-reader-errors-escape"
+label = "a JSON reader error other than JSONDecodeError escapes a probe"
+target = "recall/fact_probes.py"
+symbol = "_pointer"
+find = "    except (ValueError, RecursionError) as exc:\n        raise ProbeError(f\"probe {probe.id!r}: output is not JSON"
+replace = "    except json.JSONDecodeError as exc:\n        raise ProbeError(f\"probe {probe.id!r}: output is not JSON"
+tests = ["tests/test_fact_probes.py::test_json_that_python_refuses_to_read_is_a_probe_error[deep]", "tests/test_fact_probes.py::test_json_that_python_refuses_to_read_is_a_probe_error[long-integer]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-pointer-index-superscript"
+label = "a pointer token int() cannot read is used as a list index"
+target = "recall/fact_probes.py"
+symbol = "_pointer"
+find = "token.isdecimal()"
+replace = "token.isdigit()"
+tests = ["tests/test_fact_probes.py::test_a_list_index_is_a_plain_decimal"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-registry-nul-accepted"
+label = "a registered probe that holds a NUL is accepted"
+target = "recall/fact_probes.py"
+symbol = "_probe"
+find = "    if _holds_nul(entry):\n"
+replace = "    if False:\n"
+tests = ["tests/test_fact_probes.py::test_a_malformed_registry_is_refused_whole[nul]"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "probe-registry-validates-before-coercion"
 label = "the registry attempts to coerce a non-table context before validation"
 target = "recall/fact_probes.py"
@@ -11587,6 +11697,26 @@ find = "    context = entry.get(\"context\", {})\n    if not isinstance(context,
 replace = "    context = dict(entry.get(\"context\") or {})\n"
 tests = ["tests/test_fact_observations_lite_mcp.py::test_an_invalid_probe_registry_is_refused_without_recording"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "probe-ttl-unbounded"
+label = "a probe lifetime past the year 9999 is registered"
+target = "recall/fact_probes.py"
+symbol = "_check"
+find = "    if ttl is not None and ttl > PROBE_MAX_TTL_S:\n"
+replace = "    if False:\n"
+tests = ["tests/test_fact_probes.py::test_a_malformed_registry_is_refused_whole[ttl-too-large]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-value-nul-accepted"
+label = "a captured value that holds a NUL is accepted"
+target = "recall/fact_probes.py"
+symbol = "capture"
+find = "        if _holds_nul(value):\n"
+replace = "        if False:\n"
+tests = ["tests/test_fact_probes.py::test_a_local_capture_refuses_a_value_that_cannot_be_signed[nested-nul-key]", "tests/test_fact_probes.py::test_a_local_capture_refuses_a_value_that_cannot_be_signed[nul]"]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "production-calibration-gate-is-removed"
@@ -11816,12 +11946,22 @@ recorded = "2026-12-12"
 expect = "did-not-raise"
 
 [[proof]]
+id = "provenance-erase-without-the-erasure-lock"
+label = "recall provenance erase takes no erasure lock on PostgreSQL"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = "    with PostgresFactLedger(ledger_dsn, tenant_id=args.tenant).erasure_lock(shared=False):\n"
+replace = "    if True:\n"
+tests = ["tests/test_fact_lock_waits_cca.py::test_provenance_erase_waits_for_the_erasure_lock"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "provenance-ledger-imports-the-controller"
 label = "the split-out ledger module imports the controller back"
 target = "recall/provenance_ledger.py"
 symbol = "erasure_lock_for"
-find = "    Forget and withdraw take it here; an application asks `application_lock_for` (CODE-002).\n    \"\"\"\n"
-replace = "    Forget and withdraw take it here; an application asks `application_lock_for` (CODE-002).\n    \"\"\"\n    from recall import provenance_controller  # noqa: F401\n"
+find = "    A forget, a withdrawal, a generation gc and an index prune take it here; an application asks\n    `application_lock_for` (CODE-002).\n    \"\"\"\n"
+replace = "    A forget, a withdrawal, a generation gc and an index prune take it here; an application asks\n    `application_lock_for` (CODE-002).\n    \"\"\"\n    from recall import provenance_controller  # noqa: F401\n"
 tests = ["tests/test_provenance_controller_split.py::test_the_moved_modules_never_import_the_controller"]
 recorded = "2026-12-07"
 

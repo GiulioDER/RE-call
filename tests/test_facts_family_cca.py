@@ -204,7 +204,7 @@ def test_code002_reconcile_files_a_withdrawal_with_its_redacted_successor(tmp_pa
     withdrawn. Reconciling every event in one batch must file the tables as a rebuild does.
 
     Red: pre-fix `materialize_events` (recall/fact_current.py) resolves keys through
-    `tables.named_key` alone, files the withdrawal under no key, and `verify().matches` is False.
+    `tables.named_key` (since removed) alone, files the withdrawal under no key, and `verify().matches` is False.
     """
     rome = city("rome")
     with lite(tmp_path / "f.db") as (store, ledger):

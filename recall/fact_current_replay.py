@@ -103,10 +103,10 @@ def resolve_key(fact_id: str, holder: FactHolder) -> tuple[bool, str | None]:
 def event_keys(event: FactEvent, named_key: NamedKey) -> tuple[frozenset[str], str | None]:
     """The conflict keys `event` bears on, and why the tables cannot file it exactly, if they cannot.
 
-    Its own fact's key, and the keys of the facts it names (a successor's predecessors, a
-    retraction's fact). The controller only names facts its claim conflicts with, which share
-    the claim's key, and a retraction names the fact it retracts, so one key is the rule; two,
-    or a named fact the ledger never recorded, is reported, and the tenant replays.
+    Its own fact's key, and the keys of the facts it names (a successor's predecessors, the
+    fact a retraction or a withdrawal takes back). The controller only names facts its claim
+    conflicts with, which share the claim's key, so one key is the rule; two, or a named fact the
+    ledger never recorded, is reported, and the tenant replays.
     """
     keys: set[str] = set()
     if event.fact is not None:
