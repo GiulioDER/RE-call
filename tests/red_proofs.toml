@@ -11171,6 +11171,36 @@ tests = ["tests/test_red_proof_ledger_valid.py::test_the_repository_ledger_is_va
 recorded = "2026-11-29"
 
 [[proof]]
+id = "legacy-forget-default-isolation"
+label = "forget keeps the session's default isolation, so under REPEATABLE READ it scrubs from the snapshot it took before waiting and misses the sparse row committed meanwhile"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin.forget"
+find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n"
+replace = ""
+tests = ["tests/test_store.py::test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row"]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "legacy-forget-leaves-sparse-rows"
+label = "forget deletes adopted legacy chunks and leaves their learned sparse rows behind"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._delete_forgotten_legacy_rows"
+find = "            self._scrub_sparse_rows(conn, legacy_ids, legacy_table)\n"
+replace = ""
+tests = ["tests/test_store.py::test_a_legacy_forget_scrubs_the_sparse_rows_of_its_chunks_only"]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "legacy-forget-takes-no-sparse-lock"
+label = "forget deletes adopted legacy chunks without the lock sparse writes share, so it misses the row of an uncommitted sparse upsert, which then commits for a deleted chunk"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._delete_forgotten_legacy_rows"
+find = "            _lock_sparse_writes(conn, legacy_table, self.tenant_id, exclusive=True)\n"
+replace = ""
+tests = ["tests/test_store.py::test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row"]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "lessons-cases-need-shared-instance"
 label = "an observation reaches a task only through a shared instance key"
 target = "recall/lessons.py"
