@@ -8,9 +8,11 @@ from enum import Enum
 
 import pytest
 
+from recall import fact_current_replay, fact_events, fact_redaction
 from recall.provenance_card_hash import card_id_for_payload
 from recall.provenance_controller import (
     FactApplicationRequest,
+    FactEvent,
     canonical_json,
     evidence_card_from_payload,
     fact_identity,
@@ -128,3 +130,38 @@ def test_num003_a_card_id_stored_before_the_key_rule_is_unchanged() -> None:
         "rank": 1,
     }
     assert card_id_for_payload(payload) == "card_012a75431d4dd8c57f18d963edaa9e73"
+
+
+def test_env004_the_replay_and_the_redactor_read_one_set_of_value_holding_event_types(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both modules hold the event vocabulary's set, and both follow it when a type joins it: the
+    redactor erases that event's value, and the replay knows the fact id its marker holds.
+
+    Red proof: red_proofs.toml#fact-value-event-types-one-owner-replay and
+    red_proofs.toml#fact-value-event-types-one-owner-redaction
+    """
+    name = "FACT_VALUE_EVENT_TYPES"
+    readers = (fact_current_replay, fact_redaction)
+    shared = getattr(fact_events, name, None)
+    assert shared is not None and all(getattr(reader, name, None) is shared for reader in readers)
+    for reader in readers:
+        monkeypatch.setattr(reader, name, shared | {"noted"})
+
+    row = fact_redaction.LedgerRow(
+        event_id="noted", event_type="noted", generation_id="g", fact_id=fact_identity(CLAIM),
+        fact=CLAIM.to_payload(), evidence_cards=[], supersedes_fact_ids=[], request_id="noted",
+    )
+    assert fact_redaction.plan_redaction("t", [row], [], erased=None, everything=True).facts == 1
+
+    marker = FactEvent(
+        event_id="noted", event_type="noted", tenant_id="t", generation_id="g", fact=None,
+        fact_id="fact_erased", evidence_cards=(), supersedes_fact_ids=(), request_id="noted",
+        writer="w", decision_code="APPLIED", policy_version="1", controller_version=1,
+        created_at=datetime(2026, 1, 2, tzinfo=UTC), redaction_id="red_1",
+    )
+    naming = replace(
+        marker, event_id="naming", event_type="retracted", fact_id=None,
+        supersedes_fact_ids=("fact_erased",), request_id="naming", redaction_id=None,
+    )
+    assert fact_current_replay.derive_tables([marker, naming]).reasons == ()

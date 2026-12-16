@@ -34,6 +34,7 @@ from recall.types import (
     EvidenceCard,
     RedactedEvidenceCard,
     Verdict,
+    is_redaction_marker,
     source_content_digest,
 )
 from recall.fact_events import (  # re-exported: moved verbatim, same objects
@@ -98,6 +99,7 @@ from recall.provenance_ledger import (  # re-exported: moved verbatim, same obje
     replays_request as replays_request,
     ServedSources as ServedSources,
 )
+from recall.provenance_ledger import application_lock_for
 
 
 from recall.provenance_listing import (
@@ -155,11 +157,11 @@ source_digest = source_content_digest
 def evidence_card_from_payload(payload: Mapping[str, Any]) -> EvidenceCard:
     """Parse a card produced by ``recall_evidence`` for a local CLI handoff.
 
-    A card `recall_forget` erased (`recall.fact_redaction`) parses as a `RedactedEvidenceCard`.
+    A card a redaction erased (`recall.fact_redaction`) parses as a `RedactedEvidenceCard`.
     """
     from recall.provenance_json import decode_jsonb
     payload = decode_jsonb(payload)
-    if payload.get("redacted") is True:
+    if is_redaction_marker(payload):
         return RedactedEvidenceCard.from_marker(payload)
 
     def parse_time(value: object) -> datetime | None:
@@ -306,7 +308,8 @@ def unresolved_conflicts(
 def project_candidates(
     events: Sequence[FactEvent], *, index: FactSupersession | None = None
 ) -> tuple[FactEvent, ...]:
-    """Asserted, not retracted, and in force at SOME instant: what a new claim may conflict with.
+    """Asserted, taken back by no retraction or withdrawal, and in force at SOME instant: what a
+    new claim may conflict with.
 
     A value its successors hide over its whole window is no candidate (so asserting it again is
     a new assertion, not a DUPLICATE); one hidden only part of the time still is.
@@ -798,7 +801,7 @@ class ProvenanceController:
 
     def _erasure_lock(self) -> AbstractContextManager[Any]:
         """The ledger's application side of its erasure lock, or nothing for one without it."""
-        return erasure_lock_for(self.ledger, shared=True)
+        return application_lock_for(self.ledger)
 
     def apply_fact(self, request: FactApplicationRequest) -> ControllerDecision:
         """Validate and append one fact, with at most one deterministic fresh-search retry.

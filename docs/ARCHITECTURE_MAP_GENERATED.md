@@ -867,7 +867,7 @@ They are observations, not automatic failures.
 | `recall.extracted_document` | 0 | 0 |
 | `recall.extraction` | 3 | 4 |
 | `recall.fact_current` | 6 | 234 |
-| `recall.fact_current_replay` | 2 | 234 |
+| `recall.fact_current_replay` | 3 | 234 |
 | `recall.fact_events` | 2 | 5 |
 | `recall.fact_ledger` | 8 | 234 |
 | `recall.fact_ledger_local` | 3 | 234 |
@@ -875,7 +875,7 @@ They are observations, not automatic failures.
 | `recall.fact_observations` | 8 | 234 |
 | `recall.fact_probes` | 5 | 235 |
 | `recall.fact_projection` | 2 | 6 |
-| `recall.fact_redaction` | 10 | 234 |
+| `recall.fact_redaction` | 11 | 234 |
 | `recall.fact_retraction` | 15 | 234 |
 | `recall.federation` | 4 | 234 |
 | `recall.file_lock` | 0 | 0 |
@@ -1030,7 +1030,7 @@ They are observations, not automatic failures.
 | `recall.sqlite_rules` | 2 | 8 |
 | `recall.stale_reports` | 5 | 234 |
 | `recall.state_dir` | 0 | 0 |
-| `recall.stated_facts` | 13 | 234 |
+| `recall.stated_facts` | 14 | 234 |
 | `recall.store` | 18 | 55 |
 | `recall.store_chunks` | 3 | 7 |
 | `recall.store_connection` | 4 | 55 |

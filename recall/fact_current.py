@@ -3,15 +3,16 @@
 `project_current` answers a read by decoding the tenant's whole event history and resolving
 supersession over it, and `ProvenanceController.apply_fact` resolved it twice more for its conflict
 check. This module keeps the answer beside the ledger as derived state instead: one row per
-effective interval of each applied assertion, its own window less the windows of the successors
-that hide it (`FactSupersession.in_force`), so a read at any instant is a range lookup and a
-write's conflict check reads one conflict key's history rather than the tenant's.
+effective interval of each applied assertion that no retraction or withdrawal takes back, its own
+window less the windows of the successors that hide it (`FactSupersession.in_force`), so a read at
+any instant is a range lookup and a write's conflict check reads one conflict key's history rather
+than the tenant's.
 
 Three tables, on PostgreSQL (migration 0030) and in a lite file alike:
 
 - `recall_fact_current_events`: every ledger event the tables reflect, filed under the conflict
-  key it bears on, with `live` set on an assertion no retraction names. Ids and hashes only: no
-  table here holds a fact value, so the ledger stays the one place a value lives.
+  key it bears on, with `live` set on an assertion no retraction or withdrawal takes back. Ids and
+  hashes only: no table here holds a fact value, so the ledger stays the one place a value lives.
 - `recall_fact_current`: the effective intervals, indexed on `(tenant_id, conflict_key,
   valid_from, valid_until)` for a key's history and, from migration 0041 on, on `(tenant_id,
   valid_until, valid_from, event_id, fact_id)` for a read at an instant, which skips what closed
@@ -44,7 +45,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -53,7 +54,9 @@ import psycopg
 
 from recall.fact_current_replay import (
     DerivedTables,
+    EventRow,
     FiledRow,
+    HeldFact,
     IntervalRow as IntervalRow,
     KeyProjection,
     NamedKey as NamedKey,
@@ -72,6 +75,7 @@ from recall.fact_ledger import (
     _event_from_row,
     connect_tenant,
     decode_ledger_row,
+    fact_current_lock,
     lock_fact_keys,
 )
 from recall.fact_projection import _EARLIEST, _LATEST
@@ -84,7 +88,7 @@ from recall.provenance_controller import (
     asserts_fact,
     fact_conflict_key,
 )
-from recall.types import AtomicFact
+from recall.types import AtomicFact, is_redaction_marker
 
 CURRENT_TABLE = "recall_fact_current"
 CURRENT_EVENTS_TABLE = "recall_fact_current_events"
@@ -143,7 +147,7 @@ def _payload_key(payload: object) -> str | None:
     """The conflict key of a stored fact payload; None for a redaction marker, which holds no value."""
     if isinstance(payload, str):
         payload = json.loads(payload)
-    if not isinstance(payload, Mapping) or payload.get("redacted") is True:
+    if not isinstance(payload, Mapping) or is_redaction_marker(payload):
         return None
     return fact_conflict_key(AtomicFact.from_payload(payload))
 
@@ -174,10 +178,14 @@ class Tables(Protocol):
         """The ledger events filed under `key`, in ledger order; None when one is not in the ledger."""
         ...
 
+    def key_histories(self, keys: Sequence[str]) -> dict[str, list[FactEvent]] | None:
+        """`key_events` of each of the distinct `keys`; None when it is None for one of them."""
+        ...
+
     def filed(self, event_ids: Sequence[str]) -> set[str]: ...
 
-    def named_key(self, fact_id: str) -> tuple[bool, str | None]:
-        """`NamedKey`, read from the tenant's ledger and never from what is filed."""
+    def held_facts(self, fact_ids: Sequence[str]) -> dict[str, HeldFact | None]:
+        """What the tenant's ledger holds of each of the distinct `fact_ids`, whatever is filed."""
         ...
 
     def file(self, rows: Sequence[FiledRow]) -> None:
@@ -188,8 +196,8 @@ class Tables(Protocol):
         """Insert every interval of `projections`, by conflict key; none of the keys may hold any."""
         ...
 
-    def write_key(self, key: str, projection: KeyProjection) -> None:
-        """Replace the intervals and the `live` flags of one key whose events are filed."""
+    def write_keys(self, projections: Mapping[str, KeyProjection]) -> None:
+        """Replace the intervals and the `live` flags of each key of `projections`; their events are filed."""
         ...
 
     def set_replay(self, reason: str) -> None: ...
@@ -216,6 +224,11 @@ class Tables(Protocol):
     def lock_tenant(self, *, exclusive: bool) -> None: ...
 
 
+def _tables_answer(ledger_events: int, filed_events: int, mode: str | None) -> bool:
+    """Whether reads use the tables, given what `Tables.counts` answers."""
+    return ledger_events == filed_events and mode != "replay"
+
+
 def usable(tables: Tables) -> bool:
     """Whether the tables file every ledger event of the tenant and may answer for it.
 
@@ -223,8 +236,7 @@ def usable(tables: Tables) -> bool:
     ledger stopped holding (a redaction that rewrote them without a rebuild) are caught where
     they are read (`intervals_at`, `key_events`, `current_view`).
     """
-    ledger, filed, mode = tables.counts()
-    return ledger == filed and mode != "replay"
+    return _tables_answer(*tables.counts())
 
 
 def current_view(tables: Tables, now: datetime, served: ServedSources | None) -> CurrentView | None:
@@ -275,11 +287,12 @@ def _absence_history(
     restated = {keys[event.fact_id] for event in support
                 if event.fact_id in keys and (event.event_id not in listed or not asserts_fact(event))}
     history = [event for event in support if keys.get(event.fact_id) not in restated]
-    for key in sorted(restated):
-        events = tables.key_events(key)
-        if events is None:
+    if restated:
+        histories = tables.key_histories(sorted(restated))
+        if histories is None:
             return None
-        history.extend(events)
+        for events in histories.values():
+            history.extend(events)
     return history
 
 
@@ -293,6 +306,32 @@ def key_history(tables: Tables, fact: AtomicFact) -> list[FactEvent] | None:
     if not usable(tables):
         return None
     return tables.key_events(fact_conflict_key(fact))
+
+
+def _recomputed_keys(rows: Sequence[EventRow]) -> set[str]:
+    """The conflict keys whose intervals filing `rows` may change."""
+    return {key for _event_id, key, _fact_id, event_type in rows if key is not None and event_type not in _INERT}
+
+
+def _ledger_keys(tables: Tables, events: Sequence[FactEvent]) -> NamedKey:
+    """`resolve_key` over the ledger, for the facts `events` name and those they lead to, read in bulk.
+
+    The answer depends on the ledger alone, so an event is filed under the key a rebuild files it
+    under whatever was filed before it. A fact id that was not read raises `KeyError`.
+    """
+    named: set[str] = set()
+
+    def collect(fact_id: str) -> tuple[bool, str | None]:
+        named.add(fact_id)
+        return True, None
+
+    file_events(events, collect)
+    held: dict[str, HeldFact | None] = {}
+    while named:
+        found = tables.held_facts(sorted(named))
+        held.update(found)
+        named = {below for fact in found.values() if fact is not None for below in fact[1]} - held.keys()
+    return lambda fact_id: resolve_key(fact_id, held.__getitem__)
 
 
 def materialize_events(tables: Tables, event_ids: Sequence[str]) -> None:
@@ -310,23 +349,24 @@ def materialize_events(tables: Tables, event_ids: Sequence[str]) -> None:
     if len(events) != len(wanted):
         missing = sorted(set(wanted) - {event.event_id for event in events})
         raise LookupError(f"events {missing} are not in the ledger")
-    rows, reasons = file_events(events, tables.named_key)
-    affected = {key for _event_id, key, _fact_id, event_type in rows if key is not None and event_type not in _INERT}
-    tables.lock_keys(sorted(affected))
+    rows, _reasons = file_events(events, _ledger_keys(tables, events))
+    locked = _recomputed_keys(rows)
+    tables.lock_keys(sorted(locked))
     tables.lock_tenant(exclusive=False)
-    # Read again under the locks: a redaction that committed since the first read rewrote the ids
-    # (and the fact ids, which hash the erased value), and filing the old ones would keep them. An
-    # event of an affected key is caught below, when its key's history is read; one filed under no
-    # key, or inert (a refusal, an abstention), is checked here.
-    unchecked = [event_id for event_id, key, _fact_id, event_type in rows if key is None or event_type in _INERT]
-    if unchecked and len(tables.events(unchecked)) != len(unchecked):
+    # Decide again under the locks: a redaction committed since the first read has rewritten ids that
+    # hash the erased value, here or in the facts these events name, and what that read gave may hold
+    # the old ones. The first read only says which keys to lock.
+    events = tables.events(wanted)
+    rows, reasons = file_events(events, _ledger_keys(tables, events))
+    affected = _recomputed_keys(rows)
+    if len(events) != len(wanted) or not affected <= locked:
         raise LookupError("events were rewritten while they were materialized; reconcile again")
     tables.file([(*row, False) for row in rows])
-    for key in sorted(affected):
-        history = tables.key_events(key)
-        if history is None:
-            raise LookupError(f"conflict key {key} files an event the ledger does not hold")
-        tables.write_key(key, project_key(history))
+    if affected:
+        histories = tables.key_histories(sorted(affected))
+        if histories is None:
+            raise LookupError("a conflict key of these events files an event the ledger does not hold")
+        tables.write_keys({key: project_key(history) for key, history in histories.items()})
     if reasons:
         tables.set_replay(reasons[0])
 
@@ -396,42 +436,58 @@ def _placeholders(count: int) -> str:
 #: SQLite's default host-parameter limit is 32,766; ids are fetched in batches well under it.
 _SQLITE_BATCH = 900
 
-#: `_ledger_key`'s two reads, written once for both backends (`{p}` is the placeholder, `?` or `%s`).
-_NAMED_KEY_FACT_SQL = (
-    f"SELECT fact FROM {FACT_LEDGER_TABLE} WHERE tenant_id = {{p}} AND fact_id = {{p}} "
-    "AND fact IS NOT NULL ORDER BY created_at, event_id LIMIT 1"
+#: `_held_facts`' two reads, for both backends: `{p}` is the placeholder, `{ids}` the condition on the
+#: fact ids. The first takes each fact's earliest payload.
+_HELD_VALUE_SQL = (
+    "SELECT fact_id, fact FROM (SELECT fact_id, fact, "
+    "row_number() OVER (PARTITION BY fact_id ORDER BY created_at, event_id) AS place "
+    f"FROM {FACT_LEDGER_TABLE} WHERE tenant_id = {{p}} AND fact IS NOT NULL AND fact_id {{ids}}) AS held "
+    "WHERE place = 1"
 )
-_NAMED_KEY_SUPERSEDED_SQL = (
-    f"SELECT supersedes_fact_ids FROM {FACT_LEDGER_TABLE} WHERE tenant_id = {{p}} AND fact_id = {{p}} "
-    "AND event_type = 'asserted'"
+_HELD_SUPERSEDED_SQL = (
+    f"SELECT fact_id, supersedes_fact_ids FROM {FACT_LEDGER_TABLE} "
+    "WHERE tenant_id = {p} AND event_type = 'asserted' AND fact_id {ids}"
 )
 
 
-def _ledger_key(
-    read: Callable[[str, str], Sequence[tuple[Any, ...]]], fact_id: str
-) -> tuple[bool, str | None]:
-    """`resolve_key` over the ledger: `read` runs one of the two statements above for a fact id.
-
-    The answer depends on the ledger alone, so an event is filed under the key a rebuild files it
-    under whatever was filed before it.
-    """
-
-    def holder(named: str) -> tuple[str | None, Collection[str]] | None:
-        rows = read(_NAMED_KEY_FACT_SQL, named)
-        if not rows:
-            return None
-        key = _payload_key(rows[0][0])
-        if key is not None:
-            return key, ()
-        superseded: set[str] = set()
-        for (stored,) in read(_NAMED_KEY_SUPERSEDED_SQL, named):
+def _held_facts(
+    read: Callable[[str, Sequence[str]], Iterable[tuple[Any, ...]]], fact_ids: Sequence[str]
+) -> dict[str, HeldFact | None]:
+    """`Tables.held_facts`: `read` runs one of the two statements above for a list of fact ids."""
+    held: dict[str, HeldFact | None] = dict.fromkeys(fact_ids)
+    redacted: dict[str, set[str]] = {}
+    for fact_id, payload in read(_HELD_VALUE_SQL, fact_ids):
+        key = _payload_key(payload)
+        held[fact_id] = (key, () if key is not None else redacted.setdefault(fact_id, set()))
+    if redacted:
+        for fact_id, stored in read(_HELD_SUPERSEDED_SQL, list(redacted)):
             ids = json.loads(stored) if isinstance(stored, str) else stored
             if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
-                raise ValueError(f"fact {named} stores superseded fact ids that are not a list of strings")
-            superseded.update(ids)
-        return None, superseded
+                raise ValueError(f"fact {fact_id} stores superseded fact ids that are not a list of strings")
+            redacted[fact_id].update(ids)
+    return held
 
-    return resolve_key(fact_id, holder)
+
+#: `key_histories`' read up to its condition on `f.conflict_key`, for both backends: the columns of a
+#: ledger row, then the key it is filed under.
+_KEY_HISTORIES_SQL = (
+    f"SELECT {', '.join('l.' + name.strip() for name in LEDGER_COLUMNS.split(','))}, f.conflict_key "
+    f"FROM {CURRENT_EVENTS_TABLE} f LEFT JOIN {FACT_LEDGER_TABLE} l "
+    "ON l.event_id = f.event_id AND l.tenant_id = f.tenant_id WHERE f.tenant_id = {p} AND f.conflict_key "
+)
+_KEY_HISTORIES_ORDER = " ORDER BY l.created_at, l.event_id"
+
+
+def _histories(
+    keys: Sequence[str], rows: Iterable[tuple[Any, ...]], decode: Callable[[tuple[Any, ...]], FactEvent]
+) -> dict[str, list[FactEvent]] | None:
+    """The rows `_KEY_HISTORIES_SQL` read, by key; None when a filed event is not in the ledger."""
+    histories: dict[str, list[FactEvent]] = {key: [] for key in keys}
+    for row in rows:
+        if row[0] is None:
+            return None
+        histories[row[-1]].append(decode(row[:-1]))
+    return histories
 
 
 class SQLiteTables:
@@ -469,16 +525,18 @@ class SQLiteTables:
         return [decode_ledger_row(row) for row in found]
 
     def key_events(self, key: str) -> list[FactEvent] | None:
-        rows = self._conn.execute(
-            f"SELECT {', '.join('l.' + name.strip() for name in LEDGER_COLUMNS.split(','))}, "
-            f"f.event_id FROM {CURRENT_EVENTS_TABLE} f LEFT JOIN {FACT_LEDGER_TABLE} l "
-            "ON l.event_id = f.event_id AND l.tenant_id = f.tenant_id "
-            "WHERE f.tenant_id = ? AND f.conflict_key = ? ORDER BY l.created_at, l.event_id",
-            (self.tenant_id, key),
-        ).fetchall()
-        if any(row[0] is None for row in rows):
-            return None
-        return [decode_ledger_row(row[:-1]) for row in rows]
+        histories = self.key_histories([key])
+        return None if histories is None else histories[key]
+
+    def key_histories(self, keys: Sequence[str]) -> dict[str, list[FactEvent]] | None:
+        rows: list[tuple[Any, ...]] = []
+        for start in range(0, len(keys), _SQLITE_BATCH):
+            batch = keys[start:start + _SQLITE_BATCH]
+            rows.extend(self._conn.execute(
+                _KEY_HISTORIES_SQL.format(p="?") + f"IN ({_placeholders(len(batch))})" + _KEY_HISTORIES_ORDER,
+                (self.tenant_id, *batch),
+            ).fetchall())
+        return _histories(keys, rows, decode_ledger_row)
 
     def filed(self, event_ids: Sequence[str]) -> set[str]:
         ids = list(event_ids)
@@ -492,10 +550,15 @@ class SQLiteTables:
             ).fetchall())
         return out
 
-    def named_key(self, fact_id: str) -> tuple[bool, str | None]:
-        return _ledger_key(
-            lambda sql, named: self._conn.execute(sql.format(p="?"), (self.tenant_id, named)).fetchall(), fact_id
-        )
+    def held_facts(self, fact_ids: Sequence[str]) -> dict[str, HeldFact | None]:
+        def read(sql: str, ids: Sequence[str]) -> Iterator[tuple[Any, ...]]:
+            for start in range(0, len(ids), _SQLITE_BATCH):
+                batch = ids[start:start + _SQLITE_BATCH]
+                yield from self._conn.execute(
+                    sql.format(p="?", ids=f"IN ({_placeholders(len(batch))})"), (self.tenant_id, *batch)
+                ).fetchall()
+
+        return _held_facts(read, fact_ids)
 
     def file(self, rows: Sequence[FiledRow]) -> None:
         self._conn.executemany(
@@ -515,16 +578,17 @@ class SQLiteTables:
             ],
         )
 
-    def write_key(self, key: str, projection: KeyProjection) -> None:
-        self._conn.execute(
-            f"DELETE FROM {CURRENT_TABLE} WHERE tenant_id = ? AND conflict_key = ?", (self.tenant_id, key)
-        )
-        self.add_intervals({key: projection})
-        self._conn.execute(
-            f"UPDATE {CURRENT_EVENTS_TABLE} SET live = 0 WHERE tenant_id = ? AND conflict_key = ? AND live = 1",
-            (self.tenant_id, key),
-        )
-        live = sorted(projection.live)
+    def write_keys(self, projections: Mapping[str, KeyProjection]) -> None:
+        keys = list(projections)
+        for start in range(0, len(keys), _SQLITE_BATCH):
+            batch = keys[start:start + _SQLITE_BATCH]
+            chosen = f"tenant_id = ? AND conflict_key IN ({_placeholders(len(batch))})"
+            self._conn.execute(f"DELETE FROM {CURRENT_TABLE} WHERE {chosen}", (self.tenant_id, *batch))
+            self._conn.execute(
+                f"UPDATE {CURRENT_EVENTS_TABLE} SET live = 0 WHERE {chosen} AND live = 1", (self.tenant_id, *batch)
+            )
+        self.add_intervals(projections)
+        live = sorted(event_id for projection in projections.values() for event_id in projection.live)
         for start in range(0, len(live), _SQLITE_BATCH):
             batch = live[start:start + _SQLITE_BATCH]
             self._conn.execute(
@@ -628,16 +692,15 @@ class PostgresTables:
         return [_event_from_row(row) for row in rows]
 
     def key_events(self, key: str) -> list[FactEvent] | None:
-        columns = ", ".join("l." + name.strip() for name in LEDGER_COLUMNS.split(","))
+        histories = self.key_histories([key])
+        return None if histories is None else histories[key]
+
+    def key_histories(self, keys: Sequence[str]) -> dict[str, list[FactEvent]] | None:
         rows = self._conn.execute(
-            f"SELECT {columns}, f.event_id FROM {CURRENT_EVENTS_TABLE} f "
-            f"LEFT JOIN {FACT_LEDGER_TABLE} l ON l.event_id = f.event_id AND l.tenant_id = f.tenant_id "
-            "WHERE f.tenant_id = %s AND f.conflict_key = %s ORDER BY l.created_at, l.event_id",
-            (self.tenant_id, key),
+            _KEY_HISTORIES_SQL.format(p="%s") + "= ANY(%s::text[])" + _KEY_HISTORIES_ORDER,
+            (self.tenant_id, list(keys)),
         ).fetchall()
-        if any(row[0] is None for row in rows):
-            return None
-        return [_event_from_row(row[:-1]) for row in rows]
+        return _histories(keys, rows, _event_from_row)
 
     def filed(self, event_ids: Sequence[str]) -> set[str]:
         return {str(row[0]) for row in self._conn.execute(
@@ -645,9 +708,12 @@ class PostgresTables:
             (self.tenant_id, list(event_ids)),
         ).fetchall()}
 
-    def named_key(self, fact_id: str) -> tuple[bool, str | None]:
-        return _ledger_key(
-            lambda sql, named: self._conn.execute(sql.format(p="%s"), (self.tenant_id, named)).fetchall(), fact_id
+    def held_facts(self, fact_ids: Sequence[str]) -> dict[str, HeldFact | None]:
+        return _held_facts(
+            lambda sql, ids: self._conn.execute(
+                sql.format(p="%s", ids="= ANY(%s::text[])"), (self.tenant_id, list(ids))
+            ).fetchall(),
+            fact_ids,
         )
 
     def file(self, rows: Sequence[FiledRow]) -> None:
@@ -675,15 +741,18 @@ class PostgresTables:
                     rows,
                 )
 
-    def write_key(self, key: str, projection: KeyProjection) -> None:
+    def write_keys(self, projections: Mapping[str, KeyProjection]) -> None:
+        keys = list(projections)
         self._conn.execute(
-            f"DELETE FROM {CURRENT_TABLE} WHERE tenant_id = %s AND conflict_key = %s", (self.tenant_id, key)
+            f"DELETE FROM {CURRENT_TABLE} WHERE tenant_id = %s AND conflict_key = ANY(%s::text[])",
+            (self.tenant_id, keys),
         )
-        self.add_intervals({key: projection})
+        self.add_intervals(projections)
+        live = sorted(event_id for projection in projections.values() for event_id in projection.live)
         self._conn.execute(
-            f"UPDATE {CURRENT_EVENTS_TABLE} SET live = (event_id = ANY(%s::text[])) "
-            "WHERE tenant_id = %s AND conflict_key = %s AND live IS DISTINCT FROM (event_id = ANY(%s::text[]))",
-            (sorted(projection.live), self.tenant_id, key, sorted(projection.live)),
+            f"UPDATE {CURRENT_EVENTS_TABLE} SET live = (event_id = ANY(%s::text[])) WHERE tenant_id = %s "
+            "AND conflict_key = ANY(%s::text[]) AND live IS DISTINCT FROM (event_id = ANY(%s::text[]))",
+            (live, self.tenant_id, keys, live),
         )
 
     def set_replay(self, reason: str) -> None:
@@ -756,7 +825,7 @@ class PostgresTables:
     def lock_tenant(self, *, exclusive: bool) -> None:
         function = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
         self._conn.execute(
-            f"SELECT {function}(hashtextextended(%s, 0))", (f"fact-current\x1f{self.tenant_id}",)
+            f"SELECT {function}(hashtextextended(%s, 0))", (fact_current_lock(self.tenant_id),)
         )
 
 
@@ -850,7 +919,7 @@ class CurrentFactsStatus:
 
     @property
     def current(self) -> bool:
-        return self.ledger_events == self.filed_events and self.mode != "replay"
+        return _tables_answer(self.ledger_events, self.filed_events, self.mode)
 
     def to_payload(self) -> dict[str, object]:
         return {
@@ -875,6 +944,8 @@ class PostgresCurrentFacts:
     def __init__(self, dsn: str, *, tenant_id: str, statement_timeout_ms: int = 60000) -> None:
         if not dsn or not tenant_id:
             raise ValueError("dsn and tenant_id must be non-empty")
+        if statement_timeout_ms < 1:
+            raise ValueError("statement_timeout_ms must be positive")
         self.dsn = dsn
         self.tenant_id = tenant_id
         self.statement_timeout_ms = statement_timeout_ms
@@ -911,7 +982,7 @@ class PostgresCurrentFacts:
     def purge(self) -> None:
         """Delete the tenant's rows: reads replay until `rebuild`.
 
-        `recall_forget`'s redaction (`recall.fact_redaction`) rewrites event ids, fact ids and
+        A redaction (`recall.fact_redaction`) rewrites event ids, fact ids and
         payloads in place, so the rows naming the old ones go in the same transaction:
         `recall.fact_redaction._rebuild_pg_current_facts` rebuilds them there with
         `rebuild_tables`. `purge_in` and `rebuild_in` take a caller's connection; nothing in the
@@ -952,8 +1023,11 @@ class PostgresCurrentFacts:
 class SQLiteCurrentFacts:
     """`PostgresCurrentFacts` for a SQLite file that holds the ledger, on a connection it is given.
 
-    The lite store hands its own connection and lock (`recall.lite.facts`); every method runs in
-    one `BEGIN IMMEDIATE` transaction the caller's `write` opens.
+    `recall provenance rebuild` builds it on a lite store's file. `materialize`, `reconcile`,
+    `rebuild` and `purge` each write in one transaction: the one the caller's `write` opens, else a
+    `BEGIN IMMEDIATE` of their own. `verify` reads in one transaction, its own or the caller's open
+    one. `status` opens none, so outside a caller's transaction its two reads can see different
+    states of the file. `verify` and `status` also work on a read only connection.
     """
 
     materializes = MATERIALIZED_EVENT_TYPES

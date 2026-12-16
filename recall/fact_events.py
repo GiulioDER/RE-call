@@ -1,7 +1,8 @@
 """The fact ledger's event vocabulary: decision codes, canonical identity and the event row.
 
-Moved verbatim out of `recall.provenance_controller`, which re-exports every name, so both
-import paths give the same objects. It imports nothing from the controller or the projections.
+Moved verbatim out of `recall.provenance_controller`, which re-exports every moved name, so both
+import paths give the same objects; `FACT_VALUE_EVENT_TYPES` was added here. It imports nothing
+from the controller or the projections.
 """
 from __future__ import annotations
 
@@ -84,6 +85,10 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
+#: The event types whose fact value a redaction erases, leaving its marker in the value's place.
+FACT_VALUE_EVENT_TYPES = frozenset({"asserted", "rejected", "abstained"})
+
+
 @dataclass(frozen=True)
 class FactEvent:
     """One immutable ledger row.
@@ -91,9 +96,10 @@ class FactEvent:
     `event_type` is one of `asserted` (an application; its `decision_code` is APPLIED, or
     DUPLICATE for a new application of a fact already in force), `superseded` (the receipt of
     a successor retiring `supersedes_fact_ids`), `retracted` (a forget or gc took every memo the
-    fact rested on), `withdrawn` (a withdraw gave a superseded value back), `rejected` and
-    `abstained` (refusals, coded by `decision_code`). `lease_token` is set only on an event an
-    outbox `claim` handed out, and names that lease.
+    fact rested on), `withdrawn` (the memo behind an assertion was withdrawn as a mistake,
+    so that assertion is taken back), `rejected` and `abstained` (refusals, coded by
+    `decision_code`). `lease_token` is set only on an event an outbox `claim` handed out, and
+    names that lease.
     """
 
     event_id: str
@@ -103,6 +109,8 @@ class FactEvent:
     fact: AtomicFact | None
     fact_id: str | None
     evidence_cards: tuple[EvidenceCard, ...]
+    #: On `asserted` and `superseded`, the facts the successor retires; on `retracted` and
+    #: `withdrawn`, the fact taken back.
     supersedes_fact_ids: tuple[str, ...]
     request_id: str
     writer: str
@@ -111,6 +119,7 @@ class FactEvent:
     controller_version: int
     created_at: datetime
     lease_token: str | None = None
-    #: Set when `recall_forget` erased this event's fact value (`recall.fact_redaction`): `fact` is
-    #: then None and `fact_id` the fresh id the redaction gave it, so its retraction still pairs.
+    #: Set when a redaction (`recall_forget`, `recall_withdraw` or `recall provenance erase`) erased
+    #: this event's fact value (`recall.fact_redaction`): `fact` is then None and `fact_id` the fresh
+    #: id the redaction gave it, so its retraction still pairs.
     redaction_id: str | None = None

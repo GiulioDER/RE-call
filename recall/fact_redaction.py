@@ -48,6 +48,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from recall.fact_events import FACT_VALUE_EVENT_TYPES
 from recall.fact_ledger import (
     FACT_LEDGER_TABLE,
     SUPERSESSION_EVENT_SUFFIX,
@@ -80,8 +81,6 @@ RECEIPTS_TABLE = "recall_idempotency_receipts"
 REDACTION_WRITER = "recall_forget"
 TENANT_ERASE_WRITER = "recall_provenance_erase"
 REASONS = frozenset({"forget", "tenant_erase"})
-#: The event types that hold a fact value: an application, a refusal, an abstention.
-_HOLDERS = frozenset({"asserted", "rejected", "abstained"})
 #: The events whose request id names the assertion they take back, by its event id; their own
 #: event id is `decision_event_id` of that request id (`recall.fact_ledger.retraction_ids`,
 #: `withdrawal_ids`), so both follow a renamed assertion.
@@ -315,7 +314,7 @@ def _erased_values(
     one with a card erased now whose every card is erased now or was before."""
     holders: dict[str, list[LedgerRow]] = {}
     for row in rows:
-        value = _value_id(row) if row.event_type in _HOLDERS else None
+        value = _value_id(row) if row.event_type in FACT_VALUE_EVENT_TYPES else None
         if value is not None:
             holders.setdefault(value, []).append(row)
     erased_facts: list[str] = []
@@ -469,6 +468,8 @@ class PostgresFactRedactor:
     ) -> None:
         if not ledger_dsn or not tenant_id:
             raise ValueError("dsn and tenant_id must be non-empty")
+        if statement_timeout_ms < 1:
+            raise ValueError("statement_timeout_ms must be positive")
         self.dsn = ledger_dsn
         self.card_dsn = card_dsn or ledger_dsn
         self.tenant_id = tenant_id

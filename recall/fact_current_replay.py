@@ -6,6 +6,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from recall.fact_events import FACT_VALUE_EVENT_TYPES
 from recall.fact_projection import _EARLIEST, _LATEST
 from recall.provenance_controller import (
     FactEvent,
@@ -25,23 +26,23 @@ IntervalRow = tuple[str, str, datetime, datetime]
 class KeyProjection:
     """What one conflict key's history puts in the tables."""
 
-    #: `FactSupersession.in_force` of every applied, unretracted assertion, one row per interval,
-    #: cut as `project_key` says.
+    #: `FactSupersession.in_force` of every applied assertion that no retraction or withdrawal takes
+    #: back (`retracted_keys`), one row per interval, cut as `project_key` says.
     intervals: tuple[IntervalRow, ...]
-    #: The assertions no retraction names, DUPLICATE ones included: what `absent_fact_ids` and
-    #: `live_sources` read a fact's cards from.
+    #: The assertions no retraction or withdrawal takes back (`retracted_keys`), DUPLICATE ones
+    #: included: what `absent_fact_ids` and `live_sources` read a fact's cards from.
     live: frozenset[str]
 
 
 def project_key(events: Sequence[FactEvent]) -> KeyProjection:
     """The rows of one conflict key, from its events in ledger order, by `project_current`'s rule.
 
-    `project_current` lists an assertion at `now` when it asserts its fact, is not retracted and
-    `now` lies in its window and outside every window that hides it; the last two are
-    `FactSupersession.in_force`, so the intervals here hold exactly the instants it is listed at,
-    before the per-fact dedupe and the served check a read applies (`current_view`). Each is cut
-    to the range from `_EARLIEST` up to, not including, `_LATEST`, and one wholly outside it is left
-    out.
+    `project_current` lists an assertion at `now` when it asserts its fact, no retraction or
+    withdrawal takes it back and `now` lies in its window and outside every window that hides it;
+    the last two are `FactSupersession.in_force`, so the intervals here hold exactly the instants it
+    is listed at, before the per-fact dedupe and the served check a read applies (`current_view`).
+    Each is cut to the range from `_EARLIEST` up to, not including, `_LATEST`, and one wholly outside
+    it is left out.
     """
     index = fact_supersession(events)
     retracted = retracted_keys(events)
@@ -62,12 +63,14 @@ def project_key(events: Sequence[FactEvent]) -> KeyProjection:
 
 
 #: Given a fact id an event names: whether the ledger holds it, and its conflict key. A fact whose
-#: value `recall_forget`'s redaction erased has none of its own; it answers the key of the facts it
+#: value a redaction erased has none of its own; it answers the key of the facts it
 #: superseded (`resolve_key`), or None when it bears on no key.
 NamedKey = Callable[[str], tuple[bool, str | None]]
-#: What the ledger holds of a fact id: None when nothing, else its value's conflict key (None when
-#: the value is redacted) and the fact ids its redacted assertions supersede.
-FactHolder = Callable[[str], tuple[str | None, Collection[str]] | None]
+#: What the ledger holds of a fact: its value's conflict key (None when the value is redacted) and
+#: the fact ids its redacted assertions supersede.
+HeldFact = tuple[str | None, Collection[str]]
+#: Given a fact id, its `HeldFact`; None when the ledger holds nothing of it.
+FactHolder = Callable[[str], HeldFact | None]
 
 
 def resolve_key(fact_id: str, holder: FactHolder) -> tuple[bool, str | None]:
@@ -149,10 +152,6 @@ FiledRow = tuple[str, str | None, str | None, str, bool]
 StoredInterval = tuple[str, str, str, datetime | None, datetime | None]
 
 
-#: The event types that hold a fact value, and so may hold a redaction marker instead.
-_VALUE_HOLDERS = frozenset({"asserted", "rejected", "abstained"})
-
-
 @dataclass(frozen=True)
 class DerivedTables:
     """What a tenant's whole ledger puts in the tables: what `rebuild_tables` writes."""
@@ -186,13 +185,13 @@ def derive_tables(events: Sequence[FactEvent]) -> DerivedTables:
             continue
         if event.fact is not None:
             named.setdefault(event.fact_id, fact_conflict_key(event.fact))
-        elif event.event_type in _VALUE_HOLDERS:
+        elif event.event_type in FACT_VALUE_EVENT_TYPES:
             superseded = redacted.setdefault(event.fact_id, set())
             if event.event_type == "asserted":
                 superseded.update(event.supersedes_fact_ids)
     resolved: dict[str, str | None] = {}
 
-    def holder(fact_id: str) -> tuple[str | None, Collection[str]] | None:
+    def holder(fact_id: str) -> HeldFact | None:
         if fact_id in named:
             return named[fact_id], ()
         if fact_id in resolved:
