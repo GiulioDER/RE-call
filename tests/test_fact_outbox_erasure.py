@@ -703,6 +703,43 @@ def test_a_postgres_erase_during_a_delivery_pass_skips_only_its_event(pg: Backen
     _pass_with_an_erase(outbox, pg.tenant, door, city, lambda: forget_memory(pg.store, ["a.md"]), fails=fails)
 
 
+def _offered_around_an_erase(
+    outbox: PostgresMaterializationOutbox | SQLiteMaterializationOutbox, tenant: str, erase: Callable[[], object],
+) -> tuple[int, int]:
+    """Erase while the first claimed event is delivered: (events offered, events counted)."""
+
+    class Erasing(_Sink):
+        def materialize(self, event: FactEvent) -> None:
+            super().materialize(event)
+            if len(self.offered) == 1:
+                erase()
+
+    sink = Erasing()
+    delivered = MaterializationRecovery(tenant_id=tenant, outbox=outbox, materializer=sink).run_once()
+    return len(sink.offered), delivered
+
+
+def test_a_claimed_event_erased_before_its_turn_is_not_delivered(lite: Backend) -> None:
+    """Red proof: `red_proofs.toml#materialization-pass-delivers-an-event-erased-since-the-claim`."""
+    _queue_fact(lite, DOOR, "a.md")
+    _queue_fact(lite, CITY, "k.md")
+    with _queue(lite) as outbox:
+        around = _offered_around_an_erase(outbox, "t", lambda: _erase(lite, None))
+    assert around == (1, 0), f"(offered, counted): {around}"
+
+
+@requires_db
+def test_a_claimed_postgres_event_erased_before_its_turn_is_not_delivered(pg: Backend) -> None:
+    """Red proof: `red_proofs.toml#materialization-pass-delivers-an-event-erased-since-the-claim`."""
+    _apply(pg, DOOR, "a.md")
+    _apply(pg, CITY, "k.md")
+    outbox = _pg_queue(pg)
+    for name in ("a.md", "k.md"):
+        outbox.enqueue(_event(pg, name))
+    around = _offered_around_an_erase(outbox, pg.tenant, lambda: _erase_tenant(pg))
+    assert around == (1, 0), f"(offered, counted): {around}"
+
+
 def test_a_lease_lost_to_another_worker_still_stops_the_pass(lite: Backend) -> None:
     """Red proof: `red_proofs.toml#materialization-pass-hides-a-lost-lease`."""
     _queue_fact(lite, CITY, "k.md")

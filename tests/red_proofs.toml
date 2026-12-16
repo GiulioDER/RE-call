@@ -12056,6 +12056,22 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "materialization-pass-delivers-an-event-erased-since-the-claim"
+label = "a delivery pass sends a claimed event whose value was erased before its turn"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.run_once"
+find = '''
+            if self.outbox.status(event.event_id) is None:
+                continue  # erased since the claim, whose snapshot still holds the value
+'''
+replace = ''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_claimed_event_erased_before_its_turn_is_not_delivered",
+    "tests/test_fact_outbox_erasure.py::test_a_claimed_postgres_event_erased_before_its_turn_is_not_delivered",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "materialization-pass-hides-a-lost-lease"
 label = "a delivery pass hides a lease another worker took over"
 target = "recall/provenance_ledger.py"

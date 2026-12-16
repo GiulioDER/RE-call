@@ -345,6 +345,8 @@ class MaterializationRecovery:
             raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
         delivered = 0
         for event in self.outbox.claim(tenant_id=self.tenant_id, limit=limit, now=now):
+            if self.outbox.status(event.event_id) is None:
+                continue  # erased since the claim, whose snapshot still holds the value
             try:
                 try:
                     self.materializer.materialize(event)
@@ -363,7 +365,7 @@ class MaterializationRecovery:
                 )
                 delivered += 1
             except ValueError:
-                # An erase after the claim took this event away; the rest of the batch still goes out.
+                # An erase during the delivery took this event away; the rest of the batch still goes out.
                 if self.outbox.status(event.event_id) is not None:
                     raise
         return delivered
