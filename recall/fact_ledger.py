@@ -50,7 +50,6 @@ from recall.fact_projection import (
 from recall.provenance_controller import (
     CONTROLLER_POLICY_VERSION,
     CONTROLLER_SCHEMA_VERSION,
-    MAX_OUTBOX_CLAIM_LIMIT,
     MAX_OUTBOX_ERROR_CHARS,
     DecisionCode,
     FactEvent,
@@ -77,6 +76,7 @@ from recall.provenance_controller import (
 )
 from recall.schema import FACT_LEDGER_APPEND_FUNCTION, FACT_MATERIALIZATION_APPEND_FUNCTION
 from recall.provenance_json import encode_jsonb
+from recall.provenance_ledger import check_claim_limit
 from recall.types import AtomicFact, EvidenceCard
 
 
@@ -793,8 +793,7 @@ class PostgresMaterializationOutbox:
     ) -> tuple[FactEvent, ...]:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
-        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+        check_claim_limit(limit)
         moment = _as_utc(now or datetime.now(UTC)).astimezone(UTC)
         with self._connections.borrow() as conn, conn.transaction():
             where = (

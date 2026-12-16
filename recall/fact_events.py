@@ -10,7 +10,7 @@ import hashlib
 import json
 import math
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -125,3 +125,17 @@ class FactEvent:
     #: this event's fact value (`recall.fact_redaction`): `fact` is then None and `fact_id` the fresh
     #: id the redaction gave it, so its retraction still pairs.
     redaction_id: str | None = None
+
+
+def refuse_foreign_cards(
+    event_type: str, tenant_id: str, generation_id: str, cards: Iterable[EvidenceCard]
+) -> None:
+    """Refuse an event that brings a card of another tenant or generation into a ledger.
+
+    PostgreSQL's `recall_append_fact_ledger_event` refuses a `retracted` event's too. That event only
+    copies its assertion's cards, and a SQLite file written before this check may hold a foreign one:
+    refused here, its memo could never be forgotten."""
+    if event_type != "retracted" and any(
+        card.tenant_id != tenant_id or card.generation_id != generation_id for card in cards
+    ):
+        raise ValueError("evidence card tenant or generation mismatch")

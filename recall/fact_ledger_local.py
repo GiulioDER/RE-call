@@ -27,15 +27,14 @@ from recall.fact_ledger_records import (
     decode_ledger_row,
     queued_json,
     refuse_erased_event,
-    refuse_foreign_cards,
     sqlite_ledger_event,
 )
 from recall.provenance_controller import (
-    MAX_OUTBOX_CLAIM_LIMIT,
     MAX_OUTBOX_ERROR_CHARS,
     InMemoryFactLedger,
     LedgerApplyResult,
 )
+from recall.provenance_ledger import check_claim_limit
 from recall.types import AtomicFact
 
 
@@ -183,7 +182,6 @@ class SQLiteFactLedger(InMemoryFactLedger):
 
     def _persist_in_transaction(self, events: tuple[FactEvent, ...]) -> None:
         for event in events:
-            refuse_foreign_cards(event.event_type, event.tenant_id, event.generation_id, event.evidence_cards)
             self._conn.execute(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)
             self._conn.execute(
                 "INSERT INTO recall_fact_ledger_events "
@@ -360,8 +358,7 @@ class InMemoryMaterializationOutbox:
     ) -> tuple[FactEvent, ...]:
         if not isinstance(tenant_id, str) or not tenant_id:
             raise ValueError("outbox tenant must be non-empty")
-        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+        check_claim_limit(limit)
         moment = _as_utc(now or datetime.now(UTC)).astimezone(UTC)
         with self._lock:
             selected: list[FactEvent] = []
@@ -503,8 +500,7 @@ class SQLiteMaterializationOutbox:
             limit = kwargs.get("limit", 100)
             if tenant_id != self.tenant_id:
                 raise ValueError("outbox tenant mismatch")
-            if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-                raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+            check_claim_limit(limit)
             moment = _as_utc(kwargs.get("now") or datetime.now(UTC)).astimezone(UTC)
             with _immediate_transaction(self._conn):
                 params: list[Any] = [self.tenant_id]

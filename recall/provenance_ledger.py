@@ -27,6 +27,14 @@ MAX_PROVENANCE_IDENTIFIER_CHARS = 256
 MAX_PROVENANCE_REQUEST_BYTES = 64 * 1024
 #: The most outbox events one `MaterializationRecovery` pass claims.
 MAX_OUTBOX_CLAIM_LIMIT = 1000
+
+
+def check_claim_limit(limit: object) -> None:
+    """Refuse a claim size outside 1 to `MAX_OUTBOX_CLAIM_LIMIT`, and a bool, which is an int and reads as 1."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
+        raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+
+
 #: The longest delivery error an outbox row keeps.
 MAX_OUTBOX_ERROR_CHARS = 2000
 
@@ -341,8 +349,7 @@ class MaterializationRecovery:
 
     def run_once(self, *, limit: int = 100, now: datetime | None = None) -> int:
         """Deliver at most ``limit`` events and return the number marked applied."""
-        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+        check_claim_limit(limit)
         delivered = 0
         for event in self.outbox.claim(tenant_id=self.tenant_id, limit=limit, now=now):
             if self.outbox.status(event.event_id) is None:
@@ -384,8 +391,7 @@ class MaterializationRecovery:
         fact event. Event order is canonicalized so two recovery workers converge on the same
         enqueue order; the outbox claim lease still serializes actual delivery.
         """
-        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+        check_claim_limit(limit)
         wanted = getattr(self.materializer, "materializes", DEFAULT_MATERIALIZED_TYPES)
         ordered = sorted(events, key=lambda event: (_as_utc(event.created_at), event.event_id))
         for event in ordered:

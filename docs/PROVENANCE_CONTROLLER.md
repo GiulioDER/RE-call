@@ -38,7 +38,8 @@ set-valued or event predicate never conflict.
 For an offline local corpus, `recall provenance apply --sqlite-path PATH --source-root ROOT`
 uses the SQLite card and fact stores. `--source-root` is mandatory in this mode; each card source
 is resolved beneath that root and hashed again before authorization; without `--sqlite-path`,
-`--source-root` is refused, since no other path reads it. PostgreSQL remains the default
+`--source-root` is refused, since no other path reads it. `apply` creates the file; `recall provenance
+current --sqlite-path PATH` refuses one that does not exist or holds no fact ledger. PostgreSQL remains the default
 CLI backend. The MCP service uses PostgreSQL, or, on a lite `sqlite:///` store, the ledger and cards
 kept in that file (`recall.lite.facts`), with the same event ids and projection. On either managed CLI
 backend, apply honors `RECALL_SOURCE_POLICY_FILE` using the CLI caller's retrieval context.
@@ -153,7 +154,9 @@ has a downstream materializer. Delivery state is separate from the append-only f
 short leases, retry attempts, and failure diagnostics. `MaterializationRecovery.run_once()` claims
 bounded pending work and retries it without re-running fact authorization. It claims the least
 attempted events first, and the oldest first among equals, so events that keep failing do not hold
-back newer ones. A process crash after
+back newer ones. Deliveries are therefore not in ledger order: an older event that failed can arrive
+after a newer one, and a materializer must not let the later arrival win. Compare the events'
+`created_at`, or read the ledger's current facts. A process crash after
 claiming is recoverable when the lease expires. The controller enqueues and claims the event before
 calling the materializer, so a successful replay never creates a second fact event.
 An event ID names one immutable snapshot: re-enqueueing that ID with a different tenant or event
@@ -281,6 +284,9 @@ memo was forgotten. Since migration 0029, `recall_forget` (CLI, MCP, and the ass
   recoverable by enumeration.
 - A `retracted` or `withdrawn` event names its assertion by event id, and its own id hashes that
   name, so both follow the renamed assertion; a `superseded` event follows its holder.
+- A `supersession_links` entry that a surviving memo's card holds is kept as written. A memo that
+  named an erased fact by its fact id therefore still carries that id, which hashes the erased value:
+  forget that memo too. Editing it is not enough: its earlier card and its ledger event keep the id.
 - Replay receipts whose result names an erased id, or an erased memo as a whole JSON string
   value (its card name or its absolute source), are deleted; a receipt that mentions the memo
   only inside a longer string is kept (owner decision 2026-11-07). A card name counts only when
@@ -316,7 +322,10 @@ dropped, and a delivery in flight ends as a lease another worker took over: `mar
 materializer, and so may every event a worker of your own had claimed. `reconcile(ledger.events)`
 queues the rewritten event, under its new id when the value was erased, so a materializer may be
 given an event again in its redacted form. The outbox's triggers refuse every other DELETE
-statement, and every UPDATE of a queued event; they do not refuse an `INSERT OR REPLACE`. The tenant
+statement, and every UPDATE of a queued event, and skip an `INSERT OR REPLACE` of one, as the
+`recall_evidence_cards` trigger skips one of a card. A file made by an earlier release gains these two
+skips with the next event queued and the next card stored. They do not protect a row stored at rowid -1,
+which only an edit of the file makes, from an insert that names that rowid. The tenant
 erase also clears the errors of the events that stay; a forget leaves them, whatever they quote.
 
 An event whose id the ledger never held belongs to a ledger in another file: a forget or withdraw
@@ -333,8 +342,8 @@ A lite erase by 0.18.0 or earlier left the queued events as they were. Any later
 drops them: repeat an earlier one, whose memo may be gone. Do not run the tenant erase only for this,
 because it erases every fact value of the tenant for good. Delivery updates made by those releases can
 also have left copies in the file's free space: running SQLite's `VACUUM` on the file after the forget
-removes them. Neither a forget nor `recall provenance erase` reports how many queued events it drops,
-nor does the preview. An outbox in a file of its own cannot be reached: deliver what it holds before
+removes them. `recall provenance erase --yes` reports how many queued events it dropped as
+`deliveries_dropped`; its preview does not read the queue, and a forget does not report them. An outbox in a file of its own cannot be reached: deliver what it holds before
 the erase, then delete that file.
 
 A redaction that fails reports
