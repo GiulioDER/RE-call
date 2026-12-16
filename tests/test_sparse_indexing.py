@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import closing
 import gc
 
+import psycopg
 import pytest
 
 from recall.sparse import (
@@ -95,6 +96,7 @@ def test_store_sparse_vectors_writes_under_the_encoders_own_profile(make_store) 
     exists to prevent, and it produces plausible scores rather than an error.
     """
     store = make_store(64)
+    store.upsert([_chunk("a", "aardvark"), _chunk("b", "beta")], [[0.1] * 64] * 2)
     encoder = KeywordSparseEncoder({"aardvark": 7, "beta": 9})
 
     result = store_sparse_vectors(
@@ -119,6 +121,7 @@ def test_a_term_free_chunk_is_skipped_and_named_rather_than_fatal(make_store) ->
     lives at the CORPUS level, in `assert_sparse_coverage`, where an operator can act on it.
     """
     store = make_store(64)
+    store.upsert([_chunk("a", "aardvark"), _chunk("b", "!!! ???")], [[0.1] * 64] * 2)
     encoder = KeywordSparseEncoder({"aardvark": 7})
 
     result = store_sparse_vectors(store, encoder, [("a", "aardvark"), ("b", "!!! ???")])
@@ -132,6 +135,9 @@ def test_a_term_free_chunk_is_skipped_and_named_rather_than_fatal(make_store) ->
 def test_progress_reports_the_running_written_count(make_store) -> None:
     """A silent twenty minute CPU encode is indistinguishable from a hang."""
     store = make_store(64)
+    store.upsert(
+        [_chunk("a", "aardvark"), _chunk("b", "beta"), _chunk("c", "gamma")], [[0.1] * 64] * 3
+    )
     encoder = KeywordSparseEncoder({"aardvark": 7, "beta": 9, "gamma": 11})
     seen: list[int] = []
 
@@ -181,8 +187,15 @@ def test_coverage_refuses_orphans_that_cancel_missing_chunks(make_store) -> None
     """
     store = make_store(64)
     store.upsert([_chunk("a", "aardvark"), _chunk("b", "beta")], [[0.1] * 64] * 2)
-    store.upsert_sparse(PROFILE_ID, {"a": {7: 1.0}, "orphan": {9: 1.0}})
+    store.upsert_sparse(PROFILE_ID, {"a": {7: 1.0}, "b": {9: 1.0}})
     store.upsert_sparse("other-profile", {"b": {9: 1.0}})
+    # By direct SQL: the store writes no sparse row for a chunk that does not exist.
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE recall_sparse_v1 SET id = 'orphan' "
+            "WHERE chunk_table = %s AND profile_id = %s AND id = 'b'",
+            (store.table, PROFILE_ID),
+        )
     assert store.sparse_row_count(PROFILE_ID) == store.count() == 2
 
     with pytest.raises(SparseCoverageError, match="missing.*orphan"):
@@ -280,10 +293,11 @@ def test_backfill_is_idempotent(make_store) -> None:
     across two runs. Second, and the half a row count alone cannot tell apart from a regression,
     always RE-ENCODES rather than skipping ids already present: each call's own
     `SparseIndexResult.written` must report 1, because `upsert_sparse` always runs its
-    INSERT ... ON CONFLICT DO UPDATE and returns `len(rows)` whether the row was inserted or
-    updated. A hypothetical future version that silently skipped already-encoded ids would still
-    leave the row count at 1, but would report `written == 0` on the second call, which is
-    what asserting on both `written` values catches and a row-count-only assertion would not.
+    INSERT ... ON CONFLICT DO UPDATE and returns the number of rows written, counting an updated
+    row the same as an inserted one. A hypothetical future version that silently skipped
+    already-encoded ids would still leave the row count at 1, but would report `written == 0` on
+    the second call, which is what asserting on both `written` values catches and a
+    row-count-only assertion would not.
 
     Deliberately NOT resumable: skipping ids already present would need a new
     `store.sparse_ids(profile_id)`, and at the corpus sizes this serves that buys nothing.
@@ -300,14 +314,49 @@ def test_backfill_is_idempotent(make_store) -> None:
     assert store.sparse_row_count(PROFILE_ID) == 1
 
 
+@requires_db
+def test_an_erasure_does_not_wait_for_a_whole_backfill(make_store) -> None:
+    """An erasure runs between two batches of a backfill, and no erased chunk is encoded after it.
+
+    The store is on its default direct connection, which the chunk scan and the writes share.
+
+    red_proofs.toml#backfill-writes-inside-the-chunk-scan
+    """
+    store = make_store(64)
+    ids = ["a", "b", "c"]
+    store.upsert([_chunk(cid, f"{cid} aardvark") for cid in ids], [[0.1] * 64] * len(ids))
+    outcomes: list[str] = []
+
+    with PgVectorStore(TEST_DSN, dim=64, table=store.table) as eraser:
+        eraser._direct.execute("SET lock_timeout = '2s'")
+
+        class _EraseBeforeTheSecondBatch(KeywordSparseEncoder):
+            def encode(self, texts: list[str]) -> list[dict[int, float]]:
+                if len(self.batches) == 1:
+                    try:
+                        eraser.delete_tenant_data()
+                        outcomes.append("erased")
+                    except psycopg.errors.LockNotAvailable:
+                        outcomes.append("blocked")
+                return super().encode(texts)
+
+        encoder = _EraseBeforeTheSecondBatch({"aardvark": 7})
+        result = backfill_learned_sparse(store, encoder, batch_size=1)
+
+    assert outcomes == ["erased"]
+    assert encoder.batches == [1, 1], "the third chunk was erased before its batch was read"
+    assert result.written == 1
+    assert store.sparse_row_count(PROFILE_ID) == 0
+
+
 def _id_text_stream(store: PgVectorStore):
     """A caller's own streaming source: the pooled cursor, adapted to `(id, text)` pairs.
 
-    A generator FUNCTION rather than the generator EXPRESSION `backfill_learned_sparse` builds,
-    and the difference is load-bearing. Closing a genexp only drops the genexp's reference to the
-    iterator it wraps; the wrapped generator is closed only if that was the last reference, which
-    puts it back on refcounting. A generator function has its own frame, so `close()` runs this
-    `with` block's exit and the release is the language's, not the collector's.
+    A generator FUNCTION rather than a generator EXPRESSION, and the difference is load-bearing.
+    Closing a genexp only drops the genexp's reference to the iterator it wraps; the wrapped
+    generator is closed only if that was the last reference, which puts it back on refcounting. A
+    generator function has its own frame, so `close()` runs this `with` block's exit and the
+    release is the language's, not the collector's.
     """
     with closing(store.iter_chunks(batch_size=1)) as chunks:
         for chunk in chunks:
@@ -364,22 +413,10 @@ def test_a_failed_encode_closes_the_iterator_it_was_handed(make_store) -> None:
 def test_a_failed_backfill_releases_the_streaming_cursors_connection(make_store) -> None:
     """End-to-end: the real backfill path strands nothing when a caller keeps the exception.
 
-    ⚠️ What this pins, exactly, measured by mutation rather than assumed. It fails only when BOTH
-    releases are removed; either one alone satisfies it:
-
-    | code state                          | this test |
-    |-------------------------------------|-----------|
-    | both releases present               | pass      |
-    | no `store_sparse_vectors` close     | pass      |
-    | no `backfill` `closing()`           | pass      |
-    | neither (the original code)         | FAIL      |
-
-    So it is a regression guard on the OUTCOME — "the backfill leaks no connection" — and NOT a
-    guard on the backfill's own `closing()`. Nothing here can distinguish that call, because
-    `store_sparse_vectors` closing the generator expression drops the expression's only reference
-    to the cursor and CPython finalises it there and then. The redundancy is deliberate
-    defence-in-depth, not a second thing under test, and saying otherwise would make this a guard
-    that reads as protection and cannot fire.
+    This guards the outcome: a failed backfill holds no connection. The chunk scan ends before the
+    first encode, and each batch's text is read by a call that returns its connection, so no cursor
+    is open when the encoder raises. Removing the backfill's `closing()`, the close in
+    `store_sparse_vectors`, or both, therefore does not fail this test.
     `test_a_failed_encode_closes_the_iterator_it_was_handed` is what pins the consumer's close.
 
     The exception is retained in `held`, which is what makes this a test rather than a
@@ -388,8 +425,9 @@ def test_a_failed_backfill_releases_the_streaming_cursors_connection(make_store)
     retry loop that stores the failure before deciding whether to retry) that turns "the GC will
     get to it" into a connection checked out indefinitely.
 
-    `held` is dropped in `finally` before pytest captures a failure, so a RED run releases the
-    cursor and the fixture's `DROP TABLE` is not left blocking behind an idle transaction.
+    `held` is dropped in `finally` before pytest captures a failure, so a RED run releases any
+    connection the traceback still holds and the fixture's `DROP TABLE` is not left blocking behind
+    an idle transaction.
     """
     corpus = make_store(64)
     ids = ["a", "b", "c", "d"]

@@ -8,6 +8,9 @@ Runs on a host you trust, because unlike the encoder this one needs a database c
 verifies the artifact header against the profile it is about to write under, so vectors from one
 model can never land in a corpus indexed under another's name , the failure the profile column
 exists to prevent, and one that produces plausible scores rather than an error.
+
+The chunks must already be indexed in --table: a vector without one is not written, and the exit
+status is 1.
 """
 
 from __future__ import annotations
@@ -88,19 +91,27 @@ def main(argv: list[str] | None = None) -> int:
         }), flush=True)
 
     kwargs = {"tenant": args.tenant} if args.tenant else {}
-    written = 0
+    sent = written = 0
     with PgVectorStore(dsn, dim=args.dim, table=args.table, **kwargs) as store:
         for start in range(0, len(rows), args.batch_size):
             batch = dict(rows[start : start + args.batch_size])
+            sent += len(batch)
             written += store.upsert_sparse(profile_id, batch)
             print(json.dumps({"event": "progress", "written": written}), flush=True)
         total = store.sparse_row_count(profile_id)
 
-    # Report what the DATABASE holds, not what this process believes it sent. The two differ
-    # whenever an upsert collided on an id already present, and the stored count is the number
-    # that decides whether the retriever will answer.
-    print(json.dumps({"event": "done", "sent": written, "rows_in_table": total}), flush=True)
-    return 0
+    skipped = sent - written
+    print(json.dumps({
+        "event": "done", "sent": sent, "written": written, "skipped": skipped,
+        "rows_in_table": total,
+    }), flush=True)
+    if skipped:
+        print(
+            f"{skipped} vectors had no chunk in {args.table} for the tenant and were not written; "
+            "index the corpus there first",
+            file=sys.stderr,
+        )
+    return 1 if skipped else 0
 
 
 if __name__ == "__main__":

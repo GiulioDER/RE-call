@@ -89,7 +89,7 @@ def test_erasure_retains_the_claim_of_the_deleted_row_version(
             assert updater.supersession_map() == {"c.md": "b.md"}, "the competing update did not commit"
             commits += 1
 
-        real_with_retry = eraser._with_retry
+        real_with_retry = eraser._with_read_committed_transaction
 
         def coordinated(operation_body: Callable[[Any], Any]) -> Any:
             return real_with_retry(
@@ -99,7 +99,7 @@ def test_erasure_retains_the_claim_of_the_deleted_row_version(
         # The proxy delegates transactions, cursors and all results unchanged. Only this handle
         # is wrapped, so the updater uses its own real connection and commits before DELETE.
         with monkeypatch.context() as patch:
-            patch.setattr(eraser, "_with_retry", coordinated)
+            patch.setattr(eraser, "_with_read_committed_transaction", coordinated)
             if operation == "delete_sources":
                 removed = eraser.delete_sources(["/corpus/b.md"])
             else:

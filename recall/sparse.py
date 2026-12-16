@@ -8,7 +8,7 @@ Retrieval", arXiv:2109.10086, 2021.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
@@ -425,8 +425,8 @@ def store_sparse_vectors(
     `progress` receives the running written count after each batch, so a caller can print
     something during a CPU encode that takes tens of minutes.
 
-    The iterator is CLOSED on the way out, and that matters most on the failing path. `items` is
-    routinely a generator over `store.iter_chunks()`, a server-side cursor holding one pooled
+    The iterator is CLOSED on the way out, and that matters most on the failing path. `items` may
+    be a generator over `store.iter_chunks()`, a server-side cursor holding one pooled
     connection open inside a transaction for its whole scan. If `encoder.encode` or
     `store.upsert_sparse` raises mid-batch, a bare `for` loop abandons that generator suspended
     mid-yield, still holding the connection, and cleanup falls to CPython refcounting finalising
@@ -438,7 +438,7 @@ def store_sparse_vectors(
 
     This belongs at this level because this function is the ACTUAL consumer: it is what advances
     the iterator, so it is what owes it a close. A caller wrapping its own generator is welcome
-    to, and `backfill_learned_sparse` does, but that protects only that caller.
+    to, but that protects only that caller.
     """
     batch_size = _validated_batch_size(batch_size)
 
@@ -557,8 +557,9 @@ def backfill_learned_sparse(
     """Encode every chunk already in `store` into the learned sparse sidecar.
 
     This is the path that reaches corpora indexed before `Indexer` could write the sidecar, which
-    is every corpus that exists today. It streams `store.iter_chunks()`, a server-side cursor
-    that excludes the dense vector, so a corpus larger than memory is fine.
+    is every corpus that exists today. It collects the chunk ids through `store.iter_chunks()`, a
+    server-side cursor that excludes the dense vector, then reads the text one batch at a time, so
+    a corpus larger than memory is fine.
 
     `batch_size` is validated ONCE, here, and the single validated value is then both the cursor's
     FETCH size and the encode batch. It used to be clamped with `max(batch_size, 1)` for the
@@ -572,36 +573,26 @@ def backfill_learned_sparse(
     store does not have, and at the corpus sizes this serves it would buy nothing. That is a
     decision, not an oversight.
 
-    `store.iter_chunks()` holds a pool-borrowed connection open inside an explicit
-    `conn.transaction()`, with a named server-side cursor bound to it, for the entire life of the
-    generator. This is the one call site that drives that generator through fallible work,
-    `encoder.encode` and `store.upsert_sparse`, rather than materialising it or reading plain
-    attributes. If either raises mid-batch, the generator would otherwise be abandoned mid-yield,
-    still holding its transaction and its pooled connection open, reclaimed only whenever CPython
-    happens to garbage-collect it, which is not promptly once a traceback is retained anywhere up
-    the stack. `closing` forces the generator's own cleanup (rolling back the transaction and
-    releasing the connection) on the way out, success or failure, so this function owns the
-    resource it created instead of leaving that to its caller.
-
-    On the connection mode `PgVectorStore` itself recommends as the default (no `pool_size`, no
-    `shared_pool`), that held connection is the SAME one `store.upsert_sparse` writes through:
-    `_with_retry` runs each write directly on `self._direct`, which is the very connection
-    `iter_chunks()` is holding inside its open `conn.transaction()`. So on that path the writes do
-    not commit independently, they JOIN the reader's transaction: this whole function, the read
-    cursor and every write it drives, is ONE all-or-nothing transaction held open for the duration
-    of the encode. A failure on chunk 900 of 1000 rolls back chunks 1 through 899 as well, not
-    only the batch that failed. (Pooled and shared-pool stores borrow a SEPARATE connection per
-    `upsert_sparse` call, so this does not apply there.)
+    The chunk scan ends before the first encode. `store.iter_chunks()` holds a transaction open
+    for the life of its generator, and on the default connection mode (no `pool_size`, no
+    `shared_pool`) `store.upsert_sparse` writes through that same connection, so a write made
+    while the scan is open joins its transaction and keeps the lock it holds against erasures
+    until the whole encode ends. Each batch therefore commits, and releases that lock, on its own.
+    A failure on chunk 900 of 1000 keeps the batches written before it, and a chunk erased before
+    its batch is read is not encoded.
     """
     batch_size = _validated_batch_size(batch_size)
     with closing(store.iter_chunks(batch_size=batch_size)) as chunks:
-        return store_sparse_vectors(
-            store,
-            encoder,
-            ((chunk.id, chunk.text) for chunk in chunks),
-            batch_size=batch_size,
-            progress=progress,
-        )
+        ids = [chunk.id for chunk in chunks]
+
+    def _items() -> Iterator[tuple[str, str]]:
+        for start in range(0, len(ids), batch_size):
+            for chunk in store.chunks_by_ids(ids[start : start + batch_size]).values():
+                yield chunk.id, chunk.text
+
+    return store_sparse_vectors(
+        store, encoder, _items(), batch_size=batch_size, progress=progress
+    )
 
 
 #: What BERT-base fp32 inference needs with headroom for activations at batch 32. Stated as a
