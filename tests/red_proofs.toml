@@ -10834,10 +10834,10 @@ recorded = "2026-12-10"
 id = "lessons-names-files-by-the-dependency-rule"
 label = "a claim looks its memo's state up by a copy of the file rule the states are keyed by"
 target = "recall/lessons.py"
-symbol = "claim_records"
-find = "source = source_file(chunk)"
+symbol = "_named_claims"
+find = "source = key_for(chunk)"
 replace = "source = str(chunk.metadata.get(\"file\") or chunk.source)"
-tests = ["tests/test_lessons.py::test_claims_are_named_by_the_current_state_projections_file_rule"]
+tests = ["tests/test_lessons.py::test_claims_are_named_by_the_current_state_projections_file_rule", "tests/test_lessons.py::test_each_roots_claim_keeps_its_own_state", "tests/test_lessons.py::test_a_live_rule_two_roots_hold_is_not_retired"]
 recorded = "2026-12-15"
 
 [[proof]]
@@ -10845,10 +10845,20 @@ id = "lessons-names-hits-by-the-dependency-rule"
 label = "a ranked hit looks its claim up by a copy of the file rule the claims are keyed by"
 target = "recall/lessons.py"
 symbol = "task_lessons"
-find = "source = source_file(hit.chunk)"
+find = "source = key_for(hit.chunk)"
 replace = "source = str(hit.chunk.metadata.get(\"file\") or hit.chunk.source)"
-tests = ["tests/test_lessons.py::test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule"]
+tests = ["tests/test_lessons.py::test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule", "tests/test_lessons.py::test_a_hit_finds_its_own_roots_claim"]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "lessons-one-root-keeps-its-path"
+label = "a claim is named by its absolute source even when one root alone holds its path"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "source = key_for(chunk)"
+replace = "source = chunk.source"
+tests = ["tests/test_lessons.py::test_a_path_one_root_holds_keeps_its_root_relative_name"]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "lessons-only-established-rules"

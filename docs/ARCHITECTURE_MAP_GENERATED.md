@@ -908,7 +908,7 @@ They are observations, not automatic failures.
 | `recall.integrations` | 1 | 6 |
 | `recall.integrations.langchain` | 10 | 236 |
 | `recall.integrations.llamaindex` | 10 | 236 |
-| `recall.lessons` | 5 | 38 |
+| `recall.lessons` | 4 | 38 |
 | `recall.lineage` | 4 | 16 |
 | `recall.lint` | 6 | 36 |
 | `recall.lite` | 2 | 234 |
