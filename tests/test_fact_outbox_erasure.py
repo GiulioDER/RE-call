@@ -423,7 +423,7 @@ def _erase(lite: Backend, name: str | None) -> str | None:
     try:
         with lite.store.erasing():
             LiteFactRedactor(lite.store).redact(erased=lambda memo: memo == name, everything=name is None)
-    except (ValueError, sqlite3.Error) as error:
+    except (TypeError, ValueError, sqlite3.Error) as error:
         return repr(error)
     return None
 
