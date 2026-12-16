@@ -18292,6 +18292,174 @@ tests = [
 recorded = "2026-11-29"
 
 [[proof]]
+id = "rule-scope-block-form-read-as-text"
+label = "a block scalar header is read as the scope text"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "    if _BLOCK_HEADER.fullmatch(value):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[literal-block-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[literal-block-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[folded-block-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[folded-block-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-continuation-dropped"
+label = "a scope that goes on over an indented line is served without its end"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "        if next_line[:1].isspace() or ("
+replace = "        if ("
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-past-blank-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-past-blank-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[indented-value-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[indented-value-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-continuation-past-blank-line-dropped"
+label = "a scope that goes on past a blank line is served without its end"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "    while following < len(block) and not block[following].strip():\n"
+replace = "    while False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-past-blank-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[blank-line-after-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[blank-line-after-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-control-character-kept"
+label = "a control character or a line separator is served"
+target = "recall/rule_scope.py"
+symbol = "_holds_control_character"
+find = "    return any(unicodedata.category(char) in _REFUSED_CATEGORIES for char in text)\n"
+replace = "    return False\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[terminal-code-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[terminal-code-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[line-separator-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[line-separator-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[paragraph-separator-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[paragraph-separator-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[tab-inside-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[tab-inside-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[surrogate-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[surrogate-crlf]",
+    "tests/test_rule_scope.py::test_admission_checks_a_value_the_parser_did_not_write[nul]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-edge-control-character-trimmed"
+label = "a control character at the end of the line is trimmed instead of refused"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "    if _holds_control_character(value):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[next-line-at-the-end-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[next-line-at-the-end-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-length-unbounded"
+label = "a scope longer than the limit is served"
+target = "recall/rule_scope.py"
+symbol = "rule_scope_problem"
+find = "    if len(text) > RULE_SCOPE_MAX_CHARS:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[too-long-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[too-long-crlf]",
+    "tests/test_rule_scope.py::test_admission_checks_a_value_the_parser_did_not_write[too-long]",
+    "tests/test_rule_scope.py::test_parse_and_check_agree_at_the_limit",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-nested-key-read"
+label = "a scope key nested under another key is read as the memo's own"
+target = "recall/frontmatter.py"
+symbol = "parse_frontmatter"
+find = "            elif key == SCOPE_KEY and line[:1].strip():\n"
+replace = "            elif key == SCOPE_KEY:\n"
+tests = [
+    "tests/test_rule_scope.py::test_only_a_top_level_scope_counts[nested]",
+    "tests/test_rule_scope.py::test_a_nested_scope_does_not_repeat_the_top_level_one",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-open-quote-read-as-text"
+label = "a value whose double quote does not close is read as plain text"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "            raise ValueError(\"its double quote does not close at the end of the line\")\n"
+replace = "            return value\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[open-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[open-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[escaped-last-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[escaped-last-quote-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-repeat-keeps-the-last"
+label = "a repeated scope key keeps its last line"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "    if repeated:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-twice-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-twice-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-unknown-escape-kept"
+label = "an escape other than a quote or a backslash is decoded instead of refused"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "        if any(char not in '\"\\\\' for char in _ESCAPE.findall(inner)):\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[newline-escape-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[newline-escape-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[unicode-escape-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[unicode-escape-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-warning-quotes-the-text"
+label = "the warning quotes the rejected text"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "        raise ValueError(_CONTROL_CHARACTER)\n"
+replace = "        raise ValueError(f\"{_CONTROL_CHARACTER}: {value}\")\n"
+tests = [
+    "tests/test_rule_scope.py::test_the_warning_never_quotes_the_rejected_text",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "run-baselines-silent-until-the-end"
 label = "a finished baseline prints nothing until the whole run returns"
 target = "scripts/red_proof/run.py"
