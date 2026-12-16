@@ -25,6 +25,7 @@ from recall.fact_ledger_records import (
     _is_stored_event,
     _parse_time,
     decode_ledger_row,
+    queued_json,
     refuse_erased_event,
     refuse_foreign_cards,
     sqlite_ledger_event,
@@ -451,8 +452,6 @@ class SQLiteMaterializationOutbox:
             self._conn.execute(
                 "ALTER TABLE recall_fact_materialization_outbox ADD COLUMN lease_token TEXT"
             )
-        for statement in (SQLITE_REDACTION_SESSION_DDL, *SQLITE_OUTBOX_TRIGGERS):
-            self._conn.execute(statement)
 
     def _refuse_erased_event(self, event: FactEvent) -> None:
         """`refuse_erased_event`, when the ledger shares this file and the tenant had a redaction."""
@@ -469,8 +468,11 @@ class SQLiteMaterializationOutbox:
         if event.tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         now = _as_utc(event.created_at).isoformat()
-        payload = json.dumps(_event_to_payload(event), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        payload = queued_json(event)
         with self._lock, _immediate_transaction(self._conn):
+            # Not at the open: an older file needs the write lock for them, which a reader may not get.
+            for statement in (SQLITE_REDACTION_SESSION_DDL, *SQLITE_OUTBOX_TRIGGERS):
+                self._conn.execute(statement)
             self._conn.execute(
                 "INSERT INTO recall_fact_materialization_outbox "
                 "(event_id, tenant_id, event, status, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?) "

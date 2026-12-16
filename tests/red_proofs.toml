@@ -5788,6 +5788,25 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-lite-redaction-stops-at-a-null-id"
+label = "a queued row with a NULL id stops every lite erase"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+            except (TypeError, UnicodeDecodeError):  # TypeError: a NULL id, which the column admits
+'''
+replace = '''
+            except UnicodeDecodeError:
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_no_id-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_no_id-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_no_id-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_no_id-tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-lite-retraction-refuses-a-stored-foreign-card"
 label = "a retraction is refused when the stored assertion it copies holds a foreign card"
 target = "recall/fact_ledger_records.py"
@@ -7078,6 +7097,28 @@ replace = "WHERE tenant_id = ? UNION ALL SELECT 1 LIMIT 1"
 tests = [
     "tests/test_fact_outbox_erasure.py::test_only_a_first_forget_keeps_an_event_of_another_ledger[first-forget]",
     "tests/test_fact_outbox_erasure.py::test_only_a_first_forget_keeps_an_event_of_another_ledger[tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-open-needs-the-write-lock"
+label = "opening an older file's outbox waits for its write lock"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.__init__"
+find = '''
+            self._conn.execute(
+                "ALTER TABLE recall_fact_materialization_outbox ADD COLUMN lease_token TEXT"
+            )
+'''
+replace = '''
+            self._conn.execute(
+                "ALTER TABLE recall_fact_materialization_outbox ADD COLUMN lease_token TEXT"
+            )
+        for statement in (SQLITE_REDACTION_SESSION_DDL, *SQLITE_OUTBOX_TRIGGERS):
+            self._conn.execute(statement)
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_outbox_of_an_older_file_opens_while_another_connection_writes",
 ]
 recorded = "2026-12-16"
 
@@ -12013,6 +12054,43 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "materialization-pass-hides-a-lost-lease"
+label = "a delivery pass hides a lease another worker took over"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.run_once"
+find = '''
+                if self.outbox.status(event.event_id) is not None:
+                    raise
+'''
+replace = '''
+                pass
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lease_lost_to_another_worker_still_stops_the_pass",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "materialization-pass-stops-at-an-erased-event"
+label = "an erase during a delivery pass stops the whole pass"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.run_once"
+find = '''
+                if self.outbox.status(event.event_id) is not None:
+                    raise
+'''
+replace = '''
+                raise
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_erase_during_a_delivery_pass_skips_only_its_event[delivered]",
+    "tests/test_fact_outbox_erasure.py::test_an_erase_during_a_delivery_pass_skips_only_its_event[refused]",
+    "tests/test_fact_outbox_erasure.py::test_a_postgres_erase_during_a_delivery_pass_skips_only_its_event[delivered]",
+    "tests/test_fact_outbox_erasure.py::test_a_postgres_erase_during_a_delivery_pass_skips_only_its_event[refused]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "mcp-answer-check"

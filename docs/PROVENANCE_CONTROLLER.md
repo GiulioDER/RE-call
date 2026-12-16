@@ -170,9 +170,11 @@ the materializer names in its `materializes` attribute (asserted events when it 
 canonical order and then runs the same bounded delivery pass. This closes the delivery gap without
 granting the recovery job authority to assert facts. Read `ledger.events` immediately before the
 call: if facts were erased since the read, `reconcile` raises `ValueError` at the first event the
-erase changed, and delivers nothing (a SQLite outbox in a file of its own cannot check). Read the events again and repeat the call. Reopen a
-`SQLiteFactLedger` that was held open before each `reconcile(ledger.events)`: its `events` do not show
-what another handle committed since it loaded them.
+erase changed, and delivers nothing (a SQLite outbox in a file of its own cannot check). Read the
+events again and repeat the call. An event whose value is erased while the delivery pass runs is
+skipped and not counted, and the rest of the pass goes on. Reopen a `SQLiteFactLedger` that was held
+open before each `reconcile(ledger.events)`: its `events` do not show what another handle committed
+since it loaded them.
 
 The preregistered deterministic fixture is runnable with
 `python -m benchmarks.provenance_controller_eval --out results/provenance_controller_eval.json`.
@@ -304,20 +306,29 @@ A lite redaction deletes, in its own transaction, every queued event of the tena
 `SQLiteMaterializationOutbox` kept in the store's own file that the rewritten ledger does not hold
 exactly as queued, its recorded error with it, whatever its delivery status. The delivery is dropped,
 and a delivery in flight ends as a lease another worker took over: `mark_applied` and `mark_failed`
-raise `ValueError`. `reconcile(ledger.events)` queues the rewritten event, under its new id when the
-value was erased, so a materializer may be given an event again in its redacted form. The outbox's
-triggers refuse every other DELETE, and every change of a queued event. An event whose id the ledger
-never held belongs to a ledger in another file: a forget or withdraw keeps it until a redaction of the
-tenant was recorded. After that every forget and withdraw drops it, since it can no longer be told from
-one an earlier erase left behind, and so does every `recall provenance erase --yes`. The tenant erase
-also clears the errors of the events that stay.
+raise `ValueError`. An event a worker had already claimed may still reach its materializer after the
+erase. `reconcile(ledger.events)` queues the rewritten event, under its new id when the value was
+erased, so a materializer may be given an event again in its redacted form. The outbox's triggers
+refuse every other DELETE statement, and every UPDATE of a queued event; they do not refuse an
+`INSERT OR REPLACE`. The tenant erase also clears the errors of the events that stay; a forget leaves
+them, whatever they quote.
+
+An event whose id the ledger never held belongs to a ledger in another file: a forget or withdraw
+keeps it until a redaction of the tenant was recorded. After that every forget and withdraw drops it,
+since it can no longer be told from one an earlier erase left behind, and so does every
+`recall provenance erase --yes`. The outbox then also refuses to queue another such event, so keep an
+outbox in the file of the ledger it serves.
+
+A RE-call process of 0.18.0 or earlier that has the file open during an erase can queue an erased
+event again, or write a cleared error back: stop such processes first, or repeat the erase after them.
 
 A lite erase by 0.18.0 or earlier left the queued events as they were. Any later forget of the tenant
 drops them: repeat an earlier one, whose memo may be gone. Do not run the tenant erase only for this,
 because it erases every fact value of the tenant for good. Delivery updates made by those releases can
 also have left copies in the file's free space: running SQLite's `VACUUM` on the file after the forget
-removes them. The preview of `recall provenance erase` does not count queued events. An outbox in a
-file of its own cannot be reached: deliver what it holds before the erase, then delete that file.
+removes them. Neither a forget nor `recall provenance erase` reports how many queued events it drops,
+nor does the preview. An outbox in a file of its own cannot be reached: deliver what it holds before
+the erase, then delete that file.
 
 A redaction that fails reports
 `facts_redacted: -1`, and the same forget re-run completes it; a name that matches no chunk still

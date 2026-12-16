@@ -6,5 +6,6 @@
   erased by 0.18.0 or earlier, repeat any earlier forget to drop what it left queued. Do not run the
   tenant erase only for this, because it erases every fact value of the tenant for good. Once a
   redaction of the tenant was recorded, or on a tenant erase, a queued event that belongs to a ledger in another
-  file is dropped too. An outbox in a file of its own is not reached: see [the
+  file is dropped too. An outbox in a file of its own is not reached. A delivery pass that meets an
+  event erased since it began now skips it, on PostgreSQL too, where it used to stop: see [the
   guide](docs/PROVENANCE_CONTROLLER.md#forgetting-erases-fact-values).

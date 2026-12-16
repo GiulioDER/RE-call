@@ -346,21 +346,26 @@ class MaterializationRecovery:
         delivered = 0
         for event in self.outbox.claim(tenant_id=self.tenant_id, limit=limit, now=now):
             try:
-                self.materializer.materialize(event)
-            except Exception as exc:  # BROAD-CATCH: error-translation
-                self.outbox.mark_failed(
+                try:
+                    self.materializer.materialize(event)
+                except Exception as exc:  # BROAD-CATCH: error-translation
+                    self.outbox.mark_failed(
+                        tenant_id=self.tenant_id,
+                        event_id=event.event_id,
+                        error=f"{type(exc).__name__}: {exc}"[:MAX_OUTBOX_ERROR_CHARS],
+                        lease_token=event.lease_token,
+                    )
+                    continue
+                self.outbox.mark_applied(
                     tenant_id=self.tenant_id,
                     event_id=event.event_id,
-                    error=f"{type(exc).__name__}: {exc}"[:MAX_OUTBOX_ERROR_CHARS],
                     lease_token=event.lease_token,
                 )
-                continue
-            self.outbox.mark_applied(
-                tenant_id=self.tenant_id,
-                event_id=event.event_id,
-                lease_token=event.lease_token,
-            )
-            delivered += 1
+                delivered += 1
+            except ValueError:
+                # An erase after the claim took this event away; the rest of the batch still goes out.
+                if self.outbox.status(event.event_id) is not None:
+                    raise
         return delivered
 
     def reconcile(

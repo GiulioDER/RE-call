@@ -551,12 +551,17 @@ def _damaged_id(lite: Backend) -> None:
     _sql(lite.store.path, DAMAGED_ID)
 
 
+def _no_id(lite: Backend) -> None:
+    _left_raw(lite)
+    _sql(lite.store.path, QUEUE_ROW.replace("'{0}'", "NULL").format(None, "'{}'"))
+
+
 @pytest.mark.parametrize("name", ["a.md", "s.md", "k.md", "none.md", None], ids=[
     "same-forget", "its-memo", "another-memo", "no-memo", "tenant-erase",
 ])
 @pytest.mark.parametrize("leave", [
     _left_raw, _left_card, _left_superseded_id, _other_superseded_count, _applied_superseded_count, _damaged_payload,
-    _damaged_id,
+    _damaged_id, _no_id,
 ])
 def test_the_next_lite_erase_heals_the_outbox(
     lite: Backend, leave: Callable[[Backend], None], name: str | None,
@@ -566,7 +571,8 @@ def test_the_next_lite_erase_heals_the_outbox(
     Red proof: `red_proofs.toml#fact-ledger-lite-empty-redaction-skips-the-outbox`,
     `red_proofs.toml#fact-ledger-lite-empty-redaction-keeps-its-session`,
     `red_proofs.toml#fact-ledger-lite-redaction-keeps-a-changed-event`,
-    `red_proofs.toml#fact-ledger-lite-redaction-stops-at-a-damaged-id` and
+    `red_proofs.toml#fact-ledger-lite-redaction-stops-at-a-damaged-id`,
+    `red_proofs.toml#fact-ledger-lite-redaction-stops-at-a-null-id` and
     `red_proofs.toml#fact-ledger-lite-redaction-stops-at-a-damaged-payload`."""
     _apply(lite, CITY, "k.md")
     leave(lite)
@@ -646,6 +652,90 @@ def test_only_a_first_forget_keeps_an_event_of_another_ledger(
 
     rows = _sql(lite.store.path)
     assert rows == (before if kept else []), f"the erase left: {rows}"
+
+
+def _pass_with_an_erase(
+    outbox: PostgresMaterializationOutbox | SQLiteMaterializationOutbox, tenant: str,
+    door: FactEvent, city: FactEvent, erase: Callable[[], object], *, fails: bool,
+) -> None:
+    """Deliver both events while `erase` takes `door`, claimed with `city`, from the outbox."""
+
+    class Erasing(_Sink):
+        def materialize(self, event: FactEvent) -> None:
+            super().materialize(event)
+            if event.event_id == door.event_id:
+                erase()
+                if fails:
+                    raise OSError("offline")
+
+    sink = Erasing()
+    failure, delivered = None, 0
+    try:
+        delivered = MaterializationRecovery(tenant_id=tenant, outbox=outbox, materializer=sink).run_once()
+    except ValueError as error:
+        failure = str(error)
+    assert (failure, delivered) == (None, 1), f"the pass ended after {len(sink.offered)} events: {failure}"
+    assert sorted(sink.offered) == sorted([door.event_id, city.event_id])
+    assert (outbox.status(door.event_id), outbox.status(city.event_id)) == (None, "applied")
+
+
+during_a_pass = pytest.mark.parametrize("fails", [False, True], ids=["delivered", "refused"])
+
+
+@during_a_pass
+def test_an_erase_during_a_delivery_pass_skips_only_its_event(lite: Backend, fails: bool) -> None:
+    """Red proof: `red_proofs.toml#materialization-pass-stops-at-an-erased-event`."""
+    door, city = _queue_fact(lite, DOOR, "a.md"), _queue_fact(lite, CITY, "k.md")
+    with _queue(lite) as outbox:
+        _pass_with_an_erase(outbox, "t", door, city, lambda: _erase(lite, "a.md"), fails=fails)
+
+
+@requires_db
+@during_a_pass
+def test_a_postgres_erase_during_a_delivery_pass_skips_only_its_event(pg: Backend, fails: bool) -> None:
+    """Red proof: `red_proofs.toml#materialization-pass-stops-at-an-erased-event`."""
+    _apply(pg, DOOR, "a.md")
+    _apply(pg, CITY, "k.md")
+    outbox = _pg_queue(pg)
+    door, city = _event(pg, "a.md"), _event(pg, "k.md")
+    for event in (door, city):
+        outbox.enqueue(event)
+    _pass_with_an_erase(outbox, pg.tenant, door, city, lambda: forget_memory(pg.store, ["a.md"]), fails=fails)
+
+
+def test_a_lease_lost_to_another_worker_still_stops_the_pass(lite: Backend) -> None:
+    """Red proof: `red_proofs.toml#materialization-pass-hides-a-lost-lease`."""
+    _queue_fact(lite, CITY, "k.md")
+
+    class Slow(_Sink):
+        def materialize(self, event: FactEvent) -> None:
+            _sql(lite.store.path, "UPDATE recall_fact_materialization_outbox SET lease_token = 'another'")
+
+    lost = None
+    with _queue(lite) as outbox:
+        try:
+            MaterializationRecovery(tenant_id="t", outbox=outbox, materializer=Slow()).run_once()
+        except ValueError as error:
+            lost = str(error)
+    assert lost == "outbox lease lost"
+
+
+def test_an_outbox_of_an_older_file_opens_while_another_connection_writes(lite: Backend) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-sqlite-outbox-open-needs-the-write-lock`."""
+    event = _queue_fact(lite, CITY, "k.md")
+    _sql(
+        lite.store.path, "DROP TRIGGER recall_fact_materialization_delete_in_redaction", OLD_DELETE_TRIGGER,
+    )
+    writer = sqlite3.connect(str(lite.store.path), isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    try:
+        with _queue(lite) as outbox:
+            status: str | None = outbox.status(event.event_id)
+    except sqlite3.Error as error:
+        status = repr(error)
+    finally:
+        writer.close()
+    assert status == "pending", f"the outbox did not open: {status}"
 
 
 def test_a_first_forget_drops_an_event_whose_id_does_not_decode(lite: Backend) -> None:

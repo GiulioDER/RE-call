@@ -199,9 +199,17 @@ def sqlite_ledger_event(conn: sqlite3.Connection, tenant_id: str, event_id: str)
         return None
 
 
+def queued_json(event: FactEvent) -> str:
+    """The snapshot of `event` a `SQLiteMaterializationOutbox` stores."""
+    return json.dumps(_event_to_payload(event), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
 def is_queued_as_held(queued: bytes, stored: FactEvent | None) -> bool:
-    """Whether a queued payload is exactly the ledger's event `stored`; one that does not decode is not."""
+    """Whether a queued payload is the ledger's event `stored`; one that does not decode is not."""
     try:
-        return stored is not None and _is_stored_event(json.loads(queued), stored)
+        # The text is compared first: decoding each payload made an erase of a long queue slow.
+        return stored is not None and (
+            queued == queued_json(stored).encode() or _is_stored_event(json.loads(queued), stored)
+        )
     except Exception:  # BROAD-CATCH: fail-closed, a damaged payload must not stop an erase
         return False

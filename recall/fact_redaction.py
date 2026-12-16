@@ -33,8 +33,8 @@ these rewrites and nothing else:
   and an erasure that left them would leave what it exists to remove.
 
 - QUEUED DELIVERIES (the materialization outbox) hold a snapshot of their event. Migration 0029's
-  function rebuilds it on PostgreSQL. In a lite file, every queued event the rewritten ledger does
-  not hold exactly as queued is deleted (`LiteFactRedactor._drop_erased_deliveries`).
+  function rebuilds it on PostgreSQL. In a lite file, a queued event the rewritten ledger does not
+  hold as queued is deleted (`LiteFactRedactor._drop_erased_deliveries` states the one exception).
 
 What stays is the shape of the history: event types, writers, decision codes, times, the memo
 names, and one `recall_fact_redactions` row per redaction. What this cannot reach is disclosed in
@@ -744,7 +744,7 @@ class LiteFactRedactor:
         """Delete the tenant's queued events that the ledger, as it is now, does not hold as queued.
 
         An id outside `known`, the ledger's ids before the rewrite, is another ledger's event and
-        stays; None spares no id. An id that is not UTF-8 is no ledger's, and is deleted. Runs inside
+        stays; None spares no id. An id that is not a text is no ledger's, and is deleted. Runs inside
         the redaction session, which the outbox's trigger asks for. With `everything`, the delivery
         errors of the events that stay are cleared too."""
         outbox = PostgresMaterializationOutbox.TABLE
@@ -758,8 +758,8 @@ class LiteFactRedactor:
         ).fetchall()
         for rowid, raw_id, payload in queued:
             try:
-                event_id = raw_id.decode()
-            except UnicodeDecodeError:
+                event_id = str(raw_id, "utf-8")
+            except (TypeError, UnicodeDecodeError):  # TypeError: a NULL id, which the column admits
                 stays = False
             else:
                 stays = (known is not None and event_id not in known) or is_queued_as_held(
