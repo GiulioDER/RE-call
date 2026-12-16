@@ -375,10 +375,12 @@ def test_a_malformed_authored_fact_does_not_fail_search(
         return replace(result, hits=[replace(first, chunk=chunk), *result.hits[1:]])
 
     _transform_fake_result(monkeypatch, with_metadata)
+    raised: Exception | None = None
     try:
         search, evidence = _both(["ok", "ok"])
     except (KeyError, TypeError, ValueError) as exc:
-        pytest.fail(f"a malformed authored fact failed the search: {exc!r}")
+        raised = exc
+    assert raised is None, f"a malformed authored fact failed the search: {raised!r}"
     assert search.evidence is not None
     assert search.evidence.citable == [item.chunk_id for item in evidence.items] == ["c0", "c1"]
 
