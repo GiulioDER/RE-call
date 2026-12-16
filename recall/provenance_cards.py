@@ -64,6 +64,16 @@ CREATE TRIGGER IF NOT EXISTS {EVIDENCE_CARD_TABLE}_no_delete BEFORE DELETE ON {E
 BEGIN SELECT RAISE(ABORT, 'recall evidence cards are immutable'); END;
 """
 
+# The ledger's replace trigger (`recall.fact_ledger_local.SQLITE_FACT_LEDGER_NO_REPLACE_DDL`) for cards,
+# except that it skips the insert and keeps the stored card. It also runs for the INSERT OR IGNORE with
+# which every release puts a card again, and an ABORT there would refuse that card.
+SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL = f"""
+CREATE TRIGGER IF NOT EXISTS {EVIDENCE_CARD_TABLE}_no_replace BEFORE INSERT ON {EVIDENCE_CARD_TABLE}
+WHEN EXISTS (SELECT 1 FROM {EVIDENCE_CARD_TABLE} WHERE card_id = NEW.card_id)
+    OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM {EVIDENCE_CARD_TABLE} WHERE rowid = NEW.rowid))
+BEGIN SELECT RAISE(IGNORE); END;
+"""
+
 
 def _put_cards(conn: Any, tenant_id: str, cards: tuple[EvidenceCard, ...]) -> None:
     """Insert `cards` on a caller-held connection whose transaction and tenant are already set.
@@ -137,6 +147,7 @@ def _sqlite_put_cards(conn: sqlite3.Connection, tenant_id: str, cards: tuple[Evi
     `SQLiteEvidenceCardStore.put` and the lite store's card store share it: a card already present
     with identical content is accepted, a different card under the same identity is refused.
     """
+    conn.execute(SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL)
     for card in cards:
         encoded = json.dumps(card.to_payload(), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
         conn.execute(
@@ -303,7 +314,8 @@ class SQLiteEvidenceCardStore(EvidenceCardStore):
         return card
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
     def __enter__(self) -> "SQLiteEvidenceCardStore":
         return self

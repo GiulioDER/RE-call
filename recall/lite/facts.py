@@ -47,7 +47,7 @@ from recall.fact_ledger import (
     supersession_ids,
 )
 from recall.fact_ledger_local import SQLITE_FACT_LEDGER_NO_REPLACE_DDL
-from recall.fact_ledger_records import refuse_foreign_cards
+from recall.fact_events import refuse_foreign_cards
 from recall.lite.store import LiteStore
 from recall.observability import get_logger
 from recall.provenance_cards import (

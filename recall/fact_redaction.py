@@ -64,8 +64,7 @@ from recall.fact_ledger import (
 from recall.fact_ledger_records import (
     FACT_REDACTIONS_TABLE,
     SQLITE_OUTBOX_TRIGGERS,
-    is_queued_as_held,
-    sqlite_ledger_event,
+    sqlite_holds_queued,
 )
 from recall.observability import get_logger
 from recall.provenance_controller import (
@@ -173,6 +172,7 @@ class RedactionReport:
     events_rewritten: int = 0
     cards_redacted: int = 0
     receipts_deleted: int = 0
+    deliveries_dropped: int = 0
     redaction_id: str | None = None
 
 
@@ -740,8 +740,8 @@ class LiteFactRedactor:
 
     def _drop_erased_deliveries(
         self, conn: sqlite3.Connection, known: Collection[str] | None, *, everything: bool,
-    ) -> None:
-        """Delete the tenant's queued events that the ledger, as it is now, does not hold as queued.
+    ) -> int:
+        """Delete the tenant's queued events that the ledger, as it is now, does not hold as queued; count them.
 
         An id outside `known`, the ledger's ids before the rewrite, is another ledger's event and
         stays; None spares no id. An id that is not a text is no ledger's, and is deleted. Runs inside
@@ -749,7 +749,8 @@ class LiteFactRedactor:
         errors of the events that stay are cleared too."""
         outbox = PostgresMaterializationOutbox.TABLE
         if not self._has_table(outbox):
-            return
+            return 0
+        dropped = 0
         for statement in SQLITE_OUTBOX_TRIGGERS:
             conn.execute(statement)
         queued = conn.execute(
@@ -762,16 +763,17 @@ class LiteFactRedactor:
             except (TypeError, UnicodeDecodeError):  # TypeError: a NULL id, which the column admits
                 stays = False
             else:
-                stays = (known is not None and event_id not in known) or is_queued_as_held(
-                    payload, sqlite_ledger_event(conn, self.tenant_id, event_id)
+                stays = (known is not None and event_id not in known) or sqlite_holds_queued(
+                    conn, self.tenant_id, event_id, payload
                 )
             if not stays:
-                conn.execute(f"DELETE FROM {outbox} WHERE rowid = ?", (rowid,))
+                dropped += conn.execute(f"DELETE FROM {outbox} WHERE rowid = ?", (rowid,)).rowcount
         if everything:
             conn.execute(
                 f"UPDATE {outbox} SET last_error = NULL WHERE tenant_id = ? AND last_error IS NOT NULL",
                 (self.tenant_id,),
             )
+        return dropped
 
     def redact(
         self,
@@ -809,9 +811,9 @@ class LiteFactRedactor:
                 return RedactionReport()
             conn.execute("INSERT INTO recall_redaction_session (redaction_id) VALUES (?)", (plan.redaction_id,))
             if plan.empty:  # an erase by 0.18.0 or earlier left the queued events
-                self._drop_erased_deliveries(conn, known, everything=everything)
+                dropped = self._drop_erased_deliveries(conn, known, everything=everything)
                 conn.execute("DELETE FROM recall_redaction_session")
-                return RedactionReport()
+                return RedactionReport(deliveries_dropped=dropped)
             for item in plan.events:
                 changed = conn.execute(
                     f"UPDATE {FACT_LEDGER_TABLE} SET event_id = ?, request_id = ?, fact_id = ?, fact = ?, "
@@ -855,14 +857,14 @@ class LiteFactRedactor:
                     len(plan.cards), int(receipts), datetime.now(UTC).isoformat(timespec="microseconds"),
                 ),
             )
-            self._drop_erased_deliveries(conn, known, everything=everything)
+            dropped = self._drop_erased_deliveries(conn, known, everything=everything)
             conn.execute("DELETE FROM recall_redaction_session")
             # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
             rebuild_tables(SQLiteTables(conn, self.tenant_id))
         return RedactionReport(
             facts_redacted=plan.facts, events_rewritten=len(plan.events),
             cards_redacted=len(plan.cards), receipts_deleted=int(receipts),
-            redaction_id=plan.redaction_id,
+            deliveries_dropped=dropped, redaction_id=plan.redaction_id,
         )
 
 

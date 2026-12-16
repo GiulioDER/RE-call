@@ -44,6 +44,7 @@ from recall.fact_events import (  # re-exported: moved verbatim, same objects
     DecisionCode as DecisionCode,
     fact_identity as fact_identity,
     FactEvent as FactEvent,
+    refuse_foreign_cards,
 )
 from recall.fact_projection import (  # re-exported: moved verbatim, same objects
     _EARLIEST as _EARLIEST,
@@ -398,6 +399,7 @@ class InMemoryFactLedger:
         now: datetime | None = None,
         policy_version: str = CONTROLLER_POLICY_VERSION,
     ) -> FactEvent:
+        refuse_foreign_cards(event_type, tenant_id, generation_id, cards)
         moment = _as_utc(now or datetime.now(UTC))
         event_id = "evt_" + hashlib.sha256(
             f"{tenant_id}\0{request_id}\0{event_type}\0{len(self._events)}".encode()

@@ -79,6 +79,7 @@ from recall.fact_ledger import (
     lock_fact_keys,
     wait_for_xact_lock,
 )
+from recall.fact_ledger_local import _immediate_transaction
 from recall.fact_projection import _EARLIEST, _LATEST
 from recall.observability import get_logger
 from recall.provenance_controller import (
@@ -1043,7 +1044,7 @@ class SQLiteCurrentFacts:
     def _transaction(self) -> AbstractContextManager[object]:
         if self._write is not None:
             return self._write()
-        return _SQLiteImmediate(self._conn)
+        return _immediate_transaction(self._conn)
 
     def materialize(self, event: FactEvent) -> None:
         if event.tenant_id != self.tenant_id:
@@ -1083,19 +1084,6 @@ class SQLiteCurrentFacts:
             (self.tenant_id, self.tenant_id),
         ).fetchone()
         return CurrentFactsStatus(self.tenant_id, ledger, filed, int(row[0]), mode or "table", row[1])
-
-
-class _SQLiteImmediate:
-    def __init__(self, conn: sqlite3.Connection) -> None:
-        self._conn = conn
-
-    def __enter__(self) -> None:
-        self._conn.execute("BEGIN IMMEDIATE")
-
-    def __exit__(self, exc_type: object, *_: object) -> None:
-        if not self._conn.in_transaction:
-            return
-        self._conn.execute("ROLLBACK" if exc_type is not None else "COMMIT")
 
 
 __all__ = [

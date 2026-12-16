@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from recall.fact_events import FactEvent, _as_utc, canonical_json, fact_identity
 from recall.provenance_controller import evidence_card_from_payload
-from recall.types import AtomicFact, EvidenceCard, is_redaction_marker
+from recall.types import AtomicFact, is_redaction_marker
 
 if TYPE_CHECKING:
     import sqlite3
@@ -29,6 +29,13 @@ SQLITE_OUTBOX_TRIGGERS = (
     """CREATE TRIGGER IF NOT EXISTS recall_fact_materialization_immutable_event
     BEFORE UPDATE OF event_id, tenant_id, event ON recall_fact_materialization_outbox
     BEGIN SELECT RAISE(ABORT, 'recall materialization event is immutable'); END""",
+    # IGNORE, not ABORT, and no check of rowid -1, as for the cards
+    # (`recall.provenance_cards.SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL`): every release queues an event again.
+    """CREATE TRIGGER IF NOT EXISTS recall_fact_materialization_no_replace
+    BEFORE INSERT ON recall_fact_materialization_outbox
+    WHEN EXISTS (SELECT 1 FROM recall_fact_materialization_outbox WHERE event_id = NEW.event_id)
+        OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM recall_fact_materialization_outbox WHERE rowid = NEW.rowid))
+    BEGIN SELECT RAISE(IGNORE); END""",
     "DROP TRIGGER IF EXISTS recall_fact_materialization_no_delete",
 )
 
@@ -142,20 +149,6 @@ def _is_stored_event(stored: dict[str, Any], event: FactEvent) -> bool:
     return canonical_json(_event_to_payload(_event_from_payload(stored))) == canonical_json(_event_to_payload(event))
 
 
-def refuse_foreign_cards(
-    event_type: str, tenant_id: str, generation_id: str, cards: Iterable[EvidenceCard]
-) -> None:
-    """Refuse an event that brings a card of another tenant or generation into a SQLite ledger.
-
-    PostgreSQL's `recall_append_fact_ledger_event` refuses a `retracted` event's too. That event only
-    copies its assertion's cards, and a SQLite file written before this check may hold a foreign one:
-    refused here, its memo could never be forgotten."""
-    if event_type != "retracted" and any(
-        card.tenant_id != tenant_id or card.generation_id != generation_id for card in cards
-    ):
-        raise ValueError("evidence card tenant or generation mismatch")
-
-
 def refuse_erased_event(stored: FactEvent | None, event: FactEvent) -> None:
     """Refuse to queue `event` when a ledger that had a redaction does not hold it as given.
 
@@ -187,12 +180,17 @@ def decode_ledger_row(row: Sequence[Any]) -> FactEvent:
     return _event_from_row(tuple(values))
 
 
-def sqlite_ledger_event(conn: sqlite3.Connection, tenant_id: str, event_id: str) -> FactEvent | None:
-    """The event a SQLite ledger holds under this id, or None, also for a row that does not decode."""
-    row = conn.execute(
+def _sqlite_ledger_row(conn: sqlite3.Connection, tenant_id: str, event_id: str) -> tuple[Any, ...] | None:
+    row: tuple[Any, ...] | None = conn.execute(
         f"SELECT {LEDGER_COLUMNS} FROM {FACT_LEDGER_TABLE} "  # noqa: S608 (fixed column and table names)
         "WHERE tenant_id = ? AND event_id = ?", (tenant_id, event_id),
     ).fetchone()
+    return row
+
+
+def sqlite_ledger_event(conn: sqlite3.Connection, tenant_id: str, event_id: str) -> FactEvent | None:
+    """The event a SQLite ledger holds under this id, or None, also for a row that does not decode."""
+    row = _sqlite_ledger_row(conn, tenant_id, event_id)
     try:
         return decode_ledger_row(row) if row else None
     except Exception:  # BROAD-CATCH: fail-closed, an event that cannot be read is not held
@@ -204,12 +202,46 @@ def queued_json(event: FactEvent) -> str:
     return json.dumps(_event_to_payload(event), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
-def is_queued_as_held(queued: bytes, stored: FactEvent | None) -> bool:
-    """Whether a queued payload is the ledger's event `stored`; one that does not decode is not."""
+#: Built once: `json.dumps` with an option builds an encoder on every call.
+_encode_scalar = json.JSONEncoder(ensure_ascii=False).encode
+
+
+def _row_queued_json(row: Sequence[Any]) -> str:
+    """`queued_json` of a SQLite ledger row, put together from its JSON columns without decoding them."""
+    stored = dict(zip(LEDGER_COLUMN_NAMES, row, strict=True))
+    nested = {name: stored.pop(name) for name in ("fact", "evidence_cards", "supersedes_fact_ids")}
+    stored["created_at"] = _as_utc(datetime.fromisoformat(stored["created_at"])).astimezone(UTC).isoformat()
+    parts = {name: _encode_scalar(value) for name, value in stored.items()} | nested
+    parts["fact"] = nested["fact"] or "null"
+    return "{" + ",".join(f'"{name}":{parts[name]}' for name in sorted(parts)) + "}"
+
+
+def _keys_held(queued: object, held: object) -> bool:
+    """Whether every key of `queued`, at any depth, is one `held` has at the same place."""
+    if isinstance(queued, dict):
+        return isinstance(held, dict) and all(
+            key in held and _keys_held(value, held[key]) for key, value in queued.items()
+        )
+    if isinstance(queued, list):
+        return isinstance(held, list) and len(queued) == len(held) and all(map(_keys_held, queued, held))
+    return True
+
+
+def sqlite_holds_queued(conn: sqlite3.Connection, tenant_id: str, event_id: str, queued: bytes) -> bool:
+    """Whether the SQLite ledger holds this event as `queued`: the same text, or the same event.
+
+    Text that differs is not the same event when either side does not decode, nor when `queued` has
+    a key the event does not: decoding drops that key, whose value may be an erased one."""
+    row = _sqlite_ledger_row(conn, tenant_id, event_id)
+    if row is None:
+        return False
     try:
-        # The text is compared first: decoding each payload made an erase of a long queue slow.
-        return stored is not None and (
-            queued == queued_json(stored).encode() or _is_stored_event(json.loads(queued), stored)
+        # An erase holds the write lock meanwhile, so an event queued as it is now is not decoded.
+        if queued == _row_queued_json(row).encode():
+            return True
+        stored, payload = decode_ledger_row(row), json.loads(queued)
+        return _is_stored_event(payload, stored) and _keys_held(
+            *(json.loads(canonical_json(side)) for side in (payload, _event_to_payload(stored)))
         )
     except Exception:  # BROAD-CATCH: fail-closed, a damaged payload must not stop an erase
         return False

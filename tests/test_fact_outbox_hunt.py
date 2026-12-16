@@ -292,7 +292,7 @@ def test_a_claim_is_bounded_by_the_shared_limit(
     """
     tenant = f"limit-{uuid4().hex}"
     outbox = open_outbox(tmp_path, tenant)
-    monkeypatch.setattr(f"{type(outbox).__module__}.MAX_OUTBOX_CLAIM_LIMIT", 2, raising=False)
+    monkeypatch.setattr("recall.provenance_ledger.MAX_OUTBOX_CLAIM_LIMIT", 2)
     refusals: list[str | None] = []
     for limit in (2, 3):
         try:
