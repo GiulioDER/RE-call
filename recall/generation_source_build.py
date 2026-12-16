@@ -23,7 +23,7 @@ from recall.cache import (
 from recall.document import parse_document
 from recall.derived_block import has_legacy_derived_block
 from recall.records import admit_record
-from recall.rule_scope import admit_rule_scope
+from recall.rule_scope import RULE_SCOPE_KEY, SCOPE_KEY, admit_rule_scope
 from recall.embedding_registry import CONTEXT_POLICY_VERSION, context_version_for
 from recall.embeddings import (
     Embedder,
@@ -51,6 +51,7 @@ from recall.frontmatter import (
     validity_bounds,
     with_provenance,
 )
+from recall.index_fingerprint import METADATA_RULE_VERSION
 from recall.lineage import (
     IndexManifestV1,
     PipelineIdentity,
@@ -237,20 +238,30 @@ _METADATA_RULE_VERSION_KEY = "metadata_rule_version"
 #: side `security_policy_digest` alone, so text an older redaction rule stored is rebuilt.
 _POLICY_BUILD_DIGEST_KEY = "security_policy_build_digest"
 #: Bump whenever the code that derives chunk metadata from a document changes, so sources whose
-#: bytes are unchanged are re-derived instead of reused. "recall-record-2026-10-21": the parser
-#: learned `recall_record` (`recall.records`), the previous value being
-#: "relative-file-paths-2026-08-29".
-_METADATA_RULE_VERSION = "recall-record-2026-10-21"
-#: The rule before `recall_record`. Two changes since it move derived metadata without moving
-#: any reuse term (pipeline fingerprint, body rule, policy digest, context group, sha256): the
-#: record parser (#977) and the reading of `supersedes` (#864, 2026-10-02, which bumped nothing:
-#: a block sequence, a repeated key or a flow list stored under this rule reads differently now).
-#: Both act only on a markdown document whose front matter declares the key, so every other
-#: source's chunks stamped with this version are still what this code derives: `_reuse_source`
-#: accepts them and restamps them. The global bump re-derived, and re-embedded through any cache
-#: miss, every source of every tenant. A later bump narrows the same way only after checking,
-#: as here, every un-fingerprinted derivation change since the rule it accepts.
+#: bytes are unchanged are re-derived instead of reused. "rule-scope-2026-12-16": the parser
+#: learned `scope` (`recall.rule_scope`).
+_METADATA_RULE_VERSION = METADATA_RULE_VERSION
+#: The rule before `scope`, under which the parser learned `recall_record` (`recall.records`).
+#: Two changes since it moved derived metadata without moving any reuse term (pipeline
+#: fingerprint, body rule, policy digests, context group, sha256). Which `recall_record` is
+#: admitted (#1064, 2026-10-29): a repeated key is refused, an integer written `1.0` accepted.
+#: And which `supersedes` references name one memo (#1766, 2026-12-10): `a/notes.md` and `b/notes.md`
+#: were stored as the first alone.
+_RECORD_METADATA_RULE_VERSION = "recall-record-2026-10-21"
+#: The rule before `recall_record`. Two changes between it and the next moved derived metadata
+#: the same way: the record parser (#977) and the reading of `supersedes` (#864, 2026-10-02: a
+#: block sequence, a repeated key or a flow list stored under this rule reads differently now).
 _PRE_RECORD_METADATA_RULE_VERSION = "relative-file-paths-2026-08-29"
+#: Every change named above acts only on a markdown document whose front matter declares the key,
+#: so every other source's chunks stamped with an earlier version are still what this code
+#: derives: `_reuse_source` accepts them and restamps them. Refusing them would re-derive, and
+#: re-embed through any cache miss, every source of every tenant. A later bump narrows the same
+#: way only after checking every un-fingerprinted derivation change since the rule it accepts.
+_METADATA_RULE_VERSIONS = (
+    _METADATA_RULE_VERSION, _RECORD_METADATA_RULE_VERSION, _PRE_RECORD_METADATA_RULE_VERSION,
+)
+#: The front matter keys those changes read, as written and as `parse_document` returns them.
+_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}
 
 
 def manifest_relative_paths(
@@ -298,21 +309,20 @@ def manifest_relative_paths(
 def _metadata_rules_accepted(media_type: str, text: str | None) -> tuple[str, ...]:
     """The metadata rule versions a source's earlier chunks may carry and still be reused.
 
-    Only the current rule for a markdown document whose front matter declares `recall_record` or
-    `supersedes`, the two keys whose reading changed without a reuse term (see
-    `_PRE_RECORD_METADATA_RULE_VERSION`); `text` None, a markdown text not read yet, counts as
-    declaring, so an unknown is never reused on a guess. Also the rule before them for anything
-    else, which neither change can have reached. A substring test first: this runs per source of
-    every build, and most documents declare neither key.
+    Only the current rule for a markdown document whose front matter declares one of
+    `_REREAD_KEYS`, valid or not; `text` None, a markdown text not read yet, counts as declaring,
+    so an unknown is never reused on a guess. Every version for anything else, which none of the
+    changes can have reached. A substring test first: this runs per source of every build, and
+    most documents declare none of the keys.
     """
     if media_type not in _MARKDOWN_MEDIA_TYPES:
-        return (_METADATA_RULE_VERSION, _PRE_RECORD_METADATA_RULE_VERSION)
+        return _METADATA_RULE_VERSIONS
     if text is None or (
-        (RECORD_KEY in text or SUPERSEDES in text)
-        and not {RECORD_KEY, SUPERSEDES}.isdisjoint(parse_document(text).meta)
+        any(key in text for key in _REREAD_KEYS)
+        and not parse_document(text).meta.keys().isdisjoint(_REREAD_KEYS.values())
     ):
         return (_METADATA_RULE_VERSION,)
-    return (_METADATA_RULE_VERSION, _PRE_RECORD_METADATA_RULE_VERSION)
+    return _METADATA_RULE_VERSIONS
 
 
 def _body_rule_changed(media_type: str, text: str) -> bool:
@@ -655,9 +665,9 @@ class GenerationSourceBuildMixin:
         generations that already carry this pipeline fingerprint, which is the first thing
         `_reuse_source` requires. It then applies the other reuse conditions per object, except
         the current manifest file identity and the markdown body and narrowed metadata rules.
-        Those rules need each document's text: a memo declaring `recall_record` or `supersedes`
-        is counted reusable under the rule
-        before them, which `_reuse_source` refuses), so the count is an upper bound.
+        Those rules need each document's text: a memo declaring one of `_REREAD_KEYS` is counted
+        reusable under an earlier rule, which `_reuse_source` refuses, so the count is an upper
+        bound.
 
         Best-effort by design: a failure is reported in the plan and never fails the build,
         because the plan only describes the work.
@@ -722,7 +732,7 @@ class GenerationSourceBuildMixin:
         for entry in manifest.objects:
             wanted_group = group_fingerprints.get(entry.uri) if group_fingerprints else None
             if any(
-                rule in (_METADATA_RULE_VERSION, _PRE_RECORD_METADATA_RULE_VERSION)
+                rule in _METADATA_RULE_VERSIONS
                 and digest == security_policy_digest
                 and build_digest == security_policy_build_digest
                 and (wanted_group is None or group == wanted_group)

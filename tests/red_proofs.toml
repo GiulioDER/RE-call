@@ -18552,6 +18552,153 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "rule-scope-rebuild-drops-record-term"
+label = "a scope replaces the record term of the body hash"
+target = "recall/index_fingerprint.py"
+symbol = "_body_derivation_hash"
+find = "    if _declares_record(raw):\n"
+replace = "    if _declares_record(raw) and not _declares_scope(raw):\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_scope_adds_its_term_after_the_record_term",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-every-markdown-source"
+label = "a generation rebuilds every markdown source"
+target = "recall/generation_source_build.py"
+symbol = "_metadata_rules_accepted"
+find = "    if text is None or (\n"
+replace = "    if True or (\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[neither-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[neither-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[nested-scope-record]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-every-text-object"
+label = "a generation rebuilds every source that is not markdown"
+target = "recall/generation_source_build.py"
+symbol = "_metadata_rules_accepted"
+find = "    if media_type not in _MARKDOWN_MEDIA_TYPES:\n        return _METADATA_RULE_VERSIONS\n"
+replace = "    if media_type not in _MARKDOWN_MEDIA_TYPES:\n        return (_METADATA_RULE_VERSION,)\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_text_object_is_reused_whatever_its_first_lines_say",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-ignored-by-generation"
+label = "a generation reuses chunks stored before scopes were read"
+target = "recall/generation_source_build.py"
+symbol = "_REREAD_KEYS"
+find = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+replace = "_REREAD_KEYS = {RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[scope-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[scope-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[bad-scope-record]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-ignored-by-index"
+label = "the index skips an unchanged memo that declares a scope"
+target = "recall/index_fingerprint.py"
+symbol = "_declares_scope"
+find = "    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta\n"
+replace = "    return False\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_an_unchanged_memo_gains_its_scope_once",
+    "tests/test_rule_scope_rebuild.py::test_a_scope_adds_its_term_after_the_record_term",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-keeps-old-record-reading"
+label = "a generation reuses a record read by the older rule"
+target = "recall/generation_source_build.py"
+symbol = "_REREAD_KEYS"
+find = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+replace = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, SUPERSEDES: SUPERSEDES}\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[record-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[record-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_key_whose_reading_changed_under_the_record_rule_is_read_again[record]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-keeps-old-supersedes-reading"
+label = "a generation reuses references read by the older rule"
+target = "recall/generation_source_build.py"
+symbol = "_REREAD_KEYS"
+find = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+replace = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY}\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[supersedes-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[supersedes-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_key_whose_reading_changed_under_the_record_rule_is_read_again[supersedes]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-on-any-mention"
+label = "the index rebuilds a memo that only mentions the word scope"
+target = "recall/index_fingerprint.py"
+symbol = "_declares_scope"
+find = "    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta\n"
+replace = "    return SCOPE_KEY in raw\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_an_unchanged_memo_gains_its_scope_once",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[plain.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[record.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[successor.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[nested.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[no-front-matter.md]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-plan-misses-previous-rule"
+label = "the build plan counts only chunks of the current rule"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._build_plan"
+find = "                rule in _METADATA_RULE_VERSIONS\n"
+replace = "                rule == _METADATA_RULE_VERSION\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_the_build_plan_counts_chunks_from_the_previous_rule_as_reusable[relative-file-paths-2026-08-29]",
+    "tests/test_rule_scope_rebuild.py::test_the_build_plan_counts_chunks_from_the_previous_rule_as_reusable[recall-record-2026-10-21]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-reuses-unread-text"
+label = "a markdown text not read yet is reused on a guess"
+target = "recall/generation_source_build.py"
+symbol = "_metadata_rules_accepted"
+find = "    if text is None or (\n"
+replace = "    if text is not None and (\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_markdown_text_not_read_yet_is_never_reused_on_a_guess",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-skips-bad-scope"
+label = "the index does not count a malformed scope as declared"
+target = "recall/index_fingerprint.py"
+symbol = "_declares_scope"
+find = "    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta\n"
+replace = "    return isinstance(parse_document(raw).meta.get(RULE_SCOPE_KEY), str)\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_an_unchanged_memo_gains_its_scope_once",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "rule-scope-removal-missed"
 label = "a memo whose front matter alone changed is skipped as unchanged"
 target = "recall/index.py"

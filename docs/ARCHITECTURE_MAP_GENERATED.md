@@ -79,10 +79,10 @@ Cross package edges: 564
 | 21 | `recall_mcp.server_ingest` |
 | 21 | `recall_mcp.trusted_retrieval` |
 | 20 | `recall.doctor` |
+| 20 | `recall.generation_source_build` |
 | 20 | `recall_mcp.settings` |
 | 19 | `recall.cli_commands.graph_cmd` |
 | 19 | `recall.cli_commands.search_cmd` |
-| 19 | `recall.generation_source_build` |
 | 19 | `recall.wizard.headless_services` |
 | 18 | `recall.generation_store` |
 | 18 | `recall.generations` |
@@ -891,7 +891,7 @@ They are observations, not automatic failures.
 | `recall.generation_queries` | 5 | 58 |
 | `recall.generation_rescue` | 14 | 235 |
 | `recall.generation_retention` | 11 | 235 |
-| `recall.generation_source_build` | 19 | 65 |
+| `recall.generation_source_build` | 20 | 66 |
 | `recall.generation_store` | 18 | 235 |
 | `recall.generation_types` | 2 | 16 |
 | `recall.generation_validation` | 9 | 41 |
@@ -903,7 +903,7 @@ They are observations, not automatic failures.
 | `recall.index` | 21 | 235 |
 | `recall.index_budget` | 0 | 0 |
 | `recall.index_discovery` | 4 | 16 |
-| `recall.index_fingerprint` | 6 | 25 |
+| `recall.index_fingerprint` | 7 | 25 |
 | `recall.index_lock` | 4 | 4 |
 | `recall.index_pruning` | 8 | 235 |
 | `recall.integrations` | 1 | 6 |
