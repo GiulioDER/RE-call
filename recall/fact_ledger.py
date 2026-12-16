@@ -97,8 +97,15 @@ def fact_erasure_lock(tenant_id: str) -> str:
     return f"fact-erasure\x1f{tenant_id}"
 
 
+def fact_current_lock(tenant_id: str) -> str:
+    """The advisory lock string of a tenant's current-facts tables
+    (`recall.fact_current.PostgresTables.lock_tenant`)."""
+    return f"fact-current\x1f{tenant_id}"
+
+
 #: How long an application or an erasure waits for the other before it gives up, in seconds. A
-#: forget erases values in place and can outlast the ledger's statement timeout.
+#: forget erases values in place and can outlast the ledger's statement timeout. An application
+#: waits as long for a rebuild first (`PostgresFactLedger.application_lock`).
 ERASURE_LOCK_WAIT_S = 300
 
 #: Seconds a facts-family PostgreSQL connection may take to open.
@@ -112,11 +119,16 @@ def connect_tenant(dsn: str, tenant_id: str, statement_timeout_ms: int) -> psyco
     current-facts tables and the redactor each held a copy, so a change to the binding made in
     three of them would have left the fourth reading under the wrong tenant scope. The evidence
     card store (`recall.provenance_cards`) and the fact observations (`recall.fact_observations`)
-    connect through it too.
+    connect through it too. Transactions are READ COMMITTED unless they set their own level,
+    whatever the server's default is, because the family reads again under its locks to see what
+    committed while it waited, and an older snapshot would repeat the first read.
     """
     conn = psycopg.connect(dsn, autocommit=True, connect_timeout=CONNECT_TIMEOUT_S)
     conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant_id,))
-    conn.execute(f"SET statement_timeout = {int(statement_timeout_ms)}")
+    conn.execute(
+        "SET default_transaction_isolation = 'read committed'; "
+        f"SET statement_timeout = {int(statement_timeout_ms)}"
+    )
     return conn
 
 
@@ -307,6 +319,39 @@ class PostgresFactLedger:
         decision). A session lock on a connection of its own, released when that closes; waits
         up to `ERASURE_LOCK_WAIT_S` and then raises, before anything is written.
         """
+        with self._lock_session() as conn:
+            self._take_erasure_lock(conn, shared=shared)
+            yield
+
+    @contextmanager
+    def application_lock(self) -> Iterator[None]:
+        """`erasure_lock(shared=True)`, after a wait for a rebuild of the tenant's current facts.
+
+        A rebuild can outlast the ledger's statement timeout, so the wait is here, for up to
+        `ERASURE_LOCK_WAIT_S`, and before the erasure lock, so that a forget does not wait behind
+        it. The session is autocommit, so the shared lock is released as soon as it is granted: an
+        erasure that holds the erasure lock can need it exclusively on another connection.
+        When the wait runs out the application goes on, and waits for the tables again under the
+        ledger's own statement timeout.
+        """
+        with self._lock_session() as conn:
+            with suppress(psycopg.errors.LockNotAvailable):
+                conn.execute(
+                    "SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))",
+                    (fact_current_lock(self.tenant_id),),
+                )
+            self._take_erasure_lock(conn, shared=True)
+            yield
+
+    def _take_erasure_lock(self, conn: psycopg.Connection, *, shared: bool) -> None:
+        function = "pg_advisory_lock_shared" if shared else "pg_advisory_lock"
+        conn.execute(
+            f"SELECT {function}(hashtextextended(%s, 0))", (fact_erasure_lock(self.tenant_id),)
+        )
+
+    @contextmanager
+    def _lock_session(self) -> Iterator[psycopg.Connection]:
+        """A connection of its own for session locks; each wait lasts up to `ERASURE_LOCK_WAIT_S`."""
         conn = self._connect()
         try:
             # The lock lives as long as this session, which sits idle while the forget or the
@@ -319,11 +364,7 @@ class PostgresFactLedger:
                 f"SET lock_timeout = {int(ERASURE_LOCK_WAIT_S * 1000)}; "
                 f"SET statement_timeout = {int(ERASURE_LOCK_WAIT_S * 1000) + 1000}"
             )
-            function = "pg_advisory_lock_shared" if shared else "pg_advisory_lock"
-            conn.execute(
-                f"SELECT {function}(hashtextextended(%s, 0))", (fact_erasure_lock(self.tenant_id),)
-            )
-            yield
+            yield conn
         finally:
             conn.close()
 

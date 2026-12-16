@@ -305,6 +305,37 @@ def test_a_probe_context_with_unsupported_values_is_refused(
         assert provenance._fact_backends(store)[2].rows() == ()
 
 
+@pytest.mark.parametrize(
+    "reading",
+    ['{"caf\\u00e9": 1, "cafe\\u0301": 2}', '{"city": NaN}', '{"city": 1e999}', '"\\ud800"'],
+    ids=["twin-keys", "nan", "infinity", "lone-surrogate"],
+)
+def test_a_probe_value_the_store_cannot_hold_is_refused_not_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reading: str,
+) -> None:
+    """The tool answers `recorded: false` for such a reading, as it does for one it cannot parse.
+
+    Red proof: red_proofs.toml#observation-probe-value-raises-from-the-tool
+    """
+    output = tmp_path / "drink.json"
+    output.write_text(f'{{"drink": {reading}}}', encoding="utf-8")
+    registry = _registry(tmp_path, output)
+    text = registry.read_text(encoding="utf-8")
+    registry.write_text(
+        text.replace('parser = "exact"', 'parser = "json_pointer"\npointer = "/drink"'), encoding="utf-8",
+    )
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(registry))
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        answer: object
+        try:
+            answer = provenance.observe_fact_memory(store, probe_id="drink", writer="server")
+        except ValueError as exc:
+            answer = exc
+        assert answer == {"recorded": False, "probe": "drink", "error": "probe measurement failed"}
+        assert provenance._fact_backends(store)[2].rows() == ()
+
+
 def test_an_unreadable_probe_registry_has_a_stable_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -181,6 +181,9 @@ class SharedPool:
         from recall.store import register_vector
 
         register_vector(conn)
+        # A server's idle-session timeout would close a connection waiting in the pool, and the
+        # pool would hand it out dead. Set once here; `check=` would cost every checkout a round trip.
+        conn.execute("SET idle_session_timeout = 0")
         if self._statement_timeout_ms is not None:
             # SESSION scope on purpose, unlike the tenant: a timeout is a property of this
             # process's connections, carries no tenant information, and must apply to the

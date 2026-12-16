@@ -255,23 +255,22 @@ def listing_from_current_view(
 def _current_episode_support(
     events: Sequence[FactEvent], support: Sequence[FactEvent]
 ) -> tuple[FactEvent, ...]:
-    """Keep the asserted cards from each listed fact's current application episode."""
-    by_fact: dict[str, list[FactEvent]] = {}
-    for event in sorted(support, key=lambda row: (_as_utc(row.created_at), row.event_id)):
-        if event.event_type == "asserted" and event.fact_id is not None:
-            by_fact.setdefault(event.fact_id, []).append(event)
+    """The assertions each listed fact is in force under, DUPLICATE ones included.
+
+    `events` lists a fact once, under the first assertion in force, and what hides an assertion
+    hides every earlier one of its fact, so the fact's later assertions are in force too. `support`
+    may be a whole history, so one a retraction or withdrawal takes back is left out.
+    """
+    retracted = retracted_keys(support)
+    first = {event.fact_id: event.event_id for event in events}
+    started: set[str] = set()
     selected: set[str] = set()
-    for current in events:
-        if current.fact_id is None:
+    for event in sorted(support, key=lambda row: (_as_utc(row.created_at), row.event_id)):
+        if event.event_type != "asserted" or event.fact_id is None:
             continue
-        episode = by_fact.get(current.fact_id, ())
-        start = next((i for i, event in enumerate(episode) if event.event_id == current.event_id), None)
-        if start is None:
-            continue
-        selected.add(current.event_id)
-        for event in episode[start + 1:]:
-            if event.decision_code != "DUPLICATE":
-                break
+        if event.event_id == first.get(event.fact_id):
+            started.add(event.fact_id)
+        if event.fact_id in started and retraction_key(event) not in retracted:
             selected.add(event.event_id)
     return tuple(event for event in support if event.event_id in selected)
 

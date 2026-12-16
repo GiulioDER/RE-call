@@ -165,7 +165,7 @@ def _sqlite_put_cards(conn: sqlite3.Connection, tenant_id: str, cards: tuple[Evi
 def _sqlite_resolved_card(card_id: str, tenant_id: str, row: tuple[Any, ...]) -> EvidenceCard | None:
     """Revalidate a card read back from SQLite: `(generation_id, chunk_id, digest, indexed_at, card)`.
 
-    None for a card `recall_forget` erased: it supports nothing, as a card never written would not.
+    None for a card a redaction erased: it supports nothing, as a card never written would not.
     """
     generation_id, chunk_id, source_digest_value, indexed_at, encoded = row
     payload = json.loads(encoded)
@@ -215,11 +215,17 @@ class PostgresEvidenceCardStore:
 
     @contextmanager
     def one_connection(self) -> Iterator[None]:
-        """Serve every `resolve` inside the block from one connection, opened once."""
+        """Serve every `resolve` inside the block from one connection, opened once.
+
+        An application waits inside the block for a rebuild or a forget
+        (`PostgresFactLedger.application_lock`), so the connection turns the server's idle-session
+        timeout off, as the lock's own session does.
+        """
         if self._held is not None:
             yield
             return
         with self._connect() as conn:
+            conn.execute("SET idle_session_timeout = 0")
             self._held = conn
             try:
                 yield
@@ -252,7 +258,7 @@ class PostgresEvidenceCardStore:
         if card.card_id != card_id or card.tenant_id != self.tenant_id:
             raise ValueError("durable evidence card identity mismatch")
         if isinstance(card, RedactedEvidenceCard):
-            return None  # erased by `recall_forget`: it supports nothing
+            return None  # erased by a redaction: it supports nothing
         if (
             card.generation_id != generation_id
             or card.chunk_id != chunk_id

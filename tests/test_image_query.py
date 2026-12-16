@@ -24,7 +24,12 @@ from recall.embeddings import HashingEmbedder, embed_query, embedding_profile_id
 from recall.federation import FederationConfig, FederationLegRejected
 from recall.images import ImageQueryEmbedder, image_query
 from recall.multimodal import MULTIMODAL_TENANT, MultimodalError, MultimodalQuery, VoyageMultimodalEmbedder
-from recall.retrieval_plan import RetrievalLeg, RetrievalPlan, TenantIdentity
+from recall.retrieval_plan import (
+    MAX_RETRIEVAL_LATENCY_BUDGET_MS,
+    RetrievalLeg,
+    RetrievalPlan,
+    TenantIdentity,
+)
 from recall.scope import Scope
 from recall.security_policy import SourceRule, SourceSecurityPolicy
 from recall_mcp import federation_adapter, server_search
@@ -87,6 +92,7 @@ def _plan(image_profile: str) -> RetrievalPlan:
             RetrievalLeg("primary", "memory", 3, identity("memory", "hashing-64")),
             RetrievalLeg("rescue", MULTIMODAL_TENANT, 1, identity(MULTIMODAL_TENANT, image_profile)),
         ),
+        latency_budget_ms=MAX_RETRIEVAL_LATENCY_BUDGET_MS,
     )
 
 
@@ -267,7 +273,7 @@ def test_optional_image_setup_cannot_start_retrieval_after_the_deadline(monkeypa
 
     def finish_setup_late(_profile, _env):
         nonlocal now
-        now = 2.0
+        now = 61.0
         return embedder
 
     def retrieve(store, leg_embedder, _query, *_args, **_kwargs):
@@ -288,7 +294,7 @@ def test_optional_image_setup_cannot_start_retrieval_after_the_deadline(monkeypa
         execution.store, execution.embedder, "q", k=2, env={}, retrieve=execution.retrieve_trusted,
     )
 
-    assert now == 2.0
+    assert now == 61.0
     assert searched == ["memory"]
     assert [item.chunk_id for item in outcome.hits] == ["memory"]
 

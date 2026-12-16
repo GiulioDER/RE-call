@@ -138,7 +138,7 @@ class _RewrittenUnderTheLock:
     def __init__(self, events: Sequence[FactEvent], rewritten: str) -> None:
         self.ledger = {event.event_id: event for event in events}
         self.rewritten = rewritten
-        self.filed_rows: list[tuple[str, str | None, str | None, str]] = []
+        self.filed_rows: list[tuple[str, str | None, str | None, str, bool]] = []
 
     def filed(self, event_ids: Sequence[str]) -> set[str]:
         return {row[0] for row in self.filed_rows} & set(event_ids)
@@ -147,8 +147,8 @@ class _RewrittenUnderTheLock:
         ids = list(self.ledger) if event_ids is None else event_ids
         return [self.ledger[event_id] for event_id in ids if event_id in self.ledger]
 
-    def named_key(self, fact_id: str) -> tuple[bool, str | None]:
-        return False, None
+    def held_facts(self, fact_ids: Sequence[str]) -> dict[str, None]:
+        return dict.fromkeys(fact_ids)
 
     def lock_keys(self, keys: Sequence[str]) -> None:
         pass
@@ -156,13 +156,14 @@ class _RewrittenUnderTheLock:
     def lock_tenant(self, *, exclusive: bool) -> None:
         self.ledger.pop(self.rewritten, None)
 
-    def file(self, rows: Sequence[tuple[str, str | None, str | None, str]]) -> None:
+    def file(self, rows: Sequence[tuple[str, str | None, str | None, str, bool]]) -> None:
         self.filed_rows.extend(rows)
 
-    def key_events(self, key: str) -> list[FactEvent] | None:
-        return [event for event in self.ledger.values() if event.event_id in {r[0] for r in self.filed_rows}]
+    def key_histories(self, keys: Sequence[str]) -> dict[str, list[FactEvent]] | None:
+        filed = [event for event in self.ledger.values() if event.event_id in {r[0] for r in self.filed_rows}]
+        return {key: filed for key in keys}
 
-    def write_key(self, key: str, projection: object) -> None:
+    def write_keys(self, projections: object) -> None:
         pass
 
     def set_replay(self, reason: str) -> None:
@@ -203,7 +204,7 @@ def test_code002_reconcile_files_a_withdrawal_with_its_redacted_successor(tmp_pa
     withdrawn. Reconciling every event in one batch must file the tables as a rebuild does.
 
     Red: pre-fix `materialize_events` (recall/fact_current.py) resolves keys through
-    `tables.named_key` alone, files the withdrawal under no key, and `verify().matches` is False.
+    `tables.named_key` (since removed) alone, files the withdrawal under no key, and `verify().matches` is False.
     """
     rome = city("rome")
     with lite(tmp_path / "f.db") as (store, ledger):
@@ -282,7 +283,7 @@ def test_code004_every_facts_connection_binds_its_tenant_the_same_way(monkeypatc
         assert log == [
             (dsn, {"autocommit": True, "connect_timeout": 10}),
             ("SELECT set_config('recall.tenant_id', %s, false)", ("t1",)),
-            (f"SET statement_timeout = {timeout}", None),
+            (f"SET default_transaction_isolation = 'read committed'; SET statement_timeout = {timeout}", None),
         ], dsn
 
 # ------------------------------------------------------------------------------ stated_facts.py

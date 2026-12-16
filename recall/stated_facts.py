@@ -39,9 +39,9 @@ from recall.provenance_controller import (
     STATED_WRITER,
     DecisionCode,
     ProvenanceController,
-    erasure_lock_for,
     fact_identity,
 )
+from recall.provenance_ledger import application_lock_for
 from recall.store_chunks import textless_chunk_rows
 from recall.types import AtomicFact, Chunk, EvidenceCard
 from recall.uploads import (  # the source-location helpers, shared with dependency invalidation
@@ -530,7 +530,7 @@ def _reconcile(store: Any, rule: StatingRule, write_env: Mapping[str, str] | Non
         batch = carry + todo[taken:taken + _STATED_LOCK_CHUNK - len(carry)]
         taken += len(batch) - len(carry)
         try:
-            with erasure_lock_for(ledger, shared=True):
+            with application_lock_for(ledger):
                 deadline = time.monotonic() + _STATED_LOCK_SECONDS
                 batch_dropped, carry = _record_statements(
                     store, generation_id, report, ledger, card_store, batch, cards, source_of, deadline

@@ -7,12 +7,14 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
 
 from recall.cli import main as cli_main
+from recall.fact_current import PostgresTables
 from recall.schema import (
     CONTROL_PLANE_READ_TABLES,
     CONTROL_PLANE_SEQUENCES,
@@ -69,7 +71,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 41)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 42)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
@@ -100,6 +102,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     assert migrations[37].concurrent_index == "__RECALL_TABLE___tenant_indexed_at_idx"  # 0038
     assert migrations[38].transactional  # 0039_fact_probe_reservations
     assert migrations[39].concurrent_index == "recall_fact_observations_probe_cooldown_idx"  # 0040
+    assert migrations[40].concurrent_index == "recall_fact_current_instant_idx"  # 0041
     assert len({m.checksum for m in migrations}) == len(migrations)
 
 
@@ -816,7 +819,7 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
         applied = apply_migrations(dsn, table="chunks", dim=DIM)
         assert [migration.version for migration in applied] == [
             "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035",
-            "0036", "0037", "0038", "0039", "0040",
+            "0036", "0037", "0038", "0039", "0040", "0041",
         ]
 
         with psycopg.connect(dsn, autocommit=True) as conn:
@@ -936,6 +939,49 @@ def test_the_ledger_order_index_serves_the_replay_without_a_sort():
                 "WHERE tenant_id = 'probe' ORDER BY created_at, event_id"
             ).fetchall())
         assert "recall_fact_ledger_order_idx" in plan and "Sort" not in plan, plan
+
+
+@requires_db
+def test_the_current_facts_read_is_bounded_by_the_intervals_end():
+    """Migration 0041 lets `PostgresTables.intervals_at` skip the intervals that closed before the
+    instant it reads: the index exists and is valid on a database migrated to head, and the plan of
+    the statement the read issues bounds `valid_until` in that index.
+    """
+
+    class Explaining:
+        """A connection that keeps the plan of every statement executed through it."""
+
+        def __init__(self, conn):
+            self.conn = conn
+            self.plans = []
+
+        def execute(self, sql, params=()):
+            steps = self.conn.execute(f"EXPLAIN {sql}", params).fetchall()
+            self.plans.append("\n".join(str(step[0]) for step in steps))
+            return self.conn.execute(sql, params)
+
+    with _fresh_database(prefix="instantidx_") as dsn:
+        apply_migrations(dsn, table="chunks", dim=DIM)
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            row = conn.execute(
+                "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                "WHERE c.relname = 'recall_fact_current_instant_idx'"
+            ).fetchone()
+            assert row is not None and row[0], "migration 0041 left no valid recall_fact_current_instant_idx"
+            conn.execute(
+                "INSERT INTO recall_fact_current "
+                "(tenant_id, conflict_key, valid_from, valid_until, event_id, fact_id) "
+                "SELECT 'probe', 'key-' || n, timestamptz '2020-01-01' + n * interval '1 hour', "
+                "timestamptz '2020-01-01' + (n + 1) * interval '1 hour', 'event-' || n, 'fact-' || n "
+                "FROM generate_series(1, 5000) AS n"
+            )
+            conn.execute("ANALYZE recall_fact_current")
+            explaining = Explaining(conn)
+            assert PostgresTables(explaining, "probe").intervals_at(datetime(2026, 1, 1, tzinfo=UTC)) == []
+        [plan] = explaining.plans
+        assert re.search(
+            r"recall_fact_current_instant_idx.*\n\s*Index Cond: \(.*tenant_id = .*valid_until > ", plan
+        ), plan
 
 
 @requires_db

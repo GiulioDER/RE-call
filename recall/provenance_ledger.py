@@ -2,8 +2,9 @@
 request and its one-use permit, the fact-ledger protocols, and the materialization outbox with
 its recovery pass.
 
-Split out of `recall.provenance_controller` as a pure move; that module re-exports every name and
-never the reverse: this module does not import the controller.
+Moved verbatim out of `recall.provenance_controller`, which re-exports every moved name;
+`ApplicationLockLedger` and `application_lock_for` were added here. This module does not import the
+controller.
 """
 
 from __future__ import annotations
@@ -242,14 +243,29 @@ class ErasureLockLedger(Protocol):
     def erasure_lock(self, *, shared: bool) -> AbstractContextManager[Any]: ...
 
 
+class ApplicationLockLedger(Protocol):
+    """A ledger whose applications wait for a rebuild before they take its erasure lock."""
+
+    def application_lock(self) -> AbstractContextManager[Any]: ...
+
+
 def erasure_lock_for(ledger: object, *, shared: bool) -> AbstractContextManager[Any]:
     """`ledger`'s erasure lock (`ErasureLockLedger`), or nothing for a ledger without one.
 
-    The one check every holder uses: the controller, the stated reconcile and forget (CODE-002).
+    A forget, a withdrawal, a generation gc and an index prune take it here; an application asks
+    `application_lock_for` (CODE-002).
     """
     if callable(getattr(ledger, "erasure_lock", None)):
         return cast(ErasureLockLedger, ledger).erasure_lock(shared=shared)
     return nullcontext()
+
+
+def application_lock_for(ledger: object) -> AbstractContextManager[Any]:
+    """The shared erasure lock of `apply_fact` and the stated reconcile: `ledger`'s
+    `application_lock` when it has one (`ApplicationLockLedger`), else `erasure_lock_for`."""
+    if callable(getattr(ledger, "application_lock", None)):
+        return cast(ApplicationLockLedger, ledger).application_lock()
+    return erasure_lock_for(ledger, shared=True)
 
 
 class OutboxAssertionLedger(Protocol):

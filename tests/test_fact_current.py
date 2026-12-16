@@ -673,7 +673,7 @@ def test_the_tables_answer_as_the_replay_on_any_ledger(ops: list[Op]) -> None:
 
     Red: the `project_key` own-window mutation fails "current == project_current" on the first
     explicit example (a future-dated successor), at the instant the successor starts, and on three
-    other explicit examples. The verify step: `SQLiteTables.write_key` no longer clearing stale
+    other explicit examples. The verify step: `SQLiteTables.write_keys` no longer clearing stale
     `live` flags (its `SET live = 0` statement removed) leaves the retracted Paris live on the
     last explicit example, and "verification.matches" fails first.
     """

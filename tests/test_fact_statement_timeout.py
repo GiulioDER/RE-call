@@ -31,7 +31,7 @@ class _Connection:
         self.statements = statements
 
     def execute(self, sql: str, params: Any = None) -> None:
-        self.statements.append(sql)
+        self.statements.extend(part.strip() for part in sql.split(";"))
 
     def close(self) -> None:
         pass

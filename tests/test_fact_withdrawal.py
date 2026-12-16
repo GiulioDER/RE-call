@@ -185,7 +185,7 @@ def test_l3_withdrawing_a_forgotten_memo_gives_back_what_the_forget_kept(ledgere
     (`and retraction_key(event) not in retracted` added to its collection): fails on
     "withdrawing a forgotten memo did not give tea back".
     Since PR 950 the forget erases coffee's value first: red (2026-10-24), mutation of both
-    tables' `named_key` (recall/fact_current.py) ignoring the filed key of a redacted fact, so the
+    tables' `named_key` (since replaced by `resolve_key`) answering no key for a redacted fact, so the
     later withdrawal is filed under no key: fails on the same line, both backends.
     """
     ledgered.remember("tea.md")
@@ -418,7 +418,7 @@ def test_l10_withdrawing_the_first_memo_keeps_what_a_forgotten_second_memo_retir
     The withdraw erases coffee's value from both applications (PR 950), so the DUPLICATE stands
     in with no value. Red, mutation of `fact_supersession` (recall/provenance_controller.py)
     without its erased stand-in branch (`elif ... not asserts_fact(event)` made `elif False`):
-    same line, tea. Red, mutation of `event_keys` (recall/fact_current.py) without its erased
+    same line, tea. Red, mutation of `event_keys` (recall/fact_current_replay.py) without its erased
     DUPLICATE branch, so the tables file it under no key: same line, tea, from the tables.
     """
     for name in ("tea.md", "coffee.md", "coffee-again.md"):

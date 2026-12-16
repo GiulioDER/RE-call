@@ -30,6 +30,7 @@ from recall_mcp.assistant import WITHDRAW_DESCRIPTION, AssistantMemos, memo_ref
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ
 from recall_mcp.lifecycle import (
     defer_lite_erasure_upkeep,
+    ErasureLockBusy,
     ErasurePreflightRefused,
     forget_memory,
     withdraw_memory,
@@ -278,10 +279,15 @@ async def _erase(
                     defer_lite_erasure_upkeep(store, state.get("embedder"))
                 return payload
             payload = await _to_thread(lambda: erase_request(folder_memos()))
-    except (ErasurePreflightRefused, LiteWriterBusy):
+    except (ErasurePreflightRefused, LiteWriterBusy) as refused:
         # Refused before the first write (a malformed, ambiguous or unauthorized request, or
-        # the lite store's write lane busy), so nothing was deleted and a retry may run.
+        # the lite store's write lane or the tenant's erasure lock busy), so nothing was deleted
+        # and a retry may run.
         await _release_mutation_reservation(state, store.tenant, idempotency_key)
+        if isinstance(refused, ErasureLockBusy):
+            raise ToolError(json.dumps({
+                "error": "erasure_lock_busy", "message": f"{refused}; nothing was deleted, so try again",
+            }, sort_keys=True)) from refused
         raise
     await deps.record_mutation_result(
         state,

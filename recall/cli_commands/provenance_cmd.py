@@ -62,8 +62,10 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         help="rebuild the materialized current facts from the fact ledger",
         description=(
             "Rebuild the tenant's materialized current facts (recall.fact_current) from its "
-            "immutable fact ledger. They are derived state: a read replays the ledger whenever "
-            "they lag it, so this changes how fast a read is answered, never what it answers. "
+            "immutable fact ledger. They are derived state. A read replays the ledger whenever "
+            "they lag it, so filing missing events changes only how fast a read is answered. A read does "
+            "not notice a row filed wrongly (by an older build, or by an edit): such a row can give a "
+            "wrong answer, which --check --verify reports and a rebuild corrects. "
             "--check reports without writing. --reconcile materializes only the events the tables lack. "
             "On PostgreSQL it repairs derived rows directly in bounded batches while preserving the "
             "materialization outbox's delivery state. --check --verify "
@@ -90,7 +92,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
             "naming them are deleted. Nothing is listed by `recall_current_facts` afterwards. Chunks are not touched; "
             "forget their sources too. IRREVERSIBLE. Without --yes it only previews the counts. "
             "On PostgreSQL it runs through the controller role (RECALL_FACT_WRITE_DSN) and dead row "
-            "versions stay until VACUUM; WAL, replicas and backups are the operator's to manage. "
+            "versions stay until VACUUM; WAL, replicas and backups are the operator's to manage. It waits "
+            "up to 300 seconds for the tenant's fact applications and other erasures to end. "
             "On a lite store the freed bytes are zeroed in the file and its write-ahead log."
         ),
     )
@@ -514,7 +517,7 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
     """`recall provenance erase`: redact every fact value of the tenant (`recall.fact_redaction`)."""
     import sqlite3
 
-    from recall.fact_ledger import FACT_LEDGER_TABLE
+    from recall.fact_ledger import FACT_LEDGER_TABLE, PostgresFactLedger
     from recall.fact_redaction import (
         TENANT_ERASE_WRITER,
         LiteFactRedactor,
@@ -577,7 +580,10 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
     if not args.yes:
         emit(pg.preview(), dry_run=True)
         return
-    emit(pg.redact(everything=True, reason="tenant_erase", writer=TENANT_ERASE_WRITER), dry_run=False)
+    # As a forget does: an application that checked its cards before this would append their value after it.
+    with PostgresFactLedger(ledger_dsn, tenant_id=args.tenant).erasure_lock(shared=False):
+        report = pg.redact(everything=True, reason="tenant_erase", writer=TENANT_ERASE_WRITER)
+    emit(report, dry_run=False)
 
 
 def _print_applied(

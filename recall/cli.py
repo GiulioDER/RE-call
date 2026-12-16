@@ -461,6 +461,12 @@ def main(argv: list[str] | None = None) -> None:
         if lite is not None and isinstance(exc, lite.LiteStoreError):
             raise SystemExit(f"recall: {exc}") from exc
         raise
+    except (psycopg.errors.LockNotAvailable, psycopg.errors.QueryCanceled):
+        raise SystemExit(
+            "recall: the database stopped a statement at its time limit. Another operation may hold a "
+            "lock this command needs, such as a fact application, an erasure or a rebuild. Try again "
+            "when it has ended."
+        ) from None
     except psycopg.Error:
         raise SystemExit(
             "recall: database operation failed. Check the database configuration and connection."

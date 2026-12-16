@@ -397,6 +397,8 @@ class PostgresObservationStore:
     def __init__(self, dsn: str, *, tenant_id: str, statement_timeout_ms: int = 15000) -> None:
         if not dsn or not tenant_id:
             raise ValueError("dsn and tenant_id must be non-empty")
+        if statement_timeout_ms < 1:
+            raise ValueError("statement_timeout_ms must be positive")
         self.dsn = dsn
         self.tenant_id = tenant_id
         self.statement_timeout_ms = statement_timeout_ms
