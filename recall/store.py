@@ -61,7 +61,7 @@ from recall.store_sparse import (  # noqa: F401  # re-exported: imported from re
     _numeric_query_terms,
     sparse_ef_search,
 )
-from recall.store_sparse import _sparse_scrub_statement, _sparse_sidecar_exists
+from recall.store_sparse import _lock_sparse_writes, _sparse_scrub_statement, _sparse_sidecar_exists
 from recall.store_sql import (  # noqa: F401  # re-exported: imported from recall.store by callers and tests
     _HNSW_EF_SEARCH_MAX,
     LEG_DENSE,
@@ -364,6 +364,7 @@ class PgVectorStore(
 
         def _op(conn: "psycopg.Connection") -> int:
             with conn.transaction():
+                _lock_sparse_writes(conn, self._table, self._tenant, exclusive=True)
                 if _sparse_sidecar_exists(conn):
                     statement = psycopg.sql.SQL(
                         "WITH gone AS (DELETE FROM {} WHERE tenant_id = %s RETURNING id),"
@@ -386,7 +387,7 @@ class PgVectorStore(
                 )
                 return int(deleted)
 
-        return self._with_retry(_op)
+        return self._with_read_committed_transaction(_op)
 
     def explicit_superseded_chunk_ids(self) -> frozenset[str]:
         """Return hosted record ids explicitly superseded anywhere in this tenant.

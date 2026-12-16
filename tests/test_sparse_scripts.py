@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from encode_sparse import passage_id, passage_text, prepare_output  # noqa: E402
 from load_sparse import read_artifact  # noqa: E402
 from recall.types import Chunk  # noqa: E402
-from tests.conftest import requires_db  # noqa: E402
+from tests.conftest import TEST_DSN, requires_db  # noqa: E402
 
 HEADER = {
     "_header": True,
@@ -109,6 +109,39 @@ def test_a_loaded_artifact_is_retrievable(make_store, tmp_path: Path) -> None:
 
     assert [hit.chunk.id for hit in hits] == ["alpha"]
     assert store.sparse_row_count(header["profile_id"]) == 2
+
+
+@requires_db
+@pytest.mark.parametrize(
+    ("ids", "exit_code", "skipped"), [(["alpha", "absent"], 1, 1), (["alpha"], 0, 0)],
+    ids=["one-without-a-chunk", "all-indexed"],
+)
+def test_a_load_reports_vectors_without_a_chunk(
+    make_store, monkeypatch, capsys, tmp_path: Path, ids, exit_code, skipped,
+) -> None:
+    """A vector whose chunk is not in the table fails the load, and the summary counts it.
+
+    Red proof: `red_proofs.toml#sparse-loader-exits-zero-on-skipped-vectors`.
+    """
+    from load_sparse import main
+
+    store = make_store(64)
+    store.upsert([Chunk(id="alpha", source="/c/alpha.md", text="alpha", metadata={})], [[0.1] * 64])
+    artifact = tmp_path / "vectors.jsonl"
+    _write_artifact(artifact, HEADER, [{"id": key, "weights": {"7": 3.0}} for key in ids])
+    monkeypatch.setenv("LOAD_SPARSE_TEST_DSN", TEST_DSN)
+
+    result = main([
+        "--input", str(artifact), "--table", store.table, "--dim", "64",
+        "--dsn-env", "LOAD_SPARSE_TEST_DSN",
+    ])
+
+    captured = capsys.readouterr()
+    assert result == exit_code
+    assert json.loads(captured.out.splitlines()[-1]) == {
+        "event": "done", "sent": len(ids), "written": 1, "skipped": skipped, "rows_in_table": 1,
+    }
+    assert ("no chunk" in captured.err) == bool(skipped)
 
 
 def test_passage_id_matches_the_indexer_precedence() -> None:

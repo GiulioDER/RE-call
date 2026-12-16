@@ -130,12 +130,32 @@ def _sparse_scrub_statement(ids: psycopg.sql.Composable) -> psycopg.sql.Composed
     ).format(psycopg.sql.Identifier(SPARSE_TABLE), ids)
 
 
+def _lock_sparse_writes(
+    conn: "psycopg.Connection", table: str, tenant: str, *, exclusive: bool
+) -> None:
+    """Hold, to the end of the transaction, the lock sparse writes share and erasures take alone.
+
+    An erasure scrubs the sparse rows of the chunks it deletes, and a sparse write must not add
+    one it cannot see. Both take this before they touch a row, so neither holds a row lock while
+    it waits for the other. The transaction must be READ COMMITTED: the snapshot a REPEATABLE READ
+    one takes here predates the wait.
+    """
+    function = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+    conn.execute(
+        f"SELECT {function}(hashtextextended(%s, 0))", (f"recall-sparse\x1f{table}\x1f{tenant}",)
+    )
+
+
 class SparseSearchMixin:
     if TYPE_CHECKING:  # what this mixin uses of the store it is mixed into
         _tenant: str
         _table: str
 
         def _with_retry(self, op: Callable[["psycopg.Connection"], _T]) -> _T: ...
+
+        def _with_read_committed_transaction(
+            self, op: Callable[["psycopg.Connection"], _T]
+        ) -> _T: ...
 
         def _rows_to_hits(self, rows: list[tuple]) -> list[ScoredChunk]: ...
 
@@ -284,6 +304,12 @@ class SparseSearchMixin:
         Over-budget vectors are refused HERE rather than left to the INSERT. pgvector raises past
         the HNSW ceiling, so relying on the database means a 366k-passage load dies partway
         through with an arbitrary prefix already committed.
+
+        A vector is written only while its chunk exists, and never beside an erasure
+        (`_lock_sparse_writes`): an encoder that read a chunk before it was erased must not leave
+        its term weights behind. The check is on the chunk id, not its text, so weights encoded
+        from text since replaced under the same id are still written. Returns the rows written,
+        which leaves out a chunk gone since.
         """
         if not vectors:
             return 0
@@ -302,23 +328,26 @@ class SparseSearchMixin:
 
         rows = [
             (
-                self._tenant,
                 self._table,
                 profile_id,
-                chunk_id,
                 SparseVector(weights, SPARSE_DIM),
                 len(weights),
+                self._tenant,
+                chunk_id,
             )
             for chunk_id, weights in vectors.items()
         ]
 
         def _op(conn: "psycopg.Connection") -> int:
+            _lock_sparse_writes(conn, self._table, self._tenant, exclusive=False)
             with conn.cursor() as cur:
                 cur.executemany(
                     f"""
                     INSERT INTO {SPARSE_TABLE}
                         (tenant_id, chunk_table, profile_id, id, vec, nnz)
-                    VALUES (%s, %s, %s, %s, %s, %s)
+                    SELECT c.tenant_id, %s, %s, c.id, %s, %s
+                    FROM {self._table} c
+                    WHERE c.tenant_id = %s AND c.id = %s
                     ON CONFLICT (tenant_id, chunk_table, profile_id, id)
                     DO UPDATE SET vec = EXCLUDED.vec,
                                   nnz = EXCLUDED.nnz,
@@ -326,9 +355,9 @@ class SparseSearchMixin:
                     """,
                     rows,
                 )
-            return len(rows)
+                return cur.rowcount
 
-        return self._with_retry(_op)
+        return self._with_read_committed_transaction(_op)
 
     def sparse_row_count(self, profile_id: str) -> int:
         """How many chunks of THIS table are encoded under `profile_id`.

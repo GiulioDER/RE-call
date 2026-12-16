@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, TypeVar
 import psycopg
 
 from recall.observability import get_logger
+from recall.store_sparse import _lock_sparse_writes
 from recall.supersession_records import (
     pg_delete_removals,
 )
@@ -56,6 +57,10 @@ class SourceMutationMixin:
         _supersession_scans: int
 
         def _with_retry(self, op: Callable[["psycopg.Connection"], _T]) -> _T: ...
+
+        def _with_read_committed_transaction(
+            self, op: Callable[["psycopg.Connection"], _T]
+        ) -> _T: ...
 
         def _borrowed(self) -> "AbstractContextManager[psycopg.Connection]": ...
 
@@ -102,6 +107,7 @@ class SourceMutationMixin:
 
         def _op(conn: "psycopg.Connection") -> int:
             with conn.transaction():
+                _lock_sparse_writes(conn, self._table, self._tenant, exclusive=True)
                 # `first_indexed_at` has to survive the DELETE. `ON CONFLICT ... LEAST` in
                 # `_upsert_in` cannot help here: the row is gone by the time the insert runs, so
                 # there is no conflict and the re-inserted chunk would claim it was first written
@@ -201,7 +207,7 @@ class SourceMutationMixin:
                             )
             return len(chunks)
 
-        self._with_retry(_op)
+        self._with_read_committed_transaction(_op)
         return len(chunks)
 
     def delete_sources(self, sources: list[str], *, withdraw: bool = False) -> int:
@@ -231,11 +237,12 @@ class SourceMutationMixin:
         # within `with self._pool.connection()`, so nothing from the cursor may escape it.
         def _op(conn: "psycopg.Connection") -> int:
             with conn.transaction():
+                _lock_sparse_writes(conn, self._table, self._tenant, exclusive=True)
                 ids = pg_delete_removals(conn, self._tenant, self._table, sources, withdraw=withdraw)
                 self._scrub_sparse_rows(conn, self._table, ids)
                 return len(ids)
 
-        return self._with_retry(_op)
+        return self._with_read_committed_transaction(_op)
 
     def delete_sources_across(
         self, tables: list[str], sources: list[str], *, withdraw: bool = False
@@ -263,6 +270,9 @@ class SourceMutationMixin:
         def _op(conn: "psycopg.Connection") -> int:
             removed = 0
             with conn.transaction():
+                # In one order for every caller, so two erasures of the same tables cannot deadlock.
+                for table in sorted(unique_tables):
+                    _lock_sparse_writes(conn, table, self._tenant, exclusive=True)
                 for table in unique_tables:
                     ids = pg_delete_removals(conn, self._tenant, table, sources, withdraw=withdraw)
                     # Under THAT table's name: the sidecar keys shadow-table rows by the
@@ -271,7 +281,7 @@ class SourceMutationMixin:
                     removed += len(ids)
             return removed
 
-        return self._with_retry(_op)
+        return self._with_read_committed_transaction(_op)
 
     def touch_files(self, files: list[str]) -> int:
         """Reset ``indexed_at`` to now(), carrying ``first_indexed_at`` across, for every chunk

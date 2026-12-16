@@ -1035,7 +1035,7 @@ They are observations, not automatic failures.
 | `recall.store_chunks` | 3 | 8 |
 | `recall.store_connection` | 4 | 56 |
 | `recall.store_dense` | 5 | 56 |
-| `recall.store_mutation` | 4 | 35 |
+| `recall.store_mutation` | 5 | 56 |
 | `recall.store_receipts` | 6 | 25 |
 | `recall.store_scope` | 3 | 3 |
 | `recall.store_sources` | 2 | 34 |
