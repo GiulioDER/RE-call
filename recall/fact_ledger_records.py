@@ -18,7 +18,7 @@ FACT_LEDGER_TABLE = "recall_fact_ledger_events"
 def _decode_fact(payload: object) -> tuple[AtomicFact | None, str | None, str | None]:
     """`(fact, fact_id, redaction_id)` for a stored fact payload.
 
-    A payload `recall_forget` erased (`recall.fact_redaction`) has no fact; its id is the fresh one
+    A payload a redaction erased (`recall.fact_redaction`) has no fact; its id is the fresh one
     the redaction recorded, which every event naming it was given too: the `retracted`,
     `withdrawn` and `superseded` events, and every `supersedes_fact_ids` naming the fact, a
     successor's assertion included.

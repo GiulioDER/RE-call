@@ -351,7 +351,7 @@ def is_redaction_marker(value: object) -> bool:
 
 @dataclass(frozen=True)
 class RedactedEvidenceCard(EvidenceCard):
-    """A card whose content `recall_forget` erased: the memo's name and the card's place remain.
+    """A card whose content a redaction erased: the memo's name and the card's place remain.
 
     Its id is a fresh random one, not a hash of content it no longer holds, so the content check
     `EvidenceCard` makes is skipped. It supports no fact, is never live, and serializes back to

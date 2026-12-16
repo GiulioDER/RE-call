@@ -4607,6 +4607,19 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "evidence-card-connection-keeps-the-idle-timeout"
+label = "the evidence card connection an application holds while it waits is ended by the server's idle-session timeout"
+target = "recall/provenance_cards.py"
+symbol = "PostgresEvidenceCardStore.one_connection"
+find = "            conn.execute(\"SET idle_session_timeout = 0\")\n"
+replace = ""
+tests = [
+    "tests/test_fact_application_lock_cca.py::test_env001_the_evidence_card_connection_outlives_an_idle_session_timeout",
+]
+db = true
+recorded = "2026-12-16"
+
+[[proof]]
 id = "evidence-card-resolve-connects-per-card"
 label = "resolving several evidence cards opens one database connection per card"
 target = "recall/provenance_cards.py"
@@ -4729,14 +4742,31 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "fact-absence-reads-a-key-at-a-time"
+label = "a table read fetches the history of each restated fact's key with a statement of its own"
+target = "recall/fact_current.py"
+symbol = "_absence_history"
+find = "        histories = tables.key_histories(sorted(restated))\n        if histories is None:\n            return None\n        for events in histories.values():\n            history.extend(events)\n"
+replace = "        for key in sorted(restated):\n            events = tables.key_events(key)\n            if events is None:\n                return None\n            history.extend(events)\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_perf004_a_read_issues_as_many_statements_for_many_restated_facts_as_for_few",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-absence-reads-only-live-support"
 label = "a table read judges a restated fact without the events that retired its earlier assertion"
 target = "recall/fact_current.py"
 symbol = "current_view"
 find = "    history = support if served is None else _absence_history(tables, support, listed)\n"
 replace = "    history = support\n"
-tests = ["tests/test_fact_current.py::test_the_tables_answer_as_the_replay_on_any_ledger"]
-recorded = "2026-12-15"
+tests = [
+    "tests/test_fact_current.py::test_the_tables_answer_as_the_replay_on_any_ledger",
+    "tests/test_fact_current_hunt_cca.py::test_sec001_a_retired_episodes_memo_does_not_vouch_for_the_reasserted_value[m3.md-None]",
+    "tests/test_fact_current_hunt_cca.py::test_sec001_a_duplicate_standing_in_for_a_withdrawn_application_needs_its_own_memo[c.md-None]",
+    "tests/test_fact_current_hunt_cca.py::test_sec001_the_tables_list_what_the_replay_lists_for_any_served_set",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-absent-facts-ignore-retired-episodes"
@@ -4747,6 +4777,74 @@ find = "    cards = assertion_cards(events, index=fact_supersession(events))\n"
 replace = "    cards = assertion_cards(events)\n"
 tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_only_the_current_assertion_episode[memory]"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "fact-application-rebuild-lock-kept"
+label = "an application that waited for a rebuild keeps the rebuild's lock while it asks for the erasure lock"
+target = "recall/fact_ledger.py"
+symbol = "PostgresFactLedger.application_lock"
+find = "pg_advisory_xact_lock_shared"
+replace = "pg_advisory_lock_shared"
+tests = [
+    "tests/test_fact_application_lock_cca.py::test_env001_an_application_holds_neither_lock_while_it_waits_for_the_other[erasure]",
+]
+recorded = "2026-12-16"
+db = true
+
+[[proof]]
+id = "fact-application-rebuild-wait-inside-the-erasure-lock"
+label = "an application waits for a rebuild holding the erasure lock, and a forget waits with it"
+target = "recall/fact_ledger.py"
+symbol = "PostgresFactLedger.application_lock"
+find = '''
+            with suppress(psycopg.errors.LockNotAvailable):
+                conn.execute(
+                    "SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))",
+                    (fact_current_lock(self.tenant_id),),
+                )
+            self._take_erasure_lock(conn, shared=True)
+'''
+replace = '''
+            self._take_erasure_lock(conn, shared=True)
+            with suppress(psycopg.errors.LockNotAvailable):
+                conn.execute(
+                    "SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))",
+                    (fact_current_lock(self.tenant_id),),
+                )
+'''
+tests = [
+    "tests/test_fact_application_lock_cca.py::test_env001_a_stated_reconcile_waits_for_a_rebuild_outside_the_erasure_lock",
+    "tests/test_fact_application_lock_cca.py::test_env001_an_application_holds_neither_lock_while_it_waits_for_the_other[rebuild]",
+]
+recorded = "2026-12-16"
+db = true
+
+[[proof]]
+id = "fact-application-rebuild-wait-timeout-raised"
+label = "an application whose wait for a rebuild runs out raises instead of being refused"
+target = "recall/fact_ledger.py"
+symbol = "PostgresFactLedger.application_lock"
+find = "suppress(psycopg.errors.LockNotAvailable)"
+replace = "suppress(TimeoutError)"
+tests = [
+    "tests/test_fact_application_lock_cca.py::test_env001_a_lock_never_released_refuses_the_application_and_leaves_both_locks_free",
+]
+recorded = "2026-12-16"
+db = true
+
+[[proof]]
+id = "fact-application-without-the-rebuild-wait"
+label = "a fact application waits for a rebuild no longer than one ledger statement may run, and is then refused"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._erasure_lock"
+find = "application_lock_for(self.ledger)"
+replace = "erasure_lock_for(self.ledger, shared=True)"
+tests = [
+    "tests/test_fact_application_lock_cca.py::test_env001_an_application_holds_neither_lock_while_it_waits_for_the_other[rebuild]",
+    "tests/test_fact_application_lock_cca.py::test_env001_an_application_waits_for_a_rebuild_longer_than_the_statement_timeout",
+]
+recorded = "2026-12-16"
+db = true
 
 [[proof]]
 id = "fact-backends-reuse-verified-target-pair"
@@ -4770,6 +4868,62 @@ expect = "did-not-raise"
 recorded = "2026-12-13"
 
 [[proof]]
+id = "fact-canonical-key-collision"
+label = "two mapping keys that become one NFC string leave one value out of the fact and card identities"
+target = "recall/provenance_card_hash.py"
+symbol = "canonical_mapping"
+find = "    if len(items) != len(value):\n        raise ValueError(\"provenance mapping keys collide as NFC strings\")\n"
+replace = ""
+tests = [
+    "tests/test_fact_events_hunt_cca.py::test_num003_keys_that_share_one_json_spelling_are_refused[keys0]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_keys_that_share_one_json_spelling_are_refused[keys1]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_keys_that_share_one_json_spelling_are_refused[keys2]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_card_with_keys_that_share_one_json_spelling_is_refused",
+]
+expect = "did-not-raise"
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-canonical-key-json-spelling"
+label = "a mapping key JSON stores under another spelling is accepted into the fact and card identities"
+target = "recall/provenance_card_hash.py"
+symbol = "_canonical_key"
+find = "    if not isinstance(key, str) and json.dumps({key: 0}) != json.dumps({str(key): 0}):\n        raise ValueError(f\"a {type(key).__name__} mapping key is not valid provenance data\")\n"
+replace = ""
+tests = [
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_key_json_spells_differently_is_refused[context-False]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_key_json_spells_differently_is_refused[context-None]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_key_json_spells_differently_is_refused[context-True]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_key_json_spells_differently_is_refused[context-inf]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_key_json_spells_differently_is_refused[context-nan]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_key_json_spells_differently_is_refused[object-False]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_key_json_spells_differently_is_refused[object-None]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_key_json_spells_differently_is_refused[object-True]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_key_json_spells_differently_is_refused[object-inf]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_key_json_spells_differently_is_refused[object-nan]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_card_with_a_key_json_spells_differently_is_refused[False]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_card_with_a_key_json_spells_differently_is_refused[None]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_card_with_a_key_json_spells_differently_is_refused[True]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_card_with_a_key_json_spells_differently_is_refused[inf]",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_card_with_a_key_json_spells_differently_is_refused[nan]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-canonical-key-string-subclass"
+label = "a string enum key hashes under its member name while JSON stores its value"
+target = "recall/provenance_card_hash.py"
+symbol = "_canonical_key"
+find = "key if isinstance(key, str) else str(key)"
+replace = "str(key)"
+tests = [
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_string_enum_key_hashes_as_json_stores_it",
+    "tests/test_fact_events_hunt_cca.py::test_num003_a_card_payload_with_a_string_enum_key_hashes_as_json_stores_it",
+]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "fact-connections-reuse-a-dead-session"
 label = "an idle fact connection is reused without checking the server still holds it"
 target = "recall/fact_ledger.py"
@@ -4782,6 +4936,19 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "fact-connections-server-isolation"
+label = "the facts connections take their isolation from the server's default"
+target = "recall/fact_ledger.py"
+symbol = "connect_tenant"
+find = "        \"SET default_transaction_isolation = 'read committed'; \"\n"
+replace = ""
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_sec002_postgres_a_reconcile_files_no_erased_id_under_a_repeatable_read_default",
+]
+db = true
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-connections-share-a-busy-session"
 label = "a borrowed fact connection stays idle and is handed to the next borrower"
 target = "recall/fact_ledger.py"
@@ -4792,6 +4959,319 @@ tests = [
     "tests/test_fact_connection_reuse.py::test_two_operations_at_once_never_share_a_session",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "fact-current-bounds-not-clamped"
+label = "an interval bound outside the years 1 to 9999 in UTC is stored as the fact's offset gave it"
+target = "recall/fact_current_replay.py"
+symbol = "project_key"
+find = "                if (low := max(start, _EARLIEST)) < (high := min(end, _LATEST))\n"
+replace = "                if (low := start) < (high := end)\n"
+tests = [
+    "tests/test_fact_current_hunt_cca.py::test_num001_a_bound_outside_the_utc_years_does_not_stop_the_tables[both]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_a_bound_outside_the_utc_years_does_not_stop_the_tables[from-before-earliest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_a_bound_outside_the_utc_years_does_not_stop_the_tables[until-past-latest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_a_bound_outside_the_utc_years_does_not_stop_the_tables[wholly-before-earliest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_a_bound_outside_the_utc_years_does_not_stop_the_tables[wholly-past-latest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_an_unrelated_memo_is_redacted_beside_a_bound_outside_the_utc_years[both]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_an_unrelated_memo_is_redacted_beside_a_bound_outside_the_utc_years[from-before-earliest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_an_unrelated_memo_is_redacted_beside_a_bound_outside_the_utc_years[until-past-latest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_an_unrelated_memo_is_redacted_beside_a_bound_outside_the_utc_years[wholly-before-earliest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_an_unrelated_memo_is_redacted_beside_a_bound_outside_the_utc_years[wholly-past-latest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_an_application_in_force_only_outside_the_utc_years_vouches_as_in_the_replay[before-earliest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_an_application_in_force_only_outside_the_utc_years_vouches_as_in_the_replay[past-latest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_every_projected_bound_is_an_instant_utc_can_represent",
+    "tests/test_fact_current_hunt_cca.py::test_num001_postgres_verifies_bounds_outside_the_utc_years",
+]
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-decided-before-the-locks"
+label = "a materialization files the rows and the replay reason it derived before it took its locks"
+target = "recall/fact_current.py"
+symbol = "materialize_events"
+find = "    rows, reasons = file_events(events, _ledger_keys(tables, events))\n"
+replace = "    reasons = _reasons\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_sec002_a_redaction_during_a_reconcile_leaves_no_erased_id_in_the_replay_reason",
+    "tests/test_fact_current_deferred_cca.py::test_sec002_a_key_first_seen_at_the_second_read_refuses",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-decided-before-the-locks-postgres"
+label = "on PostgreSQL, a materialization files the rows and the replay reason it derived before it took its locks"
+target = "recall/fact_current.py"
+symbol = "materialize_events"
+find = "    rows, reasons = file_events(events, _ledger_keys(tables, events))\n"
+replace = "    reasons = _reasons\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_sec002_postgres_a_redaction_during_a_reconcile_leaves_no_erased_id_in_the_replay_reason",
+]
+db = true
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-gone-event-accepted"
+label = "a materialization does not notice that an event id is gone when it reads again under its locks"
+target = "recall/fact_current.py"
+symbol = "materialize_events"
+find = "    if len(events) != len(wanted) or not affected <= locked:\n"
+replace = "    if not affected <= locked:\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_sec002_an_event_id_gone_between_the_two_reads_refuses",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-instant-index"
+label = "the index of the current-facts read puts the conflict key before the interval bounds"
+target = "recall/fact_current.py"
+symbol = "SQLITE_FACT_CURRENT_DDL"
+find = "(tenant_id, valid_until, valid_from, event_id, fact_id);"
+replace = "(tenant_id, conflict_key, valid_until, valid_from, event_id, fact_id);"
+tests = [
+    "tests/test_fact_current_hunt_cca.py::test_perf002_a_read_at_an_instant_is_bounded_by_the_intervals_end",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-malformed-superseded-ids-skipped"
+label = "a ledger row whose superseded ids are not a list of strings is read as superseding nothing"
+target = "recall/fact_current.py"
+symbol = "_held_facts"
+find = "                raise ValueError(f\"fact {fact_id} stores superseded fact ids that are not a list of strings\")\n"
+replace = "                continue\n"
+tests = [
+    "tests/test_fact_current_hunt_cca.py::test_code001_a_reconcile_refuses_malformed_superseded_ids_before_it_files_an_event_by_them[string]",
+    "tests/test_fact_current_hunt_cca.py::test_code001_a_reconcile_refuses_malformed_superseded_ids_before_it_files_an_event_by_them[number]",
+    "tests/test_fact_current_hunt_cca.py::test_code001_a_reconcile_refuses_malformed_superseded_ids_before_it_files_an_event_by_them[null]",
+    "tests/test_fact_current_hunt_cca.py::test_code001_a_reconcile_refuses_malformed_superseded_ids_before_it_files_an_event_by_them[object]",
+    "tests/test_fact_current_hunt_cca.py::test_code001_a_reconcile_refuses_malformed_superseded_ids_before_it_files_an_event_by_them[list_of_numbers]",
+    "tests/test_fact_current_hunt_cca.py::test_code001_malformed_superseded_ids_do_not_fail_the_append_that_reads_them",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-now-outside-utc-years"
+label = "the tables answer a read at an instant outside the years 1 to 9999 in UTC"
+target = "recall/fact_current.py"
+symbol = "current_view"
+find = "    if not _EARLIEST <= _as_utc(now) < _LATEST:\n"
+replace = "    if _as_utc(now) == _LATEST:\n"
+tests = [
+    "tests/test_fact_current_hunt_cca.py::test_num002_a_read_outside_the_utc_years_lists_what_the_replay_lists[before-earliest]",
+    "tests/test_fact_current_hunt_cca.py::test_num002_a_read_outside_the_utc_years_lists_what_the_replay_lists[just-before-earliest]",
+    "tests/test_fact_current_hunt_cca.py::test_num002_a_read_outside_the_utc_years_lists_what_the_replay_lists[just-past-latest]",
+    "tests/test_fact_current_hunt_cca.py::test_num002_a_read_outside_the_utc_years_lists_what_the_replay_lists[past-latest]",
+    "tests/test_fact_current_hunt_cca.py::test_num002_postgres_reads_outside_the_utc_years_as_the_replay_does[before-earliest]",
+    "tests/test_fact_current_hunt_cca.py::test_num002_postgres_reads_outside_the_utc_years_as_the_replay_does[just-before-earliest]",
+    "tests/test_fact_current_hunt_cca.py::test_num002_postgres_reads_outside_the_utc_years_as_the_replay_does[just-past-latest]",
+    "tests/test_fact_current_hunt_cca.py::test_num002_postgres_reads_outside_the_utc_years_as_the_replay_does[past-latest]",
+]
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-rebuild-live"
+label = "a rebuild of the current facts files every event as not live"
+target = "recall/fact_current.py"
+symbol = "rebuild_tables"
+find = "    tables.file(tuple(derived.filed().values()))\n"
+replace = "    tables.file([(*row, False) for row in derived.rows])\n"
+tests = [
+    "tests/test_fact_current_hunt_cca.py::test_perf001_a_rebuild_issues_as_many_statements_for_many_keys_as_for_few",
+    "tests/test_fact_current_hunt_cca.py::test_perf001_postgres_rebuild_issues_as_many_statements_for_many_keys_as_for_few",
+]
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-rebuild-per-key"
+label = "a rebuild of the current facts writes the intervals of each conflict key with a call of its own"
+target = "recall/fact_current.py"
+symbol = "rebuild_tables"
+find = "    tables.add_intervals(derived.projections)\n"
+replace = "    for key, projection in derived.projections.items():\n        tables.add_intervals({key: projection})\n"
+tests = [
+    "tests/test_fact_current_hunt_cca.py::test_perf001_a_rebuild_issues_as_many_statements_for_many_keys_as_for_few",
+    "tests/test_fact_current_hunt_cca.py::test_perf001_postgres_rebuild_issues_as_many_statements_for_many_keys_as_for_few",
+]
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-reconcile-fact-at-a-time"
+label = "a materialization reads each fact its events name with statements of its own"
+target = "recall/fact_current.py"
+symbol = "_ledger_keys"
+find = "        found = tables.held_facts(sorted(named))\n"
+replace = "        found = {fact_id: fact for one in sorted(named) for fact_id, fact in tables.held_facts([one]).items()}\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_perf004_a_reconcile_issues_as_many_statements_for_many_keys_as_for_few",
+    "tests/test_fact_current_deferred_cca.py::test_perf004_postgres_a_reconcile_issues_as_many_statements_for_many_keys_as_for_few",
+]
+db = true
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-reconcile-first-batch"
+label = "on lite, a materialization sets `live` on the first batch of assertions and leaves the others not live"
+target = "recall/fact_current.py"
+symbol = "SQLiteTables.write_keys"
+find = "        for start in range(0, len(live), _SQLITE_BATCH):\n"
+replace = "        for start in (0,):\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_perf004_a_reconcile_issues_as_many_statements_for_many_keys_as_for_few",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-reconcile-history-per-key"
+label = "a materialization reads the history of each conflict key with a statement of its own"
+target = "recall/fact_current.py"
+symbol = "materialize_events"
+find = "        histories = tables.key_histories(sorted(affected))\n"
+replace = "        histories = {key: tables.key_events(key) for key in sorted(affected)}\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_perf004_a_reconcile_issues_as_many_statements_for_many_keys_as_for_few",
+    "tests/test_fact_current_deferred_cca.py::test_perf004_postgres_a_reconcile_issues_as_many_statements_for_many_keys_as_for_few",
+]
+db = true
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-reconcile-per-key"
+label = "a materialization writes the rows of each conflict key with calls of its own"
+target = "recall/fact_current.py"
+symbol = "materialize_events"
+find = "        tables.write_keys({key: project_key(history) for key, history in histories.items()})\n"
+replace = "        for key, history in histories.items():\n            tables.write_keys({key: project_key(history)})\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_perf004_a_reconcile_issues_as_many_statements_for_many_keys_as_for_few",
+    "tests/test_fact_current_deferred_cca.py::test_perf004_postgres_a_reconcile_issues_as_many_statements_for_many_keys_as_for_few",
+]
+db = true
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-redacted-key-any-order"
+label = "a redacted fact answers only its own erased key, not that of the facts it superseded"
+target = "recall/fact_current_replay.py"
+symbol = "resolve_key"
+find = "    return True, min(keys, default=None)\n"
+replace = "    return True, held[0]\n"
+tests = [
+    "tests/test_fact_current_hunt_cca.py::test_stakes001_a_withdrawal_stamped_before_its_redacted_assertion_gives_the_value_back[successors0]",
+    "tests/test_fact_current_hunt_cca.py::test_stakes001_a_withdrawal_stamped_before_its_redacted_assertion_gives_the_value_back[successors1]",
+    "tests/test_fact_current_hunt_cca.py::test_stakes001_redacted_facts_superseding_each_other_are_filed_under_the_key_they_reach",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-redacted-key-from-ledger"
+label = "the ledger lookup of a redacted fact's key ignores the facts its assertions supersede"
+target = "recall/fact_current.py"
+symbol = "_held_facts"
+find = "            redacted[fact_id].update(ids)\n"
+replace = ""
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_perf004_a_reconcile_files_named_facts_under_the_keys_a_rebuild_does[1]",
+    "tests/test_fact_current_deferred_cca.py::test_perf004_a_reconcile_files_named_facts_under_the_keys_a_rebuild_does[900]",
+    "tests/test_fact_current_hunt_cca.py::test_code001_reconciling_one_event_at_a_time_files_an_early_withdrawal_with_its_redacted_successor",
+    "tests/test_fact_current_hunt_cca.py::test_code001_a_redacted_duplicate_delivered_before_the_assertion_it_repeats_is_filed_with_it",
+    "tests/test_fact_current_hunt_cca.py::test_code001_postgres_reconciling_one_event_at_a_time_files_an_early_withdrawal",
+]
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-redacted-key-transitive"
+label = "a redacted fact's key is looked for one supersession back only"
+target = "recall/fact_current_replay.py"
+symbol = "resolve_key"
+find = "                if below is not None:\n"
+replace = "                if below is not None and below[0] is not None:\n"
+tests = [
+    "tests/test_fact_current_hunt_cca.py::test_stakes001_redacted_facts_superseding_each_other_are_filed_under_the_key_they_reach",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-status-own-rule"
+label = "the reported status decides whether reads use the tables with a copy of the rule of its own"
+target = "recall/fact_current.py"
+symbol = "CurrentFactsStatus.current"
+find = "        return _tables_answer(self.ledger_events, self.filed_events, self.mode)\n"
+replace = "        return self.ledger_events == self.filed_events and self.mode != \"replay\"\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_code003_reads_and_the_reported_status_follow_one_rule",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-timeout-unchecked"
+label = "the current facts accept a statement timeout below 1"
+target = "recall/fact_current.py"
+symbol = "PostgresCurrentFacts.__init__"
+find = "        if statement_timeout_ms < 1:\n            raise ValueError(\"statement_timeout_ms must be positive\")\n"
+replace = ""
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_built[PostgresCurrentFacts-0]",
+    "tests/test_fact_current_deferred_cca.py::test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_built[PostgresCurrentFacts--1]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-unlocked-key-accepted"
+label = "a materialization recomputes a conflict key that it has not locked"
+target = "recall/fact_current.py"
+symbol = "materialize_events"
+find = "    if len(events) != len(wanted) or not affected <= locked:\n"
+replace = "    if len(events) != len(wanted):\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_sec002_a_key_first_seen_at_the_second_read_refuses",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-unparsable-superseded-ids-skipped"
+label = "a ledger row whose superseded ids are not valid JSON is read as superseding nothing"
+target = "recall/fact_current.py"
+symbol = "_held_facts"
+find = "            ids = json.loads(stored) if isinstance(stored, str) else stored\n"
+replace = "            try:\n                ids = json.loads(stored) if isinstance(stored, str) else stored\n            except ValueError:\n                continue\n"
+tests = [
+    "tests/test_fact_current_hunt_cca.py::test_code001_a_reconcile_refuses_malformed_superseded_ids_before_it_files_an_event_by_them[not_json]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-unreadable-bound-loaded"
+label = "verify loads a stored bound outside the years 1 to 9999 in UTC"
+target = "recall/fact_current.py"
+symbol = "PostgresTables.stored"
+find = "CASE WHEN {column} BETWEEN %(earliest)s AND %(latest)s THEN {column} AT TIME ZONE 'UTC' END"
+replace = "{column} AT TIME ZONE 'UTC'"
+tests = [
+    "tests/test_fact_current_hunt_cca.py::test_num001_postgres_verify_reports_a_bound_an_older_build_stored_outside_the_utc_years[from-before-earliest]",
+    "tests/test_fact_current_hunt_cca.py::test_num001_postgres_verify_reports_a_bound_an_older_build_stored_outside_the_utc_years[until-past-latest]",
+]
+db = true
+recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-current-usable-own-rule"
+label = "a read decides whether it uses the tables with a copy of the rule of its own"
+target = "recall/fact_current.py"
+symbol = "usable"
+find = "    return _tables_answer(*tables.counts())\n"
+replace = "    ledger, filed, mode = tables.counts()\n    return ledger == filed and mode != \"replay\"\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_code003_reads_and_the_reported_status_follow_one_rule",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-erasure-step-plan-everything"
@@ -4973,6 +5453,19 @@ tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_on
 recorded = "2026-12-12"
 
 [[proof]]
+id = "fact-observations-timeout-unchecked"
+label = "the observation store accepts a statement timeout below 1"
+target = "recall/fact_observations.py"
+symbol = "PostgresObservationStore.__init__"
+find = "        if statement_timeout_ms < 1:\n            raise ValueError(\"statement_timeout_ms must be positive\")\n"
+replace = ""
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_built[PostgresObservationStore-0]",
+    "tests/test_fact_current_deferred_cca.py::test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_built[PostgresObservationStore--1]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-probe-refusal-sanitizes-internal-diagnostics"
 label = "a capture exception becomes the public measurement error without sanitization"
 target = "recall_mcp/provenance.py"
@@ -4981,6 +5474,19 @@ find = "    try:\n        captured_at = eval_clock.now() or datetime.now(UTC)\n 
 replace = "    captured_at = eval_clock.now() or datetime.now(UTC)\n    return capture(probe, now=captured_at, writer=writer, session_id=_SESSION_ID)\n"
 tests = ["tests/test_fact_observations_lite_mcp.py::test_a_fact_probe_refusal_sanitizes_internal_diagnostics"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "fact-redactor-timeout-unchecked"
+label = "the fact redactor accepts a statement timeout below 1"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor.__init__"
+find = "        if statement_timeout_ms < 1:\n            raise ValueError(\"statement_timeout_ms must be positive\")\n"
+replace = ""
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_built[PostgresFactRedactor-0]",
+    "tests/test_fact_current_deferred_cca.py::test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_built[PostgresFactRedactor--1]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-supersession-enters-an-unindexed-target"
@@ -5001,6 +5507,30 @@ find = "    token = activate_runtime_settings(_runtime_settings_for(state))\n   
 replace = "    return await _to_thread(fn)"
 tests = ["tests/test_fact_observations_lite_mcp.py::test_a_fact_probe_uses_the_settings_from_request_state"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "fact-value-event-types-one-owner-redaction"
+label = "the redactor judges value holding events by a smaller set of its own"
+target = "recall/fact_redaction.py"
+symbol = "_erased_values"
+find = "if row.event_type in FACT_VALUE_EVENT_TYPES else None"
+replace = "if row.event_type in {\"asserted\", \"rejected\"} else None"
+tests = [
+    "tests/test_fact_events_hunt_cca.py::test_env004_the_replay_and_the_redactor_read_one_set_of_value_holding_event_types",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-value-event-types-one-owner-replay"
+label = "the replay judges value holding events by a smaller set of its own"
+target = "recall/fact_current_replay.py"
+symbol = "derive_tables"
+find = "        elif event.event_type in FACT_VALUE_EVENT_TYPES:\n"
+replace = "        elif event.event_type in {\"asserted\", \"rejected\"}:\n"
+tests = [
+    "tests/test_fact_events_hunt_cca.py::test_env004_the_replay_and_the_redactor_read_one_set_of_value_holding_event_types",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"
@@ -9907,6 +10437,35 @@ tests = ["tests/test_fact_observations_lite_mcp.py::test_an_unreadable_probe_reg
 recorded = "2026-12-13"
 
 [[proof]]
+id = "observation-probe-value-raises-from-the-tool"
+label = "recall_observe_fact raises for a probe value the observation table cannot hold"
+target = "recall/fact_probes.py"
+symbol = "capture"
+find = "    try:\n        canonical_json(value).encode(\"utf-8\")\n    except ValueError as exc:\n        raise ProbeError(f\"probe {probe.id!r}: the parsed value cannot be stored: {exc}\") from exc\n"
+replace = ""
+tests = [
+    "tests/test_fact_observations_lite_mcp.py::test_a_probe_value_the_store_cannot_hold_is_refused_not_raised[twin-keys]",
+    "tests/test_fact_observations_lite_mcp.py::test_a_probe_value_the_store_cannot_hold_is_refused_not_raised[nan]",
+    "tests/test_fact_observations_lite_mcp.py::test_a_probe_value_the_store_cannot_hold_is_refused_not_raised[infinity]",
+    "tests/test_fact_observations_lite_mcp.py::test_a_probe_value_the_store_cannot_hold_is_refused_not_raised[lone-surrogate]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "observation-probe-value-requires-canonical-data"
+label = "a capture returns a value that cannot be signed or stored"
+target = "recall/fact_probes.py"
+symbol = "capture"
+find = "    try:\n        canonical_json(value).encode(\"utf-8\")\n    except ValueError as exc:\n        raise ProbeError(f\"probe {probe.id!r}: the parsed value cannot be stored: {exc}\") from exc\n"
+replace = ""
+tests = [
+    "tests/test_fact_probes.py::test_a_local_capture_refuses_a_value_that_cannot_be_signed[twin-keys]",
+    "tests/test_fact_probes.py::test_a_local_capture_refuses_a_value_that_cannot_be_signed[nan]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-15"
+
+[[proof]]
 id = "observation-remove-writes-nothing"
 label = "removing an already removed observation appends another removal"
 target = "recall/cli_commands/observations_cmd.py"
@@ -11261,8 +11820,8 @@ id = "provenance-ledger-imports-the-controller"
 label = "the split-out ledger module imports the controller back"
 target = "recall/provenance_ledger.py"
 symbol = "erasure_lock_for"
-find = "    The one check every holder uses: the controller, the stated reconcile and forget (CODE-002).\n    \"\"\"\n"
-replace = "    The one check every holder uses: the controller, the stated reconcile and forget (CODE-002).\n    \"\"\"\n    from recall import provenance_controller  # noqa: F401\n"
+find = "    Forget and withdraw take it here; an application asks `application_lock_for` (CODE-002).\n    \"\"\"\n"
+replace = "    Forget and withdraw take it here; an application asks `application_lock_for` (CODE-002).\n    \"\"\"\n    from recall import provenance_controller  # noqa: F401\n"
 tests = ["tests/test_provenance_controller_split.py::test_the_moved_modules_never_import_the_controller"]
 recorded = "2026-12-07"
 
@@ -13036,6 +13595,30 @@ find = "if records_read_snapshot(store) is None:"
 replace = "if not callable(getattr(store, \"snapshot\", None)):"
 tests = ["tests/test_records_cli.py::test_fix_selection_accepts_the_legacy_read_snapshot"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "redaction-marker-own-check-card"
+label = "the card parser tests for a redaction marker with a copy of the check of its own"
+target = "recall/provenance_controller.py"
+symbol = "evidence_card_from_payload"
+find = "    if is_redaction_marker(payload):\n"
+replace = "    if payload.get(\"redacted\") is True:\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_code002_both_payload_readers_follow_the_redaction_marker_predicate",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "redaction-marker-own-check-payload-key"
+label = "the conflict key of a stored payload tests for a redaction marker with a copy of the check of its own"
+target = "recall/fact_current.py"
+symbol = "_payload_key"
+find = "or is_redaction_marker(payload):\n"
+replace = "or payload.get(\"redacted\") is True:\n"
+tests = [
+    "tests/test_fact_current_deferred_cca.py::test_code002_both_payload_readers_follow_the_redaction_marker_predicate",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "redis-check-fallback-never-spent"
@@ -16516,6 +17099,19 @@ find = "    age = now - newest_indexed_at\n    if now.tzinfo is newest_indexed_a
 replace = "    age = now - newest_indexed_at\n"
 tests = ["tests/test_guards.py::test_staleness_uses_elapsed_time_during_clock_change"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "stated-reconcile-without-the-rebuild-wait"
+label = "the stated reconcile waits for a rebuild under the erasure lock, no longer than one ledger statement may run"
+target = "recall/stated_facts.py"
+symbol = "_reconcile"
+find = "with application_lock_for(ledger):"
+replace = "with ledger.erasure_lock(shared=True):"
+tests = [
+    "tests/test_fact_application_lock_cca.py::test_env001_a_stated_reconcile_waits_for_a_rebuild_outside_the_erasure_lock",
+]
+recorded = "2026-12-16"
+db = true
 
 [[proof]]
 id = "store-borrowed-narrowed-return-type"

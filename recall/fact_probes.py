@@ -289,9 +289,17 @@ def capture(
     probe: Probe, *, now: datetime, writer: str, session_id: str,
     provenance: Provenance = "captured-server",
 ) -> Observation:
-    """Run `probe` and return the captured observation it makes, stamped `now`."""
+    """Run `probe` and return the captured observation it makes, stamped `now`.
+
+    A parsed value the observation table cannot hold (a non-finite number, two keys with one
+    canonical spelling, text that is not valid Unicode) raises `ProbeError`.
+    """
     output = measure(probe)
     value = parse(probe, output)
+    try:
+        canonical_json(value).encode("utf-8")
+    except ValueError as exc:
+        raise ProbeError(f"probe {probe.id!r}: the parsed value cannot be stored: {exc}") from exc
     return Observation(
         observation_id=new_observation_id(), tenant_id=probe.tenant, row_kind="observed",
         namespace=probe.namespace, subject=probe.subject, predicate=probe.predicate,

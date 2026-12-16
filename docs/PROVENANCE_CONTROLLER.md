@@ -207,12 +207,12 @@ it to a saved wizard JSON or use the grant CLI for an explicitly managed deploym
 A read used to decode and resolve the tenant's whole history, and a write's conflict check did so
 twice more. Migration 0030 adds three derived tables
 (`recall.fact_current`): `recall_fact_current_events` files every ledger event under the conflict
-key it bears on, `recall_fact_current` holds one row per effective interval of each applied,
-unretracted assertion (its own window less the windows of the successors that hide it, so a
-retroactive correction splits an open-ended fact into two rows), and `recall_fact_current_state`
-marks a tenant whose tables may not answer. They hold ids and hashes only, never a fact value. The
-rows of a key are computed by the ledger's own rule functions over that key's events, so the tables
-are always rebuildable from the ledger.
+key it bears on, `recall_fact_current` holds one row per effective interval of each applied
+assertion that no retraction or withdrawal takes back (its own window less the windows of the
+successors that hide it, so a retroactive correction splits an open-ended fact into two rows), and
+`recall_fact_current_state` marks a tenant whose tables may not answer. They hold ids and
+hashes only, never a fact value. The rows of a key are computed by the ledger's own rule functions
+over that key's events, so the tables are always rebuildable from the ledger.
 
 `current()` and the conflict check (`ProvenanceController` through `conflict_history`, and each
 ledger's `apply_assertion` under the key's lock) read the tables only when, in one snapshot, they
@@ -225,7 +225,12 @@ failure leaves the tables behind and never fails the append. `recall provenance 
 tenant from its ledger; `--reconcile` files only what the derived tables lack. On PostgreSQL,
 reconciliation uses bounded batches of direct repairs and preserves external materializer delivery
 state; `--check` reports. An event that names a fact of another
-conflict key, which no write path produces, puts the tenant in replay until a rebuild.
+conflict key, which no write path produces, puts the tenant in replay until a rebuild. On
+PostgreSQL, an application that arrives during a rebuild waits for it, up to `ERASURE_LOCK_WAIT_S`
+(300 seconds), before it takes the erasure lock (below). Past that it goes on, and is refused
+`LEDGER_UNAVAILABLE` if its conflict check then waits for the rebuild longer than the ledger's
+statement timeout (15 seconds by default). A rebuild that starts after the wait can still refuse it
+in the same way.
 
 The tables are writable by the role that appends the ledger (the controller role, or the single
 role of a non-strict install), so an edit to them changes what a read returns without leaving a

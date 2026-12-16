@@ -1,12 +1,34 @@
-"""Canonical hashing helpers for immutable evidence cards."""
+"""Canonical hashing helpers for immutable evidence cards, and the mapping rule fact ids share."""
 from __future__ import annotations
 
 import hashlib
 import json
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
+
+
+def _canonical_key(key: object) -> str:
+    """The key as a string in NFC. A key JSON spells unlike `str` is refused, so a stored mapping
+    hashes to the identity it was accepted under."""
+    if not isinstance(key, str) and json.dumps({key: 0}) != json.dumps({str(key): 0}):
+        raise ValueError(f"a {type(key).__name__} mapping key is not valid provenance data")
+    return unicodedata.normalize("NFC", key if isinstance(key, str) else str(key))
+
+
+def canonical_mapping(
+    value: Mapping[Any, object], canonical: Callable[[object], object]
+) -> dict[str, object]:
+    """`value` with its keys as strings in NFC, sorted, and its items through `canonical`.
+
+    Raises ``ValueError`` for a key JSON spells unlike `str` (a boolean, None, a non-finite number)
+    and for two keys that become one string.
+    """
+    items = {_canonical_key(key): item for key, item in value.items()}
+    if len(items) != len(value):
+        raise ValueError("provenance mapping keys collide as NFC strings")
+    return {key: canonical(items[key]) for key in sorted(items)}
 
 
 def _canonical(value: object) -> object:
@@ -15,10 +37,7 @@ def _canonical(value: object) -> object:
     if isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, Mapping):
-        return {
-            unicodedata.normalize("NFC", str(key)): _canonical(item)
-            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
-        }
+        return canonical_mapping(value, _canonical)
     if isinstance(value, (list, tuple)):
         return [_canonical(item) for item in value]
     if isinstance(value, (str, int, float, bool)) or value is None:
@@ -64,8 +83,8 @@ def card_id_for_payload(payload: Mapping[str, object]) -> str:
     """Return the immutable identifier for a card payload.
 
     Values are canonicalized before JSON encoding: strings use NFC, datetimes use
-    ``isoformat()``, mapping keys are sorted by their string form and normalized to NFC, and
-    lists and tuples both encode as lists. Strings, numbers, booleans, and ``None`` retain their
+    ``isoformat()``, mapping keys follow ``canonical_mapping``, and lists and
+    tuples both encode as lists. Strings, numbers, booleans, and ``None`` retain their
     values. Unsupported values raise ``TypeError``. The compact, sorted JSON text is encoded as
     UTF-8 and hashed with SHA-256. The identifier is ``card_`` followed by the first 32 lowercase
     hexadecimal characters of that digest. Changing a payload field or its canonical form changes
