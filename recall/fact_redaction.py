@@ -32,6 +32,10 @@ these rewrites and nothing else:
   ids that no longer resolve, so this is not about answers: those old ids hash the erased values,
   and an erasure that left them would leave what it exists to remove.
 
+- QUEUED DELIVERIES (the materialization outbox) hold a snapshot of their event. Migration 0029's
+  function rebuilds it on PostgreSQL. In a lite file, a queued event the rewritten ledger does not
+  hold as queued is deleted (`LiteFactRedactor._drop_erased_deliveries` states the one exception).
+
 What stays is the shape of the history: event types, writers, decision codes, times, the memo
 names, and one `recall_fact_redactions` row per redaction. What this cannot reach is disclosed in
 `docs/PRODUCTION.md`: PostgreSQL's dead tuples until VACUUM, its WAL, replicas and backups, and the
@@ -57,7 +61,12 @@ from recall.fact_ledger import (
     decision_event_id,
     lock_fact_keys,
 )
-from recall.fact_ledger_records import FACT_REDACTIONS_TABLE
+from recall.fact_ledger_records import (
+    FACT_REDACTIONS_TABLE,
+    SQLITE_OUTBOX_TRIGGERS,
+    is_queued_as_held,
+    sqlite_ledger_event,
+)
 from recall.observability import get_logger
 from recall.provenance_controller import (
     RETRACTION_REQUEST_PREFIX,
@@ -724,6 +733,46 @@ class LiteFactRedactor:
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
         ))
 
+    def _had_redaction(self, conn: sqlite3.Connection) -> bool:
+        return conn.execute(
+            f"SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE tenant_id = ? LIMIT 1", (self.tenant_id,)
+        ).fetchone() is not None
+
+    def _drop_erased_deliveries(
+        self, conn: sqlite3.Connection, known: Collection[str] | None, *, everything: bool,
+    ) -> None:
+        """Delete the tenant's queued events that the ledger, as it is now, does not hold as queued.
+
+        An id outside `known`, the ledger's ids before the rewrite, is another ledger's event and
+        stays; None spares no id. An id that is not a text is no ledger's, and is deleted. Runs inside
+        the redaction session, which the outbox's trigger asks for. With `everything`, the delivery
+        errors of the events that stay are cleared too."""
+        outbox = PostgresMaterializationOutbox.TABLE
+        if not self._has_table(outbox):
+            return
+        for statement in SQLITE_OUTBOX_TRIGGERS:
+            conn.execute(statement)
+        queued = conn.execute(
+            f"SELECT rowid, CAST(event_id AS BLOB), CAST(event AS BLOB) FROM {outbox} WHERE tenant_id = ?",
+            (self.tenant_id,),
+        ).fetchall()
+        for rowid, raw_id, payload in queued:
+            try:
+                event_id = str(raw_id, "utf-8")
+            except (TypeError, UnicodeDecodeError):  # TypeError: a NULL id, which the column admits
+                stays = False
+            else:
+                stays = (known is not None and event_id not in known) or is_queued_as_held(
+                    payload, sqlite_ledger_event(conn, self.tenant_id, event_id)
+                )
+            if not stays:
+                conn.execute(f"DELETE FROM {outbox} WHERE rowid = ?", (rowid,))
+        if everything:
+            conn.execute(
+                f"UPDATE {outbox} SET last_error = NULL WHERE tenant_id = ? AND last_error IS NOT NULL",
+                (self.tenant_id,),
+            )
+
     def redact(
         self,
         *,
@@ -754,9 +803,15 @@ class LiteFactRedactor:
                 self.tenant_id, rows, cards, erased=erased, everything=everything, token=token,
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
-            if plan.empty:
+            # After a redaction an event of another ledger looks like one an earlier erase left queued.
+            known = None if everything or self._had_redaction(conn) else {row.event_id for row in rows}
+            if plan.empty and known is not None:
                 return RedactionReport()
             conn.execute("INSERT INTO recall_redaction_session (redaction_id) VALUES (?)", (plan.redaction_id,))
+            if plan.empty:  # an erase by 0.18.0 or earlier left the queued events
+                self._drop_erased_deliveries(conn, known, everything=everything)
+                conn.execute("DELETE FROM recall_redaction_session")
+                return RedactionReport()
             for item in plan.events:
                 changed = conn.execute(
                     f"UPDATE {FACT_LEDGER_TABLE} SET event_id = ?, request_id = ?, fact_id = ?, fact = ?, "
@@ -800,6 +855,7 @@ class LiteFactRedactor:
                     len(plan.cards), int(receipts), datetime.now(UTC).isoformat(timespec="microseconds"),
                 ),
             )
+            self._drop_erased_deliveries(conn, known, everything=everything)
             conn.execute("DELETE FROM recall_redaction_session")
             # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
             rebuild_tables(SQLiteTables(conn, self.tenant_id))
