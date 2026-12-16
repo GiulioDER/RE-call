@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import psycopg
@@ -162,6 +163,58 @@ def test_a_lease_finishes_its_delivery_once(
         for outcome in (first, second)
     ]
     assert (refusals, outbox.status(event_id)) == ([None, "ValueError('outbox lease lost')"], first)
+
+
+@every_outbox
+def test_only_the_token_of_a_live_lease_reads_the_stored_event(
+    tmp_path: Path, open_outbox: Callable[[Path, str], FactMaterializationOutbox],
+) -> None:
+    """See red_proofs.toml#fact-ledger-memory-outbox-leased-event-ignores-the-token,
+    red_proofs.toml#fact-ledger-postgres-outbox-leased-event-ignores-the-token and
+    red_proofs.toml#fact-ledger-sqlite-outbox-leased-event-ignores-the-token.
+    """
+    tenant, event_id = f"lease-{uuid4().hex}", f"evt_{uuid4().hex}"
+    outbox = open_outbox(tmp_path, tenant)
+    outbox.enqueue(_event(tenant, event_id))
+    unclaimed = outbox.leased_event(event_id, "never given")
+    [first] = outbox.claim(tenant_id=tenant, now=NOW)
+    assert first.lease_token is not None
+    held = outbox.leased_event(event_id, first.lease_token)
+    [second] = outbox.claim(tenant_id=tenant, now=NOW + timedelta(days=1))
+    assert second.lease_token is not None
+    taken_over = outbox.leased_event(event_id, first.lease_token)
+    outbox.mark_applied(tenant_id=tenant, event_id=event_id, lease_token=second.lease_token)
+    finished = outbox.leased_event(event_id, second.lease_token)
+    assert (unclaimed, held, taken_over, finished) == (None, first, None, None)
+
+
+class _WithoutLeasedEvent(InMemoryMaterializationOutbox):
+    leased_event: Any = None
+
+
+class _WithoutTokens(InMemoryMaterializationOutbox):
+    def claim(self, **kwargs: Any) -> tuple[FactEvent, ...]:
+        return tuple(replace(event, lease_token=None) for event in super().claim(**kwargs))
+
+
+@pytest.mark.parametrize(("outbox", "refusal", "status"), [
+    pytest.param(_WithoutLeasedEvent(), "outbox must implement leased_event", "pending", id="no-leased-event"),
+    pytest.param(_WithoutTokens(), "outbox claimed an event without a lease token", "processing", id="no-token"),
+])
+def test_a_pass_refuses_an_outbox_whose_lease_it_cannot_check(
+    outbox: InMemoryMaterializationOutbox, refusal: str, status: str,
+) -> None:
+    """Neither delivers the claimed copy nor passes over the event without a word.
+
+    See red_proofs.toml#materialization-pass-claims-from-an-outbox-without-leased-event and
+    red_proofs.toml#materialization-pass-skips-an-event-without-a-token."""
+    outbox.enqueue(_event())
+    sink, error = _RefusingSink(), None
+    try:
+        MaterializationRecovery(tenant_id="tenant-a", outbox=outbox, materializer=sink).run_once(now=NOW)
+    except (AttributeError, TypeError, ValueError) as raised:
+        error = str(raised)
+    assert (error, outbox.status("event-a"), sink.offered) == (refusal, status, [])
 
 
 class _RefusingSink:

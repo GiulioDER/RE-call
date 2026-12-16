@@ -24,6 +24,7 @@ from psycopg.conninfo import make_conninfo
 from recall import fact_ledger, fact_redaction
 from recall.fact_events import FactEvent
 from recall.fact_ledger import PostgresMaterializationOutbox, SQLiteMaterializationOutbox
+from recall.fact_ledger_records import _event_to_payload
 from recall.fact_redaction import LiteFactRedactor, PostgresFactRedactor
 from recall.lite import LiteStore
 from recall.lite.facts import LiteEvidenceCardStore
@@ -738,6 +739,93 @@ def test_a_claimed_postgres_event_erased_before_its_turn_is_not_delivered(pg: Ba
         outbox.enqueue(_event(pg, name))
     around = _offered_around_an_erase(outbox, pg.tenant, lambda: _erase_tenant(pg))
     assert around == (1, 0), f"(offered, counted): {around}"
+
+
+def _queue_shared_fact(
+    backend: Backend, outbox: PostgresMaterializationOutbox | SQLiteMaterializationOutbox,
+) -> FactEvent:
+    """Queue `CITY`, then `PET` with the card of `a.md`, which also states `DOOR`; `s.md` supports `PET` too."""
+    _apply(backend, CITY, "k.md")
+    backend.remember("a.md")
+    card = replace(
+        evidence_card(PET, tenant=backend.tenant, generation=GEN, chunk="chunk-a.md", source="a.md"),
+        card_id="", structured_facts=(PET, DOOR),
+    )
+    backend.cards.put((card,))
+    decision = ProvenanceController(
+        tenant_id=backend.tenant, generation_id=GEN, cards=backend.cards, ledger=backend.ledger(),
+        source_digest_for=lambda _card: "digest", now=lambda: NOW, writer="redaction-test",
+    ).apply_fact(FactApplicationRequest(PET, (card.card_id,), "r-a.md"))
+    assert str(decision.code) == "APPLIED"
+    _apply(backend, PET, "s.md")
+    shared = _event(backend, "a.md")
+    for event in (_event(backend, "k.md"), shared):
+        outbox.enqueue(event)
+    # One attempt more, so a pass claims it after CITY.
+    [tried] = outbox.claim(tenant_id=backend.tenant, event_id=shared.event_id)
+    outbox.mark_failed(
+        tenant_id=backend.tenant, event_id=shared.event_id, error="offline", lease_token=tried.lease_token,
+    )
+    return shared
+
+
+class _EventSink:
+    """Keeps the events it is given, and calls `during` while the first is delivered."""
+
+    def __init__(self, during: Callable[[], object]) -> None:
+        self.events: list[FactEvent] = []
+        self.during = during
+
+    def materialize(self, event: FactEvent) -> None:
+        self.events.append(event)
+        if len(self.events) == 1:
+            self.during()
+
+    def text(self) -> str:
+        return json.dumps([_event_to_payload(event) for event in self.events])
+
+
+@requires_db
+def test_a_card_erased_after_the_claim_is_delivered_redacted(pg: Backend) -> None:
+    """The event stays, for `s.md` supports its fact, and the erased card also stated the door code.
+
+    Red proof: `red_proofs.toml#materialization-pass-delivers-the-claimed-copy`."""
+    outbox = _pg_queue(pg)
+    shared = _queue_shared_fact(pg, outbox)
+    sink = _EventSink(lambda: forget_memory(pg.store, ["a.md"]))
+
+    delivered = MaterializationRecovery(tenant_id=pg.tenant, outbox=outbox, materializer=sink).run_once()
+
+    assert not _holds("4512", sink.text()), f"the erased door code was delivered: {sink.text()}"
+    assert "chunk-a.md" not in sink.text()
+    assert [event.event_id for event in sink.events][1:] == [shared.event_id]
+    assert (delivered, outbox.status(shared.event_id)) == (2, "applied")
+
+
+def test_a_lite_event_queued_again_after_the_claim_is_left_to_its_next_claim(lite: Backend) -> None:
+    """The erase deletes the row and another worker queues the redacted event under the same id.
+
+    Red proof: `red_proofs.toml#materialization-pass-delivers-the-claimed-copy` and
+    `red_proofs.toml#fact-ledger-sqlite-outbox-leased-event-ignores-the-token`."""
+    with _queue(lite) as outbox, _queue(lite) as other:
+        shared = _queue_shared_fact(lite, outbox)
+
+        def erase_and_queue_again() -> None:
+            assert _erase(lite, "a.md") is None and other.status(shared.event_id) is None
+            other.enqueue(_event(lite, "a.md"))
+
+        sink = _EventSink(erase_and_queue_again)
+        recovery = MaterializationRecovery(tenant_id="t", outbox=outbox, materializer=sink)
+        failure, delivered = None, 0
+        try:
+            delivered = recovery.run_once()
+        except ValueError as error:
+            failure = str(error)
+
+        assert not _holds("4512", sink.text()), f"the erased door code was delivered: {sink.text()}"
+        assert (failure, delivered, len(sink.events), outbox.status(shared.event_id)) == (None, 1, 1, "pending")
+        assert (recovery.run_once(), sink.events[1].event_id) == (1, shared.event_id)
+        assert not _holds("4512", sink.text())
 
 
 def test_a_lease_lost_to_another_worker_still_stops_the_pass(lite: Backend) -> None:

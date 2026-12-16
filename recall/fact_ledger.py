@@ -871,6 +871,14 @@ class PostgresMaterializationOutbox:
             ).fetchone()
         return str(row[0]) if row else None
 
+    def leased_event(self, event_id: str, lease_token: str) -> FactEvent | None:
+        with self._connections.borrow() as conn:
+            row = conn.execute(
+                f"SELECT event FROM {self.TABLE} WHERE event_id = %s AND tenant_id = %s AND lease_token = %s",
+                (event_id, self.tenant_id, lease_token),
+            ).fetchone()
+        return replace(_event_from_payload(row[0]), lease_token=lease_token) if row else None
+
 
 __all__ = [
     "FACT_LEDGER_TABLE", "InMemoryFactLedger", "InMemoryMaterializationOutbox",
