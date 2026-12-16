@@ -1102,7 +1102,7 @@ def test_generated_serving_grants_support_sparse_operations_and_erasure(make_sto
     Red target: a6051cac5's serving_grants omits recall_sparse_v1, so the first sparse write
     reaches the assertion naming the missing grant. The role is neither owner nor BYPASSRLS.
     """
-    from tests.conftest import role_is_unprivileged
+    from tests.conftest import role_is_unprivileged, sparse_vector
     from tests.test_fact_rebuild_writer_cca_981 import database_role
 
     with psycopg.connect(TEST_DSN, autocommit=True) as conn:
@@ -1122,18 +1122,18 @@ def test_generated_serving_grants_support_sparse_operations_and_erasure(make_sto
         other.upsert(
             [Chunk(id="one", source=source, text="other tenant", metadata={})], [[1.0] * DIM]
         )
-        other.upsert_sparse(profile, {"one": {9: 100.0}})
+        other.upsert_sparse(profile, {"one": sparse_vector("other tenant", {9: 100.0})})
 
         with database_role(lambda name: serving_grants(name, table=owner.table)) as role:
             assert role_is_unprivileged(role.dsn)
             try:
                 with PgVectorStore(role.dsn, dim=DIM, table=owner.table) as serving:
                     serving.check_schema()
-                    assert serving.upsert_sparse(profile, {"one": {7: 1.0}}) == 1
+                    assert serving.upsert_sparse(profile, {"one": sparse_vector("owned", {7: 1.0})}) == 1
                     assert serving.sparse_row_count(profile) == 1
                     hits = serving.query_learned_sparse({7: 1.0}, k=5, profile_id=profile)
                     assert [(hit.chunk.id, hit.chunk.text) for hit in hits] == [("one", "owned")]
-                    assert serving.upsert_sparse(profile, {"one": {9: 2.0}}) == 1
+                    assert serving.upsert_sparse(profile, {"one": sparse_vector("owned", {9: 2.0})}) == 1
                     assert serving.query_learned_sparse({7: 1.0}, k=5, profile_id=profile) == []
                     hits = serving.query_learned_sparse({9: 1.0}, k=5, profile_id=profile)
                     assert [(hit.chunk.id, hit.chunk.text) for hit in hits] == [("one", "owned")]

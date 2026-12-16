@@ -294,26 +294,29 @@ class SparseSearchMixin:
         statement = _sparse_scrub_statement(psycopg.sql.SQL("= ANY(%s)"))
         return conn.execute(statement, (self._tenant, chunk_table, chunk_ids)).rowcount or 0
 
-    def upsert_sparse(self, profile_id: str, vectors: dict[str, dict[int, float]]) -> int:
+    def upsert_sparse(
+        self, profile_id: str, vectors: dict[str, tuple[str, dict[int, float]]]
+    ) -> int:
         """Write learned sparse vectors for `vectors`' chunk ids under `profile_id`.
 
-        Keys are chunk ids; values are ``{term_id: weight}`` with term ids as the model emits
-        them (0-based). `pgvector.SparseVector` performs the 0-based to 1-based conversion that
-        pgvector's wire format needs — verified against the database, not assumed.
+        Keys are chunk ids; values are ``(text_sha256, {term_id: weight})``: the
+        `source_content_digest` of the text that was encoded, and its weights, with term ids as
+        the model emits them (0-based). `pgvector.SparseVector` performs the 0-based to 1-based
+        conversion that pgvector's wire format needs — verified against the database, not assumed.
 
         Over-budget vectors are refused HERE rather than left to the INSERT. pgvector raises past
         the HNSW ceiling, so relying on the database means a 366k-passage load dies partway
         through with an arbitrary prefix already committed.
 
-        A vector is written only while its chunk exists, and never beside an erasure
-        (`_lock_sparse_writes`): an encoder that read a chunk before it was erased must not leave
-        its term weights behind. The check is on the chunk id, not its text, so weights encoded
-        from text since replaced under the same id are still written. Returns the rows written,
-        which leaves out a chunk gone since.
+        A vector is written only while its chunk holds the text it was encoded from, and never
+        beside an erasure (`_lock_sparse_writes`). A chunk id is a hash of path and ordinal, so an
+        edited or erased file indexed again puts new text under an old id, and the weights of the
+        old text must not land there. Returns the rows written, which leaves out a chunk gone or
+        rewritten since it was encoded.
         """
         if not vectors:
             return 0
-        for chunk_id, weights in vectors.items():
+        for chunk_id, (_, weights) in vectors.items():
             if len(weights) > SPARSE_MAX_NONZERO:
                 raise ValueError(
                     f"chunk {chunk_id!r} has {len(weights)} non-zero terms, above pgvector's "
@@ -334,8 +337,9 @@ class SparseSearchMixin:
                 len(weights),
                 self._tenant,
                 chunk_id,
+                text_sha256,
             )
-            for chunk_id, weights in vectors.items()
+            for chunk_id, (text_sha256, weights) in vectors.items()
         ]
 
         def _op(conn: "psycopg.Connection") -> int:
@@ -348,6 +352,7 @@ class SparseSearchMixin:
                     SELECT c.tenant_id, %s, %s, c.id, %s, %s
                     FROM {self._table} c
                     WHERE c.tenant_id = %s AND c.id = %s
+                      AND encode(sha256(convert_to(c.text, 'UTF8')), 'hex') = %s
                     ON CONFLICT (tenant_id, chunk_table, profile_id, id)
                     DO UPDATE SET vec = EXCLUDED.vec,
                                   nnz = EXCLUDED.nnz,
