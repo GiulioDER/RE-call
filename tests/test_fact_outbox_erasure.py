@@ -742,9 +742,11 @@ def test_a_claimed_postgres_event_erased_before_its_turn_is_not_delivered(pg: Ba
 
 
 def _queue_shared_fact(
-    backend: Backend, outbox: PostgresMaterializationOutbox | SQLiteMaterializationOutbox,
+    backend: Backend, outbox: PostgresMaterializationOutbox | SQLiteMaterializationOutbox, *, tried: bool = True,
 ) -> FactEvent:
-    """Queue `CITY`, then `PET` with the card of `a.md`, which also states `DOOR`; `s.md` supports `PET` too."""
+    """Queue `CITY`, then `PET` with the card of `a.md`, which also states `DOOR`; `s.md` supports `PET` too.
+
+    `tried` gives `PET` a failed delivery."""
     _apply(backend, CITY, "k.md")
     backend.remember("a.md")
     card = replace(
@@ -761,6 +763,8 @@ def _queue_shared_fact(
     shared = _event(backend, "a.md")
     for event in (_event(backend, "k.md"), shared):
         outbox.enqueue(event)
+    if not tried:
+        return shared
     # One attempt more, so a pass claims it after CITY.
     [tried] = outbox.claim(tenant_id=backend.tenant, event_id=shared.event_id)
     outbox.mark_failed(
@@ -800,6 +804,101 @@ def test_a_card_erased_after_the_claim_is_delivered_redacted(pg: Backend) -> Non
     assert "chunk-a.md" not in sink.text()
     assert [event.event_id for event in sink.events][1:] == [shared.event_id]
     assert (delivered, outbox.status(shared.event_id)) == (2, "applied")
+
+
+class _Refusing:
+    """A materializer that calls `during` while it holds `event_id`, then refuses it quoting the door code."""
+
+    def __init__(self, event_id: str, during: Callable[[], object]) -> None:
+        self.event_id = event_id
+        self.during = during
+        self.offers = 0
+
+    def materialize(self, event: FactEvent) -> None:
+        if event.event_id == self.event_id:
+            self.offers += 1
+            self.during()
+            raise ValueError("cannot store 4512")
+
+
+def _row(pg: Backend, event_id: str) -> dict[str, object]:
+    [row] = [row for row in _outbox(pg) if row["event_id"] == event_id]
+    return row
+
+
+@requires_db
+@pytest.mark.parametrize("tried", [False, True], ids=["first-delivery", "after-a-failure"])
+def test_an_error_raised_after_the_erase_of_its_card_is_not_recorded(pg: Backend, tried: bool) -> None:
+    """The event stays, for `s.md` supports its fact, so the refused delivery is recorded on its row.
+
+    Red proof: `red_proofs.toml#fact-ledger-redaction-leaves-a-delivery-in-flight-unmarked`,
+    `red_proofs.toml#fact-ledger-redaction-marks-only-a-delivery-that-failed-before` and
+    `red_proofs.toml#fact-ledger-postgres-outbox-records-an-error-about-an-erased-card`."""
+    outbox = _pg_queue(pg)
+    shared = _queue_shared_fact(pg, outbox, tried=tried)
+    refusing = _Refusing(shared.event_id, lambda: forget_memory(pg.store, ["a.md"]))
+
+    MaterializationRecovery(tenant_id=pg.tenant, outbox=outbox, materializer=refusing).run_once()
+
+    row = _row(pg, shared.event_id)
+    assert (refusing.offers, row["status"], row["lease_token"]) == (1, "failed", None)
+    assert not _holds("4512", json.dumps(row)), f"the outbox holds the erased door code: {row}"
+
+
+@requires_db
+def test_a_delivery_after_the_erase_records_its_own_error(pg: Backend) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-postgres-outbox-claim-keeps-the-erase-note`."""
+    outbox = _pg_queue(pg)
+    shared = _queue_shared_fact(pg, outbox)
+    refusing = _Refusing(shared.event_id, lambda: forget_memory(pg.store, ["a.md"]))
+    recovery = MaterializationRecovery(tenant_id=pg.tenant, outbox=outbox, materializer=refusing)
+    recovery.run_once()
+
+    refusing.during = lambda: None
+    recovery.run_once()
+
+    assert (refusing.offers, _row(pg, shared.event_id)["last_error"]) == (2, "ValueError: cannot store 4512")
+
+
+@requires_db
+def test_an_erase_leaves_the_error_of_another_delivery_in_flight(pg: Backend) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-forget-clears-every-delivery-error`."""
+    _apply(pg, DOOR, "a.md")
+    _apply(pg, CITY, "k.md")
+    outbox = _pg_queue(pg)
+    city = _event(pg, "k.md")
+    outbox.enqueue(city)
+    [held] = outbox.claim(tenant_id=pg.tenant, event_id=city.event_id)
+
+    assert forget_memory(pg.store, ["a.md"]).facts_redacted == 1
+    outbox.mark_failed(
+        tenant_id=pg.tenant, event_id=city.event_id, error=UNRELATED_ERROR, lease_token=held.lease_token,
+    )
+
+    assert _row(pg, city.event_id)["last_error"] == UNRELATED_ERROR
+
+
+def test_a_lite_error_raised_after_the_erase_of_its_card_is_not_recorded(lite: Backend) -> None:
+    """The erase deletes the row, and another worker queues the redacted event under the same id.
+
+    Red proof: `red_proofs.toml#fact-ledger-sqlite-outbox-failure-ignores-the-token`."""
+    with _queue(lite) as outbox, _queue(lite) as other:
+        shared = _queue_shared_fact(lite, outbox)
+
+        def erase_and_queue_again() -> None:
+            assert _erase(lite, "a.md") is None and other.status(shared.event_id) is None
+            other.enqueue(_event(lite, "a.md"))
+
+        refusing = _Refusing(shared.event_id, erase_and_queue_again)
+        failure = None
+        try:
+            MaterializationRecovery(tenant_id="t", outbox=outbox, materializer=refusing).run_once()
+        except ValueError as error:
+            failure = str(error)
+        rows = _sql(lite.store.path, "SELECT * FROM recall_fact_materialization_outbox")
+
+    assert not _holds("4512", json.dumps(rows)), f"the outbox holds the erased door code: {rows}"
+    assert (refusing.offers, failure) == (1, "outbox lease lost")
 
 
 def test_a_lite_event_queued_again_after_the_claim_is_left_to_its_next_claim(lite: Backend) -> None:

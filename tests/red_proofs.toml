@@ -5716,8 +5716,9 @@ find = "None if everything else [item.new_event_id for item in plan.events]"
 replace = "None"
 tests = [
     "tests/test_fact_outbox_erasure.py::test_a_forget_erases_the_error_of_its_fact_and_no_other",
+    "tests/test_fact_outbox_erasure.py::test_an_erase_leaves_the_error_of_another_delivery_in_flight",
 ]
-recorded = "2026-12-15"
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-ignores-store-statement-timeout"
@@ -6392,6 +6393,22 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-ledger-postgres-outbox-claim-keeps-the-erase-note"
+label = "a claim keeps the note an erase left, so a later error of the event is withheld too"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.claim"
+find = '''
+                updates.append((lease_until, token, moment, self.ERASED_IN_DELIVERY, row_event_id, self.tenant_id))
+'''
+replace = '''
+                updates.append((lease_until, token, moment, '', row_event_id, self.tenant_id))
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_delivery_after_the_erase_records_its_own_error",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-postgres-outbox-claims-fewest-attempts-first"
 label = "the PostgreSQL outbox claims the oldest events however often they have failed"
 target = "recall/fact_ledger.py"
@@ -6420,8 +6437,8 @@ id = "fact-ledger-postgres-outbox-copies-the-error-length"
 label = "the PostgreSQL outbox holds its own copy of the error length"
 target = "recall/fact_ledger.py"
 symbol = "PostgresMaterializationOutbox.mark_failed"
-find = 'params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS]'
-replace = 'params: list[Any] = [error[:2000]'
+find = 'self.ERASED_IN_DELIVERY, error[:MAX_OUTBOX_ERROR_CHARS]'
+replace = 'self.ERASED_IN_DELIVERY, error[:2000]'
 tests = [
     "tests/test_fact_outbox_hunt.py::test_a_delivery_error_is_cut_at_the_shared_length[postgres]",
 ]
@@ -6552,6 +6569,23 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-ledger-postgres-outbox-records-an-error-about-an-erased-card"
+label = "a delivery that fails after the erase of its card records the error quoting it"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.mark_failed"
+find = '''
+                self.ERASED_IN_DELIVERY, error[:MAX_OUTBOX_ERROR_CHARS], event_id, self.tenant_id,
+'''
+replace = '''
+                '', error[:MAX_OUTBOX_ERROR_CHARS], event_id, self.tenant_id,
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[first-delivery]",
+    "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[after-a-failure]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-postgres-refusal-ignores-its-request"
 label = "a PostgreSQL refusal reads the prior event of its request without the request's lock"
 target = "recall/fact_ledger.py"
@@ -6594,6 +6628,39 @@ tests = [
     "tests/test_fact_outbox_erasure.py::test_a_tenant_erase_erases_every_delivery_error",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-redaction-leaves-a-delivery-in-flight-unmarked"
+label = "an erase does not mark the event being delivered"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor._clear_delivery_errors"
+find = '''
+            "SET last_error = CASE WHEN status = 'processing' THEN %s END "
+'''
+replace = '''
+            "SET last_error = CASE WHEN status = 'pending' THEN %s END "
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[first-delivery]",
+    "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[after-a-failure]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-redaction-marks-only-a-delivery-that-failed-before"
+label = "an erase does not mark the first delivery of an event"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor._clear_delivery_errors"
+find = '''
+            "WHERE tenant_id = %s AND (last_error IS NOT NULL OR status = 'processing')"
+'''
+replace = '''
+            "WHERE tenant_id = %s AND last_error IS NOT NULL"
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[first-delivery]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-redaction-skips-superseded-values"
@@ -7276,6 +7343,26 @@ tests = [
     "tests/test_fact_outbox_hunt.py::test_a_handle_cannot_mark_another_tenants_event[failed]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-failure-ignores-the-token"
+label = "a worker that lost its lease to an erase records its error on the event queued again"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_failed"
+find = '''
+            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+            lease_clause = ""
+            if lease_token is not None:
+'''
+replace = '''
+            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+            lease_clause = ""
+            if False:
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_error_raised_after_the_erase_of_its_card_is_not_recorded",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-sqlite-outbox-leased-event-ignores-the-token"
