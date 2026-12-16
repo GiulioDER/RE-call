@@ -477,6 +477,8 @@ def _finish(
     if retry_roots:
         document["proposal_upgrade_roots"] = retry_roots
     if success_generation is not None:
+        from recall.index_fingerprint import METADATA_RULE_VERSION
+
         document["last_success"] = {
             "fingerprint": report.fingerprint,
             "generation_id": success_generation,
@@ -484,6 +486,7 @@ def _finish(
             "embedder_fingerprint": embedder_fingerprint,
             "policy": policy,
             "stated": stated,
+            "metadata_rule": METADATA_RULE_VERSION,
             "finished_utc": report.finished_utc,
         }
     _write_state(db, document)
@@ -506,6 +509,7 @@ def _unchanged(
 
     When it may, `report` says so; nothing is written either way.
     """
+    from recall.index_fingerprint import METADATA_RULE_VERSION
     from recall.lite.atomic import configured_root
     from recall.lite.upkeep import is_current
 
@@ -528,6 +532,7 @@ def _unchanged(
         and last.get("corpus_version") == store.corpus_revision()
         and last.get("policy") == key
         and last.get("embedder_fingerprint") == embedder_fingerprint
+        and last.get("metadata_rule") == METADATA_RULE_VERSION
         and is_current(store, resolved, stated=last.get("stated"), root=rescue_root)
     ):
         # Nothing is written: this path holds no lane, and rewriting the file here could put back

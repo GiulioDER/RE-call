@@ -12151,6 +12151,26 @@ tests = ["tests/test_lite_refresh.py::test_lite_refresh_reindexes_when_the_embed
 recorded = "2026-12-13"
 
 [[proof]]
+id = "lite-refresh-marker-not-compared"
+label = "unchanged Lite refresh ignores the metadata rule recorded with the last success"
+target = "recall/lite/refresh.py"
+symbol = "_unchanged"
+find = '        and last.get("metadata_rule") == METADATA_RULE_VERSION'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_a_folder_indexed_before_the_scope_rule_is_read_once_more"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "lite-refresh-marker-not-written"
+label = "a Lite refresh success is saved without the metadata rule"
+target = "recall/lite/refresh.py"
+symbol = "_finish"
+find = '            "metadata_rule": METADATA_RULE_VERSION,'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_a_folder_indexed_before_the_scope_rule_is_read_once_more"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "lite-refresh-policy-without-context"
 label = "a refresh accepts a policy without its access context"
 target = "recall/lite/refresh.py"

@@ -86,12 +86,12 @@ Cross package edges: 564
 | 19 | `recall.wizard.headless_services` |
 | 18 | `recall.generation_store` |
 | 18 | `recall.generations` |
+| 18 | `recall.lite.refresh` |
 | 18 | `recall.store` |
 | 18 | `recall_mcp.assistant` |
 | 18 | `recall_mcp.server_caller_model` |
 | 18 | `recall_mcp.server_memory_admin` |
 | 17 | `recall.compiled_graph.service` |
-| 17 | `recall.lite.refresh` |
 | 17 | `recall_mcp.semantic_graph_cache` |
 | 16 | `recall.dashboard.server` |
 | 16 | `recall_mcp.graph_first_api` |
@@ -922,7 +922,7 @@ They are observations, not automatic failures.
 | `recall.lite.inspect` | 3 | 235 |
 | `recall.lite.memo_requests` | 6 | 235 |
 | `recall.lite.receipts` | 3 | 235 |
-| `recall.lite.refresh` | 17 | 235 |
+| `recall.lite.refresh` | 18 | 235 |
 | `recall.lite.setup` | 8 | 309 |
 | `recall.lite.store` | 22 | 235 |
 | `recall.lite.store_calibration` | 3 | 235 |
