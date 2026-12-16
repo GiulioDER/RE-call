@@ -46,6 +46,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -57,11 +58,10 @@ from recall.fact_current_replay import (
     EventRow,
     FiledRow,
     HeldFact,
-    IntervalRow as IntervalRow,
     KeyProjection,
-    NamedKey as NamedKey,
+    NamedKey,
     StoredInterval,
-    Verification as Verification,
+    Verification,
     derive_tables,
     file_events,
     project_key,
@@ -347,8 +347,9 @@ def materialize_events(tables: Tables, event_ids: Sequence[str]) -> None:
         return
     events = tables.events(wanted)
     if len(events) != len(wanted):
-        missing = sorted(set(wanted) - {event.event_id for event in events})
-        raise LookupError(f"events {missing} are not in the ledger")
+        # A count, not the ids: an erasure may have replaced them, and an id from before it hashes the
+        # erased value. This text reaches the log.
+        raise LookupError(f"{len(wanted) - len(events)} of these events are not in the ledger")
     rows, _reasons = file_events(events, _ledger_keys(tables, events))
     locked = _recomputed_keys(rows)
     tables.lock_keys(sorted(locked))
@@ -936,7 +937,7 @@ class PostgresCurrentFacts:
     `materialize` is idempotent by event id and reads the event from the ledger, so delivering it
     through an outbox (`MaterializationRecovery`; a dedicated one, as the module docstring says)
     twice, or after the ledger's own in-transaction materialization, changes nothing. `materializes` names every event type, so `reconcile`
-    enqueues refusals and retractions as well as assertions.
+    enqueues refusals, retractions and withdrawals as well as assertions.
     """
 
     materializes = MATERIALIZED_EVENT_TYPES
@@ -985,19 +986,12 @@ class PostgresCurrentFacts:
         A redaction (`recall.fact_redaction`) rewrites event ids, fact ids and
         payloads in place, so the rows naming the old ones go in the same transaction:
         `recall.fact_redaction._rebuild_pg_current_facts` rebuilds them there with
-        `rebuild_tables`. `purge_in` and `rebuild_in` take a caller's connection; nothing in the
-        erasure path calls them.
+        `rebuild_tables`.
         """
         with self._connections.borrow() as conn, conn.transaction():
-            self.purge_in(conn)
-
-    def purge_in(self, conn: psycopg.Connection) -> None:
-        tables = PostgresTables(conn, self.tenant_id)
-        tables.lock_tenant(exclusive=True)
-        tables.clear()
-
-    def rebuild_in(self, conn: psycopg.Connection) -> None:
-        rebuild_tables(PostgresTables(conn, self.tenant_id))
+            tables = PostgresTables(conn, self.tenant_id)
+            tables.lock_tenant(exclusive=True)
+            tables.clear()
 
     def status(self) -> CurrentFactsStatus:
         with self._connections.borrow() as conn:
@@ -1033,13 +1027,14 @@ class SQLiteCurrentFacts:
     materializes = MATERIALIZED_EVENT_TYPES
 
     def __init__(
-        self, conn: sqlite3.Connection, *, tenant_id: str, write: Callable[[], Any] | None = None
+        self, conn: sqlite3.Connection, *, tenant_id: str,
+        write: Callable[[], AbstractContextManager[object]] | None = None,
     ) -> None:
         self._conn = conn
         self.tenant_id = tenant_id
         self._write = write
 
-    def _transaction(self) -> Any:
+    def _transaction(self) -> AbstractContextManager[object]:
         if self._write is not None:
             return self._write()
         return _SQLiteImmediate(self._conn)

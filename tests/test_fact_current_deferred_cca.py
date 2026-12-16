@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from recall.control_plane import ControlPlane
 from recall.fact_current import (
     CURRENT_STATE_TABLE,
     PostgresCurrentFacts,
@@ -23,6 +24,7 @@ from recall.fact_current import (
     SQLiteTables,
     _payload_key,
     current_view,
+    materialize_events,
     reconcile_tables,
     usable,
 )
@@ -481,6 +483,29 @@ def test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_buil
     assert type(refused) is ValueError and str(refused) == "statement_timeout_ms must be positive", (
         f"a timeout of {timeout_ms} was not refused: {refused!r}"
     )
+
+
+@pytest.mark.parametrize("timeout_ms", [0, -1])
+def test_the_control_plane_refuses_a_statement_timeout_below_one(timeout_ms: int) -> None:
+    """PostgreSQL reads 0 as no timeout. Nothing connects.
+
+    Red proof: red_proofs.toml#control-plane-timeout-unchecked
+    """
+    ControlPlane("postgresql://unused", statement_timeout_ms=1)
+    with pytest.raises(ValueError, match="statement_timeout_ms must be positive"):
+        ControlPlane("postgresql://unused", statement_timeout_ms=timeout_ms)
+
+
+def test_an_event_missing_from_the_ledger_is_counted_not_named(tmp_path: Path) -> None:
+    """An erasure replaces event ids, and an id from before it hashes the erased value. The error, which
+    reaches the server log, holds none.
+
+    Red proof: red_proofs.toml#fact-current-missing-events-named
+    """
+    with lite(tmp_path / "facts.db") as (store, _ledger):
+        with pytest.raises(LookupError, match="^2 of these events") as raised:
+            materialize_events(SQLiteTables(store._conn, TENANT), ("id-one", "id-two"))
+    assert "id-one" not in str(raised.value) and "id-two" not in str(raised.value)
 
 
 def test_perf004_a_read_issues_as_many_statements_for_many_restated_facts_as_for_few(tmp_path: Path) -> None:

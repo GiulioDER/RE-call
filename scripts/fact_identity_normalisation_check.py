@@ -34,6 +34,7 @@ from typing import Any
 from recall.db_constants import TENANT_GUC
 from recall.fact_retraction import FACT_WRITE_DSN_ENV
 from recall.provenance_json import decode_jsonb
+from recall.types import is_redaction_marker
 
 TABLES = (
     ("recall_fact_ledger_events", "fact", "fact"),
@@ -66,7 +67,7 @@ def _number_changes(value: object) -> bool:
 
 def fact_changes(payload: object) -> bool:
     """Whether a stored fact payload decodes to another identity under normalisation."""
-    if not isinstance(payload, Mapping) or payload.get("redacted") is True:
+    if not isinstance(payload, Mapping) or is_redaction_marker(payload):
         return False
     return (
         _time_changes(payload.get("valid_from"))
@@ -78,7 +79,7 @@ def fact_changes(payload: object) -> bool:
 
 def card_changes(payload: object) -> bool:
     """Whether a stored card holds a fact that normalisation changes (its id would not match)."""
-    if not isinstance(payload, Mapping) or payload.get("redacted") is True:
+    if not isinstance(payload, Mapping) or is_redaction_marker(payload):
         return False
     facts = payload.get("structured_facts") or ()
     return isinstance(facts, list) and any(fact_changes(item) for item in facts)

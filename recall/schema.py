@@ -70,7 +70,8 @@ FACT_MATERIALIZATION_TABLES = ("recall_fact_materialization_outbox",)
 FACT_CURRENT_TABLES = (
     "recall_fact_current", "recall_fact_current_events", "recall_fact_current_state",
 )
-#: One row per redaction `recall_forget` made (migration 0029). Read-only to every runtime role:
+#: One row per redaction, whether a forget, a withdrawal or `recall provenance erase` made it
+#: (migration 0029). Read-only to every runtime role:
 #: only `FACT_REDACTION_FUNCTION`, running as the owner, appends to it. Not in `GENERATION_TABLES`,
 #: whose validation would then demand it of a database checked at an earlier migration.
 FACT_REDACTION_TABLES = ("recall_fact_redactions",)

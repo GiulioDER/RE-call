@@ -141,6 +141,8 @@ class ControlPlane:
     def __init__(
         self, dsn: str, *, connect_timeout_s: int = 10, statement_timeout_ms: int | None = None
     ) -> None:
+        if statement_timeout_ms is not None and statement_timeout_ms < 1:
+            raise ValueError("statement_timeout_ms must be positive")
         self._dsn = dsn
         self._connect_timeout_s = connect_timeout_s
         self._statement_timeout_ms = statement_timeout_ms
