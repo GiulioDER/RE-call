@@ -44,6 +44,7 @@ from tests.fact_fixtures import NOW, evidence_card
 from tests.test_fact_redaction import CITY, DIM, DOOR, GEN, PET, PLATE, REFUSED, Backend, _holds
 
 UNRELATED_ERROR = "TimeoutError: Turin did not answer"
+OTHERS_ERROR = "ValueError: 4512 is the code of another fact"
 
 
 @pytest.fixture
@@ -77,26 +78,25 @@ def _erase_tenant(pg: Backend) -> None:
 
 
 @requires_db
-def test_a_forget_erases_the_error_of_its_fact_and_no_other(pg: Backend) -> None:
+def test_a_forget_erases_every_delivery_error(pg: Backend) -> None:
     """Red proof: `red_proofs.toml#fact-ledger-redaction-keeps-the-delivery-error` and
-    `red_proofs.toml#fact-ledger-forget-clears-every-delivery-error`."""
+    `red_proofs.toml#fact-ledger-forget-keeps-another-events-delivery-error`."""
     _fail_delivery(pg, DOOR, "a.md", "ValueError: cannot store 4512")
-    _fail_delivery(pg, CITY, "k.md", UNRELATED_ERROR)
+    _fail_delivery(pg, CITY, "k.md", OTHERS_ERROR)
     assert _holds("4512", json.dumps(_outbox(pg)))
 
     assert forget_memory(pg.store, ["a.md"]).facts_redacted == 1
 
     rows = _outbox(pg)
     assert len(rows) == 2 and not _holds("4512", json.dumps(rows)), f"the outbox still holds the value: {rows}"
-    errors = [row["last_error"] for row in rows if row["last_error"] is not None]
-    assert errors == [UNRELATED_ERROR], f"the forget changed the error of a fact it did not touch: {errors}"
+    assert [row["last_error"] for row in rows] == [None, None]
 
 
 @requires_db
 def test_a_tenant_erase_erases_every_delivery_error(pg: Backend) -> None:
     """Red proof: `red_proofs.toml#fact-ledger-redaction-keeps-the-delivery-error`."""
     _fail_delivery(pg, DOOR, "a.md", "ValueError: cannot store 4512")
-    _fail_delivery(pg, CITY, "k.md", "ValueError: 4512 is the code of another fact")
+    _fail_delivery(pg, CITY, "k.md", OTHERS_ERROR)
 
     _erase_tenant(pg)
 
@@ -453,11 +453,12 @@ def test_a_lite_erase_drops_the_delivery_of_its_fact(lite: Backend, name: str | 
     """Red proof: `red_proofs.toml#fact-ledger-lite-redaction-skips-the-outbox`,
     `red_proofs.toml#fact-ledger-lite-redaction-meets-the-old-delete-trigger`,
     `red_proofs.toml#fact-ledger-lite-forget-drops-every-delivery`,
-    `red_proofs.toml#fact-ledger-lite-forget-clears-every-delivery-error` and
+    `red_proofs.toml#fact-ledger-redaction-clears-another-tenants-delivery-error` and
     `red_proofs.toml#fact-ledger-lite-redaction-drops-another-tenants-delivery`."""
     door, city = _queue_fact(lite, DOOR, "a.md"), _queue_fact(lite, CITY, "k.md")
     with _queue(lite) as outbox, _queue(lite, "other") as other:
         other.enqueue(replace(door, event_id="evt_other", tenant_id="other"))
+        other.mark_failed(tenant_id="other", event_id="evt_other", error=UNRELATED_ERROR)
         for event, error in ((door, "ValueError: cannot store 4512"), (city, UNRELATED_ERROR)):
             outbox.mark_failed(tenant_id="t", event_id=event.event_id, error=error)
         [flying, _] = sorted(outbox.claim(tenant_id="t"), key=lambda event: event.event_id != door.event_id)
@@ -472,8 +473,10 @@ def test_a_lite_erase_drops_the_delivery_of_its_fact(lite: Backend, name: str | 
 
     assert failure is None, f"the erase failed: {failure}"
     rows = {row["event_id"]: row for row in _sql(lite.store.path)}
-    kept = {"evt_other"} if name is None else {"evt_other", city.event_id}
-    assert rows == {event_id: before[event_id] for event_id in kept}, f"the outbox holds other rows: {rows}"
+    kept = {"evt_other": before["evt_other"]}
+    if name is not None:
+        kept[city.event_id] = {**before[city.event_id], "last_error": SQLiteMaterializationOutbox.ERASED_IN_DELIVERY}
+    assert rows == kept, f"the outbox holds other rows: {rows}"
     with _queue(lite) as outbox:
         lost = None
         try:
@@ -629,6 +632,24 @@ def test_a_second_lite_tenant_erase_clears_an_error_and_records_nothing(lite: Ba
     [row] = _sql(lite.store.path)
     assert (row["event_id"], row["status"], row["last_error"]) == (offered[0], "failed", None)
     assert len(lite.store._metadata_values("SELECT * FROM recall_fact_redactions")) == 1
+
+
+@pytest.mark.parametrize("left", [False, True], ids=["first-forget", "left-by-an-older-erase"])
+def test_a_lite_forget_erases_every_delivery_error(lite: Backend, left: bool) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-lite-forget-keeps-another-events-delivery-error` and
+    `red_proofs.toml#fact-ledger-lite-dropped-delivery-keeps-another-events-error`."""
+    if left:
+        _left_raw(lite)
+    else:
+        _apply(lite, DOOR, "a.md")
+    city = _queue_fact(lite, CITY, "k.md")
+    with _queue(lite) as outbox:
+        outbox.mark_failed(tenant_id="t", event_id=city.event_id, error=OTHERS_ERROR)
+
+    assert _erase(lite, "a.md") is None
+
+    [row] = _sql(lite.store.path)
+    assert (row["event_id"], row["status"], row["last_error"]) == (city.event_id, "failed", None)
 
 
 @pytest.mark.parametrize(("earlier", "name", "kept"), [
@@ -879,8 +900,8 @@ def test_a_delivery_that_succeeds_after_the_erase_records_no_error(pg: Backend) 
 
 
 @requires_db
-def test_an_erase_leaves_the_error_of_another_delivery_in_flight(pg: Backend) -> None:
-    """Red proof: `red_proofs.toml#fact-ledger-forget-clears-every-delivery-error`."""
+def test_an_erase_withholds_the_error_of_another_delivery_in_flight(pg: Backend) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-forget-keeps-another-events-delivery-error`."""
     _apply(pg, DOOR, "a.md")
     _apply(pg, CITY, "k.md")
     outbox = _pg_queue(pg)
@@ -890,10 +911,45 @@ def test_an_erase_leaves_the_error_of_another_delivery_in_flight(pg: Backend) ->
 
     assert forget_memory(pg.store, ["a.md"]).facts_redacted == 1
     outbox.mark_failed(
-        tenant_id=pg.tenant, event_id=city.event_id, error=UNRELATED_ERROR, lease_token=held.lease_token,
+        tenant_id=pg.tenant, event_id=city.event_id, error=OTHERS_ERROR, lease_token=held.lease_token,
     )
 
-    assert _row(pg, city.event_id)["last_error"] == UNRELATED_ERROR
+    assert _row(pg, city.event_id)["last_error"] == outbox.ERASED_IN_DELIVERY
+
+
+def test_a_lite_error_of_another_delivery_in_flight_is_withheld_once(lite: Backend) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-sqlite-outbox-records-an-error-about-an-erased-card` and
+    `red_proofs.toml#fact-ledger-sqlite-outbox-claim-keeps-the-erase-note`."""
+    _apply(lite, DOOR, "a.md")
+    city = _queue_fact(lite, CITY, "k.md")
+    refusing = _Refusing(city.event_id, lambda: _erase(lite, "a.md"))
+    errors = []
+    with _queue(lite) as outbox:
+        recovery = MaterializationRecovery(tenant_id="t", outbox=outbox, materializer=refusing)
+        for _ in range(2):
+            recovery.run_once()
+            [row] = _sql(lite.store.path)
+            errors.append((row["status"], row["last_error"]))
+            refusing.during = lambda: None
+
+    assert errors == [("failed", outbox.ERASED_IN_DELIVERY), ("failed", "ValueError: cannot store 4512")]
+
+
+def test_a_lite_delivery_that_succeeds_after_the_erase_records_no_error(lite: Backend) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-sqlite-outbox-applied-keeps-the-erase-note`."""
+    _apply(lite, DOOR, "a.md")
+    _queue_fact(lite, CITY, "k.md")
+
+    class Erasing(_Sink):
+        def materialize(self, event: FactEvent) -> None:
+            super().materialize(event)
+            assert _erase(lite, "a.md") is None
+
+    with _queue(lite) as outbox:
+        MaterializationRecovery(tenant_id="t", outbox=outbox, materializer=Erasing()).run_once()
+
+    [row] = _sql(lite.store.path)
+    assert (row["status"], row["last_error"]) == ("applied", None)
 
 
 def test_a_lite_error_raised_after_the_erase_of_its_card_is_not_recorded(lite: Backend) -> None:

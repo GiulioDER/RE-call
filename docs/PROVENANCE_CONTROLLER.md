@@ -317,12 +317,11 @@ the controller's plan on trust: it derives which fact and card ids the plan repl
 row that is not exactly what those replacements make of it (an event renamed although its value is
 not erased, a superseded id remapped), and it rebuilds each outbox snapshot from its rewritten ledger
 row, the only change of a snapshot the outbox's trigger takes. A delivery's recorded error may quote
-the value, so on PostgreSQL the same transaction clears the error of every rewritten event, and
-`recall provenance erase --yes`, which erases every fact value of the tenant, clears every error of the tenant.
-The materializer of an event that is being delivered at that moment may still fail with an error that
-quotes the value. The transaction therefore leaves a fixed note as the error of every rewritten event
-that a worker has claimed (of every claimed event, for `recall provenance erase --yes`), and
-`mark_failed` keeps the note instead of the error it is given, even when the delivery itself began after
+the value, even when the delivery is another event's, so on PostgreSQL and lite the same transaction
+clears every delivery error of the tenant. The events stay queued, and their next failure is recorded again.
+A materializer that is delivering an event at that moment may still fail with an error that quotes
+the value. The transaction therefore leaves a fixed note as the error of every event that a worker has
+claimed, and `mark_failed` keeps the note instead of the error it is given, even when the delivery itself began after
 the erase. `mark_applied` and the next claim of the event remove the note, so a later failure is recorded
 as usual. A worker of RE-call 0.18.0 or earlier overwrites the note: stop it before the erase.
 
@@ -338,8 +337,7 @@ given an event again in its redacted form. The outbox's triggers refuse every ot
 statement, and every UPDATE of a queued event, and skip an `INSERT OR REPLACE` of one, as the
 `recall_evidence_cards` trigger skips one of a card. A file made by an earlier release gains these two
 skips with the next event queued and the next card stored. They do not protect a row stored at rowid -1,
-which only an edit of the file makes, from an insert that names that rowid. The tenant
-erase also clears the errors of the events that stay; a forget leaves them, whatever they quote.
+which only an edit of the file makes, from an insert that names that rowid.
 
 An event whose id the ledger never held belongs to a ledger in another file: a forget or withdraw
 keeps it until a redaction of the tenant was recorded. After that every forget and withdraw drops it,

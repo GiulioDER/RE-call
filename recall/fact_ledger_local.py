@@ -424,6 +424,11 @@ class InMemoryMaterializationOutbox:
 class SQLiteMaterializationOutbox:
     """Durable local materialization queue with immutable event snapshots."""
 
+    #: What an erase writes as the error of an event in delivery (`recall.fact_redaction`). The
+    #: materializer may still hold what was erased, so `mark_failed` keeps this in place of its error.
+    #: A delivery that succeeds removes it, and so does the next claim, which reads the redacted event.
+    ERASED_IN_DELIVERY = "error withheld: facts were erased while this event was being delivered"
+
     def __init__(self, path: str, *, tenant_id: str, lease_seconds: int = 300) -> None:
         if lease_seconds < 1:
             raise ValueError("lease_seconds must be positive")
@@ -547,9 +552,12 @@ class SQLiteMaterializationOutbox:
                     token = uuid4().hex
                     updated = self._conn.execute(
                         "UPDATE recall_fact_materialization_outbox SET status = 'processing', "
-                        "attempts = attempts + 1, lease_until = ?, lease_token = ?, updated_at = ? "
-                        "WHERE event_id = ? AND tenant_id = ?",
-                        (lease_until.isoformat(), token, moment.isoformat(), row_event_id, self.tenant_id),
+                        "attempts = attempts + 1, lease_until = ?, lease_token = ?, updated_at = ?, "
+                        "last_error = NULLIF(last_error, ?) WHERE event_id = ? AND tenant_id = ?",
+                        (
+                            lease_until.isoformat(), token, moment.isoformat(), self.ERASED_IN_DELIVERY,
+                            row_event_id, self.tenant_id,
+                        ),
                     )
                     if updated.rowcount != 1:
                         continue
@@ -563,14 +571,15 @@ class SQLiteMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._lock:
-            params: list[Any] = [datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+            params: list[Any] = [datetime.now(UTC).isoformat(), self.ERASED_IN_DELIVERY, event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = ?"
                 params.append(lease_token)
             result = self._conn.execute(
                 "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
-                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                "lease_token = NULL, updated_at = ?, last_error = NULLIF(last_error, ?) "
+                f"WHERE event_id = ? AND tenant_id = ?{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
@@ -580,13 +589,17 @@ class SQLiteMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._lock:
-            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+            params: list[Any] = [
+                self.ERASED_IN_DELIVERY, error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(),
+                event_id, self.tenant_id,
+            ]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = ?"
                 params.append(lease_token)
             result = self._conn.execute(
-                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', "
+                "last_error = CASE WHEN last_error = ? THEN last_error ELSE ? END, lease_until = NULL, "
                 f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
                 params,
             )

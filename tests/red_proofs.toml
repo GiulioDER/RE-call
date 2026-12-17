@@ -5708,17 +5708,21 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
-id = "fact-ledger-forget-clears-every-delivery-error"
-label = "a forget clears the delivery errors of facts it does not touch"
+id = "fact-ledger-forget-keeps-another-events-delivery-error"
+label = "a forget keeps the delivery errors of the events it does not rewrite"
 target = "recall/fact_redaction.py"
-symbol = "PostgresFactRedactor.redact"
-find = "None if everything else [item.new_event_id for item in plan.events]"
-replace = "None"
+symbol = "_clear_delivery_errors"
+find = '''
+        f"WHERE tenant_id = {mark} AND (last_error IS NOT NULL OR status = 'processing')",
+'''
+replace = '''
+        f"WHERE tenant_id = {mark} AND event::text LIKE '%%redacted%%' AND (last_error IS NOT NULL OR status = 'processing')",
+'''
 tests = [
-    "tests/test_fact_outbox_erasure.py::test_a_forget_erases_the_error_of_its_fact_and_no_other",
-    "tests/test_fact_outbox_erasure.py::test_an_erase_leaves_the_error_of_another_delivery_in_flight",
+    "tests/test_fact_outbox_erasure.py::test_a_forget_erases_every_delivery_error",
+    "tests/test_fact_outbox_erasure.py::test_an_erase_withholds_the_error_of_another_delivery_in_flight",
 ]
-recorded = "2026-12-16"
+recorded = "2026-12-17"
 
 [[proof]]
 id = "fact-ledger-ignores-store-statement-timeout"
@@ -5736,6 +5740,22 @@ tests = [
     "tests/test_fact_statement_timeout.py::test_a_fact_backend_sends_the_timeout_of_its_store[stated-facts-cards]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-lite-dropped-delivery-keeps-another-events-error"
+label = "dropping a delivery an older erase left keeps the errors of the others"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+        if clear_errors or dropped:
+'''
+replace = '''
+        if clear_errors:
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_forget_erases_every_delivery_error[left-by-an-older-erase]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "fact-ledger-lite-empty-redaction-keeps-its-session"
@@ -5818,25 +5838,6 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
-id = "fact-ledger-lite-forget-clears-every-delivery-error"
-label = "a forget clears the delivery errors of facts it does not touch"
-target = "recall/fact_redaction.py"
-symbol = "LiteFactRedactor._drop_erased_deliveries"
-find = '''
-        if everything:
-            conn.execute(
-'''
-replace = '''
-        if True:
-            conn.execute(
-'''
-tests = [
-    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-forget]",
-    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
-]
-recorded = "2026-12-16"
-
-[[proof]]
 id = "fact-ledger-lite-forget-drops-every-delivery"
 label = "a forget drops the deliveries of facts it does not touch"
 target = "recall/fact_redaction.py"
@@ -5852,6 +5853,22 @@ tests = [
     "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-forget-keeps-another-events-delivery-error"
+label = "a lite forget that drops no delivery keeps the errors of the others"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = '''
+            dropped = self._drop_erased_deliveries(conn, known, clear_errors=True)
+'''
+replace = '''
+            dropped = self._drop_erased_deliveries(conn, known, clear_errors=False)
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_forget_erases_every_delivery_error[first-forget]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "fact-ledger-lite-later-forget-keeps-an-unknown-event"
@@ -5937,7 +5954,7 @@ label = "a lite erase leaves the queued events of what it erased"
 target = "recall/fact_redaction.py"
 symbol = "LiteFactRedactor.redact"
 find = '''
-            dropped = self._drop_erased_deliveries(conn, known, everything=everything)
+            dropped = self._drop_erased_deliveries(conn, known, clear_errors=True)
             conn.execute("DELETE FROM recall_redaction_session")
             # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
 '''
@@ -6032,19 +6049,17 @@ recorded = "2026-12-16"
 id = "fact-ledger-lite-tenant-erase-keeps-the-delivery-error"
 label = "a lite tenant erase keeps an error that quotes an erased value"
 target = "recall/fact_redaction.py"
-symbol = "LiteFactRedactor._drop_erased_deliveries"
+symbol = "LiteFactRedactor.redact"
 find = '''
-        if everything:
-            conn.execute(
+                dropped = self._drop_erased_deliveries(conn, known, clear_errors=everything)
 '''
 replace = '''
-        if False:
-            conn.execute(
+                dropped = self._drop_erased_deliveries(conn, known, clear_errors=False)
 '''
 tests = [
     "tests/test_fact_outbox_erasure.py::test_a_second_lite_tenant_erase_clears_an_error_and_records_nothing",
 ]
-recorded = "2026-12-16"
+recorded = "2026-12-17"
 
 [[proof]]
 id = "fact-ledger-lite-write-adds-no-trigger"
@@ -6617,6 +6632,25 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-redaction-clears-another-tenants-delivery-error"
+label = "an erase clears the delivery errors of every tenant of the file"
+target = "recall/fact_redaction.py"
+symbol = "_clear_delivery_errors"
+find = '''
+        f"WHERE tenant_id = {mark} AND (last_error IS NOT NULL OR status = 'processing')",
+'''
+replace = '''
+        f"WHERE {mark} IS NOT NULL AND (last_error IS NOT NULL OR status = 'processing')",
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-tenant-erase]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-tenant-erase]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "fact-ledger-redaction-keeps-a-value-with-erased-cards"
 label = "a value whose cards an earlier redaction erased is never erased"
 target = "recall/fact_redaction.py"
@@ -6633,24 +6667,29 @@ id = "fact-ledger-redaction-keeps-the-delivery-error"
 label = "a redaction keeps the delivery error that quotes the erased value"
 target = "recall/fact_redaction.py"
 symbol = "PostgresFactRedactor.redact"
-find = "            self._clear_delivery_errors(conn, None if everything else [item.new_event_id for item in plan.events])\n"
-replace = ""
+find = '''
+            _clear_delivery_errors(conn, self.tenant_id, "%s")  # migration 0029's function does not touch them
+            _rebuild_pg_current_facts(conn, self.tenant_id)
+'''
+replace = '''
+            _rebuild_pg_current_facts(conn, self.tenant_id)
+'''
 tests = [
-    "tests/test_fact_outbox_erasure.py::test_a_forget_erases_the_error_of_its_fact_and_no_other",
+    "tests/test_fact_outbox_erasure.py::test_a_forget_erases_every_delivery_error",
     "tests/test_fact_outbox_erasure.py::test_a_tenant_erase_erases_every_delivery_error",
 ]
-recorded = "2026-12-15"
+recorded = "2026-12-17"
 
 [[proof]]
 id = "fact-ledger-redaction-leaves-a-delivery-in-flight-unmarked"
 label = "an erase does not mark the event being delivered"
 target = "recall/fact_redaction.py"
-symbol = "PostgresFactRedactor._clear_delivery_errors"
+symbol = "_clear_delivery_errors"
 find = '''
-            "SET last_error = CASE WHEN status = 'processing' THEN %s END "
+        f"SET last_error = CASE WHEN status = 'processing' THEN {mark} END "
 '''
 replace = '''
-            "SET last_error = CASE WHEN status = 'pending' THEN %s END "
+        f"SET last_error = CASE WHEN status = 'pending' THEN {mark} END "
 '''
 tests = [
     "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[first-delivery]",
@@ -6662,12 +6701,12 @@ recorded = "2026-12-16"
 id = "fact-ledger-redaction-marks-only-a-delivery-that-failed-before"
 label = "an erase does not mark the first delivery of an event"
 target = "recall/fact_redaction.py"
-symbol = "PostgresFactRedactor._clear_delivery_errors"
+symbol = "_clear_delivery_errors"
 find = '''
-            "WHERE tenant_id = %s AND (last_error IS NOT NULL OR status = 'processing')"
+        f"WHERE tenant_id = {mark} AND (last_error IS NOT NULL OR status = 'processing')",
 '''
 replace = '''
-            "WHERE tenant_id = %s AND last_error IS NOT NULL"
+        f"WHERE tenant_id = {mark} AND last_error IS NOT NULL",
 '''
 tests = [
     "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[first-delivery]",
@@ -7149,11 +7188,13 @@ target = "recall/fact_ledger_local.py"
 symbol = "SQLiteMaterializationOutbox.mark_applied"
 find = '''
                 "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
-                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                "lease_token = NULL, updated_at = ?, last_error = NULLIF(last_error, ?) "
+                f"WHERE event_id = ? AND tenant_id = ?{lease_clause}",
 '''
 replace = '''
                 "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
-                f"updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                "updated_at = ?, last_error = NULLIF(last_error, ?) "
+                f"WHERE event_id = ? AND tenant_id = ?{lease_clause}",
 '''
 tests = [
     "tests/test_fact_outbox_hunt.py::test_a_lease_finishes_its_delivery_once[applied-failed-sqlite]",
@@ -7174,20 +7215,38 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-ledger-sqlite-outbox-applied-keeps-the-erase-note"
+label = "a SQLite delivery that succeeds keeps the note of an erase as its error"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_applied"
+find = '''
+            params: list[Any] = [datetime.now(UTC).isoformat(), self.ERASED_IN_DELIVERY, event_id, self.tenant_id]
+'''
+replace = '''
+            params: list[Any] = [datetime.now(UTC).isoformat(), '', event_id, self.tenant_id]
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_delivery_that_succeeds_after_the_erase_records_no_error",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "fact-ledger-sqlite-outbox-applied-needs-a-row"
 label = "marking an event applied succeeds although no row matched"
 target = "recall/fact_ledger_local.py"
 symbol = "SQLiteMaterializationOutbox.mark_applied"
 find = '''
                 "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
-                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                "lease_token = NULL, updated_at = ?, last_error = NULLIF(last_error, ?) "
+                f"WHERE event_id = ? AND tenant_id = ?{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
 '''
 replace = '''
                 "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
-                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                "lease_token = NULL, updated_at = ?, last_error = NULLIF(last_error, ?) "
+                f"WHERE event_id = ? AND tenant_id = ?{lease_clause}",
                 params,
             )
             if False:
@@ -7214,6 +7273,22 @@ tests = [
     "tests/test_fact_outbox_hunt.py::test_a_handle_cannot_mark_another_tenants_event[applied]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-claim-keeps-the-erase-note"
+label = "a SQLite claim keeps the note of an erase, so a later error is withheld too"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.claim"
+find = '''
+                            lease_until.isoformat(), token, moment.isoformat(), self.ERASED_IN_DELIVERY,
+'''
+replace = '''
+                            lease_until.isoformat(), token, moment.isoformat(), '',
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_error_of_another_delivery_in_flight_is_withheld_once",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "fact-ledger-sqlite-outbox-claims-by-instant"
@@ -7272,8 +7347,8 @@ id = "fact-ledger-sqlite-outbox-copies-the-error-length"
 label = "the SQLite outbox holds its own copy of the error length"
 target = "recall/fact_ledger_local.py"
 symbol = "SQLiteMaterializationOutbox.mark_failed"
-find = 'params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS]'
-replace = 'params: list[Any] = [error[:2000]'
+find = 'self.ERASED_IN_DELIVERY, error[:MAX_OUTBOX_ERROR_CHARS], datetime'
+replace = 'self.ERASED_IN_DELIVERY, error[:2000], datetime'
 tests = [
     "tests/test_fact_outbox_hunt.py::test_a_delivery_error_is_cut_at_the_shared_length[sqlite]",
 ]
@@ -7303,11 +7378,13 @@ label = "the SQLite outbox keeps the lease token of a delivery it marked failed"
 target = "recall/fact_ledger_local.py"
 symbol = "SQLiteMaterializationOutbox.mark_failed"
 find = '''
-                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', "
+                "last_error = CASE WHEN last_error = ? THEN last_error ELSE ? END, lease_until = NULL, "
                 f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
 '''
 replace = '''
-                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', "
+                "last_error = CASE WHEN last_error = ? THEN last_error ELSE ? END, lease_until = NULL, "
                 f"updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
 '''
 tests = [
@@ -7334,14 +7411,16 @@ label = "marking an event failed succeeds although no row matched"
 target = "recall/fact_ledger_local.py"
 symbol = "SQLiteMaterializationOutbox.mark_failed"
 find = '''
-                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', "
+                "last_error = CASE WHEN last_error = ? THEN last_error ELSE ? END, lease_until = NULL, "
                 f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
 '''
 replace = '''
-                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', "
+                "last_error = CASE WHEN last_error = ? THEN last_error ELSE ? END, lease_until = NULL, "
                 f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
                 params,
             )
@@ -7376,12 +7455,14 @@ label = "a worker that lost its lease to an erase records its error on the event
 target = "recall/fact_ledger_local.py"
 symbol = "SQLiteMaterializationOutbox.mark_failed"
 find = '''
-            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+                event_id, self.tenant_id,
+            ]
             lease_clause = ""
             if lease_token is not None:
 '''
 replace = '''
-            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+                event_id, self.tenant_id,
+            ]
             lease_clause = ""
             if False:
 '''
@@ -7482,6 +7563,22 @@ tests = [
     "tests/test_fact_outbox_erasure.py::test_a_lite_outbox_refuses_an_event_read_before_the_erase[erased-card-queued-before]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-records-an-error-about-an-erased-card"
+label = "a SQLite delivery that fails after an erase records its error"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_failed"
+find = '''
+                self.ERASED_IN_DELIVERY, error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(),
+'''
+replace = '''
+                '', error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(),
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_error_of_another_delivery_in_flight_is_withheld_once",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "fact-ledger-sqlite-redaction-elsewhere-is-missed"
