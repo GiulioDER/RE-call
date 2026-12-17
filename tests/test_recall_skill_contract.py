@@ -88,9 +88,9 @@ def test_the_skill_asks_for_one_honest_report_after_a_task() -> None:
 
 MEMO_SCOPE_GUIDANCE = (
     "If the memo's main rule or finding holds only in some place, add `scope:` to the front matter: "
-    "where it applies, and the nearest place someone might wrongly apply it. Leave it out when you "
-    "know of no limit. Do not repeat the topic, and do not use it for limits of a side detail or for "
-    "status."
+    "where it applies, and the nearest place someone might wrongly apply it. Keep it on one line of at "
+    "most 500 characters, and do not start it with a quote. Leave it out when you know of no limit. Do "
+    "not repeat the topic, and do not use it for limits of a side detail or for status."
 )
 
 

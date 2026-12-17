@@ -695,9 +695,9 @@ ranking, verdict, confidence, chunk text or vector. RE-call does not judge wheth
 inside it; the reader does.
 
 An agent can state a scope too: `recall_remember(scope=...)` writes the line, quoted and escaped, into the
-memo it saves. A text longer than 500 characters, or holding a control character or a line separator, is
-refused with the reason, and nothing is written. Any other text is quoted so that it reads back exactly; a
-blank one means no scope.
+memo it saves. The text is trimmed first. One longer than 500 characters, or holding a control character or
+a line separator, is refused with the reason, and nothing is written. Any other text is quoted so that it
+reads back exactly; a blank one means no scope.
 
 The line follows these rules:
 

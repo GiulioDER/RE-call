@@ -50,8 +50,9 @@ The cost is not decoration. It is what lets a future reader judge how hard to de
 new evidence arrives, and it is what makes a stale memo removable instead of load-bearing.
 
 If the memo's main rule or finding holds only in some place, add `scope:` to the front matter: where
-it applies, and the nearest place someone might wrongly apply it. Leave it out when you know of no
-limit. Do not repeat the topic, and do not use it for limits of a side detail or for status.
+it applies, and the nearest place someone might wrongly apply it. Keep it on one line of at most 500
+characters, and do not start it with a quote. Leave it out when you know of no limit. Do not repeat
+the topic, and do not use it for limits of a side detail or for status.
 
 ### Link liberally, including to things that do not exist
 

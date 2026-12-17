@@ -42,8 +42,9 @@ A memo that records only the conclusion cannot be retired later. Write the fact,
 how to apply it, and what it cost to learn — the hour, outage, or wrong release.
 
 If the memo's main rule or finding holds only in some place, add `scope:` to the front matter: where
-it applies, and the nearest place someone might wrongly apply it. Leave it out when you know of no
-limit. Do not repeat the topic, and do not use it for limits of a side detail or for status.
+it applies, and the nearest place someone might wrongly apply it. Keep it on one line of at most 500
+characters, and do not start it with a quote. Leave it out when you know of no limit. Do not repeat
+the topic, and do not use it for limits of a side detail or for status.
 
 ### Delete what turns out to be wrong
 
