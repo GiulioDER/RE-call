@@ -20776,6 +20776,38 @@ tests = [
 recorded = "2026-11-29"
 
 [[proof]]
+id = "supersedes-namesakes-not-reread"
+label = "the index skips an unchanged memo whose second namesake reference was dropped"
+target = "recall/index_fingerprint.py"
+symbol = "_body_derivation_hash"
+find = "    if _supersedes_namesakes(raw):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[flow]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[block]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[repeated-key]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[other-case]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "supersedes-namesakes-reread-every-list"
+label = "the index reads every memo that declares supersedes again"
+target = "recall/index_fingerprint.py"
+symbol = "_supersedes_namesakes"
+find = "    if SUPERSEDES not in raw:\n        return False\n"
+replace = "    if SUPERSEDES in parse_document(raw).meta:\n        return True\n"
+tests = [
+    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[one]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[one-spelled-twice]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[two-names]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[empty]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "supersession-answer-drops-pending"
 label = "a search answer lists no pending proposal while one waits"
 target = "recall_mcp/server_search.py"
