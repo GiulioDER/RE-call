@@ -115,6 +115,10 @@ CALLS: dict[str, Callable[[GenerationStore], object]] = {
     "_cosines_for": lambda s: s._cosines_for(["c1"], VEC),
     "_iter_chunks_with_times": lambda s: list(s._iter_chunks_with_times(10, include_text=False)),
     "_query_dense_exact": lambda s: s._query_dense_exact(VEC, 5, "a.md"),
+    "_scoped_chunk_rows": lambda s: list(s.iter_scoped_chunks_with_times(
+        Scope(source_prefixes=("docs",), security_policy_digest="policy"),
+        sources=["memo.md"], basenames=["memo.md"], include_text=False,
+    )),
     "chunk_metadata_by_ids": lambda s: s.chunk_metadata_by_ids(["c1"]),
     "chunks_by_ids": lambda s: s.chunks_by_ids(["c1"]),
     "count": lambda s: s.count(),
@@ -122,10 +126,6 @@ CALLS: dict[str, Callable[[GenerationStore], object]] = {
     "holds_record_type": lambda s: s.holds_record_type("image"),
     "indexed_via_for": lambda s: s.indexed_via_for(["a.md"]),
     "iter_chunks": lambda s: list(s.iter_chunks(10)),
-    "iter_scoped_chunks": lambda s: list(s.iter_scoped_chunks(
-        Scope(source_prefixes=("docs",), security_policy_digest="policy"),
-        sources=["memo.md"], basenames=["memo.md"], include_text=False,
-    )),
     "scope_centroids": lambda s: s.scope_centroids("folder"),
     "scope_inventory": lambda s: s.scope_inventory("folder"),
     "scope_undeclared_count": lambda s: s.scope_undeclared_count("folder"),
@@ -138,6 +138,10 @@ EXTRA_CALLS: dict[str, Callable[[GenerationStore], object]] = {
     "_query_dense[hnsw]": lambda s: s._query_dense(VEC, 5, "a.md"),
     "directory_source_content_hashes": lambda s: s.directory_source_content_hashes(),
     "iter_chunks_with_times": lambda s: list(s.iter_chunks_with_times(10)),
+    "iter_scoped_chunks": lambda s: list(s.iter_scoped_chunks(
+        Scope(source_prefixes=("docs",), security_policy_digest="policy"),
+        sources=["memo.md"], basenames=["memo.md"], include_text=False,
+    )),
     "source_content_hashes": lambda s: s.source_content_hashes(),
 }
 

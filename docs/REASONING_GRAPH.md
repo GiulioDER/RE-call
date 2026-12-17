@@ -331,9 +331,14 @@ folded into authored edge identity.
 `build_reasoning_graph()` is pure and accepts chunks plus explicit tenant and generation identity.
 
 `project_store_graph()` reads through the existing store APIs. If the store supports generation
-snapshots, projection pins one snapshot and builds from that immutable view. The function calls
-`supersession_all()` to reuse the existing authored supersession resolver and its dated candidate
-map.
+snapshots, projection pins one snapshot and builds from that immutable view. Whole-corpus
+projections call `supersession_all()` to reuse the authored resolver and its dated candidate map.
+
+Under a source security policy, MCP reasoning authorizes stored rows against the caller's access
+context before deriving nodes, edges, and diagnostics. Cached projections use that same access
+context, and deterministic proposals use the scoped graph. Supersession edges retain the first
+write time of authorized rows. Scoped projections use the live rows available to the caller.
+Trusted retrieval applies its own withdrawal records when evaluating evidence.
 
 Graph construction does not write to the corpus, does not promote a generation, does not edit
 frontmatter, and does not call trust evaluation.

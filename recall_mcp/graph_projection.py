@@ -7,18 +7,24 @@ import json
 import threading
 import weakref
 from collections import OrderedDict
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from recall.dependency_invalidation import source_file
 from recall.observability import current_performance_trace
 from recall.reasoning_graph import ReasoningGraphProjection, project_store_graph
 from recall_mcp.models import ReasoningProjectionResult
 from recall.semantic_graph import relation_coverage
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
+    from recall.types import Chunk
 
 
 class _GraphProjectionFlight:
@@ -28,13 +34,10 @@ class _GraphProjectionFlight:
         self.error: BaseException | None = None
 
 
+_GraphProjectionKey = tuple[str, str, str | None, bool, str | None, str | None, str | None]
 _GRAPH_PROJECTION_LOCK = threading.Lock()
-_GRAPH_PROJECTIONS: OrderedDict[
-    tuple[str, str, str | None, bool, str | None, str | None], ReasoningGraphProjection
-] = OrderedDict()
-_GRAPH_PROJECTION_INFLIGHT: dict[
-    tuple[str, str, str | None, bool, str | None, str | None], _GraphProjectionFlight
-] = {}
+_GRAPH_PROJECTIONS: OrderedDict[_GraphProjectionKey, ReasoningGraphProjection] = OrderedDict()
+_GRAPH_PROJECTION_INFLIGHT: dict[_GraphProjectionKey, _GraphProjectionFlight] = {}
 _GRAPH_PROJECTION_CACHE_MAX = 4
 #: Security-filtered views of cached projections, keyed on the unfiltered projection's identity
 #: and the caller's authorisation scope. The weak reference confirms the identity: an id is only
@@ -56,9 +59,48 @@ def _corpus_fingerprint(store: PgVectorStore, generation_id: str) -> str | None:
     return str(identity(generation_id)[1]) if callable(identity) else None
 
 
-def _project_store_graph(store: PgVectorStore, *, include_text: bool) -> ReasoningGraphProjection:
-    """Call this module's `project_store_graph`, resolved at call time, so a test can patch it here."""
-    return project_store_graph(store, include_text=include_text)
+def _policy_graph_chunks(
+    store: PgVectorStore,
+    policy: SourceSecurityPolicy,
+    access: AccessContext,
+) -> Iterator[tuple[Chunk, datetime | None]]:
+    scope = policy.scope_for(access)
+    if not scope.source_prefixes:
+        return
+    timed_reader = getattr(store, "iter_scoped_chunks_with_times", None)
+    if callable(timed_reader):
+        rows = timed_reader(scope)
+        timed_rows = rows
+    else:
+        scoped_reader = getattr(store, "iter_scoped_chunks", None)
+        rows = scoped_reader(scope) if callable(scoped_reader) else store.iter_chunks()
+        timed_rows = ((chunk, None) for chunk in rows)
+    with ExitStack() as cleanup:
+        close = getattr(rows, "close", None)
+        if callable(close):
+            cleanup.callback(close)
+        for chunk, first_write in timed_rows:
+            if scope.matches_source_policy(
+                source_file(chunk), chunk.metadata.get("security_policy_digest")
+            ) and policy.allows_stored_chunk(chunk, access):
+                yield chunk, first_write
+
+
+def _project_store_graph(
+    store: PgVectorStore,
+    *,
+    include_text: bool,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+) -> ReasoningGraphProjection:
+    if security_policy is None:
+        return project_store_graph(store, include_text=include_text)
+    assert access_context is not None
+    return project_store_graph(
+        store,
+        include_text=include_text,
+        chunk_reader=partial(_policy_graph_chunks, store, security_policy, access_context),
+    )
 
 
 def _reset_graph_projection_cache() -> None:
@@ -92,29 +134,45 @@ def _store_graph_with_readiness(
     *,
     include_text: bool,
     policy_fingerprint: str | None = None,
+    security_policy: SourceSecurityPolicy | None = None,
+    access_context: AccessContext | None = None,
 ) -> tuple[ReasoningGraphProjection, Any]:
     """Project immutable generations once while leaving mutable legacy stores uncached."""
+    _validate_security_context(store, security_policy, access_context)
+    project = partial(
+        _project_store_graph,
+        store,
+        include_text=include_text,
+        security_policy=security_policy,
+        access_context=access_context,
+    )
     snapshot = getattr(store, "snapshot", None)
     lookup = getattr(store, "active_generation_id", None)
     if not callable(snapshot) and not callable(lookup):
-        return _project_store_graph(store, include_text=include_text), None
+        return project(), None
     scope: AbstractContextManager[Any] = snapshot() if callable(snapshot) else nullcontext(None)
     with scope as pinned:
         if pinned is not None:
             generation_id = str(pinned)
         elif not callable(lookup):
-            return _project_store_graph(store, include_text=include_text), None
+            return project(), None
         else:
             generation_id = str(lookup())
         readiness_reader = getattr(store, "graph_readiness", None)
         readiness = readiness_reader() if callable(readiness_reader) else None
         fingerprint = getattr(readiness, "graph_fingerprint", None) if readiness else None
+        authorization_scope = None
+        if security_policy is not None:
+            if not isinstance(getattr(security_policy, "digest", None), str):
+                return project(), readiness
+            authorization_scope = _authorization_scope(security_policy, access_context)
         key = (
             store.tenant,
             generation_id,
             _corpus_fingerprint(store, generation_id),
             include_text,
             fingerprint,
+            authorization_scope,
             policy_fingerprint,
         )
         with _GRAPH_PROJECTION_LOCK:
@@ -144,7 +202,7 @@ def _store_graph_with_readiness(
             assert flight.result is not None
             return flight.result, readiness
         try:
-            graph = _project_store_graph(store, include_text=include_text)
+            graph = project()
         except BaseException as exc:
             with _GRAPH_PROJECTION_LOCK:
                 flight.error = exc
@@ -167,9 +225,15 @@ def _store_graph(
     *,
     include_text: bool,
     policy_fingerprint: str | None = None,
+    security_policy: SourceSecurityPolicy | None = None,
+    access_context: AccessContext | None = None,
 ) -> ReasoningGraphProjection:
     return _store_graph_with_readiness(
-        store, include_text=include_text, policy_fingerprint=policy_fingerprint
+        store,
+        include_text=include_text,
+        policy_fingerprint=policy_fingerprint,
+        security_policy=security_policy,
+        access_context=access_context,
     )[0]
 
 
@@ -252,7 +316,7 @@ def _filter_graph(
     visible_node_ids = {
         node.id
         for node in graph.nodes
-        if security_policy.decide(node.source, access_context).allowed
+        if security_policy.decide(node.file or node.source, access_context).allowed
     }
 
     def visible_edge(edge: object) -> bool:
@@ -303,6 +367,8 @@ def reasoning_projection(
         store,
         include_text=include_text,
         policy_fingerprint=_combined_graph_policy_fingerprint(security_policy=security_policy),
+        security_policy=security_policy,
+        access_context=access_context,
     )
     graph = _authorized_graph(store, graph, security_policy, access_context)
     semantic = graph.semantic_graph

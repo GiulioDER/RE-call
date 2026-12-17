@@ -3127,7 +3127,7 @@ recorded = "2026-12-15"
 id = "current-state-lite-transaction-time"
 label = "the lite timed reader drops first_indexed_at, so a replay before it reads current"
 target = "recall/lite/store_chunks.py"
-symbol = "LiteChunkReadsMixin._iter_chunks_with_times"
+symbol = "LiteChunkReadsMixin._iter_timed_chunk_rows"
 find = "_parse_time(first_indexed_at)"
 replace = "None"
 tests = [
@@ -16238,6 +16238,19 @@ tests = ["tests/test_reasoning_graph.py::test_graph_identity_pins_each_kind_of_a
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-projection-keeps-authorized-supersession-dates"
+label = "the scoped graph omits the first write times of authorized rows"
+target = "recall/reasoning_graph.py"
+symbol = "project_store_graph"
+find = "            first_writes=first_writes or None,\n"
+replace = "            first_writes=None,\n"
+tests = [
+    "tests/test_mcp_graph_projection_cache.py::test_reasoning_projection_keeps_authorized_supersession_dates[lite]",
+    "tests/test_mcp_graph_projection_cache.py::test_reasoning_projection_keeps_authorized_supersession_dates[pg]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "reasoning-projection-keeps-lite-generation"
 label = "the projector stringifies a missing snapshot identity"
 target = "recall/reasoning_graph.py"
@@ -16246,6 +16259,16 @@ find = "            generation_id = store.generation_id if pinned is None else s
 replace = "            generation_id = str(pinned)"
 tests = ["tests/test_mcp_graph_projection_cache.py::test_reasoning_projection_keeps_lite_generation"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "reasoning-projection-reads-authorized-corpus"
+label = "the scoped graph reader returns no authorized rows"
+target = "recall_mcp/graph_projection.py"
+symbol = "_project_store_graph"
+find = "        chunk_reader=partial(_policy_graph_chunks, store, security_policy, access_context),\n"
+replace = "        chunk_reader=tuple,\n"
+tests = ["tests/test_mcp_graph_projection_cache.py::test_reasoning_projection_reads_the_authorized_corpus"]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "reasoning-proposal-stop-drops-failures"

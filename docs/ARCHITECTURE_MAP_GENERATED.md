@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 517
-Cross package edges: 565
+Cross package edges: 567
 
 ## Highest fan in modules
 
@@ -257,11 +257,13 @@ They are observations, not automatic failures.
 | `recall_mcp.graph_first_api` | `recall.trust` |
 | `recall_mcp.graph_first_api` | `recall.trust_policy` |
 | `recall_mcp.graph_first_api` | `recall.types` |
+| `recall_mcp.graph_projection` | `recall.dependency_invalidation` |
 | `recall_mcp.graph_projection` | `recall.observability` |
 | `recall_mcp.graph_projection` | `recall.reasoning_graph` |
 | `recall_mcp.graph_projection` | `recall.security_policy` |
 | `recall_mcp.graph_projection` | `recall.semantic_graph` |
 | `recall_mcp.graph_projection` | `recall.store` |
+| `recall_mcp.graph_projection` | `recall.types` |
 | `recall_mcp.graph_ranking` | `recall.calibration` |
 | `recall_mcp.graph_ranking` | `recall.embeddings` |
 | `recall_mcp.graph_ranking` | `recall.reasoning` |
@@ -1148,7 +1150,7 @@ They are observations, not automatic failures.
 | `recall_mcp.generation_admin` | 8 | 259 |
 | `recall_mcp.graph_expansion` | 13 | 251 |
 | `recall_mcp.graph_first_api` | 16 | 263 |
-| `recall_mcp.graph_projection` | 6 | 67 |
+| `recall_mcp.graph_projection` | 8 | 67 |
 | `recall_mcp.graph_ranking` | 7 | 251 |
 | `recall_mcp.indexing` | 22 | 255 |
 | `recall_mcp.jira_native` | 8 | 252 |
