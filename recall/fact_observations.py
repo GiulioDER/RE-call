@@ -7,8 +7,11 @@ the observation's instant lies outside the claim's validity window, or the two v
 
 - a served fact that misfits a live observation of its key is **refuted**: it is listed under
   `refuted`, beside the observations that refuted it, and not as current (`refutations`);
-- a claim that misfits a live, unexpired observation is refused before the ledger is read
-  (`contradiction`, decision `CONTRADICTS_OBSERVATION`);
+- a claim sent to `ProvenanceController.apply_fact` that misfits a live, unexpired observation is
+  refused (`contradiction`, decision `CONTRADICTS_OBSERVATION`) after the request id's recorded
+  event, the cards and the conflict set are read, and before anything is written. A request sent
+  again is answered from its recorded event, without this check, when that event is a refusal or
+  holds the same cards;
 - a ledger value an observation refutes is no conflict for a claim that fits it, so writing the
   measured value needs no authored supersession link (`refuted_ids`);
 - a refuted value comes back only with a window that excludes every instant that refuted it, when
@@ -74,7 +77,12 @@ CAPTURED: frozenset[str] = frozenset({"captured-server", "captured-local"})
 
 @dataclass(frozen=True)
 class Observation:
-    """One row of the observation table; `removed` rows carry only their target and writer."""
+    """One row of the observation table.
+
+    A `removed` row (`removal`) carries its target's namespace, subject, predicate and context, so
+    that a read of one key returns both rows, and its target's provenance. It has no value, and no
+    instant but `recorded_at`.
+    """
 
     observation_id: str
     tenant_id: str
@@ -95,6 +103,18 @@ class Observation:
     method: str = ""
     session_id: str = ""
     target_id: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a row the table's shape check refuses: a lite file keeps the check it was made with."""
+        if self.row_kind == "removed":
+            fits = self.target_id is not None
+        else:
+            fits = self.row_kind == "observed" and self.target_id is None and self.observed_at is not None
+        if not fits:
+            raise ValueError(
+                f"observation {self.observation_id} is misshapen: an `observed` row needs `observed_at`"
+                " and no `target_id`, a `removed` row needs `target_id`"
+            )
 
     @property
     def key(self) -> str:
@@ -145,19 +165,29 @@ def values_equal(left: object, right: object) -> bool:
     """Whether a fact's value and an observed value are the same value.
 
     Equal canonical JSON, or a number and a number or text that reads as the same decimal (a fact
-    `5432` and a probe that read the text `5432`). Two texts are equal only as the same text: `3.1`
-    is not `3.10`. That holds also for the text the `number` parser answers when no float holds a
-    fraction exactly, so a text fact must spell such a number as the observation does, which is not
-    always as the output did (`+` is dropped, a small fraction gets an exponent). `true`, `false`
-    and null are equal to no text: a probe measures them with `json_pointer`, since `exact` and
-    `regex` answer text.
+    `5432` and a probe that read the text `5432`). A float also equals a number or text that rounds
+    to it, since a JSON number with a fraction or an exponent is read as a float (any other is read
+    exactly); a number other than zero never equals `0.0`. A float inside a list or object is
+    compared as JSON only. Two texts are equal only as the same text: `3.1` is not `3.10`. That
+    holds also for the text the `number` parser answers when no float holds a fraction exactly, so a
+    text fact must spell such a number as the observation does, which is not always as the output
+    did (`+` is dropped, a small fraction gets an exponent). `true`, `false` and null are equal to
+    no text: a probe measures them with `json_pointer`, since `exact` and `regex` answer text.
     """
     if canonical_json(left) == canonical_json(right):
         return True
     if isinstance(left, str) and isinstance(right, str):
         return False
     left_number, right_number = _decimal(left), _decimal(right)
-    return left_number is not None and left_number == right_number
+    if left_number is None or right_number is None:
+        return False
+    if left_number == right_number:
+        return True
+    if isinstance(left, float) == isinstance(right, float):
+        return False
+    if not left_number or not right_number:
+        return False
+    return float(left_number) == float(right_number)
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -291,7 +321,10 @@ CREATE TABLE IF NOT EXISTS {OBSERVATION_TABLE} (
     writer TEXT NOT NULL,
     session_id TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
-    CHECK ((row_kind = 'removed') = (target_id IS NOT NULL))
+    CONSTRAINT {OBSERVATION_TABLE}_shape CHECK (
+        (row_kind = 'removed' AND target_id IS NOT NULL)
+        OR (row_kind = 'observed' AND target_id IS NULL AND observed_at IS NOT NULL)
+    )
 );
 CREATE INDEX IF NOT EXISTS {OBSERVATION_TABLE}_key_idx
     ON {OBSERVATION_TABLE} (tenant_id, conflict_key);

@@ -95,6 +95,32 @@ def test_two_texts_are_one_value_only_when_they_are_the_same_text(claimed: str, 
     assert values_equal(measured, measured)
 
 
+#: A number written with more digits than a float holds, and the float it rounds to.
+LONG_NUMBERS = [
+    pytest.param("0.123456789012345678901", 0.123456789012345678901, id="fraction"),
+    pytest.param("0.1234567890123456789010", 0.123456789012345678901, id="trailing-zero"),
+    pytest.param(12345678901234567890, 12345678901234567890.0, id="integer"),
+]
+
+
+@pytest.mark.parametrize(("exact", "rounded"), LONG_NUMBERS)
+def test_a_number_fits_the_float_it_rounds_to(exact: object, rounded: float) -> None:
+    """red_proofs.toml#observation-long-number-refuted-by-its-float"""
+    assert values_equal(exact, rounded)
+    assert values_equal(rounded, exact)
+
+
+@pytest.mark.parametrize(("exact", "other"), [
+    pytest.param("0.123456789012345688901", 0.123456789012345678901, id="next-float"),
+    pytest.param("1e-400", 0.0, id="underflow"),
+    pytest.param(10**400, 1.7976931348623157e308, id="overflow"),
+])
+def test_a_number_does_not_fit_another_float(exact: object, other: float) -> None:
+    """red_proofs.toml#observation-tiny-number-fits-zero, by the `underflow` case."""
+    assert not values_equal(exact, other)
+    assert not values_equal(other, exact)
+
+
 def test_a_claim_misfits_only_inside_its_window_and_on_another_value() -> None:
     """red_proofs.toml#observation-fit-ignores-the-window"""
     observation = seen(5433)
@@ -329,6 +355,13 @@ def test_a_number_fits_its_text_and_a_text_fits_itself(tmp_path: Path, claimed: 
     """The control of the test above: neither is refuted nor refused."""
     env, table = lite_env(tmp_path / "lite.db")
     assert judged(env, table, port(claimed), seen(measured)) == ([claimed], [], False)
+
+
+def test_a_long_number_is_served_beside_the_float_measured_for_it(tmp_path: Path) -> None:
+    """red_proofs.toml#observation-long-number-refuted-by-its-float"""
+    env, table = lite_env(tmp_path / "lite.db")
+    claim = "0.123456789012345678901"
+    assert judged(env, table, port(claim), seen(float(claim))) == ([claim], [], False)
 
 
 def test_a_claim_of_a_multi_valued_predicate_is_not_judged(env: Env) -> None:
@@ -665,6 +698,66 @@ def test_a_stored_lite_observation_cannot_be_replaced(
     assert refused == ("recall fact observations are append-only", True)
     second = table.append(seen(5434, at=NOW + timedelta(minutes=1)))
     assert table.rows() == (first, second)
+
+
+#: Changes that give an `observed` row a shape migration 0037 refuses.
+MISSHAPEN: list[Any] = [
+    pytest.param({"observed_at": None}, id="observed-without-an-instant"),
+    pytest.param({"target_id": "obs_other"}, id="observed-with-a-target"),
+    pytest.param({"row_kind": "removed"}, id="removed-without-a-target"),
+    pytest.param({"row_kind": "other"}, id="unknown-kind"),
+]
+
+
+def _insert_raw(store: LiteStore, changes: dict[str, Any]) -> str | None:
+    """Why the file refused a copy of its first observation with `changes` (None: it did not)."""
+    columns = [row[1] for row in store._conn.execute("PRAGMA table_info(recall_fact_observations)")]
+    new = {"observation_id": "obs_misshapen", **changes}
+    try:
+        store._conn.execute(
+            f"INSERT INTO recall_fact_observations ({', '.join(columns)}) "
+            f"SELECT {', '.join(f':{name}' if name in new else name for name in columns)} "
+            "FROM recall_fact_observations LIMIT 1", new,
+        )
+    except sqlite3.IntegrityError as error:
+        return str(error)
+    return None
+
+
+@pytest.mark.parametrize("changes", MISSHAPEN)
+def test_the_lite_table_refuses_the_shapes_postgres_refuses(tmp_path: Path, changes: dict[str, Any]) -> None:
+    """red_proofs.toml#observation-lite-table-takes-no-instant"""
+    store = LiteStore(tmp_path / "lite.db", dim=4, tenant=TENANT)
+    SQLiteObservationStore(store).append(seen(5433))
+    assert "CHECK constraint failed" in str(_insert_raw(store, changes))
+    assert _insert_raw(store, {}) is None
+
+
+@pytest.mark.parametrize("changes", MISSHAPEN)
+def test_an_observation_of_another_shape_is_not_built(changes: dict[str, Any]) -> None:
+    """red_proofs.toml#observation-shape-unchecked"""
+    refused = None
+    try:
+        replace(seen(5433), observation_id="obs_misshapen", **changes)
+    except ValueError as error:
+        refused = str(error)
+    assert str(refused).startswith("observation obs_misshapen is misshapen")
+
+
+def test_a_misshapen_row_of_an_older_lite_file_is_named_when_read(tmp_path: Path) -> None:
+    """An older file keeps its weaker check, so its row is refused by the reader
+    (`red_proofs.toml#observation-shape-unchecked`)."""
+    store = LiteStore(tmp_path / "lite.db", dim=4, tenant=TENANT)
+    table = SQLiteObservationStore(store)
+    table.append(seen(5433))
+    store._conn.execute("PRAGMA ignore_check_constraints = ON")
+    assert _insert_raw(store, {"observed_at": None}) is None
+    refused = None
+    try:
+        table.rows()
+    except ValueError as error:
+        refused = str(error)
+    assert str(refused).startswith("observation obs_misshapen is misshapen")
 
 
 @pytest.mark.parametrize("rowid", [-1, -2, -3])

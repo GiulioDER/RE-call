@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from recall.fact_events import FactEvent, _as_utc, canonical_json, fact_identity
 from recall.provenance_controller import evidence_card_from_payload
-from recall.types import AtomicFact, is_redaction_marker
+from recall.types import AtomicFact, fact_redaction_marker, is_redaction_marker
 
 if TYPE_CHECKING:
     import sqlite3
@@ -97,7 +97,7 @@ def _event_from_row(row: tuple[Any, ...]) -> FactEvent:
 
 def _fact_payload(event: FactEvent) -> dict[str, Any] | None:
     if event.redaction_id is not None and event.fact is None and event.fact_id is not None:
-        return {"fact_id": event.fact_id, "redacted": True, "redaction_id": event.redaction_id}
+        return fact_redaction_marker(event.fact_id, event.redaction_id)
     return event.fact.to_payload() if event.fact else None
 
 

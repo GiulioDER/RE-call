@@ -399,22 +399,27 @@ refutations.
 
 A fact fits an observation when the observed instant is outside the fact's validity window or the
 two values are equal: the same JSON value, or a number and a text that reads as that number (`5432`
-and `"5432"`). Two texts are equal only when they are the same text, so `"3.1"` does not fit
-`"3.10"`, and `true`, `false` and null fit no text. The key's predicate decides that it is
-single-valued, so a fact that declares its own `cardinality` as `set` or `event` is checked all the
-same.
-While an observation is live (not removed, and before its `expires_at`):
+and `"5432"`). A number or a text also equals the float it rounds to, unless that float is zero:
+`json_pointer` reads a JSON number with a fraction or an exponent as a float, and any other JSON
+number exactly. This does not reach a float inside a list or object. Two texts are equal only when
+they are the same text, so `"3.1"` does not fit `"3.10"`, and `true`, `false` and null fit no text.
+The key's predicate decides that it is single-valued, so a fact that declares its own `cardinality` as `set`
+or `event` is checked all the same.
+An observation is live until it is removed, also after its `expires_at`; one whose `expires_at` is
+null never expires. While an observation is live:
 
-- a served fact it misfits is not served, and `recall_current_facts` lists it under `refuted` with
-  the observation that retired it. Nothing is written about the fact, so the refutation is
-  computed whenever facts are read;
-- a claim it misfits is refused `CONTRADICTS_OBSERVATION`, and the refusal is not recorded;
+- a served fact it misfits, last claimed before the expiry, is not served, and
+  `recall_current_facts` lists it under `refuted` with the observation that retired it.
+  Nothing is written about the fact, so the refutation is computed whenever facts are read;
+- a claim it misfits, made before the expiry, is refused `CONTRADICTS_OBSERVATION`, and the
+  refusal is not recorded;
 - a value it refutes does not conflict with a new value of the key, so the measured value can be
   applied without a supersession link.
 
-An expired observation judges no later claim, and keeps a fact it refuted retired until the fact is
-claimed again after the expiry. That claim establishes the fact even when it is answered
-`DUPLICATE`, for as long as its memo is served. `recall observations remove <id>` appends a removal row that undoes all of it: the retired
+An expired observation judges no later claim, and keeps a fact it refuted retired, and out of
+conflict with a new value, until the fact is claimed again after the expiry. That claim
+establishes the fact even when it is answered `DUPLICATE`, for as long as its memo is served.
+`recall observations remove <id>` appends a removal row that undoes all of it: the retired
 facts are served again, and a value applied as their successor is contested with them until a
 supersession settles it.
 
@@ -429,8 +434,8 @@ values an agent reports.
 `[[probe]]` binds one `id` to one `tenant` and one single-valued fact key (`namespace`, `subject`,
 `predicate`, optional `context`), a `kind` (`command` with an `argv` list run without a shell, or
 `file` with a `path`), a `parser` (`exact`, `number`, `regex` with exactly one group, or
-`json_pointer`), and `ttl_seconds`, the observation's lifetime. `path` and the first item of
-`argv` must be absolute; a relative one makes the whole registry refused. A command runs in the
+`json_pointer`), and an optional `ttl_seconds`, after which the observation judges no
+new claim. `path` and the first item of `argv` must be absolute; a relative one makes the whole registry refused. A command runs in the
 root directory of its executable's path (`/`, or the drive's root on Windows), never in the
 caller's working directory, so name absolute paths in its arguments too. It is stopped after 10
 seconds, or as soon as its output passes 64 KB, and refused. Every process it started is killed

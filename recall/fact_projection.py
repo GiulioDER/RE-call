@@ -5,9 +5,10 @@ retraction and withdrawal planning, validity
 windows and the interval helpers (`fact_window`), the supersession index (`fact_supersession`),
 the write-ordering helper `ordered_after` and the conflict-key hash `fact_conflict_key`.
 
-Moved verbatim out of `recall.provenance_controller`, which re-exports every name, so both
-import paths give the same objects. It imports the event vocabulary (`recall.fact_events`) and
-never the controller.
+`recall.provenance_controller` re-exports the projection names it held before this module existed,
+so both import paths give the same objects. Import the planners from here; `recall.fact_ledger`
+re-exports `plan_retractions` and `plan_withdrawals`. This module imports the event vocabulary
+(`recall.fact_events`) and never the controller.
 """
 from __future__ import annotations
 

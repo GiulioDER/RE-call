@@ -105,6 +105,10 @@ class ProbeRegistryReadError(ProbeError):
     """The registry file could not be read as TOML."""
 
 
+class ProbeKeyReadError(ProbeError):
+    """The probe key file could not be read, or holds fewer than 32 bytes."""
+
+
 @dataclass(frozen=True)
 class Probe:
     id: str
@@ -164,7 +168,7 @@ def _probe(entry: object) -> Probe:
     if not isinstance(context, dict):
         raise ProbeError(f"probe {entry['id']!r}: context must be a table")
     try:
-        canonical_json(context)
+        context = json.loads(canonical_json(context))
     except (TypeError, ValueError) as exc:
         raise ProbeError(
             f"probe {entry['id']!r}: context must contain canonical provenance data"
@@ -245,9 +249,9 @@ def read_key(path: str | Path) -> bytes:
     try:
         key = Path(path).read_bytes().strip()
     except OSError as exc:
-        raise ProbeError(f"probe key {path} cannot be read: {exc}") from exc
+        raise ProbeKeyReadError(f"probe key {path} cannot be read: {exc}") from exc
     if len(key) < 32:
-        raise ProbeError(f"probe key {path} holds fewer than 32 bytes")
+        raise ProbeKeyReadError(f"probe key {path} holds fewer than 32 bytes")
     return key
 
 
@@ -445,7 +449,7 @@ def verify_signed(signed: str, key: bytes, *, now: datetime) -> Observation:
     was observed within `SIGNED_MAX_AGE_S` of `now`; `recorded_at`, `writer` and `session_id` are
     left for the server to set."""
     body, _, mac = signed.strip().rpartition(".")
-    if not body or not hmac.compare_digest(mac, _mac(key, body)):
+    if not body or not (body + mac).isascii() or not hmac.compare_digest(mac, _mac(key, body)):
         raise ProbeError("the signed observation does not verify under this server's probe key")
     data = json.loads(base64.urlsafe_b64decode(body.encode("ascii")))
     observed = datetime.fromisoformat(data["observed_at"])

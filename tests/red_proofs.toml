@@ -13557,6 +13557,47 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "observation-lite-table-takes-no-instant"
+label = "the lite table accepts an observed row with no observed_at"
+target = "recall/fact_observations.py"
+symbol = "SQLITE_OBSERVATION_DDL"
+find = "AND target_id IS NULL AND observed_at IS NOT NULL)"
+replace = "AND target_id IS NULL)"
+tests = [
+    "tests/test_fact_observations.py::test_the_lite_table_refuses_the_shapes_postgres_refuses[observed-without-an-instant]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "observation-local-probe-key-refusal-names-its-path"
+label = "the MCP response names the path of an unusable local probe key"
+target = "recall_mcp/provenance.py"
+symbol = "_measured"
+find = "        try:\n            key_bytes = read_key(key_path)\n        except ProbeKeyReadError as exc:\n            raise ProbeError(\"local probe key cannot be used\") from exc\n"
+replace = "        key_bytes = read_key(key_path)\n"
+tests = [
+    "tests/test_fact_observations_lite_mcp.py::test_an_unusable_local_probe_key_has_a_refusal_without_its_path[absent]",
+    "tests/test_fact_observations_lite_mcp.py::test_an_unusable_local_probe_key_has_a_refusal_without_its_path[short]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "observation-long-number-refuted-by-its-float"
+label = "a number with more digits than a float holds is refuted by the float it rounds to"
+target = "recall/fact_observations.py"
+symbol = "values_equal"
+find = "    return float(left_number) == float(right_number)\n"
+replace = "    return False\n"
+tests = [
+    "tests/test_fact_observations.py::test_a_number_fits_the_float_it_rounds_to[fraction]",
+    "tests/test_fact_observations.py::test_a_number_fits_the_float_it_rounds_to[trailing-zero]",
+    "tests/test_fact_observations.py::test_a_number_fits_the_float_it_rounds_to[integer]",
+    "tests/test_fact_observations.py::test_a_long_number_is_served_beside_the_float_measured_for_it",
+    "tests/test_fact_observations_postgres.py::test_a_long_number_is_served_beside_the_float_measured_for_it",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "observation-lost-claim-establishes"
 label = "a claim whose memo is gone still establishes a refuted fact"
 target = "recall/provenance_listing.py"
@@ -13602,11 +13643,21 @@ tests = ["tests/test_provenance_apply_fact_reads.py::test_postgres_probe_admissi
 recorded = "2026-12-13"
 
 [[proof]]
+id = "observation-probe-context-date-time-kept"
+label = "a TOML date-time in a probe's context stays a datetime that JSON cannot write"
+target = "recall/fact_probes.py"
+symbol = "_probe"
+find = "        context = json.loads(canonical_json(context))\n"
+replace = "        canonical_json(context)\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_probe_context_with_a_date_time_is_recorded_and_answered"]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "observation-probe-context-requires-canonical-values"
 label = "the probe registry accepts context unsupported by canonical provenance"
 target = "recall/fact_probes.py"
 symbol = "_probe"
-find = "    try:\n        canonical_json(context)\n    except (TypeError, ValueError) as exc:\n        raise ProbeError(\n            f\"probe {entry['id']!r}: context must contain canonical provenance data\"\n        ) from exc\n"
+find = "    try:\n        context = json.loads(canonical_json(context))\n    except (TypeError, ValueError) as exc:\n        raise ProbeError(\n            f\"probe {entry['id']!r}: context must contain canonical provenance data\"\n        ) from exc\n"
 replace = ""
 tests = ["tests/test_fact_observations_lite_mcp.py::test_a_probe_context_with_unsupported_values_is_refused"]
 expect = "did-not-raise"
@@ -13759,11 +13810,27 @@ tests = ["tests/test_fact_observations_lite_mcp.py::test_a_failed_probe_reserves
 recorded = "2026-12-13"
 
 [[proof]]
+id = "observation-shape-unchecked"
+label = "an observation is built whatever its shape"
+target = "recall/fact_observations.py"
+symbol = "Observation.__post_init__"
+find = "        if not fits:"
+replace = "        if False:"
+tests = [
+    "tests/test_fact_observations.py::test_an_observation_of_another_shape_is_not_built[observed-without-an-instant]",
+    "tests/test_fact_observations.py::test_an_observation_of_another_shape_is_not_built[observed-with-a-target]",
+    "tests/test_fact_observations.py::test_an_observation_of_another_shape_is_not_built[removed-without-a-target]",
+    "tests/test_fact_observations.py::test_an_observation_of_another_shape_is_not_built[unknown-kind]",
+    "tests/test_fact_observations.py::test_a_misshapen_row_of_an_older_lite_file_is_named_when_read",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "observation-signature-unchecked"
 label = "a signed observation is accepted without checking its HMAC"
 target = "recall/fact_probes.py"
 symbol = "verify_signed"
-find = "    if not body or not hmac.compare_digest(mac, _mac(key, body)):\n"
+find = "    if not body or not (body + mac).isascii() or not hmac.compare_digest(mac, _mac(key, body)):\n"
 replace = "    if not body:\n"
 tests = ["tests/test_fact_probes.py::test_a_signed_local_observation_verifies_only_unchanged_fresh_and_under_its_key"]
 recorded = "2026-12-11"
@@ -13777,6 +13844,16 @@ find = "        if observation.tenant_id != store.tenant:\n"
 replace = "        if observation.tenant_id == '':\n"
 tests = ["tests/test_fact_observations_lite_mcp.py::test_a_signed_local_observation_is_recorded_once_and_only_as_signed"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-signed-text-not-ascii-raises"
+label = "signed text that is not ASCII raises out of the tool"
+target = "recall/fact_probes.py"
+symbol = "verify_signed"
+find = " or not (body + mac).isascii()"
+replace = ""
+tests = ["tests/test_fact_observations_lite_mcp.py::test_signed_text_that_is_not_ascii_is_refused_not_raised[hmac]", "tests/test_fact_observations_lite_mcp.py::test_signed_text_that_is_not_ascii_is_refused_not_raised[payload]"]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "observation-successor-still-conflicts"
@@ -13836,6 +13913,16 @@ tests = [
     "tests/test_fact_observations_postgres.py::test_a_text_fact_is_refuted_by_another_measured_text[12345678901234567890.1-12345678901234567890.10]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-tiny-number-fits-zero"
+label = "a number too small for a float is taken for a measured zero"
+target = "recall/fact_observations.py"
+symbol = "values_equal"
+find = "    if not left_number or not right_number:\n        return False\n"
+replace = ""
+tests = ["tests/test_fact_observations.py::test_a_number_does_not_fit_another_float[underflow]"]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "observation-tool-ignores-required-store"
@@ -17200,6 +17287,18 @@ tests = ["tests/test_records_cli.py::test_fix_selection_accepts_the_legacy_read_
 recorded = "2026-12-13"
 
 [[proof]]
+id = "redaction-marker-fact-built-twice"
+label = "the payload of a redacted event is built with a copy of the fact marker"
+target = "recall/fact_ledger_records.py"
+symbol = "_fact_payload"
+find = "        return fact_redaction_marker(event.fact_id, event.redaction_id)\n"
+replace = "        return {\"fact_id\": event.fact_id, \"redacted\": True, \"redaction_id\": event.redaction_id}\n"
+tests = [
+    "tests/test_cca_hunt_storage_core.py::test_the_redacted_fact_marker_is_built_in_one_place",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "redaction-marker-own-check-card"
 label = "the card parser tests for a redaction marker with a copy of the check of its own"
 target = "recall/provenance_controller.py"
@@ -17222,6 +17321,18 @@ tests = [
     "tests/test_fact_current_deferred_cca.py::test_code002_both_payload_readers_follow_the_redaction_marker_predicate",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "redaction-marker-queued-fact-drifts"
+label = "the payload of a redacted event has a key the stored marker lacks"
+target = "recall/fact_ledger_records.py"
+symbol = "_fact_payload"
+find = "        return fact_redaction_marker(event.fact_id, event.redaction_id)\n"
+replace = "        return fact_redaction_marker(event.fact_id, event.redaction_id) | {\"event_type\": event.event_type}\n"
+tests = [
+    "tests/test_cca_hunt_storage_core.py::test_redaction_marker_constants_match_migration_0029_and_every_writer",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "redis-check-fallback-never-spent"

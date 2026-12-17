@@ -8,6 +8,7 @@ import asyncio
 import json
 from collections.abc import Callable, Iterator
 from contextvars import Context
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -305,6 +306,37 @@ def test_a_probe_context_with_unsupported_values_is_refused(
         assert provenance._fact_backends(store)[2].rows() == ()
 
 
+def test_a_probe_context_with_a_date_time_is_recorded_and_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The date-time becomes its canonical text, which leaves the fact key and the digest as they were.
+
+    Red proof: red_proofs.toml#observation-probe-context-date-time-kept
+    """
+    reading = tmp_path / "drink.txt"
+    reading.write_text("coffee\n", encoding="utf-8")
+    registry = _registry(tmp_path, reading)
+    with registry.open("a", encoding="utf-8") as file:
+        file.write("context = { since = 2026-01-01T00:00:00Z }\n")
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(registry))
+    registered = {"since": datetime(2026, 1, 1, tzinfo=UTC)}
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        answer = provenance.observe_fact_memory(store, probe_id="drink", writer="server")
+        assert answer["recorded"] is True, answer
+        refusal = ""
+        try:
+            json.dumps(answer)
+        except TypeError as exc:
+            refusal = str(exc)
+        assert refusal == ""
+        assert answer["observation"]["context"] == {"since": "2026-01-01T00:00:00Z"}
+        (row,) = provenance._fact_backends(store)[2].rows()
+    assert row.key == replace(row, context=registered).key
+    probe = fact_probes.load_registry(registry)["drink"]
+    assert row.probe_sha256 == replace(probe, context=registered).definition_sha256
+
+
 @pytest.mark.parametrize(
     "reading",
     ['{"caf\\u00e9": 1, "cafe\\u0301": 2}', '{"city": NaN}', '{"city": 1e999}', '"\\ud800"'],
@@ -379,6 +411,48 @@ def test_a_fact_probe_refusal_sanitizes_internal_diagnostics(
         assert provenance._fact_backends(state["store"])[2].rows() == ()
 
     _serve(env, body)
+
+
+@pytest.mark.parametrize("signed", ["e30é.0a", "e30.0aé"], ids=["payload", "hmac"])
+def test_signed_text_that_is_not_ascii_is_refused_not_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, signed: str,
+) -> None:
+    """Red proof: red_proofs.toml#observation-signed-text-not-ascii-raises"""
+    key = tmp_path / "probe.key"
+    key.write_bytes(b"k" * 32)
+    monkeypatch.setenv("RECALL_LOCAL_PROBE_KEY_FILE", str(key))
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        answer: object
+        try:
+            answer = provenance.observe_fact_memory(store, signed=signed, writer="client")
+        except (TypeError, ValueError) as exc:
+            answer = exc
+        assert answer == {
+            "recorded": False,
+            "probe": None,
+            "error": "the signed observation does not verify under this server's probe key",
+        }
+        assert provenance._fact_backends(store)[2].rows() == ()
+
+
+@pytest.mark.parametrize("contents", [None, b"k" * 31], ids=["absent", "short"])
+def test_an_unusable_local_probe_key_has_a_refusal_without_its_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contents: bytes | None,
+) -> None:
+    """Red proof: red_proofs.toml#observation-local-probe-key-refusal-names-its-path"""
+    key = tmp_path / "probe.key"
+    if contents is not None:
+        key.write_bytes(contents)
+    monkeypatch.setenv("RECALL_LOCAL_PROBE_KEY_FILE", str(key))
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        assert provenance.observe_fact_memory(store, signed="e30.0a", writer="client") == {
+            "recorded": False,
+            "probe": None,
+            "error": "local probe key cannot be used",
+        }
+        assert provenance._fact_backends(store)[2].rows() == ()
 
 
 def test_a_signed_local_observation_is_recorded_once_and_only_as_signed(

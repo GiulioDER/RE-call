@@ -2,7 +2,8 @@
 
 A typed fact is checked against a value a probe measured: the server runs a probe the operator
 registered, parses its output with a fixed parser, and records a captured observation. A fact
-that contradicts a live observation is refuted, and a claim that contradicts one is refused.
+that contradicts a live observation is refuted, and a claim that contradicts one
+before it expires is refused.
 
 **Sub-features:**
 
@@ -10,8 +11,8 @@ that contradicts a live observation is refuted, and a claim that contradicts one
   under `fits` and `refuted`.
 - `serve-refuted`: `recall_current_facts` lists a refuted fact under `refuted`, beside the
   observation that refuted it, and every listed fact with its key's latest observations.
-- `gate`: `recall_apply_fact` refuses a claim that contradicts a live observation,
-  `CONTRADICTS_OBSERVATION`, and records nothing.
+- `gate`: `recall_apply_fact` refuses a claim that contradicts a live, unexpired
+  observation, `CONTRADICTS_OBSERVATION`, and records nothing.
 - `successor`: the measured value is applied with no supersession link.
 - `remove`: `recall observations remove <id>` takes an observation back and restores what it
   refuted.

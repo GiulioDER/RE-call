@@ -135,6 +135,16 @@ def test_a_number_fits_its_text_and_a_text_fits_itself(claimed: object, measured
     assert judged(env, table, claim, observed(tenant, measured)) == ([claimed], [], False)
 
 
+def test_a_long_number_is_served_beside_the_float_measured_for_it() -> None:
+    """red_proofs.toml#observation-long-number-refuted-by-its-float"""
+    tenant = f"obs-{uuid4().hex}"
+    env = Env(PostgresFactLedger(TEST_DSN, tenant_id=tenant), tenant)
+    table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+    text = "0.123456789012345678901"
+    claim = AtomicFact("ops", "billing service", "port", text, {"env": "prod"})
+    assert judged(env, table, claim, observed(tenant, float(text))) == ([text], [], False)
+
+
 @pytest.mark.parametrize(("context", "value"), RESPELLED)
 def test_a_number_jsonb_respells_reads_back_as_it_was_measured(context: dict[str, object], value: object) -> None:
     """red_proofs.toml#observation-jsonb-companion-not-read

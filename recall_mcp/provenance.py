@@ -25,6 +25,7 @@ from recall.fact_probes import (
     PROBE_MIN_INTERVAL_S,
     PROBE_REGISTRY_ENV,
     ProbeError,
+    ProbeKeyReadError,
     ProbeRegistryReadError,
     capture,
     load_registry,
@@ -436,7 +437,11 @@ def _measured(
         key_path = environment.get(LOCAL_PROBE_KEY_ENV, "").strip()
         if not key_path:
             raise ProbeError(f"no local probe key: {LOCAL_PROBE_KEY_ENV} is not set on this server")
-        observation = verify_signed(signed, read_key(key_path), now=now)
+        try:
+            key_bytes = read_key(key_path)
+        except ProbeKeyReadError as exc:
+            raise ProbeError("local probe key cannot be used") from exc
+        observation = verify_signed(signed, key_bytes, now=now)
         if observation.tenant_id != store.tenant:
             raise ProbeError(f"the signed observation is for tenant {observation.tenant_id!r}")
         return replace(observation, writer=writer, session_id=_SESSION_ID, recorded_at=now)

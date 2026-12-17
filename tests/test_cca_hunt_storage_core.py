@@ -1,5 +1,6 @@
 """Fixes from the CCA hunt over the storage core (run 20261031T190444Z), and two regression
-tests from its follow-up run 20261212T114822Z, in their own section.
+tests from its follow-up run 20261212T114822Z, in their own section. CODE-006 is of run
+20261217T190105Z.
 
 Each test names the finding it covers. Red proof (`python -m cca_checks tautology verify` for the
 P1, a recorded production mutation for the others) is in the docstring of each behaviour test.
@@ -9,9 +10,11 @@ contract, which the pre-fix code also met, so red proof against it does not appl
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import warnings
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import get_args
 
@@ -433,7 +436,10 @@ def test_redaction_marker_constants_match_migration_0029_and_every_writer() -> N
     Red proof (mutation, run 2026-10-31 on the remote test host): adding `"extra": None` to the dict
     `recall.fact_redaction.redacted_card` returns failed this test (1 failed), and restoring it
     passed. The constants and the migration agree at 6eee13d87, so this guards drift.
+    For the payload of a redacted event: red_proofs.toml#redaction-marker-queued-fact-drifts.
     """
+    from recall.fact_events import FactEvent
+    from recall.fact_ledger_records import _fact_payload
     from recall.fact_redaction import redacted_card, redacted_fact
     from recall.types import REDACTED_CARD_KEYS, REDACTED_FACT_KEYS, RedactedEvidenceCard
 
@@ -441,12 +447,36 @@ def test_redaction_marker_constants_match_migration_0029_and_every_writer() -> N
     assert REDACTED_CARD_KEYS in arrays
     assert REDACTED_FACT_KEYS in arrays
     assert tuple(sorted(redacted_fact("f", "r"))) == REDACTED_FACT_KEYS
+    event = FactEvent(
+        event_id="e", event_type="asserted", tenant_id="t", generation_id="g", fact=None, fact_id="f",
+        evidence_cards=(), supersedes_fact_ids=(), request_id="q", writer="w", decision_code="APPLIED",
+        policy_version="p", controller_version=1, created_at=datetime(2026, 12, 17, tzinfo=UTC),
+        redaction_id="r",
+    )
+    assert _fact_payload(event) == redacted_fact("f", "r")
     assert tuple(sorted(redacted_card({}, "c", "r"))) == REDACTED_CARD_KEYS
     card = RedactedEvidenceCard(
         card_id="c", generation_id="g", tenant_id="t", source="s.md", redaction_id="r",
         **_card_defaults(),
     )
     assert tuple(sorted(card.to_payload())) == REDACTED_CARD_KEYS
+
+
+def test_the_redacted_fact_marker_is_built_in_one_place() -> None:
+    """CODE-006: one dict literal in `recall/` has the keys of REDACTED_FACT_KEYS.
+
+    Red proof: red_proofs.toml#redaction-marker-fact-built-twice
+    """
+    from recall.types import REDACTED_FACT_KEYS
+
+    builders = [
+        path.relative_to(ROOT).as_posix()
+        for path in sorted((ROOT / "recall").rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Dict)
+        and {key.value if isinstance(key, ast.Constant) else None for key in node.keys} == set(REDACTED_FACT_KEYS)
+    ]
+    assert builders == ["recall/types.py"]
 
 
 def _card_defaults() -> dict[str, object]:
