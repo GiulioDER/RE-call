@@ -23,6 +23,7 @@ from tests.test_fact_application_lock_cca import (
     STATEMENT_TIMEOUT_MS,
     _apply_paris,
     _ledger,
+    _ledger_with_paris,
     _rebuild_lock,
     _run_while_held,
 )
@@ -69,8 +70,7 @@ def test_a_forget_waits_for_another_writer_longer_than_its_statement_timeout() -
     """The retraction is written once the writer holding the fact's key has finished.
 
     Red proof: red_proofs.toml#fact-writer-lock-wait-under-the-statement-timeout."""
-    ledger = _ledger()
-    _apply_paris(ledger, "r1")
+    ledger = _ledger(_ledger_with_paris().tenant_id)
 
     written = _run_while_held(_key_lock, ledger.tenant_id, _or_error(lambda: _retract(ledger)))[1]
     assert written == 1
@@ -82,9 +82,8 @@ def test_an_erase_waits_for_a_rebuild_longer_than_its_statement_timeout() -> Non
 
     Red proof: red_proofs.toml#fact-erase-rebuild-wait-under-the-statement-timeout and
     red_proofs.toml#fact-writer-lock-wait-under-the-statement-timeout."""
-    ledger = _ledger()
-    _apply_paris(ledger, "r1")
-    _retract(ledger)
+    ledger = _ledger_with_paris()
+    assert _retract(ledger) == 1, "setup: the assertion is retracted"
     redactor = PostgresFactRedactor(
         TEST_DSN, tenant_id=ledger.tenant_id, statement_timeout_ms=STATEMENT_TIMEOUT_MS
     )
