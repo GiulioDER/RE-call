@@ -29,6 +29,7 @@ from recall.fact_ledger_records import (
     refuse_erased_event,
     sqlite_ledger_event,
 )
+from recall.lite.store_schema import _BUSY_TIMEOUT_S
 from recall.provenance_controller import (
     MAX_OUTBOX_ERROR_CHARS,
     InMemoryFactLedger,
@@ -132,6 +133,11 @@ def _by_instant(events: Iterable[FactEvent]) -> list[FactEvent]:
     return sorted(events, key=lambda event: (_as_utc(event.created_at), event.event_id))
 
 
+def connect_fact_file(path: str) -> sqlite3.Connection:
+    """An autocommit connection that waits for another writer as long as the lite store, which can be the same file."""
+    return sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=_BUSY_TIMEOUT_S)
+
+
 @contextmanager
 def _immediate_transaction(
     conn: sqlite3.Connection, restore: Callable[[], None] = lambda: None
@@ -170,7 +176,7 @@ class SQLiteFactLedger(InMemoryFactLedger):
         self.path = path
         self.tenant_id = tenant_id
         self._sqlite_lock = threading.RLock()
-        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn = connect_fact_file(path)
         self._conn.executescript(SQLITE_FACT_LEDGER_DDL)
         self._reload_from_db()
         # That load ran outside a transaction, so a redaction may have committed between its reads.
@@ -418,6 +424,11 @@ class InMemoryMaterializationOutbox:
 class SQLiteMaterializationOutbox:
     """Durable local materialization queue with immutable event snapshots."""
 
+    #: What an erase writes as the error of an event in delivery (`recall.fact_redaction`). The
+    #: materializer may still hold what was erased, so `mark_failed` keeps this in place of its error.
+    #: A delivery that succeeds removes it, and so does the next claim, which reads the redacted event.
+    ERASED_IN_DELIVERY = "error withheld: facts were erased while this event was being delivered"
+
     def __init__(self, path: str, *, tenant_id: str, lease_seconds: int = 300) -> None:
         if lease_seconds < 1:
             raise ValueError("lease_seconds must be positive")
@@ -427,7 +438,7 @@ class SQLiteMaterializationOutbox:
         self.tenant_id = tenant_id
         self.lease_seconds = lease_seconds
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn = connect_fact_file(path)
         # A delivery update can move a row, and an erase zeroes only the copy it deletes.
         self._conn.execute("PRAGMA secure_delete = ON")
         self._conn.execute(
@@ -516,8 +527,8 @@ class SQLiteMaterializationOutbox:
             if tenant_id != self.tenant_id:
                 raise ValueError("outbox tenant mismatch")
             check_claim_limit(limit)
-            moment = _as_utc(kwargs.get("now") or datetime.now(UTC)).astimezone(UTC)
             with _immediate_transaction(self._conn):
+                moment = _as_utc(kwargs.get("now") or datetime.now(UTC)).astimezone(UTC)
                 params: list[Any] = [self.tenant_id]
                 where = "tenant_id = ? AND status IN ('pending', 'failed', 'processing')"
                 if event_id is not None:
@@ -541,9 +552,12 @@ class SQLiteMaterializationOutbox:
                     token = uuid4().hex
                     updated = self._conn.execute(
                         "UPDATE recall_fact_materialization_outbox SET status = 'processing', "
-                        "attempts = attempts + 1, lease_until = ?, lease_token = ?, updated_at = ? "
-                        "WHERE event_id = ? AND tenant_id = ?",
-                        (lease_until.isoformat(), token, moment.isoformat(), row_event_id, self.tenant_id),
+                        "attempts = attempts + 1, lease_until = ?, lease_token = ?, updated_at = ?, "
+                        "last_error = NULLIF(last_error, ?) WHERE event_id = ? AND tenant_id = ?",
+                        (
+                            lease_until.isoformat(), token, moment.isoformat(), self.ERASED_IN_DELIVERY,
+                            row_event_id, self.tenant_id,
+                        ),
                     )
                     if updated.rowcount != 1:
                         continue
@@ -557,14 +571,15 @@ class SQLiteMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._lock:
-            params: list[Any] = [datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+            params: list[Any] = [datetime.now(UTC).isoformat(), self.ERASED_IN_DELIVERY, event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = ?"
                 params.append(lease_token)
             result = self._conn.execute(
                 "UPDATE recall_fact_materialization_outbox SET status = 'applied', lease_until = NULL, "
-                f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
+                "lease_token = NULL, updated_at = ?, last_error = NULLIF(last_error, ?) "
+                f"WHERE event_id = ? AND tenant_id = ?{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
@@ -574,13 +589,17 @@ class SQLiteMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._lock:
-            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+            params: list[Any] = [
+                self.ERASED_IN_DELIVERY, error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(),
+                event_id, self.tenant_id,
+            ]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = ?"
                 params.append(lease_token)
             result = self._conn.execute(
-                "UPDATE recall_fact_materialization_outbox SET status = 'failed', last_error = ?, lease_until = NULL, "
+                "UPDATE recall_fact_materialization_outbox SET status = 'failed', "
+                "last_error = CASE WHEN last_error = ? THEN last_error ELSE ? END, lease_until = NULL, "
                 f"lease_token = NULL, updated_at = ? WHERE event_id = ? AND tenant_id = ?{lease_clause}",
                 params,
             )
