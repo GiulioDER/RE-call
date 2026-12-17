@@ -33,6 +33,8 @@ _DOUBLE_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
 _SINGLE_QUOTED = re.compile(r"'((?:[^']|'')*)'")
 _ESCAPE = re.compile(r"\\(.)")
 _BLOCK_HEADER = re.compile(r"[|>][-+0-9]*(?:\s+#.*)?")
+#: The plain spellings YAML reads as no value.
+_YAML_NULLS = frozenset({"null", "Null", "NULL", "~"})
 
 
 def _holds_control_character(text: str) -> bool:
@@ -74,12 +76,12 @@ def _decode(value: str) -> str:
         if any(char not in '"\\' for char in _ESCAPE.findall(inner)):
             raise ValueError('it holds an escape other than \\" and \\\\')
         return _ESCAPE.sub(r"\1", inner)
-    if value.startswith("'") and value.endswith("'"):
+    if value.startswith("'"):
         quoted = _SINGLE_QUOTED.fullmatch(value)
         if quoted is None:
-            raise ValueError("it holds a single quote that is not doubled inside single quotes")
+            raise ValueError("it starts with a single quote but is not one complete single-quoted string")
         return quoted.group(1).replace("''", "'")
-    return value
+    return "" if value in _YAML_NULLS else value
 
 
 def admit_rule_scope(meta: Mapping[str, object], source: str) -> dict[str, object]:

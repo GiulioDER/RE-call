@@ -181,7 +181,7 @@ Anyone who can write a memo can write a scope that is false, or one that reads l
   and `recall withdraw` delete it with those rows. Removing the line and indexing the memo again stops
   it being served. On a generation store, an earlier generation keeps it until that generation is
   deleted or the memo is forgotten. The memo's own file is not changed.
-- **A refused scope is not logged.** The warning names the file and the reason, never the text.
+- **The text of a refused scope is not logged.** The warning names the file and the reason, never the text.
 
 ## Supersession is an assertion by whoever writes the corpus
 

@@ -700,14 +700,19 @@ The line follows these rules:
   read and the spaces around it are removed.
 - The value is plain, double-quoted or single-quoted. Inside double quotes the only escapes are `\"`
   for a quote and `\\` for a backslash. Inside single quotes, two single quotes mean one.
-- A YAML comment is not removed. After a plain or single-quoted value it is kept as part of the text,
-  the single quotes included. After a double-quoted value it makes the line bad.
+- A plain value is read as text, so `true` and `[a, b]` are text too. The exceptions are `null`,
+  `Null`, `NULL` and `~`, which count as empty, and a value that is only a block marker, such as `|`
+  or `>`, which makes the line bad.
+- A value that starts with a quote must end with the quote that closes it.
+- A YAML comment is not removed: it is kept as part of a plain value and makes a quoted one bad.
 
 A bad line is left out whole, never shortened. The memo is still indexed, and a warning names the
 file and the reason. A line is bad when:
 
-- it is empty, too long, written twice or continued on the next line;
-- its double quote does not close at the end of the line, or single quotes hold a lone single quote;
+- it is empty (an unquoted `null` or `~` included), too long, written twice, continued on the next
+  line or only a block marker;
+- it starts with a quote that does not close at the end of the line, as in `'tis only for docs`, has
+  text after the closing quote, or holds a lone single quote inside single quotes;
 - it holds another escape inside double quotes, a control character or a line separator.
 
 The text is untrusted, like the rest of the memo: see

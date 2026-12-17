@@ -146,7 +146,8 @@ STATED_FACT_SCHEMA: dict[str, Any] = {
     "required": ["subject", "predicate", "object"],
 }
 
-#: The compact view, in the order a model reads it. Absent fields are written as null.
+#: The compact view, in the order a model reads it. Absent fields are written as null, except a
+#: hit's `rule_scope`, which is left out.
 SEARCH_FIELDS = (
     "decision_state", "abstained", "reason", "advice", "evidence", "refresh_warning", "pending_supersessions",
     "unknown_term_check", "unknown_terms", "historical", "query_support", "calibration_coverage",

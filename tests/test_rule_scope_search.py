@@ -226,19 +226,20 @@ def test_the_scope_changes_nothing_else(
     assert hits_with == hits_without
 
 
-def test_a_removed_scope_is_no_longer_served(
+def test_a_changed_or_removed_scope_is_no_longer_served(
     lite_env: dict[str, str], tmp_path: Path  # noqa: F811  # the fixture imported above
 ) -> None:
     folder = tmp_path / "mem"
     _write_memos(folder, 48)
+    stated = [SCOPE, "The handbook repository only.", None]
 
     async def body(state: dict[str, Any], call: Callable[..., Any]) -> None:
         served = []
-        for scope in (SCOPE, None):
+        for scope in stated:
             _write(folder / "sitemap.md", _memo(scope))
             await call("recall_index", path=str(folder))
             served.append(_rule_hit(await _search(call, RULE_QUESTION))["rule_scope"])
-        assert served == [SCOPE, None]
+        assert served == stated
 
     _serve(lite_env, body)
 

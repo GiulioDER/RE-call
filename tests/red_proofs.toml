@@ -18562,16 +18562,22 @@ recorded = "2026-12-17"
 
 [[proof]]
 id = "rule-scope-lone-single-quote-kept"
-label = "a value with a lone single quote inside is served without its outer pair"
+label = "a value that is not one complete single-quoted string is served without its ends"
 target = "recall/rule_scope.py"
 symbol = "_decode"
-find = "            raise ValueError(\"it holds a single quote that is not doubled inside single quotes\")\n"
+find = "            raise ValueError(\"it starts with a single quote but is not one complete single-quoted string\")\n"
 replace = "            return value[1:-1]\n"
 tests = [
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[lone-single-quote-lf]",
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[lone-single-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[only-a-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[only-a-single-quote-crlf]",
 ]
-recorded = "2026-12-16"
+recorded = "2026-12-17"
 
 [[proof]]
 id = "rule-scope-missing-from-compact-hit"
@@ -18635,6 +18641,25 @@ tests = [
 recorded = "2026-12-17"
 
 [[proof]]
+id = "rule-scope-null-read-as-text"
+label = "an unquoted YAML null is served as the scope text"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "    return \"\" if value in _YAML_NULLS else value\n"
+replace = "    return value\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-lower-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-lower-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-title-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-title-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-upper-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-upper-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-tilde-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-tilde-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "rule-scope-open-quote-read-as-text"
 label = "a value whose double quote does not close is read as plain text"
 target = "recall/rule_scope.py"
@@ -18650,6 +18675,34 @@ tests = [
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[escaped-last-quote-crlf]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-open-single-quote-read-as-text"
+label = "a value that starts with a single quote and does not end with one is read as plain text"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "    if value.startswith(\"'\"):\n"
+replace = "    if value.startswith(\"'\") and value.endswith(\"'\"):\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-quoted-null-refused"
+label = "a quoted null is refused as empty like an unquoted one"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "    text = _decode(value).strip()\n"
+replace = "    text = _decode(value).strip()\n    text = \"\" if text in _YAML_NULLS else text\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[quoted-null-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[quoted-null-crlf]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "rule-scope-read-from-text-file"
@@ -18824,15 +18877,15 @@ recorded = "2026-12-16"
 
 [[proof]]
 id = "rule-scope-removal-missed"
-label = "a memo whose front matter alone changed is skipped as unchanged"
+label = "a memo whose scope text alone changed is skipped as unchanged"
 target = "recall/index.py"
 symbol = "Indexer._prepare_index_file"
 find = "            content_hash = hashlib.sha256(raw.encode(\"utf-8\")).hexdigest()\n"
 replace = "            content_hash = hashlib.sha256(parse_document(raw).human_body.encode(\"utf-8\")).hexdigest()\n"
 tests = [
-    "tests/test_rule_scope_search.py::test_a_removed_scope_is_no_longer_served",
+    "tests/test_rule_scope_search.py::test_a_changed_or_removed_scope_is_no_longer_served",
 ]
-recorded = "2026-12-16"
+recorded = "2026-12-17"
 
 [[proof]]
 id = "rule-scope-repeat-keeps-the-last"
@@ -18848,6 +18901,19 @@ tests = [
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-twice-crlf]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-sequence-read-as-empty"
+label = "a scope written as a sequence is refused as empty instead of as more than one line"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = " or (not raw.strip() and _SEQUENCE_ITEM.match(next_line)):\n"
+replace = ":\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[sequence-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[sequence-crlf]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "rule-scope-unknown-escape-kept"
