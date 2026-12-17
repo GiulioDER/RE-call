@@ -48,7 +48,8 @@ from tests.test_generations import (  # noqa: F401  # `manager` is a fixture, us
 )
 
 DIM = 64
-NEW_RULE = "rule-scope-2026-12-16"
+PREVIOUS_SCOPE_RULE = "rule-scope-2026-12-16"
+NEW_RULE = "rule-scope-2026-12-17"
 RECORD_RULE = "recall-record-2026-10-21"
 PRE_RECORD_RULE = "relative-file-paths-2026-08-29"
 
@@ -124,6 +125,35 @@ def test_an_unchanged_memo_gains_its_scope_once(
 
         third = indexer.index_path(folder)
         assert (third.files, third.skipped) == (0, len(DECLARING) + len(OTHERS))
+
+
+def test_an_index_replaces_an_old_scope_on_the_next_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """See red_proofs.toml#rule-scope-repair-index-reuses-old-parser."""
+    memo = tmp_path / "scoped.md"
+    memo.write_text(_memo("scope: [docs,", "]"), encoding="utf-8", newline="\n")
+    with LiteStore(tmp_path / "memory.db", dim=DIM) as store:
+        indexer = Indexer(store, HashingEmbedder(dim=DIM))
+        with monkeypatch.context() as old:
+            old.setattr(index_fingerprint, "METADATA_RULE_VERSION", PREVIOUS_SCOPE_RULE)
+            old.setattr(
+                index_module, "admit_rule_scope", lambda meta, source: {**meta, RULE_SCOPE_KEY: "[docs,"},
+            )
+            assert indexer.index_path(memo).files == 1
+        assert [chunk.metadata[RULE_SCOPE_KEY] for chunk in store.iter_chunks()] == ["[docs,"]
+
+        assert indexer.index_path(memo).files == 1
+        assert all(RULE_SCOPE_KEY not in chunk.metadata for chunk in store.iter_chunks())
+        assert indexer.index_path(memo).skipped == 1
+
+
+def test_a_generation_rejects_an_old_scope_but_can_reuse_a_current_record() -> None:
+    """See red_proofs.toml#rule-scope-repair-generation-reuses-old-parser."""
+    scope_versions = _metadata_rules_accepted("text/markdown", _memo("scope: [docs,", "]"))
+    record_versions = _metadata_rules_accepted("text/markdown", _memo(A_RECORD_LINE))
+    assert PREVIOUS_SCOPE_RULE not in scope_versions
+    assert PREVIOUS_SCOPE_RULE in record_versions
 
 
 @pytest.mark.parametrize("name", [name for name in OTHERS if name.endswith(".md")])

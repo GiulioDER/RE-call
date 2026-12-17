@@ -18869,7 +18869,7 @@ id = "rule-scope-continuation-past-blank-line-dropped"
 label = "a scope that goes on past a blank line is served without its end"
 target = "recall/frontmatter.py"
 symbol = "_rule_scope_value"
-find = "    while following < len(block) and not block[following].strip():\n"
+find = "    while following < len(block) and (\n        not (line := block[following].lstrip()) or line.startswith(\"#\")\n    ):\n"
 replace = "    while False:\n"
 tests = [
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-past-blank-lf]",
@@ -18949,6 +18949,19 @@ tests = [
     "tests/test_rule_scope_search.py::test_the_postgres_index_stores_the_scope_on_every_chunk",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-flow-closer-dropped"
+label = "a flow scope loses its closing line"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "            _FLOW_CLOSER.fullmatch(next_line) or (not raw.strip() and _SEQUENCE_ITEM.match(next_line))\n"
+replace = "            (not raw.strip() and _SEQUENCE_ITEM.match(next_line))\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[flow-closer-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[flow-closer-crlf]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "rule-scope-in-chunk-text"
@@ -19043,6 +19056,21 @@ tests = [
     "tests/test_rule_scope_search.py::test_a_hit_on_the_rule_chunk_carries_the_scope",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-neighbor-comment-misread"
+label = "a comment interrupts the scope boundary check"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "        not (line := block[following].lstrip()) or line.startswith(\"#\")\n"
+replace = "        not block[following].strip()\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[indented-comment-after-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[indented-comment-after-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[flow-past-comment-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[flow-past-comment-crlf]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "rule-scope-nested-key-read"
@@ -19186,8 +19214,8 @@ id = "rule-scope-rebuild-every-markdown-source"
 label = "a generation rebuilds every markdown source"
 target = "recall/generation_source_build.py"
 symbol = "_metadata_rules_accepted"
-find = "    if text is None or (\n"
-replace = "    if True or (\n"
+find = "    if text is None:\n        return (_METADATA_RULE_VERSION,)\n"
+replace = "    if True:\n        return (_METADATA_RULE_VERSION,)\n"
 tests = [
     "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[neither-pre-record]",
     "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[neither-record]",
@@ -19297,8 +19325,8 @@ id = "rule-scope-rebuild-reuses-unread-text"
 label = "a markdown text not read yet is reused on a guess"
 target = "recall/generation_source_build.py"
 symbol = "_metadata_rules_accepted"
-find = "    if text is None or (\n"
-replace = "    if text is not None and (\n"
+find = "    if text is None:\n        return (_METADATA_RULE_VERSION,)\n"
+replace = "    if text is None:\n        return _METADATA_RULE_VERSIONS\n"
 tests = [
     "tests/test_rule_scope_rebuild.py::test_a_markdown_text_not_read_yet_is_never_reused_on_a_guess",
 ]
@@ -19329,6 +19357,30 @@ tests = [
 recorded = "2026-12-17"
 
 [[proof]]
+id = "rule-scope-repair-generation-reuses-old-parser"
+label = "a generation reuses a stale scope"
+target = "recall/generation_source_build.py"
+symbol = "_metadata_rules_accepted"
+find = "        if RULE_SCOPE_KEY in keys:\n            return (_METADATA_RULE_VERSION,)\n"
+replace = "        if RULE_SCOPE_KEY in keys:\n            return (_METADATA_RULE_VERSION, _SCOPE_METADATA_RULE_VERSION)\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_rejects_an_old_scope_but_can_reuse_a_current_record",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-repair-index-reuses-old-parser"
+label = "a file index skips outdated scope metadata"
+target = "recall/index_fingerprint.py"
+symbol = "_body_derivation_hash"
+find = "        content_hash = hashlib.sha256(f\"{content_hash}\\x00{METADATA_RULE_VERSION}\".encode()).hexdigest()\n"
+replace = "        content_hash = hashlib.sha256(f\"{content_hash}\\x00rule-scope-2026-12-16\".encode()).hexdigest()\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_an_index_replaces_an_old_scope_on_the_next_pass",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "rule-scope-repeat-keeps-the-last"
 label = "a repeated scope key keeps its last line"
 target = "recall/frontmatter.py"
@@ -19348,8 +19400,8 @@ id = "rule-scope-sequence-read-as-empty"
 label = "a scope written as a sequence is refused as empty instead of as more than one line"
 target = "recall/frontmatter.py"
 symbol = "_rule_scope_value"
-find = " or (not raw.strip() and _SEQUENCE_ITEM.match(next_line)):\n"
-replace = ":\n"
+find = "            _FLOW_CLOSER.fullmatch(next_line) or (not raw.strip() and _SEQUENCE_ITEM.match(next_line))\n"
+replace = "            _FLOW_CLOSER.fullmatch(next_line)\n"
 tests = [
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[sequence-lf]",
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[sequence-crlf]",

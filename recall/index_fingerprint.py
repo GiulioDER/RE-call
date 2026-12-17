@@ -20,7 +20,7 @@ from recall.rule_scope import RULE_SCOPE_KEY, SCOPE_KEY
 
 #: The version of the rules that derive chunk metadata from a document. The reuse check in
 #: `recall.generation_source_build` stamps and compares it.
-METADATA_RULE_VERSION = "rule-scope-2026-12-16"
+METADATA_RULE_VERSION = "rule-scope-2026-12-17"
 
 
 def _body_derivation_hash(raw: str, content_hash: str) -> str:
@@ -56,7 +56,7 @@ def _body_derivation_hash(raw: str, content_hash: str) -> str:
     if _declares_record(raw):
         content_hash = hashlib.sha256(f"{content_hash}\x00recall-record-2026-10-21".encode()).hexdigest()
     if _declares_scope(raw):
-        content_hash = hashlib.sha256(f"{content_hash}\x00rule-scope-2026-12-16".encode()).hexdigest()
+        content_hash = hashlib.sha256(f"{content_hash}\x00{METADATA_RULE_VERSION}".encode()).hexdigest()
     if _supersedes_namesakes(raw):
         content_hash = hashlib.sha256(f"{content_hash}\x00supersedes-path-2026-12-10".encode()).hexdigest()
     # Unchanged bytes can still carry chunks made before legacy blocks were excluded.
