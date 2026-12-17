@@ -15,6 +15,7 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any, Protocol
 import hashlib
 from recall.errors import RecallError
+from recall.types import source_content_digest
 
 
 def _package_version(package: str) -> str:
@@ -422,6 +423,9 @@ def store_sparse_vectors(
     refusal belongs at the corpus level where an operator can act on it: see
     `assert_sparse_coverage`. One term-free passage must not kill a whole index.
 
+    Each `text` must be the chunk's stored text: `upsert_sparse` leaves out a vector whose chunk
+    no longer holds the text that was encoded.
+
     `progress` receives the running written count after each batch, so a caller can print
     something during a CPU encode that takes tens of minutes.
 
@@ -452,10 +456,10 @@ def store_sparse_vectors(
         if not batch:
             return
         vectors = encoder.encode([text for _, text in batch])
-        payload: dict[str, dict[int, float]] = {}
-        for (chunk_id, _text), weights in zip(batch, vectors, strict=True):
+        payload: dict[str, tuple[str, dict[int, float]]] = {}
+        for (chunk_id, text), weights in zip(batch, vectors, strict=True):
             if weights:
-                payload[chunk_id] = weights
+                payload[chunk_id] = (source_content_digest(text), weights)
             else:
                 empty_ids.append(chunk_id)
         if payload:
@@ -578,8 +582,8 @@ def backfill_learned_sparse(
     `shared_pool`) `store.upsert_sparse` writes through that same connection, so a write made
     while the scan is open joins its transaction and keeps the lock it holds against erasures
     until the whole encode ends. Each batch therefore commits, and releases that lock, on its own.
-    A failure on chunk 900 of 1000 keeps the batches written before it, and a chunk erased before
-    its batch is read is not encoded.
+    A failure on chunk 900 of 1000 keeps the batches written before it, a chunk erased before its
+    batch is read is not encoded, and a chunk rewritten while its batch is encoded is not written.
     """
     batch_size = _validated_batch_size(batch_size)
     with closing(store.iter_chunks(batch_size=batch_size)) as chunks:

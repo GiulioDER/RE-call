@@ -19677,6 +19677,29 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "sparse-loader-accepts-a-vector-without-a-text-digest"
+label = "load_sparse reads an artifact whose vectors carry no text digest, which nothing can check against the stored chunk"
+target = "scripts/load_sparse.py"
+symbol = "read_artifact"
+find = """
+            if "text_sha256" not in row:
+                raise ValueError(
+                    f"{path}: vector on line {lineno} has no text_sha256, so nothing can tell "
+                    f"whether its chunk still holds the text it was encoded from. Encode the "
+                    f"passages again with scripts/encode_sparse.py."
+                )
+            weights = {int(t): float(w) for t, w in row["weights"].items()}
+            rows.append((str(row["id"]), (row["text_sha256"], weights)))
+"""
+replace = """
+            weights = {int(t): float(w) for t, w in row["weights"].items()}
+            rows.append((str(row["id"]), (row.get("text_sha256", ""), weights)))
+"""
+tests = ["tests/test_sparse_scripts.py::test_a_vector_without_a_text_digest_is_refused"]
+expect = "did-not-raise"
+recorded = "2026-12-17"
+
+[[proof]]
 id = "sparse-loader-exits-zero-on-skipped-vectors"
 label = "load_sparse exits 0 when the store skipped vectors that have no chunk in the table"
 target = "scripts/load_sparse.py"
@@ -19695,6 +19718,19 @@ find = "            with _local_settings_scope(conn):\n                conn.exec
 replace = "            with conn.transaction():\n                conn.execute(_RAISE_ONLY_EF_SEARCH_SQL, widen_params)\n"
 tests = ["tests/test_store_shared_pool_mode.py::TestLearnedSparseQueryReusesTheTenantTransaction::test_the_learned_sparse_query_opens_no_savepoint_inside_the_tenant_transaction"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "sparse-resume-accepts-a-vector-without-a-text-digest"
+label = "encode_sparse --resume appends to an artifact whose vectors carry no text digest, which load_sparse then refuses"
+target = "scripts/encode_sparse.py"
+symbol = "already_done"
+find = """                if "text_sha256" not in row:
+"""
+replace = """                if False:
+"""
+tests = ["tests/test_sparse_scripts.py::test_resume_refuses_an_artifact_without_text_digests"]
+expect = "did-not-raise"
+recorded = "2026-12-17"
 
 [[proof]]
 id = "splice-spans-nested-span-keeps-the-outer-end"
@@ -21000,6 +21036,19 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "upsert-sparse-ignores-the-encoded-text"
+label = "upsert_sparse checks only that the chunk id exists, so weights encoded from text since replaced are written under the id the new text reuses"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin.upsert_sparse"
+find = "                      AND encode(sha256(convert_to(c.text, 'UTF8')), 'hex') = %s\n"
+replace = "                      AND %s::text IS NOT NULL\n"
+tests = [
+    "tests/test_sparse_indexing.py::test_a_chunk_rewritten_while_it_is_encoded_keeps_no_weights_of_its_old_text",
+    "tests/test_sparse_scripts.py::test_a_saved_artifact_does_not_write_weights_of_text_replaced_since",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "upsert-sparse-takes-no-erasure-lock"
 label = "upsert_sparse writes without the lock erasures hold, so it writes a row for a chunk an uncommitted erasure has deleted and already scrubbed"
 target = "recall/store_sparse.py"
@@ -21023,10 +21072,11 @@ find = """
                     SELECT c.tenant_id, %s, %s, c.id, %s, %s
                     FROM {self._table} c
                     WHERE c.tenant_id = %s AND c.id = %s
+                      AND encode(sha256(convert_to(c.text, 'UTF8')), 'hex') = %s
 """
 replace = """
                     SELECT v.tenant_id, %s, %s, v.id, %s, %s
-                    FROM (SELECT %s::text AS tenant_id, %s::text AS id) v
+                    FROM (SELECT %s::text AS tenant_id, %s::text AS id, %s::text AS digest) v
 """
 tests = [
     "tests/test_store.py::test_a_sparse_upsert_after_the_erasure_writes_nothing[tenant]",

@@ -18,7 +18,7 @@ from recall.sparse import (
 )
 from recall.store import PgVectorStore
 from recall.types import Chunk
-from tests.conftest import TEST_DSN, requires_db
+from tests.conftest import TEST_DSN, requires_db, sparse_vector
 
 PROFILE_ID = "kw-index-test"
 
@@ -187,8 +187,11 @@ def test_coverage_refuses_orphans_that_cancel_missing_chunks(make_store) -> None
     """
     store = make_store(64)
     store.upsert([_chunk("a", "aardvark"), _chunk("b", "beta")], [[0.1] * 64] * 2)
-    store.upsert_sparse(PROFILE_ID, {"a": {7: 1.0}, "b": {9: 1.0}})
-    store.upsert_sparse("other-profile", {"b": {9: 1.0}})
+    store.upsert_sparse(
+        PROFILE_ID,
+        {"a": sparse_vector("aardvark", {7: 1.0}), "b": sparse_vector("beta", {9: 1.0})},
+    )
+    store.upsert_sparse("other-profile", {"b": sparse_vector("beta", {9: 1.0})})
     # By direct SQL: the store writes no sparse row for a chunk that does not exist.
     with psycopg.connect(TEST_DSN, autocommit=True) as conn:
         conn.execute(
@@ -475,3 +478,27 @@ def test_both_entry_points_refuse_a_non_integer_batch_size_by_name() -> None:
 
     with pytest.raises(ValueError, match="batch_size must be >= 1"):
         backfill_learned_sparse(None, None, batch_size=None)
+
+
+@requires_db
+def test_a_chunk_rewritten_while_it_is_encoded_keeps_no_weights_of_its_old_text(
+    make_store,
+) -> None:
+    """Weights encoded from a chunk's old text are not written once the chunk holds new text.
+
+    A chunk id is a hash of path and ordinal, so an edited file puts new text under the same id.
+    red_proofs.toml#upsert-sparse-ignores-the-encoded-text
+    """
+    store = make_store(64)
+    store.upsert([_chunk("a", "aardvark"), _chunk("b", "beta")], [[0.1] * 64] * 2)
+
+    class RewritingEncoder(KeywordSparseEncoder):
+        def encode(self, texts: list[str]) -> list[dict[int, float]]:
+            vectors = super().encode(texts)
+            store.replace_sources(["/c/a.md"], [_chunk("a", "gamma")], [[0.1] * 64])
+            return vectors
+
+    result = backfill_learned_sparse(store, RewritingEncoder({"aardvark": 7, "beta": 9}))
+
+    assert store.query_learned_sparse({7: 1.0}, k=5, profile_id=PROFILE_ID) == []
+    assert result.written == store.sparse_row_count(PROFILE_ID) == 1

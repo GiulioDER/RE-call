@@ -19,7 +19,7 @@ from recall.store import (
 )
 from recall.types import Chunk
 
-from tests.conftest import TEST_DSN, requires_db
+from tests.conftest import TEST_DSN, requires_db, sparse_vector
 
 
 # --- resolve_supersession: pure, DB-free (the supersession-keying rule) ---------------------
@@ -663,7 +663,7 @@ def test_delete_tenant_data_strands_no_sparse_row_for_a_concurrent_insert(make_s
     pool = ThreadPoolExecutor(max_workers=1)
     try:
         eraser.upsert([Chunk("early", "early.md", "early")], [[1.0, 0.0, 0.0]])
-        eraser.upsert_sparse("profile", {"early": {1: 1.0}})
+        eraser.upsert_sparse("profile", {"early": sparse_vector("early", {1: 1.0})})
         inserted = []
 
         class _InsertAfterFirstChunkStatement:
@@ -679,7 +679,7 @@ def test_delete_tenant_data_strands_no_sparse_row_for_a_concurrent_insert(make_s
                 if not inserted and f" {table} " in text:
                     writer.upsert([Chunk("late", "late.md", "late")], [[0.0, 1.0, 0.0]])
                     inserted.append(
-                        pool.submit(writer.upsert_sparse, "profile", {"late": {2: 1.0}})
+                        pool.submit(writer.upsert_sparse, "profile", {"late": sparse_vector("late", {2: 1.0})})
                     )
                     _blocked_on_an_advisory_lock(inserted[0])
                 return result
@@ -770,7 +770,7 @@ def test_a_sparse_upsert_after_the_erasure_writes_nothing(erasure_race, erase):
     eraser, writer, _ = erasure_race
     erase(eraser)
 
-    written = writer.upsert_sparse("profile", {"x": {1: 1.0}})
+    written = writer.upsert_sparse("profile", {"x": sparse_vector("x", {1: 1.0})})
 
     assert _stranded_sparse_ids(eraser.table, eraser.tenant) == []
     assert written == 0
@@ -788,7 +788,7 @@ def test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row(erasure_ra
     with eraser._direct.transaction():
         eraser._direct.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
         erase(eraser)
-        upsert = pool.submit(writer.upsert_sparse, "profile", {"x": {1: 1.0}})
+        upsert = pool.submit(writer.upsert_sparse, "profile", {"x": sparse_vector("x", {1: 1.0})})
         waited = _blocked_on_an_advisory_lock(upsert)
     written = upsert.result(timeout=30)
 
@@ -808,7 +808,7 @@ def test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row(er
     eraser, writer, pool = erasure_race
     with writer._direct.transaction():
         writer._direct.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
-        writer.upsert_sparse("profile", {"x": {1: 1.0}})
+        writer.upsert_sparse("profile", {"x": sparse_vector("x", {1: 1.0})})
         erasure = pool.submit(erase, eraser)
         waited = _blocked_on_an_advisory_lock(erasure)
     erasure.result(timeout=30)
@@ -833,7 +833,9 @@ def test_a_legacy_forget_scrubs_the_sparse_rows_of_its_chunks_only(erasure_race)
     eraser, _, _ = erasure_race
     eraser.upsert([Chunk("kept", "kept.md", "kept")], [[0.0, 1.0, 0.0]])
     for profile in ("profile", "other"):
-        eraser.upsert_sparse(profile, {"x": {1: 1.0}, "kept": {2: 1.0}})
+        eraser.upsert_sparse(
+            profile, {"x": sparse_vector("x", {1: 1.0}), "kept": sparse_vector("kept", {2: 1.0})}
+        )
 
     assert _forget_legacy(eraser).chunks_removed == 1
 
@@ -854,7 +856,7 @@ def test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_r
     dsn = make_conninfo(TEST_DSN, options=r"-c default_transaction_isolation=repeatable\ read")
     with writer._direct.transaction():
         writer._direct.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
-        writer.upsert_sparse("profile", {"x": {1: 1.0}})
+        writer.upsert_sparse("profile", {"x": sparse_vector("x", {1: 1.0})})
         erasure = pool.submit(_forget_legacy, eraser, dsn)
         waited = _blocked_on_an_advisory_lock(erasure)
     assert erasure.result(timeout=30).chunks_removed == 1
