@@ -660,6 +660,48 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "atomic-write-bounds-staging-name"
+label = "the staging prefix repeats the entire destination name"
+target = "recall/atomic_write.py"
+symbol = "_staged_bytes"
+find = "prefix=prefix"
+replace = "prefix=f\".{path.name}.\""
+tests = ["tests/test_fix.py::test_apply_proposal_supports_a_memo_at_the_filename_limit"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "atomic-write-keeps-short-staging-paths"
+label = "the staging name consumes extra directory path space for short targets"
+target = "recall/atomic_write.py"
+symbol = "_staged_bytes"
+find = "prefix=prefix"
+replace = "prefix=\".recall-write.\""
+tests = ["tests/test_fix.py::test_atomic_replacement_keeps_the_stage_short_for_a_short_target"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "atomic-write-keeps-stage-separate-from-destination"
+label = "a temporary name can share the destination prefix"
+target = "recall/atomic_write.py"
+symbol = "_staged_bytes"
+find = "    prefix = \".1\" if path.name.startswith(\".0\") else \".0\""
+replace = "    prefix = \".\""
+tests = ["tests/test_fix.py::test_atomic_write_stages_away_from_a_missing_hidden_output"]
+recorded = "2026-12-13"
+
+
+[[proof]]
+id = "atomic-write-preserves-hard-link-aliases"
+label = "ordinary atomic replacement skips the single-link guard"
+target = "recall/atomic_write.py"
+symbol = "atomic_write_bytes"
+find = "        if existing is not None:\n            _require_single_link(path, existing)\n"
+replace = ""
+tests = ["tests/test_fix.py::test_atomic_replacement_refuses_hard_linked_targets[False]","tests/test_fix.py::test_atomic_replacement_refuses_hard_linked_targets[True]"]
+expect = "did-not-raise"
+recorded = "2026-12-13"
+
+[[proof]]
 id = "auditor-brief-launching-run-decides"
 label = "the holdout check ignores the run whose dispatch receipt names this launch's thread and votes instead"
 target = "recall_hooks/auditor_brief.py"
@@ -2494,6 +2536,16 @@ tests = ["tests/test_lite_cli_refusals.py::test_schema_compact_points_a_lite_sto
 recorded = "2026-12-13"
 
 [[proof]]
+id = "cli-schema-compact-lite-vacuum-requires-erasure"
+label = "the Lite compaction diagnostic attributes zeroing to vacuum and omits the erasure requirement"
+target = "recall/backends.py"
+symbol = "lite_command_refusal"
+find = "            reason = (\n                \"A lite store has no standalone compaction command. When you intend to erase sources, \"\n                \"add `--vacuum` to `recall forget` to compact the file afterward. \"\n                \"Lite erasure already zeroes freed bytes.\"\n            )"
+replace = "            reason = \"A lite file has no tables to repack; `recall forget --vacuum` reclaims and zeroes its freed bytes.\""
+tests = ["tests/test_lite_cli_refusals.py::test_schema_compact_points_a_lite_store_to_vacuum"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "cli-schema-grants-distinct-roles"
 label = "help omits that controller grants need a separate invocation"
 target = "recall/cli_commands/schema_cmd.py"
@@ -2577,6 +2629,16 @@ find = "    if sqlite_snapshot is not None and args.locale:\n"
 replace = "    if False:\n"
 tests = ["tests/test_cli_command_branches.py::test_search_refuses_a_snapshot_with_a_locale"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-setup-refuses-lite-migration-dsn"
+label = "setup checks only its serving DSN for the Lite backend"
+target = "recall/backends.py"
+symbol = "lite_command_refusal"
+find = "        if command == \"setup\" and not is_lite_dsn(dsn):\n            dsn = getattr(args, \"migration_dsn\", None)\n            source = \"--migration-dsn names, else RECALL_MIGRATION_DSN\"\n"
+replace = ""
+tests = ["tests/test_lite_cli_refusals.py::test_setup_refuses_a_lite_migration_dsn_before_dispatch"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "cli-shards-numbers-from-one"
@@ -8727,6 +8789,26 @@ expect = "did-not-raise"
 recorded = "2026-12-11"
 
 [[proof]]
+id = "file-lock-refuses-retry-after-deadline"
+label = "a contended lock retries after the deadline"
+target = "recall/file_lock.py"
+symbol = "wait_for_lock"
+find = "        if time.monotonic() >= deadline:\n            break\n"
+replace = ""
+tests = ["tests/test_file_lock.py::test_wait_for_lock_does_not_retry_after_deadline"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "file-lock-releases-a-late-retry"
+label = "a successful lock retry is accepted after its deadline"
+target = "recall/file_lock.py"
+symbol = "wait_for_lock"
+find = "        if held and time.monotonic() >= deadline:\n            unlock(fh)\n            held = False\n            break\n"
+replace = ""
+tests = ["tests/test_file_lock.py::test_wait_for_lock_releases_a_retry_that_finishes_after_deadline"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "file-lock-wait-backs-off"
 label = "wait_for_lock polls a contended lock at a fixed 2 ms instead of backing off to a 50 ms cap"
 target = "recall/file_lock.py"
@@ -12053,6 +12135,16 @@ tests = ["tests/test_lite_cli_broken_config.py::test_lite_commands_refuse_broken
 recorded = "2026-12-12"
 
 [[proof]]
+id = "lite-erase-checkpoint-status-omits-erase-command"
+label = "a blocked checkpoint tells the user to run an erasure command"
+target = "recall/lite/store.py"
+symbol = "erase_note"
+find = "            notes.append(f\"{status} that truncates the log.\")"
+replace = "            notes.append(f\"{status}. Run `recall forget --vacuum` afterward.\")"
+tests = ["tests/test_lite_cca_hunt2_fixes.py::test_k4_a_blocked_erase_checkpoint_is_reported"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "lite-erase-preview-keeps-card-parse-failure"
 label = "Lite erasure preview silently ignores malformed stored evidence card JSON"
 target = "recall/fact_redaction.py"
@@ -12810,7 +12902,7 @@ id = "manifest-create-refuses-hard-linked-output"
 label = "atomic manifest publication silently splits existing hard links"
 target = "recall/atomic_write.py"
 symbol = "_require_replaceable_output"
-find = "    if info.st_nlink != 1:\n        raise OSError(f\"{path} has multiple hard links; choose a different output path\")\n"
+find = "    _require_single_link(path, info)\n"
 replace = ""
 tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_refuses_a_multiply_linked_output"]
 expect = "did-not-raise"
@@ -13031,6 +13123,17 @@ find = "            result = memory_stats(store, include_metrics=state.get(\"sto
 replace = "            result = memory_stats(store)"
 tests = ["tests/test_mcp_stats_metrics_scope.py::test_stats_keeps_global_observability_on_local_stdio"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "memo-reservation-requires-directory-sync"
+label = "memo publication proceeds without a confirmed reservation directory sync"
+target = "recall/lite/memo_requests.py"
+symbol = "_publish"
+find = "_save(ledger_path, ledger, require_directory_sync=os.name == \"posix\")"
+replace = "_save(ledger_path, ledger)"
+tests = ["tests/test_memo_corrections.py::test_reservation_sync_failure_leaves_a_retryable_request"]
+expect = "did-not-raise"
+recorded = "2026-12-13"
 
 [[proof]]
 id = "metrics-snapshot-sorts-outside-writer-lock"

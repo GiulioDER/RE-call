@@ -228,7 +228,7 @@ def test_k3d_a_failed_one_time_vacuum_leaves_the_erasure_committed_and_reported(
 
 
 def test_k4_a_blocked_erase_checkpoint_is_reported(tmp_path: Path) -> None:
-    """Red against `erasing()` discarding `checkpoint()`: "a blocked checkpoint was not reported" (None)."""
+    """Cites red_proofs.toml#lite-erase-checkpoint-status-omits-erase-command."""
     store = _store(tmp_path, 6)
     with store._lock:  # noqa: SLF001
         store._conn.execute("PRAGMA busy_timeout = 100")  # noqa: SLF001  # the reader below never lets go
@@ -241,7 +241,10 @@ def test_k4_a_blocked_erase_checkpoint_is_reported(tmp_path: Path) -> None:
         assert getattr(store, "erase_checkpoint_blocked", None) is True, "a blocked checkpoint was not reported"
         from recall_mcp.lifecycle import _with_checkpoint_note
 
-        assert "write-ahead log" in _with_checkpoint_note(store, "Forgot 1 source.")
+        note = _with_checkpoint_note(store, "Forgot 1 source.")
+        assert "write-ahead log" in note
+        assert "next checkpoint" in note
+        assert "`recall forget" not in note
     finally:
         reader.close()
         store.close()
