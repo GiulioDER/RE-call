@@ -687,10 +687,12 @@ routing.
 | `recall_search`, compact assistant answer | `rule_scope` only on a hit that has one |
 | OpenCode and Hermes plugins | a `Scope:` line under a hit that has one |
 | `recall search` | a `scope:` line under a hit that has one |
+| Write-time hook (`PreToolUse`) | a `Scope:` line between the memo's name and its text, for a hit that has one |
 | LangChain and LlamaIndex adapters | `rule_scope` in the metadata; LlamaIndex leaves it out of the text it embeds |
 
-`recall_evidence` does not return it. The scope changes no ranking, verdict, confidence, chunk text
-or vector. RE-call does not judge whether a question falls inside it; the reader does.
+`recall_evidence` does not return it, and the prompt-time hook does not show it. The scope changes no
+ranking, verdict, confidence, chunk text or vector. RE-call does not judge whether a question falls
+inside it; the reader does.
 
 The line follows these rules:
 

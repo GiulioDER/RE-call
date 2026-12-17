@@ -173,6 +173,8 @@ Anyone who can write a memo can write a scope that is false, or one that reads l
 
 - **It stays in its own field.** RE-call does not copy it into `advice` or `reason`, and it changes no
   verdict. `recall search` passes it through `terminal_safe` before printing it.
+- **The write-time hook shows it without a search call.** The hook puts it in front of the agent before
+  a write, with the text of the memo it belongs to, always on one line.
 - **It is redacted before it is parsed.** Where a source policy names redactions for the memo's
   source, they run on the whole file, front matter included, and the scope is read from the result.
   Without such a policy nothing is redacted, here or in the chunk text. The two escapes a
