@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from collections.abc import Callable
 
@@ -30,6 +29,7 @@ from recall_mcp.reasoning_common import (
     _query_construction_retrieval,
     _reasoning_generation,
     _same_generation,
+    _with_store_identity,
 )
 from recall_mcp.retrieval import _Retrieval, _retrieve_trusted
 
@@ -132,16 +132,6 @@ def _graph_first_semantic(
             graph_reason = type(exc).__name__
             semantic = None
     return graph_started, semantic, graph_reason
-
-
-def _with_store_identity(
-    result: TrustedResult, store: PgVectorStore, generation: GenerationSelection
-) -> TrustedResult:
-    return replace(
-        result,
-        tenant_id=result.tenant_id or store.tenant,
-        generation_id=result.generation_id or generation.generation_id,
-    )
 
 
 def _graph_first_payload(

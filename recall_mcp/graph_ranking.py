@@ -28,11 +28,9 @@ GRAPH_FIRST_CONTEXT_K = 10
 class GraphCandidate:
     """Mutable admission state for one graph neighbor chunk."""
 
-    neighbor_ids: set[str] = field(default_factory=set)
     #: One entry per distinct claim (`relation_claim`), which corroboration counts.
     claim_keys: set[str] = field(default_factory=set)
     trusted_seed_chunk_ids: set[str] = field(default_factory=set)
-    relation_evidence_chunk_ids: set[str] = field(default_factory=set)
     best_confidence: float = 0.0
     neighbor_chunk_count: int = 0
     relation_types: set[str] = field(default_factory=set)
