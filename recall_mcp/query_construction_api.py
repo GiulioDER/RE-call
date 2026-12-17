@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from recall.embeddings import Embedder
@@ -45,6 +44,7 @@ from recall_mcp.reasoning_common import (
     _query_construction_retrieval,
     _reasoning_generation,
     _same_generation,
+    _with_store_identity,
 )
 from recall_mcp.retrieval import _Retrieval, _retrieve_trusted
 
@@ -290,11 +290,7 @@ def _baseline_request(
         security_policy=security_policy,
         access_context=access_context,
     ).result
-    baseline = replace(
-        baseline,
-        tenant_id=baseline.tenant_id or store.tenant,
-        generation_id=baseline.generation_id or generation.generation_id,
-    )
+    baseline = _with_store_identity(baseline, store, generation)
     _same_generation(generation, baseline)
     baseline_evidence = _query_construction_evidence(baseline)
     request = QueryConstructionRequest(
@@ -471,12 +467,7 @@ def _retrieve_candidates(
                 security_policy=security_policy,
                 access_context=access_context,
             )
-            candidate = executed.result
-            candidate = replace(
-                candidate,
-                tenant_id=candidate.tenant_id or store.tenant,
-                generation_id=candidate.generation_id or generation.generation_id,
-            )
+            candidate = _with_store_identity(executed.result, store, generation)
             _same_generation(generation, candidate)
             validate_expansion_binding(baseline, candidate)
             expanded_results.append(candidate)
@@ -495,11 +486,7 @@ def _merge_candidates(
     generation: GenerationSelection,
 ) -> tuple[TrustedResult, tuple[str, ...]]:
     merged = merge_trusted_results(baseline, expanded_results, original_query=query)
-    merged = replace(
-        merged,
-        tenant_id=merged.tenant_id or store.tenant,
-        generation_id=merged.generation_id or generation.generation_id,
-    )
+    merged = _with_store_identity(merged, store, generation)
     return merged, _new_trusted_ids(baseline, merged)
 
 

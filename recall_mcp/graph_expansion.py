@@ -612,12 +612,10 @@ def _retain_loaded_candidates(
                 if relation.subject_id in seed_entities
                 else relation.subject_id
             )
-            candidate.neighbor_ids.add(neighbor)
             candidate.claim_keys.add(relation_claim(relation))
             candidate.trusted_seed_chunk_ids.update(
                 set(relation.evidence_chunk_ids).intersection(trusted_seed_ids)
             )
-            candidate.relation_evidence_chunk_ids.update(relation.evidence_chunk_ids)
             candidate.relation_types.add(relation.relation)
             candidate.best_confidence = max(candidate.best_confidence, relation.confidence)
             candidate.neighbor_chunk_count = max(
@@ -765,8 +763,8 @@ def _prefilter_candidate_metadata(
     The second value is None when no source scopes the request, so every neighbour is in scope.
     """
     # Superseded neighbours are dropped BEFORE the budget, so they cannot take candidate, fetch
-    # and context slots. The persisted graph names a chunk by id only, so its file comes from one
-    # text-free metadata read, and only when the corpus has an edge at all.
+    # and context slots. One text-free metadata read supports source filtering when a source is
+    # specified and supersession checks when the graph has edges.
     superseded_ids: set[str] = set()
     # A source scoped request keeps only neighbours inside that source, matched the way the
     # search scope matches it. The graph spans the whole store, so the filter runs here, before

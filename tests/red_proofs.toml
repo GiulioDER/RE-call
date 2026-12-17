@@ -406,8 +406,8 @@ recorded = "2026-12-08"
 [[proof]]
 id = "apply-fact-revalidation-string-link-dropped"
 label = "a link written as one string is dropped from a revalidated card"
-target = "recall_mcp/provenance.py"
-symbol = "_metadata_links"
+target = "recall/evidence.py"
+symbol = "_evidence_links"
 find = "raw = (raw,)"
 replace = "continue"
 tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_revalidation_refuses_unreadable_chunks_and_reads_links"]
@@ -8300,6 +8300,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "federation-cached-profile-does-not-wait-for-another-build"
+label = "a cached federation profile waits for an unrelated embedder build"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_EmbedderBinder.__call__"
+find = "        cached = self.cache.get(profile)\n        if cached is not None:\n            return cached\n"
+replace = ""
+tests = ["tests/test_federation_adapter.py::test_a_cached_federation_profile_does_not_wait_for_an_unrelated_build"]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "federation-cancelled-queue-admission"
 label = "a waiting leg is submitted without a free worker slot"
 target = "recall/federation.py"
@@ -8308,6 +8318,16 @@ find = "    if not acquired:\n        return None"
 replace = "    if not acquired:\n        return _LEG_EXECUTOR.submit(_run_leg, leg, query, candidate_k)"
 tests = ["tests/test_federation.py::test_timed_out_legs_keep_admission_until_the_executor_retires_them"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "federation-diagnostics-use-delivered-active-counts"
+label = "active federation diagnostics report counts from the full merge instead of the delivered window"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_BoundFederation._serve"
+find = "        if result.active:\n            result = replace(\n                result,\n                diagnostics=replace(\n                    result.diagnostics,\n                    primary_prefix_count=min(result.diagnostics.primary_prefix_count, len(candidates)),\n                    rescue_count=sum(candidate.tenant_id != primary_tenant for candidate in candidates),\n                ),\n            )\n"
+replace = ""
+tests = ["tests/test_federation_adapter.py::test_federation_preserves_the_delivered_result_window[active]"]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "federation-primary-content-key-recomputed"
@@ -14952,10 +14972,10 @@ recorded = "2026-12-12"
 [[proof]]
 id = "query-construction-baseline-keeps-a-blank-tenant"
 label = "a baseline retrieved without a tenant is returned without the store's tenant"
-target = "recall_mcp/query_construction_api.py"
-symbol = "_baseline_request"
-find = "tenant_id=baseline.tenant_id or store.tenant,"
-replace = "tenant_id=baseline.tenant_id,"
+target = "recall_mcp/reasoning_common.py"
+symbol = "_with_store_identity"
+find = "tenant_id=result.tenant_id or store.tenant,"
+replace = "tenant_id=result.tenant_id,"
 tests = [
     "tests/test_query_construction_challenge_characterisation.py::test_a_result_without_a_tenant_is_stamped_with_the_stores",
 ]
