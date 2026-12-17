@@ -4,8 +4,8 @@ import { type Rendered, renderSearch, renderUnavailable } from "../../src/render
 import { fixture } from "./fixtures";
 
 describe("render", () => {
-  /** Invariant: `renderSearch` gives, for every fixture, exactly the text and count recall-hermes
-   * 86fdc528 `render_search` gives.
+  /** Invariant: `renderSearch` gives, for every fixture, exactly the text and count the Hermes
+   * provider's `render_search` (`integrations/hermes/re_call_hermes/render.py`) gives.
    *
    * Node: `tests/unit/render.test.ts > render > renderSearch: every fixture renders byte-identically`.
    * Red proof (2026-11-10, local Windows, `bun run mutations RENDER-CITABLE RENDER-RETIRED
@@ -22,7 +22,8 @@ describe("render", () => {
    * src/render.ts (row RENDER-PYWS), `\\x1c-\\x20\\x85` became `\\x20`. RENDER-TRUTHY: in src/render.ts (row RENDER-TRUTHY), `if
    * (isMapping(v)) return Object.keys(v).length > 0;` became `(nothing)`. RENDER-PYSTR: in
    * src/render.ts (row RENDER-PYSTR), `if (v === true) return "True";` became `if (v === true) return "true";`.
-   * RENDER-VALIDITY: in src/render.ts (row RENDER-VALIDITY), `parts.join(", ")` became `parts.join("; ")`. */
+   * RENDER-VALIDITY: in src/render.ts (row RENDER-VALIDITY), `parts.join(", ")` became `parts.join("; ")`.
+   * The RENDER-SCOPE rows of `tests/mutations.ts` cover the `Scope:` line. */
   test("renderSearch: every fixture renders byte-identically", () => {
     const cases = fixture<{ name: string; input: unknown; output: Rendered }[]>("render_search.json");
     expect(cases.length).toBeGreaterThan(25);

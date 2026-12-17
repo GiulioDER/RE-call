@@ -73,6 +73,31 @@ def test_maps_ok_hits_to_nodes_with_trust_metadata() -> None:
     assert nws.node.metadata["topic"] == "limits"  # original chunk metadata preserved
 
 
+def test_the_scope_reaches_the_model_but_not_the_embedding() -> None:
+    """The scope is node metadata the model reads and the embedding text leaves out."""
+    from llama_index.core.schema import MetadataMode
+
+    from recall.integrations import UNRENDERED_METADATA_KEYS
+    from recall.rule_scope import RULE_SCOPE_KEY
+
+    hit = _hit("rate limit is 500 rps", "rate_v2.md")
+    hit.chunk.metadata[RULE_SCOPE_KEY] = "The public API only."
+    plain = _hit("rate limit is 500 rps", "rate_v2.md")
+
+    scoped, unscoped = (
+        RecallRetriever(search_fn=lambda _q, h=h: _result([h])).retrieve("q")[0].node for h in (hit, plain)
+    )
+
+    assert scoped.metadata[RULE_SCOPE_KEY] == "The public API only."
+    assert RULE_SCOPE_KEY in scoped.excluded_embed_metadata_keys
+    assert RULE_SCOPE_KEY not in scoped.excluded_llm_metadata_keys
+    assert "The public API only." in scoped.get_content(MetadataMode.LLM)
+    assert "The public API only." not in scoped.get_content(MetadataMode.EMBED)
+    assert RULE_SCOPE_KEY not in unscoped.excluded_embed_metadata_keys
+    assert set(UNRENDERED_METADATA_KEYS) <= set(unscoped.excluded_embed_metadata_keys)
+    assert set(UNRENDERED_METADATA_KEYS) <= set(scoped.excluded_embed_metadata_keys)
+
+
 def test_preserves_hit_order() -> None:
     result = _result([_hit("first", "a.md"), _hit("second", "b.md")])
     retriever = RecallRetriever(search_fn=lambda _q: result)

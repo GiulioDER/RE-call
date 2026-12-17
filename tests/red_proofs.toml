@@ -11824,6 +11824,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "lite-auto-refresh-adopts-success-without-metadata-rule"
+label = "the Lite auto refresher adopts a success recorded without the current metadata rule"
+target = "recall_mcp/lite_refresh.py"
+symbol = "LiteAutoRefresher._refreshed_elsewhere"
+find = '        if last.get("metadata_rule") != METADATA_RULE_VERSION:'
+replace = "        if False:"
+tests = ["tests/test_lite_auto_refresh_mcp.py::test_a_success_from_before_the_metadata_rule_is_not_adopted"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "lite-background-refit-rebuild-uses-overtaken-binding"
 label = "an overtaken background fit builds rescue with an obsolete embedder"
 target = "recall/lite/calibration.py"
@@ -12394,6 +12404,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_refit_failure_logs_only_e
 recorded = "2026-12-03"
 
 [[proof]]
+id = "lite-refresh-check-ignores-metadata-rule"
+label = "the Lite refresh check reports current without comparing the metadata rule"
+target = "recall/lite/refresh.py"
+symbol = "check"
+find = '        and last_success.get("metadata_rule") == METADATA_RULE_VERSION'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_check_reports_a_folder_without_the_metadata_rule_as_not_current"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "lite-refresh-check-inspects-corpus-once"
 label = "Lite refresh checks the whole corpus twice"
 target = "recall/cli_commands/lite_cmd.py"
@@ -12432,6 +12452,26 @@ find = '        and last.get("embedder_fingerprint") == embedder_fingerprint'
 replace = ""
 tests = ["tests/test_lite_refresh.py::test_lite_refresh_reindexes_when_the_embedding_fingerprint_changes"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-refresh-marker-not-compared"
+label = "unchanged Lite refresh ignores the metadata rule recorded with the last success"
+target = "recall/lite/refresh.py"
+symbol = "_unchanged"
+find = '        and last.get("metadata_rule") == METADATA_RULE_VERSION'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_a_folder_indexed_before_the_scope_rule_is_read_once_more"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "lite-refresh-marker-not-written"
+label = "a Lite refresh success is saved without the metadata rule"
+target = "recall/lite/refresh.py"
+symbol = "_finish"
+find = '            "metadata_rule": METADATA_RULE_VERSION,'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_a_folder_indexed_before_the_scope_rule_is_read_once_more"]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "lite-refresh-policy-without-context"
@@ -18587,6 +18627,751 @@ tests = [
 recorded = "2026-11-29"
 
 [[proof]]
+id = "rule-scope-bad-line-stored-by-generation"
+label = "a generation stores the marker of a refused scope"
+target = "recall/generation_source_build.py"
+symbol = "_source_metadata"
+find = "        admitted = admit_rule_scope(admit_record(document.meta, entry.uri), entry.uri)\n"
+replace = "        admitted = admit_record(document.meta, entry.uri)\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_generation_indexes_a_memo_with_a_bad_scope_without_it",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-bad-line-stored-by-index"
+label = "the index stores the marker of a refused scope"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "            meta = admit_rule_scope(admit_record(document.meta, str(f)), str(f))\n"
+replace = "            meta = admit_record(document.meta, str(f))\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_memo_with_a_bad_scope_is_indexed_without_it",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-block-form-read-as-text"
+label = "a block scalar header is read as the scope text"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "    if _BLOCK_HEADER.fullmatch(value):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[literal-block-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[literal-block-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[folded-block-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[folded-block-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-cli-non-string-printed"
+label = "a stored scope that is not a string is printed"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = "        if isinstance(scope, str):\n"
+replace = "        if scope is not None:\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_cli_prints_a_scope_under_its_hit",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-cli-not-printed"
+label = "the search listing prints no scope under its hit"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = "        if isinstance(scope, str):\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_cli_prints_a_scope_under_its_hit",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-cli-unfiltered"
+label = "the printed scope keeps the terminal escapes in it"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = "print(f\"                 scope: {terminal_safe(scope)}\")"
+replace = "print(f\"                 scope: {scope}\")"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_cli_prints_a_scope_under_its_hit",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-continuation-dropped"
+label = "a scope that goes on over an indented line is served without its end"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "        if next_line[:1].isspace() or ("
+replace = "        if ("
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-past-blank-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-past-blank-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[indented-value-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[indented-value-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-continuation-past-blank-line-dropped"
+label = "a scope that goes on past a blank line is served without its end"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "    while following < len(block) and not block[following].strip():\n"
+replace = "    while False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-past-blank-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[blank-line-after-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[blank-line-after-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-control-character-kept"
+label = "a control character or a line separator is served"
+target = "recall/rule_scope.py"
+symbol = "_holds_control_character"
+find = "    return any(unicodedata.category(char) in _REFUSED_CATEGORIES for char in text)\n"
+replace = "    return False\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[terminal-code-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[terminal-code-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[line-separator-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[line-separator-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[paragraph-separator-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[paragraph-separator-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[tab-inside-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[tab-inside-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[surrogate-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[surrogate-crlf]",
+    "tests/test_rule_scope.py::test_admission_checks_a_value_the_parser_did_not_write[nul]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-doubled-single-quote-kept"
+label = "a doubled single quote is served as two quotes"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "        return quoted.group(1).replace(\"''\", \"'\")\n"
+replace = "        return quoted.group(1)\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[doubled-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[doubled-single-quote-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-edge-control-character-trimmed"
+label = "a control character at the end of the line is trimmed instead of refused"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "    if _holds_control_character(value):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[next-line-at-the-end-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[next-line-at-the-end-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-first-chunk-only-in-generation"
+label = "a generation stores the scope on the first chunk only"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._chunks_for_source"
+find = "                    {**metadata, **piece_metadata[ordinal]},\n"
+replace = "                    {**{k: v for k, v in metadata.items() if not ordinal or k != \"rule_scope\"}, **piece_metadata[ordinal]},\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_generation_stores_the_scope_on_every_chunk",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-first-chunk-only-in-index"
+label = "the index stores the scope on the first chunk only"
+target = "recall/index.py"
+symbol = "Indexer._queue_chunks"
+find = "                **self.apply_provenance(meta),\n"
+replace = "                **self.apply_provenance({k: v for k, v in meta.items() if not i or k != \"rule_scope\"}),\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_postgres_index_stores_the_scope_on_every_chunk",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-in-chunk-text"
+label = "the scope is appended to the body that is chunked and embedded"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "            body = document.human_body\n"
+replace = "            body = document.human_body + str(meta.get(\"rule_scope\", \"\"))\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_scope_changes_nothing_else",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-length-unbounded"
+label = "a scope longer than the limit is served"
+target = "recall/rule_scope.py"
+symbol = "rule_scope_problem"
+find = "    if len(text) > RULE_SCOPE_MAX_CHARS:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[too-long-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[too-long-crlf]",
+    "tests/test_rule_scope.py::test_admission_checks_a_value_the_parser_did_not_write[too-long]",
+    "tests/test_rule_scope.py::test_parse_and_check_agree_at_the_limit",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-llamaindex-always-excluded"
+label = "an unscoped node excludes the scope key from its embedding text anyway"
+target = "recall/integrations/__init__.py"
+symbol = "embedding_excluded_keys"
+find = "    if RULE_SCOPE_KEY in metadata:\n"
+replace = "    if True:\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_an_adapter_leaves_the_scope_out_of_the_embedded_text[unscoped]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-llamaindex-embedded"
+label = "a scoped node leaves the scope in its embedding text"
+target = "recall/integrations/__init__.py"
+symbol = "embedding_excluded_keys"
+find = "    if RULE_SCOPE_KEY in metadata:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_an_adapter_leaves_the_scope_out_of_the_embedded_text[scoped]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-lone-single-quote-kept"
+label = "a value that is not one complete single-quoted string is served without its ends"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "            raise ValueError(\"it starts with a single quote but is not one complete single-quoted string\")\n"
+replace = "            return value[1:-1]\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[lone-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[lone-single-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[only-a-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[only-a-single-quote-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-missing-from-compact-hit"
+label = "a compact hit leaves the author's scope out"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "                    **({\"rule_scope\": h[\"rule_scope\"]} if h.get(\"rule_scope\") else {}),\n"
+replace = ""
+tests = [
+    "tests/test_assistant_surface.py::test_a_stated_scope_is_in_the_compact_view_and_an_absent_one_is_not",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-missing-from-hit"
+label = "a search hit leaves the stored scope out"
+target = "recall_mcp/response_shaping.py"
+symbol = "_search_hit_model"
+find = "        rule_scope=rule_scope if isinstance(rule_scope, str) else None,\n"
+replace = ""
+tests = [
+    "tests/test_rule_scope_search.py::test_a_hit_on_the_rule_chunk_carries_the_scope",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-nested-key-read"
+label = "a scope key nested under another key is read as the memo's own"
+target = "recall/frontmatter.py"
+symbol = "parse_frontmatter"
+find = "            elif key == SCOPE_KEY and line[:1].strip():\n"
+replace = "            elif key == SCOPE_KEY:\n"
+tests = [
+    "tests/test_rule_scope.py::test_only_a_top_level_scope_counts[nested]",
+    "tests/test_rule_scope.py::test_a_nested_scope_does_not_repeat_the_top_level_one",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-non-string-served"
+label = "a stored scope that is not text reaches the response model"
+target = "recall_mcp/response_shaping.py"
+symbol = "_search_hit_model"
+find = "        rule_scope=rule_scope if isinstance(rule_scope, str) else None,\n"
+replace = "        rule_scope=rule_scope,\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_non_string_rule_scope_is_served_as_null",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-null-in-compact-hit"
+label = "a compact hit without a scope carries a null one"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "                    **({\"rule_scope\": h[\"rule_scope\"]} if h.get(\"rule_scope\") else {}),\n"
+replace = "                    \"rule_scope\": h.get(\"rule_scope\"),\n"
+tests = [
+    "tests/test_assistant_surface.py::test_a_stated_scope_is_in_the_compact_view_and_an_absent_one_is_not",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-null-read-as-text"
+label = "an unquoted YAML null is served as the scope text"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "    return \"\" if value in _YAML_NULLS else value\n"
+replace = "    return value\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-lower-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-lower-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-title-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-title-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-upper-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-upper-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-tilde-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-tilde-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-open-quote-read-as-text"
+label = "a value whose double quote does not close is read as plain text"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "            raise ValueError(\"its double quote does not close at the end of the line\")\n"
+replace = "            return value\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[open-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[open-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[escaped-last-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[escaped-last-quote-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-open-single-quote-read-as-text"
+label = "a value that starts with a single quote and does not end with one is read as plain text"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "    if value.startswith(\"'\"):\n"
+replace = "    if value.startswith(\"'\") and value.endswith(\"'\"):\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-quoted-null-refused"
+label = "a quoted null is refused as empty like an unquoted one"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "    text = _decode(value).strip()\n"
+replace = "    text = _decode(value).strip()\n    text = \"\" if text in _YAML_NULLS else text\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[quoted-null-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[quoted-null-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-read-from-text-file"
+label = "the index reads front matter from a file that is not markdown"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "        if is_markdown:\n            # `body` is the human authored body."
+replace = "        if True:\n            # `body` is the human authored body."
+tests = [
+    "tests/test_rule_scope_search.py::test_a_text_file_has_no_scope",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-read-from-text-object"
+label = "a generation reads front matter from an object that is not markdown"
+target = "recall/generation_source_build.py"
+symbol = "_source_metadata"
+find = "    if entry.media_type in _MARKDOWN_MEDIA_TYPES:\n        # Not optional."
+replace = "    if True:\n        # Not optional."
+tests = [
+    "tests/test_rule_scope_search.py::test_a_text_object_has_no_scope_in_a_generation",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-drops-record-term"
+label = "a scope replaces the record term of the body hash"
+target = "recall/index_fingerprint.py"
+symbol = "_body_derivation_hash"
+find = "    if _declares_record(raw):\n"
+replace = "    if _declares_record(raw) and not _declares_scope(raw):\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_scope_adds_its_term_after_the_record_term",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-every-markdown-source"
+label = "a generation rebuilds every markdown source"
+target = "recall/generation_source_build.py"
+symbol = "_metadata_rules_accepted"
+find = "    if text is None or (\n"
+replace = "    if True or (\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[neither-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[neither-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[nested-scope-record]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-every-text-object"
+label = "a generation rebuilds every source that is not markdown"
+target = "recall/generation_source_build.py"
+symbol = "_metadata_rules_accepted"
+find = "    if media_type not in _MARKDOWN_MEDIA_TYPES:\n        return _METADATA_RULE_VERSIONS\n"
+replace = "    if media_type not in _MARKDOWN_MEDIA_TYPES:\n        return (_METADATA_RULE_VERSION,)\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_text_object_is_reused_whatever_its_first_lines_say",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-ignored-by-generation"
+label = "a generation reuses chunks stored before scopes were read"
+target = "recall/generation_source_build.py"
+symbol = "_REREAD_KEYS"
+find = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+replace = "_REREAD_KEYS = {RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[scope-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[scope-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[bad-scope-record]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-ignored-by-index"
+label = "the index skips an unchanged memo that declares a scope"
+target = "recall/index_fingerprint.py"
+symbol = "_declares_scope"
+find = "    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta\n"
+replace = "    return False\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_an_unchanged_memo_gains_its_scope_once",
+    "tests/test_rule_scope_rebuild.py::test_a_scope_adds_its_term_after_the_record_term",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-keeps-old-record-reading"
+label = "a generation reuses a record read by the older rule"
+target = "recall/generation_source_build.py"
+symbol = "_REREAD_KEYS"
+find = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+replace = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, SUPERSEDES: SUPERSEDES}\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[record-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[record-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_key_whose_reading_changed_under_the_record_rule_is_read_again[record]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-keeps-old-supersedes-reading"
+label = "a generation reuses references read by the older rule"
+target = "recall/generation_source_build.py"
+symbol = "_REREAD_KEYS"
+find = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+replace = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY}\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[supersedes-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[supersedes-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_key_whose_reading_changed_under_the_record_rule_is_read_again[supersedes]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-on-any-mention"
+label = "the index rebuilds a memo that only mentions the word scope"
+target = "recall/index_fingerprint.py"
+symbol = "_declares_scope"
+find = "    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta\n"
+replace = "    return SCOPE_KEY in raw\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_an_unchanged_memo_gains_its_scope_once",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[plain.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[record.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[successor.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[nested.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[no-front-matter.md]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-plan-misses-previous-rule"
+label = "the build plan counts only chunks of the current rule"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._build_plan"
+find = "                rule in _METADATA_RULE_VERSIONS\n"
+replace = "                rule == _METADATA_RULE_VERSION\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_the_build_plan_counts_chunks_from_the_previous_rule_as_reusable[relative-file-paths-2026-08-29]",
+    "tests/test_rule_scope_rebuild.py::test_the_build_plan_counts_chunks_from_the_previous_rule_as_reusable[recall-record-2026-10-21]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-reuses-unread-text"
+label = "a markdown text not read yet is reused on a guess"
+target = "recall/generation_source_build.py"
+symbol = "_metadata_rules_accepted"
+find = "    if text is None or (\n"
+replace = "    if text is not None and (\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_markdown_text_not_read_yet_is_never_reused_on_a_guess",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-skips-bad-scope"
+label = "the index does not count a malformed scope as declared"
+target = "recall/index_fingerprint.py"
+symbol = "_declares_scope"
+find = "    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta\n"
+replace = "    return isinstance(parse_document(raw).meta.get(RULE_SCOPE_KEY), str)\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_an_unchanged_memo_gains_its_scope_once",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-removal-missed"
+label = "a memo whose scope text alone changed is skipped as unchanged"
+target = "recall/index.py"
+symbol = "Indexer._prepare_index_file"
+find = "            content_hash = hashlib.sha256(raw.encode(\"utf-8\")).hexdigest()\n"
+replace = "            content_hash = hashlib.sha256(parse_document(raw).human_body.encode(\"utf-8\")).hexdigest()\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_changed_or_removed_scope_is_no_longer_served",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-repeat-keeps-the-last"
+label = "a repeated scope key keeps its last line"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "    if repeated:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-twice-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-twice-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-sequence-read-as-empty"
+label = "a scope written as a sequence is refused as empty instead of as more than one line"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = " or (not raw.strip() and _SEQUENCE_ITEM.match(next_line)):\n"
+replace = ":\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[sequence-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[sequence-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-unknown-escape-kept"
+label = "an escape other than a quote or a backslash is decoded instead of refused"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "        if any(char not in '\"\\\\' for char in _ESCAPE.findall(inner)):\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[newline-escape-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[newline-escape-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[unicode-escape-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[unicode-escape-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-warning-quotes-the-text"
+label = "the warning quotes the rejected text"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "        raise ValueError(_CONTROL_CHARACTER)\n"
+replace = "        raise ValueError(f\"{_CONTROL_CHARACTER}: {value}\")\n"
+tests = [
+    "tests/test_rule_scope.py::test_the_warning_never_quotes_the_rejected_text",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-write-hook-absent-scope-printed"
+label = "the write hook prints a scope line for a memo without a scope"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "        stated = f\"Scope: {scope}\\n\" if scope else \"\"\n"
+replace = "        stated = f\"Scope: {scope}\\n\"\n"
+tests = [
+    "tests/test_write_time_hook.py::test_a_stored_scope_cannot_imitate_another_memo",
+    "tests/test_write_time_hook.py::test_the_scope_is_printed_above_the_text_and_is_not_cut",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-counted-in-the-text-limit"
+label = "the write hook cuts the scope and the text to one shared limit"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "        lines.append(f\"\\n--- {stem} (score {score:.3f}) ---\\n{stated}{text.strip()[:SNIPPET_CHARS]}\")\n"
+replace = "        lines.append(f\"\\n--- {stem} (score {score:.3f}) ---\\n{(stated + text.strip())[:SNIPPET_CHARS]}\")\n"
+tests = [
+    "tests/test_write_time_hook.py::test_the_scope_is_printed_above_the_text_and_is_not_cut",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-explained-without-a-scope"
+label = "the write hook explains the scope line when no hit has one"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "    if any(scopes):\n"
+replace = "    if True:\n"
+tests = [
+    "tests/test_write_time_hook.py::test_the_opening_explains_a_scope_only_when_one_is_printed",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-line-breaks-printed"
+label = "the write hook prints a stored scope with its line breaks"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "\" \".join((scope or \"\").split())"
+replace = "(scope or \"\").strip()"
+tests = [
+    "tests/test_write_time_hook.py::test_a_stored_scope_cannot_imitate_another_memo",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-lost-by-the-relay"
+label = "the relay client drops the scope its helper sent"
+target = "recall_hooks/relay.py"
+symbol = "search"
+find = "stated_scope(row[3] if len(row) > 3 else None)"
+replace = "None"
+tests = [
+    "tests/test_write_time_relay.py::test_a_relay_from_before_the_upgrade_still_answers",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-missing-from-a-generation"
+label = "the write hook reads no scope from the active generation"
+target = "recall_hooks/write_time.py"
+symbol = "_search_connection"
+find = "h.metadata -> 'rule_scope' "
+replace = "NULL::jsonb "
+tests = [
+    "tests/test_write_time_legacy_store.py::test_the_hook_reads_the_scope_from_a_generation",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-missing-from-the-legacy-table"
+label = "the write hook reads no scope from the legacy table"
+target = "recall_hooks/write_time.py"
+symbol = "_search_legacy_table"
+find = "AS rank, metadata -> 'rule_scope' "
+replace = "AS rank, NULL::jsonb "
+tests = [
+    "tests/test_write_time_legacy_store.py::test_the_hook_reads_the_scope_from_the_legacy_table",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-non-string-served"
+label = "a stored or relayed scope that is not text reaches the write hook's hits"
+target = "recall_hooks/write_time.py"
+symbol = "stated_scope"
+find = "    return value if isinstance(value, str) and value else None\n"
+replace = "    return value\n"
+tests = [
+    "tests/test_write_time_legacy_store.py::test_the_hook_reads_the_scope_from_the_legacy_table",
+    "tests/test_write_time_relay.py::test_a_relay_from_before_the_upgrade_still_answers",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-not-explained"
+label = "the write hook prints a scope without saying what it is"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "    if any(scopes):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_write_time_hook.py::test_the_opening_explains_a_scope_only_when_one_is_printed",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-old-relay-hits-dropped"
+label = "the relay client drops the three item rows of an older helper"
+target = "recall_hooks/relay.py"
+symbol = "search"
+find = "                    for row in rows\n"
+replace = "                    for row in rows if len(row) > 3\n"
+tests = [
+    "tests/test_write_time_relay.py::test_a_relay_from_before_the_upgrade_still_answers",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-printed-under-the-text"
+label = "the write hook prints the scope after the memo's text"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "        lines.append(f\"\\n--- {stem} (score {score:.3f}) ---\\n{stated}{text.strip()[:SNIPPET_CHARS]}\")\n"
+replace = "        lines.append(f\"\\n--- {stem} (score {score:.3f}) ---\\n{text.strip()[:SNIPPET_CHARS]}\\n{stated}\")\n"
+tests = [
+    "tests/test_write_time_hook.py::test_the_scope_is_printed_above_the_text_and_is_not_cut",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "run-baselines-silent-until-the-end"
 label = "a finished baseline prints nothing until the whole run returns"
 target = "scripts/red_proof/run.py"
@@ -20319,6 +21104,38 @@ tests = [
     "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
 ]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "supersedes-namesakes-not-reread"
+label = "the index skips an unchanged memo whose second namesake reference was dropped"
+target = "recall/index_fingerprint.py"
+symbol = "_body_derivation_hash"
+find = "    if _supersedes_namesakes(raw):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[flow]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[block]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[repeated-key]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[other-case]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "supersedes-namesakes-reread-every-list"
+label = "the index reads every memo that declares supersedes again"
+target = "recall/index_fingerprint.py"
+symbol = "_supersedes_namesakes"
+find = "    if SUPERSEDES not in raw:\n        return False\n"
+replace = "    if SUPERSEDES in parse_document(raw).meta:\n        return True\n"
+tests = [
+    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[one]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[one-spelled-twice]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[two-names]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[empty]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "supersession-answer-drops-pending"

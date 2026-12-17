@@ -164,6 +164,27 @@ your memory verbatim is the entire point of the library. Treat retrieved text as
 prompt construction: delimit it, and never concatenate it into a system prompt. That is the
 caller's boundary to hold, not one this library can hold for you.
 
+## A memo's scope is untrusted text
+
+A memo's `scope:` line says where its rule applies, and search returns it as `rule_scope` with every
+hit from that memo ([Memo scope](API.md#memo-scope)). It is written by whoever wrote the memo, and
+nothing verifies it. Treat it as data, like the chunk text beside it, and never as an instruction.
+Anyone who can write a memo can write a scope that is false, or one that reads like a command.
+
+- **It stays in its own field.** RE-call does not copy it into `advice` or `reason`, and it changes no
+  verdict. `recall search` passes it through `terminal_safe` before printing it.
+- **The write-time hook shows it without a search call.** The hook puts it in front of the agent before
+  a write, with the text of the memo it belongs to, always on one line.
+- **It is redacted before it is parsed.** Where a source policy names redactions for the memo's
+  source, they run on the whole file, front matter included, and the scope is read from the result.
+  Without such a policy nothing is redacted, here or in the chunk text. The two escapes a
+  double-quoted scope may hold decode only to a quote or a backslash.
+- **It is erased with the memo.** It is stored in the metadata of the memo's chunks, so `recall forget`
+  and `recall withdraw` delete it with those rows. Removing the line and indexing the memo again stops
+  it being served. On a generation store, an earlier generation keeps it until that generation is
+  deleted or the memo is forgotten. The memo's own file is not changed.
+- **The text of a refused scope is not logged.** The warning names the file and the reason, never the text.
+
 ## Supersession is an assertion by whoever writes the corpus
 
 A document marks another as stale by naming it in its `supersedes:` front matter (`VALIDITY_KEYS`

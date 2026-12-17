@@ -519,7 +519,7 @@ def search(
     query: str,
     config: dict[str, Any],
     options: dict[str, Any],
-) -> list[tuple[str, str, float]]:
+) -> list[tuple[str, str, float, str | None]]:
     """Search through the session relay, restarting one crashed helper at most once.
 
     Raises:
@@ -532,6 +532,8 @@ def search(
         raise RelayUnavailable("client supplied no session id")
     last_error: Exception | None = None
     import recall_hooks
+
+    from .write_time import stated_scope
 
     deadline = time.monotonic() + SEARCH_BUDGET_SECONDS
     if recall_hooks.HOOK_STARTED is not None:
@@ -553,7 +555,11 @@ def search(
             status = response.get("status")
             if status == "ok":
                 rows = response.get("hits", [])
-                return [(str(row[0]), str(row[1]), float(row[2])) for row in rows]
+                # A helper started before the scope was added sends three items a row.
+                return [
+                    (str(row[0]), str(row[1]), float(row[2]), stated_scope(row[3] if len(row) > 3 else None))
+                    for row in rows
+                ]
             raise RelayServiceUnavailable(str(response.get("error", "relay query failed")))
         except RelayServiceUnavailable:
             raise

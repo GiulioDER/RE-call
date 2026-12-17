@@ -25,6 +25,7 @@ from tests.conftest import TEST_DSN, requires_db
 from tests.test_absent_memo_facts import manager as manager  # noqa: F401  # the fixture
 
 _OPTIONS = {"k": 3, "connect_timeout": 5}
+_SCOPE = "The docs monorepo only."
 
 
 def test_the_hook_names_the_tenant_setting_the_store_isolates_by() -> None:
@@ -75,7 +76,7 @@ def test_the_hook_finds_a_memo_plain_setup_indexed(tmp_path: Path) -> None:
             _OPTIONS,
         )
 
-        assert [name for name, _, _ in hits] == ["crlf-churn.md"]
+        assert [name for name, *_ in hits] == ["crlf-churn.md"]
         # Another tenant's hook must not see this tenant's rows.
         assert search(
             "write_text newline CRLF churn",
@@ -134,7 +135,76 @@ def test_a_role_without_bypassrls_searches_the_active_generation_not_the_legacy_
             "quokka lantern", {"dsn": unprivileged_dsn, "tenant": tenant, "table": table}, _OPTIONS
         )
 
-        assert [name for name, _, _ in hits] == ["generation-memo.md"]
+        assert [name for name, *_ in hits] == ["generation-memo.md"]
+    finally:
+        with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+            conn.execute(f'DROP TABLE IF EXISTS "{table}"')
+
+
+@requires_db
+def test_the_hook_reads_the_scope_from_a_generation(manager: Any, unprivileged_dsn: str) -> None:
+    """Invariant: a hit from the active generation carries the scope its memo states, and None for
+    a memo that states none, under a role row-level security binds.
+
+    Red proof: `red_proofs.toml#rule-scope-write-hook-missing-from-a-generation`.
+    """
+    from recall_hooks.write_time import search
+    from tests.test_gc_retraction import _promote
+
+    memos = {
+        "scoped.md": f'---\nscope: "{_SCOPE}"\n---\nquokka lantern rule\n'.encode(),
+        "plain.md": b"quokka lantern note\n",
+    }
+    _promote(manager, memos, "v1")
+
+    hits = search("quokka lantern", {"dsn": unprivileged_dsn, "tenant": manager.tenant_id}, _OPTIONS)
+
+    assert {hit[0]: hit[3:] for hit in hits} == {"scoped.md": (_SCOPE,), "plain.md": (None,)}
+
+
+@requires_db
+def test_the_hook_reads_the_scope_from_the_legacy_table(tmp_path: Path) -> None:
+    """Invariant: a hit from the legacy table carries the scope its memo states, None for a memo
+    that states none, and None for a stored value that is not text, as the MCP answer does.
+
+    Red proof: `red_proofs.toml#rule-scope-write-hook-missing-from-the-legacy-table` and
+    `red_proofs.toml#rule-scope-write-hook-non-string-served`.
+    """
+    import psycopg
+
+    from recall.embeddings import resolve_embedder
+    from recall.memory_index import index_memory_directory
+    from recall.schema import apply_migrations
+    from recall_hooks.write_time import search
+
+    table = f"wt_scope_{uuid.uuid4().hex[:10]}"
+    tenant = f"wt-scope-{uuid.uuid4().hex[:6]}"
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    (memory / "scoped.md").write_text(f'---\nscope: "{_SCOPE}"\n---\nquokka lantern rule\n', encoding="utf-8")
+    (memory / "plain.md").write_text("quokka lantern note\n", encoding="utf-8")
+
+    def scopes() -> dict[str, Any]:
+        hits = search("quokka lantern", {"dsn": TEST_DSN, "tenant": tenant, "table": table}, _OPTIONS)
+        return {hit[0]: hit[3:] for hit in hits}
+
+    try:
+        apply_migrations(TEST_DSN, table=table, dim=resolve_embedder("hashing").dim)
+        index_memory_directory(
+            dsn=TEST_DSN, embedder_name="hashing", memory_dir=memory,
+            tenant=tenant, table=table, env={}, print_fn=lambda *a, **k: None,
+        )
+        assert scopes() == {"scoped.md": (_SCOPE,), "plain.md": (None,)}
+
+        for stored in ('{"a": 1}', '["This repo only."]', "7", "null", '""'):
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                changed = conn.execute(
+                    f"UPDATE \"{table}\" SET metadata = jsonb_set(metadata, '{{rule_scope}}', %s::jsonb) "
+                    "WHERE metadata ? 'rule_scope'",
+                    (stored,),
+                ).rowcount
+            assert changed == 1
+            assert scopes() == {"scoped.md": (None,), "plain.md": (None,)}, stored
     finally:
         with psycopg.connect(TEST_DSN, autocommit=True) as conn:
             conn.execute(f'DROP TABLE IF EXISTS "{table}"')

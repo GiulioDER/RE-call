@@ -10,6 +10,8 @@ be served: certified answer, abstention, or a refusal with a code.
   `[DEGRADED:<code>]`. Exit 0 means the command served results without abstaining. Exit 4 means
   the search abstained. A dependency failure can still refuse with exit 5.
 - `search-certified`: an answer (exit 0) or an abstention (exit 4). Needs a certified calibration.
+- `search-memo-scope`: a hit carries its memo's `scope:` line, as `rule_scope` over MCP and as a
+  `scope:` line on the command line.
 
 ## Reach it
 
@@ -20,7 +22,7 @@ Run `recall search "<question>"` against the store, optionally with `RECALL_TRUS
 The nightly walk drives the steps below through `control_recall.py` and checks each end state (`walk.py`). This block runs the feature's own tests and exits 0 when it works:
 
 ```verify
-python -m pytest -q tests/test_guards.py tests/test_evidence.py tests/test_evidence_textual_compact.py tests/test_strict_trust_search.py tests/test_answerability.py tests/test_delivery_record.py tests/test_vision_rerank.py
+python -m pytest -q tests/test_guards.py tests/test_evidence.py tests/test_evidence_textual_compact.py tests/test_strict_trust_search.py tests/test_answerability.py tests/test_delivery_record.py tests/test_vision_rerank.py tests/test_rule_scope_search.py
 ```
 
 - **Strict refusal.** Run `search --run <run> "how long do pricing snapshot cache entries live"`.
@@ -29,6 +31,12 @@ python -m pytest -q tests/test_guards.py tests/test_evidence.py tests/test_evide
 - **Development ranking.** Add `--development`. `exit` is 0, `code` is the degradation code, and
   `rows` lists up to five results with `state`, `conf`, `cos` and `source`. An `ok` row printed as
   `ok?` keeps the state `ok` and adds `unconfirmed`: no near-miss coverage stands behind it.
+- **Memo scope.** Run `write-memo --run <run> handbook_sitemap.md` with a text that opens with a front
+  matter block holding `scope: "The docs monorepo only."`, then `refresh --run <run>`. Run
+  `mcp --run <run> --development recall_search` with a query for the memo's rule: its hit's
+  `rule_scope` is the text, and every other hit's is null. Run `search --run <run> --development`
+  with the same query: `stdout` in its evidence file has `scope: The docs monorepo only.` once, under
+  that hit.
 - **Certified answer and abstention.** Unreachable with `hashing`. Prerequisite: a run launched with
   a real embedder where embedding is allowed. The vetted queries for that run are in
   `recall/quickstart.py` `DEMO_QUERIES`; the third must abstain.

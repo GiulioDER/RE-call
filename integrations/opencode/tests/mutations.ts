@@ -247,6 +247,12 @@ export const ROWS: Row[] = [
     ["RENDER-TRUTHY", "if (isMapping(v)) return Object.keys(v).length > 0;", "", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
     ["RENDER-PYSTR", 'if (v === true) return "True";', 'if (v === true) return "true";', "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
     ["RENDER-VALIDITY", 'parts.join(", ")', 'parts.join("; ")', "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
+    ["RENDER-SCOPE-CITABLE", "      lines.push(...scopeLines(h));\n    }\n  } else {", "    }\n  } else {", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
+    ["RENDER-SCOPE-RETIRED", "      lines.push(...scopeLines(h));\n    }\n  }\n  return", "    }\n  }\n  return", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
+    ["RENDER-SCOPE-CLIPPED", "? oneLine(hit.rule_scope)", "? clip(hit.rule_scope)", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
+    ["RENDER-SCOPE-ONE-LINE", "? oneLine(hit.rule_scope)", "? pyStrip(hit.rule_scope)", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
+    ["RENDER-SCOPE-NOT-TEXT", "typeof hit.rule_scope === \"string\" ?", "pyTruthy(hit.rule_scope) ?", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
+    ["RENDER-SCOPE-BLANK", "return stated ?", "return typeof hit.rule_scope === \"string\" ?", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
   ].map(([id, find, replace, assertion]) => ({
     id: id!, assertion: assertion!, file: "src/render.ts", find: find!, replace: replace!,
     test: "tests/unit/render.test.ts", name: "renderSearch: every fixture renders byte-identically",
