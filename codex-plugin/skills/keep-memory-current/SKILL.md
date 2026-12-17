@@ -41,6 +41,10 @@ wiring, never as permission to kill by command line or age.
 A memo that records only the conclusion cannot be retired later. Write the fact, why it is true,
 how to apply it, and what it cost to learn — the hour, outage, or wrong release.
 
+If the memo's main rule or finding holds only in some place, add `scope:` to the front matter: where
+it applies, and the nearest place someone might wrongly apply it. Leave it out when you know of no
+limit. Do not repeat the topic, and do not use it for limits of a side detail or for status.
+
 ### Delete what turns out to be wrong
 
 A stale memory is worse than an absent one. Prefer correcting it in place and say that it was

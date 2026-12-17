@@ -48,6 +48,10 @@ true, how to apply it, and the evidence or failure that made it worth recording.
 use a new memo with `supersedes` when a fact changes, and never write secrets, credentials, tokens,
 or customer data into memory.
 
+If the memo's main rule or finding holds only in some place, add `scope:` to the front matter: where
+it applies, and the nearest place someone might wrongly apply it. Leave it out when you know of no
+limit. Do not repeat the topic, and do not use it for limits of a side detail or for status.
+
 After writing a memo, run the configured RE-call refresh. Verify retrieval with a distinctive phrase
 from the memo; a file on disk or a row count alone does not prove that the next session can find it.
 If refresh refuses, reports a stale corpus, or lacks a capability, report that state and do not
