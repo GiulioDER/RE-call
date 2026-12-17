@@ -527,8 +527,8 @@ class SQLiteMaterializationOutbox:
             if tenant_id != self.tenant_id:
                 raise ValueError("outbox tenant mismatch")
             check_claim_limit(limit)
-            moment = _as_utc(kwargs.get("now") or datetime.now(UTC)).astimezone(UTC)
             with _immediate_transaction(self._conn):
+                moment = _as_utc(kwargs.get("now") or datetime.now(UTC)).astimezone(UTC)
                 params: list[Any] = [self.tenant_id]
                 where = "tenant_id = ? AND status IN ('pending', 'failed', 'processing')"
                 if event_id is not None:

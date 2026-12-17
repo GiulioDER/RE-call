@@ -6651,6 +6651,25 @@ tests = [
 recorded = "2026-12-17"
 
 [[proof]]
+id = "fact-ledger-redaction-holds-every-delivery-for-the-rebuild"
+label = "an erase locks every delivery of the tenant before it rebuilds the current facts"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor.redact"
+find = '''
+            _rebuild_pg_current_facts(conn, self.tenant_id)
+            # Migration 0029's function does not touch them. Last: it locks every delivery until the commit.
+            _clear_delivery_errors(conn, self.tenant_id, "%s")
+'''
+replace = '''
+            _clear_delivery_errors(conn, self.tenant_id, "%s")
+            _rebuild_pg_current_facts(conn, self.tenant_id)
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_delivery_ends_while_an_erase_rebuilds_the_current_facts",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "fact-ledger-redaction-keeps-a-value-with-erased-cards"
 label = "a value whose cards an earlier redaction erased is never erased"
 target = "recall/fact_redaction.py"
@@ -6668,11 +6687,11 @@ label = "a redaction keeps the delivery error that quotes the erased value"
 target = "recall/fact_redaction.py"
 symbol = "PostgresFactRedactor.redact"
 find = '''
-            _clear_delivery_errors(conn, self.tenant_id, "%s")  # migration 0029's function does not touch them
-            _rebuild_pg_current_facts(conn, self.tenant_id)
+            # Migration 0029's function does not touch them. Last: it locks every delivery until the commit.
+            _clear_delivery_errors(conn, self.tenant_id, "%s")
 '''
 replace = '''
-            _rebuild_pg_current_facts(conn, self.tenant_id)
+            # Migration 0029's function does not touch them. Last: it locks every delivery until the commit.
 '''
 tests = [
     "tests/test_fact_outbox_erasure.py::test_a_forget_erases_every_delivery_error",
@@ -6698,6 +6717,26 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-redaction-leaves-a-waiting-delivery-unlocked"
+label = "an erase leaves a waiting delivery free to be claimed before it commits"
+target = "recall/fact_redaction.py"
+symbol = "_clear_delivery_errors"
+find = '''
+    if mark == "%s":
+        conn.execute(
+            f"SELECT count(*) FROM (SELECT 1 FROM {PostgresMaterializationOutbox.TABLE} "
+            "WHERE tenant_id = %s AND status <> 'applied' FOR NO KEY UPDATE) AS locked",
+            (tenant_id,),
+        )
+'''
+replace = ""
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_delivery_run_before_the_erase_commits_leaves_no_error_quoting_the_value",
+    "tests/test_fact_outbox_erasure.py::test_an_erase_withholds_the_error_of_a_claim_not_committed_yet",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "fact-ledger-redaction-marks-only-a-delivery-that-failed-before"
 label = "an erase does not mark the first delivery of an event"
 target = "recall/fact_redaction.py"
@@ -6712,6 +6751,22 @@ tests = [
     "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[first-delivery]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-redaction-rewrites-every-waiting-delivery"
+label = "an erase writes a new version of every waiting delivery only to lock it"
+target = "recall/fact_redaction.py"
+symbol = "_clear_delivery_errors"
+find = '''
+        f"WHERE tenant_id = {mark} AND (last_error IS NOT NULL OR status = 'processing')",
+'''
+replace = '''
+        f"WHERE tenant_id = {mark} AND (last_error IS NOT NULL OR status <> 'applied')",
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_erase_does_not_rewrite_a_waiting_event_without_an_error",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "fact-ledger-redaction-skips-superseded-values"
@@ -7287,6 +7342,24 @@ replace = '''
 '''
 tests = [
     "tests/test_fact_outbox_erasure.py::test_a_lite_error_of_another_delivery_in_flight_is_withheld_once",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-claim-leases-from-before-its-wait"
+label = "a SQLite claim reads the clock before it waits for the write lock, so the wait is taken out of its lease"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.claim"
+find = '''
+            with _immediate_transaction(self._conn):
+                moment = _as_utc(kwargs.get("now") or datetime.now(UTC)).astimezone(UTC)
+'''
+replace = '''
+            moment = _as_utc(kwargs.get("now") or datetime.now(UTC)).astimezone(UTC)
+            with _immediate_transaction(self._conn):
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_lease_starts_when_a_waiting_sqlite_claim_gets_the_file",
 ]
 recorded = "2026-12-17"
 
@@ -14622,6 +14695,18 @@ find = "            require_secure_dsn(controller_dsn)"
 replace = "            pass"
 tests = ["tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[rebuild]", "tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[reconcile]", "tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[erase]"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "provenance-controller-claims-with-a-time-read-before-the-wait"
+label = "a controller on the wall clock passes its claim a time read before the claim waits for the outbox"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._delivered"
+find = "                        now=self._set_time(),\n"
+replace = "                        now=self.now(),\n"
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_controller_without_a_set_clock_keeps_the_whole_lease_of_a_claim_that_waited",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "provenance-current-adds-a-ledger-to-another-file"

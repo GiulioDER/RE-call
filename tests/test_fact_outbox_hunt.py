@@ -14,6 +14,7 @@ import pytest
 from psycopg.conninfo import make_conninfo
 from psycopg.types.json import Jsonb
 
+from recall import fact_ledger_local, provenance_controller
 from recall.fact_events import FactEvent
 from recall.fact_ledger import (
     InMemoryMaterializationOutbox,
@@ -25,7 +26,13 @@ from recall.fact_ledger import (
 )
 from recall.fact_ledger_records import _event_to_payload
 from recall.provenance_cards import PostgresEvidenceCardStore
-from recall.provenance_controller import DecisionCode, FactApplicationRequest, ProvenanceController
+from recall.provenance_controller import (
+    DecisionCode,
+    EvidenceCardStore,
+    FactApplicationRequest,
+    InMemoryFactLedger,
+    ProvenanceController,
+)
 from recall.provenance_ledger import FactMaterializationOutbox, MaterializationRecovery
 from tests.conftest import TEST_DSN, requires_db
 from tests.test_fact_ledger_requests import _wait_until_blocked
@@ -186,6 +193,74 @@ def test_only_the_token_of_a_live_lease_reads_the_stored_event(
     outbox.mark_applied(tenant_id=tenant, event_id=event_id, lease_token=second.lease_token)
     finished = outbox.leased_event(event_id, second.lease_token)
     assert (unclaimed, held, taken_over, finished) == (None, first, None, None)
+
+
+def _clock_moved_by_each_lock_wait(monkeypatch: pytest.MonkeyPatch, waiting: SQLiteMaterializationOutbox) -> list[datetime]:
+    """Make the wall clock of the outbox and the controller gain 12 seconds at each write lock `waiting` takes."""
+    clock = [NOW]
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return clock[0].astimezone(tz)
+
+    def _wait_for_the_lock(statement: str) -> None:
+        if statement == "BEGIN IMMEDIATE":
+            clock[0] += timedelta(seconds=12)
+
+    for module in (fact_ledger_local, provenance_controller):
+        monkeypatch.setattr(module, "datetime", _Clock)
+    waiting._conn.set_trace_callback(_wait_for_the_lock)
+    return clock
+
+
+def test_a_lease_starts_when_a_waiting_sqlite_claim_gets_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wait for the write lock longer than the lease leaves the whole lease, so no second worker gets the event.
+
+    See red_proofs.toml#fact-ledger-sqlite-outbox-claim-leases-from-before-its-wait.
+    """
+    path = str(tmp_path / "outbox.sqlite")
+    with (
+        SQLiteMaterializationOutbox(path, tenant_id="tenant-a", lease_seconds=10) as waiting,
+        SQLiteMaterializationOutbox(path, tenant_id="tenant-a", lease_seconds=10) as other,
+    ):
+        waiting.enqueue(_event())
+        clock = _clock_moved_by_each_lock_wait(monkeypatch, waiting)
+        claimed = [[event.event_id for event in outbox.claim(tenant_id="tenant-a")] for outbox in (waiting, other)]
+    assert (clock[0] - NOW, claimed) == (timedelta(seconds=12), [["event-a"], []])
+
+
+def test_a_controller_without_a_set_clock_keeps_the_whole_lease_of_a_claim_that_waited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No second worker gets the event while the controller delivers it.
+
+    See red_proofs.toml#provenance-controller-claims-with-a-time-read-before-the-wait.
+    """
+    path, claim = str(tmp_path / "outbox.sqlite"), fact("team:platform")
+    evidence = card(claim)
+    cards = EvidenceCardStore()
+    cards.put([evidence])
+    with (
+        SQLiteMaterializationOutbox(path, tenant_id="tenant-a", lease_seconds=10) as waiting,
+        SQLiteMaterializationOutbox(path, tenant_id="tenant-a", lease_seconds=10) as other,
+    ):
+        taken: list[tuple[FactEvent, ...]] = []
+
+        class _SecondWorkerDuringDelivery:
+            def materialize(self, event: FactEvent) -> None:
+                taken.append(other.claim(tenant_id="tenant-a"))
+
+        controller = ProvenanceController(
+            tenant_id="tenant-a", generation_id="gen-a", cards=cards, ledger=InMemoryFactLedger(),
+            source_digest_for=lambda _card: "digest", materializer=_SecondWorkerDuringDelivery(),
+            materialization_outbox=waiting,
+        )
+        _clock_moved_by_each_lock_wait(monkeypatch, waiting)
+        decision = controller.apply_fact(FactApplicationRequest(claim, (evidence.card_id,), "r-1"))
+    assert (taken, decision.code) == ([()], DecisionCode.APPLIED)
 
 
 class _WithoutLeasedEvent(InMemoryMaterializationOutbox):

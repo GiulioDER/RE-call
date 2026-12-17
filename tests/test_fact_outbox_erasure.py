@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
@@ -229,6 +230,16 @@ def _read_retracted(pg: Backend) -> FactEvent:
     return event
 
 
+def _until_done_or_blocked_by(pid: int, work: Future[Any]) -> None:
+    with psycopg.connect(TEST_DSN, autocommit=True) as observer:
+        deadline = monotonic() + 10
+        while not work.done() and observer.execute(
+            "SELECT 1 FROM pg_stat_activity WHERE %s = ANY(pg_blocking_pids(pid))", (pid,)
+        ).fetchone() is None:
+            assert monotonic() < deadline, f"the work neither finished nor waited for backend {pid}"
+            wait([work], timeout=0.02)
+
+
 @requires_db
 @pytest.mark.parametrize("read", [
     pytest.param(_read_asserted, id="asserted"),
@@ -256,17 +267,12 @@ def test_an_enqueue_waits_for_the_erase_of_its_fact(
         rebuild(conn, tenant_id)
 
     monkeypatch.setattr(fact_redaction, "_rebuild_pg_current_facts", paused)
-    with ThreadPoolExecutor(2) as pool, psycopg.connect(TEST_DSN, autocommit=True) as observer:
+    with ThreadPoolExecutor(2) as pool:
         try:
             erase = pool.submit(_erase_tenant, pg)
             assert rewritten.wait(20), "the erase did not reach its rebuild"
             queued = pool.submit(_refusal, _pg_queue(pg), stale)
-            deadline = monotonic() + 10
-            while not queued.done() and observer.execute(
-                "SELECT 1 FROM pg_stat_activity WHERE %s = ANY(pg_blocking_pids(pid))", (pids[0],)
-            ).fetchone() is None:
-                assert monotonic() < deadline, "the enqueue neither finished nor waited for the erase"
-                wait([queued], timeout=0.02)
+            _until_done_or_blocked_by(pids[0], queued)
         finally:
             release.set()
         erase.result(30)
@@ -915,6 +921,111 @@ def test_an_erase_withholds_the_error_of_another_delivery_in_flight(pg: Backend)
     )
 
     assert _row(pg, city.event_id)["last_error"] == outbox.ERASED_IN_DELIVERY
+
+
+@requires_db
+def test_a_delivery_run_before_the_erase_commits_leaves_no_error_quoting_the_value(
+    pg: Backend, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The event never failed and waits when the erase clears the errors.
+
+    Red proof: `red_proofs.toml#fact-ledger-redaction-leaves-a-waiting-delivery-unlocked`."""
+    _apply(pg, DOOR, "a.md")
+    _apply(pg, CITY, "k.md")
+    outbox = _pg_queue(pg)
+    city = _event(pg, "k.md")
+    outbox.enqueue(city)
+    recovery = MaterializationRecovery(
+        tenant_id=pg.tenant, outbox=outbox, materializer=_Refusing(city.event_id, lambda: None),
+    )
+    clear = fact_redaction._clear_delivery_errors
+    delivered: list[int] = []
+
+    def clear_then_deliver(conn: Any, tenant_id: str, mark: str) -> None:
+        clear(conn, tenant_id, mark)
+        delivered.append(recovery.run_once())
+
+    monkeypatch.setattr(fact_redaction, "_clear_delivery_errors", clear_then_deliver)
+    assert forget_memory(pg.store, ["a.md"]).facts_redacted == 1
+
+    error = _row(pg, city.event_id)["last_error"]
+    assert delivered == [0] and "4512" not in str(error), f"the outbox holds the erased value: {error}"
+
+
+@requires_db
+def test_a_delivery_ends_while_an_erase_rebuilds_the_current_facts(
+    pg: Backend, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The erase does not hold the row of an event it does not rewrite while it rebuilds.
+
+    Red proof: `red_proofs.toml#fact-ledger-redaction-holds-every-delivery-for-the-rebuild`."""
+    _apply(pg, DOOR, "a.md")
+    _apply(pg, CITY, "k.md")
+    outbox = PostgresMaterializationOutbox(TEST_DSN, tenant_id=pg.tenant, statement_timeout_ms=1500)
+    city = _event(pg, "k.md")
+    outbox.enqueue(city)
+    [held] = outbox.claim(tenant_id=pg.tenant, event_id=city.event_id)
+    rebuild = fact_redaction._rebuild_pg_current_facts
+    outcomes: list[str] = []
+
+    def deliver_then_rebuild(conn: Any, tenant_id: str) -> None:
+        try:
+            outbox.mark_applied(tenant_id=pg.tenant, event_id=city.event_id, lease_token=held.lease_token)
+            outcomes.append("applied")
+        except psycopg.errors.QueryCanceled as error:
+            outcomes.append(repr(error))
+        rebuild(conn, tenant_id)
+
+    monkeypatch.setattr(fact_redaction, "_rebuild_pg_current_facts", deliver_then_rebuild)
+    assert forget_memory(pg.store, ["a.md"]).facts_redacted == 1
+
+    assert outcomes == ["applied"], f"the delivery waited for the erase: {outcomes}"
+    assert _row(pg, city.event_id)["status"] == "applied"
+
+
+@requires_db
+def test_an_erase_withholds_the_error_of_a_claim_not_committed_yet(
+    pg: Backend, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-redaction-leaves-a-waiting-delivery-unlocked`."""
+    _apply(pg, DOOR, "a.md")
+    _apply(pg, CITY, "k.md")
+    outbox = _pg_queue(pg)
+    city = _event(pg, "k.md")
+    outbox.enqueue(city)
+    with ThreadPoolExecutor(1) as pool, outbox._connect() as conn:
+        with conn.transaction():
+            with monkeypatch.context() as patch:
+                patch.setattr(outbox._connections, "borrow", lambda: nullcontext(conn))
+                [held] = outbox.claim(tenant_id=pg.tenant, event_id=city.event_id)
+            erase = pool.submit(forget_memory, pg.store, ["a.md"])
+            _until_done_or_blocked_by(conn.info.backend_pid, erase)
+        assert erase.result(30).facts_redacted == 1
+    outbox.mark_failed(
+        tenant_id=pg.tenant, event_id=city.event_id, error=OTHERS_ERROR, lease_token=held.lease_token,
+    )
+
+    assert _row(pg, city.event_id)["last_error"] == outbox.ERASED_IN_DELIVERY
+
+
+@requires_db
+def test_an_erase_does_not_rewrite_a_waiting_event_without_an_error(pg: Backend) -> None:
+    """Red proof: `red_proofs.toml#fact-ledger-redaction-rewrites-every-waiting-delivery`."""
+    _apply(pg, DOOR, "a.md")
+    _apply(pg, CITY, "k.md")
+    _pg_queue(pg).enqueue(_event(pg, "k.md"))
+
+    def versions() -> list[tuple[Any, ...]]:
+        with _pg_queue(pg)._connect() as conn:
+            return conn.execute(
+                "SELECT ctid::text, xmin::text FROM recall_fact_materialization_outbox WHERE tenant_id = %s", (pg.tenant,)
+            ).fetchall()
+
+    before = versions()
+    assert forget_memory(pg.store, ["a.md"]).facts_redacted == 1
+
+    after = versions()
+    assert len(before) == 1 and after == before, f"the erase rewrote the waiting event: {before}, then {after}"
 
 
 def test_a_lite_error_of_another_delivery_in_flight_is_withheld_once(lite: Backend) -> None:

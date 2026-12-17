@@ -324,6 +324,9 @@ the value. The transaction therefore leaves a fixed note as the error of every e
 claimed, and `mark_failed` keeps the note instead of the error it is given, even when the delivery itself began after
 the erase. `mark_applied` and the next claim of the event remove the note, so a later failure is recorded
 as usual. A worker of RE-call 0.18.0 or earlier overwrites the note: stop it before the erase.
+On PostgreSQL one window remains: an event queued while the erase is committing, and delivered before that
+commit, can still record an error that quotes the value. The tenant's next forget that erases something
+clears it.
 
 A lite redaction deletes, in its own transaction, every queued event of the tenant in a
 `SQLiteMaterializationOutbox` kept in the store's own file that the rewritten ledger does not hold
@@ -346,8 +349,11 @@ since it can no longer be told from one an earlier erase left behind, and so doe
 outbox in the file of the ledger it serves.
 
 A RE-call process of 0.18.0 or earlier that has the file open during an erase can queue an erased
-event again, or write a cleared error back: stop such processes first, or repeat the same erase after
-them.
+event again, or write a cleared error back: stop such processes first. Repeating the same erase after
+them drops an event that was queued again. An error written back is cleared by the tenant's next forget
+that erases something (a value or an evidence card) or drops a queued event, but not by a repeated
+forget that finds nothing to erase or drop.
+`recall provenance erase --yes` clears it too, and erases every fact value of the tenant for good.
 
 A lite erase by 0.18.0 or earlier left the queued events as they were. Any later forget of the tenant
 drops them: repeat an earlier one, whose memo may be gone. Do not run the tenant erase only for this,

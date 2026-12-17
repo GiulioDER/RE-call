@@ -476,7 +476,18 @@ def _pg_row(row: Sequence[Any]) -> LedgerRow:
 
 def _clear_delivery_errors(conn: Any, tenant_id: str, mark: str) -> None:
     """Clear the materializer error of each of the tenant's deliveries; `mark` is the driver's
-    placeholder. An event in delivery gets a note, so that the error it may still raise is not recorded."""
+    placeholder. An event in delivery gets a note, so that the error it may still raise is not recorded.
+
+    PostgreSQL locks the waiting events too: until the erase commits, a delivery could still read the
+    erased value, so no claim may start. The lock is a statement of its own because the update then
+    reads a new snapshot, which holds a claim the lock waited for, and rewrites no waiting event
+    without an error. SQLite's write transaction already excludes every claim."""
+    if mark == "%s":
+        conn.execute(
+            f"SELECT count(*) FROM (SELECT 1 FROM {PostgresMaterializationOutbox.TABLE} "
+            "WHERE tenant_id = %s AND status <> 'applied' FOR NO KEY UPDATE) AS locked",
+            (tenant_id,),
+        )
     conn.execute(
         f"UPDATE {PostgresMaterializationOutbox.TABLE} "
         f"SET last_error = CASE WHEN status = 'processing' THEN {mark} END "
@@ -599,8 +610,9 @@ class PostgresFactRedactor:
                     Jsonb(list(plan.needles)), everything,
                 ),
             ).fetchone()
-            _clear_delivery_errors(conn, self.tenant_id, "%s")  # migration 0029's function does not touch them
             _rebuild_pg_current_facts(conn, self.tenant_id)
+            # Migration 0029's function does not touch them. Last: it locks every delivery until the commit.
+            _clear_delivery_errors(conn, self.tenant_id, "%s")
         counts = dict(row[0]) if row and isinstance(row[0], Mapping) else {}
         return RedactionReport(
             facts_redacted=plan.facts,
