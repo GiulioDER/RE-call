@@ -502,7 +502,7 @@ the same drift test diffs this table against the `@mcp.tool` registrations:
 
 | Tool | Purpose |
 |---|---|
-| `recall_search` | Search trusted memory. On an abstention, consult `reason` for the cause. Each hit's `indexed_via` names the channel its source first entered the index through (`cli_index`, `recall_index`, `recall_ingest`, `recall_remember`, `folder_refresh`), kept across a re-index; null for a source indexed before it was recorded or by a generation build. On a lite server with `RECALL_INDEX_ROOT`, successful `recall_search` and `recall_evidence` replies can list up to three write-time proposals in `pending_supersessions`. The MCP error payload can also carry `pending_supersessions` when `error` is `trust_refusal`. Retrieval remains refused in that case. Each proposal gives its `claim`, both memo names, and evidence excerpts from the currently indexed versions. Local review is available without a source policy. Use `recall_decide_supersession` if offered, or have the person run `recall lite review list` against the same store. See [SECURITY_MODEL.md](SECURITY_MODEL.md). In the full response, a hit from an image memory can carry `image` (the `object_uri`, `content_digest`, `media_type` and `byte_size` of its original) beside its text. A null `image` means this response supplies no original reference. The optional `image` argument, a base64 data URL of a JPEG, PNG or WebP, searches with that image together with `query`; a search with an image that reaches no tenant holding images is refused ([MULTIMODAL.md](MULTIMODAL.md)). |
+| `recall_search` | Search trusted memory. On an abstention, consult `reason` for the cause. Each hit's `indexed_via` names the channel its source first entered the index through (`cli_index`, `recall_index`, `recall_ingest`, `recall_remember`, `folder_refresh`), kept across a re-index; null for a source indexed before it was recorded or by a generation build. Each hit's `rule_scope` is its author's statement of where the memory applies; null when the author stated none, which does not mean the memory applies everywhere ([Memo scope](#memo-scope)). On a lite server with `RECALL_INDEX_ROOT`, successful `recall_search` and `recall_evidence` replies can list up to three write-time proposals in `pending_supersessions`. The MCP error payload can also carry `pending_supersessions` when `error` is `trust_refusal`. Retrieval remains refused in that case. Each proposal gives its `claim`, both memo names, and evidence excerpts from the currently indexed versions. Local review is available without a source policy. Use `recall_decide_supersession` if offered, or have the person run `recall lite review list` against the same store. See [SECURITY_MODEL.md](SECURITY_MODEL.md). In the full response, a hit from an image memory can carry `image` (the `object_uri`, `content_digest`, `media_type` and `byte_size` of its original) beside its text. A null `image` means this response supplies no original reference. The optional `image` argument, a base64 data URL of a JPEG, PNG or WebP, searches with that image together with `query`; a search with an image that reaches no tenant holding images is refused ([MULTIMODAL.md](MULTIMODAL.md)). |
 | `recall_evidence` | Return evidence for a query. When query-aware packing is enabled, ordinal neighbour lookups stop once the remaining allowance falls below the minimum needed to pack an item. See [Query-aware evidence packing](PRODUCTION.md#query-aware-evidence-packing). |
 | `recall_current_facts` | Read the current structured fact projection. Each fact names its memos in `sources`; values that disagree with no supersession between their memos are listed under `contested`. `served_state` is `ok`, `degraded` (a check against the served memos failed and `served_lookups_failed` names it: after `admission` or `content` stated facts may be missing, after `presence` or `supersession` a listed fact may be retired or no longer served) or `unchecked` (a store with no such lookup). A lite store records the facts its memos state in `recall_graph` frontmatter whenever it indexes them, from the folders it refreshes, or the prefixes `RECALL_STATED_FACT_SOURCES` names (`none` turns it off). A PostgreSQL tenant records them only where that variable names places (a URI such as `s3://bucket/corpus/memory`, an absolute path, or a path under `RECALL_INDEX_ROOT`, matched against each memo's source), when a generation is promoted or rolled back, when the legacy table is indexed, and on `recall generation stated-facts`. Set the variable in the process that promotes and in the one that serves, since the rule is applied again when facts are read; with it on, a memo it admits that supersedes another memo also retires that memo's applied facts. Uploads never state. With `subject` (and optionally `predicate`) it lists only that subject's facts and contested groups, matched ignoring case and spacing, plus `similar_subjects`: subjects whose names contain or are contained in it, so a writer can reuse an existing key's exact spelling. Each fact and contested value carries `observations`, the latest three live observations of its key; a fact a live captured observation refutes is not served and is listed under `refuted` with `refuted_by`, the observation that retired it. |
 | `recall_apply_fact` | Apply a reviewed structured fact through the provenance controller. Scope `recall:fact_write`, which `recall:write` does not imply. A claim that a live captured observation of its key contradicts is refused `CONTRADICTS_OBSERVATION`, and the refusal is not recorded; a refuted value does not conflict with its successor, so the measured value can be applied without a supersession link. |
@@ -664,6 +664,54 @@ also why the rejection ledger is keyed by them.
 Authentication, tenant isolation, and transport modes are documented in [AUTH.md](AUTH.md).
 Reasoning policy and operational behavior are documented in
 [REASONING_OPERATIONS.md](REASONING_OPERATIONS.md).
+
+## Memo scope
+
+A memo's author can say where its rule applies, in one `scope:` line of the front matter:
+
+```markdown
+---
+name: handbook-sitemap
+scope: "The docs monorepo only. Not for repositories whose build output sits at the top level."
+---
+```
+
+RE-call stores the text on every chunk of the memo as `rule_scope` and returns it with every search
+hit from that memo, whichever chunk matched. The written and served names differ because
+`recall_search` already has a `scope` argument, which is something else: the request scope used for
+routing.
+
+| Where | What it shows |
+|---|---|
+| `recall_search`, full answer | `rule_scope` on every hit, null when there is none |
+| `recall_search`, compact assistant answer | `rule_scope` only on a hit that has one |
+| OpenCode and Hermes plugins | a `Scope:` line under a hit that has one |
+| `recall search` | a `scope:` line under a hit that has one |
+| LangChain and LlamaIndex adapters | `rule_scope` in the metadata; LlamaIndex leaves it out of the text it embeds |
+
+`recall_evidence` does not return it. The scope changes no ranking, verdict, confidence, chunk text
+or vector. RE-call does not judge whether a question falls inside it; the reader does.
+
+The line follows these rules:
+
+- It is at the top level of the front matter of a markdown file. An indented `scope:` belongs to
+  another key and is ignored.
+- It is written on one line, and the text holds 1 to 500 characters once its quotes and escapes are
+  read and the spaces around it are removed.
+- The value is plain, double-quoted or single-quoted. Inside double quotes the only escapes are `\"`
+  for a quote and `\\` for a backslash. Inside single quotes, two single quotes mean one.
+- A YAML comment is not removed. After a plain or single-quoted value it is kept as part of the text,
+  the single quotes included. After a double-quoted value it makes the line bad.
+
+A bad line is left out whole, never shortened. The memo is still indexed, and a warning names the
+file and the reason. A line is bad when:
+
+- it is empty, too long, written twice or continued on the next line;
+- its double quote does not close at the end of the line, or single quotes hold a lone single quote;
+- it holds another escape inside double quotes, a control character or a line separator.
+
+The text is untrusted, like the rest of the memo: see
+[SECURITY_MODEL.md](SECURITY_MODEL.md#a-memos-scope-is-untrusted-text).
 
 ## Stability Boundary
 
