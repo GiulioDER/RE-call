@@ -4521,12 +4521,22 @@ tests = ["tests/test_security_hardening.py::test_a_uri_password_is_scrubbed_afte
 recorded = "2026-12-11"
 
 [[proof]]
+id = "dsn-scrub-uri-query-classifies-tls-passphrase"
+label = "the URI classifier omits the TLS private-key passphrase option"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "        if equals and unquote(key) in (\"password\", \"sslpassword\"):\n"
+replace = "        if equals and unquote(key) == \"password\":\n"
+tests = ["tests/test_secret_redactors.py::test_uri_dsn_collector_identifies_tls_passphrase"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "dsn-scrub-uri-query-key-decoded"
 label = "a URI query key is compared undecoded, though libpq reads pass%77ord as password"
 target = "recall/dsn_security.py"
 symbol = "_uri_passwords"
-find = "        if equals and unquote(key) == \"password\":\n"
-replace = "        if equals and key == \"password\":\n"
+find = "        if equals and unquote(key) in (\"password\", \"sslpassword\"):\n"
+replace = "        if equals and key in (\"password\", \"sslpassword\"):\n"
 tests = ["tests/test_security_hardening.py::test_a_uri_query_password_under_an_encoded_key_is_scrubbed"]
 recorded = "2026-12-11"
 

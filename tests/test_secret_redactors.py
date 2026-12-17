@@ -187,6 +187,14 @@ def _discovered() -> set[str]:
     return found
 
 
+def test_uri_dsn_collector_identifies_tls_passphrase() -> None:
+    """Cites red_proofs.toml#dsn-scrub-uri-query-classifies-tls-passphrase."""
+    from recall.dsn_security import _uri_passwords
+
+    dsn = "postgresql://example.invalid/recall?sslpassword=sample-value"
+    assert _uri_passwords(dsn) == ["sample-value"]
+
+
 def test_every_redactor_is_registered() -> None:
     covered = {name for _call, _kinds, names in REDACTORS.values() for name in names}
     unregistered = sorted(_discovered() - covered - set(NOT_CREDENTIAL))
