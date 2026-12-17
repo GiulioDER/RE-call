@@ -291,8 +291,8 @@ def test_graph_first_forwards_security_context_and_hides_unscoped_graph(monkeypa
 
 def test_reasoning_proposals_receive_an_authorized_graph(monkeypatch):
     chunks = (
-        Chunk("public", "public/memo.md", "public text", {"file": "memo.md"}),
-        Chunk("secret", "secret/memo.md", "secret text", {"file": "memo.md"}),
+        Chunk("public", "public/memo.md", "public text", {"file": "public/memo.md"}),
+        Chunk("secret", "secret/memo.md", "secret text", {"file": "secret/memo.md"}),
     )
     graph = build_reasoning_graph(
         chunks,

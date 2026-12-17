@@ -730,6 +730,8 @@ class _ReasoningQueryProviders:
                         else None
                     ),
                 ),
+                security_policy=self.security_policy,
+                access_context=self.access_context,
             )
         return _authorized_graph(self.store, graph, self.security_policy, self.access_context)
 

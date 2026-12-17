@@ -45,6 +45,8 @@ def _authorized_proposals(
             policy_fingerprint=graph_projection._combined_graph_policy_fingerprint(
                 security_policy=security_policy
             ),
+            security_policy=security_policy,
+            access_context=access_context,
         ),
         security_policy,
         access_context,

@@ -16,8 +16,10 @@ from __future__ import annotations
 from recall_mcp import graph_projection as _s5b_graph_projection
 from recall_mcp import reasoning_engine as _s5b_reasoning_engine
 
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from datetime import datetime
 from pathlib import Path
 import threading
 
@@ -26,8 +28,11 @@ import pytest
 import recall_mcp.service as service
 from recall.lite import LiteStore
 from recall.reasoning_graph import build_reasoning_graph
+from recall.scope import Scope
+from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.types import Chunk
 from recall_mcp.service import reasoning_projection
+from tests.conftest import requires_db
 
 
 class _Readiness:
@@ -109,6 +114,81 @@ def test_reasoning_projection_keeps_lite_generation(tmp_path: Path) -> None:
         result = reasoning_projection(store)
 
         assert result.generation_id == store.generation_id
+
+
+def test_reasoning_projection_reads_the_authorized_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#reasoning-projection-reads-authorized-corpus"""
+    policy = SourceSecurityPolicy((SourceRule("notes", classification="public"),))
+    access = AccessContext("reader", "acme", clearance="public")
+    scopes: list[Scope] = []
+    timed_reader = "iter_scoped_chunks_with_times"
+    reader_name = timed_reader if hasattr(LiteStore, timed_reader) else "iter_scoped_chunks"
+    read = getattr(LiteStore, reader_name)
+
+    def track_read(
+        store: LiteStore, scope: Scope, *, include_text: bool = True,
+    ) -> Iterator[Chunk | tuple[Chunk, datetime | None]]:
+        scopes.append(scope)
+        return read(store, scope, include_text=include_text)
+
+    monkeypatch.setattr(LiteStore, reader_name, track_read)
+    with LiteStore(tmp_path / "memory.db", dim=2, tenant="acme") as store:
+        row = Chunk(
+            id="plan",
+            source=(tmp_path / "notes" / "plan.md").as_posix(),
+            text="A project plan.",
+            metadata={"file": "notes/plan.md", "security_policy_digest": policy.digest},
+        )
+        store.upsert([row], [[1.0, 0.0]])
+
+        result = reasoning_projection(store, security_policy=policy, access_context=access)
+
+        assert result.generation_id == store.generation_id
+        assert result.node_count == 2
+        assert scopes == [policy.scope_for(access)]
+
+
+@pytest.mark.parametrize("backend", ["lite", pytest.param("pg", marks=requires_db)])
+def test_reasoning_projection_keeps_authorized_supersession_dates(
+    tmp_path: Path, request: pytest.FixtureRequest, backend: str,
+) -> None:
+    """red_proofs.toml#reasoning-projection-keeps-authorized-supersession-dates"""
+    policy = SourceSecurityPolicy((SourceRule("notes", classification="public"),))
+    original = Chunk(
+        "original",
+        "notes/original.md",
+        "The original plan.",
+        {"file": "notes/original.md", "security_policy_digest": policy.digest},
+    )
+    replacement = Chunk(
+        "replacement",
+        "notes/replacement.md",
+        "The revised plan.",
+        {
+            "file": "notes/replacement.md",
+            "security_policy_digest": policy.digest,
+            "supersedes": "original.md",
+        },
+    )
+    manager = (
+        LiteStore(tmp_path / "memory.db", dim=2)
+        if backend == "lite"
+        else nullcontext(request.getfixturevalue("make_store")(2))
+    )
+    with manager as store:
+        access = AccessContext("reader", store.tenant, clearance="public")
+        store.upsert([original, replacement], [[1.0, 0.0], [1.0, 0.0]])
+        dates = {chunk.id: first_write for chunk, first_write in store.iter_chunks_with_times()}
+        replacement_date = dates[replacement.id]
+        assert replacement_date is not None
+
+        graph = _s5b_graph_projection._store_graph(
+            store, include_text=False, security_policy=policy, access_context=access,
+        )
+
+        assert [edge.asserted_at for edge in graph.authored_edges] == [replacement_date]
 
 
 def test_a_second_call_with_the_same_generation_does_not_reproject(projector_spy) -> None:
