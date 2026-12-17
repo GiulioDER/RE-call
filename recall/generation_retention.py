@@ -30,6 +30,7 @@ from recall.generation_types import (
 )
 from recall.lineage import IndexManifestV1
 from recall.observability import get_logger
+from recall.store_sparse import _lock_sparse_writes
 from recall.supersession_records import pg_delete_removals, pg_record_removals
 from recall.types import EvidenceCard
 
@@ -76,7 +77,9 @@ class GenerationRetentionMixin:
         @staticmethod
         def _source_lock(conn: psycopg.Connection, tenant_id: str, source_uri: str) -> None: ...
 
-        def _scrub_sparse_rows(self, conn: psycopg.Connection, chunk_ids: list[str]) -> None: ...
+        def _scrub_sparse_rows(
+            self, conn: psycopg.Connection, chunk_ids: list[str], chunk_table: str = ...
+        ) -> None: ...
 
     def forget(
         self, source_uri: str, *, legacy_table: str | None = None, withdraw: bool = False,
@@ -101,6 +104,8 @@ class GenerationRetentionMixin:
         collect = deleted_texts if erased_texts is not None else None
         event_id = _new_id("evt")
         with self._connect() as conn, conn.transaction():
+            # `_lock_sparse_writes` needs it: the scrub must see what committed while it waited.
+            conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
             self._source_lock(conn, self.tenant_id, source_uri)
             state, selected, manifests = self._forget_scope(conn)
             tombstones = self._tombstone_source(conn, source_uri, event_id, selected)
@@ -303,6 +308,7 @@ class GenerationRetentionMixin:
             "SELECT to_regclass(%s) IS NOT NULL", (legacy_table,)
         ).fetchone()
         if exists and exists[0]:
+            _lock_sparse_writes(conn, legacy_table, self.tenant_id, exclusive=True)
             legacy_ids = pg_delete_removals(
                 conn,
                 tenant=self.tenant_id,
@@ -312,6 +318,7 @@ class GenerationRetentionMixin:
                 quote_table=True,
                 erased_texts=collect,
             )
+            self._scrub_sparse_rows(conn, legacy_ids, legacy_table)
             return len(legacy_ids)
         return 0
 

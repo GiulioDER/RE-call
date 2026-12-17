@@ -58,6 +58,7 @@ from typing import Any
 import pytest
 
 import recall_mcp.lite_refresh as auto
+from recall.index_fingerprint import METADATA_RULE_VERSION
 from recall.lite import LiteStore
 from recall.lite.refresh import Outcome, RefreshReport
 from recall_mcp.lite_refresh import LiteAutoRefresher
@@ -286,7 +287,7 @@ def test_a_person_s_success_clears_the_backoff_too(
     refresher._kick()[0].join(30)
     assert refresher._retry_at > clock.now + 2 * 31, "the backoff no longer spans the two checks below"
     # A person's refresh brings that snapshot current; the next check adopts it.
-    monkeypatch.setattr(auto, "read_state", lambda db: {"last_success": {"fingerprint": fingerprint, "stated": "s"}})
+    monkeypatch.setattr(auto, "read_state", lambda db: {"last_success": {"fingerprint": fingerprint, "stated": "s", "metadata_rule": METADATA_RULE_VERSION}})
     clock.now += 31
     refresher.before_retrieval()
     assert len(calls) == 2 and refresher.warning() is None, "the person's success was not adopted"
@@ -294,6 +295,31 @@ def test_a_person_s_success_clears_the_backoff_too(
     clock.now += 31
     refresher.before_retrieval()
     assert len(calls) == 3, "the rebuild after a forget waited out the backoff a person's refresh had already cleared"
+
+
+def test_a_success_from_before_the_metadata_rule_is_not_adopted(
+    setup: tuple[LiteStore, Path, Clock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failing refresh must not adopt a success recorded without the current metadata rule.
+
+    Failure caught: after an upgrade the state holds the old success with an unchanged fingerprint;
+    adopting it clears the failure and its warning though the folder was never read for scopes."""
+    store, root, clock = setup
+    fingerprint = auto.snapshot([root]).fingerprint
+    monkeypatch.setattr(
+        auto, "refresh", lambda *args, **kwargs: RefreshReport(Outcome.FAILED, "scripted", fingerprint=fingerprint)
+    )
+    monkeypatch.setattr(auto, "embedder_refusal", lambda *args: None)
+    refresher = _refresher(store, root, clock)
+    refresher._kick()[0].join(30)
+    assert refresher.warning() is not None
+    success: dict[str, object] = {"fingerprint": fingerprint, "stated": "s"}
+    monkeypatch.setattr(auto, "read_state", lambda db: {"last_success": success})
+    assert not refresher._refreshed_elsewhere(fingerprint)
+    assert refresher.warning() is not None, "a success without the metadata rule was adopted"
+    success["metadata_rule"] = METADATA_RULE_VERSION
+    assert refresher._refreshed_elsewhere(fingerprint)
+    assert refresher.warning() is None
 
 
 def test_a_failing_refresh_warns_until_one_succeeds(

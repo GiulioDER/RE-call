@@ -19,19 +19,22 @@ from recall.fact_ledger_records import (
     FACT_LEDGER_TABLE,
     FACT_REDACTIONS_TABLE,
     LEDGER_COLUMNS,
+    SQLITE_OUTBOX_TRIGGERS,
     _event_from_payload,
     _event_to_payload,
     _is_stored_event,
     _parse_time,
     decode_ledger_row,
-    refuse_foreign_cards,
+    queued_json,
+    refuse_erased_event,
+    sqlite_ledger_event,
 )
 from recall.provenance_controller import (
-    MAX_OUTBOX_CLAIM_LIMIT,
     MAX_OUTBOX_ERROR_CHARS,
     InMemoryFactLedger,
     LedgerApplyResult,
 )
+from recall.provenance_ledger import check_claim_limit
 from recall.types import AtomicFact
 
 
@@ -179,7 +182,6 @@ class SQLiteFactLedger(InMemoryFactLedger):
 
     def _persist_in_transaction(self, events: tuple[FactEvent, ...]) -> None:
         for event in events:
-            refuse_foreign_cards(event.event_type, event.tenant_id, event.generation_id, event.evidence_cards)
             self._conn.execute(SQLITE_FACT_LEDGER_NO_REPLACE_DDL)
             self._conn.execute(
                 "INSERT INTO recall_fact_ledger_events "
@@ -356,8 +358,7 @@ class InMemoryMaterializationOutbox:
     ) -> tuple[FactEvent, ...]:
         if not isinstance(tenant_id, str) or not tenant_id:
             raise ValueError("outbox tenant must be non-empty")
-        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+        check_claim_limit(limit)
         moment = _as_utc(now or datetime.now(UTC)).astimezone(UTC)
         with self._lock:
             selected: list[FactEvent] = []
@@ -407,6 +408,12 @@ class InMemoryMaterializationOutbox:
             state = self._state.get(event_id)
             return state[0] if state is not None else None
 
+    def leased_event(self, event_id: str, lease_token: str) -> FactEvent | None:
+        with self._lock:
+            if self._lease_tokens.get(event_id) != lease_token:
+                return None
+            return replace(self._events[event_id], lease_token=lease_token)
+
 
 class SQLiteMaterializationOutbox:
     """Durable local materialization queue with immutable event snapshots."""
@@ -421,6 +428,8 @@ class SQLiteMaterializationOutbox:
         self.lease_seconds = lease_seconds
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        # A delivery update can move a row, and an erase zeroes only the copy it deletes.
+        self._conn.execute("PRAGMA secure_delete = ON")
         self._conn.execute(
             """CREATE TABLE IF NOT EXISTS recall_fact_materialization_outbox (
                 event_id TEXT PRIMARY KEY,
@@ -446,21 +455,27 @@ class SQLiteMaterializationOutbox:
             self._conn.execute(
                 "ALTER TABLE recall_fact_materialization_outbox ADD COLUMN lease_token TEXT"
             )
-        self._conn.executescript(
-            """CREATE TRIGGER IF NOT EXISTS recall_fact_materialization_no_delete
-               BEFORE DELETE ON recall_fact_materialization_outbox
-               BEGIN SELECT RAISE(ABORT, 'recall materialization outbox is append-only history'); END;
-               CREATE TRIGGER IF NOT EXISTS recall_fact_materialization_immutable_event
-               BEFORE UPDATE OF event_id, tenant_id, event ON recall_fact_materialization_outbox
-               BEGIN SELECT RAISE(ABORT, 'recall materialization event is immutable'); END;"""
-        )
+
+    def _refuse_erased_event(self, event: FactEvent) -> None:
+        """`refuse_erased_event`, when the ledger shares this file and the tenant had a redaction."""
+        tables = self._conn.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN (?, ?)",
+            (FACT_LEDGER_TABLE, FACT_REDACTIONS_TABLE),
+        ).fetchone()[0]
+        if tables == 2 and self._conn.execute(
+            f"SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE tenant_id = ? LIMIT 1", (self.tenant_id,)
+        ).fetchone():
+            refuse_erased_event(sqlite_ledger_event(self._conn, self.tenant_id, event.event_id), event)
 
     def enqueue(self, event: FactEvent) -> None:
         if event.tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         now = _as_utc(event.created_at).isoformat()
-        payload = json.dumps(_event_to_payload(event), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        payload = queued_json(event)
         with self._lock, _immediate_transaction(self._conn):
+            # Not at the open: an older file needs the write lock for them, which a reader may not get.
+            for statement in (SQLITE_REDACTION_SESSION_DDL, *SQLITE_OUTBOX_TRIGGERS):
+                self._conn.execute(statement)
             self._conn.execute(
                 "INSERT INTO recall_fact_materialization_outbox "
                 "(event_id, tenant_id, event, status, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?) "
@@ -473,6 +488,7 @@ class SQLiteMaterializationOutbox:
             ).fetchone()
             if row is None or row[0] != event.tenant_id or not _is_stored_event(json.loads(row[1]), event):
                 raise ValueError(f"materialization event collision for {event.event_id}")
+            self._refuse_erased_event(event)
 
     def status(self, event_id: str) -> str | None:
         """Read delivery state from SQLite, including changes made by another worker."""
@@ -483,6 +499,15 @@ class SQLiteMaterializationOutbox:
             ).fetchone()
         return str(row[0]) if row else None
 
+    def leased_event(self, event_id: str, lease_token: str) -> FactEvent | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT event FROM recall_fact_materialization_outbox "
+                "WHERE event_id = ? AND tenant_id = ? AND lease_token = ?",
+                (event_id, self.tenant_id, lease_token),
+            ).fetchone()
+        return replace(_event_from_payload(json.loads(row[0])), lease_token=lease_token) if row else None
+
     def claim(self, **kwargs: Any) -> tuple[FactEvent, ...]:
         with self._lock:
             tenant_id = kwargs.get("tenant_id")
@@ -490,8 +515,7 @@ class SQLiteMaterializationOutbox:
             limit = kwargs.get("limit", 100)
             if tenant_id != self.tenant_id:
                 raise ValueError("outbox tenant mismatch")
-            if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-                raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+            check_claim_limit(limit)
             moment = _as_utc(kwargs.get("now") or datetime.now(UTC)).astimezone(UTC)
             with _immediate_transaction(self._conn):
                 params: list[Any] = [self.tenant_id]

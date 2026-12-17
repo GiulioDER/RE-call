@@ -27,6 +27,14 @@ MAX_PROVENANCE_IDENTIFIER_CHARS = 256
 MAX_PROVENANCE_REQUEST_BYTES = 64 * 1024
 #: The most outbox events one `MaterializationRecovery` pass claims.
 MAX_OUTBOX_CLAIM_LIMIT = 1000
+
+
+def check_claim_limit(limit: object) -> None:
+    """Refuse a claim size outside 1 to `MAX_OUTBOX_CLAIM_LIMIT`, and a bool, which is an int and reads as 1."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
+        raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+
+
 #: The longest delivery error an outbox row keeps.
 MAX_OUTBOX_ERROR_CHARS = 2000
 
@@ -320,6 +328,13 @@ class FactMaterializationOutbox(Protocol):
         now: datetime | None = None,
     ) -> tuple[FactEvent, ...]: ...
 
+    def leased_event(self, event_id: str, lease_token: str) -> FactEvent | None:
+        """The event as stored now, carrying `lease_token`, or None when that token holds no lease on it.
+
+        A claim returns a copy, and an erase may rewrite or delete the row afterwards. So `claim` must
+        give every event a `lease_token` of its own."""
+        ...
+
     def mark_applied(self, *, tenant_id: str, event_id: str, lease_token: str | None = None) -> None: ...
 
     def mark_failed(self, *, tenant_id: str, event_id: str, error: str, lease_token: str | None = None) -> None: ...
@@ -335,32 +350,44 @@ class MaterializationRecovery:
         outbox: FactMaterializationOutbox,
         materializer: FactMaterializer,
     ) -> None:
+        if not callable(getattr(outbox, "leased_event", None)):
+            raise TypeError("outbox must implement leased_event")
         self.tenant_id = tenant_id
         self.outbox = outbox
         self.materializer = materializer
 
     def run_once(self, *, limit: int = 100, now: datetime | None = None) -> int:
         """Deliver at most ``limit`` events and return the number marked applied."""
-        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+        check_claim_limit(limit)
         delivered = 0
-        for event in self.outbox.claim(tenant_id=self.tenant_id, limit=limit, now=now):
+        for claimed in self.outbox.claim(tenant_id=self.tenant_id, limit=limit, now=now):
+            if claimed.lease_token is None:
+                raise ValueError("outbox claimed an event without a lease token")
+            # Not the claimed copy: it still holds what an erase since the claim took from the row.
+            event = self.outbox.leased_event(claimed.event_id, claimed.lease_token)
+            if event is None:
+                continue
             try:
-                self.materializer.materialize(event)
-            except Exception as exc:  # BROAD-CATCH: error-translation
-                self.outbox.mark_failed(
+                try:
+                    self.materializer.materialize(event)
+                except Exception as exc:  # BROAD-CATCH: error-translation
+                    self.outbox.mark_failed(
+                        tenant_id=self.tenant_id,
+                        event_id=event.event_id,
+                        error=f"{type(exc).__name__}: {exc}"[:MAX_OUTBOX_ERROR_CHARS],
+                        lease_token=event.lease_token,
+                    )
+                    continue
+                self.outbox.mark_applied(
                     tenant_id=self.tenant_id,
                     event_id=event.event_id,
-                    error=f"{type(exc).__name__}: {exc}"[:MAX_OUTBOX_ERROR_CHARS],
                     lease_token=event.lease_token,
                 )
-                continue
-            self.outbox.mark_applied(
-                tenant_id=self.tenant_id,
-                event_id=event.event_id,
-                lease_token=event.lease_token,
-            )
-            delivered += 1
+                delivered += 1
+            except ValueError:
+                # An erase during the delivery took this event away; the rest of the batch still goes out.
+                if self.outbox.status(event.event_id) is not None:
+                    raise
         return delivered
 
     def reconcile(
@@ -377,8 +404,7 @@ class MaterializationRecovery:
         fact event. Event order is canonicalized so two recovery workers converge on the same
         enqueue order; the outbox claim lease still serializes actual delivery.
         """
-        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+        check_claim_limit(limit)
         wanted = getattr(self.materializer, "materializes", DEFAULT_MATERIALIZED_TYPES)
         ordered = sorted(events, key=lambda event: (_as_utc(event.created_at), event.event_id))
         for event in ordered:

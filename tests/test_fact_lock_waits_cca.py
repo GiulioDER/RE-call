@@ -20,7 +20,7 @@ from recall.types import Chunk
 from recall_mcp import lifecycle
 from recall_mcp.auth import SCOPE_FORGET
 from tests.conftest import TEST_DSN, requires_db
-from tests.test_fact_application_lock_cca import _apply_paris, _erasure_lock, _held, _ledger
+from tests.test_fact_application_lock_cca import _erasure_lock, _held, _ledger, _ledger_with_paris
 from tests.test_fact_current import PARIS
 from tests.test_mcp_auth_deferred_regressions import _authenticated, _ReleasingLimiter, _run, _Token
 
@@ -88,9 +88,8 @@ def test_provenance_erase_waits_for_the_erasure_lock(
     """
     monkeypatch.delenv("PGSERVICE", raising=False)
     monkeypatch.setenv(FACT_WRITE_DSN_ENV, TEST_DSN)
+    ledger = _ledger_with_paris()
     monkeypatch.setattr("recall.fact_ledger.ERASURE_LOCK_WAIT_S", 0.3)
-    ledger = _ledger()
-    _apply_paris(ledger, "r1")
     argv = ["--dsn", TEST_DSN, "--tenant", ledger.tenant_id, "provenance", "erase", "--yes"]
 
     stopped: SystemExit | None = None

@@ -4,8 +4,9 @@
     python scripts/encode_sparse.py --input passages.jsonl --output vectors.jsonl \
         --model prithivida/Splade_PP_en_v1 --batch-size 64
 
-Input is JSONL with `id` and `text` per line. Output is JSONL with `id`, `weights`
-({term_id: weight}, already pruned) and `nnz`, plus a header line carrying the encoder identity.
+Input is JSONL with `id` and `text` per line. Output is JSONL with `id`, `text_sha256` (of the
+text encoded), `weights` ({term_id: weight}, already pruned) and `nnz`, plus a header line carrying
+the encoder identity.
 
 NOTE: this script takes NO DSN and reads NO credentials, deliberately. The encode is the only part
 of the pipeline that wants rented hardware, and rented hardware is the last place a database
@@ -125,6 +126,11 @@ def already_done(path: Path, profile: SparseProfile, max_length: int) -> set[str
             elif row.get("_header"):
                 raise ValueError(f"{path}: multiple artifact headers")
             elif "id" in row:
+                if "text_sha256" not in row:
+                    raise ValueError(
+                        f"{path}: vector {row['id']!r} has no text_sha256, so this artifact "
+                        f"cannot be loaded or resumed. Encode it again without --resume."
+                    )
                 done.add(str(row["id"]))
             valid_end = handle.tell()
             needs_separator = not line.endswith(b"\n")
@@ -159,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--batch-size must be positive")
 
     from recall.sparse import DEFAULT_MODEL, SpladeEncoder
+    from recall.types import source_content_digest
 
     encoder = SpladeEncoder.from_pretrained(
         args.model or DEFAULT_MODEL,
@@ -209,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 out.write(json.dumps({
                     "id": passage_id(passage),
+                    "text_sha256": source_content_digest(passage_text(passage)),
                     "weights": {str(term): round(float(w), 5) for term, w in weights.items()},
                     "nnz": len(weights),
                 }) + "\n")

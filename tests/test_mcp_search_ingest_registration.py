@@ -3,7 +3,8 @@
 Invariant: `build_server()` publishes the tools of `recall_mcp/server_search.py` and
 `recall_mcp/server_ingest.py` in the order those modules register them, and each tool's name,
 title, description, input schema, output schema and annotations are unchanged. The digests below
-were taken from the unsplit `_register_search_tools` and `_register_ingest_tools` at `4dddad6a8`.
+were taken from the unsplit `_register_search_tools` and `_register_ingest_tools` at `4dddad6a8`,
+except `recall_search`'s, taken again when its hits and its description gained `rule_scope`.
 
 Failure mode caught: splitting a family's registration into one function per tool calls them in
 another order, or moves a tool body to a different indentation or signature, and every in process
@@ -28,7 +29,7 @@ SEARCH_TOOLS = ["recall_search", "recall_evidence"]
 INGEST_TOOLS = ["recall_index", "recall_tenants", "recall_ingest", "recall_job_status"]
 
 DIGESTS = {
-    "recall_search": "ce1a46d99775384eb84670963c054edc06d5f1c69bab25586c3e76886be2a304",
+    "recall_search": "7bdd3974b739035db9d700ba6188879095e1e8ebab0fe9e85c7b8cc6b74001db",
     "recall_evidence": "448f5275e5c3115285dc5a1aa633fe6863aa6671279af3260adf459137a59d6b",
     "recall_index": "5311132bdabeb837941280b2080d89b2f9a1476d1860cd0152b4c735a1e1b40d",
     "recall_tenants": "c25d9fa958c5c280a9abe10d142ed237c4306e6a2c5188f21bf275c093a06b15",

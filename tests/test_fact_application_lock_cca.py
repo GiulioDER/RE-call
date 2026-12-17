@@ -16,8 +16,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from recall import stated_facts
-from recall.fact_current import PostgresTables
-from recall.fact_ledger import PostgresFactLedger, fact_erasure_lock
+from recall.fact_ledger import PostgresFactLedger, fact_current_lock, fact_erasure_lock
 from recall.fact_retraction import FACT_WRITE_DSN_ENV
 from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import (
@@ -45,7 +44,7 @@ Lock = Callable[[psycopg.Connection, str], None]
 
 
 def _rebuild_lock(conn: psycopg.Connection, name: str) -> None:
-    PostgresTables(conn, name).lock_tenant(exclusive=True)
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (fact_current_lock(name),))
 
 
 def _erasure_lock(conn: psycopg.Connection, name: str) -> None:
@@ -95,9 +94,10 @@ def _run_while_held(
     return seen, ended[0]
 
 
-def _ledger() -> PostgresFactLedger:
+def _ledger(tenant_id: str | None = None) -> PostgresFactLedger:
+    """The ledger of a call under test, whose statements run under `STATEMENT_TIMEOUT_MS`."""
     return PostgresFactLedger(
-        TEST_DSN, tenant_id=f"current-{uuid4().hex}", statement_timeout_ms=STATEMENT_TIMEOUT_MS
+        TEST_DSN, tenant_id=tenant_id or f"current-{uuid4().hex}", statement_timeout_ms=STATEMENT_TIMEOUT_MS
     )
 
 
@@ -110,6 +110,15 @@ def _apply_paris(ledger: PostgresFactLedger, request_id: str) -> ControllerDecis
         tenant_id=name, generation_id="gen", cards=cards, ledger=ledger,
         source_digest_for=lambda _card: "digest", now=lambda: NOW, writer="hunt-test",
     ).apply_fact(FactApplicationRequest(PARIS, (card.card_id,), request_id))
+
+
+def _ledger_with_paris() -> PostgresFactLedger:
+    """A tenant set up with PARIS applied as request r1. Its ledger keeps the default statement
+    timeout: under `STATEMENT_TIMEOUT_MS` a loaded host could refuse the setup's own write."""
+    ledger = PostgresFactLedger(TEST_DSN, tenant_id=f"current-{uuid4().hex}")
+    decision = _apply_paris(ledger, "r1")
+    assert decision.code == DecisionCode.APPLIED, f"setup: {decision.code}, {decision.detail}"
+    return ledger
 
 
 def test_env001_an_application_waits_for_a_rebuild_longer_than_the_statement_timeout() -> None:

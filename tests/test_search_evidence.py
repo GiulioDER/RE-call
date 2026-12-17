@@ -351,7 +351,9 @@ def test_supported_historical_time_explicitly_permits_an_answer() -> None:
         {"recall_graph": {"facts": [{"predicate": "owns"}]}},
         {"recall_graph": {"facts": 5}},
         {"facts": [{"subject": "a", "predicate": "b", "valid_from": "not a date"}]},
+        {"recall_graph": {"facts": [{"subject": "a", "predicate": "b"}], "support_refs": ["\ud800"]}},
     ],
+    ids=["no-subject", "facts-not-a-list", "bad-date", "lone-surrogate-link"],
 )
 def test_a_malformed_authored_fact_does_not_fail_search(
     monkeypatch: pytest.MonkeyPatch, metadata: dict[str, object],
@@ -364,7 +366,8 @@ def test_a_malformed_authored_fact_does_not_fail_search(
 
     Red proof, recorded 2026-10-27 on branch claude/cca-pr910-descending: restoring the unguarded
     `AtomicFact.from_payload` comprehension in `recall.evidence.cards_from_trusted_result` failed
-    every parameter at "a malformed authored fact failed the search". Restored, passes.
+    the first three at "a malformed authored fact failed the search". Restored, passes. The last:
+    red_proofs.toml#evidence-card-that-cannot-be-built-raises.
     """
     def with_metadata(result: TrustedResult) -> TrustedResult:
         first = result.hits[0]
@@ -372,10 +375,12 @@ def test_a_malformed_authored_fact_does_not_fail_search(
         return replace(result, hits=[replace(first, chunk=chunk), *result.hits[1:]])
 
     _transform_fake_result(monkeypatch, with_metadata)
+    raised: Exception | None = None
     try:
         search, evidence = _both(["ok", "ok"])
     except (KeyError, TypeError, ValueError) as exc:
-        pytest.fail(f"a malformed authored fact failed the search: {exc!r}")
+        raised = exc
+    assert raised is None, f"a malformed authored fact failed the search: {raised!r}"
     assert search.evidence is not None
     assert search.evidence.citable == [item.chunk_id for item in evidence.items] == ["c0", "c1"]
 

@@ -46,6 +46,9 @@ OUTPUT_TAIL = 60
 CONTROL = [sys.executable, "-X", "utf8", str(Path(__file__).with_name("control_recall.py"))]
 QUESTION = "how long do pricing snapshot cache entries live"
 NEW_MEMO = "# Zephyr rollout\n\nThe zephyr rollout ships behind the zephyr flag in three waves, ten percent first.\n"
+SCOPE = "The docs monorepo only."
+SCOPE_RULE = "Delete the stale sitemap before publishing the handbook."
+SCOPED_MEMO = f'---\nscope: "{SCOPE}"\n---\n{SCOPE_RULE}\n'
 
 
 class Walk:
@@ -217,6 +220,20 @@ def run(walk: Walk, run_id: str, launched: dict[str, Any]) -> None:
     d, _ = w.ctl("refresh", "--run", run_id)
     report = d.get("report") or {}
     w.check("forget", "the next refresh keeps it (forgotten 0, 23 chunks)", (report.get("forgotten"), report.get("chunks_total")) == (0, 23), report)
+
+    w.ctl("write-memo", "--run", run_id, "handbook_sitemap.md", SCOPED_MEMO)
+    w.ctl("refresh", "--run", run_id)
+    d, _ = w.ctl("mcp", "--run", run_id, "--development", "recall_search", "--args", json.dumps({"query": SCOPE_RULE}))
+    scopes = {h.get("source"): h.get("rule_scope") for h in (d.get("structured") or {}).get("hits") or []}
+    w.check("search", "over MCP, only the scoped memo's hit carries a scope",
+            {s: v for s, v in scopes.items() if v is not None} == {"handbook_sitemap.md": SCOPE}, scopes)
+    d, _ = w.ctl("search", "--run", run_id, "--development", SCOPE_RULE)
+    printed = json.loads(Path(d["evidence"]).read_text(encoding="utf-8"))["stdout"] if "evidence" in d else ""
+    # Each printed hit starts with a line holding `conf=`; the scope belongs to the last one above it.
+    under = [(before.rsplit("conf=", 1)[-1], after.splitlines()[0]) for before, after in
+             ((printed[:m.start()], printed[m.end():]) for m in re.finditer(r"^ +scope: ", printed, re.M))]
+    w.check("search", "recall search prints the scope once, under its hit",
+            len(under) == 1 and "handbook_sitemap.md" in under[0][0] and under[0][1] == SCOPE, printed[-600:])
 
 
 def main(argv: list[str] | None = None) -> int:

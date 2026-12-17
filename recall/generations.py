@@ -466,13 +466,15 @@ class GenerationManager(
             ).fetchall()
         return {str(row[0]) for row in rows}
 
-    def _scrub_sparse_rows(self, conn: psycopg.Connection, chunk_ids: list[str]) -> None:
-        """Remove learned sparse sidecars for generation chunks in this transaction."""
+    def _scrub_sparse_rows(
+        self, conn: psycopg.Connection, chunk_ids: list[str], chunk_table: str = "recall_chunks_v1"
+    ) -> None:
+        """Remove the learned sparse sidecars of `chunk_table`'s chunks in this transaction."""
         if not chunk_ids or not _sparse_sidecar_exists(conn):
             return
         conn.execute(
             _sparse_scrub_statement(psycopg.sql.SQL("= ANY(%s)")),
-            (self.tenant_id, "recall_chunks_v1", chunk_ids),
+            (self.tenant_id, chunk_table, chunk_ids),
         )
 
     def _mark_validating(

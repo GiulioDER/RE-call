@@ -37,8 +37,12 @@ class Rendered:
     citable: int
 
 
+def _one_line(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
 def _clip(text: str) -> str:
-    flat = " ".join(str(text or "").split())
+    flat = _one_line(text)
     return flat if len(flat) <= MAX_HIT_CHARS else flat[: MAX_HIT_CHARS - 3] + "..."
 
 
@@ -49,6 +53,13 @@ def _validity(hit: Mapping[str, Any]) -> str:
     if hit.get("valid_until"):
         parts.append(f"valid until {hit['valid_until']}")
     return f" ({', '.join(parts)})" if parts else ""
+
+
+def _scope_lines(hit: Mapping[str, Any]) -> list[str]:
+    """The author's statement of where the memory applies, whole: half of one can say the opposite."""
+    scope = hit.get("rule_scope")
+    stated = _one_line(scope) if isinstance(scope, str) else ""
+    return [f"  Scope: {stated}"] if stated else []
 
 
 def _citable_ids(answer: Mapping[str, Any]) -> set[str] | None:
@@ -78,9 +89,9 @@ def render_search(answer: Mapping[str, Any]) -> Rendered:
     lines = [HEADER]
     if citable:
         lines.append(CITABLE_LEAD)
-        lines += [
-            f"- [ok] memo {h.get('memo_id')}{_validity(h)}: {_clip(h.get('text', ''))}" for h in citable
-        ]
+        for h in citable:
+            lines.append(f"- [ok] memo {h.get('memo_id')}{_validity(h)}: {_clip(h.get('text', ''))}")
+            lines += _scope_lines(h)
     else:
         lines.append(ABSTAIN_LINE)
     if retired:
@@ -91,6 +102,7 @@ def render_search(answer: Mapping[str, Any]) -> Rendered:
                 f"- [{h.get('verdict')}{replaced}] memo {h.get('memo_id')}{_validity(h)}: "
                 f"{_clip(h.get('text', ''))}"
             )
+            lines += _scope_lines(h)
     return Rendered(text="\n".join(lines), citable=len(citable))
 
 

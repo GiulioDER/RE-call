@@ -159,7 +159,13 @@ def _memo_id(source: str) -> str:
 
 def _project_search(full: dict[str, Any]) -> dict[str, Any]:
     v = VIEWS["recall_search"]
-    hits = [{k: (_memo_id(h["source"]) if k == "memo_id" else h.get(k)) for k in v["hit"]} for h in full["hits"]]
+    hits = [
+        {
+            **{k: (_memo_id(h["source"]) if k == "memo_id" else h.get(k)) for k in v["hit"]},
+            **{k: h[k] for k in v["hit_when_stated"] if h.get(k)},
+        }
+        for h in full["hits"]
+    ]
     return {**{k: full.get(k) for k in v["top"]}, "hits": hits}
 
 
@@ -208,6 +214,32 @@ def test_remember_then_search_answers_in_the_compact_view(envs: tuple[dict[str, 
         full = json.loads(await p("recall_search", query="user drink tea"))
         assert full["hits"], "the plain server found nothing"
         assert _memo_id(full["hits"][0]["source"]) == "pref-0001", "the remembered memo was not found by the next search"
+        assert compact == json.dumps(_project_search(full)), "recall_search's compact view is not the contract's projection"
+
+    _serve_both(envs, body)
+
+
+def test_a_stated_scope_is_in_the_compact_view_and_an_absent_one_is_not(
+    envs: tuple[dict[str, str], dict[str, str]], tmp_path: Path
+) -> None:
+    """A3. Red proof: `red_proofs.toml#rule-scope-missing-from-compact-hit`,
+    `red_proofs.toml#rule-scope-null-in-compact-hit`."""
+    scope = "The docs monorepo only. Not for repositories whose build output sits at the top level."
+    (tmp_path / "mem" / "scoped.md").write_text(
+        f"---\nscope: {scope}\n---\nThe sitemap generator skips nested folders.\n", encoding="utf-8"
+    )
+    (tmp_path / "mem" / "unscoped.md").write_text(
+        "The sitemap generator emits weekly archives, compressed and signed.\n", encoding="utf-8"
+    )
+
+    async def body(a: Call, p: Call, state: dict[str, Any]) -> None:
+        query = "sitemap generator skips nested folders"
+        compact = await a("recall_search", query=query)
+        first, second = json.loads(compact)["hits"][:2]
+        assert [first["memo_id"], second["memo_id"]] == ["mem/scoped", "mem/unscoped"], compact
+        assert list(first.items())[-1] == ("rule_scope", scope), first
+        assert "rule_scope" not in second, second
+        full = json.loads(await p("recall_search", query=query))
         assert compact == json.dumps(_project_search(full)), "recall_search's compact view is not the contract's projection"
 
     _serve_both(envs, body)

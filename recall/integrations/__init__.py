@@ -6,9 +6,11 @@ itself pulls in nothing heavy — pick the submodule you need, e.g. ``recall.int
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
+from recall.rule_scope import RULE_SCOPE_KEY
 from recall.types import TrustedHit, TrustedResult
 
 
@@ -16,6 +18,17 @@ from recall.types import TrustedHit, TrustedResult
 #: framework that renders metadata into the prompt or the embedding text leaves these out, since
 #: they repeat the same nested report on every node and say nothing about the passage.
 UNRENDERED_METADATA_KEYS = ("recall_query_support", "recall_calibration_coverage")
+
+
+def embedding_excluded_keys(metadata: Mapping[str, object]) -> list[str]:
+    """The metadata keys an adapter leaves out of the text its framework embeds.
+
+    A memo's scope is for the reader and changes no vector, so it is left out where there is one.
+    """
+    keys = list(UNRENDERED_METADATA_KEYS)
+    if RULE_SCOPE_KEY in metadata:
+        keys.append(RULE_SCOPE_KEY)
+    return keys
 
 
 def result_trust_metadata(result: TrustedResult) -> dict[str, Any]:

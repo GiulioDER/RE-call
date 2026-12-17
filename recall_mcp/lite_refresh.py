@@ -276,11 +276,15 @@ class LiteAutoRefresher:
 
     def _refreshed_elsewhere(self, fingerprint: str) -> bool:
         """Did another refresher (a person's CLI run) bring this failing snapshot current? Then adopt it."""
+        from recall.index_fingerprint import METADATA_RULE_VERSION
+
         state = read_state(self._store.path)
         if proposal_upgrade_ready(state):
             return False
         last = state.get("last_success") or {}
         if last.get("fingerprint") != fingerprint or last.get("stated") is None:
+            return False
+        if last.get("metadata_rule") != METADATA_RULE_VERSION:
             return False
         with self._lock:
             self._refreshed, self._failed, self._failure, self._backoff_s = fingerprint, None, None, 0.0

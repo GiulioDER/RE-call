@@ -520,6 +520,10 @@ def _register_recall_search(
         in `evidence.citable`, and cite those chunk_ids. It covers these hits only, not related
         items or deeper pages of a paged document. `advice` states what to do.
 
+        A hit's `rule_scope` is its author's statement of where the memory applies: check it before
+        applying the memory elsewhere. Without one, the author stated no limit, which does not mean
+        it applies everywhere.
+
         For earlier-time questions, `historical.candidates`, when present, lists relevant archived
         assertions. Before citing one as a fact at that time, match the requested time against its
         `valid_from` and `valid_until`. If its interval or text does not establish that time, report

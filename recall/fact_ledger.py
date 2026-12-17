@@ -50,7 +50,6 @@ from recall.fact_projection import (
 from recall.provenance_controller import (
     CONTROLLER_POLICY_VERSION,
     CONTROLLER_SCHEMA_VERSION,
-    MAX_OUTBOX_CLAIM_LIMIT,
     MAX_OUTBOX_ERROR_CHARS,
     DecisionCode,
     FactEvent,
@@ -77,6 +76,7 @@ from recall.provenance_controller import (
 )
 from recall.schema import FACT_LEDGER_APPEND_FUNCTION, FACT_MATERIALIZATION_APPEND_FUNCTION
 from recall.provenance_json import encode_jsonb
+from recall.provenance_ledger import check_claim_limit
 from recall.types import AtomicFact, EvidenceCard
 
 
@@ -105,7 +105,8 @@ def fact_current_lock(tenant_id: str) -> str:
 
 #: How long an application or an erasure waits for the other before it gives up, in seconds. A
 #: forget erases values in place and can outlast the ledger's statement timeout. An application
-#: waits as long for a rebuild first (`PostgresFactLedger.application_lock`).
+#: waits as long for a rebuild first (`PostgresFactLedger.application_lock`), and every writer as
+#: long for a request id, a conflict key or the tenant's tables (`wait_for_xact_lock`).
 ERASURE_LOCK_WAIT_S = 300
 
 #: Seconds a facts-family PostgreSQL connection may take to open.
@@ -124,11 +125,15 @@ def connect_tenant(dsn: str, tenant_id: str, statement_timeout_ms: int) -> psyco
     committed while it waited, and an older snapshot would repeat the first read.
     """
     conn = psycopg.connect(dsn, autocommit=True, connect_timeout=CONNECT_TIMEOUT_S)
-    conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant_id,))
-    conn.execute(
-        "SET default_transaction_isolation = 'read committed'; "
-        f"SET statement_timeout = {int(statement_timeout_ms)}"
-    )
+    try:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant_id,))
+        conn.execute(
+            "SET default_transaction_isolation = 'read committed'; "
+            f"SET statement_timeout = {int(statement_timeout_ms)}"
+        )
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 
@@ -195,15 +200,32 @@ def _alive(conn: psycopg.Connection) -> bool:
     return True
 
 
+def wait_for_xact_lock(conn: psycopg.Connection, name: str) -> None:
+    """Take the transaction's exclusive advisory lock `name`, waiting up to `ERASURE_LOCK_WAIT_S`.
+
+    The statement timeout bounds the caller's own work. A wait is another writer's work, which can be
+    a whole rebuild or erase, so while this waits the transaction's two limits are replaced, and then
+    put back. Raises `LockNotAvailable` when the wait runs out. A free lock costs one statement.
+    """
+    row = conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))", (name,)).fetchone()
+    if row is not None and row[0]:
+        return
+    limits = conn.execute(
+        "SELECT current_setting('lock_timeout'), current_setting('statement_timeout')"
+    ).fetchone()
+    wait_ms = int(ERASURE_LOCK_WAIT_S * 1000)
+    set_limits = "SELECT set_config('lock_timeout', %s, true), set_config('statement_timeout', %s, true)"
+    conn.execute(set_limits, (str(wait_ms), str(wait_ms + 1000)))
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (name,))
+    conn.execute(set_limits, limits)
+
+
 def lock_fact_request(conn: psycopg.Connection, tenant_id: str, request_id: str) -> None:
     """Take the transaction's advisory lock on a request id, before its prior event is read.
 
-    Always before any conflict key lock, so every writer takes the two in one order. The wait is bounded
-    by the connection's statement timeout, as for a key.
+    Always before any conflict key lock, so every writer takes the two in one order.
     """
-    conn.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (fact_request_lock(tenant_id, request_id),)
-    )
+    wait_for_xact_lock(conn, fact_request_lock(tenant_id, request_id))
 
 
 def lock_fact_keys(conn: psycopg.Connection, tenant_id: str, keys: Sequence[str]) -> None:
@@ -213,9 +235,7 @@ def lock_fact_keys(conn: psycopg.Connection, tenant_id: str, keys: Sequence[str]
     the current-facts tables: they exclude each other only while they lock the same strings.
     """
     for key in sorted(set(keys)):
-        conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (fact_key_lock(tenant_id, key),)
-        )
+        wait_for_xact_lock(conn, fact_key_lock(tenant_id, key))
 
 #: The writer `recall_forget` records on the retractions it appends.
 RETRACTION_WRITER = "recall_forget"
@@ -679,6 +699,10 @@ class PostgresMaterializationOutbox:
     """Tenant-scoped durable delivery queue for downstream fact materializers."""
 
     TABLE = "recall_fact_materialization_outbox"
+    #: What an erase writes as the error of an event in delivery (`recall.fact_redaction`). The
+    #: materializer may still hold what was erased, so `mark_failed` keeps this in place of its error.
+    #: A delivery that succeeds removes it, and so does the next claim, which reads the redacted event.
+    ERASED_IN_DELIVERY = "error withheld: facts were erased while this event was being delivered"
 
     def __init__(self, dsn: str, *, tenant_id: str, lease_seconds: int = 300,
                  statement_timeout_ms: int = 15000) -> None:
@@ -773,8 +797,7 @@ class PostgresMaterializationOutbox:
     ) -> tuple[FactEvent, ...]:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
-        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
+        check_claim_limit(limit)
         moment = _as_utc(now or datetime.now(UTC)).astimezone(UTC)
         with self._connections.borrow() as conn, conn.transaction():
             where = (
@@ -798,13 +821,13 @@ class PostgresMaterializationOutbox:
             updates: list[tuple[Any, ...]] = []
             for row_event_id, payload in rows:
                 token = uuid4().hex
-                updates.append((lease_until, token, moment, row_event_id, self.tenant_id))
+                updates.append((lease_until, token, moment, self.ERASED_IN_DELIVERY, row_event_id, self.tenant_id))
                 events.append(replace(_event_from_payload(payload), lease_token=token))
             # One batch, not a round trip per row while the FOR UPDATE locks are held (up to `limit`).
             with conn.cursor() as cursor:
                 cursor.executemany(
                     f"UPDATE {self.TABLE} SET status = 'processing', attempts = attempts + 1, "
-                    "lease_until = %s, lease_token = %s, updated_at = %s "
+                    "lease_until = %s, lease_token = %s, updated_at = %s, last_error = NULLIF(last_error, %s) "
                     "WHERE event_id = %s AND tenant_id = %s",
                     updates,
                 )
@@ -814,14 +837,14 @@ class PostgresMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._connections.borrow() as conn:
-            params: list[Any] = [event_id, self.tenant_id]
+            params: list[Any] = [self.ERASED_IN_DELIVERY, event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = %s"
                 params.append(lease_token)
             result = conn.execute(
                 f"UPDATE {self.TABLE} SET status = 'applied', lease_until = NULL, lease_token = NULL, "
-                f"updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
+                f"last_error = NULLIF(last_error, %s), updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
@@ -831,14 +854,17 @@ class PostgresMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._connections.borrow() as conn:
-            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], event_id, self.tenant_id]
+            params: list[Any] = [
+                self.ERASED_IN_DELIVERY, error[:MAX_OUTBOX_ERROR_CHARS], event_id, self.tenant_id,
+            ]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = %s"
                 params.append(lease_token)
             result = conn.execute(
                 f"UPDATE {self.TABLE} SET status = 'failed', lease_until = NULL, lease_token = NULL, "
-                f"last_error = %s, updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
+                "last_error = CASE WHEN last_error = %s THEN last_error ELSE %s END, "
+                f"updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
@@ -851,6 +877,14 @@ class PostgresMaterializationOutbox:
                 (event_id, self.tenant_id),
             ).fetchone()
         return str(row[0]) if row else None
+
+    def leased_event(self, event_id: str, lease_token: str) -> FactEvent | None:
+        with self._connections.borrow() as conn:
+            row = conn.execute(
+                f"SELECT event FROM {self.TABLE} WHERE event_id = %s AND tenant_id = %s AND lease_token = %s",
+                (event_id, self.tenant_id, lease_token),
+            ).fetchone()
+        return replace(_event_from_payload(row[0]), lease_token=lease_token) if row else None
 
 
 __all__ = [

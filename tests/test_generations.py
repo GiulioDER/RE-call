@@ -710,7 +710,7 @@ _LEGACY_TABLE_ONLY = [
     ("migrate_schema", (), {}, ImmutableGenerationError),
     ("delete_tenant_data", (), {}, ImmutableGenerationError),
     ("delete_sources_across", (["recall_chunks_v1"], ["a.md"]), {}, ImmutableGenerationError),
-    ("upsert_sparse", ("profile", {"chunk": {1: 1.0}}), {}, ImmutableGenerationError),
+    ("upsert_sparse", ("profile", {"chunk": ("digest", {1: 1.0})}), {}, ImmutableGenerationError),
     ("chunks_for_source", ("a.md",), {}, NotImplementedError),
     ("compiled_chunks_for_source_newest_first", ("a.md",), {"limit": 1}, NotImplementedError),
     ("sparse_covered_sources", ("profile",), {}, NotImplementedError),

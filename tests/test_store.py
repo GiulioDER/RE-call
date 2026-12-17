@@ -1,11 +1,15 @@
 import contextlib
 import logging
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
+from psycopg.conninfo import make_conninfo
 
+from recall.generations import GenerationManager
 from recall.schema import apply_migrations
 from recall.store import (
     TENANT_GUC,
@@ -15,7 +19,7 @@ from recall.store import (
 )
 from recall.types import Chunk
 
-from tests.conftest import TEST_DSN, requires_db
+from tests.conftest import TEST_DSN, requires_db, sparse_vector
 
 
 # --- resolve_supersession: pure, DB-free (the supersession-keying rule) ---------------------
@@ -656,9 +660,10 @@ def test_delete_tenant_data_strands_no_sparse_row_for_a_concurrent_insert(make_s
     tenant = "erase-" + uuid.uuid4().hex
     eraser = PgVectorStore(TEST_DSN, 3, table=table, tenant=tenant)
     writer = PgVectorStore(TEST_DSN, 3, table=table, tenant=tenant)
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
         eraser.upsert([Chunk("early", "early.md", "early")], [[1.0, 0.0, 0.0]])
-        eraser.upsert_sparse("profile", {"early": {1: 1.0}})
+        eraser.upsert_sparse("profile", {"early": sparse_vector("early", {1: 1.0})})
         inserted = []
 
         class _InsertAfterFirstChunkStatement:
@@ -673,30 +678,191 @@ def test_delete_tenant_data_strands_no_sparse_row_for_a_concurrent_insert(make_s
                 text = query if isinstance(query, str) else query.as_string(self._connection)
                 if not inserted and f" {table} " in text:
                     writer.upsert([Chunk("late", "late.md", "late")], [[0.0, 1.0, 0.0]])
-                    writer.upsert_sparse("profile", {"late": {2: 1.0}})
-                    inserted.append(True)
+                    inserted.append(
+                        pool.submit(writer.upsert_sparse, "profile", {"late": sparse_vector("late", {2: 1.0})})
+                    )
+                    _blocked_on_an_advisory_lock(inserted[0])
                 return result
 
-        real_with_retry = eraser._with_retry
+        real_transaction = eraser._with_read_committed_transaction
         monkeypatch.setattr(
             eraser,
-            "_with_retry",
-            lambda op: real_with_retry(lambda conn: op(_InsertAfterFirstChunkStatement(conn))),
+            "_with_read_committed_transaction",
+            lambda op: real_transaction(lambda conn: op(_InsertAfterFirstChunkStatement(conn))),
         )
         eraser.delete_tenant_data()
 
-        assert inserted == [True]
-        with psycopg.connect(TEST_DSN) as conn:
-            stranded = conn.execute(
-                "SELECT id FROM recall_sparse_v1 s WHERE s.tenant_id = %s AND s.chunk_table = %s "
-                f"AND NOT EXISTS (SELECT 1 FROM {table} c WHERE c.tenant_id = s.tenant_id "
-                "AND c.id = s.id)",
-                (tenant, table),
-            ).fetchall()
-        assert stranded == []
+        assert len(inserted) == 1
+        inserted[0].result(timeout=30)
+        assert _stranded_sparse_ids(table, tenant) == []
     finally:
+        pool.shutdown()
         writer.close()
         eraser.close()
+
+
+def _stranded_sparse_ids(table, tenant):
+    """Sidecar rows of `tenant` whose chunk is gone: what an incomplete erasure leaves behind."""
+    with psycopg.connect(TEST_DSN) as conn:
+        return conn.execute(
+            "SELECT id FROM recall_sparse_v1 s WHERE s.tenant_id = %s AND s.chunk_table = %s "
+            f"AND NOT EXISTS (SELECT 1 FROM {table} c WHERE c.tenant_id = s.tenant_id "
+            "AND c.id = s.id)",
+            (tenant, table),
+        ).fetchall()
+
+
+def _blocked_on_an_advisory_lock(work):
+    """Wait until the future `work` ends (False) or its session queues for an advisory lock (True)."""
+    deadline = time.monotonic() + 30
+    with psycopg.connect(TEST_DSN, autocommit=True) as probe:
+        while time.monotonic() < deadline:
+            if work.done():
+                return False
+            if probe.execute(
+                "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+                "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            ).fetchone():
+                return True
+            time.sleep(0.02)
+    raise AssertionError("the concurrent store call neither finished nor waited on an advisory lock")
+
+
+_ERASURES = pytest.mark.parametrize(
+    "erase",
+    [
+        lambda store: store.delete_tenant_data(),
+        lambda store: store.delete_sources(["x.md"]),
+        lambda store: store.delete_sources_across([store.table], ["x.md"]),
+        lambda store: store.replace_sources(["x.md"], [], []),
+    ],
+    ids=["tenant", "sources", "sources-across", "replace"],
+)
+
+
+@pytest.fixture
+def erasure_race(make_store):
+    """An eraser and a sparse writer, on sessions of their own, over one tenant holding chunk `x`.
+
+    Both sessions default to REPEATABLE READ: a statement that reads the snapshot its transaction
+    took before waiting for the other store would miss what that store committed.
+    """
+    table = make_store(3).table
+    tenant = "erase-" + uuid.uuid4().hex
+    with (
+        ThreadPoolExecutor(max_workers=1) as pool,
+        PgVectorStore(TEST_DSN, 3, table=table, tenant=tenant) as eraser,
+        PgVectorStore(TEST_DSN, 3, table=table, tenant=tenant) as writer,
+    ):
+        eraser.upsert([Chunk("x", "x.md", "x")], [[1.0, 0.0, 0.0]])
+        for store in (eraser, writer):
+            store._direct.execute("SET default_transaction_isolation = 'repeatable read'")
+        yield eraser, writer, pool
+
+
+@requires_db
+@_ERASURES
+def test_a_sparse_upsert_after_the_erasure_writes_nothing(erasure_race, erase):
+    """Term weights encoded before an erasure are not written once their chunk is gone.
+
+    red_proofs.toml#upsert-sparse-writes-rows-for-absent-chunks
+    """
+    eraser, writer, _ = erasure_race
+    erase(eraser)
+
+    written = writer.upsert_sparse("profile", {"x": sparse_vector("x", {1: 1.0})})
+
+    assert _stranded_sparse_ids(eraser.table, eraser.tenant) == []
+    assert written == 0
+
+
+@requires_db
+@_ERASURES
+def test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row(erasure_race, erase):
+    """A sparse upsert started while an erasure is uncommitted waits for it, then writes nothing.
+
+    red_proofs.toml#upsert-sparse-takes-no-erasure-lock
+    red_proofs.toml#upsert-sparse-default-isolation
+    """
+    eraser, writer, pool = erasure_race
+    with eraser._direct.transaction():
+        eraser._direct.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        erase(eraser)
+        upsert = pool.submit(writer.upsert_sparse, "profile", {"x": sparse_vector("x", {1: 1.0})})
+        waited = _blocked_on_an_advisory_lock(upsert)
+    written = upsert.result(timeout=30)
+
+    assert _stranded_sparse_ids(eraser.table, eraser.tenant) == []
+    assert written == 0
+    assert waited
+
+
+@requires_db
+@_ERASURES
+def test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row(erasure_race, erase):
+    """An erasure started while a sparse upsert is uncommitted waits for it, then scrubs its row.
+
+    red_proofs.toml#erasures-share-the-sparse-writer-lock
+    red_proofs.toml#erasure-default-isolation
+    """
+    eraser, writer, pool = erasure_race
+    with writer._direct.transaction():
+        writer._direct.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        writer.upsert_sparse("profile", {"x": sparse_vector("x", {1: 1.0})})
+        erasure = pool.submit(erase, eraser)
+        waited = _blocked_on_an_advisory_lock(erasure)
+    erasure.result(timeout=30)
+
+    assert _stranded_sparse_ids(eraser.table, eraser.tenant) == []
+    assert eraser.count() == 0
+    assert waited
+
+
+def _forget_legacy(store, dsn=TEST_DSN):
+    return GenerationManager(dsn, store.tenant, actor="pytest", environment="test").forget(
+        "x.md", legacy_table=store.table
+    )
+
+
+@requires_db
+def test_a_legacy_forget_scrubs_the_sparse_rows_of_its_chunks_only(erasure_race):
+    """Forgetting a source erases its adopted chunks' term weights under every profile, no others.
+
+    red_proofs.toml#legacy-forget-leaves-sparse-rows
+    """
+    eraser, _, _ = erasure_race
+    eraser.upsert([Chunk("kept", "kept.md", "kept")], [[0.0, 1.0, 0.0]])
+    for profile in ("profile", "other"):
+        eraser.upsert_sparse(
+            profile, {"x": sparse_vector("x", {1: 1.0}), "kept": sparse_vector("kept", {2: 1.0})}
+        )
+
+    assert _forget_legacy(eraser).chunks_removed == 1
+
+    assert _stranded_sparse_ids(eraser.table, eraser.tenant) == []
+    assert [eraser.sparse_row_count(profile) for profile in ("profile", "other")] == [1, 1]
+
+
+@requires_db
+def test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row(erasure_race):
+    """A forget started while a sparse upsert is uncommitted waits for it, then scrubs its row.
+
+    The manager's session defaults to REPEATABLE READ, as the stores' sessions do.
+
+    red_proofs.toml#legacy-forget-takes-no-sparse-lock
+    red_proofs.toml#legacy-forget-default-isolation
+    """
+    eraser, writer, pool = erasure_race
+    dsn = make_conninfo(TEST_DSN, options=r"-c default_transaction_isolation=repeatable\ read")
+    with writer._direct.transaction():
+        writer._direct.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        writer.upsert_sparse("profile", {"x": sparse_vector("x", {1: 1.0})})
+        erasure = pool.submit(_forget_legacy, eraser, dsn)
+        waited = _blocked_on_an_advisory_lock(erasure)
+    assert erasure.result(timeout=30).chunks_removed == 1
+
+    assert _stranded_sparse_ids(eraser.table, eraser.tenant) == []
+    assert waited
 
 
 @requires_db

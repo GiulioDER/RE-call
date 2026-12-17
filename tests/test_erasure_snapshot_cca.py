@@ -16,7 +16,7 @@ import pytest
 
 from recall.store import PgVectorStore
 from recall.types import Chunk
-from tests.conftest import TEST_DSN, requires_db
+from tests.conftest import TEST_DSN, requires_db, sparse_vector
 
 DIM = 64
 PROFILE = "erasure-snapshot-control"
@@ -76,7 +76,10 @@ def test_erasure_retains_the_claim_of_the_deleted_row_version(
     embedding = [1.0] + [0.0] * (DIM - 1)
     try:
         eraser.upsert([_chunk("a"), _chunk("b", "a"), _chunk("c")], [embedding] * 3)
-        eraser.upsert_sparse(PROFILE, {"a": {1: 1.0}, "b": {2: 1.0}, "c": {3: 1.0}})
+        eraser.upsert_sparse(
+            PROFILE,
+            {name: sparse_vector(f"memo {name}", {term: 1.0}) for term, name in enumerate("abc", 1)},
+        )
         assert eraser.supersession_map() == {"a.md": "b.md"}
         assert eraser.sparse_row_count(PROFILE) == 3
         commits = 0
@@ -89,7 +92,7 @@ def test_erasure_retains_the_claim_of_the_deleted_row_version(
             assert updater.supersession_map() == {"c.md": "b.md"}, "the competing update did not commit"
             commits += 1
 
-        real_with_retry = eraser._with_retry
+        real_with_retry = eraser._with_read_committed_transaction
 
         def coordinated(operation_body: Callable[[Any], Any]) -> Any:
             return real_with_retry(
@@ -99,7 +102,7 @@ def test_erasure_retains_the_claim_of_the_deleted_row_version(
         # The proxy delegates transactions, cursors and all results unchanged. Only this handle
         # is wrapped, so the updater uses its own real connection and commits before DELETE.
         with monkeypatch.context() as patch:
-            patch.setattr(eraser, "_with_retry", coordinated)
+            patch.setattr(eraser, "_with_read_committed_transaction", coordinated)
             if operation == "delete_sources":
                 removed = eraser.delete_sources(["/corpus/b.md"])
             else:

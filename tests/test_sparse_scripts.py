@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from encode_sparse import passage_id, passage_text, prepare_output  # noqa: E402
 from load_sparse import read_artifact  # noqa: E402
-from recall.types import Chunk  # noqa: E402
-from tests.conftest import requires_db  # noqa: E402
+from recall.types import Chunk, source_content_digest  # noqa: E402
+from tests.conftest import TEST_DSN, requires_db  # noqa: E402
 
 HEADER = {
     "_header": True,
@@ -37,6 +37,11 @@ def _write_artifact(path: Path, header: dict | None, rows: list[dict]) -> None:
             handle.write(json.dumps(header) + "\n")
         for row in rows:
             handle.write(json.dumps(row) + "\n")
+
+
+def _row(text: str, weights: dict[str, float]) -> dict:
+    """An artifact row for the chunk whose id and text are both `text`."""
+    return {"id": text, "text_sha256": source_content_digest(text), "weights": weights}
 
 
 def test_an_empty_artifact_is_refused_rather_than_loaded_as_a_no_op(tmp_path: Path) -> None:
@@ -69,6 +74,18 @@ def test_a_vector_before_the_header_is_refused(tmp_path: Path) -> None:
         read_artifact(artifact)
 
 
+def test_a_vector_without_a_text_digest_is_refused(tmp_path: Path) -> None:
+    """An artifact saved before rows carried a digest cannot be checked against stored text.
+
+    red_proofs.toml#sparse-loader-accepts-a-vector-without-a-text-digest
+    """
+    artifact = tmp_path / "vectors.jsonl"
+    _write_artifact(artifact, HEADER, [{"id": "a", "weights": {"7": 1.0}, "nnz": 1}])
+
+    with pytest.raises(ValueError, match="no text_sha256"):
+        read_artifact(artifact)
+
+
 def test_term_ids_survive_the_json_round_trip_as_integers(tmp_path: Path) -> None:
     """JSON object keys are STRINGS; pgvector needs integer term ids.
 
@@ -76,11 +93,11 @@ def test_term_ids_survive_the_json_round_trip_as_integers(tmp_path: Path) -> Non
     risk at exactly the boundary where the vocabulary index lives, so it is pinned.
     """
     artifact = tmp_path / "vectors.jsonl"
-    _write_artifact(artifact, HEADER, [{"id": "a", "weights": {"7": 2.5, "30521": 1.0}, "nnz": 2}])
+    _write_artifact(artifact, HEADER, [{"id": "a", "text_sha256": "digest", "weights": {"7": 2.5, "30521": 1.0}, "nnz": 2}])
 
     _header, rows = read_artifact(artifact)
 
-    assert rows == [("a", {7: 2.5, 30521: 1.0})]
+    assert rows == [("a", ("digest", {7: 2.5, 30521: 1.0}))]
 
 
 @requires_db
@@ -90,8 +107,8 @@ def test_a_loaded_artifact_is_retrievable(make_store, tmp_path: Path) -> None:
     _write_artifact(
         artifact, HEADER,
         [
-            {"id": "alpha", "weights": {"7": 3.0}, "nnz": 1},
-            {"id": "beta", "weights": {"99": 3.0}, "nnz": 1},
+            _row("alpha", {"7": 3.0}),
+            _row("beta", {"99": 3.0}),
         ],
     )
     store = make_store(64)
@@ -109,6 +126,39 @@ def test_a_loaded_artifact_is_retrievable(make_store, tmp_path: Path) -> None:
 
     assert [hit.chunk.id for hit in hits] == ["alpha"]
     assert store.sparse_row_count(header["profile_id"]) == 2
+
+
+@requires_db
+@pytest.mark.parametrize(
+    ("ids", "exit_code", "skipped"), [(["alpha", "absent"], 1, 1), (["alpha"], 0, 0)],
+    ids=["one-without-a-chunk", "all-indexed"],
+)
+def test_a_load_reports_vectors_without_a_chunk(
+    make_store, monkeypatch, capsys, tmp_path: Path, ids, exit_code, skipped,
+) -> None:
+    """A vector whose chunk is not in the table fails the load, and the summary counts it.
+
+    Red proof: `red_proofs.toml#sparse-loader-exits-zero-on-skipped-vectors`.
+    """
+    from load_sparse import main
+
+    store = make_store(64)
+    store.upsert([Chunk(id="alpha", source="/c/alpha.md", text="alpha", metadata={})], [[0.1] * 64])
+    artifact = tmp_path / "vectors.jsonl"
+    _write_artifact(artifact, HEADER, [_row(key, {"7": 3.0}) for key in ids])
+    monkeypatch.setenv("LOAD_SPARSE_TEST_DSN", TEST_DSN)
+
+    result = main([
+        "--input", str(artifact), "--table", store.table, "--dim", "64",
+        "--dsn-env", "LOAD_SPARSE_TEST_DSN",
+    ])
+
+    captured = capsys.readouterr()
+    assert result == exit_code
+    assert json.loads(captured.out.splitlines()[-1]) == {
+        "event": "done", "sent": len(ids), "written": 1, "skipped": skipped, "rows_in_table": 1,
+    }
+    assert ("no chunk" in captured.err) == bool(skipped)
 
 
 def test_passage_id_matches_the_indexer_precedence() -> None:
@@ -168,13 +218,49 @@ def stub_sparse_encoder(monkeypatch):
     return encoder
 
 
-@pytest.mark.parametrize("tail", ['{"id": "b"', '{"id": "b", "weights": {"7": 1.0}}'])
+@requires_db
+def test_a_saved_artifact_does_not_write_weights_of_text_replaced_since(
+    make_store, monkeypatch, capsys, tmp_path: Path, stub_sparse_encoder,
+) -> None:
+    """Vectors encoded to a file before an edit are not written over the edited chunk.
+
+    The unedited chunk beside it still loads.
+    red_proofs.toml#upsert-sparse-ignores-the-encoded-text
+    """
+    from encode_sparse import main as encode_main
+    from load_sparse import main as load_main
+
+    old = [Chunk(id=key, source=f"/c/{key}.md", text=key, metadata={}) for key in ("a", "b")]
+    store = make_store(64)
+    store.upsert(old, [[0.1] * 64] * 2)
+    passages = tmp_path / "passages.jsonl"
+    passages.write_text(
+        "".join(json.dumps({"id": c.id, "text": c.text}) + "\n" for c in old), encoding="utf-8",
+    )
+    artifact = tmp_path / "vectors.jsonl"
+    assert encode_main(["--input", str(passages), "--output", str(artifact)]) == 0
+    edited = Chunk(id="a", source="/c/a.md", text="edited", metadata={})
+    store.replace_sources(["/c/a.md"], [edited], [[0.1] * 64])
+    monkeypatch.setenv("LOAD_SPARSE_TEST_DSN", TEST_DSN)
+
+    result = load_main([
+        "--input", str(artifact), "--table", store.table, "--dim", "64",
+        "--dsn-env", "LOAD_SPARSE_TEST_DSN",
+    ])
+
+    hits = store.query_learned_sparse({7: 1.0}, k=5, profile_id=HEADER["profile_id"])
+    assert [hit.chunk.id for hit in hits] == ["b"]
+    assert result == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["skipped"] == 1
+
+
+@pytest.mark.parametrize("tail", ['{"id": "b"', json.dumps(_row("b", {"7": 1.0}))])
 def test_resume_repairs_final_record_boundary(tmp_path, stub_sparse_encoder, tail):
     """BUG-001: baseline leaves partial JSON or concatenates a complete newline-less row."""
     from encode_sparse import main
 
     artifact = tmp_path / "vectors.jsonl"
-    _write_artifact(artifact, HEADER, [{"id": "a", "weights": {"7": 1.0}}])
+    _write_artifact(artifact, HEADER, [_row("a", {"7": 1.0})])
     with artifact.open("a", encoding="utf-8") as handle:
         handle.write(tail)
     passages = tmp_path / "passages.jsonl"
@@ -233,6 +319,24 @@ def test_resume_refuses_changed_or_unknown_max_length_without_writing(
     assert artifact.read_bytes() == original
 
 
+def test_resume_refuses_an_artifact_without_text_digests(tmp_path, stub_sparse_encoder):
+    """Appending to an artifact the loader will refuse would waste the whole encode.
+
+    red_proofs.toml#sparse-resume-accepts-a-vector-without-a-text-digest
+    """
+    from encode_sparse import main
+
+    artifact = tmp_path / "vectors.jsonl"
+    _write_artifact(artifact, HEADER, [{"id": "a", "weights": {"7": 1.0}, "nnz": 1}])
+    original = artifact.read_bytes()
+    passages = tmp_path / "passages.jsonl"
+    passages.write_text('{"id": "b", "text": "b"}\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="no text_sha256"):
+        main(["--input", str(passages), "--output", str(artifact), "--resume"])
+    assert artifact.read_bytes() == original
+
+
 def test_encode_records_max_length_in_artifact_header(tmp_path, stub_sparse_encoder):
     """BUG-002 follow-up: the emitted identity must state the actual truncation setting."""
     from encode_sparse import main
@@ -270,8 +374,8 @@ def test_resume_refuses_interior_corruption_or_missing_single_header(
 
 
 @pytest.mark.parametrize("rows", [
-    [{"id": "a", "weights": {"7": 1.0}}, HEADER],
-    [{"id": "a", "weights": {"7": 1.0}}, HEADER | {"profile_id": "other"}],
+    [_row("a", {"7": 1.0}), HEADER],
+    [_row("a", {"7": 1.0}), HEADER | {"profile_id": "other"}],
 ])
 def test_loader_refuses_second_header(tmp_path, rows):
     """BUG-003: baseline retains vectors while replacing their header identity."""

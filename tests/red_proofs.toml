@@ -834,6 +834,39 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "backfill-writes-inside-the-chunk-scan"
+label = "backfill_learned_sparse writes each batch while its chunk scan is still open, so on a direct connection the lock its writes hold against erasures lasts until the whole backfill ends"
+target = "recall/sparse.py"
+symbol = "backfill_learned_sparse"
+find = """
+    with closing(store.iter_chunks(batch_size=batch_size)) as chunks:
+        ids = [chunk.id for chunk in chunks]
+
+    def _items() -> Iterator[tuple[str, str]]:
+        for start in range(0, len(ids), batch_size):
+            for chunk in store.chunks_by_ids(ids[start : start + batch_size]).values():
+                yield chunk.id, chunk.text
+
+    return store_sparse_vectors(
+        store, encoder, _items(), batch_size=batch_size, progress=progress
+    )
+"""
+replace = """
+    with closing(store.iter_chunks(batch_size=batch_size)) as chunks:
+        return store_sparse_vectors(
+            store,
+            encoder,
+            ((chunk.id, chunk.text) for chunk in chunks),
+            batch_size=batch_size,
+            progress=progress,
+        )
+"""
+tests = [
+    "tests/test_sparse_indexing.py::test_an_erasure_does_not_wait_for_a_whole_backfill",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "backup-create-requires-snapshot-encryption"
 label = "backup create continues without affirmative snapshot encryption"
 target = "recall/ops/backup.py"
@@ -3469,10 +3502,12 @@ recorded = "2026-12-10"
 
 [[proof]]
 id = "delete-tenant-data-sparse-ids-from-delete"
-label = "delete_tenant_data takes sparse ids from a SELECT before the DELETE, stranding a concurrent chunk's sparse row"
+label = "delete_tenant_data takes no lock against sparse writes and takes sparse ids from a SELECT before the DELETE, stranding a concurrent chunk's sparse row"
 target = "recall/store.py"
 symbol = "PgVectorStore.delete_tenant_data"
-find = """                    statement = psycopg.sql.SQL(
+find = """                _lock_sparse_writes(conn, self._table, self._tenant, exclusive=True)
+                if _sparse_sidecar_exists(conn):
+                    statement = psycopg.sql.SQL(
                         "WITH gone AS (DELETE FROM {} WHERE tenant_id = %s RETURNING id),"
                         " scrubbed AS ({}) SELECT count(*) FROM gone"
                     ).format(
@@ -3482,7 +3517,8 @@ find = """                    statement = psycopg.sql.SQL(
                     params = (self._tenant, self._tenant, self._table)
                     row = conn.execute(statement, params).fetchone()
                     deleted = row[0] if row else 0"""
-replace = """                    ids = [
+replace = """                if _sparse_sidecar_exists(conn):
+                    ids = [
                         r[0]
                         for r in conn.execute(
                             f"SELECT id FROM {self._table} WHERE tenant_id = %s", (self._tenant,)
@@ -3493,7 +3529,7 @@ replace = """                    ids = [
                         f"DELETE FROM {self._table} WHERE tenant_id = %s", (self._tenant,)
                     ).rowcount"""
 tests = ["tests/test_store.py::test_delete_tenant_data_strands_no_sparse_row_for_a_concurrent_insert"]
-recorded = "2026-12-12"
+recorded = "2026-12-16"
 
 [[proof]]
 id = "delivery-caption-misuses-exclusion"
@@ -4586,6 +4622,21 @@ tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_a_refused_clearance
 recorded = "2026-12-10"
 
 [[proof]]
+id = "erasure-default-isolation"
+label = "a read committed store transaction keeps the session's default isolation, so under REPEATABLE READ an erasure scrubs from the snapshot it took before waiting and misses the sparse row committed meanwhile"
+target = "recall/store_connection.py"
+symbol = "_read_committed_transaction"
+find = "        conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n"
+replace = ""
+tests = [
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[tenant]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[sources]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[sources-across]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[replace]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "erasure-records-only-cited-aliases"
 label = "an erasure records only cited card names as aliases, so a re-run by the name typed cannot find its source"
 target = "recall/fact_retraction.py"
@@ -4616,6 +4667,21 @@ tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_a_folder_memo_the_a
 recorded = "2026-12-10"
 
 [[proof]]
+id = "erasures-share-the-sparse-writer-lock"
+label = "erasures take the sparse write lock shared, so an erasure runs beside an uncommitted sparse upsert, misses its row, and the upsert commits it for a deleted chunk"
+target = "recall/store_sparse.py"
+symbol = "_lock_sparse_writes"
+find = "    function = \"pg_advisory_xact_lock\" if exclusive else \"pg_advisory_xact_lock_shared\"\n"
+replace = "    function = \"pg_advisory_xact_lock_shared\"\n"
+tests = [
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[tenant]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[sources]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[sources-across]",
+    "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[replace]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "evidence-admission-prices-whole-message-per-item"
 label = "MCP admission prices the whole reader message for every candidate"
 target = "recall/evidence.py"
@@ -4626,6 +4692,18 @@ tests = [
     "tests/test_evidence_textual_compact.py::test_admission_counts_each_item_once_when_the_cap_binds",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "evidence-card-close-takes-no-lock"
+label = "closing the card store does not wait for a write in progress"
+target = "recall/provenance_cards.py"
+symbol = "SQLiteEvidenceCardStore.close"
+find = "        with self._lock:\n            self._conn.close()\n"
+replace = "        self._conn.close()\n"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_closing_the_card_store_waits_for_a_write_in_progress",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "evidence-card-connection-keeps-the-idle-timeout"
@@ -4641,6 +4719,47 @@ db = true
 recorded = "2026-12-16"
 
 [[proof]]
+id = "evidence-card-negative-rowid-blocks-puts"
+label = "a card stored at rowid -1 stops every later card"
+target = "recall/provenance_cards.py"
+symbol = "SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL"
+find = "NEW.rowid <> -1 AND "
+replace = ""
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-1-lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-1-sqlite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-2-lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-2-sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "evidence-card-replace-by-card-id"
+label = "an INSERT OR REPLACE rewrites the card of the same id"
+target = "recall/provenance_cards.py"
+symbol = "SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL"
+find = "WHERE card_id = NEW.card_id"
+replace = "WHERE 0"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_cannot_be_replaced[card_id-lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_cannot_be_replaced[card_id-sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "evidence-card-replace-by-rowid"
+label = "an INSERT OR REPLACE deletes the card at the rowid it names"
+target = "recall/provenance_cards.py"
+symbol = "SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL"
+find = "WHERE rowid = NEW.rowid"
+replace = "WHERE 0"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_cannot_be_replaced[rowid-lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_cannot_be_replaced[rowid-sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "evidence-card-resolve-connects-per-card"
 label = "resolving several evidence cards opens one database connection per card"
 target = "recall/provenance_cards.py"
@@ -4651,6 +4770,33 @@ tests = [
     "tests/test_provenance_card_connections.py::test_cards_resolved_under_one_connection_open_it_once",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "evidence-card-that-cannot-be-built-raises"
+label = "one hit whose evidence card cannot be built fails the whole search and loses every other card"
+target = "recall/evidence.py"
+symbol = "evidence_card_for_hit"
+find = "    except (TypeError, ValueError):\n        return None\n"
+replace = "    except ZeroDivisionError:\n        return None\n"
+tests = [
+    "tests/test_provenance_controller_hunt_cca.py::test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it[controller]",
+    "tests/test_provenance_controller_hunt_cca.py::test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it[evidence]",
+    "tests/test_search_evidence.py::test_a_malformed_authored_fact_does_not_fail_search[lone-surrogate-link]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "evidence-card-trigger-refuses-a-repeat"
+label = "the replace trigger aborts the put of a card already stored"
+target = "recall/provenance_cards.py"
+symbol = "SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL"
+find = "RAISE(IGNORE)"
+replace = "RAISE(ABORT, 'recall evidence cards are immutable')"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_may_be_put_again[lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_stored_card_may_be_put_again[sqlite]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "evidence-card-validity-compares-local-wall-time"
@@ -4681,6 +4827,19 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "evidence-card-write-adds-no-trigger"
+label = "a card file of an older release never gains the replace trigger"
+target = "recall/provenance_cards.py"
+symbol = "_sqlite_put_cards"
+find = "    conn.execute(SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL)\n"
+replace = ""
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_an_older_card_file_keeps_its_cards_once_written[lite]",
+    "tests/test_fact_ledger_deferred_cca.py::test_an_older_card_file_keeps_its_cards_once_written[sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "evidence-explanation-related-seed-dropped"
 label = "the evidence explanation drops the related expansion's seed"
 target = "recall_mcp/retrieval.py"
@@ -4689,6 +4848,19 @@ find = "related_seed_chunk_id=(related_result.seed_chunk_id if related_result el
 replace = "related_seed_chunk_id=None,"
 tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_trust_and_related_expansion"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "evidence-fact-without-canonical-bytes-kept"
+label = "an authored fact with no canonical bytes is kept, and costs its memo the evidence card of its other facts"
+target = "recall/types.py"
+symbol = "authored_facts"
+find = "                fact_identity(fact)\n"
+replace = ""
+tests = [
+    "tests/test_provenance_controller_hunt_cca.py::test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it[controller]",
+    "tests/test_provenance_controller_hunt_cca.py::test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it[evidence]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "evidence-registration-busy-retry"
@@ -4945,6 +5117,19 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-connection-left-open-when-settings-fail"
+label = "a tenant connection whose settings fail is left open"
+target = "recall/fact_ledger.py"
+symbol = "connect_tenant"
+find = "        conn.close()\n        raise\n"
+replace = "        raise\n"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_tenant_connection_whose_settings_fail_is_closed[set_config]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_tenant_connection_whose_settings_fail_is_closed[statement_timeout]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-connections-reuse-a-dead-session"
 label = "an idle fact connection is reused without checking the server still holds it"
 target = "recall/fact_ledger.py"
@@ -5031,6 +5216,18 @@ tests = [
     "tests/test_fact_current_deferred_cca.py::test_sec002_postgres_a_redaction_during_a_reconcile_leaves_no_erased_id_in_the_replay_reason",
 ]
 db = true
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-current-failed-commit-leaves-the-transaction-open"
+label = "a failed COMMIT is not rolled back"
+target = "recall/fact_ledger_local.py"
+symbol = "_immediate_transaction"
+find = "        yield\n        conn.execute(\"COMMIT\")\n    except BaseException:"
+replace = "        yield\n        conn.execute(\"COMMIT\")\n    except sqlite3.IntegrityError:\n        raise\n    except BaseException:"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_current_facts_write_whose_commit_fails_is_rolled_back",
+]
 recorded = "2026-12-16"
 
 [[proof]]
@@ -5305,6 +5502,19 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-erase-rebuild-wait-under-the-statement-timeout"
+label = "an erase that meets a rebuild waits for it no longer than its own statement timeout, and keeps the value"
+target = "recall/fact_current.py"
+symbol = "PostgresTables.lock_tenant"
+find = "            wait_for_xact_lock(self._conn, name)\n"
+replace = "            self._conn.execute(\"SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))\", (name,))\n"
+tests = [
+    "tests/test_fact_writer_lock_waits.py::test_an_erase_waits_for_a_rebuild_longer_than_its_statement_timeout",
+]
+recorded = "2026-12-16"
+db = true
+
+[[proof]]
 id = "fact-erasure-step-plan-everything"
 label = "a tenant erase keeps the cards of a pruned chunk, so it erases nothing a pruned memo supplied"
 target = "recall/fact_redaction.py"
@@ -5506,8 +5716,9 @@ find = "None if everything else [item.new_event_id for item in plan.events]"
 replace = "None"
 tests = [
     "tests/test_fact_outbox_erasure.py::test_a_forget_erases_the_error_of_its_fact_and_no_other",
+    "tests/test_fact_outbox_erasure.py::test_an_erase_leaves_the_error_of_another_delivery_in_flight",
 ]
-recorded = "2026-12-15"
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-ignores-store-statement-timeout"
@@ -5527,6 +5738,43 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-ledger-lite-empty-redaction-keeps-its-session"
+label = "an erase with nothing left to rewrite leaves the redaction session open"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = '''
+                conn.execute("DELETE FROM recall_redaction_session")
+                return RedactionReport(deliveries_dropped=dropped)
+'''
+replace = '''
+                return RedactionReport(deliveries_dropped=dropped)
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-no-memo]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-empty-redaction-skips-the-outbox"
+label = "an erase with nothing left to rewrite keeps what an earlier one left queued"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "            if plan.empty and known is not None:"
+replace = "            if plan.empty:"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_card-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_card-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_superseded_id-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_superseded_id-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_a_repeated_forget_heals_the_outbox[forget_memory]",
+    "tests/test_fact_outbox_erasure.py::test_a_repeated_forget_heals_the_outbox[withdraw_memory]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-lite-event-takes-a-foreign-card"
 label = "a lite ledger stores an event whose card is of another tenant or generation"
 target = "recall/lite/facts.py"
@@ -5538,6 +5786,83 @@ tests = [
     "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-generation-record_decision]",
     "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-tenant-apply_assertion]",
     "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[lite-tenant-record_decision]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-first-forget-drops-a-foreign-event"
+label = "a tenant's first forget drops the queued event of another ledger"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = "\n                stays = (known is not None and event_id not in known) or sqlite_holds_queued(\n                    conn, self.tenant_id, event_id, payload\n                )\n"
+replace = "\n                stays = sqlite_holds_queued(\n                    conn, self.tenant_id, event_id, payload\n                )\n"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_only_a_first_forget_keeps_an_event_of_another_ledger[first-forget]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-first-forget-keeps-a-damaged-id"
+label = "a first forget keeps a queued event whose id is not UTF-8"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+                stays = False
+'''
+replace = '''
+                stays = known is not None
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_first_forget_drops_an_event_whose_id_does_not_decode",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-forget-clears-every-delivery-error"
+label = "a forget clears the delivery errors of facts it does not touch"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+        if everything:
+            conn.execute(
+'''
+replace = '''
+        if True:
+            conn.execute(
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-forget-drops-every-delivery"
+label = "a forget drops the deliveries of facts it does not touch"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+            if not stays:
+'''
+replace = '''
+            if True:
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-later-forget-keeps-an-unknown-event"
+label = "a later forget keeps a queued event that may be a leftover of an earlier one"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "None if everything or self._had_redaction(conn) else"
+replace = "None if everything else"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_only_a_first_forget_keeps_an_event_of_another_ledger[later-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-same-forget]",
 ]
 recorded = "2026-12-16"
 
@@ -5554,9 +5879,134 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-lite-redaction-drops-another-tenants-delivery"
+label = "a lite erase drops the queued events of every tenant in the file"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+FROM {outbox} WHERE tenant_id = ?",
+            (self.tenant_id,),
+'''
+replace = '''
+FROM {outbox} WHERE tenant_id <> ?",
+            ("",),
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-tenant-erase]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-keeps-a-changed-event"
+label = "a lite erase keeps a queued event that differs from the ledger's under the same id"
+target = "recall/fact_ledger_records.py"
+symbol = "sqlite_holds_queued"
+find = "        if queued == _row_queued_json(row).encode():\n"
+replace = "        if True:\n"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_card-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_card-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_superseded_id-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_superseded_id-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_other_superseded_count-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_other_superseded_count-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_applied_superseded_count-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_applied_superseded_count-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_payload-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_payload-another-memo]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-meets-the-old-delete-trigger"
+label = "the delete trigger of an older file aborts a lite erase"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = "            conn.execute(statement)"
+replace = "            pass"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-skips-the-outbox"
+label = "a lite erase leaves the queued events of what it erased"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = '''
+            dropped = self._drop_erased_deliveries(conn, known, everything=everything)
+            conn.execute("DELETE FROM recall_redaction_session")
+            # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
+'''
+replace = '''
+            dropped = 0
+            conn.execute("DELETE FROM recall_redaction_session")
+            # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[new-file-tenant-erase]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-forget]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_drops_the_delivery_of_its_fact[old-file-tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-stops-at-a-damaged-id"
+label = "a queued id that is not UTF-8 stops every lite erase"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = 'SELECT rowid, CAST(event_id AS BLOB), CAST'
+replace = 'SELECT rowid, event_id, CAST'
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_id-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_id-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_id-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_id-tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-stops-at-a-damaged-payload"
+label = "a queued payload that does not decode stops every lite erase"
+target = "recall/fact_ledger_records.py"
+symbol = "sqlite_holds_queued"
+find = "    except Exception:  # BROAD-CATCH: fail-closed, a damaged"
+replace = "    except KeyError:  # BROAD-CATCH: fail-closed, a damaged"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_payload-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_payload-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_damaged_payload-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_an_erase_passes_a_ledger_row_that_does_not_decode",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-redaction-stops-at-a-null-id"
+label = "a queued row with a NULL id stops every lite erase"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+            except (TypeError, UnicodeDecodeError):  # TypeError: a NULL id, which the column admits
+'''
+replace = '''
+            except UnicodeDecodeError:
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_no_id-same-forget]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_no_id-another-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_no_id-no-memo]",
+    "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_no_id-tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-lite-retraction-refuses-a-stored-foreign-card"
 label = "a retraction is refused when the stored assertion it copies holds a foreign card"
-target = "recall/fact_ledger_records.py"
+target = "recall/fact_events.py"
 symbol = "refuse_foreign_cards"
 find = "event_type != \"retracted\" and "
 replace = ""
@@ -5575,6 +6025,24 @@ find = "event_type=\"retracted\", generation_id=assertion.generation_id,"
 replace = "event_type=\"retracted\", generation_id=max(event.generation_id for event in self._events()),"
 tests = [
     "tests/test_lite_facts.py::test_a_fact_is_retracted_in_the_generation_of_its_cards",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-lite-tenant-erase-keeps-the-delivery-error"
+label = "a lite tenant erase keeps an error that quotes an erased value"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor._drop_erased_deliveries"
+find = '''
+        if everything:
+            conn.execute(
+'''
+replace = '''
+        if False:
+            conn.execute(
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_second_lite_tenant_erase_clears_an_error_and_records_nothing",
 ]
 recorded = "2026-12-16"
 
@@ -5681,16 +6149,8 @@ id = "fact-ledger-memory-outbox-copies-the-claim-limit"
 label = "the in-memory outbox holds its own copy of the claim limit"
 target = "recall/fact_ledger_local.py"
 symbol = "InMemoryMaterializationOutbox.claim"
-find = '''
-            raise ValueError("outbox tenant must be non-empty")
-        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
-'''
-replace = '''
-            raise ValueError("outbox tenant must be non-empty")
-        if not isinstance(limit, int) or not 1 <= limit <= 1000:
-            raise ValueError("limit must be between 1 and 1000")
-'''
+find = "\n            raise ValueError(\"outbox tenant must be non-empty\")\n        check_claim_limit(limit)\n"
+replace = "\n            raise ValueError(\"outbox tenant must be non-empty\")\n        if not isinstance(limit, int) or not 1 <= limit <= 1000:\n            raise ValueError(\"limit must be between 1 and 1000\")\n"
 tests = [
     "tests/test_fact_outbox_hunt.py::test_a_claim_is_bounded_by_the_shared_limit[memory]",
 ]
@@ -5724,6 +6184,22 @@ tests = [
     "tests/test_fact_outbox_hunt.py::test_a_lease_finishes_its_delivery_once[failed-applied-memory]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-memory-outbox-leased-event-ignores-the-token"
+label = "the in-memory outbox returns an event to a worker that lost its lease"
+target = "recall/fact_ledger_local.py"
+symbol = "InMemoryMaterializationOutbox.leased_event"
+find = '''
+            if self._lease_tokens.get(event_id) != lease_token:
+'''
+replace = '''
+            if event_id not in self._events:
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_only_the_token_of_a_live_lease_reads_the_stored_event[memory]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-outbox-ignores-a-changed-ledger-event"
@@ -5917,6 +6393,34 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-ledger-postgres-outbox-applied-keeps-the-erase-note"
+label = "a delivery that succeeds keeps the note of an erase as its error"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.mark_applied"
+find = "params: list[Any] = [self.ERASED_IN_DELIVERY, event_id, self.tenant_id]"
+replace = "params: list[Any] = ['', event_id, self.tenant_id]"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_delivery_that_succeeds_after_the_erase_records_no_error",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-claim-keeps-the-erase-note"
+label = "a claim keeps the note an erase left, so a later error of the event is withheld too"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.claim"
+find = '''
+                updates.append((lease_until, token, moment, self.ERASED_IN_DELIVERY, row_event_id, self.tenant_id))
+'''
+replace = '''
+                updates.append((lease_until, token, moment, '', row_event_id, self.tenant_id))
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_delivery_after_the_erase_records_its_own_error",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-postgres-outbox-claims-fewest-attempts-first"
 label = "the PostgreSQL outbox claims the oldest events however often they have failed"
 target = "recall/fact_ledger.py"
@@ -5933,14 +6437,8 @@ id = "fact-ledger-postgres-outbox-copies-the-claim-limit"
 label = "the PostgreSQL outbox holds its own copy of the claim limit"
 target = "recall/fact_ledger.py"
 symbol = "PostgresMaterializationOutbox.claim"
-find = '''
-        if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-            raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
-'''
-replace = '''
-        if not isinstance(limit, int) or not 1 <= limit <= 1000:
-            raise ValueError("limit must be between 1 and 1000")
-'''
+find = "\n        check_claim_limit(limit)\n"
+replace = "\n        if not isinstance(limit, int) or not 1 <= limit <= 1000:\n            raise ValueError(\"limit must be between 1 and 1000\")\n"
 tests = [
     "tests/test_fact_outbox_hunt.py::test_a_claim_is_bounded_by_the_shared_limit[postgres]",
 ]
@@ -5951,8 +6449,8 @@ id = "fact-ledger-postgres-outbox-copies-the-error-length"
 label = "the PostgreSQL outbox holds its own copy of the error length"
 target = "recall/fact_ledger.py"
 symbol = "PostgresMaterializationOutbox.mark_failed"
-find = 'params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS]'
-replace = 'params: list[Any] = [error[:2000]'
+find = 'self.ERASED_IN_DELIVERY, error[:MAX_OUTBOX_ERROR_CHARS]'
+replace = 'self.ERASED_IN_DELIVERY, error[:2000]'
 tests = [
     "tests/test_fact_outbox_hunt.py::test_a_delivery_error_is_cut_at_the_shared_length[postgres]",
 ]
@@ -6007,6 +6505,24 @@ tests = [
     "tests/test_fact_outbox_erasure.py::test_postgres_queues_a_held_event_after_an_unrelated_erase",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-postgres-outbox-leased-event-ignores-the-token"
+label = "the PostgreSQL outbox returns an event to a worker that lost its lease"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.leased_event"
+find = '''
+ AND lease_token = %s",
+                (event_id, self.tenant_id, lease_token),
+'''
+replace = '''
+",
+                (event_id, self.tenant_id),
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_only_the_token_of_a_live_lease_reads_the_stored_event[postgres]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-postgres-outbox-needs-the-ledger-without-a-redaction"
@@ -6065,6 +6581,23 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-ledger-postgres-outbox-records-an-error-about-an-erased-card"
+label = "a delivery that fails after the erase of its card records the error quoting it"
+target = "recall/fact_ledger.py"
+symbol = "PostgresMaterializationOutbox.mark_failed"
+find = '''
+                self.ERASED_IN_DELIVERY, error[:MAX_OUTBOX_ERROR_CHARS], event_id, self.tenant_id,
+'''
+replace = '''
+                '', error[:MAX_OUTBOX_ERROR_CHARS], event_id, self.tenant_id,
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[first-delivery]",
+    "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[after-a-failure]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-postgres-refusal-ignores-its-request"
 label = "a PostgreSQL refusal reads the prior event of its request without the request's lock"
 target = "recall/fact_ledger.py"
@@ -6107,6 +6640,39 @@ tests = [
     "tests/test_fact_outbox_erasure.py::test_a_tenant_erase_erases_every_delivery_error",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-redaction-leaves-a-delivery-in-flight-unmarked"
+label = "an erase does not mark the event being delivered"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor._clear_delivery_errors"
+find = '''
+            "SET last_error = CASE WHEN status = 'processing' THEN %s END "
+'''
+replace = '''
+            "SET last_error = CASE WHEN status = 'pending' THEN %s END "
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[first-delivery]",
+    "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[after-a-failure]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-redaction-marks-only-a-delivery-that-failed-before"
+label = "an erase does not mark the first delivery of an event"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor._clear_delivery_errors"
+find = '''
+            "WHERE tenant_id = %s AND (last_error IS NOT NULL OR status = 'processing')"
+'''
+replace = '''
+            "WHERE tenant_id = %s AND last_error IS NOT NULL"
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_error_raised_after_the_erase_of_its_card_is_not_recorded[first-delivery]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-redaction-skips-superseded-values"
@@ -6215,10 +6781,12 @@ id = "fact-ledger-sqlite-card-resolve-reads-an-open-put"
 label = "a SQLite card is resolved from another thread's uncommitted put"
 target = "recall/provenance_cards.py"
 symbol = "SQLiteEvidenceCardStore.resolve"
-find = "with self._lock:"
-replace = "if True:"
-tests = ["tests/test_fact_sqlite_ledger_hunt.py::test_a_card_is_not_resolved_before_its_put_commits"]
-recorded = "2026-12-15"
+find = "        with self._lock:\n            row = self._conn.execute(\n"
+replace = "        if True:\n            row = self._conn.execute(\n"
+tests = [
+    "tests/test_fact_sqlite_ledger_hunt.py::test_a_card_is_not_resolved_before_its_put_commits",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-sqlite-conflict-check-reads-the-snapshot"
@@ -6284,23 +6852,27 @@ recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-sqlite-event-takes-a-foreign-card"
-label = "the SQLite ledger stores an event whose card is of another tenant or generation"
-target = "recall/fact_ledger_local.py"
-symbol = "SQLiteFactLedger._persist_in_transaction"
-find = "            refuse_foreign_cards(event.event_type, event.tenant_id, event.generation_id, event.evidence_cards)\n"
+label = "an in-memory or SQLite ledger stores an event whose card is of another tenant or generation"
+target = "recall/provenance_controller.py"
+symbol = "InMemoryFactLedger._event"
+find = "        refuse_foreign_cards(event_type, tenant_id, generation_id, cards)\n"
 replace = ""
 tests = [
     "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-generation-apply_assertion]",
     "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-generation-record_decision]",
     "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-tenant-apply_assertion]",
     "tests/test_fact_sqlite_ledger_hunt.py::test_an_event_takes_no_card_of_another_tenant_or_generation[sqlite-tenant-record_decision]",
+    "tests/test_fact_outbox_deferred_cca.py::test_the_in_memory_ledger_takes_no_foreign_card[generation-apply_assertion]",
+    "tests/test_fact_outbox_deferred_cca.py::test_the_in_memory_ledger_takes_no_foreign_card[generation-record_decision]",
+    "tests/test_fact_outbox_deferred_cca.py::test_the_in_memory_ledger_takes_no_foreign_card[tenant-apply_assertion]",
+    "tests/test_fact_outbox_deferred_cca.py::test_the_in_memory_ledger_takes_no_foreign_card[tenant-record_decision]",
 ]
 recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-sqlite-event-takes-another-generations-card"
 label = "a SQLite ledger event may carry a card of another generation"
-target = "recall/fact_ledger_records.py"
+target = "recall/fact_events.py"
 symbol = "refuse_foreign_cards"
 find = " or card.generation_id != generation_id"
 replace = ""
@@ -6315,7 +6887,7 @@ recorded = "2026-12-16"
 [[proof]]
 id = "fact-ledger-sqlite-event-takes-another-tenants-card"
 label = "a SQLite ledger event may carry a card of another tenant"
-target = "recall/fact_ledger_records.py"
+target = "recall/fact_events.py"
 symbol = "refuse_foreign_cards"
 find = "card.tenant_id != tenant_id or "
 replace = ""
@@ -6391,6 +6963,18 @@ find = "coalesce(max(rowid), 0)"
 replace = "count(*) > 0"
 tests = [
     "tests/test_fact_sqlite_conflict_history.py::test_a_handle_decodes_the_history_once_when_its_rows_changed[redaction-True]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-ledger-event-must-decode"
+label = "a ledger row that does not decode names its damage to a later enqueue"
+target = "recall/fact_ledger_records.py"
+symbol = "sqlite_ledger_event"
+find = "    except Exception:  # BROAD-CATCH: fail-closed, an event"
+replace = "    except KeyError:  # BROAD-CATCH: fail-closed, an event"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_an_event_whose_ledger_row_is_damaged_is_refused_as_not_held",
 ]
 recorded = "2026-12-16"
 
@@ -6528,6 +7112,23 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-sqlite-outbox-admits-any-delete"
+label = "the SQLite outbox admits a DELETE outside a redaction"
+target = "recall/fact_ledger_records.py"
+symbol = "SQLITE_OUTBOX_TRIGGERS"
+find = '''
+    WHEN NOT EXISTS (SELECT 1 FROM recall_redaction_session)
+'''
+replace = '''
+    WHEN 0
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_sqlite_outbox_stays_append_only[shared-file]",
+    "tests/test_fact_outbox_erasure.py::test_a_sqlite_outbox_stays_append_only[own-file]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "fact-ledger-sqlite-outbox-applied-ends-the-lease"
 label = "the SQLite outbox keeps the lease token of a delivery it marked applied"
 target = "recall/fact_ledger_local.py"
@@ -6645,16 +7246,8 @@ id = "fact-ledger-sqlite-outbox-copies-the-claim-limit"
 label = "the SQLite outbox holds its own copy of the claim limit"
 target = "recall/fact_ledger_local.py"
 symbol = "SQLiteMaterializationOutbox.claim"
-find = '''
-                raise ValueError("outbox tenant mismatch")
-            if not isinstance(limit, int) or not 1 <= limit <= MAX_OUTBOX_CLAIM_LIMIT:
-                raise ValueError(f"limit must be between 1 and {MAX_OUTBOX_CLAIM_LIMIT}")
-'''
-replace = '''
-                raise ValueError("outbox tenant mismatch")
-            if not isinstance(limit, int) or not 1 <= limit <= 1000:
-                raise ValueError("limit must be between 1 and 1000")
-'''
+find = "\n                raise ValueError(\"outbox tenant mismatch\")\n            check_claim_limit(limit)\n"
+replace = "\n                raise ValueError(\"outbox tenant mismatch\")\n            if not isinstance(limit, int) or not 1 <= limit <= 1000:\n                raise ValueError(\"limit must be between 1 and 1000\")\n"
 tests = [
     "tests/test_fact_outbox_hunt.py::test_a_claim_is_bounded_by_the_shared_limit[sqlite]",
 ]
@@ -6669,6 +7262,24 @@ find = 'params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS]'
 replace = 'params: list[Any] = [error[:2000]'
 tests = [
     "tests/test_fact_outbox_hunt.py::test_a_delivery_error_is_cut_at_the_shared_length[sqlite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-event-is-mutable-in-a-redaction"
+label = "a redaction session can change a queued event"
+target = "recall/fact_ledger_records.py"
+symbol = "SQLITE_OUTBOX_TRIGGERS"
+find = '''
+    BEFORE UPDATE OF event_id, tenant_id, event ON recall_fact_materialization_outbox
+'''
+replace = '''
+    BEFORE UPDATE OF event_id, tenant_id, event ON recall_fact_materialization_outbox
+    WHEN NOT EXISTS (SELECT 1 FROM recall_redaction_session)
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_sqlite_outbox_stays_append_only[shared-file]",
+    "tests/test_fact_outbox_erasure.py::test_a_sqlite_outbox_stays_append_only[own-file]",
 ]
 recorded = "2026-12-16"
 
@@ -6744,6 +7355,119 @@ tests = [
     "tests/test_fact_outbox_hunt.py::test_a_handle_cannot_mark_another_tenants_event[failed]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-failure-ignores-the-token"
+label = "a worker that lost its lease to an erase records its error on the event queued again"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.mark_failed"
+find = '''
+            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+            lease_clause = ""
+            if lease_token is not None:
+'''
+replace = '''
+            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], datetime.now(UTC).isoformat(), event_id, self.tenant_id]
+            lease_clause = ""
+            if False:
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_error_raised_after_the_erase_of_its_card_is_not_recorded",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-leased-event-ignores-the-token"
+label = "the SQLite outbox returns an event to a worker that lost its lease"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.leased_event"
+find = '''
+ AND lease_token = ?",
+                (event_id, self.tenant_id, lease_token),
+'''
+replace = '''
+",
+                (event_id, self.tenant_id),
+'''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_only_the_token_of_a_live_lease_reads_the_stored_event[sqlite]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_event_queued_again_after_the_claim_is_left_to_its_next_claim",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-leaves-freed-bytes"
+label = "a delivery update leaves the old copy of the event in the file's free bytes"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.__init__"
+find = "PRAGMA secure_delete = ON"
+replace = "PRAGMA secure_delete = OFF"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_erase_zeroes_the_rows_a_delivery_moved",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-needs-the-ledger-tables"
+label = "an outbox in a file without a ledger cannot queue"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox._refuse_erased_event"
+find = "        if tables == 2 and"
+replace = "        if"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_sqlite_outbox_stays_append_only[own-file]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-needs-the-ledger-without-a-redaction"
+label = "the SQLite outbox refuses another ledger's event for a tenant that had no redaction"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox._refuse_erased_event"
+find = "WHERE tenant_id = ? LIMIT 1"
+replace = "WHERE tenant_id = ? UNION ALL SELECT 1 LIMIT 1"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_only_a_first_forget_keeps_an_event_of_another_ledger[first-forget]",
+    "tests/test_fact_outbox_erasure.py::test_only_a_first_forget_keeps_an_event_of_another_ledger[tenant-erase]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-open-needs-the-write-lock"
+label = "opening an older file's outbox waits for its write lock"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.__init__"
+find = '''
+            self._conn.execute(
+                "ALTER TABLE recall_fact_materialization_outbox ADD COLUMN lease_token TEXT"
+            )
+'''
+replace = '''
+            self._conn.execute(
+                "ALTER TABLE recall_fact_materialization_outbox ADD COLUMN lease_token TEXT"
+            )
+        for statement in (SQLITE_REDACTION_SESSION_DDL, *SQLITE_OUTBOX_TRIGGERS):
+            self._conn.execute(statement)
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_outbox_of_an_older_file_opens_while_another_connection_writes",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-outbox-queues-an-erased-event"
+label = "the SQLite outbox queues an event read before the erase"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.enqueue"
+find = "            self._refuse_erased_event(event)"
+replace = "            pass"
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lite_outbox_refuses_an_event_read_before_the_erase[erased-value-not-queued]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_outbox_refuses_an_event_read_before_the_erase[erased-value-queued-before]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_outbox_refuses_an_event_read_before_the_erase[erased-card-not-queued]",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_outbox_refuses_an_event_read_before_the_erase[erased-card-queued-before]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "fact-ledger-sqlite-redaction-elsewhere-is-missed"
@@ -6999,6 +7723,183 @@ replace = ""
 tests = [
     "tests/test_fact_current_deferred_cca.py::test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_built[PostgresObservationStore-0]",
     "tests/test_fact_current_deferred_cca.py::test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_built[PostgresObservationStore--1]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-claims-a-bool"
+label = "a claim limit of True is taken as 1"
+target = "recall/provenance_ledger.py"
+symbol = "check_claim_limit"
+find = "isinstance(limit, bool) or "
+replace = ""
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_a_claim_limit_is_not_a_bool[memory]",
+    "tests/test_fact_outbox_deferred_cca.py::test_a_claim_limit_is_not_a_bool[sqlite]",
+    "tests/test_fact_outbox_deferred_cca.py::test_a_claim_limit_is_not_a_bool[postgres]",
+    "tests/test_fact_outbox_deferred_cca.py::test_a_recovery_limit_is_not_a_bool",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-cli-hides-the-drops"
+label = "`recall provenance erase` does not print the deliveries it dropped"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = "            **({} if dry_run else {\"deliveries_dropped\": report.deliveries_dropped}),\n"
+replace = ""
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_a_tenant_erase_reports_the_deliveries_it_dropped",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-empty-erase-hides-its-drops"
+label = "an erase that finds only old deliveries does not report them"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "RedactionReport(deliveries_dropped=dropped)"
+replace = "RedactionReport()"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_a_tenant_erase_reports_the_deliveries_it_dropped",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-erase-compares-lists-with-tuples"
+label = "a lite erase drops every event with a card whose queued text is not the ledger's"
+target = "recall/fact_ledger_records.py"
+symbol = "sqlite_holds_queued"
+find = "*(json.loads(canonical_json(side)) for side in (payload, _event_to_payload(stored)))"
+replace = "payload, _event_to_payload(stored)"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_an_erase_keeps_an_event_queued_in_another_time_zone[no-link]",
+    "tests/test_fact_outbox_deferred_cca.py::test_an_erase_keeps_an_event_queued_in_another_time_zone[link]",
+    "tests/test_fact_outbox_deferred_cca.py::test_an_erase_keeps_a_queued_event_that_lacks_a_key_of_today",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-erase-compares-raw-keys"
+label = "a lite erase drops an event whose key is spelled decomposed"
+target = "recall/fact_ledger_records.py"
+symbol = "sqlite_holds_queued"
+find = "*(json.loads(canonical_json(side)) for side in (payload, _event_to_payload(stored)))"
+replace = "payload, json.loads(queued_json(stored))"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_an_erase_keeps_an_event_whose_key_is_spelled_decomposed",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-erase-decodes-every-event"
+label = "a lite erase decodes every queued event"
+target = "recall/fact_ledger_records.py"
+symbol = "sqlite_holds_queued"
+find = "if queued == _row_queued_json(row).encode():"
+replace = "if False:"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_an_erase_decodes_no_event_queued_as_the_ledger_holds_it",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-erase-drops-an-older-payload"
+label = "a lite erase drops a queued event that lacks a key of today"
+target = "recall/fact_ledger_records.py"
+symbol = "sqlite_holds_queued"
+find = "_is_stored_event(payload, stored) and _keys_held(\n            *(json.loads(canonical_json(side)) for side in (payload, _event_to_payload(stored)))\n        )"
+replace = "payload == json.loads(queued_json(stored))"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_an_erase_keeps_a_queued_event_that_lacks_a_key_of_today",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-erase-hides-its-drops"
+label = "an erase does not report the deliveries it dropped"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "deliveries_dropped=dropped, redaction_id"
+replace = "redaction_id"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_a_tenant_erase_reports_the_deliveries_it_dropped",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-erase-keeps-an-unknown-key"
+label = "a lite erase keeps a queued event with a key the ledger's event lacks"
+target = "recall/fact_ledger_records.py"
+symbol = "sqlite_holds_queued"
+find = "_is_stored_event(payload, stored) and _keys_held(\n            *(json.loads(canonical_json(side)) for side in (payload, _event_to_payload(stored)))\n        )"
+replace = "_is_stored_event(payload, stored)"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_an_erase_drops_a_queued_event_with_a_key_the_ledger_lacks[event]",
+    "tests/test_fact_outbox_deferred_cca.py::test_an_erase_drops_a_queued_event_with_a_key_the_ledger_lacks[fact]",
+    "tests/test_fact_outbox_deferred_cca.py::test_an_erase_drops_a_queued_event_with_a_key_the_ledger_lacks[card]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-negative-rowid-blocks-the-queue"
+label = "an event stored at rowid -1 stops every later event"
+target = "recall/fact_ledger_records.py"
+symbol = "SQLITE_OUTBOX_TRIGGERS"
+find = "NEW.rowid <> -1 AND "
+replace = ""
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_an_event_stored_at_a_negative_rowid_does_not_stop_the_next[-1]",
+    "tests/test_fact_outbox_deferred_cca.py::test_an_event_stored_at_a_negative_rowid_does_not_stop_the_next[-2]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-reconcile-queues-before-its-limit-check"
+label = "a refused reconcile has queued its events"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.reconcile"
+find = "        check_claim_limit(limit)\n        wanted ="
+replace = "        wanted ="
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_a_recovery_limit_is_not_a_bool",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-replace-by-event-id"
+label = "an INSERT OR REPLACE rewrites the queued event of the same id"
+target = "recall/fact_ledger_records.py"
+symbol = "SQLITE_OUTBOX_TRIGGERS"
+find = "WHERE event_id = NEW.event_id)"
+replace = "WHERE 0)"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_a_queued_event_cannot_be_replaced[event_id]",
+    "tests/test_fact_outbox_deferred_cca.py::test_an_older_outbox_keeps_its_events_once_one_is_queued",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-replace-by-rowid"
+label = "an INSERT OR REPLACE takes the row of another queued event"
+target = "recall/fact_ledger_records.py"
+symbol = "SQLITE_OUTBOX_TRIGGERS"
+find = "WHERE rowid = NEW.rowid)"
+replace = "WHERE 0)"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_a_queued_event_cannot_be_replaced[rowid]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-outbox-trigger-refuses-a-repeat"
+label = "the replace trigger refuses an event queued again"
+target = "recall/fact_ledger_records.py"
+symbol = "SQLITE_OUTBOX_TRIGGERS"
+find = "RAISE(IGNORE)"
+replace = "RAISE(ABORT, 'append-only')"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_an_event_may_be_queued_again",
 ]
 recorded = "2026-12-16"
 
@@ -7394,6 +8295,35 @@ tests = [
     "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[each-again-later]",
 ]
 recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-writer-lock-wait-limits-kept"
+label = "a fact writer that waited for a lock runs the rest of its transaction under the limits of the wait"
+target = "recall/fact_ledger.py"
+symbol = "wait_for_xact_lock"
+find = "    conn.execute(set_limits, limits)\n"
+replace = ""
+tests = [
+    "tests/test_fact_writer_lock_waits.py::test_a_writer_that_waited_works_under_its_own_limits_again",
+]
+recorded = "2026-12-16"
+db = true
+
+[[proof]]
+id = "fact-writer-lock-wait-under-the-statement-timeout"
+label = "a fact writer gives up on another writer's lock at its own statement timeout"
+target = "recall/fact_ledger.py"
+symbol = "wait_for_xact_lock"
+find = "    conn.execute(set_limits, (str(wait_ms), str(wait_ms + 1000)))\n"
+replace = ""
+tests = [
+    "tests/test_fact_writer_lock_waits.py::test_a_forget_waits_for_another_writer_longer_than_its_statement_timeout",
+    "tests/test_fact_writer_lock_waits.py::test_an_application_waits_for_another_writer_longer_than_its_statement_timeout[conflict-key]",
+    "tests/test_fact_writer_lock_waits.py::test_an_application_waits_for_another_writer_longer_than_its_statement_timeout[request]",
+    "tests/test_fact_writer_lock_waits.py::test_an_erase_waits_for_a_rebuild_longer_than_its_statement_timeout",
+]
+recorded = "2026-12-16"
+db = true
 
 [[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"
@@ -10666,6 +11596,36 @@ tests = ["tests/test_red_proof_ledger_valid.py::test_the_repository_ledger_is_va
 recorded = "2026-11-29"
 
 [[proof]]
+id = "legacy-forget-default-isolation"
+label = "forget keeps the session's default isolation, so under REPEATABLE READ it scrubs from the snapshot it took before waiting and misses the sparse row committed meanwhile"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin.forget"
+find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n"
+replace = ""
+tests = ["tests/test_store.py::test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row"]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "legacy-forget-leaves-sparse-rows"
+label = "forget deletes adopted legacy chunks and leaves their learned sparse rows behind"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._delete_forgotten_legacy_rows"
+find = "            self._scrub_sparse_rows(conn, legacy_ids, legacy_table)\n"
+replace = ""
+tests = ["tests/test_store.py::test_a_legacy_forget_scrubs_the_sparse_rows_of_its_chunks_only"]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "legacy-forget-takes-no-sparse-lock"
+label = "forget deletes adopted legacy chunks without the lock sparse writes share, so it misses the row of an uncommitted sparse upsert, which then commits for a deleted chunk"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._delete_forgotten_legacy_rows"
+find = "            _lock_sparse_writes(conn, legacy_table, self.tenant_id, exclusive=True)\n"
+replace = ""
+tests = ["tests/test_store.py::test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row"]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "lessons-cases-need-shared-instance"
 label = "an observation reaches a task only through a shared instance key"
 target = "recall/lessons.py"
@@ -10699,10 +11659,10 @@ recorded = "2026-12-10"
 id = "lessons-names-files-by-the-dependency-rule"
 label = "a claim looks its memo's state up by a copy of the file rule the states are keyed by"
 target = "recall/lessons.py"
-symbol = "claim_records"
-find = "source = source_file(chunk)"
+symbol = "_named_claims"
+find = "source = key_for(chunk)"
 replace = "source = str(chunk.metadata.get(\"file\") or chunk.source)"
-tests = ["tests/test_lessons.py::test_claims_are_named_by_the_current_state_projections_file_rule"]
+tests = ["tests/test_lessons.py::test_claims_are_named_by_the_current_state_projections_file_rule", "tests/test_lessons.py::test_each_roots_claim_keeps_its_own_state", "tests/test_lessons.py::test_a_live_rule_two_roots_hold_is_not_retired"]
 recorded = "2026-12-15"
 
 [[proof]]
@@ -10710,10 +11670,20 @@ id = "lessons-names-hits-by-the-dependency-rule"
 label = "a ranked hit looks its claim up by a copy of the file rule the claims are keyed by"
 target = "recall/lessons.py"
 symbol = "task_lessons"
-find = "source = source_file(hit.chunk)"
+find = "source = key_for(hit.chunk)"
 replace = "source = str(hit.chunk.metadata.get(\"file\") or hit.chunk.source)"
-tests = ["tests/test_lessons.py::test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule"]
+tests = ["tests/test_lessons.py::test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule", "tests/test_lessons.py::test_a_hit_finds_its_own_roots_claim"]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "lessons-one-root-keeps-its-path"
+label = "a claim is named by its absolute source even when one root alone holds its path"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "source = key_for(chunk)"
+replace = "source = chunk.source"
+tests = ["tests/test_lessons.py::test_a_path_one_root_holds_keeps_its_root_relative_name"]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "lessons-only-established-rules"
@@ -10994,6 +11964,16 @@ tests = [
     "tests/test_lint_corpus_steps.py::test_every_check_reports_its_issues_in_the_published_order",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "lite-auto-refresh-adopts-success-without-metadata-rule"
+label = "the Lite auto refresher adopts a success recorded without the current metadata rule"
+target = "recall_mcp/lite_refresh.py"
+symbol = "LiteAutoRefresher._refreshed_elsewhere"
+find = '        if last.get("metadata_rule") != METADATA_RULE_VERSION:'
+replace = "        if False:"
+tests = ["tests/test_lite_auto_refresh_mcp.py::test_a_success_from_before_the_metadata_rule_is_not_adopted"]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "lite-background-refit-rebuild-uses-overtaken-binding"
@@ -11500,6 +12480,22 @@ tests = ["tests/test_provenance_cli_read_only.py::test_lite_provenance_current_k
 recorded = "2026-12-12"
 
 [[proof]]
+id = "lite-provenance-erase-needs-a-ledger-table"
+label = "provenance erase skips an outbox in a file that has no ledger"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = '''
+        if not tables & {FACT_LEDGER_TABLE, PostgresMaterializationOutbox.TABLE}:
+'''
+replace = '''
+        if FACT_LEDGER_TABLE not in tables:
+'''
+tests = [
+    "tests/test_lite_cli_provenance.py::test_erase_reaches_an_outbox_in_a_file_without_a_ledger",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "lite-provenance-erase-preview-keeps-existing-schema"
 label = "Lite fact cleanup preview upgrades SQLite instead of reading existing state"
 target = "recall/cli_commands/provenance_cmd.py"
@@ -11550,6 +12546,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_refit_failure_logs_only_e
 recorded = "2026-12-03"
 
 [[proof]]
+id = "lite-refresh-check-ignores-metadata-rule"
+label = "the Lite refresh check reports current without comparing the metadata rule"
+target = "recall/lite/refresh.py"
+symbol = "check"
+find = '        and last_success.get("metadata_rule") == METADATA_RULE_VERSION'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_check_reports_a_folder_without_the_metadata_rule_as_not_current"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "lite-refresh-check-inspects-corpus-once"
 label = "Lite refresh checks the whole corpus twice"
 target = "recall/cli_commands/lite_cmd.py"
@@ -11588,6 +12594,26 @@ find = '        and last.get("embedder_fingerprint") == embedder_fingerprint'
 replace = ""
 tests = ["tests/test_lite_refresh.py::test_lite_refresh_reindexes_when_the_embedding_fingerprint_changes"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-refresh-marker-not-compared"
+label = "unchanged Lite refresh ignores the metadata rule recorded with the last success"
+target = "recall/lite/refresh.py"
+symbol = "_unchanged"
+find = '        and last.get("metadata_rule") == METADATA_RULE_VERSION'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_a_folder_indexed_before_the_scope_rule_is_read_once_more"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "lite-refresh-marker-not-written"
+label = "a Lite refresh success is saved without the metadata rule"
+target = "recall/lite/refresh.py"
+symbol = "_finish"
+find = '            "metadata_rule": METADATA_RULE_VERSION,'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_a_folder_indexed_before_the_scope_rule_is_read_once_more"]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "lite-refresh-policy-without-context"
@@ -11972,6 +12998,108 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "materialization-pass-claims-from-an-outbox-without-leased-event"
+label = "a delivery pass claims from an outbox that cannot return the stored event"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.__init__"
+find = '''
+        if not callable(getattr(outbox, "leased_event", None)):
+            raise TypeError("outbox must implement leased_event")
+'''
+replace = ''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_pass_refuses_an_outbox_whose_lease_it_cannot_check[no-leased-event]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "materialization-pass-delivers-an-event-erased-since-the-claim"
+label = "a delivery pass sends a claimed event whose value was erased before its turn"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.run_once"
+find = '''
+            if event is None:
+                continue
+'''
+replace = '''
+            event = event or claimed
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_claimed_event_erased_before_its_turn_is_not_delivered",
+    "tests/test_fact_outbox_erasure.py::test_a_claimed_postgres_event_erased_before_its_turn_is_not_delivered",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "materialization-pass-delivers-the-claimed-copy"
+label = "a delivery pass sends the copy it claimed, with a card erased since"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.run_once"
+find = '''
+            event = self.outbox.leased_event(claimed.event_id, claimed.lease_token)
+'''
+replace = '''
+            event = claimed if self.outbox.status(claimed.event_id) is not None else None
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_card_erased_after_the_claim_is_delivered_redacted",
+    "tests/test_fact_outbox_erasure.py::test_a_lite_event_queued_again_after_the_claim_is_left_to_its_next_claim",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "materialization-pass-hides-a-lost-lease"
+label = "a delivery pass hides a lease another worker took over"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.run_once"
+find = '''
+                if self.outbox.status(event.event_id) is not None:
+                    raise
+'''
+replace = '''
+                pass
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_a_lease_lost_to_another_worker_still_stops_the_pass",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "materialization-pass-skips-an-event-without-a-token"
+label = "a delivery pass passes over an event claimed without a lease token"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.run_once"
+find = '''
+            if claimed.lease_token is None:
+                raise ValueError("outbox claimed an event without a lease token")
+'''
+replace = ''
+tests = [
+    "tests/test_fact_outbox_hunt.py::test_a_pass_refuses_an_outbox_whose_lease_it_cannot_check[no-token]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "materialization-pass-stops-at-an-erased-event"
+label = "an erase during a delivery pass stops the whole pass"
+target = "recall/provenance_ledger.py"
+symbol = "MaterializationRecovery.run_once"
+find = '''
+                if self.outbox.status(event.event_id) is not None:
+                    raise
+'''
+replace = '''
+                raise
+'''
+tests = [
+    "tests/test_fact_outbox_erasure.py::test_an_erase_during_a_delivery_pass_skips_only_its_event[delivered]",
+    "tests/test_fact_outbox_erasure.py::test_an_erase_during_a_delivery_pass_skips_only_its_event[refused]",
+    "tests/test_fact_outbox_erasure.py::test_a_postgres_erase_during_a_delivery_pass_skips_only_its_event[delivered]",
+    "tests/test_fact_outbox_erasure.py::test_a_postgres_erase_during_a_delivery_pass_skips_only_its_event[refused]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "mcp-answer-check"
@@ -14220,6 +15348,54 @@ find = "            require_secure_dsn(controller_dsn)"
 replace = "            pass"
 tests = ["tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[rebuild]", "tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[reconcile]", "tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[erase]"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "provenance-current-adds-a-ledger-to-another-file"
+label = "`provenance current` adds a fact ledger to a file that has none"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_require_sqlite_ledger"
+find = "    if found is None:"
+replace = "    if False:"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_provenance_current_refuses_a_path_without_a_ledger[another-file]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "provenance-current-does-not-name-a-missing-file"
+label = "`provenance current` calls a missing file one without a ledger"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_require_sqlite_ledger"
+find = "    if not path.exists():\n        raise SystemExit(f\"provenance current:"
+replace = "    if False:\n        raise SystemExit(f\"provenance current:"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_provenance_current_refuses_a_path_without_a_ledger[missing]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "provenance-current-hides-a-read-error"
+label = "`provenance current` calls a file it cannot read one without a ledger"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_require_sqlite_ledger"
+find = "        raise SystemExit(f\"provenance current: cannot read {path}: {exc}\") from None"
+replace = "        found = None"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_provenance_current_names_the_error_of_a_file_it_cannot_read",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "provenance-current-opens-read-only"
+label = "`provenance current` cannot read a file whose last writer was killed"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_require_sqlite_ledger"
+find = "closing(sqlite3.connect(path)) as conn"
+replace = "closing(sqlite3.connect(f\"{path.resolve().as_uri()}?mode=ro\", uri=True)) as conn"
+tests = [
+    "tests/test_fact_outbox_deferred_cca.py::test_provenance_current_reads_a_file_whose_writer_was_killed",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "provenance-erase-binds-controller-database"
@@ -18052,6 +19228,617 @@ tests = [
 recorded = "2026-11-29"
 
 [[proof]]
+id = "rule-scope-bad-line-stored-by-generation"
+label = "a generation stores the marker of a refused scope"
+target = "recall/generation_source_build.py"
+symbol = "_source_metadata"
+find = "        admitted = admit_rule_scope(admit_record(document.meta, entry.uri), entry.uri)\n"
+replace = "        admitted = admit_record(document.meta, entry.uri)\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_generation_indexes_a_memo_with_a_bad_scope_without_it",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-bad-line-stored-by-index"
+label = "the index stores the marker of a refused scope"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "            meta = admit_rule_scope(admit_record(document.meta, str(f)), str(f))\n"
+replace = "            meta = admit_record(document.meta, str(f))\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_memo_with_a_bad_scope_is_indexed_without_it",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-block-form-read-as-text"
+label = "a block scalar header is read as the scope text"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "    if _BLOCK_HEADER.fullmatch(value):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[literal-block-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[literal-block-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[folded-block-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[folded-block-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-cli-non-string-printed"
+label = "a stored scope that is not a string is printed"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = "        if isinstance(scope, str):\n"
+replace = "        if scope is not None:\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_cli_prints_a_scope_under_its_hit",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-cli-not-printed"
+label = "the search listing prints no scope under its hit"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = "        if isinstance(scope, str):\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_cli_prints_a_scope_under_its_hit",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-cli-unfiltered"
+label = "the printed scope keeps the terminal escapes in it"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = "print(f\"                 scope: {terminal_safe(scope)}\")"
+replace = "print(f\"                 scope: {scope}\")"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_cli_prints_a_scope_under_its_hit",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-continuation-dropped"
+label = "a scope that goes on over an indented line is served without its end"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "        if next_line[:1].isspace() or ("
+replace = "        if ("
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-past-blank-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-past-blank-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[indented-value-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[indented-value-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-continuation-past-blank-line-dropped"
+label = "a scope that goes on past a blank line is served without its end"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "    while following < len(block) and not block[following].strip():\n"
+replace = "    while False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[continued-past-blank-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[blank-line-after-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[blank-line-after-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-control-character-kept"
+label = "a control character or a line separator is served"
+target = "recall/rule_scope.py"
+symbol = "_holds_control_character"
+find = "    return any(unicodedata.category(char) in _REFUSED_CATEGORIES for char in text)\n"
+replace = "    return False\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[terminal-code-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[terminal-code-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[line-separator-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[line-separator-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[paragraph-separator-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[paragraph-separator-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[tab-inside-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[tab-inside-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[surrogate-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[surrogate-crlf]",
+    "tests/test_rule_scope.py::test_admission_checks_a_value_the_parser_did_not_write[nul]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-doubled-single-quote-kept"
+label = "a doubled single quote is served as two quotes"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "        return quoted.group(1).replace(\"''\", \"'\")\n"
+replace = "        return quoted.group(1)\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[doubled-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[doubled-single-quote-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-edge-control-character-trimmed"
+label = "a control character at the end of the line is trimmed instead of refused"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "    if _holds_control_character(value):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[next-line-at-the-end-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[next-line-at-the-end-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-first-chunk-only-in-generation"
+label = "a generation stores the scope on the first chunk only"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._chunks_for_source"
+find = "                    {**metadata, **piece_metadata[ordinal]},\n"
+replace = "                    {**{k: v for k, v in metadata.items() if not ordinal or k != \"rule_scope\"}, **piece_metadata[ordinal]},\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_generation_stores_the_scope_on_every_chunk",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-first-chunk-only-in-index"
+label = "the index stores the scope on the first chunk only"
+target = "recall/index.py"
+symbol = "Indexer._queue_chunks"
+find = "                **self.apply_provenance(meta),\n"
+replace = "                **self.apply_provenance({k: v for k, v in meta.items() if not i or k != \"rule_scope\"}),\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_postgres_index_stores_the_scope_on_every_chunk",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-in-chunk-text"
+label = "the scope is appended to the body that is chunked and embedded"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "            body = document.human_body\n"
+replace = "            body = document.human_body + str(meta.get(\"rule_scope\", \"\"))\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_scope_changes_nothing_else",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-length-unbounded"
+label = "a scope longer than the limit is served"
+target = "recall/rule_scope.py"
+symbol = "rule_scope_problem"
+find = "    if len(text) > RULE_SCOPE_MAX_CHARS:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[too-long-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[too-long-crlf]",
+    "tests/test_rule_scope.py::test_admission_checks_a_value_the_parser_did_not_write[too-long]",
+    "tests/test_rule_scope.py::test_parse_and_check_agree_at_the_limit",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-llamaindex-always-excluded"
+label = "an unscoped node excludes the scope key from its embedding text anyway"
+target = "recall/integrations/__init__.py"
+symbol = "embedding_excluded_keys"
+find = "    if RULE_SCOPE_KEY in metadata:\n"
+replace = "    if True:\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_an_adapter_leaves_the_scope_out_of_the_embedded_text[unscoped]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-llamaindex-embedded"
+label = "a scoped node leaves the scope in its embedding text"
+target = "recall/integrations/__init__.py"
+symbol = "embedding_excluded_keys"
+find = "    if RULE_SCOPE_KEY in metadata:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_an_adapter_leaves_the_scope_out_of_the_embedded_text[scoped]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-lone-single-quote-kept"
+label = "a value that is not one complete single-quoted string is served without its ends"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "            raise ValueError(\"it starts with a single quote but is not one complete single-quoted string\")\n"
+replace = "            return value[1:-1]\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[lone-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[lone-single-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[only-a-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[only-a-single-quote-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-missing-from-compact-hit"
+label = "a compact hit leaves the author's scope out"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "                    **({\"rule_scope\": h[\"rule_scope\"]} if h.get(\"rule_scope\") else {}),\n"
+replace = ""
+tests = [
+    "tests/test_assistant_surface.py::test_a_stated_scope_is_in_the_compact_view_and_an_absent_one_is_not",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-missing-from-hit"
+label = "a search hit leaves the stored scope out"
+target = "recall_mcp/response_shaping.py"
+symbol = "_search_hit_model"
+find = "        rule_scope=rule_scope if isinstance(rule_scope, str) else None,\n"
+replace = ""
+tests = [
+    "tests/test_rule_scope_search.py::test_a_hit_on_the_rule_chunk_carries_the_scope",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-nested-key-read"
+label = "a scope key nested under another key is read as the memo's own"
+target = "recall/frontmatter.py"
+symbol = "parse_frontmatter"
+find = "            elif key == SCOPE_KEY and line[:1].strip():\n"
+replace = "            elif key == SCOPE_KEY:\n"
+tests = [
+    "tests/test_rule_scope.py::test_only_a_top_level_scope_counts[nested]",
+    "tests/test_rule_scope.py::test_a_nested_scope_does_not_repeat_the_top_level_one",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-non-string-served"
+label = "a stored scope that is not text reaches the response model"
+target = "recall_mcp/response_shaping.py"
+symbol = "_search_hit_model"
+find = "        rule_scope=rule_scope if isinstance(rule_scope, str) else None,\n"
+replace = "        rule_scope=rule_scope,\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_non_string_rule_scope_is_served_as_null",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-null-in-compact-hit"
+label = "a compact hit without a scope carries a null one"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "                    **({\"rule_scope\": h[\"rule_scope\"]} if h.get(\"rule_scope\") else {}),\n"
+replace = "                    \"rule_scope\": h.get(\"rule_scope\"),\n"
+tests = [
+    "tests/test_assistant_surface.py::test_a_stated_scope_is_in_the_compact_view_and_an_absent_one_is_not",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-null-read-as-text"
+label = "an unquoted YAML null is served as the scope text"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "    return \"\" if value in _YAML_NULLS else value\n"
+replace = "    return value\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-lower-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-lower-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-title-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-title-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-upper-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-upper-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-tilde-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[null-tilde-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-open-quote-read-as-text"
+label = "a value whose double quote does not close is read as plain text"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "            raise ValueError(\"its double quote does not close at the end of the line\")\n"
+replace = "            return value\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[open-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[open-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[escaped-last-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[escaped-last-quote-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-open-single-quote-read-as-text"
+label = "a value that starts with a single quote and does not end with one is read as plain text"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "    if value.startswith(\"'\"):\n"
+replace = "    if value.startswith(\"'\") and value.endswith(\"'\"):\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[text-after-single-quote-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[leading-apostrophe-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-quoted-null-refused"
+label = "a quoted null is refused as empty like an unquoted one"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "    text = _decode(value).strip()\n"
+replace = "    text = _decode(value).strip()\n    text = \"\" if text in _YAML_NULLS else text\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[quoted-null-lf]",
+    "tests/test_rule_scope.py::test_a_valid_scope_is_read_word_for_word[quoted-null-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-read-from-text-file"
+label = "the index reads front matter from a file that is not markdown"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "        if is_markdown:\n            # `body` is the human authored body."
+replace = "        if True:\n            # `body` is the human authored body."
+tests = [
+    "tests/test_rule_scope_search.py::test_a_text_file_has_no_scope",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-read-from-text-object"
+label = "a generation reads front matter from an object that is not markdown"
+target = "recall/generation_source_build.py"
+symbol = "_source_metadata"
+find = "    if entry.media_type in _MARKDOWN_MEDIA_TYPES:\n        # Not optional."
+replace = "    if True:\n        # Not optional."
+tests = [
+    "tests/test_rule_scope_search.py::test_a_text_object_has_no_scope_in_a_generation",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-drops-record-term"
+label = "a scope replaces the record term of the body hash"
+target = "recall/index_fingerprint.py"
+symbol = "_body_derivation_hash"
+find = "    if _declares_record(raw):\n"
+replace = "    if _declares_record(raw) and not _declares_scope(raw):\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_scope_adds_its_term_after_the_record_term",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-every-markdown-source"
+label = "a generation rebuilds every markdown source"
+target = "recall/generation_source_build.py"
+symbol = "_metadata_rules_accepted"
+find = "    if text is None or (\n"
+replace = "    if True or (\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[neither-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[neither-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[nested-scope-record]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-every-text-object"
+label = "a generation rebuilds every source that is not markdown"
+target = "recall/generation_source_build.py"
+symbol = "_metadata_rules_accepted"
+find = "    if media_type not in _MARKDOWN_MEDIA_TYPES:\n        return _METADATA_RULE_VERSIONS\n"
+replace = "    if media_type not in _MARKDOWN_MEDIA_TYPES:\n        return (_METADATA_RULE_VERSION,)\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_text_object_is_reused_whatever_its_first_lines_say",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-ignored-by-generation"
+label = "a generation reuses chunks stored before scopes were read"
+target = "recall/generation_source_build.py"
+symbol = "_REREAD_KEYS"
+find = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+replace = "_REREAD_KEYS = {RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[scope-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[scope-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[bad-scope-record]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-ignored-by-index"
+label = "the index skips an unchanged memo that declares a scope"
+target = "recall/index_fingerprint.py"
+symbol = "_declares_scope"
+find = "    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta\n"
+replace = "    return False\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_an_unchanged_memo_gains_its_scope_once",
+    "tests/test_rule_scope_rebuild.py::test_a_scope_adds_its_term_after_the_record_term",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-keeps-old-record-reading"
+label = "a generation reuses a record read by the older rule"
+target = "recall/generation_source_build.py"
+symbol = "_REREAD_KEYS"
+find = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+replace = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, SUPERSEDES: SUPERSEDES}\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[record-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[record-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_key_whose_reading_changed_under_the_record_rule_is_read_again[record]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-keeps-old-supersedes-reading"
+label = "a generation reuses references read by the older rule"
+target = "recall/generation_source_build.py"
+symbol = "_REREAD_KEYS"
+find = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}\n"
+replace = "_REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY}\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[supersedes-pre-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_generation_reuses_only_what_the_rule_cannot_change[supersedes-record]",
+    "tests/test_rule_scope_rebuild.py::test_a_key_whose_reading_changed_under_the_record_rule_is_read_again[supersedes]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-on-any-mention"
+label = "the index rebuilds a memo that only mentions the word scope"
+target = "recall/index_fingerprint.py"
+symbol = "_declares_scope"
+find = "    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta\n"
+replace = "    return SCOPE_KEY in raw\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_an_unchanged_memo_gains_its_scope_once",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[plain.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[record.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[successor.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[nested.md]",
+    "tests/test_rule_scope_rebuild.py::test_a_memo_without_a_scope_keeps_the_body_hash_it_had[no-front-matter.md]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-plan-misses-previous-rule"
+label = "the build plan counts only chunks of the current rule"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._build_plan"
+find = "                rule in _METADATA_RULE_VERSIONS\n"
+replace = "                rule == _METADATA_RULE_VERSION\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_the_build_plan_counts_chunks_from_the_previous_rule_as_reusable[relative-file-paths-2026-08-29]",
+    "tests/test_rule_scope_rebuild.py::test_the_build_plan_counts_chunks_from_the_previous_rule_as_reusable[recall-record-2026-10-21]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-reuses-unread-text"
+label = "a markdown text not read yet is reused on a guess"
+target = "recall/generation_source_build.py"
+symbol = "_metadata_rules_accepted"
+find = "    if text is None or (\n"
+replace = "    if text is not None and (\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_a_markdown_text_not_read_yet_is_never_reused_on_a_guess",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-rebuild-skips-bad-scope"
+label = "the index does not count a malformed scope as declared"
+target = "recall/index_fingerprint.py"
+symbol = "_declares_scope"
+find = "    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta\n"
+replace = "    return isinstance(parse_document(raw).meta.get(RULE_SCOPE_KEY), str)\n"
+tests = [
+    "tests/test_rule_scope_rebuild.py::test_an_unchanged_memo_gains_its_scope_once",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-removal-missed"
+label = "a memo whose scope text alone changed is skipped as unchanged"
+target = "recall/index.py"
+symbol = "Indexer._prepare_index_file"
+find = "            content_hash = hashlib.sha256(raw.encode(\"utf-8\")).hexdigest()\n"
+replace = "            content_hash = hashlib.sha256(parse_document(raw).human_body.encode(\"utf-8\")).hexdigest()\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_a_changed_or_removed_scope_is_no_longer_served",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-repeat-keeps-the-last"
+label = "a repeated scope key keeps its last line"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = "    if repeated:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-twice-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[repeated-twice-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-sequence-read-as-empty"
+label = "a scope written as a sequence is refused as empty instead of as more than one line"
+target = "recall/frontmatter.py"
+symbol = "_rule_scope_value"
+find = " or (not raw.strip() and _SEQUENCE_ITEM.match(next_line)):\n"
+replace = ":\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[sequence-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[sequence-crlf]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-unknown-escape-kept"
+label = "an escape other than a quote or a backslash is decoded instead of refused"
+target = "recall/rule_scope.py"
+symbol = "_decode"
+find = "        if any(char not in '\"\\\\' for char in _ESCAPE.findall(inner)):\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[newline-escape-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[newline-escape-crlf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[unicode-escape-lf]",
+    "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[unicode-escape-crlf]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-warning-quotes-the-text"
+label = "the warning quotes the rejected text"
+target = "recall/rule_scope.py"
+symbol = "parse_rule_scope"
+find = "        raise ValueError(_CONTROL_CHARACTER)\n"
+replace = "        raise ValueError(f\"{_CONTROL_CHARACTER}: {value}\")\n"
+tests = [
+    "tests/test_rule_scope.py::test_the_warning_never_quotes_the_rejected_text",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "run-baselines-silent-until-the-end"
 label = "a finished baseline prints nothing until the whole run returns"
 target = "scripts/red_proof/run.py"
@@ -19437,6 +21224,39 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "sparse-loader-accepts-a-vector-without-a-text-digest"
+label = "load_sparse reads an artifact whose vectors carry no text digest, which nothing can check against the stored chunk"
+target = "scripts/load_sparse.py"
+symbol = "read_artifact"
+find = """
+            if "text_sha256" not in row:
+                raise ValueError(
+                    f"{path}: vector on line {lineno} has no text_sha256, so nothing can tell "
+                    f"whether its chunk still holds the text it was encoded from. Encode the "
+                    f"passages again with scripts/encode_sparse.py."
+                )
+            weights = {int(t): float(w) for t, w in row["weights"].items()}
+            rows.append((str(row["id"]), (row["text_sha256"], weights)))
+"""
+replace = """
+            weights = {int(t): float(w) for t, w in row["weights"].items()}
+            rows.append((str(row["id"]), (row.get("text_sha256", ""), weights)))
+"""
+tests = ["tests/test_sparse_scripts.py::test_a_vector_without_a_text_digest_is_refused"]
+expect = "did-not-raise"
+recorded = "2026-12-17"
+
+[[proof]]
+id = "sparse-loader-exits-zero-on-skipped-vectors"
+label = "load_sparse exits 0 when the store skipped vectors that have no chunk in the table"
+target = "scripts/load_sparse.py"
+symbol = "main"
+find = "    return 1 if skipped else 0\n"
+replace = "    return 0\n"
+tests = ["tests/test_sparse_scripts.py::test_a_load_reports_vectors_without_a_chunk[one-without-a-chunk]"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "sparse-local-settings-nest-a-transaction"
 label = "the learned sparse leg opens conn.transaction() even inside the shared pool's tenant transaction, adding a SAVEPOINT and RELEASE"
 target = "recall/store_sparse.py"
@@ -19445,6 +21265,19 @@ find = "            with _local_settings_scope(conn):\n                conn.exec
 replace = "            with conn.transaction():\n                conn.execute(_RAISE_ONLY_EF_SEARCH_SQL, widen_params)\n"
 tests = ["tests/test_store_shared_pool_mode.py::TestLearnedSparseQueryReusesTheTenantTransaction::test_the_learned_sparse_query_opens_no_savepoint_inside_the_tenant_transaction"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "sparse-resume-accepts-a-vector-without-a-text-digest"
+label = "encode_sparse --resume appends to an artifact whose vectors carry no text digest, which load_sparse then refuses"
+target = "scripts/encode_sparse.py"
+symbol = "already_done"
+find = """                if "text_sha256" not in row:
+"""
+replace = """                if False:
+"""
+tests = ["tests/test_sparse_scripts.py::test_resume_refuses_an_artifact_without_text_digests"]
+expect = "did-not-raise"
+recorded = "2026-12-17"
 
 [[proof]]
 id = "splice-spans-nested-span-keeps-the-outer-end"
@@ -19738,6 +21571,38 @@ tests = [
     "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
 ]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "supersedes-namesakes-not-reread"
+label = "the index skips an unchanged memo whose second namesake reference was dropped"
+target = "recall/index_fingerprint.py"
+symbol = "_body_derivation_hash"
+find = "    if _supersedes_namesakes(raw):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[flow]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[block]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[repeated-key]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[other-case]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "supersedes-namesakes-reread-every-list"
+label = "the index reads every memo that declares supersedes again"
+target = "recall/index_fingerprint.py"
+symbol = "_supersedes_namesakes"
+find = "    if SUPERSEDES not in raw:\n        return False\n"
+replace = "    if SUPERSEDES in parse_document(raw).meta:\n        return True\n"
+tests = [
+    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[one]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[one-spelled-twice]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[two-names]",
+    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[empty]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "supersession-answer-drops-pending"
@@ -20727,6 +22592,78 @@ tests = [
     "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[semantic graph]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "upsert-sparse-default-isolation"
+label = "upsert_sparse runs at the session's default isolation, so under REPEATABLE READ it looks for its chunk in the snapshot it took before waiting for the erasure and writes a row for an erased chunk"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin.upsert_sparse"
+find = "        return self._with_read_committed_transaction(_op)\n"
+replace = """
+        def _transaction(conn: "psycopg.Connection") -> int:
+            with conn.transaction():
+                return _op(conn)
+
+        return self._with_retry(_transaction)
+"""
+tests = [
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[tenant]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[sources]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[sources-across]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[replace]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "upsert-sparse-ignores-the-encoded-text"
+label = "upsert_sparse checks only that the chunk id exists, so weights encoded from text since replaced are written under the id the new text reuses"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin.upsert_sparse"
+find = "                      AND encode(sha256(convert_to(c.text, 'UTF8')), 'hex') = %s\n"
+replace = "                      AND %s::text IS NOT NULL\n"
+tests = [
+    "tests/test_sparse_indexing.py::test_a_chunk_rewritten_while_it_is_encoded_keeps_no_weights_of_its_old_text",
+    "tests/test_sparse_scripts.py::test_a_saved_artifact_does_not_write_weights_of_text_replaced_since",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "upsert-sparse-takes-no-erasure-lock"
+label = "upsert_sparse writes without the lock erasures hold, so it writes a row for a chunk an uncommitted erasure has deleted and already scrubbed"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin.upsert_sparse"
+find = "            _lock_sparse_writes(conn, self._table, self._tenant, exclusive=False)\n"
+replace = ""
+tests = [
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[tenant]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[sources]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[sources-across]",
+    "tests/test_store.py::test_a_sparse_upsert_racing_an_uncommitted_erasure_strands_no_row[replace]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "upsert-sparse-writes-rows-for-absent-chunks"
+label = "upsert_sparse inserts a sidecar row by chunk id whether or not the chunk exists, so weights encoded before an erasure are written after it"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin.upsert_sparse"
+find = """
+                    SELECT c.tenant_id, %s, %s, c.id, %s, %s
+                    FROM {self._table} c
+                    WHERE c.tenant_id = %s AND c.id = %s
+                      AND encode(sha256(convert_to(c.text, 'UTF8')), 'hex') = %s
+"""
+replace = """
+                    SELECT v.tenant_id, %s, %s, v.id, %s, %s
+                    FROM (SELECT %s::text AS tenant_id, %s::text AS id, %s::text AS digest) v
+"""
+tests = [
+    "tests/test_store.py::test_a_sparse_upsert_after_the_erasure_writes_nothing[tenant]",
+    "tests/test_store.py::test_a_sparse_upsert_after_the_erasure_writes_nothing[sources]",
+    "tests/test_store.py::test_a_sparse_upsert_after_the_erasure_writes_nothing[sources-across]",
+    "tests/test_store.py::test_a_sparse_upsert_after_the_erasure_writes_nothing[replace]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "use-report-source-free-enumerates-inventory"

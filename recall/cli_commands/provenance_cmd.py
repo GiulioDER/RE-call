@@ -356,6 +356,26 @@ def _current_lite(
         return listing_from_current_view(project_current(history, instant), history, instant, None)
 
 
+def _require_sqlite_ledger(path: Path) -> None:
+    """Refuse a path that holds no fact ledger: opening one there creates it, and it lists no fact."""
+    import sqlite3
+
+    from recall.fact_ledger import FACT_LEDGER_TABLE
+
+    if not path.exists():
+        raise SystemExit(f"provenance current: {path} does not exist; nothing was read or created")
+    try:
+        # Not `mode=ro`, which cannot read a file whose last writer was killed in a transaction.
+        with closing(sqlite3.connect(path)) as conn:
+            found = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (FACT_LEDGER_TABLE,)
+            ).fetchone()
+    except sqlite3.Error as exc:
+        raise SystemExit(f"provenance current: cannot read {path}: {exc}") from None
+    if found is None:
+        raise SystemExit(f"provenance current: {path} holds no fact ledger; none was created")
+
+
 def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
     """`recall provenance current`: the tenant's current facts, read from its ledger alone."""
     from recall.fact_ledger import PostgresFactLedger, SQLiteFactLedger
@@ -377,6 +397,7 @@ def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
         else datetime.now(UTC)
     )
     if args.sqlite_path:
+        _require_sqlite_ledger(Path(args.sqlite_path))
         with SQLiteFactLedger(args.sqlite_path, tenant_id=args.tenant) as ledger:
             listing = current_fact_listing(ledger, args.tenant, instant, None)
     elif lite:
@@ -517,7 +538,7 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
     """`recall provenance erase`: redact every fact value of the tenant (`recall.fact_redaction`)."""
     import sqlite3
 
-    from recall.fact_ledger import FACT_LEDGER_TABLE, PostgresFactLedger
+    from recall.fact_ledger import FACT_LEDGER_TABLE, PostgresFactLedger, PostgresMaterializationOutbox
     from recall.fact_redaction import (
         TENANT_ERASE_WRITER,
         LiteFactRedactor,
@@ -534,6 +555,8 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
             "events_rewritten": report.events_rewritten,
             "cards_redacted": report.cards_redacted,
             "receipts_deleted": report.receipts_deleted,
+            # A preview does not read the queue, and 0 would say that it did.
+            **({} if dry_run else {"deliveries_dropped": report.deliveries_dropped}),
             "redaction_id": report.redaction_id,
             **({"warning": warning} if warning else {}),
         }, ensure_ascii=False, indent=2, sort_keys=True))
@@ -547,7 +570,7 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
                 report = preview_lite_redaction(conn, args.tenant, snapshot_tables)
             emit(report, dry_run=True)
             return
-        if FACT_LEDGER_TABLE not in tables:
+        if not tables & {FACT_LEDGER_TABLE, PostgresMaterializationOutbox.TABLE}:
             emit(RedactionReport(), dry_run=False)
             return
         with _open_lite(args, int(meta["dim"])) as store:

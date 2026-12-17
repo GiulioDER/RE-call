@@ -31,7 +31,7 @@ from uuid import uuid4
 import pytest
 
 from recall.evidence import cards_from_trusted_result
-from recall.fact_ledger import PostgresFactLedger
+from recall.fact_ledger import PostgresFactLedger, SQLiteMaterializationOutbox
 from recall.index import Indexer
 from recall.lite import LiteStore
 from recall.lite.calibration import ensure_calibrated
@@ -370,3 +370,21 @@ def test_erase_reports_the_committed_receipt_when_explicit_vacuum_fails(
     assert receipt["redaction_id"]
     assert "VACUUM" in receipt["warning"]
     assert "could not" in receipt["warning"] or "failed" in receipt["warning"]
+
+
+def test_erase_reaches_an_outbox_in_a_file_without_a_ledger(tmp_path: Path) -> None:
+    """red_proofs.toml#lite-provenance-erase-needs-a-ledger-table"""
+    path = tmp_path / "memory.db"
+    with LiteStore(tmp_path / "facts.db", dim=DIM) as facts:
+        ledger = LiteFactLedger(facts)
+        _seed(LiteEvidenceCardStore(facts), ledger, facts.tenant)
+        event = ledger.events[0]
+    with LiteStore(path, dim=DIM) as store, SQLiteMaterializationOutbox(str(path), tenant_id=store.tenant) as outbox:
+        outbox.enqueue(event)
+        assert outbox.status(event.event_id) == "pending"
+
+    _run(["--dsn", _dsn(path), "provenance", "erase", "--yes"])
+
+    with SQLiteMaterializationOutbox(str(path), tenant_id=event.tenant_id) as outbox:
+        left = outbox.status(event.event_id)
+    assert left is None, f"the tenant erase left a queued event: {left}"

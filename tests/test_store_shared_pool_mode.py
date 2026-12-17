@@ -15,7 +15,7 @@ from recall.pool import SharedPool
 from recall.store import PgVectorStore
 from recall.schema import apply_migrations
 from recall.types import Chunk
-from tests.conftest import TEST_DSN, requires_db
+from tests.conftest import TEST_DSN, requires_db, sparse_vector
 
 pytestmark = requires_db
 
@@ -283,7 +283,7 @@ class TestLearnedSparseQueryReusesTheTenantTransaction:
         store = PgVectorStore(TEST_DSN, dim=8, table=shared_table, tenant="acme",
                               shared_pool=pool)
         store.upsert([Chunk("a", "notes.md", "the rate limit is 100 rps")], [_vec(1.0)])
-        store.upsert_sparse("profile", {"a": {7: 1.0}})
+        store.upsert_sparse("profile", {"a": sparse_vector("the rate limit is 100 rps", {7: 1.0})})
 
         statuses: list = []
         original = psycopg.Connection.transaction

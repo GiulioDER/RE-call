@@ -12,7 +12,7 @@ import pytest
 from recall.sparse import SparseProfile
 from recall.store import SPARSE_TABLE
 from recall.types import Chunk
-from tests.conftest import TEST_DSN, requires_db
+from tests.conftest import TEST_DSN, requires_db, sparse_vector
 
 PROFILE = SparseProfile(
     profile_id="test-splade",
@@ -54,7 +54,10 @@ def test_stored_vectors_are_retrievable_by_inner_product(make_store) -> None:
     store.upsert([_chunk("alpha", "alpha text"), _chunk("beta", "beta text")], [[0.1] * 64] * 2)
     store.upsert_sparse(
         PROFILE.profile_id,
-        {"alpha": {7: 2.0, 11: 0.5}, "beta": {99: 3.0}},
+        {
+            "alpha": sparse_vector("alpha text", {7: 2.0, 11: 0.5}),
+            "beta": sparse_vector("beta text", {99: 3.0}),
+        },
     )
 
     hits = store.query_learned_sparse({7: 1.0}, k=5, profile_id=PROFILE.profile_id)
@@ -72,7 +75,7 @@ def test_a_second_profile_does_not_answer_for_the_first(make_store) -> None:
     """
     store = make_store(64)
     store.upsert([_chunk("alpha", "alpha text")], [[0.1] * 64])
-    store.upsert_sparse("profile-a", {"alpha": {7: 2.0}})
+    store.upsert_sparse("profile-a", {"alpha": sparse_vector("alpha text", {7: 2.0})})
 
     with pytest.raises(LookupError, match="not indexed"):
         store.query_learned_sparse({7: 1.0}, k=5, profile_id="profile-b")
@@ -89,8 +92,10 @@ def test_an_over_budget_vector_is_refused_by_the_writer(make_store) -> None:
     store = make_store(64)
     store.upsert([_chunk("alpha", "alpha text")], [[0.1] * 64])
 
+    over_budget = sparse_vector("alpha text", {i: 1.0 for i in range(1, 1002)})
+
     with pytest.raises(ValueError, match="1000"):
-        store.upsert_sparse(PROFILE.profile_id, {"alpha": {i: 1.0 for i in range(1, 1002)}})
+        store.upsert_sparse(PROFILE.profile_id, {"alpha": over_budget})
 
 
 @requires_db
@@ -107,8 +112,8 @@ def test_a_query_never_returns_rows_encoded_under_a_different_profile(make_store
     """
     store = make_store(64)
     store.upsert([_chunk("alpha", "alpha text"), _chunk("beta", "beta text")], [[0.1] * 64] * 2)
-    store.upsert_sparse("profile-a", {"alpha": {11: 1.0}})
-    store.upsert_sparse("profile-b", {"beta": {7: 5.0}})
+    store.upsert_sparse("profile-a", {"alpha": sparse_vector("alpha text", {11: 1.0})})
+    store.upsert_sparse("profile-b", {"beta": sparse_vector("beta text", {7: 5.0})})
 
     hits = store.query_learned_sparse({7: 1.0}, k=5, profile_id="profile-a")
 
@@ -128,10 +133,10 @@ def test_a_source_is_covered_only_once_every_one_of_its_chunks_is_encoded(make_s
     two = Chunk(id="two", source="/corpus/two-chunks.md", text="second half", metadata={})
     store.upsert([one, two], [[0.1] * 64, [0.1] * 64])
 
-    store.upsert_sparse(PROFILE.profile_id, {"one": {7: 1.0}})
+    store.upsert_sparse(PROFILE.profile_id, {"one": sparse_vector("first half", {7: 1.0})})
     assert store.sparse_covered_sources(PROFILE.profile_id) == set()
 
-    store.upsert_sparse(PROFILE.profile_id, {"two": {11: 1.0}})
+    store.upsert_sparse(PROFILE.profile_id, {"two": sparse_vector("second half", {11: 1.0})})
     assert store.sparse_covered_sources(PROFILE.profile_id) == {"/corpus/two-chunks.md"}
 
 
@@ -145,7 +150,7 @@ def test_dropping_the_table_removes_its_sidecar_rows(make_store) -> None:
     """
     store = make_store(64)
     store.upsert([Chunk(id="alpha", source="/c/a.md", text="a", metadata={})], [[0.1] * 64])
-    store.upsert_sparse("drop-probe", {"alpha": {7: 1.0}})
+    store.upsert_sparse("drop-probe", {"alpha": sparse_vector("a", {7: 1.0})})
     table = store.table
     assert store.sparse_row_count("drop-probe") == 1
 
@@ -172,8 +177,14 @@ def test_delete_sources_erases_the_sidecar_rows_of_the_deleted_chunks(make_store
     under EVERY profile, while the surviving chunk's rows stay."""
     store = make_store(64)
     store.upsert([_chunk("alpha", "alpha text"), _chunk("beta", "beta text")], [[0.1] * 64] * 2)
-    store.upsert_sparse("profile-a", {"alpha": {7: 1.0}, "beta": {9: 1.0}})
-    store.upsert_sparse("profile-b", {"alpha": {11: 1.0}})
+    store.upsert_sparse(
+        "profile-a",
+        {
+            "alpha": sparse_vector("alpha text", {7: 1.0}),
+            "beta": sparse_vector("beta text", {9: 1.0}),
+        },
+    )
+    store.upsert_sparse("profile-b", {"alpha": sparse_vector("alpha text", {11: 1.0})})
 
     removed = store.delete_sources(["/corpus/alpha.md"])
 
@@ -191,7 +202,13 @@ def test_replace_sources_leaves_no_orphaned_tail_rows(make_store) -> None:
     one = Chunk(id="one", source="/corpus/doc.md", text="first half", metadata={})
     two = Chunk(id="two", source="/corpus/doc.md", text="second half", metadata={})
     store.upsert([one, two], [[0.1] * 64] * 2)
-    store.upsert_sparse(PROFILE.profile_id, {"one": {7: 1.0}, "two": {9: 1.0}})
+    store.upsert_sparse(
+        PROFILE.profile_id,
+        {
+            "one": sparse_vector("first half", {7: 1.0}),
+            "two": sparse_vector("second half", {9: 1.0}),
+        },
+    )
 
     merged = Chunk(id="merged", source="/corpus/doc.md", text="both halves", metadata={})
     store.replace_sources(["/corpus/doc.md"], [merged], [[0.2] * 64])
@@ -208,7 +225,7 @@ def test_delete_sources_across_scrubs_both_tables_sidecars(make_store) -> None:
     store_b = make_store(64)
     for store in (store_a, store_b):
         store.upsert([_chunk("alpha", "alpha text")], [[0.1] * 64])
-        store.upsert_sparse(PROFILE.profile_id, {"alpha": {7: 1.0}})
+        store.upsert_sparse(PROFILE.profile_id, {"alpha": sparse_vector("alpha text", {7: 1.0})})
 
     removed = store_a.delete_sources_across(
         [store_a.table, store_b.table], ["/corpus/alpha.md"]
