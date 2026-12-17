@@ -21,7 +21,8 @@ also want the per-turn memory block and write tools limited to the session you d
    ```
 
    The plugin offers `recall_remember`'s `settle`, which 0.17.0 and later serve; an older server
-   does not know it.
+   does not know it. It also offers `scope`, which a server up to 0.18.0 does not know: that server saves
+   the memo without it and does not say so.
 
 2. **A Lite store**, created once (the plugin does not run setup). RE-call certifies trusted answers only
    when the memo folder holds at least 20 distinct chunks. On an empty folder setup binds no calibration

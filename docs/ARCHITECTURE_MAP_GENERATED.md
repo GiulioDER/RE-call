@@ -914,7 +914,7 @@ They are observations, not automatic failures.
 | `recall.lineage` | 4 | 16 |
 | `recall.lint` | 6 | 37 |
 | `recall.lite` | 2 | 235 |
-| `recall.lite.assistant_memos` | 9 | 235 |
+| `recall.lite.assistant_memos` | 10 | 235 |
 | `recall.lite.atomic` | 11 | 235 |
 | `recall.lite.calibration` | 13 | 235 |
 | `recall.lite.calibration_admin` | 8 | 237 |

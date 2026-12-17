@@ -421,3 +421,32 @@ def test_a_retry_of_an_interrupted_settle_answers_the_stale_target(
         assert sorted(p.name for p in (tmp_path / "memos").glob("*.md")) == before, "the refused retry wrote a memo"
 
     _serve_both(settle_envs, body)
+
+
+def test_a_settling_write_keeps_its_scope_whether_it_settles_or_declines(
+    settle_envs: tuple[dict[str, str], dict[str, str]], tmp_path: Path
+) -> None:
+    """S14. A settling write keeps its scope beside the edge, and in the second write it makes when
+    the target turns out to have a successor.
+
+    Red proof: `red_proofs.toml#remember-scope-dropped-by-a-declined-settle`.
+    """
+    memos = AssistantMemos(tmp_path / "memos", index_root=tmp_path)
+    scope = "At the office only."
+    line = f'scope: "{scope}"\n'
+
+    async def body(a: Call, p: Call, state: dict[str, Any]) -> None:
+        await _remember(a, "tea", "2026-01-01")
+        settled = json.loads(await _remember(a, "milk", "2026-02-01", settle=True, scope=scope))
+        assert settled.get("settle") == {"settled": "pref-0001"}, settled
+        edge = (tmp_path / "memos" / "pref-0002.md").read_text(encoding="utf-8")
+        assert "supersedes: memos/pref-0001.md\n" + line in edge, edge
+        # Written, not indexed: the rule still proposes pref-0002, which already has a successor.
+        written = memos.write("The user's milk note is corrected.", kind="note", supersedes="pref-0002")
+        assert "memo_id" in written, written
+        declined = json.loads(await _remember(a, "coffee", "2026-03-01", settle=True, scope=scope))
+        assert declined.get("settle") == {"declined": "target_has_successor"}, declined
+        memo = (tmp_path / "memos" / f"{declined['memo_id']}.md").read_text(encoding="utf-8")
+        assert "supersedes" not in memo and line in memo, memo
+
+    _serve_both(settle_envs, body)

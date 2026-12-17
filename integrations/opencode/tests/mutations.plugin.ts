@@ -119,7 +119,7 @@ export const ROWS: Row[] = [
     replace: ".filter(() => true)",
     test: CONTRACT,
     name: "a scripted call to recall_remember reaches the child with the model's arguments",
-    assertion: "expect<unknown>(call.arguments).toEqual({ text: \"I work at Borealis.\" });",
+    assertion: "expect<unknown>(call.arguments).toEqual({ text: \"I work at Borealis.\", scope: \"The Turin office only.\" });",
   },
   {
     id: "PLUGIN-DUMPS",

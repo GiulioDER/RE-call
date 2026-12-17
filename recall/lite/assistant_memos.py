@@ -7,8 +7,8 @@ folder only through these methods, and only the folder RECALL_ASSISTANT_MEMOS na
 What it writes, and nothing else:
 
 - one memo file per `write`, created exclusively (never over an existing file), with frontmatter
-  `valid_from`, `valid_until`, `supersedes` and `recall_graph` written by this module, never taken
-  from the caller's text;
+  `valid_from`, `valid_until`, `supersedes`, `scope` and `recall_graph` written by this module, never
+  taken from the caller's text;
 - the authorship ledger `.recall-authors.json` in the folder, replaced atomically; no index reads it;
 - the deletion of one memo file of the folder by `delete`, after its rows are forgotten;
 - the request journal's erasure for a memo removed any other way (`forget_memo_requests`): the
@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 from recall.confinement import within
 from recall.frontmatter import validity_bounds
 from recall.records_files import _is_junction
+from recall.rule_scope import rule_scope_problem
 from recall.lite.memo_requests import (
     MEMO_ID, cancel_requests, load_ledger, restore_requests, sweep_staged, write_memo,
 )
@@ -193,6 +194,7 @@ class MemoFolder:
         fact: object = None,
         *,
         claim: object = None,
+        scope: str | None = None,
         author: str = ASSISTANT_AUTHOR,
         request_id: str | None = None,
         expected_revision: str | None = None,
@@ -206,12 +208,10 @@ class MemoFolder:
 
         The checks run in this order, and each refusal writes nothing: text that opens with a
         frontmatter delimiter (it would be read as the memo's own frontmatter), the dates, the
-        structured fact, the claim (`recall.lessons.parse_claim`), whether `supersedes` names a memo
-        the assistant wrote, then the write and
-        journal guards. A date refusal prevents publication. A retry may recover a receipt for
-        verified bytes already on disk. Hold the
-        store's write lane around this and the refresh after it (`remember` does), so two writers
-        cannot take one id.
+        structured fact, the claim (`recall.lessons.parse_claim`), the scope, whether `supersedes` names a
+        memo the assistant wrote, then the write and journal guards. A date refusal prevents publication. A
+        retry may recover a receipt for verified bytes already on disk. Hold the store's write lane around
+        this and the refresh after it (`remember` does), so two writers cannot take one id.
         """
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         if not text.strip():
@@ -250,6 +250,9 @@ class MemoFolder:
             except ValueError as exc:
                 return {"refused": f"claim is not a valid claim: {exc}"}
             graph = {**(graph or {}), "claim": claim}
+        scope = (scope or "").strip()
+        if scope and (problem := rule_scope_problem(scope)):
+            return {"refused": f"scope is not a valid scope: {problem}"}
         target = None
         if supersedes is not None:
             located = self.assistant_target(supersedes)
@@ -268,6 +271,8 @@ class MemoFolder:
             front.append(f"valid_until: {valid_until}")
         if target:
             front.append(f"supersedes: {target[1]}")
+        if scope:
+            front.append("scope: " + json.dumps(scope, ensure_ascii=False))
         if graph:
             front.append("recall_graph: " + json.dumps(graph, ensure_ascii=False))
         body = ("---\n" + "\n".join(front) + "\n---\n" if front else "") + text.strip() + "\n"
