@@ -25,6 +25,9 @@ Properties, one test each:
     nothing to `PgVectorStore.supersession_all`: no dangling claim on ``[]`` or ``["mem_…"]``,
     and no live edge from a record id resolving against the ``{chunk_id}.md`` file it names. The
     store's scan and the reasoning graph's Python fallback agree on that table.
+12. A memo indexed while two references sharing a file name were read as one (before #1766) is
+    indexed again once, and only such a memo is (`red_proofs.toml#supersedes-namesakes-not-reread`,
+    `red_proofs.toml#supersedes-namesakes-reread-every-list`).
 
 Red proof, 2026-10-02, each a deliberate mutation of the production line named, with this file
 unchanged, each failing in the named test's assertion, then restored (all green):
@@ -63,20 +66,28 @@ Red proof for the compiled-record change, 2026-10-02, same method:
 
 from __future__ import annotations
 
+import hashlib
 import uuid
+from pathlib import Path
 
 import psycopg
 import pytest
 
+from recall import frontmatter
 from recall.cli import main
+from recall.embeddings import HashingEmbedder
 from recall.fix import apply_proposal, propose_fixes
 from recall.frontmatter import (
     SupersedesDeclaresNothing,
     add_supersedes_target,
     parse_frontmatter,
+    supersedes_key,
     supersedes_targets,
 )
+from recall.index import Indexer
+from recall.index_fingerprint import _body_derivation_hash
 from recall.lint import lint_corpus
+from recall.lite.store import LiteStore
 from recall.reasoning_graph import build_reasoning_graph
 from recall.store import PgVectorStore
 from recall.supersession import SUPERSEDES_TARGET_ROWS_SQL, chunk_supersedes_targets
@@ -313,3 +324,58 @@ def test_a_compiled_aml_record_adds_nothing_to_the_store_scan() -> None:
     assert set(candidates) == {"a.md"}
     fallback, _fallback_unresolved, _ = resolve_supersession_candidates(_supersession_rows(chunks))
     assert fallback == edges
+
+
+def test_a_memo_whose_second_namesake_was_dropped_is_read_again_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`b/notes.md` must stop being served as current without anyone editing the memo that retired it."""
+    monkeypatch.setenv("RECALL_EMBED_CACHE", "off")
+    folder = tmp_path / "memos"
+    memos = {
+        "a/notes.md": "# Notes A\n\nFlushed weekly.\n",
+        "b/notes.md": "# Notes B\n\nFlushed monthly.\n",
+        "new.md": "---\nsupersedes: [a/notes.md, b/notes.md]\n---\n# New\n\nFlushed daily.\n",
+        "one.md": "---\nsupersedes: old-one.md\n---\n# One\n\nOne reference.\n",
+        "two.md": "---\nsupersedes: [old-two.md, old-three.md]\n---\n# Two\n\nTwo names.\n",
+    }
+    for name, text in memos.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text, encoding="utf-8", newline="\n")
+
+    with LiteStore(tmp_path / "store" / "memory.db", dim=64) as store:
+        indexer = Indexer(store, HashingEmbedder(dim=64))
+        with monkeypatch.context() as old:
+            old.setattr(frontmatter, "reference_path_key", supersedes_key)
+            indexer.index_path(folder)
+        edges = store.supersession_all()[0]
+        assert (edges.get("a/notes.md"), edges.get("b/notes.md")) == ("new.md", None)
+
+        upgraded = indexer.index_path(folder)
+        edges = store.supersession_all()[0]
+        assert (edges.get("a/notes.md"), edges.get("b/notes.md")) == ("new.md", "new.md")
+        assert (upgraded.files, upgraded.skipped) == (1, 4)
+
+        later = indexer.index_path(folder)
+        assert (later.files, later.skipped) == (0, 5)
+
+
+@pytest.mark.parametrize(
+    ("front", "read_again"),
+    [
+        pytest.param("supersedes: [a/notes.md, b/notes.md]", True, id="flow"),
+        pytest.param("supersedes:\n  - a/notes.md\n  - b/notes.md", True, id="block"),
+        pytest.param("supersedes: a/notes.md\nsupersedes: b/notes.md", True, id="repeated-key"),
+        # The old reading kept the first two and dropped the third; the current one merges them.
+        pytest.param("supersedes: [a/notes.md, A/NOTES.md, b/NOTES.md]", True, id="other-case"),
+        pytest.param("supersedes: a/notes.md", False, id="one"),
+        pytest.param("supersedes: [a/notes.md, a/notes]", False, id="one-spelled-twice"),
+        pytest.param("supersedes: [a/one.md, b/two.md]", False, id="two-names"),
+        pytest.param("supersedes:", False, id="empty"),
+        pytest.param("type: project", False, id="absent"),
+    ],
+)
+def test_only_references_sharing_a_file_name_move_the_body_hash(front: str, read_again: bool) -> None:
+    raw = f"---\n{front}\n---\n# x\n\nsupersedes: [a/notes.md, b/notes.md]\n"
+    content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    assert (_body_derivation_hash(raw, content_hash) != content_hash) is read_again
