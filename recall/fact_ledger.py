@@ -699,6 +699,10 @@ class PostgresMaterializationOutbox:
     """Tenant-scoped durable delivery queue for downstream fact materializers."""
 
     TABLE = "recall_fact_materialization_outbox"
+    #: What an erase writes as the error of an event in delivery (`recall.fact_redaction`). The
+    #: materializer may still hold what was erased, so `mark_failed` keeps this in place of its error.
+    #: A delivery that succeeds removes it, and so does the next claim, which reads the redacted event.
+    ERASED_IN_DELIVERY = "error withheld: facts were erased while this event was being delivered"
 
     def __init__(self, dsn: str, *, tenant_id: str, lease_seconds: int = 300,
                  statement_timeout_ms: int = 15000) -> None:
@@ -817,13 +821,13 @@ class PostgresMaterializationOutbox:
             updates: list[tuple[Any, ...]] = []
             for row_event_id, payload in rows:
                 token = uuid4().hex
-                updates.append((lease_until, token, moment, row_event_id, self.tenant_id))
+                updates.append((lease_until, token, moment, self.ERASED_IN_DELIVERY, row_event_id, self.tenant_id))
                 events.append(replace(_event_from_payload(payload), lease_token=token))
             # One batch, not a round trip per row while the FOR UPDATE locks are held (up to `limit`).
             with conn.cursor() as cursor:
                 cursor.executemany(
                     f"UPDATE {self.TABLE} SET status = 'processing', attempts = attempts + 1, "
-                    "lease_until = %s, lease_token = %s, updated_at = %s "
+                    "lease_until = %s, lease_token = %s, updated_at = %s, last_error = NULLIF(last_error, %s) "
                     "WHERE event_id = %s AND tenant_id = %s",
                     updates,
                 )
@@ -833,14 +837,14 @@ class PostgresMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._connections.borrow() as conn:
-            params: list[Any] = [event_id, self.tenant_id]
+            params: list[Any] = [self.ERASED_IN_DELIVERY, event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = %s"
                 params.append(lease_token)
             result = conn.execute(
                 f"UPDATE {self.TABLE} SET status = 'applied', lease_until = NULL, lease_token = NULL, "
-                f"updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
+                f"last_error = NULLIF(last_error, %s), updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
@@ -850,14 +854,17 @@ class PostgresMaterializationOutbox:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
         with self._connections.borrow() as conn:
-            params: list[Any] = [error[:MAX_OUTBOX_ERROR_CHARS], event_id, self.tenant_id]
+            params: list[Any] = [
+                self.ERASED_IN_DELIVERY, error[:MAX_OUTBOX_ERROR_CHARS], event_id, self.tenant_id,
+            ]
             lease_clause = ""
             if lease_token is not None:
                 lease_clause = " AND lease_token = %s"
                 params.append(lease_token)
             result = conn.execute(
                 f"UPDATE {self.TABLE} SET status = 'failed', lease_until = NULL, lease_token = NULL, "
-                f"last_error = %s, updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
+                "last_error = CASE WHEN last_error = %s THEN last_error ELSE %s END, "
+                f"updated_at = clock_timestamp() WHERE event_id = %s AND tenant_id = %s{lease_clause}",
                 params,
             )
             if result.rowcount != 1:
