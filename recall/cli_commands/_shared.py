@@ -25,6 +25,7 @@ from recall.cli_commands import (
     EXIT_REFUSED as EXIT_REFUSED,
 )
 from recall.embeddings import Embedder, resolve_embedder
+from recall.rule_scope import RULE_SCOPE_KEY
 from recall.runtime_route import RuntimeRoute, resolve_runtime_route
 from recall.store import PgVectorStore
 from recall.trust import terminal_safe, trusted_search
@@ -301,6 +302,11 @@ def _print_result(result: TrustedResult) -> None:
             f"                 chunk_id={terminal_safe(h.chunk.id)!r} "
             f"ordinal={h.provenance.ord} valid_from={valid_from}"
         )
+        # The author's own words on where the memo's rule applies. It is corpus text like `name`, so
+        # it is filtered; a stored value that is not a string is not printed.
+        scope = h.chunk.metadata.get(RULE_SCOPE_KEY)
+        if isinstance(scope, str):
+            print(f"                 scope: {terminal_safe(scope)}")
 
 
 def _cli_policy() -> "TrustPolicy":

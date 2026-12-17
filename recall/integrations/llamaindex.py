@@ -42,6 +42,7 @@ from recall.evidence import (
 from recall.integrations import UNRENDERED_METADATA_KEYS, result_trust_metadata, trust_metadata
 from recall.rerank import Reranker
 from recall.retriever import DocumentExpansionPolicy, StructuralExpansionPolicy
+from recall.rule_scope import RULE_SCOPE_KEY
 from recall.store import PgVectorStore
 from recall.trust import marked_text, servable_hits, trusted_search
 from recall.trust_policy import TrustPolicy
@@ -86,7 +87,10 @@ def _hit_to_node(hit: TrustedHit, result: TrustedResult | None = None) -> NodeWi
         text=marked_text(hit),
         metadata=metadata,
         excluded_llm_metadata_keys=list(UNRENDERED_METADATA_KEYS),
-        excluded_embed_metadata_keys=list(UNRENDERED_METADATA_KEYS),
+        excluded_embed_metadata_keys=[
+            *UNRENDERED_METADATA_KEYS,
+            *([RULE_SCOPE_KEY] if RULE_SCOPE_KEY in metadata else []),
+        ],
     )
     return NodeWithScore(node=node, score=hit.cosine)
 

@@ -18371,6 +18371,42 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "rule-scope-cli-non-string-printed"
+label = "a stored scope that is not a string is printed"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = "        if isinstance(scope, str):\n"
+replace = "        if scope is not None:\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_cli_prints_a_scope_under_its_hit",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-cli-not-printed"
+label = "the search listing prints no scope under its hit"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = "        if isinstance(scope, str):\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_cli_prints_a_scope_under_its_hit",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-cli-unfiltered"
+label = "the printed scope keeps the terminal escapes in it"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = "print(f\"                 scope: {terminal_safe(scope)}\")"
+replace = "print(f\"                 scope: {scope}\")"
+tests = [
+    "tests/test_rule_scope_search.py::test_the_cli_prints_a_scope_under_its_hit",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "rule-scope-continuation-dropped"
 label = "a scope that goes on over an indented line is served without its end"
 target = "recall/frontmatter.py"
@@ -18499,6 +18535,30 @@ tests = [
     "tests/test_rule_scope.py::test_parse_and_check_agree_at_the_limit",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-llamaindex-always-excluded"
+label = "an unscoped node excludes the scope key from its embedding text anyway"
+target = "recall/integrations/llamaindex.py"
+symbol = "_hit_to_node"
+find = "            *([RULE_SCOPE_KEY] if RULE_SCOPE_KEY in metadata else []),\n"
+replace = "            RULE_SCOPE_KEY,\n"
+tests = [
+    "tests/test_integrations_llamaindex.py::test_the_scope_reaches_the_model_but_not_the_embedding",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-llamaindex-embedded"
+label = "a scoped node leaves the scope in its embedding text"
+target = "recall/integrations/llamaindex.py"
+symbol = "_hit_to_node"
+find = "            *([RULE_SCOPE_KEY] if RULE_SCOPE_KEY in metadata else []),\n"
+replace = ""
+tests = [
+    "tests/test_integrations_llamaindex.py::test_the_scope_reaches_the_model_but_not_the_embedding",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "rule-scope-lone-single-quote-kept"

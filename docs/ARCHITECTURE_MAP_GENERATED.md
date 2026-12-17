@@ -93,10 +93,10 @@ Cross package edges: 565
 | 18 | `recall_mcp.server_memory_admin` |
 | 17 | `recall.compiled_graph.service` |
 | 17 | `recall_mcp.semantic_graph_cache` |
+| 16 | `recall.cli_commands._shared` |
 | 16 | `recall.dashboard.server` |
 | 16 | `recall_mcp.graph_first_api` |
 | 15 | `recall.calibration_v2` |
-| 15 | `recall.cli_commands._shared` |
 | 15 | `recall.cli_commands.index_cmd` |
 | 15 | `recall.fact_retraction` |
 | 15 | `recall.supersession_proposals` |
@@ -710,7 +710,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands` | 0 | 0 |
 | `recall.cli_commands._input` | 0 | 0 |
 | `recall.cli_commands._lite` | 3 | 236 |
-| `recall.cli_commands._shared` | 15 | 235 |
+| `recall.cli_commands._shared` | 16 | 235 |
 | `recall.cli_commands.backup_cmd` | 1 | 9 |
 | `recall.cli_commands.calibration_admin_cmd` | 3 | 238 |
 | `recall.cli_commands.calibration_cmd` | 14 | 338 |
@@ -909,7 +909,7 @@ They are observations, not automatic failures.
 | `recall.index_pruning` | 8 | 235 |
 | `recall.integrations` | 1 | 6 |
 | `recall.integrations.langchain` | 10 | 237 |
-| `recall.integrations.llamaindex` | 10 | 237 |
+| `recall.integrations.llamaindex` | 11 | 237 |
 | `recall.lessons` | 4 | 39 |
 | `recall.lineage` | 4 | 16 |
 | `recall.lint` | 6 | 37 |

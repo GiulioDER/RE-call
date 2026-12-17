@@ -23,16 +23,19 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from recall.chunking import chunk_text
+from recall.cli_commands._shared import _print_result
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
 from recall.lite.store import LiteStore
 from recall.rule_scope import RULE_SCOPE_KEY
+from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
 from tests.conftest import requires_db
 from tests.test_generations import (  # noqa: F401  # `manager` is a fixture, used by name
     _Embedder,
@@ -261,3 +264,47 @@ def test_a_non_string_rule_scope_is_served_as_null(
         ).rowcount
     assert changed >= 3
     _serve(lite_env, search)
+
+
+def _printed(capsys: pytest.CaptureFixture[str], metadata: dict[str, Any]) -> str:
+    indexed_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    hit = TrustedHit(
+        chunk=Chunk(id="sitemap#0", source="memory", text=RULE, metadata=metadata),
+        cosine=0.8,
+        confidence=1.0,
+        verdict="ok",
+        provenance=Provenance(source="memory", file="sitemap.md", ord=0, indexed_at=indexed_at),
+        validity=Validity(valid_from=None, valid_until=None, superseded_by=None),
+    )
+    _print_result(
+        TrustedResult(
+            query="q",
+            hits=[hit],
+            abstained=False,
+            reason="",
+            gap_warning=False,
+            staleness=StalenessReport(stale=False, newest_indexed_at=None, age=None, max_age=timedelta(days=1)),
+            calibration_id="cal_fixture",
+            calibration_status="certified",
+        )
+    )
+    return capsys.readouterr().out
+
+
+def test_the_cli_prints_a_scope_under_its_hit(capsys: pytest.CaptureFixture[str]) -> None:
+    """The scope is a line of its own after the `chunk_id=` line, whole, and only when it is a string.
+
+    red_proofs.toml#rule-scope-cli-not-printed, red_proofs.toml#rule-scope-cli-unfiltered,
+    red_proofs.toml#rule-scope-cli-non-string-printed
+    """
+    lines = _printed(capsys, {RULE_SCOPE_KEY: SCOPE}).splitlines()
+    chunk_line = next(n for n, line in enumerate(lines) if "chunk_id=" in line)
+    assert [line.strip() for line in lines[chunk_line + 1 : chunk_line + 2]] == [f"scope: {SCOPE}"]
+
+    assert "scope: " not in _printed(capsys, {})
+
+    escaped = _printed(capsys, {RULE_SCOPE_KEY: "docs only\x1b[2K\r"})
+    assert "\x1b" not in escaped and "\r" not in escaped
+    assert "scope: docs only" in escaped
+
+    assert "scope: " not in _printed(capsys, {RULE_SCOPE_KEY: {"a": 1}})
