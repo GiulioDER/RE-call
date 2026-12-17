@@ -8398,8 +8398,8 @@ id = "federation-split-adapter-embedder-cache"
 label = "a leg profile unlike the current one is built again on every request"
 target = "recall_mcp/federation_adapter.py"
 symbol = "_EmbedderBinder.__call__"
-find = "            if embedder is None:\n                _check_optional_budget(deadline)\n"
-replace = "            if True:\n                _check_optional_budget(deadline)\n"
+find = "                self.cache[profile] = embedder\n"
+replace = ""
 tests = ["tests/test_federation_adapter.py::test_a_leg_profile_unlike_the_current_one_is_built_once_and_cached"]
 recorded = "2026-12-09"
 
