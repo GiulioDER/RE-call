@@ -298,3 +298,31 @@ pass `--serving-dsn sqlite:///<path>`. An older build that rebuilds later misfil
 To find the affected tenants, run the same command with `--check --verify`, which compares every row
 with the ledger and exits 1 on a difference. `--check` alone compares only counts and does not see
 them, and `--reconcile` does not repair them, because their events are already filed.
+
+### Migration 0042: Queued events an earlier erase missed
+
+Before 2026-12-16 an event read before an erase could enter `recall_fact_materialization_outbox` after
+it, with the erased evidence. If the event kept its id and the erase had taken one of its cards, every
+later forget that rewrote it failed with `recall materialization event snapshot is immutable`, and so
+did `recall provenance erase --yes`.
+Migration `0042_outbox_snapshot_follows_ledger.sql` lets an erase bring such a row up to date, and
+cleans up, once, the outbox of every tenant that had an erase:
+
+- A queued event the ledger no longer holds under that id is deleted, whatever its delivery status. To
+  deliver its erased form, call `MaterializationRecovery.reconcile(ledger.events)`.
+- A queued event that differs from its ledger row gets what the ledger holds, and its recorded delivery
+  error is cleared. If it is being delivered, its lease ends, so that delivery cannot record an error
+  that quotes the old copy; its pass may stop with `outbox lease lost`, and the next one delivers the
+  event again.
+
+It does not clear the error of an event that an earlier erase did bring up to date. Version 0.18.0 and
+earlier left that error in place, and it may quote an erased value: to remove it, set `last_error` to
+NULL in the tenant's rows, after `SELECT set_config('recall.tenant_id', '<tenant>', false);`.
+
+The deletion also takes the events of a ledger kept in another database, if the tenant had an erase in
+this one: deliver them first. Stop every process of 0.18.0 or earlier that queues or delivers events
+before the migration, for it can queue or send an erased event again. The migration locks the fact
+ledger and the outbox, reads included, until it commits, and needs no new grants. On a large ledger
+run `ANALYZE recall_fact_ledger_events, recall_fact_materialization_outbox;` first: 300,000 rows in
+each took 37 s with statistics and more than two minutes without (2026-12-17, one CPU, 1 GB). What a delivery
+already sent out is not called back. After the migration, repeat any forget or erase that failed.

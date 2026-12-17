@@ -316,9 +316,9 @@ granted UPDATE on the outbox's delivery columns cannot raise it for itself. Nor 
 the controller's plan on trust: it derives which fact and card ids the plan replaces and refuses any
 row that is not exactly what those replacements make of it (an event renamed although its value is
 not erased, a superseded id remapped), and it rebuilds each outbox snapshot from its rewritten ledger
-row. A delivery's recorded error may quote the value, so on PostgreSQL the same transaction clears the
-error of every rewritten event, and `recall provenance erase --yes`, which erases every fact value of the
-tenant, clears every error of the tenant.
+row, the only change of a snapshot the outbox's trigger takes. A delivery's recorded error may quote
+the value, so on PostgreSQL the same transaction clears the error of every rewritten event, and
+`recall provenance erase --yes`, which erases every fact value of the tenant, clears every error of the tenant.
 
 A lite redaction deletes, in its own transaction, every queued event of the tenant in a
 `SQLiteMaterializationOutbox` kept in the store's own file that the rewritten ledger does not hold

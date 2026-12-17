@@ -71,7 +71,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 42)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 43)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
@@ -103,6 +103,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     assert migrations[38].transactional  # 0039_fact_probe_reservations
     assert migrations[39].concurrent_index == "recall_fact_observations_probe_cooldown_idx"  # 0040
     assert migrations[40].concurrent_index == "recall_fact_current_instant_idx"  # 0041
+    assert migrations[41].transactional  # 0042_outbox_snapshot_follows_ledger
     assert len({m.checksum for m in migrations}) == len(migrations)
 
 
@@ -819,7 +820,7 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
         applied = apply_migrations(dsn, table="chunks", dim=DIM)
         assert [migration.version for migration in applied] == [
             "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035",
-            "0036", "0037", "0038", "0039", "0040", "0041",
+            "0036", "0037", "0038", "0039", "0040", "0041", "0042",
         ]
 
         with psycopg.connect(dsn, autocommit=True) as conn:
@@ -843,9 +844,9 @@ def test_0029_lands_last_on_a_database_already_at_0033(monkeypatch):
     """A database migrated to 0033 before 0029 existed (PR 950 held the number) takes it last.
 
     Master shipped 0030 to 0033 while 0029 was unmerged, so a database built then has every
-    migration but 0029. Invariants: the upgrade applies 0029 alone; it keeps 0032's `withdrawn`
-    event type (0029 replaces the ledger's trigger functions, never its constraints); and on that
-    database a tenant erase of an asserted, then withdrawn, fact renames the withdrawal with its
+    migration but 0029. Invariants: the upgrade applies 0029, and 0042, which needs it; it keeps
+    0032's `withdrawn` event type (0029 replaces the ledger's trigger functions, never its
+    constraints); and on that database a tenant erase of an asserted, then withdrawn, fact renames the withdrawal with its
     assertion, so the withdrawal still names a ledger event.
 
     Red proof, 2026-10-24 on the remote test host, each mutation alone with its checksum updated,
@@ -866,7 +867,7 @@ def test_0029_lands_last_on_a_database_already_at_0033(monkeypatch):
     from recall.types import AtomicFact
     from tests.fact_fixtures import NOW, evidence_card
 
-    without = tuple(m for m in load_migrations() if m.version != "0029")
+    without = tuple(m for m in load_migrations() if m.version not in ("0029", "0042"))
     tenant = "gap-" + uuid.uuid4().hex[:10]
     with _fresh_database(prefix="gap0029_") as dsn:
         monkeypatch.setattr(schema_module, "load_migrations", lambda: without)
@@ -874,7 +875,7 @@ def test_0029_lands_last_on_a_database_already_at_0033(monkeypatch):
         monkeypatch.undo()
 
         applied = apply_migrations(dsn, table="chunks", dim=DIM)
-        assert [migration.version for migration in applied] == ["0029"]
+        assert [migration.version for migration in applied] == ["0029", "0042"]
         with psycopg.connect(dsn, autocommit=True) as conn:
             row = conn.execute(
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
