@@ -531,12 +531,14 @@ class PostgresFactRedactor:
 
     def _clear_delivery_errors(self, conn: Any, event_ids: Sequence[str] | None) -> None:
         """Clear the materializer errors of these events' deliveries, or of every delivery for None:
-        an error may quote the fact value, and migration 0029's function does not touch it."""
+        an error may quote the fact value, and migration 0029's function does not touch it. An event
+        in delivery is marked, so that the error it may still raise is not recorded."""
         sql = (
-            f"UPDATE {PostgresMaterializationOutbox.TABLE} SET last_error = NULL "
-            "WHERE tenant_id = %s AND last_error IS NOT NULL"
+            f"UPDATE {PostgresMaterializationOutbox.TABLE} "
+            "SET last_error = CASE WHEN status = 'processing' THEN %s END "
+            "WHERE tenant_id = %s AND (last_error IS NOT NULL OR status = 'processing')"
         )
-        params: list[Any] = [self.tenant_id]
+        params: list[Any] = [PostgresMaterializationOutbox.ERASED_IN_DELIVERY, self.tenant_id]
         if event_ids is not None:
             sql += " AND event_id = ANY(%s)"
             params.append(list(event_ids))
