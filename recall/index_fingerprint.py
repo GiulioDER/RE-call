@@ -13,8 +13,7 @@ from recall.frontmatter import (
     RECORD_KEY,
     SUPERSEDES,
     legacy_pairing_differs,
-    reference_path_key,
-    supersedes_targets,
+    legacy_supersedes_loses_targets,
 )
 from recall.rule_scope import RULE_SCOPE_KEY, SCOPE_KEY
 
@@ -46,7 +45,7 @@ def _body_derivation_hash(raw: str, content_hash: str) -> str:
     re-derives once, so a memo written with a record before this parser was installed gains it
     on the next run instead of being skipped as unchanged. It carries the `scope` parser
     (2026-12-16) in the same way, and the reading of `supersedes` (#1766, 2026-12-10) for a memo
-    that names two files of one name in different folders. The generation path's equivalent is
+    that lost a reference under the old basename rule. The generation path's equivalent is
     `recall.generation_source_build._metadata_rules_accepted`.
     """
     if legacy_pairing_differs(raw):
@@ -78,17 +77,13 @@ def _declares_scope(raw: str) -> bool:
 
 
 def _supersedes_namesakes(raw: str) -> bool:
-    """Whether two `supersedes` references share a file name, as `a/notes.md` and `b/notes.md` do.
+    """Whether legacy basename deduplication lost a distinct supersession reference.
 
-    Until #1766 such references were compared by file name alone, so every one after the first was
-    dropped. No other memo lost a reference, so no other one is read again. Older changes to the
-    reading of `supersedes` and `recall_record` need no term here: `STRUCTURED_DOCUMENT_VERSION`
-    moved after them (2026-11-01), and that re-indexed every file.
+    Older parser changes already reindexed all files via STRUCTURED_DOCUMENT_VERSION (2026-11-01).
     """
     if SUPERSEDES not in raw:
         return False
-    targets = supersedes_targets(parse_document(raw).meta.get(SUPERSEDES))
-    return len({reference_path_key(target).rpartition("/")[2] for target in targets}) < len(targets)
+    return legacy_supersedes_loses_targets(raw)
 
 
 def _index_fingerprint(

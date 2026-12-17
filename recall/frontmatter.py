@@ -386,11 +386,15 @@ def parse_frontmatter(text: str) -> tuple[dict[str, object], str]:
     span = frontmatter_span(text)
     if span is None:
         return {}, text
-    lines = text.split("\n")
+    lines = text.split("\n", span + 1)
+    meta, _ = _parse_frontmatter_block(lines[1:span])
+    return meta, "\n".join(lines[span + 1 :]).lstrip("\n")
+
+
+def _parse_frontmatter_block(block: Sequence[str]) -> tuple[dict[str, object], list[str] | None]:
     meta: dict[str, object] = {}
     labels: dict[str, str] = {}
     targets: list[str] | None = None
-    block = lines[1:span]
     index = 0
     while index < len(block):
         line = block[index]
@@ -457,10 +461,27 @@ def parse_frontmatter(text: str) -> tuple[dict[str, object], str]:
                 repeated = RULE_SCOPE_KEY in meta
                 meta[RULE_SCOPE_KEY] = _rule_scope_value(value, block, index, repeated=repeated)
     if targets is not None:
-        meta[SUPERSEDES] = _supersedes_value(targets)
+        meta[SUPERSEDES] = _supersedes_value(targets, reference_path_key)
     if RECORD_KEY in meta:
         meta.update(labels)
-    return meta, "\n".join(lines[span + 1 :]).lstrip("\n")
+    return meta, targets
+
+
+def legacy_supersedes_loses_targets(text: str) -> bool:
+    """Whether pre-#1766 first-wins deduplication dropped a distinct reference."""
+    span = frontmatter_span(text)
+    if span is None:
+        return False
+
+    meta, targets = _parse_frontmatter_block(text.split("\n", span + 1)[1:span])
+    if not targets:
+        return False
+
+    current = supersedes_targets(meta[SUPERSEDES])
+    legacy = supersedes_targets(_supersedes_value(targets, supersedes_key))
+    current_paths = {reference_path_key(target) for target in current}
+    legacy_paths = {reference_path_key(target) for target in legacy}
+    return bool(current_paths - legacy_paths)
 
 
 def _rule_scope_value(
@@ -556,7 +577,9 @@ def _reference_items(value: str) -> list[str]:
     return [single] if single else []
 
 
-def _supersedes_value(targets: Sequence[str]) -> str | list[str]:
+def _supersedes_value(
+    targets: Sequence[str], key_for: Callable[[str], str],
+) -> str | list[str]:
     """What `parse_frontmatter` stores: ``""``, one reference as a str, or a list of two or more.
 
     One reference stays a plain string ON PURPOSE. It is what every memo declared before this
@@ -569,7 +592,7 @@ def _supersedes_value(targets: Sequence[str]) -> str | list[str]:
     unique: list[str] = []
     seen: set[str] = set()
     for target in targets:
-        key = reference_path_key(target)
+        key = key_for(target)
         if target and key not in seen:
             seen.add(key)
             unique.append(target)

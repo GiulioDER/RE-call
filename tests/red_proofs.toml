@@ -15029,7 +15029,7 @@ id = "qualified-declarations-deduplicate-path-aliases"
 label = "equivalent qualified spellings appear twice in the dashboard"
 target = "recall/frontmatter.py"
 symbol = "_supersedes_value"
-find = "        key = reference_path_key(target)\n"
+find = "        key = key_for(target)\n"
 replace = "        key = target\n"
 tests = ["tests/test_refs_phase2.py::test_dashboard_normalizes_qualified_aliases_and_refuses_ambiguous_withdrawal"]
 recorded = "2026-12-10"
@@ -19119,7 +19119,7 @@ recorded = "2026-12-17"
 id = "rule-scope-nested-key-read"
 label = "a scope key nested under another key is read as the memo's own"
 target = "recall/frontmatter.py"
-symbol = "parse_frontmatter"
+symbol = "_parse_frontmatter_block"
 find = "            elif key == SCOPE_KEY and line[:1].strip():\n"
 replace = "            elif key == SCOPE_KEY:\n"
 tests = [
@@ -21354,11 +21354,11 @@ symbol = "_body_derivation_hash"
 find = "    if _supersedes_namesakes(raw):\n"
 replace = "    if False:\n"
 tests = [
-    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once",
-    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[flow]",
-    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[block]",
-    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[repeated-key]",
-    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[other-case]",
+    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once[same-basename]",
+    "tests/test_multi_supersedes.py::test_only_references_lost_by_legacy_dedup_move_the_body_hash[flow]",
+    "tests/test_multi_supersedes.py::test_only_references_lost_by_legacy_dedup_move_the_body_hash[block]",
+    "tests/test_multi_supersedes.py::test_only_references_lost_by_legacy_dedup_move_the_body_hash[repeated-key]",
+    "tests/test_multi_supersedes.py::test_only_references_lost_by_legacy_dedup_move_the_body_hash[other-case]",
 ]
 recorded = "2026-12-17"
 
@@ -21370,11 +21370,25 @@ symbol = "_supersedes_namesakes"
 find = "    if SUPERSEDES not in raw:\n        return False\n"
 replace = "    if SUPERSEDES in parse_document(raw).meta:\n        return True\n"
 tests = [
-    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once",
-    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[one]",
-    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[one-spelled-twice]",
-    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[two-names]",
-    "tests/test_multi_supersedes.py::test_only_references_sharing_a_file_name_move_the_body_hash[empty]",
+    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once[same-basename]",
+    "tests/test_multi_supersedes.py::test_only_references_lost_by_legacy_dedup_move_the_body_hash[one]",
+    "tests/test_multi_supersedes.py::test_only_references_lost_by_legacy_dedup_move_the_body_hash[one-spelled-twice]",
+    "tests/test_multi_supersedes.py::test_only_references_lost_by_legacy_dedup_move_the_body_hash[two-names]",
+    "tests/test_multi_supersedes.py::test_only_references_lost_by_legacy_dedup_move_the_body_hash[empty]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "supersedes-reread-uses-modern-basename"
+label = "the index approximates legacy supersession collisions using modern basenames"
+target = "recall/frontmatter.py"
+symbol = "legacy_supersedes_loses_targets"
+find = "    return bool(current_paths - legacy_paths)\n"
+replace = "    return len({path.rpartition('/')[2] for path in current_paths}) < len(current)\n"
+tests = [
+    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once[legacy-trim]",
+    "tests/test_multi_supersedes.py::test_a_memo_whose_second_namesake_was_dropped_is_read_again_once[legacy-extension]",
+    "tests/test_multi_supersedes.py::test_only_references_lost_by_legacy_dedup_move_the_body_hash[legacy-distinct-case]",
 ]
 recorded = "2026-12-17"
 
