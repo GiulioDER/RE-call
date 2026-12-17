@@ -19696,6 +19696,7 @@ replace = """
             rows.append((str(row["id"]), (row.get("text_sha256", ""), weights)))
 """
 tests = ["tests/test_sparse_scripts.py::test_a_vector_without_a_text_digest_is_refused"]
+expect = "did-not-raise"
 recorded = "2026-12-17"
 
 [[proof]]
@@ -19728,6 +19729,7 @@ find = """                if "text_sha256" not in row:
 replace = """                if False:
 """
 tests = ["tests/test_sparse_scripts.py::test_resume_refuses_an_artifact_without_text_digests"]
+expect = "did-not-raise"
 recorded = "2026-12-17"
 
 [[proof]]
