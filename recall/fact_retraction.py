@@ -20,7 +20,7 @@ from. Two things take a memo away, and they are treated differently on purpose:
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -35,10 +35,12 @@ from recall.chunk_records import (
     PRUNE_SOURCE_CHUNKS,
     ChunkRecord,
 )
+from recall.fact_projection import withdrawn_facts
 from recall.observability import get_logger
 from recall.supersession import SupersessionGraph, store_supersession_graph, window_contains
 
 if TYPE_CHECKING:
+    from recall.fact_events import FactEvent
     from recall.lite import LiteStore
     from recall.provenance_controller import ServedSources
     from recall.stated_facts import StatingRule
@@ -295,7 +297,8 @@ def prepare_fact_erasure(
     preparing writes as well as reads. A generation store has no prune records and keeps the name
     rule.
     """
-    cited_cards, cited = _cited(ledger, redactor)
+    events = tuple(ledger.events)
+    cited_cards, cited = _cited(events, redactor)
     names = sorted(cited)
     # The names the caller used are resolved too, so each is recorded below as an alias of the
     # source it erases: a re-run by a root-relative name finds no rows, and only that record leads
@@ -337,21 +340,21 @@ def prepare_fact_erasure(
     # 20261106T121445Z).
     present = _settled(lambda: {cid for target in targets for cid in target.present_chunk_ids(sorted(erased_chunks))})
     prepared = _PreparedErasure(
-        ledger=ledger, store=store, shadow_store=shadow_store, redactor=redactor, withdraw=withdraw,
+        ledger=ledger, events=events, store=store, shadow_store=shadow_store, redactor=redactor, withdraw=withdraw,
         names=names, known=set(names), touched_names=touched_names, erased_chunks=erased_chunks, pruned=pruned,
         forgotten=forgotten, targets=targets, present=present,
     )
     return FactErasure(retract=prepared.retract, redact=prepared.redact)
 
 
-def _cited(ledger: Any, redactor: Any | None) -> tuple[list[Any], set[str]]:
+def _cited(events: Sequence[FactEvent], redactor: Any | None) -> tuple[list[Any], set[str]]:
     """The unredacted cards every ledger event cites, and the names of every card: theirs and,
     with a `redactor`, the card table's."""
     from recall.types import RedactedEvidenceCard
 
     cited_cards = [
         card
-        for event in ledger.events
+        for event in events
         for card in event.evidence_cards
         if not isinstance(card, RedactedEvidenceCard)
     ]
@@ -465,6 +468,7 @@ class _PreparedErasure:
     whose latest record is the indexer's prune and that this call did not decide."""
 
     ledger: Any
+    events: tuple[FactEvent, ...]
     store: Any
     shadow_store: Any | None
     redactor: Any | None
@@ -511,6 +515,8 @@ class _PreparedErasure:
     def retract(self) -> int:
         append = self.ledger.withdraw_forgotten if self.withdraw else self.ledger.retract_forgotten
         written = append(tenant_id=self.store.tenant, touched=self.touched, gone=self.gone)
+        if self.withdraw:
+            return len(withdrawn_facts((*self.events, *written), written, gone=self.gone))
         return len({fact_id for event in written for fact_id in event.supersedes_fact_ids})
 
     def redact(self) -> int:

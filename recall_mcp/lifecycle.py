@@ -359,11 +359,13 @@ def withdraw_memory(
 
     Forgetting keeps retired what a memo retired; withdrawing does not. At the document layer the
     memo's `supersedes:` claims become void and whatever superseded it supersedes what it
-    superseded instead (`recall.supersession.SupersessionRecord`); in the fact ledger each fact
-    it alone supported gets a `withdrawn` event, which also undoes the supersession it made
-    (`recall.fact_ledger.plan_withdrawals`). Withdrawing the head of a line makes its predecessor
-    current, withdrawing the middle splices the chain, and a memo forgotten or pruned earlier can
-    be withdrawn by the name it had.
+    superseded instead (`recall.supersession.SupersessionRecord`); in the fact ledger each
+    statement accepted on its evidence alone gets a `withdrawn` event and stops retiring what it
+    superseded. While another memo still states the fact, a statement that superseded a value can be
+    left in place, with no event, and goes on retiring it; naming every memo that states the fact in
+    one call takes them all back (`recall.fact_ledger.plan_withdrawals`). Otherwise withdrawing the
+    head of a line makes its predecessor current, withdrawing the middle splices the chain, and a
+    memo forgotten or pruned earlier can be withdrawn by the name it had.
 
     `erase_memo_requests=False` is for an assistant memo withdrawn by its id
     (`recall_mcp.assistant.AssistantMemos.withdraw`), as `forget_memory`'s is for one forgotten.
@@ -1041,9 +1043,9 @@ def _cleanup_notes(outcome: _ErasureOutcome, withdraw: bool) -> str:
             "with the same source names, or recall_current_facts keeps listing them."
         )
     elif outcome.facts_retracted and withdraw:
-        message += f" Withdrew {outcome.facts_retracted} fact(s) that had no other evidence."
+        message += f" Withdrew {outcome.facts_retracted} fact(s) that no other memo currently supports."
     elif outcome.facts_retracted:
-        message += f" Retracted {outcome.facts_retracted} fact(s) that had no other evidence."
+        message += f" Retracted {outcome.facts_retracted} fact(s) that no other memo currently supports."
     if outcome.facts_redacted < 0:
         message += (
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "

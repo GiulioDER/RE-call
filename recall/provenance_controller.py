@@ -112,6 +112,7 @@ from recall.provenance_listing import (
     live_cards as live_cards,
     live_sources as live_sources,
     current_fact_listing as current_fact_listing,
+    latest_assertions,
     listing_payload as listing_payload,
     split_contested as split_contested,
     intervals_overlap as intervals_overlap,
@@ -1075,7 +1076,17 @@ class ProvenanceController:
                     f"{canonical_json(found.value)} at {found.observed_at.isoformat() if found.observed_at else None}"
                 ),
             )
-        return replace(in_force, refuted=refuted_ids(in_force.candidates, rows))
+        if not rows:
+            return in_force
+        history = in_force.history or in_force.candidates
+        try:
+            evidence = live_cards(history, self.served_sources, in_force.instant)
+        except Exception as exc:  # BROAD-CATCH: fail-closed
+            return self._record_refusal(
+                request, DecisionCode.LEDGER_UNAVAILABLE, cards, retried=retried, detail=type(exc).__name__
+            )
+        latest = latest_assertions(in_force.candidates, history, evidence)
+        return replace(in_force, refuted=refuted_ids(in_force.candidates, rows, latest))
 
     def _append(
         self,

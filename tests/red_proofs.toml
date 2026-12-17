@@ -6985,7 +6985,7 @@ label = "a fact's later assertion in force cites no memo"
 target = "recall/provenance_listing.py"
 symbol = "_current_episode_support"
 find = "        if event.fact_id in started and retraction_key(event) not in retracted:\n"
-replace = "        if event.event_id == first.get(event.fact_id) and retraction_key(event) not in retracted:\n"
+replace = "        if event.event_id in listed and retraction_key(event) not in retracted:\n"
 tests = ["tests/test_fact_listing_episodes_cca.py::test_a_fact_in_force_under_two_assertions_is_listed_from_either_memo[lite]", "tests/test_fact_listing_episodes_cca.py::test_a_fact_in_force_under_two_assertions_is_listed_from_either_memo[memory]", "tests/test_fact_listing_episodes_cca.py::test_a_fact_in_force_under_two_assertions_is_listed_from_either_memo[sqlite]"]
 recorded = "2026-12-16"
 
@@ -7022,6 +7022,84 @@ replace = ""
 tests = [
     "tests/test_fact_current_deferred_cca.py::test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_built[PostgresFactRedactor-0]",
     "tests/test_fact_current_deferred_cca.py::test_env003_a_statement_timeout_below_one_is_refused_when_the_object_is_built[PostgresFactRedactor--1]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-retraction-forgets-a-statement-kept-for-a-repeat"
+label = "a statement kept for a repeat stays listed once the memo of the repeat is forgotten"
+target = "recall/fact_projection.py"
+symbol = "plan_retractions"
+find = "for event in (*in_force, *repeats) for card"
+replace = "for event in in_force for card"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_the_memo_a_statement_was_kept_for_retracts_it[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_the_memo_a_statement_was_kept_for_retracts_it[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-ignores-a-surviving-statement-in-force"
+label = "a forget retracts a fact that another memo still states"
+target = "recall/fact_projection.py"
+symbol = "plan_retractions"
+find = "        if not all(gone(card) for event in in_force for card in event.evidence_cards):\n            continue\n"
+replace = ""
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_a_memo_that_spoke_twice_keeps_the_other_memos_statement[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_a_memo_that_spoke_twice_keeps_the_other_memos_statement[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-keeps-every-statement-of-a-supported-episode"
+label = "a repeat whose memo is gone keeps a later statement on its card"
+target = "recall/fact_projection.py"
+symbol = "plan_retractions"
+find = "                    relied_on.update(waiting)\n"
+replace = "                    relied_on.update(map(retraction_key, stated))\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_repeat_whose_memo_is_gone_does_not_keep_a_later_statement[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_repeat_whose_memo_is_gone_does_not_keep_a_later_statement[postgres]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-retraction-leaves-a-forgotten-repeat"
+label = "a repeat of a replaced statement is not retracted when its memo is forgotten"
+target = "recall/fact_projection.py"
+symbol = "plan_retractions"
+find = "            for event in (*in_force, *repeats)\n"
+replace = "            for event in in_force\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_repeat_stays_off_the_list_when_its_replacement_is_withdrawn[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_repeat_stays_off_the_list_when_its_replacement_is_withdrawn[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-replaced-duplicate-counts-as-support"
+label = "a repeat of a replaced statement counts as support"
+target = "recall/fact_projection.py"
+symbol = "plan_retractions"
+find = "        if event.event_id in counted or not told:\n"
+replace = "        if True:\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_memo_that_repeated_a_replaced_statement_does_not_keep_the_fact[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_memo_that_repeated_a_replaced_statement_does_not_keep_the_fact[postgres]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-retraction-takes-a-kept-statement-of-the-same-card"
+label = "a retraction takes back a statement on the same card that a remaining memo repeats"
+target = "recall/fact_projection.py"
+symbol = "plan_retractions"
+find = "if retraction_key(event) not in relied_on and all("
+replace = "if all("
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_later_statement_on_a_card_another_memo_repeated_is_kept[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_later_statement_on_a_card_another_memo_repeated_is_kept[postgres]",
 ]
 recorded = "2026-12-16"
 
@@ -7068,6 +7146,254 @@ tests = [
     "tests/test_fact_events_hunt_cca.py::test_env004_the_replay_and_the_redactor_read_one_set_of_value_holding_event_types",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-count-kept-by-a-replaced-statement"
+label = "a withdrawn fact is not counted when a memo states it only where another value replaced it"
+target = "recall/fact_projection.py"
+symbol = "withdrawn_facts"
+find = "if place in left and live.get(event.fact_id):"
+replace = "if place in left:"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_repeat_and_a_later_statement_counts_the_fact_it_takes_off[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_repeat_and_a_later_statement_counts_the_fact_it_takes_off[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-withdrawal-count-reads-the-ledger-again"
+label = "a withdrawal that was written is reported as failed when the ledger cannot be read again"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.retract"
+find = "(*self.events, *written)"
+replace = "self.ledger.events"
+tests = [
+    "tests/test_fact_withdrawal.py::test_l22_a_recorded_withdrawal_is_counted_without_reading_the_ledger_again",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-count-replays-for-each-application"
+label = "counting a withdrawal replays the history once for each application"
+target = "recall/fact_projection.py"
+symbol = "withdrawn_facts"
+find = "            live[event.fact_id] = bool(index.in_force(event))\n"
+replace = "            live[event.fact_id] = bool(fact_supersession(events).in_force(event))\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[first-again]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-withdrawal-count-walks-the-episodes"
+label = "counting a withdrawal walks the episodes of every statement taken back"
+target = "recall/fact_projection.py"
+symbol = "withdrawn_facts"
+find = "    counted, index, left = applications(events), fact_supersession(events), set(_surviving(events, gone))\n"
+replace = "    counted, index, left = applications(events), fact_supersession(events), set(_surviving(events, gone))\n    named = withdrawn_event_ids(written)\n    taken = [(str(event.fact_id), place) for place, event in enumerate(events) if event.event_id in named]\n    _episode_survives(events, taken, sorted(left))\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[each-again-later-dated]",
+    "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[each-stated-first-dated]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-withdrawal-counts-a-fact-listed-again"
+label = "a withdrawal counts a fact that a later memo still lists"
+target = "recall/fact_projection.py"
+symbol = "withdrawn_facts"
+find = " - listed\n"
+replace = "\n"
+tests = [
+    "tests/test_fact_withdrawal.py::test_l19_withdrawing_a_replaced_statement_counts_no_fact_still_listed[lite]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-withdrawal-counts-a-fact-still-stated"
+label = "a withdrawal counts a fact another memo still states"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.retract"
+find = "            return len(withdrawn_facts((*self.events, *written), written, gone=self.gone))\n"
+replace = "            return len({fact_id for event in written for fact_id in event.supersedes_fact_ids})\n"
+tests = [
+    "tests/test_fact_withdrawal.py::test_l4_a_value_another_memo_states_survives_withdrawing_one_memo[lite]",
+    "tests/test_fact_withdrawal.py::test_l16_a_chain_is_undone_in_any_order[lite-c-b1-b2]",
+    "tests/test_fact_withdrawal.py::test_l16_a_chain_is_undone_in_any_order[lite-c-b2-b1]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-drops-a-replacement-nothing-inherits"
+label = "a withdrawal drops a supersession that no remaining statement takes over"
+target = "recall/fact_projection.py"
+symbol = "plan_withdrawals"
+find = " if statement not in lost)"
+replace = ")"
+tests = [
+    "tests/test_fact_withdrawal.py::test_l18_a_replacement_nothing_inherits_is_kept_for_an_older_memo[lite-in-force]",
+    "tests/test_fact_withdrawal.py::test_l18_a_replacement_nothing_inherits_is_kept_for_an_older_memo[lite-since-replaced]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-episode-asks-about-an-erased-value"
+label = "a statement whose value was erased is asked about, though it has no window"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "                return None if event.fact else False\n"
+replace = "                return None\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_statement_whose_value_was_erased_keeps_no_episode[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_statement_whose_value_was_erased_keeps_no_episode[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-withdrawal-episode-ignores-a-withdrawal"
+label = "an episode is judged without the withdrawal of what replaced it"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "        elif ended.get(named, at) >= at:\n"
+replace = "        else:\n"
+tests = [
+    "tests/test_fact_withdrawal.py::test_l20_a_replacement_already_withdrawn_ends_no_episode[lite]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-episode-keeps-a-withdrawn-successor"
+label = "a withdrawn successor still ends an episode"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "            live[source].discard(named)\n"
+replace = "            pass\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_withdrawal_stamped_before_its_assertion_replaces_nothing[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_withdrawal_stamped_before_its_assertion_replaces_nothing[postgres]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-episode-outlives-what-replaced-it"
+label = "an episode outlives a replacement made through a withdrawn memo"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "            if rank[first] and trees[fact_id].over(since, len(successors[fact_id])) != (held[fact_id],):\n"
+replace = "            if True:\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_replacement_past_a_withdrawn_memo_still_ends_the_episode[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_replacement_past_a_withdrawn_memo_still_ends_the_episode[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-withdrawal-episodes-read-one-prefix-each"
+label = "a withdrawal replays the history once for each statement it takes back"
+target = "recall/fact_projection.py"
+symbol = "plan_withdrawals"
+find = "    lost = _episode_survives(events, replacing, surviving)\n"
+replace = "    lost = {kept for one in replacing for kept in _episode_survives(events, [one], surviving)}\n"
+tests = [
+    "tests/test_fact_withdrawal.py::test_l21_withdrawing_a_much_restated_fact_takes_work_in_step_with_its_history",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-ignores-the-duplicate-that-takes-over"
+label = "a later DUPLICATE is not seen to take over the withdrawn application's supersession"
+target = "recall/fact_projection.py"
+symbol = "plan_withdrawals"
+find = "            taken_over.add(event.fact_id)\n"
+replace = "            continue\n"
+tests = [
+    "tests/test_fact_withdrawal.py::test_l15_two_separate_withdrawals_give_back_what_the_fact_replaced[lite-c1-c2]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-merges-at-every-change"
+label = "the unions of a fact's successors are merged at every change instead of for an answer"
+target = "recall/fact_projection.py"
+symbol = "_WindowTree.put"
+find = "        while (node := node // 2) and self.unions[node] is not None:\n            self.unions[node] = None\n"
+replace = "        while node := node // 2:\n            self.unions[node] = _merge((*self._union(2 * node), *self._union(2 * node + 1)))\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[each-again-later-dated]",
+    "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[each-stated-first-dated]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-withdrawal-merges-windows-that-never-meet"
+label = "windows that never meet a fact's own are merged to answer for it"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "            if clipped[0] < clipped[1]:\n"
+replace = "            if True:\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[each-stated-first-bounded]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-withdrawal-retired-episode-counts-as-support"
+label = "a statement another value replaced keeps the fact's later withdrawn statement"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "            return False\n        return None if hidden else True\n"
+replace = "            return True\n        return None if hidden else True\n"
+tests = [
+    "tests/test_fact_withdrawal.py::test_l13_a_replaced_statement_does_not_keep_the_fact[lite-one-memo]",
+    "tests/test_fact_withdrawal.py::test_l13_a_replaced_statement_does_not_keep_the_fact[lite-and-a-duplicate]",
+    "tests/test_fact_withdrawal.py::test_l14_withdrawing_both_later_memos_serves_the_first[lite-m2-m3]",
+    "tests/test_fact_withdrawal.py::test_l14_withdrawing_both_later_memos_serves_the_first[lite-m3-m2]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-stamped-early-counts-as-a-successor"
+label = "a withdrawal stamped before its assertion counts as a live successor"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "        if withdrawal:\n            live[source].discard(named)\n        elif ended.get(named, at) >= at:\n            live[source].add(named)\n"
+replace = "        live[source] ^= {named}\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_withdrawal_stamped_before_its_assertion_replaces_nothing[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_withdrawal_stamped_before_its_assertion_replaces_nothing[postgres]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-unrecorded-while-another-memo-states-it"
+label = "a withdrawal records nothing while another memo states the fact"
+target = "recall/fact_projection.py"
+symbol = "plan_withdrawals"
+find = " if statement not in lost)"
+replace = " if statement[0] not in {str(events[place].fact_id) for place in surviving})"
+tests = [
+    "tests/test_fact_withdrawal.py::test_l15_two_separate_withdrawals_give_back_what_the_fact_replaced[lite-c1-c2]",
+    "tests/test_fact_withdrawal.py::test_l15_two_separate_withdrawals_give_back_what_the_fact_replaced[lite-c2-c1]",
+    "tests/test_fact_withdrawal.py::test_l16_a_chain_is_undone_in_any_order[lite-b1-b2-c]",
+    "tests/test_fact_withdrawal.py::test_l16_a_chain_is_undone_in_any_order[lite-b1-c-b2]",
+    "tests/test_fact_withdrawal.py::test_l16_a_chain_is_undone_in_any_order[lite-b2-b1-c]",
+    "tests/test_fact_withdrawal.py::test_l16_a_chain_is_undone_in_any_order[lite-b2-c-b1]",
+    "tests/test_fact_withdrawal.py::test_l16_a_chain_is_undone_in_any_order[lite-c-b1-b2]",
+    "tests/test_fact_withdrawal.py::test_l16_a_chain_is_undone_in_any_order[lite-c-b2-b1]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-walks-every-successor"
+label = "every statement asked about takes the walk over all its successors"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "        answers = [settled(fact_id, first, last) for first, last in pairs]\n        if True in answers:\n            kept.add((fact_id, place))\n            continue\n        for (first, last), answer in zip(pairs, answers, strict=True):\n            if answer is None:\n                asked.setdefault(last, []).append((first, (fact_id, place)))\n                successors[fact_id] = []\n"
+replace = "        successors[fact_id] = []\n        for first, last in pairs:\n            asked.setdefault(last, []).append((first, (fact_id, place)))\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[each-again-later]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"
@@ -11893,6 +12219,25 @@ tests = ["tests/test_integrations_no_orjson.py::test_the_langchain_retriever_wor
 recorded = "2026-12-11"
 
 [[proof]]
+id = "observation-claim-declares-itself-unjudged"
+label = "a claim that declares itself `set` or `event` escapes the observations of its key"
+target = "recall/fact_observations.py"
+symbol = "_single_valued"
+find = "predicate_cardinality(replace(fact, cardinality=None))"
+replace = "predicate_cardinality(fact)"
+tests = [
+    "tests/test_fact_observations.py::test_a_claim_that_declares_itself_multi_valued_is_still_judged[lite-set]",
+    "tests/test_fact_observations.py::test_a_claim_that_declares_itself_multi_valued_is_still_judged[lite-event]",
+    "tests/test_fact_observations.py::test_a_claim_that_declares_itself_multi_valued_is_still_judged[memory-set]",
+    "tests/test_fact_observations.py::test_a_claim_that_declares_itself_multi_valued_is_still_judged[memory-event]",
+    "tests/test_fact_observations.py::test_a_claim_that_declares_itself_multi_valued_is_still_judged[sqlite-set]",
+    "tests/test_fact_observations.py::test_a_claim_that_declares_itself_multi_valued_is_still_judged[sqlite-event]",
+    "tests/test_fact_observations_postgres.py::test_a_claim_that_declares_itself_multi_valued_is_still_judged[set]",
+    "tests/test_fact_observations_postgres.py::test_a_claim_that_declares_itself_multi_valued_is_still_judged[event]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "observation-controller-grant-missing"
 label = "the controller role is not granted the observation append function"
 target = "recall/schema.py"
@@ -11906,11 +12251,65 @@ recorded = "2026-12-11"
 id = "observation-fit-ignores-the-window"
 label = "an observation outside a claim's window still judges its value"
 target = "recall/fact_observations.py"
-symbol = "misfits"
+symbol = "_misfits_key_row"
 find = "    if not _holds(fact_window(fact), _as_utc(observation.observed_at)):\n        return False\n"
 replace = ""
 tests = ["tests/test_fact_observations.py::test_a_claim_misfits_only_inside_its_window_and_on_another_value"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-gate-check-raises"
+label = "a failed check of which claims still stand escapes the write gate"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._observation_gate"
+find = "            evidence = live_cards(history, self.served_sources, in_force.instant)\n        except Exception as exc:"
+replace = "            evidence = live_cards(history, self.served_sources, in_force.instant)\n        except ZeroDivisionError as exc:"
+tests = [
+    "tests/test_fact_observations.py::test_a_claim_whose_memos_cannot_be_checked_again_is_refused",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-gate-checks-unobserved-keys"
+label = "the write gate checks the memos of a key nothing observed"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._observation_gate"
+find = "        if not rows:\n            return in_force\n"
+replace = ""
+tests = [
+    "tests/test_fact_observations.py::test_the_gate_checks_the_memos_again_only_for_an_observed_key",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-gate-judges-the-first-claim"
+label = "the write gate judges a fact by its first assertion, not its latest"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._observation_gate"
+find = "refuted_ids(in_force.candidates, rows, latest)"
+replace = "refuted_ids(in_force.candidates, rows, {})"
+tests = [
+    "tests/test_fact_observations.py::test_a_claim_after_the_expiry_establishes_a_refuted_fact_again[lite]",
+    "tests/test_fact_observations.py::test_a_claim_after_the_expiry_establishes_a_refuted_fact_again[memory]",
+    "tests/test_fact_observations.py::test_a_claim_after_the_expiry_establishes_a_refuted_fact_again[sqlite]",
+    "tests/test_fact_observations_postgres.py::test_a_claim_after_the_expiry_establishes_a_refuted_fact_again",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-gate-judges-the-last-application"
+label = "the write gate judges a fact in force under two applications from the later one"
+target = "recall/provenance_listing.py"
+symbol = "_current_episode_support"
+find = "    listed = {event.event_id for event in events}\n"
+replace = "    listed = set({event.fact_id: event.event_id for event in events}.values())\n"
+tests = [
+    "tests/test_fact_observations.py::test_the_gate_protects_a_listed_fact_whose_later_application_lost_its_memo[lite]",
+    "tests/test_fact_observations.py::test_the_gate_protects_a_listed_fact_whose_later_application_lost_its_memo[memory]",
+    "tests/test_fact_observations.py::test_the_gate_protects_a_listed_fact_whose_later_application_lost_its_memo[sqlite]",
+    "tests/test_fact_observations_postgres.py::test_the_gate_protects_a_listed_fact_whose_later_application_lost_its_memo",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "observation-gate-removed"
@@ -11921,6 +12320,78 @@ find = "        found = contradiction(request.claim, in_force.instant, rows)\n"
 replace = "        found = None\n"
 tests = ["tests/test_fact_observations.py::test_a_claim_that_contradicts_an_observation_is_refused_and_not_recorded[lite]", "tests/test_fact_observations.py::test_a_claim_that_contradicts_an_observation_is_refused_and_not_recorded[memory]", "tests/test_fact_observations.py::test_a_claim_that_contradicts_an_observation_is_refused_and_not_recorded[sqlite]"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-jsonb-companion-not-read"
+label = "the stored original of a number jsonb respells is not restored"
+target = "recall/fact_observations.py"
+symbol = "PostgresObservationStore.rows"
+find = "decode_jsonb_value(value) if column in _JSON_COLUMNS else value"
+replace = "value"
+tests = [
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_reads_back_as_it_was_measured[context-exponent]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_reads_back_as_it_was_measured[context-negative-zero]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_reads_back_as_it_was_measured[value-negative-zero]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_reads_back_as_it_was_measured[value-exponent]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_reads_back_as_it_was_measured[value-scalar]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_judges_as_it_was_measured[context-exponent]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_judges_as_it_was_measured[context-negative-zero]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_judges_as_it_was_measured[value-negative-zero]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_judges_as_it_was_measured[value-exponent]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_judges_as_it_was_measured[value-scalar]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-jsonb-companion-not-written"
+label = "an observation is stored without the original of a number jsonb respells"
+target = "recall/fact_observations.py"
+symbol = "PostgresObservationStore.append"
+find = "canonical_json(encode_jsonb_value(json.loads(value)))"
+replace = "value"
+tests = [
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_reads_back_as_it_was_measured[context-exponent]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_reads_back_as_it_was_measured[context-negative-zero]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_reads_back_as_it_was_measured[value-negative-zero]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_reads_back_as_it_was_measured[value-exponent]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_reads_back_as_it_was_measured[value-scalar]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_judges_as_it_was_measured[context-exponent]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_judges_as_it_was_measured[context-negative-zero]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_judges_as_it_was_measured[value-negative-zero]",
+    "tests/test_fact_observations_postgres.py::test_a_number_jsonb_respells_judges_as_it_was_measured[value-exponent]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-jsonb-lookalike-not-wrapped"
+label = "measured data that looks like the stored companion is decoded as one"
+target = "recall/provenance_json.py"
+symbol = "encode_jsonb_value"
+find = " or (isinstance(value, Mapping) and _ORIGINAL in value)"
+replace = ""
+tests = [
+    "tests/test_fact_observations_postgres.py::test_measured_data_that_looks_like_the_stored_companion_reads_back_whole[whole-wrapper]",
+    "tests/test_fact_observations_postgres.py::test_measured_data_that_looks_like_the_stored_companion_reads_back_whole[mismatched-wrapper]",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-jsonb-ordinary-value-wrapped"
+label = "every observation is stored wrapped, not only one jsonb would alter"
+target = "recall/provenance_json.py"
+symbol = "encode_jsonb_value"
+find = "    if not (_needs_original(value) or (isinstance(value, Mapping) and _ORIGINAL in value)):\n        return value\n"
+replace = ""
+tests = [
+    "tests/test_fact_observations_postgres.py::test_an_ordinary_observation_is_stored_as_plain_json[integer]",
+    "tests/test_fact_observations_postgres.py::test_an_ordinary_observation_is_stored_as_plain_json[fraction]",
+    "tests/test_fact_observations_postgres.py::test_an_ordinary_observation_is_stored_as_plain_json[small]",
+    "tests/test_fact_observations_postgres.py::test_an_ordinary_observation_is_stored_as_plain_json[text]",
+    "tests/test_fact_observations_postgres.py::test_an_ordinary_observation_is_stored_as_plain_json[null]",
+    "tests/test_fact_observations_postgres.py::test_an_ordinary_observation_is_stored_as_plain_json[list]",
+    "tests/test_fact_observations_postgres.py::test_an_ordinary_observation_is_stored_as_plain_json[object]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "observation-judges-after-expiry"
@@ -11941,6 +12412,36 @@ find = "        events = tuple(event for event in events if event.event_id not i
 replace = ""
 tests = ["tests/test_fact_observations_lite_mcp.py::test_a_probe_refutes_a_fact_and_gates_the_next_write"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-listing-judges-the-first-claim"
+label = "the listing judges a fact by its first assertion, not its latest"
+target = "recall/provenance_listing.py"
+symbol = "listing_payload"
+find = "refutations(events, observations, latest)"
+replace = "refutations(events, observations)"
+tests = [
+    "tests/test_fact_observations.py::test_a_claim_after_the_expiry_establishes_a_refuted_fact_again[lite]",
+    "tests/test_fact_observations.py::test_a_claim_after_the_expiry_establishes_a_refuted_fact_again[memory]",
+    "tests/test_fact_observations.py::test_a_claim_after_the_expiry_establishes_a_refuted_fact_again[sqlite]",
+    "tests/test_fact_observations_postgres.py::test_a_claim_after_the_expiry_establishes_a_refuted_fact_again",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-lost-claim-establishes"
+label = "a claim whose memo is gone still establishes a refuted fact"
+target = "recall/provenance_listing.py"
+symbol = "latest_assertions"
+find = "        if cards and cards.isdisjoint(cited.get(fact_id, ())):\n            continue\n"
+replace = ""
+tests = [
+    "tests/test_fact_observations.py::test_a_claim_whose_memo_is_gone_does_not_establish_the_fact[forgotten]",
+    "tests/test_fact_observations.py::test_a_claim_whose_memo_is_gone_does_not_establish_the_fact[not-served]",
+    "tests/test_fact_observations_postgres.py::test_a_claim_whose_memo_is_gone_does_not_establish_the_fact[forgotten]",
+    "tests/test_fact_observations_postgres.py::test_a_claim_whose_memo_is_gone_does_not_establish_the_fact[not-served]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "observation-number-parser-preserves-decimal-precision"
@@ -12033,6 +12534,48 @@ expect = "did-not-raise"
 recorded = "2026-12-15"
 
 [[proof]]
+id = "observation-refutations-hash-each-pair-of-one-key"
+label = "each fact and observation of one key hash the key again"
+target = "recall/fact_observations.py"
+symbol = "refutations"
+find = "if _misfits_key_row(event.fact, recorded_at, row)"
+replace = "if misfits(event.fact, recorded_at, row)"
+tests = [
+    "tests/test_fact_observations.py::test_refutations_hash_one_key_once_per_row_not_once_per_pair",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-refutations-hash-every-pair"
+label = "every listed fact is tested against every observation of the tenant"
+target = "recall/fact_observations.py"
+symbol = "refutations"
+find = "        rows = by_key.get(fact_conflict_key(event.fact), ())\n"
+replace = "        rows = [row for group in by_key.values() for row in group]\n"
+tests = ["tests/test_fact_observations.py::test_refutations_hash_keys_once_per_row_not_once_per_pair"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-refutations-keep-one-row-per-key"
+label = "a refuted fact lists only the latest observation of its key"
+target = "recall/fact_observations.py"
+symbol = "refutations"
+find = "        by_key.setdefault(row.key, []).append(row)\n"
+replace = "        by_key[row.key] = [row]\n"
+tests = ["tests/test_fact_observations.py::test_refutations_are_every_misfit_of_every_pair_in_observed_order"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-refutations-read-cardinality-per-pair"
+label = "each fact and observation of one key decide the fact's cardinality again"
+target = "recall/fact_observations.py"
+symbol = "refutations"
+find = "if _misfits_key_row(event.fact, recorded_at, row)"
+replace = "if _single_valued(event.fact) and _misfits_key_row(event.fact, recorded_at, row)"
+tests = ["tests/test_fact_observations.py::test_refutations_read_a_facts_cardinality_once_not_once_per_pair"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "observation-remove-writes-nothing"
 label = "removing an already removed observation appends another removal"
 target = "recall/cli_commands/observations_cmd.py"
@@ -12041,6 +12584,21 @@ find = "    current = {row.observation_id: row for row in live(rows)}\n"
 replace = "    current = {row.observation_id: row for row in rows}\n"
 tests = ["tests/test_lite_cli_observations.py::test_list_then_remove_then_remove_again"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-restatement-escapes"
+label = "an expired observation refutes no fact"
+target = "recall/provenance_listing.py"
+symbol = "latest_assertions"
+find = "        moment = _as_utc(event.created_at)\n"
+replace = "        moment = _as_utc(datetime.max)\n"
+tests = [
+    "tests/test_fact_observations.py::test_a_restatement_before_the_expiry_does_not_escape_the_observation[lite]",
+    "tests/test_fact_observations.py::test_a_restatement_before_the_expiry_does_not_escape_the_observation[memory]",
+    "tests/test_fact_observations.py::test_a_restatement_before_the_expiry_does_not_escape_the_observation[sqlite]",
+    "tests/test_fact_observations_postgres.py::test_a_restatement_before_the_expiry_does_not_escape_the_observation",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "observation-rows-ignore-the-key"
@@ -12101,6 +12659,55 @@ find = "in_force.absent | in_force.refuted,"
 replace = "in_force.absent,"
 tests = ["tests/test_fact_observations.py::test_the_measured_value_replaces_a_refuted_one_without_a_link[lite]", "tests/test_fact_observations.py::test_the_measured_value_replaces_a_refuted_one_without_a_link[memory]", "tests/test_fact_observations.py::test_the_measured_value_replaces_a_refuted_one_without_a_link[sqlite]"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-text-value-decoded-twice"
+label = "a decoded text value of an observation is parsed as JSON again"
+target = "recall/fact_observations.py"
+symbol = "_decode"
+find = "        value=data[\"value\"],\n"
+replace = "        value=json.loads(data[\"value\"]) if isinstance(data[\"value\"], str) else data[\"value\"],\n"
+tests = [
+    "tests/test_fact_observations.py::test_a_lite_text_value_reads_back_as_the_same_text[active]",
+    "tests/test_fact_observations.py::test_a_lite_text_value_reads_back_as_the_same_text[2.4.1]",
+    "tests/test_fact_observations.py::test_a_lite_text_value_reads_back_as_the_same_text[empty]",
+    "tests/test_fact_observations.py::test_a_lite_text_value_reads_back_as_the_same_text[true]",
+    "tests/test_fact_observations.py::test_a_lite_text_value_reads_back_as_the_same_text[null]",
+    "tests/test_fact_observations.py::test_a_lite_text_value_reads_back_as_the_same_text[5432]",
+    "tests/test_fact_observations.py::test_a_lite_text_value_reads_back_as_the_same_text[3.10]",
+    "tests/test_fact_observations_postgres.py::test_a_text_value_reads_back_as_the_same_text[active]",
+    "tests/test_fact_observations_postgres.py::test_a_text_value_reads_back_as_the_same_text[2.4.1]",
+    "tests/test_fact_observations_postgres.py::test_a_text_value_reads_back_as_the_same_text[empty]",
+    "tests/test_fact_observations_postgres.py::test_a_text_value_reads_back_as_the_same_text[true]",
+    "tests/test_fact_observations_postgres.py::test_a_text_value_reads_back_as_the_same_text[null]",
+    "tests/test_fact_observations_postgres.py::test_a_text_value_reads_back_as_the_same_text[5432]",
+    "tests/test_fact_observations_postgres.py::test_a_text_value_reads_back_as_the_same_text[3.10]",
+    "tests/test_fact_observations_postgres.py::test_the_cli_lists_and_removes_an_observation_of_a_text_value",
+]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-texts-compared-as-numbers"
+label = "two different texts that read as one number are taken for the same value"
+target = "recall/fact_observations.py"
+symbol = "values_equal"
+find = "    if isinstance(left, str) and isinstance(right, str):\n        return False\n"
+replace = ""
+tests = [
+    "tests/test_fact_observations.py::test_two_texts_are_one_value_only_when_they_are_the_same_text[3.1-3.10]",
+    "tests/test_fact_observations.py::test_two_texts_are_one_value_only_when_they_are_the_same_text[0042-42]",
+    "tests/test_fact_observations.py::test_two_texts_are_one_value_only_when_they_are_the_same_text[1e5-100000]",
+    "tests/test_fact_observations.py::test_two_texts_are_one_value_only_when_they_are_the_same_text[12345678901234567890.1-12345678901234567890.10]",
+    "tests/test_fact_observations.py::test_a_text_fact_is_refuted_by_another_measured_text[3.1-3.10]",
+    "tests/test_fact_observations.py::test_a_text_fact_is_refuted_by_another_measured_text[0042-42]",
+    "tests/test_fact_observations.py::test_a_text_fact_is_refuted_by_another_measured_text[1e5-100000]",
+    "tests/test_fact_observations.py::test_a_text_fact_is_refuted_by_another_measured_text[12345678901234567890.1-12345678901234567890.10]",
+    "tests/test_fact_observations_postgres.py::test_a_text_fact_is_refuted_by_another_measured_text[3.1-3.10]",
+    "tests/test_fact_observations_postgres.py::test_a_text_fact_is_refuted_by_another_measured_text[0042-42]",
+    "tests/test_fact_observations_postgres.py::test_a_text_fact_is_refuted_by_another_measured_text[1e5-100000]",
+    "tests/test_fact_observations_postgres.py::test_a_text_fact_is_refuted_by_another_measured_text[12345678901234567890.1-12345678901234567890.10]",
+]
+recorded = "2026-12-16"
 
 [[proof]]
 id = "observation-tool-ignores-required-store"
@@ -13146,6 +13753,36 @@ db = true
 recorded = "2026-12-15"
 
 [[proof]]
+id = "probe-command-runs-in-the-callers-directory"
+label = "a probe's command runs in the working directory of whoever runs the probe"
+target = "recall/fact_probes.py"
+symbol = "_command_output"
+find = "cwd=Path(probe.argv[0]).anchor"
+replace = "cwd=None"
+tests = ["tests/test_fact_probes.py::test_a_command_runs_in_a_directory_its_caller_does_not_choose"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-deadline-waits-for-the-pipe"
+label = "a probe waits past its deadline while a descendant holds its pipe"
+target = "recall/fact_probes.py"
+symbol = "_command_output"
+find = "        reader.join(PROBE_TIMEOUT_S)\n"
+replace = "        reader.join()\n"
+tests = ["tests/test_fact_probes.py::test_the_deadline_holds_while_a_grandchild_holds_the_pipe"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-file-path-relative"
+label = "a file probe with a relative path is registered"
+target = "recall/fact_probes.py"
+symbol = "_check"
+find = "    if probe.kind == \"file\" and not _absolute(probe.path):\n"
+replace = "    if probe.kind == \"file\" and not probe.path:\n"
+tests = ["tests/test_fact_probes.py::test_a_file_probe_needs_an_absolute_path"]
+recorded = "2026-12-16"
+
+[[proof]]
 id = "probe-json-reader-errors-escape"
 label = "a JSON reader error other than JSONDecodeError escapes a probe"
 target = "recall/fact_probes.py"
@@ -13153,6 +13790,166 @@ symbol = "_pointer"
 find = "    except (ValueError, RecursionError) as exc:\n        raise ProbeError(f\"probe {probe.id!r}: output is not JSON"
 replace = "    except json.JSONDecodeError as exc:\n        raise ProbeError(f\"probe {probe.id!r}: output is not JSON"
 tests = ["tests/test_fact_probes.py::test_json_that_python_refuses_to_read_is_a_probe_error[deep]", "tests/test_fact_probes.py::test_json_that_python_refuses_to_read_is_a_probe_error[long-integer]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-kill-leaves-descendants"
+label = "ending a probe kills its command and not what the command started"
+target = "recall/fact_probes.py"
+symbol = "_command_output"
+find = "        kill_tree()\n"
+replace = "        process.kill()\n"
+tests = ["tests/test_fact_probes.py::test_the_deadline_holds_while_a_grandchild_holds_the_pipe", "tests/test_fact_probes.py::test_a_successful_command_leaves_no_descendant"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-number-bound-excludes-itself"
+label = "a probed number of exactly the digit limit is refused"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    if number and number.adjusted() >= PROBE_MAX_DIGITS:\n"
+replace = "    if number and number.adjusted() >= PROBE_MAX_DIGITS - 1:\n"
+tests = ["tests/test_fact_probes.py::test_a_number_python_can_write_is_captured_exactly[largest]", "tests/test_fact_probes.py::test_a_number_python_can_write_is_captured_exactly[negative]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-number-bound-refuses-zero"
+label = "a probed zero with a large exponent is refused"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    if number and number.adjusted() >= PROBE_MAX_DIGITS:\n"
+replace = "    if number.adjusted() >= PROBE_MAX_DIGITS:\n"
+tests = ["tests/test_fact_probes.py::test_a_number_python_can_write_is_captured_exactly[zero]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-number-magnitude-unbounded"
+label = "a probed number of any magnitude is converted to an int"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    if number and number.adjusted() >= PROBE_MAX_DIGITS:\n"
+replace = "    if False:\n"
+tests = ["tests/test_fact_probes.py::test_a_number_of_more_digits_than_python_writes_is_refused[1e4300]", "tests/test_fact_probes.py::test_a_number_of_more_digits_than_python_writes_is_refused[1e200000]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-bom-kept"
+label = "a leading byte order mark is part of the probed text"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "output.decode(\"utf-8-sig\")"
+replace = "output.decode(\"utf-8\")"
+tests = ["tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[exact]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[regex]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[number]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[json_pointer]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[second-mark]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-cap-excludes-itself"
+label = "probe output of exactly the cap is refused"
+target = "recall/fact_probes.py"
+symbol = "measure"
+find = "    if len(output) > PROBE_OUTPUT_CAP:\n"
+replace = "    if len(output) >= PROBE_OUTPUT_CAP:\n"
+tests = ["tests/test_fact_probes.py::test_a_command_may_write_exactly_the_cap"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-digest-drops-bom"
+label = "the output digest leaves out the byte order mark"
+target = "recall/fact_probes.py"
+symbol = "capture"
+find = "output_sha256=output_digest(output)"
+replace = "output_sha256=output_digest(output.decode(\"utf-8-sig\").encode())"
+tests = ["tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[exact]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[regex]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[number]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[json_pointer]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[second-mark]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-nul-separated-refused"
+label = "any NUL in probe output is taken for UTF-16"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    if parity or re.search(rb\"(?:[^\\0]\\0){3}|(?:\\0[^\\0]){3}\", folded):\n"
+replace = "    if 0 in output:\n"
+tests = ["tests/test_fact_probes.py::test_a_pattern_reads_a_field_of_nul_separated_output[command-line]", "tests/test_fact_probes.py::test_a_pattern_reads_a_field_of_nul_separated_output[short-fields]", "tests/test_fact_probes.py::test_a_pattern_reads_a_field_of_nul_separated_output[empty-first-field]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-read-whole"
+label = "a command's whole output is read before the cap is checked"
+target = "recall/fact_probes.py"
+symbol = "_read_capped"
+find = "pipe.read(PROBE_OUTPUT_CAP + 1)"
+replace = "pipe.read()"
+tests = ["tests/test_fact_probes.py::test_an_oversized_command_is_stopped_at_the_cap"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-utf16-big-endian-newline-read"
+label = "one big-endian UTF-16 character before a CR LF is read as UTF-8"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = ".replace(b\"\\0\\r\\n\", b\"\\0\\n\")"
+replace = ""
+tests = ["tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[digit-first-utf-16-be]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-utf16-big-endian-read"
+label = "short big-endian UTF-16 output is read as UTF-8"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    parity = folded and len(folded) % 2 == 0 and not (any(folded[1::2]) and any(folded[::2]))\n"
+replace = "    parity = folded and len(folded) % 2 == 0 and not any(folded[1::2])\n"
+tests = ["tests/test_fact_probes.py::test_utf_16_without_a_mark_is_refused[short-utf-16-be]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-utf16-big-endian-wide-read"
+label = "big-endian UTF-16 with a wide character is read as UTF-8"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "|(?:\\0[^\\0]){3}\""
+replace = "\""
+tests = ["tests/test_fact_probes.py::test_utf_16_with_a_wide_character_is_refused[wide-last-utf-16-be]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-utf16-little-endian-newline-read"
+label = "one little-endian UTF-16 character after a CR LF is read as UTF-8"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = ".replace(b\"\\r\\n\\0\", b\"\\n\\0\")"
+replace = ""
+tests = ["tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[digit-last-utf-16-le]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-utf16-little-endian-read"
+label = "short little-endian UTF-16 output is read as UTF-8"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    parity = folded and len(folded) % 2 == 0 and not (any(folded[1::2]) and any(folded[::2]))\n"
+replace = "    parity = folded and len(folded) % 2 == 0 and not any(folded[::2])\n"
+tests = ["tests/test_fact_probes.py::test_utf_16_without_a_mark_is_refused[short-utf-16-le]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-utf16-little-endian-wide-read"
+label = "little-endian UTF-16 with a wide character is read as UTF-8"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "rb\"(?:[^\\0]\\0){3}|"
+replace = "rb\""
+tests = ["tests/test_fact_probes.py::test_utf_16_with_a_wide_character_is_refused[wide-first-utf-16-le]"]
+recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-output-utf16-newline-read"
+label = "UTF-16 with CR LF for an LF byte is read as UTF-8"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    folded = output.replace(b\"\\r\\n\\0\", b\"\\n\\0\").replace(b\"\\0\\r\\n\", b\"\\0\\n\")\n"
+replace = "    folded = output\n"
+tests = ["tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[newline-last-utf-16-le]", "tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[newline-first-utf-16-be]"]
 recorded = "2026-12-16"
 
 [[proof]]

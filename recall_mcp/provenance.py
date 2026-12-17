@@ -348,7 +348,8 @@ def current_facts_memory(
     with _read_generation(store) as generation_id:
         served = served_sources(store, failures=failures)
         ledger, _cards, observation_rows = _fact_backends(store)
-        events, evidence = current_fact_listing(ledger, store.tenant, instant, served)
+        latest: dict[str, datetime] = {}
+        events, evidence = current_fact_listing(ledger, store.tenant, instant, served, latest)
         observations = observation_rows.rows()
     permitted = None
     if security_policy is not None:
@@ -362,7 +363,7 @@ def current_facts_memory(
         "tenant_id": store.tenant,
         "generation_id": generation_id,
         "as_of": instant.isoformat(),
-        **listing_payload(events, evidence, permitted, observations),
+        **listing_payload(events, evidence, permitted, observations, latest),
         "served_state": "unchecked" if served is None else ("degraded" if failures else "ok"),
         "served_lookups_failed": list(failures),
     }

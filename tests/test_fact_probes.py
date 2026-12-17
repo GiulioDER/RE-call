@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import socket
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,6 +20,7 @@ from recall.fact_probes import (
     ProbeError,
     capture,
     load_registry,
+    measure,
     parse,
     read_key,
     sign,
@@ -80,6 +85,112 @@ def test_a_failing_or_oversized_command_records_nothing(tmp_path: Path) -> None:
         capture(big, now=NOW, writer="w", session_id="s")
 
 
+def command(*argv: str) -> Probe:
+    return Probe(id="p", tenant="t", namespace="n", subject="s", predicate="port", kind="command",
+                 parser="exact", argv=(sys.executable, *argv))
+
+
+def test_an_oversized_command_is_stopped_at_the_cap(tmp_path: Path) -> None:
+    """The writer is stopped early, so this process never holds more of its output than the cap.
+
+    Red proof: red_proofs.toml#probe-output-read-whole
+    """
+    finished = tmp_path / "finished"
+    writer = ("import pathlib, sys\n"
+              f"for _ in range(64): sys.stdout.write('x' * {PROBE_OUTPUT_CAP})\n"
+              "sys.stdout.flush()\n"
+              "pathlib.Path(sys.argv[1]).touch()\n")
+    with pytest.raises(ProbeError, match="exceeds"):
+        measure(command("-c", writer, str(finished)))
+    assert not finished.exists()
+
+
+def test_a_command_may_write_exactly_the_cap() -> None:
+    """red_proofs.toml#probe-output-cap-excludes-itself"""
+    refused = ""
+    try:
+        output = measure(command("-c", f"print('x' * {PROBE_OUTPUT_CAP}, end='')"))
+    except ProbeError as exc:
+        refused = str(exc)
+    assert refused == ""
+    assert output == b"x" * PROBE_OUTPUT_CAP
+
+
+def test_a_command_runs_in_a_directory_its_caller_does_not_choose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red proof: red_proofs.toml#probe-command-runs-in-the-callers-directory"""
+    where = command("-c", "import os; print(os.getcwd())")
+    measured = []
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        monkeypatch.chdir(tmp_path / name)
+        measured.append(measure(where))
+    assert measured[0] == measured[1]
+
+
+#: Connects to the test, so the test sees it die, and ends by itself after 20 seconds.
+GRANDCHILD = ("import socket, sys\n"
+              "peer = socket.create_connection(('127.0.0.1', int(sys.argv[1])), timeout=20)\n"
+              "print('up', flush=True)\n"
+              "peer.recv(1)\n")
+
+
+def measure_with_grandchild(wrapper: str) -> tuple[bytes | ProbeError, float, bool]:
+    """Measure `wrapper`, which starts `GRANDCHILD`: the result, the seconds it took, and whether
+    the grandchild was dead afterwards."""
+    with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(1) as pool:
+        listener.settimeout(30)
+        accepted = pool.submit(listener.accept)
+        argv = ("-c", wrapper, GRANDCHILD, str(listener.getsockname()[1]))
+        result: bytes | ProbeError
+        started = time.monotonic()
+        try:
+            result = measure(command(*argv))
+        except ProbeError as exc:
+            result = exc
+        elapsed = time.monotonic() - started
+        peer, _ = accepted.result()
+        with peer:
+            peer.settimeout(5)
+            try:
+                gone = peer.recv(1) == b""
+            except ConnectionError:
+                gone = True
+            except TimeoutError:
+                gone = False
+    return result, elapsed, gone
+
+
+def test_the_deadline_holds_while_a_grandchild_holds_the_pipe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Red proof: red_proofs.toml#probe-deadline-waits-for-the-pipe and
+    red_proofs.toml#probe-kill-leaves-descendants
+    """
+    monkeypatch.setattr("recall.fact_probes.PROBE_TIMEOUT_S", 3)
+    result, elapsed, gone = measure_with_grandchild(
+        "import subprocess, sys\nsubprocess.run([sys.executable, '-c', *sys.argv[1:]])\n"
+    )
+    assert elapsed < 13
+    assert isinstance(result, ProbeError) and "timed out" in str(result)
+    assert gone
+
+
+def test_a_successful_command_leaves_no_descendant() -> None:
+    """Red proof: red_proofs.toml#probe-kill-leaves-descendants"""
+    result, _, gone = measure_with_grandchild(
+        "import subprocess, sys\n"
+        "child = subprocess.Popen([sys.executable, '-c', *sys.argv[1:]],"
+        " stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)\n"
+        "child.stdout.readline()\n"
+        "print(5432, end='', flush=True)\n"
+        "import os; os._exit(0)\n"
+    )
+    assert result == b"5432"
+    assert gone
+
+
 @pytest.mark.parametrize(
     ("parser", "pattern", "pointer", "output", "value"),
     [
@@ -95,6 +206,94 @@ def test_each_parser_reads_one_value(
     probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
                   path="unused", parser=parser, pattern=pattern, pointer=pointer)
     assert parse(probe, output) == value
+
+
+def read_output(tmp_path: Path, parser: str, pattern: str, output: bytes) -> tuple[object, str | None]:
+    """What a probe captures from a file of `output` and its digest, or the refusal and None."""
+    reading = tmp_path / "reading"
+    reading.write_bytes(output)
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                  path=str(reading), parser=parser, pattern=pattern, pointer="/port")
+    try:
+        observation = capture(probe, now=NOW, writer="w", session_id="s")
+    except ProbeError as exc:
+        return str(exc), None
+    return observation.value, observation.output_sha256
+
+
+@pytest.mark.parametrize(
+    ("parser", "pattern", "output", "value"),
+    [
+        ("exact", "", "v2", "v2"),
+        ("regex", "(\\S+)", "v2", "v2"),
+        ("number", "(\\S+)", "5432", 5432),
+        ("json_pointer", "", '{"port": 5432}', 5432),
+        ("exact", "", "\ufeffv2", "\ufeffv2"),
+    ],
+    ids=["exact", "regex", "number", "json_pointer", "second-mark"],
+)
+def test_one_leading_byte_order_mark_is_not_part_of_the_output(
+    tmp_path: Path, parser: str, pattern: str, output: str, value: object
+) -> None:
+    """The digest stays that of the bytes the probe read, mark included.
+
+    Red proof: red_proofs.toml#probe-output-bom-kept and
+    red_proofs.toml#probe-output-digest-drops-bom
+    """
+    raw = output.encode("utf-8-sig")
+    assert read_output(tmp_path, parser, pattern, raw) == (value, hashlib.sha256(raw).hexdigest())
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("text", ["5432", "port 5432\r\n", "42"], ids=["digits", "line", "short"])
+def test_utf_16_without_a_mark_is_refused(tmp_path: Path, encoding: str, text: str) -> None:
+    """It is valid UTF-8 with a NUL beside each character, so `(\\d+)` would read 5 from 5432.
+
+    Red proof: red_proofs.toml#probe-output-utf16-big-endian-read and
+    red_proofs.toml#probe-output-utf16-little-endian-read
+    """
+    refused, _ = read_output(tmp_path, "number", "(\\d+)", text.encode(encoding))
+    assert "UTF-16" in str(refused)
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("text", ["42\n", "\n42", "4\n", "\n4"],
+                         ids=["newline-last", "newline-first", "digit-first", "digit-last"])
+def test_utf_16_through_a_windows_text_stream_is_refused(
+    tmp_path: Path, encoding: str, text: str
+) -> None:
+    """Such a stream writes CR LF for each LF byte, so the length is odd.
+
+    Red proof: red_proofs.toml#probe-output-utf16-newline-read,
+    red_proofs.toml#probe-output-utf16-big-endian-newline-read and
+    red_proofs.toml#probe-output-utf16-little-endian-newline-read
+    """
+    output = text.encode(encoding).replace(b"\n", b"\r\n")
+    reading = read_output(tmp_path, "number", r"(\d+)", output)[0]
+    assert "UTF-16" in str(reading)
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("text", ["543\u2026", "\u2026543"], ids=["wide-last", "wide-first"])
+def test_utf_16_with_a_wide_character_is_refused(tmp_path: Path, encoding: str, text: str) -> None:
+    """Neither byte of U+2026 is NUL.
+
+    Red proof: red_proofs.toml#probe-output-utf16-big-endian-wide-read and
+    red_proofs.toml#probe-output-utf16-little-endian-wide-read
+    """
+    reading = read_output(tmp_path, "number", r"(\d+)", text.encode(encoding))[0]
+    assert "UTF-16" in str(reading)
+
+
+@pytest.mark.parametrize(
+    "output",
+    [b"/usr/bin/db\0--port\0" b"5432\0", b"a\0b\0port\0" b"5432\0", b"\0port\0" b"5432"],
+    ids=["command-line", "short-fields", "empty-first-field"],
+)
+def test_a_pattern_reads_a_field_of_nul_separated_output(tmp_path: Path, output: bytes) -> None:
+    """Red proof: red_proofs.toml#probe-output-nul-separated-refused"""
+    assert len(output) % 2 == 0
+    assert read_output(tmp_path, "number", "port\0(\\d+)", output)[0] == 5432
 
 
 def test_a_parser_that_reads_nothing_raises() -> None:
@@ -173,6 +372,53 @@ def test_number_parser_preserves_decimal_precision() -> None:
     assert parse(probe, b"value=0.123456789012345678901") == "0.123456789012345678901"
 
 
+def number_probe(path: str = "unused") -> Probe:
+    return Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                 path=path, parser="number", pattern="value=(.+)")
+
+
+@pytest.mark.parametrize("output", ["1e4300", "1e200000"])
+def test_a_number_of_more_digits_than_python_writes_is_refused(output: str) -> None:
+    """`1e4300` is the smallest number of 4301 digits; `1e200000` takes seconds to convert.
+
+    Red proof: red_proofs.toml#probe-number-magnitude-unbounded
+    """
+    refused = ""
+    try:
+        parse(number_probe(), f"value={output}".encode())
+    except ProbeError as exc:
+        refused = str(exc)
+    assert "more than 4300 digits" in refused
+
+
+@pytest.mark.parametrize(
+    ("output", "value"),
+    [
+        ("9" * 4300, 10**4300 - 1),
+        ("-1e4299", -(10**4299)),
+        ("5e3", 5000),
+        ("0e999999", 0),
+        ("1e-200000", "1E-200000"),
+    ],
+    ids=["largest", "negative", "exponent", "zero", "tiny"],
+)
+def test_a_number_python_can_write_is_captured_exactly(
+    tmp_path: Path, output: str, value: object
+) -> None:
+    """Red proof: red_proofs.toml#probe-number-bound-excludes-itself and
+    red_proofs.toml#probe-number-bound-refuses-zero
+    """
+    reading = tmp_path / "reading.txt"
+    reading.write_text(f"value={output}", encoding="utf-8")
+    refused = ""
+    try:
+        captured = capture(number_probe(str(reading)), now=NOW, writer="w", session_id="s").value
+    except ProbeError as exc:
+        refused = str(exc)
+    assert refused == ""
+    assert captured == value
+
+
 @pytest.mark.parametrize(
     ("extra", "message"),
     [
@@ -192,6 +438,16 @@ def test_a_malformed_registry_is_refused_whole(tmp_path: Path, extra: str, messa
     """Red proof: red_proofs.toml#probe-ttl-unbounded and red_proofs.toml#probe-registry-nul-accepted"""
     with pytest.raises(ProbeError, match=message):
         load_registry(registry(tmp_path, BASE + extra))
+
+
+def test_a_file_probe_needs_an_absolute_path(tmp_path: Path) -> None:
+    """Red proof: red_proofs.toml#probe-file-path-relative"""
+    refused = ""
+    try:
+        load_registry(registry(tmp_path, BASE + 'kind = "file"\npath = "port.txt"\nparser = "exact"\n'))
+    except ProbeError as exc:
+        refused = str(exc)
+    assert "the file's absolute path" in refused
 
 
 def test_a_set_valued_predicate_cannot_be_probed(tmp_path: Path) -> None:

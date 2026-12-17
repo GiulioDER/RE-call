@@ -11,12 +11,16 @@ the observation's instant lies outside the claim's validity window, or the two v
   (`contradiction`, decision `CONTRADICTS_OBSERVATION`);
 - a ledger value an observation refutes is no conflict for a claim that fits it, so writing the
   measured value needs no authored supersession link (`refuted_ids`);
-- a refuted value comes back only with a window that excludes every instant that refuted it, or
-  when the observation is removed: nothing is stored about the fact, so a removal undoes it all.
+- a refuted value comes back only with a window that excludes every instant that refuted it, when
+  it is claimed again after every observation that refuted it expired, or when the observation is
+  removed: nothing is stored about the fact, so a removal undoes it all.
 
-An observation judges only assertions recorded before it expires (`expires_at`): what it refuted
-stays refuted, and a claim recorded after it expired is neither refused nor hidden by it. Only a
-single-valued predicate is checked: one observed email does not refute another.
+An observation judges only assertions recorded before it expires (`expires_at`), and a fact is
+judged by its latest one: the last claim of it, a DUPLICATE included, in its current episode whose
+memo still stands behind it (`recall.provenance_listing.latest_assertions`). So what an observation
+refuted stays refuted after it expires until the fact is claimed again, and that claim is neither
+refused nor hidden by it. Only a single-valued predicate is checked: one observed email does not
+refute another.
 
 The rows are append-only. A `removed` row names the observation it removes (`target_id`); an
 observation with such a row is not live. Two provenances judge facts (`CAPTURED`):
@@ -33,14 +37,16 @@ import json
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from recall import eval_clock
 from recall.fact_events import canonical_json
 from recall.fact_projection import _as_utc, _holds, fact_conflict_key, fact_window
+from recall.provenance_json import decode_jsonb_value, encode_jsonb_value
 from recall.provenance_listing import predicate_cardinality
 from recall.schema import (
     FACT_OBSERVATION_APPEND_FUNCTION,
@@ -138,12 +144,18 @@ def live(rows: Iterable[Observation]) -> tuple[Observation, ...]:
 def values_equal(left: object, right: object) -> bool:
     """Whether a fact's value and an observed value are the same value.
 
-    Equal canonical JSON, or two scalars that read as the same decimal number (a fact `5432` and a
-    probe that read the text `5432`), so a type the operator's parser could not choose never
-    refutes a true fact.
+    Equal canonical JSON, or a number and a number or text that reads as the same decimal (a fact
+    `5432` and a probe that read the text `5432`). Two texts are equal only as the same text: `3.1`
+    is not `3.10`. That holds also for the text the `number` parser answers when no float holds a
+    fraction exactly, so a text fact must spell such a number as the observation does, which is not
+    always as the output did (`+` is dropped, a small fraction gets an exponent). `true`, `false`
+    and null are equal to no text: a probe measures them with `json_pointer`, since `exact` and
+    `regex` answer text.
     """
     if canonical_json(left) == canonical_json(right):
         return True
+    if isinstance(left, str) and isinstance(right, str):
+        return False
     left_number, right_number = _decimal(left), _decimal(right)
     return left_number is not None and left_number == right_number
 
@@ -171,10 +183,23 @@ def judges(observation: Observation, recorded_at: datetime) -> bool:
 
 def misfits(fact: AtomicFact, recorded_at: datetime, observation: Observation) -> bool:
     """Whether `fact`, recorded at `recorded_at`, contradicts `observation`: one key, a
-    single-valued predicate, the observed instant inside the fact's window, another value."""
-    if not judges(observation, recorded_at) or predicate_cardinality(fact) != "single":
-        return False
-    if fact_conflict_key(fact) != observation.key:
+    single-valued predicate (whatever `cardinality` the fact declares), the observed instant inside
+    the fact's window, another value."""
+    return (
+        fact_conflict_key(fact) == observation.key
+        and _single_valued(fact)
+        and _misfits_key_row(fact, recorded_at, observation)
+    )
+
+
+def _single_valued(fact: AtomicFact) -> bool:
+    """Whether the fact's predicate holds one value, whatever `cardinality` the fact declares."""
+    return predicate_cardinality(replace(fact, cardinality=None)) == "single"
+
+
+def _misfits_key_row(fact: AtomicFact, recorded_at: datetime, observation: Observation) -> bool:
+    """`misfits` for a single-valued `fact` and an `observation` of its own key."""
+    if not judges(observation, recorded_at):
         return False
     assert observation.observed_at is not None
     if not _holds(fact_window(fact), _as_utc(observation.observed_at)):
@@ -191,24 +216,34 @@ def contradiction(
 
 
 def refutations(
-    events: Iterable[FactEvent], observations: Iterable[Observation]
+    events: Iterable[FactEvent], observations: Iterable[Observation],
+    latest: Mapping[str, datetime] = MappingProxyType({}),
 ) -> dict[str, tuple[Observation, ...]]:
-    """Per refuted assertion's event id, the live observations it misfits, latest last."""
-    rows = sorted(live(observations), key=_observed_order)
+    """Per refuted assertion's event id, the live observations it misfits, latest last.
+
+    `latest` says when each fact was last asserted (`recall.provenance_listing.latest_assertions`);
+    a fact it does not name is judged by its event's own time."""
+    by_key: dict[str, list[Observation]] = {}
+    for row in sorted(live(observations), key=_observed_order):
+        by_key.setdefault(row.key, []).append(row)
     out: dict[str, tuple[Observation, ...]] = {}
     for event in events:
-        if event.fact is None:
+        if event.fact is None or not _single_valued(event.fact):
             continue
-        found = tuple(row for row in rows if misfits(event.fact, event.created_at, row))
+        rows = by_key.get(fact_conflict_key(event.fact), ())
+        recorded_at = latest.get(event.fact_id or "", event.created_at)
+        found = tuple(row for row in rows if _misfits_key_row(event.fact, recorded_at, row))
         if found:
             out[event.event_id] = found
     return out
 
 
-def refuted_ids(events: Iterable[FactEvent], observations: Iterable[Observation]) -> frozenset[str]:
-    """The fact ids of the assertions in `events` that a live observation refutes."""
+def refuted_ids(
+    events: Iterable[FactEvent], observations: Iterable[Observation], latest: Mapping[str, datetime]
+) -> frozenset[str]:
+    """The fact ids of the assertions in `events` that a live observation refutes (`refutations`)."""
     events = tuple(events)
-    refuted = refutations(events, observations)
+    refuted = refutations(events, observations, latest)
     return frozenset(
         event.fact_id for event in events if event.event_id in refuted and event.fact_id
     )
@@ -231,6 +266,8 @@ _COLUMNS = (
     "context", "conflict_key", "value", "observed_at", "expires_at", "provenance", "probe",
     "probe_sha256", "output_sha256", "method", "writer", "session_id", "recorded_at",
 )
+#: Text in the lite file, jsonb (which psycopg decodes) on PostgreSQL.
+_JSON_COLUMNS = ("context", "value")
 
 SQLITE_OBSERVATION_DDL = f"""
 CREATE TABLE IF NOT EXISTS {OBSERVATION_TABLE} (
@@ -313,17 +350,14 @@ def _decode(record: Sequence[Any]) -> Observation:
             return value
         return datetime.fromisoformat(str(value))
 
-    def loaded(value: Any) -> Any:
-        return json.loads(value) if isinstance(value, str) else value
-
     recorded = moment(data["recorded_at"])
     assert recorded is not None
     return Observation(
         observation_id=data["observation_id"], tenant_id=data["tenant_id"],
         row_kind=data["row_kind"], namespace=data["namespace"], subject=data["subject"],
         predicate=data["predicate"], recorded_at=recorded, writer=data["writer"],
-        context=loaded(data["context"]) or {},
-        value=None if data["value"] is None else loaded(data["value"]),
+        context=data["context"],
+        value=data["value"],
         observed_at=moment(data["observed_at"]), expires_at=moment(data["expires_at"]),
         provenance=data["provenance"], probe=data["probe"], probe_sha256=data["probe_sha256"],
         output_sha256=data["output_sha256"], method=data["method"],
@@ -345,7 +379,13 @@ def sqlite_observation_rows(
     if key is not None:
         sql += " AND conflict_key = ?"
         params.append(key)
-    return tuple(_decode(record) for record in read(sql + " ORDER BY recorded_at", params))
+    return tuple(
+        _decode([
+            json.loads(value) if column in _JSON_COLUMNS and value is not None else value
+            for column, value in zip(_COLUMNS, record, strict=True)
+        ])
+        for record in read(sql + " ORDER BY recorded_at", params)
+    )
 
 
 class SQLiteObservationStore:
@@ -426,10 +466,14 @@ class PostgresObservationStore:
     def append(self, observation: Observation) -> Observation:
         if observation.tenant_id != self.tenant_id:
             raise ValueError("observation tenant mismatch")
-        values = list(_row(observation, lambda moment: moment))
         # PostgreSQL keeps JSON values as jsonb: pass the canonical text for the cast.
+        values = [
+            canonical_json(encode_jsonb_value(json.loads(value)))
+            if column in _JSON_COLUMNS and value is not None else value
+            for column, value in zip(_COLUMNS, _row(observation, lambda moment: moment), strict=True)
+        ]
         placeholders = ", ".join(
-            "%s::jsonb" if column in ("context", "value") else "%s" for column in _COLUMNS
+            "%s::jsonb" if column in _JSON_COLUMNS else "%s" for column in _COLUMNS
         )
         with self._connection() as conn:
             conn.execute(f"SELECT {FACT_OBSERVATION_APPEND_FUNCTION}({placeholders})", values)
@@ -445,7 +489,13 @@ class PostgresObservationStore:
             params.append(key)
         with self._connection() as conn:
             records = conn.execute(sql + " ORDER BY recorded_at", params).fetchall()
-        return tuple(_decode(record) for record in records)
+        return tuple(
+            _decode([
+                decode_jsonb_value(value) if column in _JSON_COLUMNS else value
+                for column, value in zip(_COLUMNS, record, strict=True)
+            ])
+            for record in records
+        )
 
 
 ObservationStore = SQLiteObservationStore | PostgresObservationStore

@@ -254,7 +254,12 @@ differ, and exits 1 on a difference. A strict serving role can only read the tab
 
 The ledger is append-only, and a fact applied from a memo used to keep its value in it after the
 memo was forgotten. Since migration 0029, `recall_forget` (CLI, MCP, and the assistant's
-`recall_forget_memo`) and `recall_withdraw` erase it, in `recall.fact_redaction`, after the retraction it appends:
+`recall_forget_memo`) and `recall_withdraw` erase it, in `recall.fact_redaction`, after the retraction it appends.
+A forget retracts a fact when no remaining memo supports a statement of it still in force; a statement another
+value has replaced over its whole window is no support, nor is a DUPLICATE that repeats it.
+One exception: a statement on the same evidence card as a replaced one that a remaining memo's DUPLICATE
+repeats is retracted only once that memo is forgotten too.
+The erasure then follows these rules:
 
 - Every evidence card citing a forgotten memo, in `recall_evidence_cards` and inside every ledger
   event, becomes a marker keeping only its tenant, generation and memo name.
@@ -321,8 +326,10 @@ each other and with index runs. The fresh search an application may make runs ou
 
 An observation records what a check measured for one fact key at one instant. It is kept in
 `recall_fact_observations` (migration 0037), append-only like the ledger, and written only through
-`recall_append_fact_observation`. Only a captured observation judges facts, of two provenances:
-`captured-server`, a probe the serving host ran ([Probes](#probes)), and `captured-local`, a probe
+`recall_append_fact_observation`. On PostgreSQL a `context` or `value` holding a number that jsonb
+would spell otherwise (`1e16`, `-0.0`) is stored as an object of two fields: `value`, the data, and
+`__recall_json`, the original text of the object `{"value": data}`. Only a captured observation
+judges facts, of two provenances: `captured-server`, a probe the serving host ran ([Probes](#probes)), and `captured-local`, a probe
 the owner's workstation ran and signed ([Local probes](#local-probes)). Each stores the probe
 definition's SHA256, the raw output's SHA256 and the value a fixed parser read from it. A value
 an agent merely reports does not retire anything. The MCP current-facts listing includes captured
@@ -330,7 +337,12 @@ observations. The ledger-only `recall provenance current` CLI view does not appl
 refutations.
 
 A fact fits an observation when the observed instant is outside the fact's validity window or the
-two values are equal. While an observation is live (not removed, and before its `expires_at`):
+two values are equal: the same JSON value, or a number and a text that reads as that number (`5432`
+and `"5432"`). Two texts are equal only when they are the same text, so `"3.1"` does not fit
+`"3.10"`, and `true`, `false` and null fit no text. The key's predicate decides that it is
+single-valued, so a fact that declares its own `cardinality` as `set` or `event` is checked all the
+same.
+While an observation is live (not removed, and before its `expires_at`):
 
 - a served fact it misfits is not served, and `recall_current_facts` lists it under `refuted` with
   the observation that retired it. Nothing is written about the fact, so the refutation is
@@ -339,8 +351,9 @@ two values are equal. While an observation is live (not removed, and before its 
 - a value it refutes does not conflict with a new value of the key, so the measured value can be
   applied without a supersession link.
 
-An expired observation keeps retiring the facts recorded before it expired and judges no later
-claim. `recall observations remove <id>` appends a removal row that undoes all of it: the retired
+An expired observation judges no later claim, and keeps a fact it refuted retired until the fact is
+claimed again after the expiry. That claim establishes the fact even when it is answered
+`DUPLICATE`, for as long as its memo is served. `recall observations remove <id>` appends a removal row that undoes all of it: the retired
 facts are served again, and a value applied as their successor is contested with them until a
 supersession settles it.
 
@@ -355,9 +368,18 @@ values an agent reports.
 `[[probe]]` binds one `id` to one `tenant` and one single-valued fact key (`namespace`, `subject`,
 `predicate`, optional `context`), a `kind` (`command` with an `argv` list run without a shell, or
 `file` with a `path`), a `parser` (`exact`, `number`, `regex` with exactly one group, or
-`json_pointer`), and `ttl_seconds`, the observation's lifetime. A command is stopped after 10
-seconds and its output refused past 64 KB. **A probe must be read-only**: it runs as the server's
-own user on the serving host, which may run other services. The format is documented in
+`json_pointer`), and `ttl_seconds`, the observation's lifetime. `path` and the first item of
+`argv` must be absolute; a relative one makes the whole registry refused. A command runs in the
+root directory of its executable's path (`/`, or the drive's root on Windows), never in the
+caller's working directory, so name absolute paths in its arguments too. It is stopped after 10
+seconds, or as soon as its output passes 64 KB, and refused. Every process it started is killed
+when the probe ends, also after a success; on Linux and macOS a process that moved to a process
+group of its own is not. Output is read as UTF-8, less a leading byte order mark. UTF-16
+without a mark is refused when every character is ASCII or three ASCII characters other than NUL
+stand in a row. NUL separated output with one character fields can have the same bytes, and is then
+refused too; a `regex` or `number` pattern can read a field of NUL separated output that is not
+refused. **A probe must be read-only**: it runs as the server's own user on the
+serving host, which may run other services. The format is documented in
 `recall/fact_probes.py`.
 
 ### Local probes
