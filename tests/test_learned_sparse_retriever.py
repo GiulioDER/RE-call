@@ -11,7 +11,7 @@ import pytest
 from recall.retriever import HybridRetriever
 from recall.sparse import SparseProfile
 from recall.types import Chunk
-from tests.conftest import requires_db
+from tests.conftest import requires_db, sparse_vector
 
 PROFILE_ID = "kw-test"
 
@@ -71,7 +71,7 @@ def test_switching_the_sparse_backend_changes_which_documents_come_back(make_sto
     )
     # Deliberately INVERTED against the text: the learned sparse index says "beta", the words say
     # "alpha". Only a genuinely separate leg can produce the inverted answer.
-    store.upsert_sparse(PROFILE_ID, {"beta": {7: 3.0}})
+    store.upsert_sparse(PROFILE_ID, {"beta": sparse_vector("unrelated prose", {7: 3.0})})
     encoder = KeywordSparseEncoder({"aardvark": 7})
 
     def _retriever(backend: str) -> HybridRetriever:

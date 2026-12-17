@@ -1024,7 +1024,7 @@ They are observations, not automatic failures.
 | `recall.setup_files` | 6 | 308 |
 | `recall.source_conditioning` | 1 | 1 |
 | `recall.source_identity` | 1 | 24 |
-| `recall.sparse` | 1 | 1 |
+| `recall.sparse` | 2 | 7 |
 | `recall.sql_identifiers` | 0 | 0 |
 | `recall.sqlite_planning` | 2 | 10 |
 | `recall.sqlite_rules` | 2 | 9 |

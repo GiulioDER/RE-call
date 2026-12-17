@@ -883,7 +883,9 @@ class GenerationStore(_GenerationQueries):
             "erase generation sources through `delete_sources`, which runs GenerationManager.forget"
         )
 
-    def upsert_sparse(self, profile_id: str, vectors: dict[str, dict[int, float]]) -> int:
+    def upsert_sparse(
+        self, profile_id: str, vectors: dict[str, tuple[str, dict[int, float]]]
+    ) -> int:
         raise ImmutableGenerationError("active generations are read only")
 
     def chunks_for_source(self, source: str) -> list[Chunk]:
