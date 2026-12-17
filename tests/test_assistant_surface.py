@@ -37,7 +37,7 @@ Invariants and the failure each one catches:
   a form the reader refuses or changes.
 - A14 a bad scope is refused by name and the folder keeps its bytes: a memo saved without the limit
   its author stated.
-- A15 without a scope (omitted, blank or `_`) the memo is byte for byte what it was before.
+- A15 without a scope (omitted or blank) the memo is byte for byte what it was before.
 - A16 the scope is part of a request: a retry with another one is `request_mismatch`.
 
 Red proof, 2026-10-16, on a Linux test host: each mutation applied alone to the commit's tree, its
@@ -865,15 +865,13 @@ def test_a_bad_scope_is_refused_and_writes_nothing(
         pytest.param({}, id="omitted"),
         pytest.param({"scope": ""}, id="empty"),
         pytest.param({"scope": "  "}, id="blank"),
-        pytest.param({"scope": "_"}, id="underscore"),
     ],
 )
 def test_without_a_scope_the_file_is_what_it_was(
     envs: tuple[dict[str, str], dict[str, str]], tmp_path: Path, absent: dict[str, str]
 ) -> None:
     """A15. Red proof: `red_proofs.toml#remember-blank-scope-written`,
-    `red_proofs.toml#remember-scope-not-trimmed`,
-    `red_proofs.toml#remember-underscore-scope-written`."""
+    `red_proofs.toml#remember-scope-not-trimmed`."""
 
     async def body(a: Call, p: Call, state: dict[str, Any]) -> None:
         await a("recall_remember", text="The user drink coffee now.", kind="pref")

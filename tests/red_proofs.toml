@@ -17023,7 +17023,6 @@ tests = [
     "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[blank]",
     "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[empty]",
     "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[omitted]",
-    "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[underscore]",
 ]
 recorded = "2026-12-17"
 
@@ -17073,7 +17072,7 @@ id = "remember-scope-dropped-by-the-tool"
 label = "the tool takes a scope and does not pass it on"
 target = "recall_mcp/server_assistant.py"
 symbol = "_register_assistant_tools"
-find = "                    scope=None if scope.strip() == \"_\" else scope,\n"
+find = "                    scope=scope,\n"
 replace = ""
 tests = [
     "tests/test_assistant_surface.py::test_a_remembered_scope_comes_back_with_the_next_search",
@@ -17131,18 +17130,6 @@ tests = [
     "tests/test_assistant_surface.py::test_a_remembered_scope_comes_back_with_the_next_search",
     "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[bar]",
     "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[null]",
-]
-recorded = "2026-12-17"
-
-[[proof]]
-id = "remember-underscore-scope-written"
-label = "an underscore is written as the scope"
-target = "recall_mcp/server_assistant.py"
-symbol = "_register_assistant_tools"
-find = "                    scope=None if scope.strip() == \"_\" else scope,\n"
-replace = "                    scope=scope,\n"
-tests = [
-    "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[underscore]",
 ]
 recorded = "2026-12-17"
 

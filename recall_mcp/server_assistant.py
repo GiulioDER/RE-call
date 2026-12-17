@@ -157,7 +157,7 @@ def _register_assistant_tools(mcp: ToolRegistrar, deps: _ToolDeps, held: _HeldTo
                     access_context=_access_context(state, store),
                     read_facts=_caller_may_read(state),
                     settle=settle,
-                    scope=None if scope.strip() == "_" else scope,
+                    scope=scope,
                     proposal_env=_runtime_env_for(state),
                     **_policy(state, store),
                 )
