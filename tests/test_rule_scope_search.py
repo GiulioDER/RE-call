@@ -8,6 +8,8 @@ Red proofs: `red_proofs.toml#rule-scope-bad-line-stored-by-generation`,
 `red_proofs.toml#rule-scope-first-chunk-only-in-generation`,
 `red_proofs.toml#rule-scope-first-chunk-only-in-index`,
 `red_proofs.toml#rule-scope-in-chunk-text`,
+`red_proofs.toml#rule-scope-llamaindex-always-excluded`,
+`red_proofs.toml#rule-scope-llamaindex-embedded`,
 `red_proofs.toml#rule-scope-missing-from-hit`,
 `red_proofs.toml#rule-scope-non-string-served`,
 `red_proofs.toml#rule-scope-read-from-text-file`,
@@ -33,6 +35,7 @@ from recall.chunking import chunk_text
 from recall.cli_commands._shared import _print_result
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
+from recall.integrations import UNRENDERED_METADATA_KEYS, embedding_excluded_keys
 from recall.lite.store import LiteStore
 from recall.rule_scope import RULE_SCOPE_KEY
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
@@ -309,3 +312,16 @@ def test_the_cli_prints_a_scope_under_its_hit(capsys: pytest.CaptureFixture[str]
     assert "scope: docs only" in escaped
 
     assert "scope: " not in _printed(capsys, {RULE_SCOPE_KEY: {"a": 1}})
+
+
+@pytest.mark.parametrize(
+    ("metadata", "excluded"),
+    [
+        pytest.param({"file": "a.md", RULE_SCOPE_KEY: SCOPE}, [*UNRENDERED_METADATA_KEYS, RULE_SCOPE_KEY], id="scoped"),
+        pytest.param({"file": "a.md"}, [*UNRENDERED_METADATA_KEYS], id="unscoped"),
+    ],
+)
+def test_an_adapter_leaves_the_scope_out_of_the_embedded_text(
+    metadata: dict[str, object], excluded: list[str]
+) -> None:
+    assert embedding_excluded_keys(metadata) == excluded

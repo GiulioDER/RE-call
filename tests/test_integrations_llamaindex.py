@@ -74,11 +74,7 @@ def test_maps_ok_hits_to_nodes_with_trust_metadata() -> None:
 
 
 def test_the_scope_reaches_the_model_but_not_the_embedding() -> None:
-    """The scope is node metadata the model reads and the embedding text leaves out.
-
-    red_proofs.toml#rule-scope-llamaindex-always-excluded,
-    red_proofs.toml#rule-scope-llamaindex-embedded
-    """
+    """The scope is node metadata the model reads and the embedding text leaves out."""
     from llama_index.core.schema import MetadataMode
 
     from recall.integrations import UNRENDERED_METADATA_KEYS

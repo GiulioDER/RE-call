@@ -18539,24 +18539,24 @@ recorded = "2026-12-16"
 [[proof]]
 id = "rule-scope-llamaindex-always-excluded"
 label = "an unscoped node excludes the scope key from its embedding text anyway"
-target = "recall/integrations/llamaindex.py"
-symbol = "_hit_to_node"
-find = "            *([RULE_SCOPE_KEY] if RULE_SCOPE_KEY in metadata else []),\n"
-replace = "            RULE_SCOPE_KEY,\n"
+target = "recall/integrations/__init__.py"
+symbol = "embedding_excluded_keys"
+find = "    if RULE_SCOPE_KEY in metadata:\n"
+replace = "    if True:\n"
 tests = [
-    "tests/test_integrations_llamaindex.py::test_the_scope_reaches_the_model_but_not_the_embedding",
+    "tests/test_rule_scope_search.py::test_an_adapter_leaves_the_scope_out_of_the_embedded_text[unscoped]",
 ]
 recorded = "2026-12-17"
 
 [[proof]]
 id = "rule-scope-llamaindex-embedded"
 label = "a scoped node leaves the scope in its embedding text"
-target = "recall/integrations/llamaindex.py"
-symbol = "_hit_to_node"
-find = "            *([RULE_SCOPE_KEY] if RULE_SCOPE_KEY in metadata else []),\n"
-replace = ""
+target = "recall/integrations/__init__.py"
+symbol = "embedding_excluded_keys"
+find = "    if RULE_SCOPE_KEY in metadata:\n"
+replace = "    if False:\n"
 tests = [
-    "tests/test_integrations_llamaindex.py::test_the_scope_reaches_the_model_but_not_the_embedding",
+    "tests/test_rule_scope_search.py::test_an_adapter_leaves_the_scope_out_of_the_embedded_text[scoped]",
 ]
 recorded = "2026-12-17"
 

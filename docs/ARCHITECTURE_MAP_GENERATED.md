@@ -907,9 +907,9 @@ They are observations, not automatic failures.
 | `recall.index_fingerprint` | 7 | 25 |
 | `recall.index_lock` | 4 | 4 |
 | `recall.index_pruning` | 8 | 235 |
-| `recall.integrations` | 1 | 6 |
+| `recall.integrations` | 2 | 7 |
 | `recall.integrations.langchain` | 10 | 237 |
-| `recall.integrations.llamaindex` | 11 | 237 |
+| `recall.integrations.llamaindex` | 10 | 237 |
 | `recall.lessons` | 4 | 39 |
 | `recall.lineage` | 4 | 16 |
 | `recall.lint` | 6 | 37 |
