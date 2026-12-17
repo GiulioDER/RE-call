@@ -1,7 +1,5 @@
 """Compact semantic graph readiness reads."""
 
-from contextvars import ContextVar
-
 from recall.generation_store import GenerationStore
 from recall.semantic_graph import read_graph_readiness
 
@@ -45,7 +43,7 @@ def test_generation_store_readiness_uses_only_the_compact_marker(monkeypatch):
     connection = _Connection((marker,))
     store = object.__new__(GenerationStore)
     store._tenant = "tenant-1"
-    store._pinned_corpus = ContextVar("pinned_corpus", default=None)
+    store._init_generation_state()
     store._generation_id = lambda: "generation-1"
     store._with_retry = lambda operation: operation(connection)
 
@@ -121,10 +119,9 @@ def test_a_pinned_store_stops_reporting_a_deleted_graph_ready():
     )
     store = object.__new__(GenerationStore)
     store._tenant = "tenant-1"
-    store._pinned_corpus = ContextVar("pinned_corpus", default=None)
+    store._init_generation_state()
     store._generation_id = lambda: "generation-1"
-    store._pinned_identity = lambda generation_id: (generation_id, "corpus-1")
-    store._graph_readiness_cache = None
+    store._pinned_corpus.set(("generation-1", "corpus-1"))
     store._with_retry = lambda operation: operation(connection)
 
     assert store.graph_readiness().ready is True

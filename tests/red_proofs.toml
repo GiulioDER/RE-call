@@ -6448,6 +6448,49 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "hunt-fixed-generation-read-state"
+label = "a fixed generation skips the state check at read entry"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._generation_id"
+find = "            self._read_corpus_fingerprint(fixed, readable_only=True)\n"
+replace = ""
+tests = ["tests/test_generation_store_identity.py::test_fixed_generation_read_snapshot_rechecks_readable_state"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "hunt-graph-readiness-across-snapshots"
+label = "a prior pin keeps its ready marker after a same-generation rebuild"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._activate_generation_pin"
+find = "        readiness_token = self._graph_readiness_cache.set(None)\n        try:\n            yield\n        finally:\n            self._graph_readiness_cache.reset(readiness_token)\n"
+replace = "        try:\n            yield\n        finally:\n"
+tests = ["tests/test_generation_store_supersession_cache.py::test_generation_store_rereads_ready_marker_after_rebuild"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "hunt-graph-readiness-releases-pin"
+label = "graph readiness remains bound after the pin exits"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._activate_generation_pin"
+find = "            self._graph_readiness_cache.reset(readiness_token)\n"
+replace = "            pass\n"
+tests = [
+    "tests/test_generation_store_supersession_cache.py::test_generation_store_releases_ready_marker_on_pin_exit[snapshot]",
+    "tests/test_generation_store_supersession_cache.py::test_generation_store_releases_ready_marker_on_pin_exit[explicit]",
+]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "hunt-manifest-exact-alias"
+label = "an indexed alias masks the exact manifest match"
+target = "recall/generation_store.py"
+symbol = "GenerationStore.sources_for_identifiers"
+find = "        missing_exact = {\n            identifier for identifier in requested if identifier not in resolved.get(identifier, [])\n        }\n"
+replace = "        missing_exact = requested - set(resolved)\n"
+tests = ["tests/test_generation_store_row_scope.py::test_erasure_resolution_includes_exact_manifest_match_alongside_alias"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "idempotency-reconcile-bounds-result-before-parsing"
 label = "receipt reconciliation parses a normalized result that exceeds the UTF-8 byte limit"
 target = "recall/cli_commands/idempotency_cmd.py"

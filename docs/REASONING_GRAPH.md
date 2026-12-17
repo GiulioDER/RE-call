@@ -168,6 +168,9 @@ generation whose graph an older builder wrote (an upgrade between `recall genera
 generation. The other direction is refused: a graph a newer builder wrote is not ready for older
 code, and validating it fails, so after a rollback run `recall graph rebuild` with the older code.
 
+A new PostgreSQL graph request reads the current readiness marker, so it sees a completed
+rebuild without a server restart.
+
 Validity Frontmatter 2.0 advances the graph to schema 6. A Lite graph built with an older schema
 reports `GRAPH_NOT_READY` until it is rebuilt. A successful Lite refresh with graph upkeep
 rebuilds it automatically, even when the memo files are unchanged. `recall graph rebuild`

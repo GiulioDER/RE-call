@@ -27,7 +27,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -49,9 +48,7 @@ class _PromotingGenerationStore(GenerationStore):
         self._tenant = "acme"
         self._dsn = "postgresql://unused/never-connected"
         self._index_generation_id = "legacy"
-        self._pinned_generation = ContextVar("pinned_generation", default=None)
-        self._pinned_corpus = ContextVar("pinned_corpus", default=None)
-        self._fixed_generation = None
+        self._init_generation_state()
         self.pointer_reads = 0
         #: Every generation a step of the call read, in order.
         self.seen: list[tuple[str, str]] = []
