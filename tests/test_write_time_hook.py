@@ -40,7 +40,7 @@ def write_config(root: Path, **overrides) -> None:
     )
 
 
-HIT = [("python-write-text-crlf-churn.md", "pass newline='\\n' to write_text", 0.83)]
+HIT = [("python-write-text-crlf-churn.md", "pass newline='\\n' to write_text", 0.83, None)]
 
 
 def payload(tool: str = "Write", **tool_input) -> dict:
@@ -264,6 +264,27 @@ def test_the_injected_text_warns_that_most_hits_are_irrelevant():
     assert "most searches return nothing that applies" in rendered
     assert "python-write-text-crlf-churn" in rendered
     assert "write_text" in rendered
+
+
+def test_the_scope_is_printed_above_the_text_and_is_not_cut():
+    """Invariant: a memo's scope is one whole line under its header, outside the text's own limit,
+    and a memo without one is printed with no scope line.
+
+    Red proof: `red_proofs.toml#rule-scope-write-hook-absent-scope-printed`,
+    `red_proofs.toml#rule-scope-write-hook-counted-in-the-text-limit` and
+    `red_proofs.toml#rule-scope-write-hook-printed-under-the-text`.
+    """
+    text = "Build the sitemap from the route table. " * 50
+    scope = "The docs monorepo only. " * 20 + "Not for other sites."
+    cut = text[: write_time.SNIPPET_CHARS]
+    assert len(text) > write_time.SNIPPET_CHARS
+
+    scoped, plain = write_time.render(
+        [("sitemap.md", text, 0.5, scope), ("plain.md", text, 0.25, None)]
+    ).split("\n\n")[1:]
+
+    assert scoped == f"--- sitemap (score 0.500) ---\nScope: {scope}\n{cut}"
+    assert plain == f"--- plain (score 0.250) ---\n{cut}"
 
 
 def test_the_installer_entry_never_carries_a_permission_decision():

@@ -94,7 +94,7 @@ SNIPPET_CHARS = 1200
 #: Seconds to stand down after a connection failure. See the latency table above.
 COOLDOWN_SECONDS = 300
 #: Upper bounds on hand-edited settings: an hour of stand-down, and 20 hits of up to
-#: SNIPPET_CHARS each, which already exceeds what one tool call should inject.
+#: SNIPPET_CHARS of text each, which already exceeds what one tool call should inject.
 MAX_COOLDOWN_SECONDS = 3600.0
 MAX_K = 20
 
@@ -284,12 +284,17 @@ def payload_of(tool_name: str, tool_input: dict[str, Any]) -> str:
     return ""
 
 
+def stated_scope(value: object) -> str | None:
+    """A stored or relayed `rule_scope` when it is text, else None, as the MCP answer serves it."""
+    return value if isinstance(value, str) and value else None
+
+
 def _search_connection(
     connection: Any,
     query: str,
     config: dict[str, Any],
     options: dict[str, Any],
-) -> list[tuple[str, str, float]]:
+) -> list[tuple[str, str, float, str | None]]:
     """Run the lexical query on an already-open connection.
 
     This is kept separate from :func:`search` so the write-time relay (`recall_hooks/relay.py`,
@@ -305,12 +310,12 @@ def _search_connection(
     # Still one round trip for a generation install: the first column says whether the tenant
     # has an active generation, and the LEFT JOIN keeps that row when there are no hits.
     rows = connection.execute(
-        "SELECT g.has_active, h.source_uri, h.text, h.rank "
+        "SELECT g.has_active, h.source_uri, h.text, h.rank, h.metadata -> 'rule_scope' "
         "FROM (SELECT EXISTS ("
         "        SELECT 1 FROM recall_generations "
         "        WHERE tenant_id = %s AND state = 'active') AS has_active) g "
         "LEFT JOIN LATERAL ("
-        "    SELECT source_uri, text, ts_rank(tsv, to_tsquery('english', %s)) AS rank "
+        "    SELECT source_uri, text, metadata, ts_rank(tsv, to_tsquery('english', %s)) AS rank "
         "    FROM recall_chunks_v1 "
         "    WHERE tenant_id = %s "
         "      AND generation_id = ("
@@ -323,8 +328,8 @@ def _search_connection(
     ).fetchall()
     if rows and rows[0][0]:
         return [
-            (Path(str(uri)).name, str(text), float(rank))
-            for _, uri, text, rank in rows
+            (Path(str(uri)).name, str(text), float(rank), stated_scope(scope))
+            for _, uri, text, rank, scope in rows
             if uri is not None
         ]
     return _search_legacy_table(connection, terms, tenant, str(config.get("table", "chunks")), k)
@@ -332,7 +337,7 @@ def _search_connection(
 
 def _search_legacy_table(
     connection: Any, terms: str, tenant: str, table: str, k: int
-) -> list[tuple[str, str, float]]:
+) -> list[tuple[str, str, float, str | None]]:
     """Search the legacy table plain `recall setup` indexes into (issue 1425).
 
     Reached only when the tenant has no active generation, which is every install `recall setup`
@@ -344,7 +349,7 @@ def _search_legacy_table(
     from psycopg import sql
 
     statement = sql.SQL(
-        "SELECT source, text, ts_rank(tsv, to_tsquery('english', %s)) AS rank "
+        "SELECT source, text, ts_rank(tsv, to_tsquery('english', %s)) AS rank, metadata -> 'rule_scope' "
         "FROM {} WHERE tenant_id = %s AND tsv @@ to_tsquery('english', %s) "
         "ORDER BY rank DESC LIMIT %s"
     ).format(sql.Identifier(table))
@@ -356,11 +361,14 @@ def _search_legacy_table(
         # A wizard install whose generation is not active yet has no legacy table: nothing to
         # find, and not a failure that should start the hook's cooldown.
         return []
-    return [(Path(str(source)).name, str(text), float(rank)) for source, text, rank in rows]
+    return [
+        (Path(str(source)).name, str(text), float(rank), stated_scope(scope))
+        for source, text, rank, scope in rows
+    ]
 
 
-def search(query: str, config: dict[str, Any], options: dict[str, Any]) -> list[tuple[str, str, float]]:
-    """`(source name, chunk text, ts_rank)` for the lexical leg, by SQL. No model is loaded.
+def search(query: str, config: dict[str, Any], options: dict[str, Any]) -> list[tuple[str, str, float, str | None]]:
+    """`(source name, chunk text, ts_rank, memo scope)` for the lexical leg, by SQL. No model is loaded.
 
     ⛔ Do NOT route this through `HybridRetriever`: it requires an embedder, and this runs once per
     tool call. The dense leg is deliberately absent as well, and not only for cost: measured on
@@ -390,7 +398,7 @@ def search(query: str, config: dict[str, Any], options: dict[str, Any]) -> list[
         return _search_connection(conn, query, config, options)
 
 
-def render(hits: list[tuple[str, str, float]]) -> str:
+def render(hits: list[tuple[str, str, float, str | None]]) -> str:
     """The injected text.
 
     It says most searches return nothing that applies, because they do: measured, this fires on 29
@@ -403,9 +411,10 @@ def render(hits: list[tuple[str, str, float]]) -> str:
         f"{len(hits)} note(s) came back; most searches return nothing that applies, so read the "
         "first and move on if it is about a different operation."
     ]
-    for name, text, score in hits:
+    for name, text, score, scope in hits:
         stem = name[:-3] if name.endswith(".md") else name
-        lines.append(f"\n--- {stem} (score {score:.3f}) ---\n{text.strip()[:SNIPPET_CHARS]}")
+        stated = f"Scope: {scope}\n" if scope else ""
+        lines.append(f"\n--- {stem} (score {score:.3f}) ---\n{stated}{text.strip()[:SNIPPET_CHARS]}")
     return "\n".join(lines)
 
 

@@ -19042,6 +19042,103 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "rule-scope-write-hook-absent-scope-printed"
+label = "the write hook prints a scope line for a memo without a scope"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "        stated = f\"Scope: {scope}\\n\" if scope else \"\"\n"
+replace = "        stated = f\"Scope: {scope}\\n\"\n"
+tests = [
+    "tests/test_write_time_hook.py::test_the_scope_is_printed_above_the_text_and_is_not_cut",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-counted-in-the-text-limit"
+label = "the write hook cuts the scope and the text to one shared limit"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "        lines.append(f\"\\n--- {stem} (score {score:.3f}) ---\\n{stated}{text.strip()[:SNIPPET_CHARS]}\")\n"
+replace = "        lines.append(f\"\\n--- {stem} (score {score:.3f}) ---\\n{(stated + text.strip())[:SNIPPET_CHARS]}\")\n"
+tests = [
+    "tests/test_write_time_hook.py::test_the_scope_is_printed_above_the_text_and_is_not_cut",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-lost-by-the-relay"
+label = "the relay client drops the scope its helper sent"
+target = "recall_hooks/relay.py"
+symbol = "search"
+find = "stated_scope(row[3] if len(row) > 3 else None)"
+replace = "None"
+tests = [
+    "tests/test_write_time_relay.py::test_a_relay_from_before_the_upgrade_still_answers",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-missing-from-a-generation"
+label = "the write hook reads no scope from the active generation"
+target = "recall_hooks/write_time.py"
+symbol = "_search_connection"
+find = "h.metadata -> 'rule_scope' "
+replace = "NULL::jsonb "
+tests = [
+    "tests/test_write_time_legacy_store.py::test_the_hook_reads_the_scope_from_a_generation",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-missing-from-the-legacy-table"
+label = "the write hook reads no scope from the legacy table"
+target = "recall_hooks/write_time.py"
+symbol = "_search_legacy_table"
+find = "AS rank, metadata -> 'rule_scope' "
+replace = "AS rank, NULL::jsonb "
+tests = [
+    "tests/test_write_time_legacy_store.py::test_the_hook_reads_the_scope_from_the_legacy_table",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-non-string-served"
+label = "a stored or relayed scope that is not text reaches the write hook's hits"
+target = "recall_hooks/write_time.py"
+symbol = "stated_scope"
+find = "    return value if isinstance(value, str) and value else None\n"
+replace = "    return value\n"
+tests = [
+    "tests/test_write_time_legacy_store.py::test_the_hook_reads_the_scope_from_the_legacy_table",
+    "tests/test_write_time_relay.py::test_a_relay_from_before_the_upgrade_still_answers",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-old-relay-hits-dropped"
+label = "the relay client drops the three item rows of an older helper"
+target = "recall_hooks/relay.py"
+symbol = "search"
+find = "                    for row in rows\n"
+replace = "                    for row in rows if len(row) > 3\n"
+tests = [
+    "tests/test_write_time_relay.py::test_a_relay_from_before_the_upgrade_still_answers",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "rule-scope-write-hook-printed-under-the-text"
+label = "the write hook prints the scope after the memo's text"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "        lines.append(f\"\\n--- {stem} (score {score:.3f}) ---\\n{stated}{text.strip()[:SNIPPET_CHARS]}\")\n"
+replace = "        lines.append(f\"\\n--- {stem} (score {score:.3f}) ---\\n{text.strip()[:SNIPPET_CHARS]}\\n{stated}\")\n"
+tests = [
+    "tests/test_write_time_hook.py::test_the_scope_is_printed_above_the_text_and_is_not_cut",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "run-baselines-silent-until-the-end"
 label = "a finished baseline prints nothing until the whole run returns"
 target = "scripts/red_proof/run.py"

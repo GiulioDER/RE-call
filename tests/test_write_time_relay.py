@@ -163,8 +163,31 @@ def test_search_uses_authenticated_query_and_returns_typed_hits(monkeypatch, tmp
         },
     )
     rows = relay.search("session-1", "draft", {"dsn": "dsn"}, {"k": 5, "connect_timeout": 2})
-    assert rows == [("memo.md", "text", 0.75)]
+    assert rows == [("memo.md", "text", 0.75, None)]
     assert calls == [{"op": "query", "token": "secret", "query": "draft"}]
+
+
+def test_a_relay_from_before_the_upgrade_still_answers(monkeypatch, tmp_path):
+    """Invariant: a three item row, which a helper started before the upgrade sends, is a hit
+    without a scope; a fourth item is the scope when it is text, and no scope when it is not.
+
+    Red proof: `red_proofs.toml#rule-scope-write-hook-lost-by-the-relay`,
+    `red_proofs.toml#rule-scope-write-hook-non-string-served` and
+    `red_proofs.toml#rule-scope-write-hook-old-relay-hits-dropped`.
+    """
+    state = {"host": "127.0.0.1", "port": 1234, "token": "secret"}
+    fourth = [[], ["This repo only."], [None], [""], [7], [["This repo only."]], [{"a": "b"}]]
+    monkeypatch.setattr(relay, "_ensure", lambda *args: (tmp_path / "relay.json", state))
+    monkeypatch.setattr(
+        relay,
+        "_endpoint_request",
+        lambda *_args, **_kwargs: {"status": "ok", "hits": [["memo.md", "text", 0.75, *item] for item in fourth]},
+    )
+
+    rows = relay.search("session-1", "draft", {"dsn": "dsn"}, {"k": 5, "connect_timeout": 2})
+
+    assert [row[:3] for row in rows] == [("memo.md", "text", 0.75)] * len(fourth)
+    assert [row[3:] for row in rows] == [(None,), ("This repo only.",)] + [(None,)] * 5
 
 
 def test_search_bounds_query_payload_before_serializing(monkeypatch, tmp_path):
