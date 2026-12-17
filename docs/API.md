@@ -706,7 +706,8 @@ The line follows these rules:
   `Null`, `NULL` and `~`, which count as empty, and a value that is only a block marker, such as `|`
   or `>`, which makes the line bad.
 - A value that starts with a quote must end with the quote that closes it.
-- A YAML comment is not removed: it is kept as part of a plain value and makes a quoted one bad.
+- A comment on a separate line does not count as part of the scope. A comment on the scope line
+  stays in a plain value and makes a quoted one invalid.
 
 A bad line is left out whole, never shortened. The memo is still indexed, and a warning names the
 file and the reason. A line is bad when:

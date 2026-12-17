@@ -469,16 +469,20 @@ def _rule_scope_value(
     """The text of one `scope:` line, or the marker `recall.rule_scope.admit_rule_scope` warns on.
 
     `following` is the index in `block` of the line after it. A value that goes on there is refused,
-    since its first line alone would be a shortened scope. YAML folds a plain value across blank
-    lines, so those are skipped when looking for the rest of it.
+    since its first line alone would be a shortened scope. A continuation can follow blank
+    or comment lines, and a flow collection can close at the left margin.
     """
     if repeated:
         return {"__parse_error__": DECLARED_TWICE}
-    while following < len(block) and not block[following].strip():
+    while following < len(block) and (
+        not (line := block[following].lstrip()) or line.startswith("#")
+    ):
         following += 1
     if following < len(block):
         next_line = block[following]
-        if next_line[:1].isspace() or (not raw.strip() and _SEQUENCE_ITEM.match(next_line)):
+        if next_line[:1].isspace() or (
+            _FLOW_CLOSER.fullmatch(next_line) or (not raw.strip() and _SEQUENCE_ITEM.match(next_line))
+        ):
             return {"__parse_error__": NOT_ONE_LINE}
     try:
         return parse_rule_scope(raw)
