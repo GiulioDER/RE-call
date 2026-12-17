@@ -219,3 +219,23 @@ def test_inherited_reads_bind_the_pinned_generation(
         )
         bound = params.values() if isinstance(params, dict) else params
         assert GENERATION in list(bound), f"{name} did not bind the pinned generation: {params}"
+
+
+def test_erasure_resolution_includes_exact_manifest_match_alongside_alias(
+    recorded: tuple[GenerationStore, list[tuple[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resolve both sources for an ambiguous identifier, red_proofs.toml#hunt-manifest-exact-alias."""
+    store, _ = recorded
+    indexed_source = "memo://corpus/indexed.md"
+    manifest_source = "memo://corpus/pending.md"
+    monkeypatch.setattr(_Cursor, "fetchall", lambda _: [(indexed_source, manifest_source)])
+    monkeypatch.setattr(
+        store,
+        "manifest_uris_matching",
+        lambda identifiers: frozenset(identifiers) & {manifest_source},
+    )
+
+    assert store.sources_for_identifiers([manifest_source]) == {
+        manifest_source: [indexed_source, manifest_source],
+    }
