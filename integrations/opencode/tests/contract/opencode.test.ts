@@ -1001,3 +1001,23 @@ test(
   },
   TIMEOUT,
 );
+
+
+/** A scoped write must reach only a server that can store it. Mutation: PLUGIN-REMEMBER-SCOPE. */
+test(
+  "an older server receives only the unscoped write",
+  async () => {
+    const tools_list = SERVED.map((t) => t.name === "recall_remember"
+      ? { ...t, inputSchema: { type: "object", properties: { text: { type: "string" } } } }
+      : t);
+    const recall = fakeRecall({ tools_list, tools: { recall_search: [ANSWER], recall_remember: [{ memo_id: "note-0001" }] } });
+    await drive(recall, [
+      { toolCalls: [{ name: "recall_remember", arguments: { text: "A fact", scope: "Here only" } }] },
+      { toolCalls: [{ name: "recall_remember", arguments: { text: "Another fact" } }] },
+      { text: "done" },
+    ], [["Write the memos."]]);
+    const writes = recall.fake.events().filter((e) => e.event === "call" && e.tool === "recall_remember");
+    expect(writes.map((e) => e.arguments)).toEqual([{ text: "Another fact" }]);
+  },
+  TIMEOUT,
+);

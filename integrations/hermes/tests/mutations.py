@@ -22,6 +22,8 @@ INIT = "re_call_hermes/__init__.py"
 S = "re_call_hermes/surface.py"
 
 MUTATIONS = [
+    ("SCOPE-SUPPORT", M, 'if name == "recall_remember" and arguments.get("scope") not in (None, ""):',
+     "if False:", "tests/test_mcp_client.py::test_a_scoped_write_requires_server_support[False]"),
     ("RENDER-CITABLE", R, 'citable_ids is None or str(hit.get("chunk_id")) in citable_ids', "True",
      "tests/test_render.py::test_only_citable_hits_are_presented_as_current"),
     ("RENDER-RETIRED", R, "if verdict in RETIRED_VERDICTS:", "if verdict in ():",

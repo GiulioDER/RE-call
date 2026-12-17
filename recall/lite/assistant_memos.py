@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 from recall.confinement import within
 from recall.frontmatter import validity_bounds
 from recall.records_files import _is_junction
-from recall.rule_scope import rule_scope_problem
+from recall.rule_scope import normalize_rule_scope
 from recall.lite.memo_requests import (
     MEMO_ID, cancel_requests, load_ledger, restore_requests, sweep_staged, write_memo,
 )
@@ -250,9 +250,9 @@ class MemoFolder:
             except ValueError as exc:
                 return {"refused": f"claim is not a valid claim: {exc}"}
             graph = {**(graph or {}), "claim": claim}
-        scope = (scope or "").strip()
-        if scope and (problem := rule_scope_problem(scope)):
-            return {"refused": f"scope is not a valid scope: {problem}"}
+        scope, scope_error = normalize_rule_scope(scope or "")
+        if scope_error is not None:
+            return {"refused": f"scope is not a valid scope: {scope_error}"}
         target = None
         if supersedes is not None:
             located = self.assistant_target(supersedes)

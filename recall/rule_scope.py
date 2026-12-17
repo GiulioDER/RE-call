@@ -52,6 +52,14 @@ def rule_scope_problem(text: str) -> str | None:
     return None
 
 
+def normalize_rule_scope(text: str) -> tuple[str, str | None]:
+    """Return the trimmed scope and any refusal reason. Blank input represents an omitted scope."""
+    if _holds_control_character(text):
+        return "", _CONTROL_CHARACTER
+    text = text.strip()
+    return text, rule_scope_problem(text) if text else None
+
+
 def parse_rule_scope(raw: str) -> str:
     """The text of the value written after `scope:`; raises `ValueError` with the reason."""
     value = raw.strip(" \t\r")

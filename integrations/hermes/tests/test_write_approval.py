@@ -120,7 +120,10 @@ def test_the_prompt_shows_what_a_write_replaces_and_forgets(harness, gate):
     became `text = None`; the test failed at `AssertionError: assert 'Has a cat' in '{...'`. Restored,
     green.
     """
-    harness.scenario({"recall_remember": [{"memo_id": "m6.md"}], "recall_forget_memo": [{"deleted": True}]})
+    harness.scenario(
+        {"recall_remember": [{"memo_id": "m6.md"}], "recall_forget_memo": [{"deleted": True}]},
+        tools_list=[{"name": "recall_remember", "inputSchema": {"properties": {"scope": {"type": "string"}}}}],
+    )
     provider = harness.start()
     provider.handle_tool_call("recall_remember", {
         "text": "Lives in Milan", "supersedes": "m5.md", "scope": "The Milan office only."})

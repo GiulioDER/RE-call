@@ -835,6 +835,9 @@ def test_a_scope_is_read_back_as_it_was_written(tmp_path: Path, scope: str) -> N
     ("scope", "reason"),
     [
         pytest.param("a\nb", "it holds a control character or a line separator", id="two-lines"),
+        pytest.param("\nOnly here.", "it holds a control character or a line separator", id="leading-newline"),
+        pytest.param("Only here.\t", "it holds a control character or a line separator", id="trailing-tab"),
+        pytest.param("\u2028", "it holds a control character or a line separator", id="separator-only"),
         pytest.param("x" * 501, "it is longer than 500 characters", id="too-long"),
         pytest.param("a\x1bb", "it holds a control character or a line separator", id="escape-character"),
     ],
@@ -842,7 +845,8 @@ def test_a_scope_is_read_back_as_it_was_written(tmp_path: Path, scope: str) -> N
 def test_a_bad_scope_is_refused_and_writes_nothing(
     envs: tuple[dict[str, str], dict[str, str]], tmp_path: Path, scope: str, reason: str
 ) -> None:
-    """A14. Red proof: `red_proofs.toml#remember-bad-scope-written`."""
+    """A14. Red proof: `red_proofs.toml#remember-bad-scope-written`,
+    `red_proofs.toml#remember-scope-controls-trimmed-away`."""
     memos = tmp_path / "memos"
 
     def held() -> dict[str, bytes]:

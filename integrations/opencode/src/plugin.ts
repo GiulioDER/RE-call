@@ -169,8 +169,13 @@ export async function setup(ctx: Plugin.Context): Promise<(() => Promise<void>) 
   };
   const client = child.client;
   let tools;
+  let supportsRememberScope: boolean;
   try {
-    tools = selectTools(await child.tools, config, lite);
+    const serverTools = await child.tools;
+    tools = selectTools(serverTools, config, lite);
+    const schema = serverTools.find((tool) => tool.name === "recall_remember")?.inputSchema as
+      { properties?: object } | undefined;
+    supportsRememberScope = Object.hasOwn(schema?.properties ?? {}, "scope");
   } catch (error) {
     if (children.get(key) === child) children.delete(key);
     await release();
@@ -187,7 +192,11 @@ export async function setup(ctx: Plugin.Context): Promise<(() => Promise<void>) 
         options: { codemode: false },
         execute: async (input, context) => {
           // An interrupted turn aborts the call: unsent, it is dropped; sent, the server is told to cancel it.
-          const result = await client.call(tool.name, callArguments(tool.name, input, config.k), CALL_TIMEOUT_MS, context.signal);
+          const args = callArguments(tool.name, input, config.k);
+          if (tool.name === "recall_remember" && "scope" in args && !supportsRememberScope) {
+            return { content: pyJsonDumps({ error: "The RE-call server does not support recall_remember scope. Upgrade RE-call." }) };
+          }
+          const result = await client.call(tool.name, args, CALL_TIMEOUT_MS, context.signal);
           return { content: pyJsonDumps(result.ok ? result.json : { error: result.error }) };
         },
       });

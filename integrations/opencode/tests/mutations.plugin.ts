@@ -13,6 +13,15 @@ const SEARCH_CALL = 'client.call("recall_search", { query: q, k: config.k }, PRE
 
 export const ROWS: Row[] = [
   {
+    id: "PLUGIN-REMEMBER-SCOPE",
+    file: PLUGIN,
+    find: 'if (tool.name === "recall_remember" && "scope" in args && !supportsRememberScope) {',
+    replace: "if (false) {",
+    test: CONTRACT,
+    name: "an older server receives only the unscoped write",
+    assertion: 'expect(writes.map((e) => e.arguments)).toEqual([{ text: "Another fact" }]);',
+  },
+  {
     id: "PLUGIN-TOOLS-SCHEMA",
     file: PLUGIN,
     find: "input: structuredClone(tool.inputSchema) as never,",
