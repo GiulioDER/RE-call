@@ -833,7 +833,9 @@ def test_a_legacy_forget_scrubs_the_sparse_rows_of_its_chunks_only(erasure_race)
     eraser, _, _ = erasure_race
     eraser.upsert([Chunk("kept", "kept.md", "kept")], [[0.0, 1.0, 0.0]])
     for profile in ("profile", "other"):
-        eraser.upsert_sparse(profile, {"x": {1: 1.0}, "kept": {2: 1.0}})
+        eraser.upsert_sparse(
+            profile, {"x": sparse_vector("x", {1: 1.0}), "kept": sparse_vector("kept", {2: 1.0})}
+        )
 
     assert _forget_legacy(eraser).chunks_removed == 1
 
@@ -854,7 +856,7 @@ def test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_r
     dsn = make_conninfo(TEST_DSN, options=r"-c default_transaction_isolation=repeatable\ read")
     with writer._direct.transaction():
         writer._direct.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
-        writer.upsert_sparse("profile", {"x": {1: 1.0}})
+        writer.upsert_sparse("profile", {"x": sparse_vector("x", {1: 1.0})})
         erasure = pool.submit(_forget_legacy, eraser, dsn)
         waited = _blocked_on_an_advisory_lock(erasure)
     assert erasure.result(timeout=30).chunks_removed == 1
