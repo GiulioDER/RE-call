@@ -67,6 +67,7 @@ from recall.index_pruning import (
 )
 from recall.observability import get_logger
 from recall.records import admit_record
+from recall.rule_scope import admit_rule_scope
 from recall.sparse import SparseEncoderProtocol, store_sparse_vectors
 from recall.store import PgVectorStore
 from recall.security_policy import AccessContext, SourceSecurityPolicy
@@ -1047,7 +1048,8 @@ class Indexer(_IndexPruning):
         if is_markdown:
             # `body` is the human authored body. Derived blocks are never evidence.
             document = parse_document(raw)
-            meta, body = admit_record(document.meta, str(f)), document.human_body
+            meta = admit_rule_scope(admit_record(document.meta, str(f)), str(f))
+            body = document.human_body
             try:
                 validity_bounds(meta)
             except ValueError as exc:

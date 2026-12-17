@@ -10,6 +10,11 @@ from recall.document import parse_document
 from recall.embeddings import Embedder, embedding_profile
 from recall.extraction import STRUCTURED_DOCUMENT_VERSION
 from recall.frontmatter import RECORD_KEY, legacy_pairing_differs
+from recall.rule_scope import RULE_SCOPE_KEY, SCOPE_KEY
+
+#: The version of the rules that derive chunk metadata from a document. The reuse check in
+#: `recall.generation_source_build` stamps and compares it.
+METADATA_RULE_VERSION = "rule-scope-2026-12-16"
 
 
 def _body_derivation_hash(raw: str, content_hash: str) -> str:
@@ -33,8 +38,9 @@ def _body_derivation_hash(raw: str, content_hash: str) -> str:
 
     The same narrow trigger carries the `recall_record` parser (2026-10-21): a memo declaring one
     re-derives once, so a memo written with a record before this parser was installed gains it
-    on the next run instead of being skipped as unchanged. The generation path's equivalent is
-    `recall.generations._metadata_rules_accepted`.
+    on the next run instead of being skipped as unchanged. It carries the `scope` parser
+    (2026-12-16) in the same way. The generation path's equivalent is
+    `recall.generation_source_build._metadata_rules_accepted`.
     """
     if legacy_pairing_differs(raw):
         content_hash = hashlib.sha256(
@@ -42,6 +48,8 @@ def _body_derivation_hash(raw: str, content_hash: str) -> str:
         ).hexdigest()
     if _declares_record(raw):
         content_hash = hashlib.sha256(f"{content_hash}\x00recall-record-2026-10-21".encode()).hexdigest()
+    if _declares_scope(raw):
+        content_hash = hashlib.sha256(f"{content_hash}\x00rule-scope-2026-12-16".encode()).hexdigest()
     # Unchanged bytes can still carry chunks made before legacy blocks were excluded.
     if has_legacy_derived_block(raw):
         content_hash = hashlib.sha256(f"{content_hash}\x00derived-evidence-2026-11-01".encode()).hexdigest()
@@ -52,6 +60,12 @@ def _declares_record(raw: str) -> bool:
     """Whether the front matter declares `recall_record`. A substring test first: this runs on
     every file of every run, and a full parse of files that cannot match would be waste."""
     return RECORD_KEY in raw and RECORD_KEY in parse_document(raw).meta
+
+
+def _declares_scope(raw: str) -> bool:
+    """Whether the front matter declares a top-level `scope`, valid or not: the parser keeps a
+    marker for a malformed one. The substring test comes first, as in `_declares_record`."""
+    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta
 
 
 def _index_fingerprint(

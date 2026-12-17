@@ -16,6 +16,7 @@ from recall.evidence import (
     build_evidence_bundle,
 )
 from recall.frontmatter import INDEXED_VIA_KEY
+from recall.rule_scope import RULE_SCOPE_KEY
 from recall.types import EvidenceCard, TrustedHit, TrustedResult
 from recall_mcp.models import (
     EvidenceCardModel,
@@ -32,6 +33,7 @@ def _search_hit_model(
     """Project a trusted hit into the search response shape."""
     content_hash = hit.chunk.metadata.get("content_hash")
     indexed_via = hit.chunk.metadata.get(INDEXED_VIA_KEY)
+    rule_scope = hit.chunk.metadata.get(RULE_SCOPE_KEY)
     return SearchHit(
         revision=content_hash if isinstance(content_hash, str) else None,
         chunk_id=hit.chunk.id,
@@ -45,6 +47,7 @@ def _search_hit_model(
         ordinal=hit.provenance.ord,
         indexed_at=hit.provenance.indexed_at.isoformat() if hit.provenance.indexed_at else None,
         indexed_via=indexed_via if isinstance(indexed_via, str) else None,
+        rule_scope=rule_scope if isinstance(rule_scope, str) else None,
         text=hit.chunk.text,
         image=image,
     )

@@ -84,11 +84,14 @@ from pathlib import Path
 
 import pytest
 
+import recall.index as index_module
 import recall.lite.refresh as refresh_mod
+from recall import index_fingerprint
 from recall.cli import main as cli_main
 from recall.lite import LiteStore
 from recall.lite.refresh import Outcome, check, read_state, refresh, state_path
 from recall.lite.writer_lock import lite_lane_status
+from recall.rule_scope import RULE_SCOPE_KEY
 from tests.test_lite_calibration import DIM, ContentWordEmbedder, _write_memos
 from tests.test_lite_writer_lock import _at, _spawn, _wait_for
 
@@ -1668,3 +1671,65 @@ def test_refresh_keeps_the_recorded_tenant_and_embedder_after_bad_calibration(pr
     assert _cli(*argv) == 0, "the damaged calibration hid the recorded tenant or embedder"
     with LiteStore(db, dim=64, tenant="team") as store:
         assert store.count() == 3
+
+
+class _RecordingEmbedder(ContentWordEmbedder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.texts: list[str] = []
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        self.texts.extend(texts)
+        return super().embed(texts)
+
+
+def test_a_folder_indexed_before_the_scope_rule_is_read_once_more(
+    store: LiteStore, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lite refresh must read a folder again once when `METADATA_RULE_VERSION` moves.
+
+    Failure caught: a folder indexed before scopes were read stays `unchanged`, so the per-file
+    rule never runs and a memo's `scope:` line is never served. red_proofs.toml#lite-refresh-marker-not-compared
+    and red_proofs.toml#lite-refresh-marker-not-written.
+    """
+    scoped = project / "memory" / "scoped.md"
+    scoped.write_text("---\nscope: When servicing the quillon manifold\n---\n# Quillon manifold\n\nThe quillon manifold is flushed by the zorbex crew.\n", encoding="utf-8")
+    with monkeypatch.context() as old:
+        old.setattr(index_fingerprint, "_declares_scope", lambda raw: False)
+        old.setattr(
+            index_module,
+            "admit_rule_scope",
+            lambda meta, source: {k: v for k, v in meta.items() if k != RULE_SCOPE_KEY},
+        )
+        assert _run(store, project).outcome is Outcome.REFRESHED
+    assert not any(RULE_SCOPE_KEY in chunk.metadata for chunk in store.iter_chunks())
+
+    document = json.loads(state_path(store.path).read_text(encoding="utf-8"))
+    recorded = document["last_success"].pop("metadata_rule", None)
+    assert recorded == index_fingerprint.METADATA_RULE_VERSION, "the success did not record the metadata rule"
+    state_path(store.path).write_text(json.dumps(document), encoding="utf-8")
+
+    embedder = _RecordingEmbedder()
+    report = refresh(store, [project / "memory"], embedder)
+    assert report.outcome is Outcome.REFRESHED, report.reason
+    scopes = {
+        Path(chunk.source).name: chunk.metadata[RULE_SCOPE_KEY]
+        for chunk in store.iter_chunks()
+        if RULE_SCOPE_KEY in chunk.metadata
+    }
+    assert scopes == {"scoped.md": "When servicing the quillon manifold"}
+    assert embedder.texts and all("quillon" in text.lower() for text in embedder.texts), embedder.texts
+    assert _run(store, project).outcome is Outcome.UNCHANGED
+
+
+def test_check_reports_a_folder_without_the_metadata_rule_as_not_current(store: LiteStore, project: Path) -> None:
+    """A state file written before the metadata rule was recorded is not current, until one refresh."""
+    db, roots = Path(store.path), [project / "memory"]
+    _run(store, project)
+    assert check(db, roots).current
+    document = json.loads(state_path(db).read_text(encoding="utf-8"))
+    del document["last_success"]["metadata_rule"]
+    state_path(db).write_text(json.dumps(document), encoding="utf-8")
+    assert not check(db, roots).current
+    assert _run(store, project).outcome is Outcome.REFRESHED
+    assert check(db, roots).current
