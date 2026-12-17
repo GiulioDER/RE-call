@@ -404,14 +404,23 @@ def render(hits: list[tuple[str, str, float, str | None]]) -> str:
     It says most searches return nothing that applies, because they do: measured, this fires on 29
     of 36 sessions that did not need a memo. Telling the agent that up front is what makes an
     irrelevant hit cheap to dismiss rather than a distraction to be reconciled.
+
+    A scope is printed on one line whatever was stored: only a markdown memo's scope is checked for
+    line breaks when it is indexed, and one holding them could imitate another memo's header.
     """
 
+    scopes = [" ".join((scope or "").split()) for *_, scope in hits]
     lines = [
         "Project memory was searched with the text you are about to write. "
         f"{len(hits)} note(s) came back; most searches return nothing that applies, so read the "
         "first and move on if it is about a different operation."
     ]
-    for name, text, score, scope in hits:
+    if any(scopes):
+        lines[0] += (
+            " A `Scope:` line is the author's statement of where that memo applies: check it before "
+            "applying the memo elsewhere."
+        )
+    for (name, text, score, _), scope in zip(hits, scopes):
         stem = name[:-3] if name.endswith(".md") else name
         stated = f"Scope: {scope}\n" if scope else ""
         lines.append(f"\n--- {stem} (score {score:.3f}) ---\n{stated}{text.strip()[:SNIPPET_CHARS]}")
