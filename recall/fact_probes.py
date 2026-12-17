@@ -33,7 +33,7 @@ command touching them makes forging visible and harder; it is not a security bou
     parser = "number"                  # exact | regex | number | json_pointer
     pattern = "(\\d+)"                 # regex and number: exactly one capture group
     pointer = "/port"                  # json_pointer
-    ttl_seconds = 86400                # optional: when an observation stops judging new claims
+    ttl_seconds = 86400                # optional, at most 1000 years: when an observation stops judging new claims
 """
 from __future__ import annotations
 
@@ -69,6 +69,8 @@ PROBE_TIMEOUT_S = 10
 PROBE_OUTPUT_CAP = 64 * 1024
 #: One captured observation per probe per this many seconds.
 PROBE_MIN_INTERVAL_S = 60
+#: A thousand years. A lifetime past the year 9999 has no expiry date to store.
+PROBE_MAX_TTL_S = 1000 * 365 * 86_400
 PARSERS = ("exact", "regex", "number", "json_pointer")
 KINDS = ("command", "file")
 _FIELDS = {
@@ -79,6 +81,10 @@ _FIELDS = {
 
 class ProbeError(ValueError, RecallError):
     """A probe that is not registered, is malformed, or could not be measured or parsed."""
+
+
+class ProbeRegistryReadError(ProbeError):
+    """The registry file could not be read as TOML."""
 
 
 @dataclass(frozen=True)
@@ -112,8 +118,8 @@ def load_registry(path: str | Path) -> dict[str, Probe]:
     """The registry's probes by id; a malformed registry raises `ProbeError` as a whole."""
     try:
         data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise ProbeError(f"probe registry {path} cannot be read: {exc}") from exc
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise ProbeRegistryReadError(f"probe registry {path} cannot be read: {exc}") from exc
     entries = data.get("probe", [])
     if set(data) - {"probe"} or not isinstance(entries, list):
         raise ProbeError("the probe registry holds only [[probe]] tables")
@@ -134,12 +140,28 @@ def _probe(entry: object) -> Probe:
     for name in ("id", "tenant", "namespace", "subject", "predicate", "kind", "parser"):
         if not isinstance(entry.get(name), str) or not entry[name].strip():
             raise ProbeError(f"probe {entry.get('id')!r} needs a non-empty {name}")
+    if _holds_nul(entry):
+        raise ProbeError(f"probe {entry['id']!r} holds a NUL character")
+    context = entry.get("context", {})
+    if not isinstance(context, dict):
+        raise ProbeError(f"probe {entry['id']!r}: context must be a table")
+    try:
+        canonical_json(context)
+    except (TypeError, ValueError) as exc:
+        raise ProbeError(
+            f"probe {entry['id']!r}: context must contain canonical provenance data"
+        ) from exc
+    argv = entry.get("argv", [])
+    if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
+        raise ProbeError(f"probe {entry['id']!r}: argv must be a list of strings")
+    for name in ("path", "pattern", "pointer"):
+        if not isinstance(entry.get(name, ""), str):
+            raise ProbeError(f"probe {entry['id']!r}: {name} must be a string")
     probe = Probe(
         id=entry["id"], tenant=entry["tenant"], namespace=entry["namespace"],
         subject=entry["subject"], predicate=entry["predicate"], kind=entry["kind"],
-        parser=entry["parser"], context=dict(entry.get("context") or {}),
-        argv=tuple(entry.get("argv") or ()), path=str(entry.get("path") or ""),
-        pattern=str(entry.get("pattern") or ""), pointer=str(entry.get("pointer") or ""),
+        parser=entry["parser"], context=context, argv=tuple(argv), path=entry.get("path", ""),
+        pattern=entry.get("pattern", ""), pointer=entry.get("pointer", ""),
         ttl_seconds=entry.get("ttl_seconds"),
     )
     _check(probe)
@@ -152,9 +174,7 @@ def _check(probe: Probe) -> None:
         raise ProbeError(f"probe {name!r}: kind must be one of {KINDS}")
     if probe.parser not in PARSERS:
         raise ProbeError(f"probe {name!r}: parser must be one of {PARSERS}")
-    if probe.kind == "command" and (
-        not probe.argv or not all(isinstance(part, str) and part for part in probe.argv)
-    ):
+    if probe.kind == "command" and (not probe.argv or not all(probe.argv)):
         raise ProbeError(f"probe {name!r}: a command probe needs argv, a list of strings")
     if probe.kind == "command" and not _absolute(probe.argv[0]):
         raise ProbeError(f"probe {name!r}: argv must start with the executable's absolute path")
@@ -172,9 +192,20 @@ def _check(probe: Probe) -> None:
     ttl = probe.ttl_seconds
     if ttl is not None and (isinstance(ttl, bool) or not isinstance(ttl, int) or ttl < 1):
         raise ProbeError(f"probe {name!r}: ttl_seconds must be a positive integer")
+    if ttl is not None and ttl > PROBE_MAX_TTL_S:
+        raise ProbeError(f"probe {name!r}: ttl_seconds must be at most {PROBE_MAX_TTL_S}")
     fact = AtomicFact(probe.namespace, probe.subject, probe.predicate, None, probe.context)
     if predicate_cardinality(fact) != "single":
         raise ProbeError(f"probe {name!r}: only a single-valued predicate can be checked")
+
+
+def _holds_nul(value: object) -> bool:
+    """Whether any text in `value` holds a NUL, which neither PostgreSQL text nor jsonb can store."""
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_holds_nul(item) for pair in value.items() for item in pair)
+    return isinstance(value, list) and any(_holds_nul(item) for item in value)
 
 
 def _absolute(path: str) -> bool:
@@ -256,13 +287,13 @@ def parse(probe: Probe, output: bytes) -> Any:
 def _pointer(probe: Probe, text: str) -> Any:
     try:
         value: Any = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ProbeError(f"probe {probe.id!r}: output is not JSON") from exc
+    except (ValueError, RecursionError) as exc:
+        raise ProbeError(f"probe {probe.id!r}: output is not JSON this server can read") from exc
     for raw in probe.pointer.split("/")[1:]:
         token = raw.replace("~1", "/").replace("~0", "~")
         if isinstance(value, dict) and token in value:
             value = value[token]
-        elif isinstance(value, list) and token.isdigit() and int(token) < len(value):
+        elif isinstance(value, list) and token.isdecimal() and int(token) < len(value):
             value = value[int(token)]
         else:
             raise ProbeError(f"probe {probe.id!r}: pointer {probe.pointer} names nothing")
@@ -273,9 +304,19 @@ def capture(
     probe: Probe, *, now: datetime, writer: str, session_id: str,
     provenance: Provenance = "captured-server",
 ) -> Observation:
-    """Run `probe` and return the captured observation it makes, stamped `now`."""
+    """Run `probe` and return the captured observation it makes, stamped `now`.
+
+    A parsed value the observation table cannot hold (a non-finite number, two keys with one
+    canonical spelling, text that is not valid Unicode or holds a NUL) raises `ProbeError`.
+    """
     output = measure(probe)
     value = parse(probe, output)
+    try:
+        canonical_json(value).encode("utf-8")
+        if _holds_nul(value):
+            raise ValueError("it holds a NUL character")
+    except (ValueError, RecursionError) as exc:
+        raise ProbeError(f"probe {probe.id!r}: the parsed value cannot be stored: {exc}") from exc
     return Observation(
         observation_id=new_observation_id(), tenant_id=probe.tenant, row_kind="observed",
         namespace=probe.namespace, subject=probe.subject, predicate=probe.predicate,

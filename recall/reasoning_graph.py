@@ -15,6 +15,7 @@ from recall.dependency_invalidation import (
     authority_from_metadata,
     build_dependency_projection,
     dependencies_from_metadata,
+    source_file,
 )
 from recall.frontmatter import supersedes_key, validity_bounds
 from recall.lineage import canonical_sha256
@@ -38,7 +39,7 @@ from recall.supersession import (
     reference_stem_key,
     resolve_supersession_graph,
 )
-from recall.types import AtomicFact, Chunk
+from recall.types import AtomicFact, Chunk, authored_facts
 
 EVIDENCE_TEXT_METADATA_KEY = "_recall_evidence_text"
 
@@ -48,8 +49,8 @@ class ChunkIterable(Protocol):
     Beyond the required members, ``project_store_graph`` probes three optional extension
     points with ``getattr`` and uses each only when it is present and callable:
 
-    - ``snapshot()``: a context manager yielding a pinned generation id; when present the
-      whole projection runs against that one snapshot.
+    - ``snapshot()``: a context manager pinning the view for the whole projection. If it
+      yields no generation id, the projection reads ``generation_id`` within that view.
     - ``generation_binding()``: a mapping that may carry ``pipeline_fingerprint`` and
       ``corpus_fingerprint`` strings for the bound generation.
     - ``load_semantic_graph(generation_id)``: returns the persisted
@@ -158,17 +159,7 @@ def _graph_metadata(chunk: Chunk) -> Mapping[str, Any]:
 
 def _structured_facts(chunk: Chunk) -> tuple[AtomicFact, ...]:
     graph = _graph_metadata(chunk)
-    raw = graph.get("facts", chunk.metadata.get("facts", ()))
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray)):
-        return ()
-    facts: list[AtomicFact] = []
-    for item in raw:
-        if isinstance(item, Mapping):
-            try:
-                facts.append(AtomicFact.from_payload(item))
-            except (TypeError, ValueError, KeyError):
-                continue
-    return tuple(facts)
+    return authored_facts(graph.get("facts", chunk.metadata.get("facts", ())))
 
 
 def structured_facts_of(chunk: Chunk) -> tuple[AtomicFact, ...]:
@@ -184,13 +175,6 @@ def _authored_refs(chunk: Chunk, key: str) -> tuple[str, ...]:
     return tuple(str(item) for item in raw if isinstance(item, str) and item.strip())
 
 
-def _source_file(chunk: Chunk) -> str:
-    value = chunk.metadata.get("file")
-    if isinstance(value, str) and value:
-        return value
-    return chunk.source
-
-
 def _source_nodes(
     chunks: list[Chunk], *, tenant_id: str, generation_id: str
 ) -> tuple[list[ReasoningGraphNode], dict[str, str]]:
@@ -202,7 +186,7 @@ def _source_nodes(
     source_node_by_source: dict[str, str] = {}
     for source in sorted(by_source):
         first = sorted(by_source[source], key=lambda item: item.id)[0]
-        file = _source_file(first)
+        file = source_file(first)
         try:
             authority = authority_from_metadata(first.metadata)
             dependencies = dependencies_from_metadata(first.metadata)
@@ -244,7 +228,7 @@ def _chunk_nodes(
     nodes: list[ReasoningGraphNode] = []
     diagnostics: list[ReasoningGraphDiagnostic] = []
     for chunk in sorted(chunks, key=lambda item: item.id):
-        file = _source_file(chunk)
+        file = source_file(chunk)
         reference = supersession.key(file, chunk.source)
         valid_from: datetime | None = None
         valid_until: datetime | None = None
@@ -966,7 +950,8 @@ def project_store_graph(
     """Project the chunks visible through a store into a graph without mutating the store."""
     snapshot = getattr(store, "snapshot", None)
     if callable(snapshot):
-        with snapshot() as generation_id:
+        with snapshot() as pinned:
+            generation_id = store.generation_id if pinned is None else str(pinned)
             pipeline, corpus = _store_binding_fingerprints(
                 store,
                 pipeline_fingerprint=pipeline_fingerprint,
@@ -976,13 +961,13 @@ def project_store_graph(
             return build_reasoning_graph(
                 list(store.iter_chunks()),
                 tenant_id=store.tenant,
-                generation_id=str(generation_id),
+                generation_id=generation_id,
                 pipeline_fingerprint=pipeline,
                 corpus_fingerprint=corpus,
                 authored_edge_candidates=candidates,
                 unresolved_references=unresolved,
                 include_text=include_text,
-                semantic_graph=_load_semantic_graph(store, str(generation_id)),
+                semantic_graph=_load_semantic_graph(store, generation_id),
             )
     pipeline, corpus = _store_binding_fingerprints(
         store,

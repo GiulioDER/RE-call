@@ -328,7 +328,9 @@ def test_parity_refuses_two_empty_generations_instead_of_passing_vacuously(cli, 
     `--allow-divergent-corpus` branch, so an empty shadow was never promotable. And emptiness is
     not the only vacuous green here: `source_raw_hashes()` coalesces an absent content hash to the
     empty string, so two generations whose rows all lack one compare equal while certifying
-    nothing. That mode is gated in `benchmarks/check_generation_parity.py`, not here.
+    nothing. That mode is not detected here; the control that catches it lives in
+    `benchmarks/check_generation_parity.py`, which ships in neither the wheel nor the sdist, so it
+    exists only in a repository checkout.
 
     This asserts the REASON, not just the exit code: a non-zero that arrived because the stores
     failed to open, or because RLS was not forced, would satisfy a bare `!= 0` while leaving the

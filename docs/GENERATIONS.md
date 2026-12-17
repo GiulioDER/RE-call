@@ -192,6 +192,10 @@ recall --tenant acme generation gc --retention-days 7 --retain-previous 2
 The `--retain-previous` order is by absolute retirement time, falling back to creation time
 when no retirement time is recorded.
 
+Cleanup permanently retracts a fact only when no remaining generation holds its supporting memo.
+For a tenant, the final evidence check and retraction run together. Publishing fresh or reused
+chunks for that tenant waits until this part of cleanup finishes.
+
 To keep one generation past both limits, for an experiment pinned to it, hold it. A held
 generation is never collected and takes none of the `--retain-previous` places; the hold is an
 audit event naming its actor and reason, `generation list` marks it `held=`, and `gc` names it.

@@ -1284,7 +1284,7 @@ def trusted_search(
         # The refusal is recorded and then propagates UNCHANGED. The ledger runs only after the
         # gate has already raised, so it cannot sit in the enforcement path; re-raising rather
         # than returning keeps the witness from overruling it.
-        ledger.record_refusal(refusal, query=query, k=k, known_as_of=known_as_of)
+        ledger.record_refusal(refusal, query=query, k=k, valid_time=now, known_as_of=known_as_of)
         raise
     ledger.record_decision(result, k=k, valid_time=now, known_as_of=known_as_of)
     return result

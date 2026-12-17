@@ -44,7 +44,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -539,7 +539,9 @@ def test_t8_a_role_granted_update_cannot_raise_the_flag_itself(make_store: Calla
     snapshot. The triggers now honour it only for the table's owner, which `current_user` is only
     inside `recall_redact_fact_values`.
 
-    Red, mutation of 0029_fact_value_redaction.sql dropping the owner check from every trigger
+    The rewrite is one the owner may make, to what the ledger holds, so only the owner check refuses it.
+
+    Red, mutation of 0042_outbox_snapshot_follows_ledger.sql dropping the owner check of the outbox trigger
     (`WHEN current_user = ...` made `WHEN true OR current_user = ...`, checksum recomputed): fails
     on "a role granted UPDATE rewrote an outbox snapshot under its own redaction flag".
     """
@@ -552,7 +554,9 @@ def test_t8_a_role_granted_update_cannot_raise_the_flag_itself(make_store: Calla
         backend.remember("a.md")
         assert backend.apply(DOOR, "a.md", "r1") == "APPLIED"
         applied = next(e for e in backend.ledger().events if e.event_type == "asserted")
-        PostgresMaterializationOutbox(TEST_DSN, tenant_id=tenant).enqueue(applied)
+        PostgresMaterializationOutbox(TEST_DSN, tenant_id=tenant).enqueue(
+            replace(applied, supersedes_fact_ids=("fact_elsewhere",))
+        )
     finally:
         store.close()
     role = f"recall_redact_probe_{uuid4().hex[:12]}"
@@ -560,6 +564,7 @@ def test_t8_a_role_granted_update_cannot_raise_the_flag_itself(make_store: Calla
     with psycopg.connect(TEST_DSN, autocommit=True) as conn, conn.transaction(force_rollback=True):
         conn.execute(f'CREATE ROLE "{role}" NOLOGIN')
         conn.execute(f'GRANT SELECT, UPDATE ON recall_fact_materialization_outbox TO "{role}"')
+        conn.execute(f'GRANT SELECT ON recall_fact_ledger_events TO "{role}"')
         conn.execute(f'SET LOCAL ROLE "{role}"')
         conn.execute("SELECT set_config('recall.tenant_id', %s, true)", (tenant,))
         conn.execute("SELECT set_config('recall.redaction', %s, true)", (_MARKER_ID,))
@@ -570,9 +575,9 @@ def test_t8_a_role_granted_update_cannot_raise_the_flag_itself(make_store: Calla
         try:
             with conn.transaction():
                 conn.execute(
-                    "UPDATE recall_fact_materialization_outbox SET event_id = %s, "
-                    "event = jsonb_set(event, '{event_id}', to_jsonb(%s::text)) WHERE tenant_id = %s",
-                    ("evt_" + "1" * 32, "evt_" + "1" * 32, tenant),
+                    "UPDATE recall_fact_materialization_outbox "
+                    "SET event = jsonb_set(event, '{supersedes_fact_ids}', '[]') WHERE tenant_id = %s",
+                    (tenant,),
                 )
         except psycopg.Error as exc:
             refused = str(exc)
@@ -592,11 +597,11 @@ def test_t9_the_function_and_the_outbox_refuse_a_rewrite_that_is_not_a_redaction
     an event whose value it does not erase, and the outbox trigger refuses a snapshot whose fact
     changes into anything but the redaction marker.
 
-    Red, two mutations of 0029_fact_value_redaction.sql (checksum recomputed), one per refusal:
-    the function's `RAISE EXCEPTION 'fact redaction renames event %, ...'` made a `RAISE NOTICE`,
-    failing on "the function applied a plan that renames an event it does not erase"; and the
-    outbox trigger's `NEW.event->'fact' IS NOT DISTINCT FROM OLD.event->'fact'` made `true`, failing
-    on "the outbox took a snapshot whose fact was rewritten to another value".
+    Red, two mutations (checksum recomputed), one per refusal: in 0029_fact_value_redaction.sql the
+    function's `RAISE EXCEPTION 'fact redaction renames event %, ...'` made a `RAISE NOTICE`,
+    failing on "the function applied a plan that renames an event it does not erase"; and in
+    0042_outbox_snapshot_follows_ledger.sql the outbox trigger's `NEW.event = OLD.event || ...` made
+    `NEW.event IS DISTINCT FROM ...`, failing on "the outbox took a snapshot whose fact was rewritten to another value".
     """
     import psycopg
     from psycopg.types.json import Jsonb
@@ -913,3 +918,73 @@ def test_a_non_ascii_name_deletes_its_receipts_escaped_or_not(backend: Backend) 
     raw = backend.store.get_operation_receipt("k-raw", operation="recall_apply_fact")
     assert escaped is None, f"the escaped receipt survived: {escaped}"
     assert raw is None, f"the raw receipt survived: {raw}"
+
+
+def _replace_first_redaction(store: LiteStore, rowid: str, redaction_id: str) -> tuple[str | None, bool]:
+    """Why the file refused an `INSERT OR REPLACE` of its first redaction record with another writer
+    (None: it did not), and whether its rows are unchanged."""
+    everything = "SELECT rowid, * FROM recall_fact_redactions ORDER BY rowid"
+    columns = [row[1] for row in store._conn.execute("PRAGMA table_info(recall_fact_redactions)")]
+    new = {"redaction_id": redaction_id, "writer": "'forged'"}
+    before = store._conn.execute(everything).fetchall()
+    refused = None
+    try:
+        store._conn.execute(
+            f"INSERT OR REPLACE INTO recall_fact_redactions (rowid, {', '.join(columns)}) "
+            f"SELECT {rowid}, {', '.join(new.get(name, name) for name in columns)} "
+            "FROM recall_fact_redactions ORDER BY rowid LIMIT 1"
+        )
+    except sqlite3.IntegrityError as error:
+        refused = str(error)
+    return refused, store._conn.execute(everything).fetchall() == before
+
+
+def _forget_one(backend: Backend, name: str) -> None:
+    backend.remember(name)
+    assert backend.apply(DOOR, name, name) == "APPLIED"
+    forget_memory(backend.store, [name])
+
+
+@pytest.mark.parametrize("backend", ["lite"], indirect=True)
+@pytest.mark.parametrize(("rowid", "redaction_id"), [
+    pytest.param("NULL", "redaction_id", id="redaction_id"),
+    pytest.param("rowid", f"'{_MARKER_ID}'", id="rowid"),
+])
+def test_a_stored_lite_redaction_record_cannot_be_replaced(
+    backend: Backend, rowid: str, redaction_id: str
+) -> None:
+    """Whichever key the new row shares with it
+    (`red_proofs.toml#fact-ledger-sqlite-redaction-replace-by-id`,
+    `red_proofs.toml#fact-ledger-sqlite-redaction-replace-by-rowid`); a later redaction is still recorded."""
+    _forget_one(backend, "a.md")
+    refused = _replace_first_redaction(backend.store, rowid, redaction_id)
+    assert refused == ("recall fact redactions are append-only", True)
+    _forget_one(backend, "b.md")
+    assert backend.store._metadata_values("SELECT count(*) FROM recall_fact_redactions") == [(2,)]
+
+
+@pytest.mark.parametrize("backend", ["lite"], indirect=True)
+@pytest.mark.parametrize("rowid", [-1, -2, -3])
+def test_a_stored_negative_redaction_rowid_does_not_stop_a_later_one(backend: Backend, rowid: int) -> None:
+    """An older file may hold one
+    (`red_proofs.toml#fact-ledger-sqlite-redaction-negative-rowid-blocks-appends`)."""
+    _forget_one(backend, "a.md")
+    backend.store._conn.execute("DROP TRIGGER recall_fact_redactions_no_update")
+    backend.store._conn.execute("UPDATE recall_fact_redactions SET rowid = ?", (rowid,))
+    for name in ("b.md", "c.md", "d.md"):
+        _forget_one(backend, name)
+    rowids = backend.store._metadata_values("SELECT rowid FROM recall_fact_redactions ORDER BY rowid")
+    assert rowids == [(rowid + n,) for n in range(4)]
+
+
+@pytest.mark.parametrize("backend", ["lite"], indirect=True)
+def test_an_older_lite_file_refuses_a_replaced_redaction_record_once_written(backend: Backend) -> None:
+    """A file made without the trigger gains it with its next redaction
+    (`red_proofs.toml#fact-ledger-sqlite-redaction-replace-is-not-watched`,
+    `red_proofs.toml#fact-ledger-sqlite-redaction-write-adds-no-trigger`)."""
+    _forget_one(backend, "a.md")
+    backend.store._conn.execute("DROP TRIGGER IF EXISTS recall_fact_redactions_no_replace")
+    assert _replace_first_redaction(backend.store, "NULL", "redaction_id") == (None, False)
+    _forget_one(backend, "b.md")
+    refused = _replace_first_redaction(backend.store, "NULL", "redaction_id")
+    assert refused == ("recall fact redactions are append-only", True)

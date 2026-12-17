@@ -65,7 +65,9 @@ The JSONB payload (`record_version: 1`) carries:
   not audit;
 - **both time axes**: `valid_time` (the `now` the verdicts were judged against) and
   `known_as_of` (the transaction-time replay instant, non-null exactly when the record is about
-  a reconstruction of the past), with `created_at` stamped by the database on the row.
+  a reconstruction of the past), with `created_at` stamped by the database on the row. Both
+  event types carry both fields. A refusal row written before refusals recorded `valid_time` has
+  no such key, which means unknown; a null means the wall clock.
 
 **Chunk text never enters a record.** References only, so enabling the ledger cannot create a
 second, unguarded copy of the corpus. The query *is* recorded — it is the trigger, and the
@@ -126,9 +128,11 @@ list them. Configure retention before enabling collection.
 In review mode the ledger screens the full query before bounding it. It withholds recognized
 credentials and redacts common identifiers including email addresses, URLs, IPv4 addresses,
 phone numbers and home paths. Regex screening can miss sensitive wording. The review queue
-admits complete queries only. The ledger keeps chunk IDs, verdicts and scores, and omits hit
-paths, successor names, corpus text and free-form reason prose. The trust outcome, failure code,
-calibration identity, generation, fingerprints and time remain available for provenance.
+admits complete queries only. A call under a caller supplied `now` or `known_as_of`, whatever its
+outcome, is recorded as `historical_replay` with its query withheld. The ledger keeps chunk IDs,
+verdicts and scores, and omits hit paths, successor names, corpus text and free-form reason prose.
+The trust outcome, failure code, calibration identity, generation, fingerprints and time remain
+available for provenance.
 
 Every capture starts at unreviewed. A completed call records answered, abstained, or out of scope.
 A trust refusal records refused. These are observations at the trust layer. In particular,

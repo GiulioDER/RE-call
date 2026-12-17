@@ -167,6 +167,16 @@ recall schema grants --role recall_server --enterprise   # if RECALL_ENTERPRISE_
 ```
 
 The command prints SQL and runs nothing, so it needs no DSN. Run the output as the object owner.
+
+The table named by `--table` receives `SELECT`, `INSERT`, `UPDATE` and `DELETE`, so `grants` refuses
+the name of any relation RE-call manages itself, in any letter case: the migration ledger
+(`recall_schema_migrations`), the generation, fact, learned sparse and receipt tables, and the
+control-plane tables and their sequence. `status`, `plan`, `apply`, `compact` and the serving schema
+check refuse the same names. If an earlier version printed grants for such a name and they were
+applied, revoke the writes from the serving role, for example
+`REVOKE INSERT, UPDATE, DELETE ON recall_schema_migrations FROM recall_server`, then apply the output
+generated for your real chunk table.
+
 Treat applying migrations and applying this generated grant output as one deployment gate. The
 serving process checks at startup that the receipt table exists with forced row level security and
 its tenant policy. It does not check table privileges, so a skipped grant step is not caught at
@@ -253,3 +263,67 @@ Generate and apply the grants first, as two separate commands:
 `recall schema grants --role <serving role> --strict` (see CHANGELOG.md). Then
 `recall provenance rebuild --check` reports `current: true`. Migration 0031 adds the ledger's
 ordering index, built CONCURRENTLY.
+
+### Migrations 0039 and 0040: Fact probe cooldowns
+
+Migration `0039_fact_probe_reservations.sql` installs a tenant-scoped reservation for registered
+server probes. Migration `0040_fact_observations_probe_cooldown_index.sql` builds the index for
+the recent observation lookup concurrently. After applying the migrations, generate and apply
+`recall schema grants --role <fact writer> --controller` for the login that writes facts. With a
+single fact-serving login, use that login as the grant target.
+
+### Migration 0041: Current facts read by instant
+
+Migration `0041_fact_current_instant_index.sql` builds `recall_fact_current_instant_idx`
+concurrently. A read of the current facts asks for every interval of a tenant that holds one
+instant, and this index lets it skip the intervals that closed before that instant. The index needs
+no new grants and no rebuild of the tables. Apply it before starting a serving build that ships it,
+which refuses a database at an earlier migration. A lite file gets the same index when its fact
+ledger is next opened, or at its next `recall provenance rebuild`. A command that only reads the
+file, such as `recall provenance current`, does not add it.
+
+The release that ships this migration does need one rebuild for each tenant whose current facts
+tables an older build wrote. A rebuild by an older build, which erasing a forgotten value also runs,
+could misfile a withdrawal stamped before the assertion it names when that assertion's value had
+been erased, so the older value it superseded stays hidden.
+After the migration, and after every writer runs the new build, run once per tenant:
+
+```bash
+recall --serving-dsn <dsn> --tenant <tenant> provenance rebuild
+```
+
+Set `RECALL_FACT_WRITE_DSN` for it on an install with a separate controller role. For a lite store,
+pass `--serving-dsn sqlite:///<path>`. An older build that rebuilds later misfiles the rows again.
+
+To find the affected tenants, run the same command with `--check --verify`, which compares every row
+with the ledger and exits 1 on a difference. `--check` alone compares only counts and does not see
+them, and `--reconcile` does not repair them, because their events are already filed.
+
+### Migration 0042: Queued events an earlier erase missed
+
+Before 2026-12-16 an event read before an erase could enter `recall_fact_materialization_outbox` after
+it, with the erased evidence. If the event kept its id and the erase had taken one of its cards, every
+later forget that rewrote it failed with `recall materialization event snapshot is immutable`, and so
+did `recall provenance erase --yes`.
+Migration `0042_outbox_snapshot_follows_ledger.sql` lets an erase bring such a row up to date, and
+cleans up, once, the outbox of every tenant that had an erase:
+
+- A queued event the ledger no longer holds under that id is deleted, whatever its delivery status. To
+  deliver its erased form, call `MaterializationRecovery.reconcile(ledger.events)`.
+- A queued event that differs from its ledger row gets what the ledger holds, and its recorded delivery
+  error is cleared. If it is being delivered, its lease ends, so that delivery cannot record an error
+  that quotes the old copy; its pass may stop with `outbox lease lost`, and the next one delivers the
+  event again.
+
+It does not clear the error of an event that an earlier erase did bring up to date. Version 0.18.0 and
+earlier left that error in place, and it may quote an erased value. The tenant's next forget that erases
+something clears it, and so does `recall provenance erase --yes`. To remove it at once, set `last_error` to
+NULL in the tenant's rows, after `SELECT set_config('recall.tenant_id', '<tenant>', false);`.
+
+The deletion also takes the events of a ledger kept in another database, if the tenant had an erase in
+this one: deliver them first. Stop every process of 0.18.0 or earlier that queues or delivers events
+before the migration, for it can queue or send an erased event again. The migration locks the fact
+ledger and the outbox, reads included, until it commits, and needs no new grants. On a large ledger
+run `ANALYZE recall_fact_ledger_events, recall_fact_materialization_outbox;` first: 300,000 rows in
+each took 37 s with statistics and more than two minutes without (2026-12-17, one CPU, 1 GB). What a delivery
+already sent out is not called back. After the migration, repeat any forget or erase that failed.

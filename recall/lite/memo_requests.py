@@ -112,11 +112,14 @@ def _refuse_link(path: Path) -> None:
         raise ValueError("the memo authorship ledger is a symbolic link; refusing to follow it")
 
 
-def _save(path: Path, ledger: dict[str, Any]) -> None:
+def _save(path: Path, ledger: dict[str, Any], *, require_directory_sync: bool = False) -> None:
     _refuse_link(path)
     if "requests" in ledger:
         ledger["version"] = LEDGER_VERSION
-    atomic_write_bytes(path, (json.dumps(ledger, sort_keys=True, indent=1) + "\n").encode())
+    atomic_write_bytes(
+        path, (json.dumps(ledger, sort_keys=True, indent=1) + "\n").encode(),
+        require_directory_sync=require_directory_sync,
+    )
 
 
 def _prune(requests: dict[str, Any], now: float) -> None:
@@ -399,7 +402,7 @@ def _publish(
         memo_id = _memo_id(kind, number)
         if entry is not None:
             entry["memo_id"] = memo_id
-            _save(ledger_path, ledger)  # durable intent before the memo becomes visible
+            _save(ledger_path, ledger, require_directory_sync=os.name == "posix")
         try:
             _create(folder / f"{memo_id}.md", data)
             return memo_id

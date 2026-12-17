@@ -11,8 +11,9 @@ these rewrites and nothing else:
   that keeps its tenant, generation and memo name (`recall.types.RedactedEvidenceCard`) under a
   fresh random id: the old id is a hash of the content, so keeping it would keep a low-entropy
   value (a four-digit code) recoverable by enumeration.
-- A FACT VALUE is erased when at least one of its cards is erased now and every card on every
-  event holding the value (asserted, DUPLICATE, rejected, abstained) is erased now or was before.
+- A FACT VALUE is erased when it has cards and every card on every event holding the value
+  (asserted, DUPLICATE, rejected, abstained, and a `superseded` event an old SQLite ledger wrote
+  with it) is erased now or was before.
   A fact with evidence in a memo that survives is not touched, nor is one a memo this forget did
   not name still holds (a memo gc removed: name it in the forget too). Each holding event's
   payload becomes `{fact_id, redacted, redaction_id}` with a fresh fact id, and its event and
@@ -31,6 +32,12 @@ these rewrites and nothing else:
   ids that no longer resolve, so this is not about answers: those old ids hash the erased values,
   and an erasure that left them would leave what it exists to remove.
 
+- QUEUED DELIVERIES (the materialization outbox) hold a snapshot of their event. Migration 0029's
+  function rebuilds it on PostgreSQL. In a lite file, a queued event the rewritten ledger does not
+  hold as queued is deleted (`LiteFactRedactor._drop_erased_deliveries` states the one exception).
+  The error of every delivery of the tenant is cleared, whichever event it belongs to: one event's
+  error can quote another's value, and nothing can tell which does (owner decision 2026-12-17).
+
 What stays is the shape of the history: event types, writers, decision codes, times, the memo
 names, and one `recall_fact_redactions` row per redaction. What this cannot reach is disclosed in
 `docs/PRODUCTION.md`: PostgreSQL's dead tuples until VACUUM, its WAL, replicas and backups, and the
@@ -48,20 +55,28 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from recall.fact_events import FACT_VALUE_EVENT_TYPES
 from recall.fact_ledger import (
     FACT_LEDGER_TABLE,
-    SUPERSESSION_EVENT_SUFFIX,
+    PostgresMaterializationOutbox,
     connect_tenant,
     decision_event_id,
     lock_fact_keys,
-    supersession_ids,
+)
+from recall.fact_ledger_records import (
+    FACT_REDACTIONS_TABLE,
+    SQLITE_OUTBOX_TRIGGERS,
+    sqlite_holds_queued,
 )
 from recall.observability import get_logger
 from recall.provenance_controller import (
     RETRACTION_REQUEST_PREFIX,
+    SUPERSESSION_EVENT_SUFFIX,
+    SUPERSESSION_REQUEST_SUFFIX,
     WITHDRAWAL_REQUEST_PREFIX,
     fact_conflict_key,
     fact_identity,
+    supersession_ids,
 )
 from recall.schema import FACT_REDACTION_FUNCTION
 from recall.types import AtomicFact, is_redaction_marker
@@ -73,15 +88,12 @@ _log = get_logger("fact_redaction")
 
 #: The protected function migration 0029 adds; the controller role is granted EXECUTE on it.
 REDACTION_FUNCTION = FACT_REDACTION_FUNCTION
-FACT_REDACTIONS_TABLE = "recall_fact_redactions"
 EVIDENCE_CARD_TABLE = "recall_evidence_cards"
 RECEIPTS_TABLE = "recall_idempotency_receipts"
 #: The writer a forget's redaction records; `recall provenance erase` records its own.
 REDACTION_WRITER = "recall_forget"
 TENANT_ERASE_WRITER = "recall_provenance_erase"
 REASONS = frozenset({"forget", "tenant_erase"})
-#: The event types that hold a fact value: an application, a refusal, an abstention.
-_HOLDERS = frozenset({"asserted", "rejected", "abstained"})
 #: The events whose request id names the assertion they take back, by its event id; their own
 #: event id is `decision_event_id` of that request id (`recall.fact_ledger.retraction_ids`,
 #: `withdrawal_ids`), so both follow a renamed assertion.
@@ -162,6 +174,7 @@ class RedactionReport:
     events_rewritten: int = 0
     cards_redacted: int = 0
     receipts_deleted: int = 0
+    deliveries_dropped: int = 0
     redaction_id: str | None = None
 
 
@@ -312,17 +325,17 @@ def _erased_values(
     rows: Sequence[LedgerRow], cards_now: set[str], *, everything: bool,
 ) -> tuple[dict[str, list[LedgerRow]], list[str]]:
     """The events holding each value, and the values erased: every value with `everything`, else
-    one with a card erased now whose every card is erased now or was before."""
+    one with cards, each erased now or before."""
     holders: dict[str, list[LedgerRow]] = {}
     for row in rows:
-        value = _value_id(row) if row.event_type in _HOLDERS else None
+        value = _value_id(row) if row.event_type in FACT_VALUE_EVENT_TYPES else None
         if value is not None:
             holders.setdefault(value, []).append(row)
     erased_facts: list[str] = []
     for value, group in holders.items():
         cards = [card for row in group for card in row.evidence_cards]
         if everything or (
-            any(str(card.get("card_id")) in cards_now for card in cards)
+            bool(cards)
             and all(is_redaction_marker(card) or str(card.get("card_id")) in cards_now for card in cards)
         ):
             erased_facts.append(value)
@@ -339,6 +352,8 @@ class _IdMap:
     event_map: dict[str, str]
     request_map: dict[str, str]
     holder_value: dict[str, str]
+    #: The holding event each `superseded` event's request id names.
+    superseded_by: dict[str, str]
 
     @classmethod
     def mint(
@@ -359,9 +374,20 @@ class _IdMap:
             event_map[row.event_id] = "evt_" + token()
             request_map[row.event_id] = "redacted:" + token()
             holder_value[row.event_id] = str(_value_id(row))
-        return cls(tenant_id, fact_map, card_map, event_map, request_map, holder_value)
+        superseded_by = {row.request_id + SUPERSESSION_REQUEST_SUFFIX: row.event_id for row in holder_rows}
+        return cls(tenant_id, fact_map, card_map, event_map, request_map, holder_value, superseded_by)
 
     def new_ids(self, event_id: str, event_type: str, request_id: str) -> tuple[str, str]:
+        if event_type == "superseded":
+            # An event written with the value has an id of its own: its request id names the holder.
+            holder = (
+                event_id.removesuffix(SUPERSESSION_EVENT_SUFFIX)
+                if event_id.endswith(SUPERSESSION_EVENT_SUFFIX)
+                else self.superseded_by.get(request_id, "")
+            )
+            if holder in self.event_map:
+                # Minted as the ledger mints them, so the pair migration 0029 checks always holds.
+                return supersession_ids(self.event_map[holder], self.request_map[holder])
         if event_id in self.event_map:
             return self.event_map[event_id], self.request_map[event_id]
         prefix = _NAMING_PREFIXES.get(event_type)
@@ -370,11 +396,6 @@ class _IdMap:
             if named in self.event_map:
                 new_request = prefix + self.event_map[named]
                 return decision_event_id(self.tenant_id, new_request, event_type), new_request
-        if event_type == "superseded" and event_id.endswith(SUPERSESSION_EVENT_SUFFIX):
-            holder = event_id[: -len(SUPERSESSION_EVENT_SUFFIX)]
-            if holder in self.event_map:
-                # Minted as the ledger mints them, so the pair migration 0029 checks always holds.
-                return supersession_ids(self.event_map[holder], self.request_map[holder])
         return event_id, request_id
 
     def new_cards(self, cards: Sequence[Mapping[str, Any]], redaction_id: str) -> list[dict[str, Any]]:
@@ -453,6 +474,28 @@ def _pg_row(row: Sequence[Any]) -> LedgerRow:
     )
 
 
+def _clear_delivery_errors(conn: Any, tenant_id: str, mark: str) -> None:
+    """Clear the materializer error of each of the tenant's deliveries; `mark` is the driver's
+    placeholder. An event in delivery gets a note, so that the error it may still raise is not recorded.
+
+    PostgreSQL locks the waiting events too: until the erase commits, a delivery could still read the
+    erased value, so no claim may start. The lock is a statement of its own because the update then
+    reads a new snapshot, which holds a claim the lock waited for, and rewrites no waiting event
+    without an error. SQLite's write transaction already excludes every claim."""
+    if mark == "%s":
+        conn.execute(
+            f"SELECT count(*) FROM (SELECT 1 FROM {PostgresMaterializationOutbox.TABLE} "
+            "WHERE tenant_id = %s AND status <> 'applied' FOR NO KEY UPDATE) AS locked",
+            (tenant_id,),
+        )
+    conn.execute(
+        f"UPDATE {PostgresMaterializationOutbox.TABLE} "
+        f"SET last_error = CASE WHEN status = 'processing' THEN {mark} END "
+        f"WHERE tenant_id = {mark} AND (last_error IS NOT NULL OR status = 'processing')",
+        (PostgresMaterializationOutbox.ERASED_IN_DELIVERY, tenant_id),
+    )
+
+
 class PostgresFactRedactor:
     """Redaction on PostgreSQL, through migration 0029's protected function.
 
@@ -469,6 +512,8 @@ class PostgresFactRedactor:
     ) -> None:
         if not ledger_dsn or not tenant_id:
             raise ValueError("dsn and tenant_id must be non-empty")
+        if statement_timeout_ms < 1:
+            raise ValueError("statement_timeout_ms must be positive")
         self.dsn = ledger_dsn
         self.card_dsn = card_dsn or ledger_dsn
         self.tenant_id = tenant_id
@@ -540,6 +585,8 @@ class PostgresFactRedactor:
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
             if first.empty:
+                if everything:  # an erase before 2026-12-15 left the errors beside the markers
+                    _clear_delivery_errors(conn, self.tenant_id, "%s")
                 return RedactionReport()
             lock_fact_keys(conn, self.tenant_id, conflict_keys(rows, first))
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
@@ -548,6 +595,8 @@ class PostgresFactRedactor:
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
             if plan.empty:
+                if everything:
+                    _clear_delivery_errors(conn, self.tenant_id, "%s")
                 return RedactionReport()
             # The function checks that this plan is a redaction and nothing else, and rebuilds the
             # outbox snapshots from the rows it rewrites (migration 0029).
@@ -562,6 +611,8 @@ class PostgresFactRedactor:
                 ),
             ).fetchone()
             _rebuild_pg_current_facts(conn, self.tenant_id)
+            # Migration 0029's function does not touch them. Last: it locks every delivery until the commit.
+            _clear_delivery_errors(conn, self.tenant_id, "%s")
         counts = dict(row[0]) if row and isinstance(row[0], Mapping) else {}
         return RedactionReport(
             facts_redacted=plan.facts,
@@ -608,6 +659,13 @@ CREATE TABLE IF NOT EXISTS {FACT_REDACTIONS_TABLE} (
 CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_update BEFORE UPDATE ON {FACT_REDACTIONS_TABLE}
 BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_delete BEFORE DELETE ON {FACT_REDACTIONS_TABLE}
+BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
+"""
+#: Run by each insert, as the ledger's is (`recall.fact_ledger_local.SQLITE_FACT_LEDGER_NO_REPLACE_DDL`).
+SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL = f"""
+CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_replace BEFORE INSERT ON {FACT_REDACTIONS_TABLE}
+WHEN EXISTS (SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE redaction_id = NEW.redaction_id)
+    OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE rowid = NEW.rowid))
 BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
 """
 
@@ -687,6 +745,45 @@ class LiteFactRedactor:
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
         ))
 
+    def _had_redaction(self, conn: sqlite3.Connection) -> bool:
+        return conn.execute(
+            f"SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE tenant_id = ? LIMIT 1", (self.tenant_id,)
+        ).fetchone() is not None
+
+    def _drop_erased_deliveries(
+        self, conn: sqlite3.Connection, known: Collection[str] | None, *, clear_errors: bool,
+    ) -> int:
+        """Delete the tenant's queued events that the ledger, as it is now, does not hold as queued; count them.
+
+        An id outside `known`, the ledger's ids before the rewrite, is another ledger's event and
+        stays; None spares no id. An id that is not a text is no ledger's, and is deleted. Runs inside
+        the redaction session, which the outbox's trigger asks for. With `clear_errors`, or when
+        an event is deleted, the delivery errors of the events that stay are cleared too."""
+        outbox = PostgresMaterializationOutbox.TABLE
+        if not self._has_table(outbox):
+            return 0
+        dropped = 0
+        for statement in SQLITE_OUTBOX_TRIGGERS:
+            conn.execute(statement)
+        queued = conn.execute(
+            f"SELECT rowid, CAST(event_id AS BLOB), CAST(event AS BLOB) FROM {outbox} WHERE tenant_id = ?",
+            (self.tenant_id,),
+        ).fetchall()
+        for rowid, raw_id, payload in queued:
+            try:
+                event_id = str(raw_id, "utf-8")
+            except (TypeError, UnicodeDecodeError):  # TypeError: a NULL id, which the column admits
+                stays = False
+            else:
+                stays = (known is not None and event_id not in known) or sqlite_holds_queued(
+                    conn, self.tenant_id, event_id, payload
+                )
+            if not stays:
+                dropped += conn.execute(f"DELETE FROM {outbox} WHERE rowid = ?", (rowid,)).rowcount
+        if clear_errors or dropped:
+            _clear_delivery_errors(conn, self.tenant_id, "?")
+        return dropped
+
     def redact(
         self,
         *,
@@ -717,9 +814,15 @@ class LiteFactRedactor:
                 self.tenant_id, rows, cards, erased=erased, everything=everything, token=token,
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
-            if plan.empty:
+            # After a redaction an event of another ledger looks like one an earlier erase left queued.
+            known = None if everything or self._had_redaction(conn) else {row.event_id for row in rows}
+            if plan.empty and known is not None:
                 return RedactionReport()
             conn.execute("INSERT INTO recall_redaction_session (redaction_id) VALUES (?)", (plan.redaction_id,))
+            if plan.empty:  # an erase by 0.18.0 or earlier left the queued events
+                dropped = self._drop_erased_deliveries(conn, known, clear_errors=everything)
+                conn.execute("DELETE FROM recall_redaction_session")
+                return RedactionReport(deliveries_dropped=dropped)
             for item in plan.events:
                 changed = conn.execute(
                     f"UPDATE {FACT_LEDGER_TABLE} SET event_id = ?, request_id = ?, fact_id = ?, fact = ?, "
@@ -753,6 +856,7 @@ class LiteFactRedactor:
                         "WHERE length(needle.value) > 0 AND instr(result, needle.value) > 0)",
                         (self.tenant_id, json.dumps(list(plan.needles))),
                     ).rowcount
+            conn.execute(SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL)
             conn.execute(
                 f"INSERT INTO {FACT_REDACTIONS_TABLE} (redaction_id, tenant_id, reason, writer, "
                 "facts_redacted, events_rewritten, cards_redacted, receipts_deleted, created_at) "
@@ -762,13 +866,14 @@ class LiteFactRedactor:
                     len(plan.cards), int(receipts), datetime.now(UTC).isoformat(timespec="microseconds"),
                 ),
             )
+            dropped = self._drop_erased_deliveries(conn, known, clear_errors=True)
             conn.execute("DELETE FROM recall_redaction_session")
             # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
             rebuild_tables(SQLiteTables(conn, self.tenant_id))
         return RedactionReport(
             facts_redacted=plan.facts, events_rewritten=len(plan.events),
             cards_redacted=len(plan.cards), receipts_deleted=int(receipts),
-            redaction_id=plan.redaction_id,
+            deliveries_dropped=dropped, redaction_id=plan.redaction_id,
         )
 
 

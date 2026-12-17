@@ -34,14 +34,20 @@ import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Literal
 
+from recall import eval_clock
 from recall.fact_events import canonical_json
 from recall.fact_projection import _as_utc, _holds, fact_conflict_key, fact_window
 from recall.provenance_listing import predicate_cardinality
-from recall.schema import FACT_OBSERVATION_APPEND_FUNCTION, FACT_OBSERVATION_TABLES
+from recall.schema import (
+    FACT_OBSERVATION_APPEND_FUNCTION,
+    FACT_OBSERVATION_TABLES,
+    FACT_PROBE_RESERVATION_TABLES,
+    FACT_PROBE_RESERVE_FUNCTION,
+)
 from recall.types import AtomicFact
 
 if TYPE_CHECKING:
@@ -51,6 +57,7 @@ if TYPE_CHECKING:
     from recall.lite import LiteStore
 
 OBSERVATION_TABLE = FACT_OBSERVATION_TABLES[0]
+PROBE_RESERVATION_TABLE = FACT_PROBE_RESERVATION_TABLES[0]
 RowKind = Literal["observed", "removed"]
 Provenance = Literal["captured-server", "captured-local", "reported"]
 #: The provenances that judge facts: the serving host ran the probe (`captured-server`), or
@@ -251,11 +258,26 @@ CREATE TABLE IF NOT EXISTS {OBSERVATION_TABLE} (
 );
 CREATE INDEX IF NOT EXISTS {OBSERVATION_TABLE}_key_idx
     ON {OBSERVATION_TABLE} (tenant_id, conflict_key);
+CREATE INDEX IF NOT EXISTS {OBSERVATION_TABLE}_probe_cooldown_idx
+    ON {OBSERVATION_TABLE} (tenant_id, conflict_key, probe, recorded_at);
 CREATE TRIGGER IF NOT EXISTS {OBSERVATION_TABLE}_no_update
     BEFORE UPDATE ON {OBSERVATION_TABLE}
     BEGIN SELECT RAISE(ABORT, 'recall fact observations are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS {OBSERVATION_TABLE}_no_delete
     BEFORE DELETE ON {OBSERVATION_TABLE}
+    BEGIN SELECT RAISE(ABORT, 'recall fact observations are append-only'); END;
+CREATE TABLE IF NOT EXISTS {PROBE_RESERVATION_TABLE} (
+    tenant_id TEXT NOT NULL,
+    probe TEXT NOT NULL,
+    reserved_at TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, probe)
+);
+"""
+#: Run by each append, as the ledger's is (`recall.fact_ledger_local.SQLITE_FACT_LEDGER_NO_REPLACE_DDL`).
+SQLITE_OBSERVATION_NO_REPLACE_DDL = f"""
+CREATE TRIGGER IF NOT EXISTS {OBSERVATION_TABLE}_no_replace BEFORE INSERT ON {OBSERVATION_TABLE}
+    WHEN EXISTS (SELECT 1 FROM {OBSERVATION_TABLE} WHERE observation_id = NEW.observation_id)
+        OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM {OBSERVATION_TABLE} WHERE rowid = NEW.rowid))
     BEGIN SELECT RAISE(ABORT, 'recall fact observations are append-only'); END;
 """
 
@@ -335,11 +357,29 @@ class SQLiteObservationStore:
         self.tenant_id = store.tenant
         store.ensure_schema(SQLITE_OBSERVATION_DDL)
 
+    def reserve_probe(self, probe_id: str, key: str, *, cooldown: timedelta) -> bool:
+        """Commit one admission if the probe and its recorded history are out of cooldown."""
+        with self._store._write():
+            now = eval_clock.now() or datetime.now(UTC)
+            since = now - cooldown
+            updated = self._store._conn.execute(
+                f"INSERT INTO {PROBE_RESERVATION_TABLE} (tenant_id, probe, reserved_at) "
+                "SELECT :tenant, :probe, :now WHERE NOT EXISTS ("
+                f"SELECT 1 FROM {OBSERVATION_TABLE} WHERE tenant_id = :tenant AND conflict_key = :key "
+                "AND probe = :probe AND recorded_at > :since) "
+                "ON CONFLICT (tenant_id, probe) DO UPDATE SET reserved_at = excluded.reserved_at "
+                f"WHERE {PROBE_RESERVATION_TABLE}.reserved_at <= :since",
+                {"tenant": self.tenant_id, "probe": probe_id, "key": key,
+                 "now": _sqlite_stamp(now), "since": _sqlite_stamp(since)},
+            ).rowcount
+        return updated == 1
+
     def append(self, observation: Observation) -> Observation:
         if observation.tenant_id != self.tenant_id:
             raise ValueError("observation tenant mismatch")
         placeholders = ", ".join("?" for _ in _COLUMNS)
         with self._store._write():
+            self._store._conn.execute(SQLITE_OBSERVATION_NO_REPLACE_DDL)
             self._store._conn.execute(
                 f"INSERT INTO {OBSERVATION_TABLE} ({', '.join(_COLUMNS)}) VALUES ({placeholders})",
                 _row(observation, _sqlite_stamp),
@@ -357,6 +397,8 @@ class PostgresObservationStore:
     def __init__(self, dsn: str, *, tenant_id: str, statement_timeout_ms: int = 15000) -> None:
         if not dsn or not tenant_id:
             raise ValueError("dsn and tenant_id must be non-empty")
+        if statement_timeout_ms < 1:
+            raise ValueError("statement_timeout_ms must be positive")
         self.dsn = dsn
         self.tenant_id = tenant_id
         self.statement_timeout_ms = statement_timeout_ms
@@ -370,6 +412,16 @@ class PostgresObservationStore:
             yield conn
         finally:
             conn.close()
+
+    def reserve_probe(self, probe_id: str, key: str, *, cooldown: timedelta) -> bool:
+        """Pass an application-clock history cutoff to the database-timed reservation."""
+        with self._connection() as conn:
+            history_since = datetime.now(UTC) - cooldown
+            row = conn.execute(
+                f"SELECT public.{FACT_PROBE_RESERVE_FUNCTION}(%s, %s, %s, %s, %s)",
+                (self.tenant_id, probe_id, key, cooldown, history_since),
+            ).fetchone()
+        return row == (True,)
 
     def append(self, observation: Observation) -> Observation:
         if observation.tenant_id != self.tenant_id:

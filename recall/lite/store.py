@@ -182,13 +182,8 @@ def lite_dsn_path(dsn: str) -> Path:
     return path
 
 
-def erase_note(store: object, vacuum_command: str) -> str:
-    """What a lite erase (`LiteStore.erasing`) left on disk, worded for its caller's answer: a
-    one-time VACUUM that could not run, a closing checkpoint a reader blocked; "" for neither, and
-    for any other store. `vacuum_command` is the command the note tells the reader to run.
-
-    Here, beside the flags, so both `recall_forget` (`recall_mcp.lifecycle`) and
-    `recall provenance erase` word it the same."""
+def erase_note(store: object, vacuum_command: str | None = None) -> str:
+    """Report a failed one-time VACUUM or a blocked checkpoint after Lite erasure."""
     notes: list[str] = []
     if getattr(store, "erase_vacuum_failed", False):
         notes.append(
@@ -197,10 +192,14 @@ def erase_note(store: object, vacuum_command: str) -> str:
             "earlier; the next forget or withdraw tries it again."
         )
     if getattr(store, "erase_checkpoint_blocked", False):
-        notes.append(
+        status = (
             "Another reader kept the write-ahead log from being truncated, so erased bytes may stay in "
-            f"it until the next checkpoint; run `{vacuum_command}` once other readers close."
+            "it until the next checkpoint"
         )
+        if vacuum_command is None:
+            notes.append(f"{status} that truncates the log.")
+        else:
+            notes.append(f"{status}; run `{vacuum_command}` once other readers close.")
     return " ".join(notes)
 
 
@@ -228,6 +227,10 @@ class CorpusSnapshot:
     @property
     def fingerprint(self) -> str:
         return self._matrix.fingerprint
+
+    @property
+    def embedding_fingerprints(self) -> frozenset[str | None]:
+        return self._matrix.embedding_fingerprints
 
     def count(self) -> int:
         return len(self._matrix.rows)
@@ -722,6 +725,7 @@ class LiteStore(
             for i, r in enumerate(raw):
                 vectors[i] = np.frombuffer(r[5], dtype=np.float32)
             fingerprint = corpus_fingerprint_of((r[1], r[3], r[5]) for r in raw)
+            profiles = (row.metadata.get("lite_embedding_fingerprint") for row in rows)
             self._matrix = _Matrix(
                 version,
                 rows,
@@ -729,6 +733,7 @@ class LiteStore(
                 {row.rowid: i for i, row in enumerate(rows)},
                 _normalize(vectors),
                 fingerprint,
+                frozenset(value if isinstance(value, str) and value else None for value in profiles),
                 max((row.indexed_at for row in rows), default=None),
             )
             return self._matrix
@@ -744,6 +749,10 @@ class LiteStore(
             first_indexed_at=_parse_time(row.first_indexed_at),
         )
 
+    def embedding_fingerprints(self) -> frozenset[str | None]:
+        """Distinct vector identities, with None for vectors written before lineage was recorded."""
+        return self._load().embedding_fingerprints
+
     def calibration_snapshot(self) -> CorpusSnapshot:
         """The corpus and embedding binding as seen by one SQLite read."""
         with self.snapshot():
@@ -757,7 +766,8 @@ class LiteStore(
         """Whether the binding stayed the same or this fit recorded its own model and dimension."""
         with self.snapshot():
             current = self._calibration_binding()
-        return current in (snapshot.binding, ((model, dimension), snapshot.binding[1]))
+            same_profiles = self.embedding_fingerprints() == snapshot.embedding_fingerprints
+        return same_profiles and current in (snapshot.binding, ((model, dimension), snapshot.binding[1]))
 
     def atomic_rescue_manifest(self, root: str | Path, generation_id: str, calibration_id: str | None) -> Path:
         """Where `recall.trust` loads this store's atomic rescue artifact: see `recall.lite.atomic`."""
@@ -878,6 +888,11 @@ class LiteStore(
             binding["embedder_model"] = meta["embedder_model"]
             binding["embedder_dimension"] = meta["embedder_dimension"]
             binding["pipeline_fingerprint"] = pipeline_fingerprint(meta["embedder_model"], int(meta["embedder_dimension"]))
+        if resolution.artifact is not None:
+            identity = resolution.artifact.embedder_identity
+            if identity.get("profile_fingerprint"):
+                binding["embedder_profile_id"] = str(identity["profile_id"])
+                binding["embedder_profile_fingerprint"] = str(identity["profile_fingerprint"])
         self._calibration_cache = (key, resolution, binding)
         return resolution, binding
 
@@ -888,9 +903,8 @@ class LiteStore(
     def generation_binding(self) -> dict[str, str]:
         """The identity `trusted_search` checks the runtime embedder against.
 
-        The embedder is recorded when a calibration is stored, because indexing hands this store
-        vectors, not a model name. Until then there is no model to compare and no threshold to
-        protect, so the binding names the corpus only.
+        Calibrated vectors carry the profile that produced them, including its fingerprint.
+        Calibrations written before Lite recorded profiles keep their model and width checks.
         """
         return dict(self._calibration_state()[1])
 

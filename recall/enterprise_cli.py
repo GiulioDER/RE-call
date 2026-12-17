@@ -129,7 +129,8 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="promote even though the shadow's sources differ from the active generation's. "
         "Needed when the corpus itself changed (documents added or removed) rather than only "
-        "the embedder; it skips the parity comparison, not the pending-event or ready checks.",
+        "the embedder; it waives the corpus comparison, not the invalid-index, forced-RLS, "
+        "pending-event, ready or emptiness checks.",
     )
 
     replay = commands.add_parser(
@@ -244,7 +245,9 @@ def _cmd_parity(control: ControlPlane, dsn: str, tenant: str) -> int:
     # ⚠️ Nor is emptiness the only vacuous green here. `source_raw_hashes()` reads
     # `coalesce(metadata->>'content_hash', '')`, so two generations whose rows all LACK a content
     # hash compare '' against '' and agree perfectly while certifying nothing. That mode is not
-    # detected here; `benchmarks/check_generation_parity.py` gates it as a separate control.
+    # detected here, and nothing in this package detects it: the control that does lives in
+    # `benchmarks/check_generation_parity.py`, which ships in neither the wheel nor the sdist, so
+    # it exists only in a repository checkout and "parity: OK" says nothing about this mode.
     #
     # No override flag, deliberately. `cutover --allow-divergent-corpus` is the cautionary case in
     # this same CLI: the refusal advertises its own escape hatch at the exact moment the operator

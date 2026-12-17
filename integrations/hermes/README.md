@@ -22,6 +22,9 @@ same store is asked something it holds nothing about, the block is the abstentio
 RE-call abstained: nothing in memory passed its calibrated trust check for this message. Do not answer questions about the present from memory.
 ```
 
+When a memory's author stated where it applies (the memo's `scope:` line), the line under that
+memory gives it whole, as `Scope: <the author's text>`.
+
 ## What it sends where
 
 - **Nothing leaves your machine** with the default settings. The provider starts RE-call's own MCP
@@ -123,7 +126,10 @@ keep a profile on it.
 
 RE-call's six assistant tools, with RE-call's own names, descriptions and schemas:
 `recall_search`, `recall_evidence`, `recall_current_facts`, `recall_apply_fact`, `recall_remember`
-and `recall_forget_memo`.
+and `recall_forget_memo`. They are copied from this repository, so an older server may not know all
+they describe: `recall_remember` takes `settle` since 0.17.0, and a date-time in `valid_from` and
+`valid_until` since 0.18.0. The provider never turns `settle` on in the server (RE-call's
+`RECALL_ASSISTANT_SETTLE_SUCCESSORS`), so a server that has it refuses a write that sets it.
 
 The three write tools (`recall_apply_fact`, `recall_remember`, `recall_forget_memo`) are offered only
 to the primary agent on a Lite store; subagents and cron runs get the three read tools. A PostgreSQL

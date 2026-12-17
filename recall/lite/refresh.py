@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from recall._env import strict_bool
 from recall.atomic_write import atomic_write_bytes
+from recall.embedding_core import embedding_profile
 from recall.index_budget import IndexBudget, budget_refusal
 from recall.lite.writer_lock import LiteWriterBusy, LiteWriterCoalesced, lite_lane, lite_lane_status
 
@@ -445,6 +446,7 @@ def _finish(
     *,
     success_generation: str | None = None,
     corpus_version: int | None = None,
+    embedder_fingerprint: str | None = None,
     policy: str | None = None,
     key_root: Path | None = None,
     stated: str | None = None,
@@ -475,12 +477,16 @@ def _finish(
     if retry_roots:
         document["proposal_upgrade_roots"] = retry_roots
     if success_generation is not None:
+        from recall.index_fingerprint import METADATA_RULE_VERSION
+
         document["last_success"] = {
             "fingerprint": report.fingerprint,
             "generation_id": success_generation,
             "corpus_version": corpus_version,
+            "embedder_fingerprint": embedder_fingerprint,
             "policy": policy,
             "stated": stated,
+            "metadata_rule": METADATA_RULE_VERSION,
             "finished_utc": report.finished_utc,
         }
     _write_state(db, document)
@@ -497,11 +503,13 @@ def _unchanged(
     force: bool,
     key: str | None,
     upkeep_env: Mapping[str, str] | None,
+    embedder_fingerprint: str,
 ) -> bool:
     """Whether `refresh` may stop here because nothing changed since its last success.
 
     When it may, `report` says so; nothing is written either way.
     """
+    from recall.index_fingerprint import METADATA_RULE_VERSION
     from recall.lite.atomic import configured_root
     from recall.lite.upkeep import is_current
 
@@ -523,6 +531,8 @@ def _unchanged(
         # on every run (CCA PERF-005).
         and last.get("corpus_version") == store.corpus_revision()
         and last.get("policy") == key
+        and last.get("embedder_fingerprint") == embedder_fingerprint
+        and last.get("metadata_rule") == METADATA_RULE_VERSION
         and is_current(store, resolved, stated=last.get("stated"), root=rescue_root)
     ):
         # Nothing is written: this path holds no lane, and rewriting the file here could put back
@@ -562,13 +572,14 @@ def _refresh_queue_purpose(
     purpose = refresh_purpose(resolved)
     if not coalesce:
         purpose += ":explicit"
-    elif expected_embedder_binding is not None or refusal_env is not None:
+    else:
         # A waiter with a different guard can refuse work that this request could still perform.
         binding = (
             None if expected_embedder_binding is None else asdict(expected_embedder_binding),
             None if refusal_env is None else _configured_embedder_binding(refusal_env),
             str(embedder.name),
             int(embedder.dim),
+            embedding_profile(embedder).fingerprint(),
         )
         purpose += ":" + hashlib.sha256(json.dumps(binding).encode("utf-8")).hexdigest()
     return purpose
@@ -643,7 +654,10 @@ def refresh(
     key = policy_key(security_policy, security_context)
     db, resolved, report, before = _prepare_refresh(store.path, roots, before, force=force)
     upkeep_env = refusal_env if rescue_env is None else rescue_env
-    if _unchanged(store, db, resolved, report, before, force=force, key=key, upkeep_env=upkeep_env):
+    if _unchanged(
+        store, db, resolved, report, before, force=force, key=key, upkeep_env=upkeep_env,
+        embedder_fingerprint=embedding_profile(embedder).fingerprint(),
+    ):
         return report
     coalesce = not (force or allow_prune or record_spec is not None)
     purpose = _refresh_queue_purpose(resolved, embedder, coalesce, expected_embedder_binding, refusal_env)
@@ -934,6 +948,7 @@ def _refresh_upkeep(
         report,
         success_generation=success_generation,
         corpus_version=corpus_version,
+        embedder_fingerprint=embedding_profile(embedder).fingerprint(),
         policy=policy_key(security_policy, security_context),
         key_root=key_root,
         stated=stated_marker(store, roots) if report.facts_stated >= 0 else None,
@@ -1097,6 +1112,7 @@ def check(
     `policy` is the `policy_key` a refresh would apply (None for no policy): a refresh under a
     different policy or context is not current.
     """
+    from recall.index_fingerprint import METADATA_RULE_VERSION
     from recall.lite.inspect import inspect_lite_file
 
     target = Path(db).resolve()
@@ -1111,6 +1127,7 @@ def check(
         and last_success.get("fingerprint") == snap.fingerprint
         and last_success.get("generation_id") == info.generation_id
         and last_success.get("policy") == policy
+        and last_success.get("metadata_rule") == METADATA_RULE_VERSION
     )
     lane = lite_lane_status(target, "write")
     last = state.get("last")

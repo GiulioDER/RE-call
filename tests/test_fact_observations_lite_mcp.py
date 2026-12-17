@@ -4,12 +4,20 @@ refused, and the measured value is applied with no link."""
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextvars import Context
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from recall import eval_clock, fact_probes
+from recall.lite import LiteStore
 from recall_mcp import provenance
+from recall_mcp.settings import runtime_environment
 from tests.test_lite_calibration import _write_memos
 from tests.test_lite_mcp import _card_ids, _fact_memo, _serve
 from tests.test_lite_mcp import lite_env  # noqa: F401 (the fixture is used by name)
@@ -90,6 +98,283 @@ def test_a_probe_of_another_tenant_records_nothing(
         assert answer == {
             "recorded": False, "probe": "drink",
             "error": "probe 'drink' is not registered for tenant 'default'",
+        }
+        assert provenance._fact_backends(state["store"])[2].rows() == ()
+
+    _serve(env, body)
+
+
+def test_a_failed_probe_reserves_the_lite_cooldown_across_server_restarts(
+    lite_env: dict[str, str],  # noqa: F811 (the imported fixture, by name)
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#observation-server-probe-reservation-bypassed"""
+    reading = tmp_path / "drink.txt"
+    clock = tmp_path / "clock.txt"
+    start = datetime(2026, 12, 13, tzinfo=UTC)
+    clock.write_text(start.isoformat(), encoding="utf-8")
+    env = {
+        **lite_env, "RECALL_PROBE_REGISTRY": str(_registry(tmp_path, reading)),
+        "RECALL_EVAL_CLOCK": str(clock),
+    }
+    measure = fact_probes.measure
+    captures: list[str] = []
+
+    def count_measure(probe: fact_probes.Probe) -> bytes:
+        captures.append(probe.id)
+        return measure(probe)
+
+    monkeypatch.setattr(fact_probes, "measure", count_measure)
+
+    async def first_attempt(state: dict[str, Any], call: Callable[..., Any]) -> None:
+        result = json.loads(await call("recall_observe_fact", probe="drink"))
+        assert result["recorded"] is False, result
+        assert captures == ["drink"]
+        assert provenance._fact_backends(state["store"])[2].rows() == ()
+
+    async def after_restart(state: dict[str, Any], call: Callable[..., Any]) -> None:
+        observations = provenance._fact_backends(state["store"])[2]
+        retry = json.loads(await call("recall_observe_fact", probe="drink"))
+        assert captures == ["drink"], retry
+        assert retry["recorded"] is False and "less than 60 s" in retry["error"], retry
+        assert observations.rows() == ()
+
+        clock.write_text((start + timedelta(seconds=60)).isoformat(), encoding="utf-8")
+        admitted = json.loads(await call("recall_observe_fact", probe="drink"))
+        assert admitted["recorded"] is True, admitted
+        assert captures == ["drink", "drink"]
+        assert [row.value for row in observations.rows()] == ["coffee"]
+
+    _serve(env, first_attempt)
+    reading.write_text("coffee\n", encoding="utf-8")
+    _serve(env, after_restart)
+
+
+@pytest.fixture
+def probe_clock(tmp_path: Path) -> Iterator[tuple[Path, datetime]]:
+    clock = tmp_path / "clock.txt"
+    start = datetime(2026, 12, 13, tzinfo=UTC)
+    clock.write_text(start.isoformat(), encoding="utf-8")
+    eval_clock.install(eval_clock.file_clock(clock))
+    try:
+        yield clock, start
+    finally:
+        eval_clock.uninstall()
+
+
+def test_a_server_probe_defers_to_a_signed_observation_recorded_during_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, probe_clock: tuple[Path, datetime],
+) -> None:
+    """red_proofs.toml#observation-server-probe-rechecks-captured-history"""
+    reading = tmp_path / "drink.txt"
+    reading.write_text("coffee\n", encoding="utf-8")
+    registry = _registry(tmp_path, reading)
+    clock, start = probe_clock
+    key = tmp_path / "probe.key"
+    key.write_bytes(b"k" * 32)
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(registry))
+    monkeypatch.setenv("RECALL_LOCAL_PROBE_KEY_FILE", str(key))
+    local = fact_probes.capture(
+        fact_probes.load_registry(registry)["drink"], now=start, writer="recall observe",
+        session_id="pid_1", provenance="captured-local",
+    )
+    signed = fact_probes.sign(local, key.read_bytes())
+    measure = fact_probes.measure
+
+    store_path = tmp_path / "memory.db"
+    with LiteStore(store_path, dim=64) as server_store, LiteStore(store_path, dim=64) as local_store:
+        def measure_after_signed_write(probe: fact_probes.Probe) -> bytes:
+            clock.write_text((start + timedelta(seconds=1)).isoformat(), encoding="utf-8")
+            recorded = provenance.observe_fact_memory(local_store, signed=signed, writer="client")
+            assert recorded["recorded"] is True, recorded
+            return measure(probe)
+
+        monkeypatch.setattr(fact_probes, "measure", measure_after_signed_write)
+        server = provenance.observe_fact_memory(server_store, probe_id="drink", writer="server")
+        assert server["recorded"] is False and "less than 60 s" in server["error"], server
+        rows = provenance._fact_backends(server_store)[2].rows()
+        assert [row.observation_id for row in rows] == [local.observation_id]
+
+
+def test_a_probe_cooldown_starts_at_admission_after_registry_loading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, probe_clock: tuple[Path, datetime],
+) -> None:
+    """red_proofs.toml#observation-probe-cooldown-uses-admission-time"""
+    reading = tmp_path / "drink.txt"
+    clock, start = probe_clock
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(_registry(tmp_path, reading)))
+    load_registry = provenance.load_registry
+
+    def delayed_registry(path: str | Path) -> dict[str, fact_probes.Probe]:
+        probes = load_registry(path)
+        clock.write_text((start + timedelta(seconds=30)).isoformat(), encoding="utf-8")
+        return probes
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        with monkeypatch.context() as patch:
+            patch.setattr(provenance, "load_registry", delayed_registry)
+            first = provenance.observe_fact_memory(store, probe_id="drink", writer="server")
+        assert first["recorded"] is False and first["error"] == "probe measurement failed", first
+
+        reading.write_text("coffee\n", encoding="utf-8")
+        clock.write_text((start + timedelta(seconds=60)).isoformat(), encoding="utf-8")
+        retry = provenance.observe_fact_memory(store, probe_id="drink", writer="server")
+        assert retry["recorded"] is False and "less than 60 s" in retry["error"], retry
+
+        clock.write_text((start + timedelta(seconds=90)).isoformat(), encoding="utf-8")
+        admitted = provenance.observe_fact_memory(store, probe_id="drink", writer="server")
+        assert admitted["recorded"] is True, admitted
+
+
+def test_a_fact_probe_uses_the_settings_from_request_state(
+    lite_env: dict[str, str],  # noqa: F811 (the imported fixture, by name)
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#fact-tools-bind-request-settings-before-worker"""
+    registry_key = "RECALL_PROBE_REGISTRY"
+    monkeypatch.delenv(registry_key, raising=False)
+    reading = tmp_path / "drink.txt"
+    reading.write_text("coffee\n", encoding="utf-8")
+    registry = str(_registry(tmp_path, reading))
+    env = {**lite_env, registry_key: registry}
+
+    async def body(state: dict[str, Any], call: Callable[..., Any]) -> None:
+        assert state["settings"].env[registry_key] == registry
+
+        async def request() -> str:
+            assert registry_key not in runtime_environment()
+            return await call("recall_observe_fact", probe="drink")
+
+        raw = await asyncio.create_task(request(), context=Context())
+        assert not raw.startswith("RAISED "), raw
+        observed = json.loads(raw)
+        assert observed["recorded"] is True, observed
+        assert observed["observation"]["value"] == "coffee", observed
+
+    _serve(env, body)
+
+
+def test_an_invalid_probe_registry_is_refused_without_recording(
+    lite_env: dict[str, str], tmp_path: Path  # noqa: F811 (the imported fixture, by name)
+) -> None:
+    """red_proofs.toml#probe-registry-validates-before-coercion"""
+    reading = tmp_path / "drink.txt"
+    reading.write_text("coffee\n", encoding="utf-8")
+    registry = _registry(tmp_path, reading)
+    valid_registry = registry.read_bytes()
+    env = {**lite_env, "RECALL_PROBE_REGISTRY": str(registry)}
+
+    async def body(state: dict[str, Any], call: Callable[..., Any]) -> None:
+        invalid_registries = (
+            (valid_registry + b"context = 1\n", "context"),
+            (b"\xff", "cannot be read"),
+        )
+        for contents, error in invalid_registries:
+            registry.write_bytes(contents)
+            raw = await call("recall_observe_fact", probe="drink")
+            assert not raw.startswith("RAISED "), raw
+            answer = json.loads(raw)
+            assert answer["recorded"] is False and answer["probe"] == "drink", answer
+            assert error in answer["error"], answer
+            assert provenance._fact_backends(state["store"])[2].rows() == ()
+
+    _serve(env, body)
+
+
+def test_a_probe_context_with_unsupported_values_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#observation-probe-context-requires-canonical-values"""
+    reading = tmp_path / "drink.txt"
+    reading.write_text("coffee\n", encoding="utf-8")
+    registry = _registry(tmp_path, reading)
+    with registry.open("a", encoding="utf-8") as file:
+        file.write("context = { nested = { day = 2000-01-01 } }\n")
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(registry))
+
+    with pytest.raises(fact_probes.ProbeError, match="context must contain canonical provenance data"):
+        fact_probes.load_registry(registry)
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        assert provenance.observe_fact_memory(store, probe_id="drink", writer="server") == {
+            "recorded": False,
+            "probe": "drink",
+            "error": "probe 'drink': context must contain canonical provenance data",
+        }
+        assert provenance._fact_backends(store)[2].rows() == ()
+
+
+@pytest.mark.parametrize(
+    "reading",
+    ['{"caf\\u00e9": 1, "cafe\\u0301": 2}', '{"city": NaN}', '{"city": 1e999}', '"\\ud800"'],
+    ids=["twin-keys", "nan", "infinity", "lone-surrogate"],
+)
+def test_a_probe_value_the_store_cannot_hold_is_refused_not_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reading: str,
+) -> None:
+    """The tool answers `recorded: false` for such a reading, as it does for one it cannot parse.
+
+    Red proof: red_proofs.toml#observation-probe-value-raises-from-the-tool
+    """
+    output = tmp_path / "drink.json"
+    output.write_text(f'{{"drink": {reading}}}', encoding="utf-8")
+    registry = _registry(tmp_path, output)
+    text = registry.read_text(encoding="utf-8")
+    registry.write_text(
+        text.replace('parser = "exact"', 'parser = "json_pointer"\npointer = "/drink"'), encoding="utf-8",
+    )
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(registry))
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        answer: object
+        try:
+            answer = provenance.observe_fact_memory(store, probe_id="drink", writer="server")
+        except ValueError as exc:
+            answer = exc
+        assert answer == {"recorded": False, "probe": "drink", "error": "probe measurement failed"}
+        assert provenance._fact_backends(store)[2].rows() == ()
+
+
+def test_an_unreadable_probe_registry_has_a_stable_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#observation-probe-registry-read-refusal-is-stable"""
+    registry = tmp_path / "probes.toml"
+    registry.write_bytes(b"\xff")
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(registry))
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        assert provenance.observe_fact_memory(store, probe_id="drink", writer="server") == {
+            "recorded": False,
+            "probe": "drink",
+            "error": "probe registry cannot be read",
+        }
+        assert provenance._fact_backends(store)[2].rows() == ()
+
+
+def test_a_fact_probe_refusal_sanitizes_internal_diagnostics(
+    lite_env: dict[str, str],  # noqa: F811 (the imported fixture, by name)
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#fact-probe-refusal-sanitizes-internal-diagnostics"""
+    reading = tmp_path / "drink.txt"
+    reading.write_text("coffee\n", encoding="utf-8")
+    env = {**lite_env, "RECALL_PROBE_REGISTRY": str(_registry(tmp_path, reading))}
+
+    def fail_capture(*args: Any, **kwargs: Any) -> None:
+        raise provenance.ProbeError("synthetic backend diagnostic")
+
+    monkeypatch.setattr(provenance, "capture", fail_capture)
+
+    async def body(state: dict[str, Any], call: Callable[..., Any]) -> None:
+        raw = await call("recall_observe_fact", probe="drink")
+        assert not raw.startswith("RAISED "), raw
+        assert json.loads(raw) == {
+            "recorded": False,
+            "probe": "drink",
+            "error": "probe measurement failed",
         }
         assert provenance._fact_backends(state["store"])[2].rows() == ()
 

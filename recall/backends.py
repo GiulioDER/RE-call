@@ -103,11 +103,18 @@ def lite_command_refusal(args: Namespace) -> str | None:
             source = "--migration-dsn names, else RECALL_MIGRATION_DSN"
     else:
         dsn = getattr(args, "dsn", None)
+        if command == "setup" and not is_lite_dsn(dsn):
+            dsn = getattr(args, "migration_dsn", None)
+            source = "--migration-dsn names, else RECALL_MIGRATION_DSN"
     if not is_lite_dsn(dsn):
         return None
     if command == "schema":
         if getattr(args, "schema_cmd", None) == "compact":
-            reason = "A lite file has no tables to repack; `recall forget --vacuum` reclaims and zeroes its freed bytes."
+            reason = (
+                "A lite store has no standalone compaction command. When you intend to erase sources, "
+                "add `--vacuum` to `recall forget` to compact the file afterward. "
+                "Lite erasure already zeroes freed bytes."
+            )
         else:
             reason = "A lite file has no migrations; `recall doctor` reports its state."
     elif command == "lint":

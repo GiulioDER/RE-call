@@ -9,7 +9,18 @@ from recall.derived_block import has_legacy_derived_block
 from recall.document import parse_document
 from recall.embeddings import Embedder, embedding_profile
 from recall.extraction import STRUCTURED_DOCUMENT_VERSION
-from recall.frontmatter import RECORD_KEY, legacy_pairing_differs
+from recall.frontmatter import (
+    RECORD_KEY,
+    SUPERSEDES,
+    legacy_pairing_differs,
+    reference_path_key,
+    supersedes_targets,
+)
+from recall.rule_scope import RULE_SCOPE_KEY, SCOPE_KEY
+
+#: The version of the rules that derive chunk metadata from a document. The reuse check in
+#: `recall.generation_source_build` stamps and compares it.
+METADATA_RULE_VERSION = "rule-scope-2026-12-16"
 
 
 def _body_derivation_hash(raw: str, content_hash: str) -> str:
@@ -33,8 +44,10 @@ def _body_derivation_hash(raw: str, content_hash: str) -> str:
 
     The same narrow trigger carries the `recall_record` parser (2026-10-21): a memo declaring one
     re-derives once, so a memo written with a record before this parser was installed gains it
-    on the next run instead of being skipped as unchanged. The generation path's equivalent is
-    `recall.generations._metadata_rules_accepted`.
+    on the next run instead of being skipped as unchanged. It carries the `scope` parser
+    (2026-12-16) in the same way, and the reading of `supersedes` (#1766, 2026-12-10) for a memo
+    that names two files of one name in different folders. The generation path's equivalent is
+    `recall.generation_source_build._metadata_rules_accepted`.
     """
     if legacy_pairing_differs(raw):
         content_hash = hashlib.sha256(
@@ -42,6 +55,10 @@ def _body_derivation_hash(raw: str, content_hash: str) -> str:
         ).hexdigest()
     if _declares_record(raw):
         content_hash = hashlib.sha256(f"{content_hash}\x00recall-record-2026-10-21".encode()).hexdigest()
+    if _declares_scope(raw):
+        content_hash = hashlib.sha256(f"{content_hash}\x00rule-scope-2026-12-16".encode()).hexdigest()
+    if _supersedes_namesakes(raw):
+        content_hash = hashlib.sha256(f"{content_hash}\x00supersedes-path-2026-12-10".encode()).hexdigest()
     # Unchanged bytes can still carry chunks made before legacy blocks were excluded.
     if has_legacy_derived_block(raw):
         content_hash = hashlib.sha256(f"{content_hash}\x00derived-evidence-2026-11-01".encode()).hexdigest()
@@ -52,6 +69,26 @@ def _declares_record(raw: str) -> bool:
     """Whether the front matter declares `recall_record`. A substring test first: this runs on
     every file of every run, and a full parse of files that cannot match would be waste."""
     return RECORD_KEY in raw and RECORD_KEY in parse_document(raw).meta
+
+
+def _declares_scope(raw: str) -> bool:
+    """Whether the front matter declares a top-level `scope`, valid or not: the parser keeps a
+    marker for a malformed one. The substring test comes first, as in `_declares_record`."""
+    return SCOPE_KEY in raw and RULE_SCOPE_KEY in parse_document(raw).meta
+
+
+def _supersedes_namesakes(raw: str) -> bool:
+    """Whether two `supersedes` references share a file name, as `a/notes.md` and `b/notes.md` do.
+
+    Until #1766 such references were compared by file name alone, so every one after the first was
+    dropped. No other memo lost a reference, so no other one is read again. Older changes to the
+    reading of `supersedes` and `recall_record` need no term here: `STRUCTURED_DOCUMENT_VERSION`
+    moved after them (2026-11-01), and that re-indexed every file.
+    """
+    if SUPERSEDES not in raw:
+        return False
+    targets = supersedes_targets(parse_document(raw).meta.get(SUPERSEDES))
+    return len({reference_path_key(target).rpartition("/")[2] for target in targets}) < len(targets)
 
 
 def _index_fingerprint(

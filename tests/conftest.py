@@ -477,6 +477,13 @@ def db_unreachable_reason() -> str:
 requires_db = pytest.mark.skipif(not _db_available(), reason=db_unreachable_reason())
 
 
+def sparse_vector(text: str, weights: dict[int, float]) -> tuple[str, dict[int, float]]:
+    """What `upsert_sparse` takes for a chunk whose stored text is `text`."""
+    from recall.types import source_content_digest
+
+    return source_content_digest(text), weights
+
+
 def require_db() -> None:
     """Skip the calling test unless the database is reachable.
 

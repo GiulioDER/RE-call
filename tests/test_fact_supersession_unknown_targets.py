@@ -9,8 +9,12 @@ in the test's own assertion.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
+from recall import fact_projection
 from recall.fact_projection import fact_supersession
 from recall.provenance_controller import (
     CONTROLLER_SCHEMA_VERSION,
@@ -67,3 +71,23 @@ def test_a_repeated_and_an_unknown_target_leave_the_known_one_hidden() -> None:
         observed = f"{type(exc).__name__}: {exc}"
 
     assert observed == {"rome": (), "paris": ((EARLIEST, LATEST),)}
+
+
+def test_a_withdrawal_pairs_a_superseded_event_by_the_named_suffix(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#fact-ledger-withdrawal-hard-codes-the-event-suffix"""
+    monkeypatch.setattr(fact_projection, "SUPERSESSION_EVENT_SUFFIX", "_renamed", raising=False)
+    paris = _fact("Paris")
+    erased = replace(
+        _assertion("rome", _fact("Rome"), (fact_identity(paris),), NOW + timedelta(seconds=1)), fact=None
+    )
+    events = [
+        _assertion("paris", paris, (), NOW),
+        erased,
+        replace(erased, event_id="rome_renamed", event_type="superseded", fact_id=None,
+                request_id=erased.request_id + fact_projection.SUPERSESSION_REQUEST_SUFFIX),
+        replace(erased, event_id="withdrawn-rome", event_type="withdrawn", fact_id=None,
+                request_id=fact_projection.WITHDRAWAL_REQUEST_PREFIX + "rome",
+                decision_code=DecisionCode.WITHDRAWN, created_at=NOW + timedelta(seconds=2)),
+    ]
+
+    assert fact_supersession(events).hidden.get("paris") == ()

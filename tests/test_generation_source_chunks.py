@@ -81,7 +81,7 @@ def test_a_table_source_is_chunked_by_rows_with_every_stamp() -> None:
     assert chunks[3].metadata == {
         "media_type": "text/csv",
         "project": "demo",
-        "metadata_rule_version": "recall-record-2026-10-21",
+        "metadata_rule_version": "rule-scope-2026-12-16",
         "sheet": "s1",
         "table_headers": ["item", "cost"],
         "numeric_values": ["4"],

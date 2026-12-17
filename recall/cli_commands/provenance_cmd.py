@@ -62,8 +62,10 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         help="rebuild the materialized current facts from the fact ledger",
         description=(
             "Rebuild the tenant's materialized current facts (recall.fact_current) from its "
-            "immutable fact ledger. They are derived state: a read replays the ledger whenever "
-            "they lag it, so this changes how fast a read is answered, never what it answers. "
+            "immutable fact ledger. They are derived state. A read replays the ledger whenever "
+            "they lag it, so filing missing events changes only how fast a read is answered. A read does "
+            "not notice a row filed wrongly (by an older build, or by an edit): such a row can give a "
+            "wrong answer, which --check --verify reports and a rebuild corrects. "
             "--check reports without writing. --reconcile materializes only the events the tables lack. "
             "On PostgreSQL it repairs derived rows directly in bounded batches while preserving the "
             "materialization outbox's delivery state. --check --verify "
@@ -90,7 +92,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
             "naming them are deleted. Nothing is listed by `recall_current_facts` afterwards. Chunks are not touched; "
             "forget their sources too. IRREVERSIBLE. Without --yes it only previews the counts. "
             "On PostgreSQL it runs through the controller role (RECALL_FACT_WRITE_DSN) and dead row "
-            "versions stay until VACUUM; WAL, replicas and backups are the operator's to manage. "
+            "versions stay until VACUUM; WAL, replicas and backups are the operator's to manage. It waits "
+            "up to 300 seconds for the tenant's fact applications and other erasures to end. "
             "On a lite store the freed bytes are zeroed in the file and its write-ahead log."
         ),
     )
@@ -353,6 +356,26 @@ def _current_lite(
         return listing_from_current_view(project_current(history, instant), history, instant, None)
 
 
+def _require_sqlite_ledger(path: Path) -> None:
+    """Refuse a path that holds no fact ledger: opening one there creates it, and it lists no fact."""
+    import sqlite3
+
+    from recall.fact_ledger import FACT_LEDGER_TABLE
+
+    if not path.exists():
+        raise SystemExit(f"provenance current: {path} does not exist; nothing was read or created")
+    try:
+        # Not `mode=ro`, which cannot read a file whose last writer was killed in a transaction.
+        with closing(sqlite3.connect(path)) as conn:
+            found = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (FACT_LEDGER_TABLE,)
+            ).fetchone()
+    except sqlite3.Error as exc:
+        raise SystemExit(f"provenance current: cannot read {path}: {exc}") from None
+    if found is None:
+        raise SystemExit(f"provenance current: {path} holds no fact ledger; none was created")
+
+
 def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
     """`recall provenance current`: the tenant's current facts, read from its ledger alone."""
     from recall.fact_ledger import PostgresFactLedger, SQLiteFactLedger
@@ -374,6 +397,7 @@ def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
         else datetime.now(UTC)
     )
     if args.sqlite_path:
+        _require_sqlite_ledger(Path(args.sqlite_path))
         with SQLiteFactLedger(args.sqlite_path, tenant_id=args.tenant) as ledger:
             listing = current_fact_listing(ledger, args.tenant, instant, None)
     elif lite:
@@ -514,7 +538,7 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
     """`recall provenance erase`: redact every fact value of the tenant (`recall.fact_redaction`)."""
     import sqlite3
 
-    from recall.fact_ledger import FACT_LEDGER_TABLE
+    from recall.fact_ledger import FACT_LEDGER_TABLE, PostgresFactLedger, PostgresMaterializationOutbox
     from recall.fact_redaction import (
         TENANT_ERASE_WRITER,
         LiteFactRedactor,
@@ -531,6 +555,8 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
             "events_rewritten": report.events_rewritten,
             "cards_redacted": report.cards_redacted,
             "receipts_deleted": report.receipts_deleted,
+            # A preview does not read the queue, and 0 would say that it did.
+            **({} if dry_run else {"deliveries_dropped": report.deliveries_dropped}),
             "redaction_id": report.redaction_id,
             **({"warning": warning} if warning else {}),
         }, ensure_ascii=False, indent=2, sort_keys=True))
@@ -544,7 +570,7 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
                 report = preview_lite_redaction(conn, args.tenant, snapshot_tables)
             emit(report, dry_run=True)
             return
-        if FACT_LEDGER_TABLE not in tables:
+        if not tables & {FACT_LEDGER_TABLE, PostgresMaterializationOutbox.TABLE}:
             emit(RedactionReport(), dry_run=False)
             return
         with _open_lite(args, int(meta["dim"])) as store:
@@ -577,7 +603,10 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
     if not args.yes:
         emit(pg.preview(), dry_run=True)
         return
-    emit(pg.redact(everything=True, reason="tenant_erase", writer=TENANT_ERASE_WRITER), dry_run=False)
+    # As a forget does: an application that checked its cards before this would append their value after it.
+    with PostgresFactLedger(ledger_dsn, tenant_id=args.tenant).erasure_lock(shared=False):
+        report = pg.redact(everything=True, reason="tenant_erase", writer=TENANT_ERASE_WRITER)
+    emit(report, dry_run=False)
 
 
 def _print_applied(

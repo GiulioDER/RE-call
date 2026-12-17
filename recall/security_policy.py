@@ -73,7 +73,8 @@ _CLEARANCE_ORDER: dict[Classification, int] = {
 }
 #: The word that makes a name a credential. `pgpassword` because libpq's own variable has no
 #: separator before the word (`PGPASSWORD=`), so the prefix rule below never reached it.
-_CREDENTIAL_WORD = r"(?:api[_ -]?key|token|secret|pgpassword|password)"
+#: `/etc/passwd:` and `/usr/bin/passwd:` name the file and the command, not a credential.
+_CREDENTIAL_WORD = r"(?:api[_ -]?key|token|secret|pgpassword|password|(?<!/etc/|/bin/)passwd)"
 #: A credential name: the word with an optional prefix (`OPENAI_API_KEY`, `DB_PASSWORD`: `_` is a
 #: word character, so a bare `\b` never matched inside one) and an optional suffix from a closed
 #: list that must END in key, token, secret or value (`AWS_SECRET_ACCESS_KEY`), or `_id`
@@ -95,15 +96,42 @@ _CREDENTIAL_NAME_START = r"(?:[a-z0-9]+_)*" + _CREDENTIAL_WORD + _CREDENTIAL_SUF
 #: match of its own can begin.
 _VALUE_CHAR = r"(?:(?!(?<!\w)" + _CREDENTIAL_NAME + r"[\"']?\s*[:=])[^\s,;])"
 _QUOTED = r"(?:\"[^\"\n]*\"|'[^'\n]*')"
+#: A value may start with `,` or `;` (`password=,x`), but the same character ends an EMPTY field,
+#: so it counts only when a value follows it: not a blank (`f(token=, x)`, an INI `; comment`), a
+#: closing quote or bracket, or the next field's name (`Password=;Server=db`, while `==` is base64
+#: padding). A comma with a blank on both sides stands where the value does (`secret: , x`).
+_LEADING_DELIMITER = (
+    r"(?:[ \t]*+[,;]++|[ \t]++,[ \t]++)"
+    r"(?!\Z|[\s,;)\]}>\\`|]|[\"'](?!\w)|[\"']?[\w.-]{1,64}[\"']?[ \t]*[:=](?!=))"
+)
+
+
+def credential_value(run: str) -> str:
+    """The pattern of a whole credential value whose ordinary characters the pattern `run` matches.
+
+    For a redactor that keeps names and a value alphabet of its own but must end a value where the
+    `secret` rule does: it reads a value that starts with `,` or `;`, and one that follows an empty
+    assignment (`token=secret=;x`). Match it straight after the separator.
+    """
+    return rf"(?:{_LEADING_DELIMITER})?(?:{run})(?:(?<==){_LEADING_DELIMITER}(?:{run}))*+"
+
+
+#: A value that is itself an empty assignment (`token=secret=`), on the label's own line so that
+#: nested empty YAML keys stay. Only the last link of a chain is empty: one followed by a value,
+#: on the next line included, is matched on its own together with that value.
+_EMPTY_ASSIGNMENT = (
+    r"[ \t]*+" + _CREDENTIAL_NAME + r"[\"']?[ \t]*+[:=](?!\s*+[^\s,;]|" + _LEADING_DELIMITER + r")"
+)
 _SECRET_PATTERN = (
-    r"(?i)(?:\b" + _CREDENTIAL_NAME_START + r"[\"']?\s*[:=]\s*"
+    r"(?i)(?:\b" + _CREDENTIAL_NAME_START + r"[\"']?\s*[:=](?:" + _EMPTY_ASSIGNMENT
+    + r"|(?:" + _LEADING_DELIMITER + r"|\s*)"
     # A value that STARTS with a quote is a run of closed quoted segments and ordinary
     # characters (`TOKEN="abc"'def'` is abcdef to a shell). Any other value is the old unquoted
     # run: a quote after it is the closing quote of the string it sits in
     # (`"content": "set TOKEN=abc",`), and pairing that with the next field's quote would erase
     # the fields that follow.
     + r"(?:" + _QUOTED + r"(?:" + _QUOTED + r"|(?![\"'])" + _VALUE_CHAR + r")*" + _VALUE_CHAR + r"*"
-    + r"|" + _VALUE_CHAR + r"+)"
+    + r"|" + _VALUE_CHAR + r"+))"
     # A bare bearer value is redacted only when it is token shaped: 16 or more token characters,
     # at least one a digit. "The bearer of bad news" is prose, and a redaction cannot be undone
     # in the stored text. Accepted: a 16+ character hyphenated phrase with a digit after
@@ -226,6 +254,11 @@ def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
     yield from _userinfo_spans(text)
 
 
+def contains_credential(text: str) -> bool:
+    """Whether the `secret` redaction rule would hide anything in `text`."""
+    return any(start < end for start, end in _secret_spans(text))
+
+
 #: A date a phone must not swallow: dash-joined year, month and day, years 1000 to 2999 (owner,
 #: 2026-12-12). A 4-2-4 group such as `0201-12-1234` is no date, so it stays a phone.
 _ISO_DATE = re.compile(r"(?<!\d)[12]\d{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)")
@@ -246,10 +279,17 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: older rule stored: it reaches every reuse check through `build_digest`, and the read side
 #: `digest` stays, so chunks already stored remain readable until they are rebuilt.
 #: 2: the phone rule keeps dates, the secret rule reads any authorization scheme and URI userinfo.
-_REDACTION_RULES_VERSION = 2
-_EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+#: 3: the secret rule reads `passwd`, a value starting with `,` or `;`, and an empty assignment
+#: as a value.
+_REDACTION_RULES_VERSION = 3
+#: The last alternative steps over a whole run of address characters that holds no address, so each
+#: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
+#: at the first word character of its run, or right where the previous address ended inside it.
+_EMAIL = re.compile(
+    r"(?:(?<=\w)|[.+-]*+(?=\w))([\w.+-]++@[\w.-]+\.[A-Za-z]{2,}\b)|[\w.+-]++"
+)
 _REDACTIONS: dict[str, Callable[[str], Iterator[tuple[int, int]]]] = {
-    "email": lambda text: (match.span() for match in _EMAIL.finditer(text)),
+    "email": lambda text: (match.span(1) for match in _EMAIL.finditer(text) if match[1]),
     "phone": _phone_spans,
     "secret": _secret_spans,
 }
@@ -574,6 +614,8 @@ __all__ = [
     "SOURCE_POLICY_ENV",
     "SourceSecurityPolicy",
     "access_context_from_environment",
+    "contains_credential",
+    "credential_value",
     "load_source_policy",
     "source_policy_configured",
     "splice_spans",

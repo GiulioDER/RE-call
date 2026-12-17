@@ -21,3 +21,4 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 ## Gotchas
 
 - A hook returns 0 whatever happens, so a broken hook is silent in the client; the tests are where it shows.
+- The write-time hook prints a memo's scope as a `Scope:` line above its text. The two tests that read it from a store, in `tests/test_write_time_legacy_store.py`, skip without `RECALL_TEST_DSN`.

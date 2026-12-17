@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import threading
 import time
+from uuid import uuid4
 
 import psycopg
 import pytest
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from recall.pool import TENANT_GUC, SharedPool, TenantContextLeak
 from tests.conftest import TEST_DSN, requires_db
@@ -255,6 +257,34 @@ class TestConnectionsAreActuallyReused:
             f"pool churned: {len(set(pids))} distinct backends for 10 operations "
             f"against a max_size={pool.max_size} pool"
         )
+
+    def test_a_pooled_connection_outlives_the_servers_idle_session_timeout(self) -> None:
+        """A quiet period longer than the role's `idle_session_timeout` must not kill the pool.
+
+        The second checkout has to be served by the same backend: a timeout that still fired would
+        hand out a dead connection. Red proof: `red_proofs.toml#shared-pool-idle-session-timeout`.
+        """
+        role = f"recall_idle_pool_{uuid4().hex[:12]}"
+        with psycopg.connect(TEST_DSN, autocommit=True) as admin:
+            admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'probe'")
+            admin.execute(f"ALTER ROLE {role} SET idle_session_timeout = '1s'")
+        params = {**conninfo_to_dict(TEST_DSN), "user": role, "password": "probe"}
+        idle = SharedPool(make_conninfo(**params), min_size=1, max_size=1)
+        try:
+            with idle.tenant_transaction("acme") as conn:
+                before = conn.info.backend_pid
+            time.sleep(2.5)
+            with psycopg.connect(TEST_DSN, autocommit=True) as admin:
+                alive = admin.execute(
+                    "SELECT pid FROM pg_stat_activity WHERE usename = %s", (role,)
+                ).fetchall()
+            assert alive == [(before,)], "the server closed the pooled connection while it was idle"
+            with idle.tenant_transaction("acme") as conn:
+                assert conn.info.backend_pid == before
+        finally:
+            idle.close()
+            with psycopg.connect(TEST_DSN, autocommit=True) as admin:
+                admin.execute(f"DROP ROLE IF EXISTS {role}")
 
     def test_the_pool_does_not_report_bad_returns(self, pool: SharedPool) -> None:
         """`returns_bad` is the direct signal: it counts connections destroyed on return.

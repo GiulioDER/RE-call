@@ -16,6 +16,21 @@ from recall.types import Chunk
 
 _T = TypeVar("_T")
 
+#: Rows per round trip of a whole corpus scan that leaves the text out (`textless_chunk_rows`).
+TEXTLESS_BATCH_SIZE = 1000
+
+
+def textless_chunk_rows(store: object) -> Iterator[tuple[Chunk, datetime | None]] | None:
+    """Every chunk of `store` without its text, beside the instant it was first indexed.
+
+    None when the store has no such reader; what to read instead is the caller's decision.
+    """
+    reader = getattr(store, "_iter_chunks_with_times", None)
+    if not callable(reader):
+        return None
+    rows: Iterator[tuple[Chunk, datetime | None]] = reader(TEXTLESS_BATCH_SIZE, include_text=False)
+    return rows
+
 
 def _wanted_chunk_ids(chunk_ids: Sequence[str]) -> list[str]:
     """Validate a batch of chunk ids and return them deduplicated in request order."""

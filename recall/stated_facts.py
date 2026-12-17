@@ -39,9 +39,10 @@ from recall.provenance_controller import (
     STATED_WRITER,
     DecisionCode,
     ProvenanceController,
-    erasure_lock_for,
     fact_identity,
 )
+from recall.provenance_ledger import application_lock_for
+from recall.store_chunks import textless_chunk_rows
 from recall.types import AtomicFact, Chunk, EvidenceCard
 from recall.uploads import (  # the source-location helpers, shared with dependency invalidation
     _fold,
@@ -351,8 +352,8 @@ def _admitted_memos(store: Any, rule: StatingRule) -> list[tuple[str, Chunk]]:
     chosen: dict[str, tuple[int, str, Chunk]] = {}
     # Nothing here reads chunk text, so a store that can leave it out does: this runs after every
     # index write and reads every row of the corpus.
-    reader = getattr(store, "_iter_chunks_with_times", None)
-    chunks = (c for c, _t in reader(1000, include_text=False)) if callable(reader) else store.iter_chunks()
+    rows = textless_chunk_rows(store)
+    chunks = store.iter_chunks() if rows is None else (c for c, _t in rows)
     for chunk in chunks:
         metadata = chunk.metadata or {}
         graph = metadata.get(GRAPH_KEY)
@@ -411,14 +412,14 @@ def _fact_stores(store: Any, write_env: Mapping[str, str] | None = None) -> tupl
         from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
 
         return LiteFactLedger(store), LiteEvidenceCardStore(store)
-    from recall.fact_retraction import _public_fact_dsn, fact_ledger_for
+    from recall.fact_retraction import _public_fact_dsn, fact_backend_for, fact_ledger_for
     from recall.provenance_cards import PostgresEvidenceCardStore
 
     ledger = fact_ledger_for(store, write_env)
     if ledger is None:
         raise TypeError("stated facts require a PostgreSQL fact ledger")
     card_dsn = _public_fact_dsn(store.dsn) if ledger.dsn != store.dsn else store.dsn
-    return ledger, PostgresEvidenceCardStore(card_dsn, tenant_id=store.tenant)
+    return ledger, fact_backend_for(store, PostgresEvidenceCardStore, card_dsn)
 
 
 def _current_request_ids(events: Sequence[Any]) -> tuple[set[str], set[str]]:
@@ -529,7 +530,7 @@ def _reconcile(store: Any, rule: StatingRule, write_env: Mapping[str, str] | Non
         batch = carry + todo[taken:taken + _STATED_LOCK_CHUNK - len(carry)]
         taken += len(batch) - len(carry)
         try:
-            with erasure_lock_for(ledger, shared=True):
+            with application_lock_for(ledger):
                 deadline = time.monotonic() + _STATED_LOCK_SECONDS
                 batch_dropped, carry = _record_statements(
                     store, generation_id, report, ledger, card_store, batch, cards, source_of, deadline

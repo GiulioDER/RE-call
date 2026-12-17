@@ -7,12 +7,14 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
 
 from recall.cli import main as cli_main
+from recall.fact_current import PostgresTables
 from recall.schema import (
     CONTROL_PLANE_READ_TABLES,
     CONTROL_PLANE_SEQUENCES,
@@ -69,7 +71,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 39)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 43)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
@@ -98,6 +100,10 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     assert migrations[35].concurrent_index == "recall_chunks_v1_source_ordinal_uidx"  # 0036
     assert migrations[36].transactional  # 0037_fact_observations
     assert migrations[37].concurrent_index == "__RECALL_TABLE___tenant_indexed_at_idx"  # 0038
+    assert migrations[38].transactional  # 0039_fact_probe_reservations
+    assert migrations[39].concurrent_index == "recall_fact_observations_probe_cooldown_idx"  # 0040
+    assert migrations[40].concurrent_index == "recall_fact_current_instant_idx"  # 0041
+    assert migrations[41].transactional  # 0042_outbox_snapshot_follows_ledger
     assert len({m.checksum for m in migrations}) == len(migrations)
 
 
@@ -814,7 +820,7 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
         applied = apply_migrations(dsn, table="chunks", dim=DIM)
         assert [migration.version for migration in applied] == [
             "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035",
-            "0036", "0037", "0038",
+            "0036", "0037", "0038", "0039", "0040", "0041", "0042",
         ]
 
         with psycopg.connect(dsn, autocommit=True) as conn:
@@ -838,9 +844,9 @@ def test_0029_lands_last_on_a_database_already_at_0033(monkeypatch):
     """A database migrated to 0033 before 0029 existed (PR 950 held the number) takes it last.
 
     Master shipped 0030 to 0033 while 0029 was unmerged, so a database built then has every
-    migration but 0029. Invariants: the upgrade applies 0029 alone; it keeps 0032's `withdrawn`
-    event type (0029 replaces the ledger's trigger functions, never its constraints); and on that
-    database a tenant erase of an asserted, then withdrawn, fact renames the withdrawal with its
+    migration but 0029. Invariants: the upgrade applies 0029, and 0042, which needs it; it keeps
+    0032's `withdrawn` event type (0029 replaces the ledger's trigger functions, never its
+    constraints); and on that database a tenant erase of an asserted, then withdrawn, fact renames the withdrawal with its
     assertion, so the withdrawal still names a ledger event.
 
     Red proof, 2026-10-24 on the remote test host, each mutation alone with its checksum updated,
@@ -861,7 +867,7 @@ def test_0029_lands_last_on_a_database_already_at_0033(monkeypatch):
     from recall.types import AtomicFact
     from tests.fact_fixtures import NOW, evidence_card
 
-    without = tuple(m for m in load_migrations() if m.version != "0029")
+    without = tuple(m for m in load_migrations() if m.version not in ("0029", "0042"))
     tenant = "gap-" + uuid.uuid4().hex[:10]
     with _fresh_database(prefix="gap0029_") as dsn:
         monkeypatch.setattr(schema_module, "load_migrations", lambda: without)
@@ -869,7 +875,7 @@ def test_0029_lands_last_on_a_database_already_at_0033(monkeypatch):
         monkeypatch.undo()
 
         applied = apply_migrations(dsn, table="chunks", dim=DIM)
-        assert [migration.version for migration in applied] == ["0029"]
+        assert [migration.version for migration in applied] == ["0029", "0042"]
         with psycopg.connect(dsn, autocommit=True) as conn:
             row = conn.execute(
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
@@ -934,6 +940,49 @@ def test_the_ledger_order_index_serves_the_replay_without_a_sort():
                 "WHERE tenant_id = 'probe' ORDER BY created_at, event_id"
             ).fetchall())
         assert "recall_fact_ledger_order_idx" in plan and "Sort" not in plan, plan
+
+
+@requires_db
+def test_the_current_facts_read_is_bounded_by_the_intervals_end():
+    """Migration 0041 lets `PostgresTables.intervals_at` skip the intervals that closed before the
+    instant it reads: the index exists and is valid on a database migrated to head, and the plan of
+    the statement the read issues bounds `valid_until` in that index.
+    """
+
+    class Explaining:
+        """A connection that keeps the plan of every statement executed through it."""
+
+        def __init__(self, conn):
+            self.conn = conn
+            self.plans = []
+
+        def execute(self, sql, params=()):
+            steps = self.conn.execute(f"EXPLAIN {sql}", params).fetchall()
+            self.plans.append("\n".join(str(step[0]) for step in steps))
+            return self.conn.execute(sql, params)
+
+    with _fresh_database(prefix="instantidx_") as dsn:
+        apply_migrations(dsn, table="chunks", dim=DIM)
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            row = conn.execute(
+                "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                "WHERE c.relname = 'recall_fact_current_instant_idx'"
+            ).fetchone()
+            assert row is not None and row[0], "migration 0041 left no valid recall_fact_current_instant_idx"
+            conn.execute(
+                "INSERT INTO recall_fact_current "
+                "(tenant_id, conflict_key, valid_from, valid_until, event_id, fact_id) "
+                "SELECT 'probe', 'key-' || n, timestamptz '2020-01-01' + n * interval '1 hour', "
+                "timestamptz '2020-01-01' + (n + 1) * interval '1 hour', 'event-' || n, 'fact-' || n "
+                "FROM generate_series(1, 5000) AS n"
+            )
+            conn.execute("ANALYZE recall_fact_current")
+            explaining = Explaining(conn)
+            assert PostgresTables(explaining, "probe").intervals_at(datetime(2026, 1, 1, tzinfo=UTC)) == []
+        [plan] = explaining.plans
+        assert re.search(
+            r"recall_fact_current_instant_idx.*\n\s*Index Cond: \(.*tenant_id = .*valid_until > ", plan
+        ), plan
 
 
 @requires_db
@@ -1054,7 +1103,7 @@ def test_generated_serving_grants_support_sparse_operations_and_erasure(make_sto
     Red target: a6051cac5's serving_grants omits recall_sparse_v1, so the first sparse write
     reaches the assertion naming the missing grant. The role is neither owner nor BYPASSRLS.
     """
-    from tests.conftest import role_is_unprivileged
+    from tests.conftest import role_is_unprivileged, sparse_vector
     from tests.test_fact_rebuild_writer_cca_981 import database_role
 
     with psycopg.connect(TEST_DSN, autocommit=True) as conn:
@@ -1074,18 +1123,18 @@ def test_generated_serving_grants_support_sparse_operations_and_erasure(make_sto
         other.upsert(
             [Chunk(id="one", source=source, text="other tenant", metadata={})], [[1.0] * DIM]
         )
-        other.upsert_sparse(profile, {"one": {9: 100.0}})
+        other.upsert_sparse(profile, {"one": sparse_vector("other tenant", {9: 100.0})})
 
         with database_role(lambda name: serving_grants(name, table=owner.table)) as role:
             assert role_is_unprivileged(role.dsn)
             try:
                 with PgVectorStore(role.dsn, dim=DIM, table=owner.table) as serving:
                     serving.check_schema()
-                    assert serving.upsert_sparse(profile, {"one": {7: 1.0}}) == 1
+                    assert serving.upsert_sparse(profile, {"one": sparse_vector("owned", {7: 1.0})}) == 1
                     assert serving.sparse_row_count(profile) == 1
                     hits = serving.query_learned_sparse({7: 1.0}, k=5, profile_id=profile)
                     assert [(hit.chunk.id, hit.chunk.text) for hit in hits] == [("one", "owned")]
-                    assert serving.upsert_sparse(profile, {"one": {9: 2.0}}) == 1
+                    assert serving.upsert_sparse(profile, {"one": sparse_vector("owned", {9: 2.0})}) == 1
                     assert serving.query_learned_sparse({7: 1.0}, k=5, profile_id=profile) == []
                     hits = serving.query_learned_sparse({9: 1.0}, k=5, profile_id=profile)
                     assert [(hit.chunk.id, hit.chunk.text) for hit in hits] == [("one", "owned")]
@@ -1167,8 +1216,25 @@ def test_serving_grants_name_the_table_as_the_migrator_folds_it():
             "ALTER TABLE recall_audit_events DISABLE TRIGGER recall_supersession_revision_insert",
             "ALTER TABLE recall_audit_events ENABLE TRIGGER recall_supersession_revision_insert",
         ),
+        (
+            "ALTER TABLE recall_fact_materialization_outbox DISABLE TRIGGER "
+            "recall_fact_materialization_immutable_event",
+            "ALTER TABLE recall_fact_materialization_outbox ENABLE TRIGGER "
+            "recall_fact_materialization_immutable_event",
+        ),
+        (
+            "ALTER TABLE recall_fact_materialization_outbox ENABLE REPLICA TRIGGER "
+            "recall_fact_materialization_immutable_event",
+            "ALTER TABLE recall_fact_materialization_outbox ENABLE TRIGGER "
+            "recall_fact_materialization_immutable_event",
+        ),
     ],
-    ids=["fact-current-rls", "supersession-revision-trigger"],
+    ids=[
+        "fact-current-rls",
+        "supersession-revision-trigger",
+        "outbox-immutable-event-trigger",
+        "outbox-replica-only-trigger",
+    ],
 )
 def test_serving_check_refuses_fact_state_drift(drift, undo):
     """CCA DAT-003: the fact and supersession tables are validated like every other table.
@@ -1177,6 +1243,9 @@ def test_serving_check_refuses_fact_state_drift(drift, undo):
     at 0029, 0030 or 0034): both parameter nodes of
     tests/test_schema_migrations.py::test_serving_check_refuses_fact_state_drift fail on
     "DID NOT RAISE SchemaIncompatible".
+
+    red_proofs.toml#schema-validates-outbox-event-trigger
+    red_proofs.toml#schema-refuses-replica-only-fact-state-trigger
     """
     with _target() as table:
         apply_migrations(TEST_DSN, table=table, dim=DIM)
@@ -1190,6 +1259,64 @@ def test_serving_check_refuses_fact_state_drift(drift, undo):
             finally:
                 with psycopg.connect(TEST_DSN, autocommit=True) as conn:
                     conn.execute(undo)
+            store.check_schema()
+
+
+@requires_db
+@pytest.mark.parametrize("drift", ["disabled", "replica-only", "missing"])
+@pytest.mark.parametrize(
+    ("table", "trigger", "family"),
+    [
+        ("recall_fact_ledger_events", "recall_fact_ledger_no_update", "fact state"),
+        ("recall_evidence_cards", "recall_evidence_cards_no_update", "fact state"),
+        (
+            "recall_fact_materialization_outbox",
+            "recall_fact_materialization_no_delete",
+            "fact state",
+        ),
+        ("recall_calibrations", "recall_calibrations_payload_immutable", "calibration"),
+        (
+            "recall_calibration_query_sets",
+            "recall_calibration_query_sets_immutable",
+            "calibration",
+        ),
+    ],
+    ids=["fact-ledger", "evidence-cards", "outbox-delete", "calibrations", "calibration-query-sets"],
+)
+def test_serving_check_refuses_a_lost_immutability_trigger(table, trigger, family, drift):
+    """A record whose immutability trigger cannot fire for a serving session is refused.
+
+    red_proofs.toml#schema-validates-fact-ledger-trigger
+    red_proofs.toml#schema-validates-evidence-card-trigger
+    red_proofs.toml#schema-validates-outbox-delete-trigger
+    red_proofs.toml#schema-validates-calibration-triggers
+    red_proofs.toml#schema-refuses-replica-only-fact-state-trigger
+    red_proofs.toml#schema-refuses-missing-trigger
+    """
+    statement = {
+        "disabled": f"ALTER TABLE {table} DISABLE TRIGGER {trigger}",
+        "replica-only": f"ALTER TABLE {table} ENABLE REPLICA TRIGGER {trigger}",
+        "missing": f"DROP TRIGGER {trigger} ON {table}",
+    }[drift]
+    with _target() as target:
+        apply_migrations(TEST_DSN, table=target, dim=DIM)
+        with PgVectorStore(TEST_DSN, dim=DIM, table=target) as store:
+            store.check_schema()
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                definition = conn.execute(
+                    "SELECT pg_get_triggerdef(oid) FROM pg_trigger "
+                    "WHERE tgrelid = %s::regclass AND tgname = %s",
+                    (table, trigger),
+                ).fetchone()[0]
+                conn.execute(statement)
+                try:
+                    with pytest.raises(
+                        SchemaIncompatible, match=f"{family} schema drift: trigger {trigger} on {table} "
+                    ):
+                        store.check_schema()
+                finally:
+                    conn.execute(f"DROP TRIGGER IF EXISTS {trigger} ON {table}")
+                    conn.execute(definition)
             store.check_schema()
 
 

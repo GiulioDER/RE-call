@@ -60,7 +60,10 @@ class GraphExpansionDependencies:
     graph_precision_policy_fingerprint: Callable[..., Any]
     graph_precision_settings: Callable[..., Any]
     graph_tail_replacement_margin: Callable[..., Any]
-    resolve_graph_calibration: Callable[..., Any]
+    resolve_graph_calibration: Callable[
+        [PgVectorStore, ReasoningRequest, Calibration | None],
+        tuple[Calibration | None, tuple[str | None, str | None]],
+    ]
     semantic_graph_indexes: Callable[..., Any]
     controlled_semantic_graph: Callable[..., Any]
     store_graph: Callable[..., Any]
@@ -609,12 +612,10 @@ def _retain_loaded_candidates(
                 if relation.subject_id in seed_entities
                 else relation.subject_id
             )
-            candidate.neighbor_ids.add(neighbor)
             candidate.claim_keys.add(relation_claim(relation))
             candidate.trusted_seed_chunk_ids.update(
                 set(relation.evidence_chunk_ids).intersection(trusted_seed_ids)
             )
-            candidate.relation_evidence_chunk_ids.update(relation.evidence_chunk_ids)
             candidate.relation_types.add(relation.relation)
             candidate.best_confidence = max(candidate.best_confidence, relation.confidence)
             candidate.neighbor_chunk_count = max(
@@ -671,6 +672,16 @@ def _materialize_candidates(
     tail_replacement_margin: float | None = None,
 ) -> CandidateMaterialization:
     """Filter graph metadata, fetch only bounded text, authorize it, and build candidate state."""
+    if defer_trust_evaluation:
+        fetch_budget = min(candidate_budget, max_graph_rescoring_candidates)
+    else:
+        fill_slots = request.evidence_policy.max_items - len(trusted_seed_ids)
+        if fill_slots == 0 and tail_replacement_margin is not None:
+            fill_slots = max_graph_rescoring_candidates
+        fetch_budget = min(candidate_budget, max(0, fill_slots))
+    if fetch_budget == 0:
+        return CandidateMaterialization({}, {}, 0)
+
     if graph is None:
         graph = SupersessionGraph.from_parts(supersession, candidates=edge_candidates)
     available_ids = set(candidate_relations_by_chunk) - excluded_chunk_ids
@@ -694,13 +705,6 @@ def _materialize_candidates(
         llm_only_chunk_ids=llm_only_chunk_ids,
     )
 
-    if defer_trust_evaluation:
-        fetch_budget = min(candidate_budget, max_graph_rescoring_candidates)
-    else:
-        fill_slots = request.evidence_policy.max_items - len(trusted_seed_ids)
-        if fill_slots == 0 and tail_replacement_margin is not None:
-            fill_slots = max_graph_rescoring_candidates
-        fetch_budget = min(candidate_budget, max(0, fill_slots))
     if len(candidate_ids) > fetch_budget:
         stats.reject("budget", len(candidate_ids) - fetch_budget)
         candidate_ids = candidate_ids[:fetch_budget]
@@ -759,8 +763,8 @@ def _prefilter_candidate_metadata(
     The second value is None when no source scopes the request, so every neighbour is in scope.
     """
     # Superseded neighbours are dropped BEFORE the budget, so they cannot take candidate, fetch
-    # and context slots. The persisted graph names a chunk by id only, so its file comes from one
-    # text-free metadata read, and only when the corpus has an edge at all.
+    # and context slots. One text-free metadata read supports source filtering when a source is
+    # specified and supersession checks when the graph has edges.
     superseded_ids: set[str] = set()
     # A source scoped request keeps only neighbours inside that source, matched the way the
     # search scope matches it. The graph spans the whole store, so the filter runs here, before
@@ -1358,7 +1362,13 @@ def expand_semantic_graph(
         )
     candidates = materialized.candidate_count
 
-    active_calibration = dependencies.resolve_graph_calibration(store, request, calibration)
+    active_calibration, calibration_binding = dependencies.resolve_graph_calibration(
+        store, request, calibration,
+    )
+    if not defer_trust_evaluation and calibration_binding != (
+        retrieval.calibration_id, retrieval.query_set_digest,
+    ):
+        return run.refuse(retrieval, "calibration_binding_mismatch", readiness="ready")
     scored_candidates = _score_materialized(
         store, request, embedder, active_calibration, materialized, excluded_chunk_ids, run,
         dependencies,

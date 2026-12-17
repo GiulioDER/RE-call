@@ -188,9 +188,9 @@ def _report_drift_after_validation(
         return ()
 
     outcome = None
-    if mode is AutoCalibrationMode.AUTO and report.needs_action:
+    if mode is AutoCalibrationMode.AUTO:
         try:
-            outcome = auto_recalibrate(repository, generation_id, make_embedder())
+            outcome = auto_recalibrate(repository, generation_id, make_embedder)
         except Exception as exc:  # noqa: BLE001 (the advisory cannot undo committed validation)  # BROAD-CATCH: fail-open
             print(f"drift: automatic recalibration failed for {generation_id}: {exc}", file=sys.stderr)
 
@@ -306,11 +306,20 @@ def _cmd_build(args: argparse.Namespace, manager: GenerationManager) -> None:
     )
 
 
+def _decode_manifest(data: bytes, *, command: str) -> IndexManifestV1:
+    from recall.lineage import IndexManifestV1
+
+    try:
+        return IndexManifestV1.from_json(data)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise SystemExit(f"{command}: {exc}") from exc
+
+
 def _read_manifest(
     args: argparse.Namespace, environment: str
 ) -> tuple[IndexManifestV1, ObjectReader]:
     """The build's manifest, verified as its pins allow, and the reader for its objects."""
-    from recall.lineage import IndexManifestV1, ManifestObjectV1
+    from recall.lineage import ManifestObjectV1
     from recall.manifest import (
         S3ObjectReader,
         reader_for_manifest,
@@ -338,7 +347,9 @@ def _read_manifest(
         )
         # An s3:// manifest needs the S3 reader to fetch the manifest itself.
         base_reader = S3ObjectReader.from_environment()
-        manifest = IndexManifestV1.from_json(base_reader.fetch(reference).data)
+        manifest = _decode_manifest(
+            base_reader.fetch(reference).data, command="recall generation build",
+        )
         reader = reader_for_manifest(
             manifest, s3_factory=lambda: base_reader, required_scheme="s3",
         )
@@ -350,7 +361,7 @@ def _read_manifest(
         size=args.manifest_size,
         environment=environment,
     )
-    manifest = IndexManifestV1.from_json(manifest_data)
+    manifest = _decode_manifest(manifest_data, command="recall generation build")
     return manifest, reader_for_manifest(manifest)
 
 

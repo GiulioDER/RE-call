@@ -15,6 +15,9 @@ from __future__ import annotations
 import hashlib
 from datetime import timedelta
 
+import pytest
+
+from recall import provenance_controller
 from recall.fact_ledger import (
     assertion_event_id,
     decision_event_id,
@@ -22,9 +25,16 @@ from recall.fact_ledger import (
     project_candidates,
     project_current,
 )
-from recall.provenance_controller import DecisionCode, FactEvent, fact_identity
+from recall.provenance_controller import (
+    _PERMIT_SENTINEL,
+    DecisionCode,
+    FactApplicationPermit,
+    FactEvent,
+    InMemoryFactLedger,
+    fact_identity,
+)
 from recall.types import AtomicFact
-from tests.fact_fixtures import COFFEE, NOW, TEA
+from tests.fact_fixtures import COFFEE, NOW, TEA, evidence_card
 
 
 
@@ -87,3 +97,29 @@ def test_projection_drops_superseded_expired_and_future_facts() -> None:
     ]
     assert [e.fact for e in project_current(events, NOW)] == [COFFEE]
     assert [e.fact for e in project_candidates(events)] == [COFFEE, expired, future]
+
+
+def test_the_in_memory_ledger_asks_the_shared_duplicate_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#fact-ledger-memory-copies-the-duplicate-rule."""
+    monkeypatch.setattr(
+        provenance_controller, "assertion_is_duplicate", lambda *_args, **_kwargs: True, raising=False
+    )
+    card = evidence_card(TEA, tenant="t", generation="g", chunk="chunk", source="a.md")
+    result = InMemoryFactLedger().apply_assertion(
+        tenant_id="t", generation_id="g", fact=TEA, cards=(card,), request_id="r1", writer="w", now=NOW,
+        permit=FactApplicationPermit(
+            tenant_id="t", generation_id="g", request_id="r1", fact_id=fact_identity(TEA),
+            card_ids=(card.card_id,), _token=_PERMIT_SENTINEL,
+        ),
+    )
+    assert result.event.decision_code == DecisionCode.DUPLICATE
+
+
+def test_the_in_memory_ledger_asks_the_shared_refusal_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#fact-ledger-memory-copies-the-refusal-type."""
+    monkeypatch.setattr(provenance_controller, "decision_event_type", lambda _code: "abstained", raising=False)
+    event = InMemoryFactLedger().record_decision(
+        tenant_id="t", generation_id="g", request_id="r1", writer="w",
+        decision_code=DecisionCode.CARD_NOT_FOUND, fact=TEA, now=NOW,
+    )
+    assert event.event_type == "abstained"

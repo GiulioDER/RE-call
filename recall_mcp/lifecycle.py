@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -64,6 +64,10 @@ class ErasureNotAuthorized(ErasurePreflightRefused, PermissionError):
     def __init__(self, message: str, *, denied_subjects: tuple[str, ...] = ()) -> None:
         super().__init__(message)
         self.denied_subjects = denied_subjects
+
+
+class ErasureLockBusy(ErasurePreflightRefused):
+    """A forget or withdraw that gave up waiting for the tenant's erasure lock, with nothing written."""
 
 
 def _validate_security_context(
@@ -150,16 +154,26 @@ def _fact_ledger_for(store: object) -> Any | None:
     return fact_ledger_for(store, runtime_environment())
 
 
-def _erasure_lock(store: PgVectorStore) -> AbstractContextManager[Any]:
+@contextmanager
+def _erasure_lock(store: PgVectorStore) -> Iterator[None]:
     """The fact ledger's erasure lock, held exclusively for a whole forget or withdraw.
 
     Every fact application holds it shared from its card checks to its append
     (`recall.fact_ledger.PostgresFactLedger.erasure_lock`), so an assertion is either in this
     erase's plan or checked after its memo is gone, never appended in between and left
-    unretracted (STAKES-003). Taken before anything is deleted; a lock that cannot be taken
-    raises, and nothing is deleted. Nothing for a store with no ledger.
+    unretracted (STAKES-003). Taken before anything is deleted; a wait for it that runs out raises
+    `ErasureLockBusy`, and nothing is deleted. Nothing for a store with no ledger.
     """
-    return erasure_lock_for(_fact_ledger_for(store), shared=False)
+    import psycopg
+
+    with ExitStack() as held:
+        try:
+            held.enter_context(erasure_lock_for(_fact_ledger_for(store), shared=False))
+        except psycopg.errors.LockNotAvailable as exc:
+            raise ErasureLockBusy(
+                "a fact application or another erasure of this tenant did not end in time"
+            ) from exc
+        yield
 
 
 def _forget_retractions(
@@ -324,7 +338,7 @@ def _with_checkpoint_note(store: object, message: str) -> str:
     one-time VACUUM failed (`recall.lite.store.erase_note`)."""
     from recall.lite.store import erase_note
 
-    note = erase_note(store, "recall forget --vacuum")
+    note = erase_note(store)
     return f"{message} {note}" if note else message
 
 

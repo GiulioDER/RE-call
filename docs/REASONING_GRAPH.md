@@ -208,6 +208,8 @@ calibrated query relevance exceeds that tail by the configured margin. The setti
 default, accepts `0.05`, `0.10`, `0.15`, or `0.20` (or `on`, meaning `0.05`), and never permits
 more than one replacement. Without an unprotected tail, graph candidates still fill vacant slots.
 Post-trust expansion can consider a bounded set of candidates for replacement when the evidence window is full.
+If the graph hop resolves a different calibration binding from the trusted seeds, it keeps the
+direct evidence.
 
 An entity mentioned by more than 32 distinct chunks is a hub and cannot seed traversal unless the
 normalized query contains an exact entity alias. Selective expansion refuses to traverse when at

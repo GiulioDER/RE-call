@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, get_args
@@ -237,6 +237,28 @@ class AtomicFact:
         )
 
 
+def authored_facts(raw: object) -> tuple[AtomicFact, ...]:
+    """The well-formed facts of a memo's `recall_graph` metadata, which is stored as written.
+
+    Skipped: a fact that does not parse (no subject, a bad date), and one whose value has no canonical
+    bytes, such as an escaped lone surrogate, because no card, ledger event or graph node can hold a
+    fact without an identity. One malformed fact must not fail the call that returns its chunk.
+    """
+    from recall.fact_events import fact_identity
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray)):
+        return ()
+    facts: list[AtomicFact] = []
+    for item in raw:
+        if isinstance(item, Mapping):
+            try:
+                fact = AtomicFact.from_payload(item)
+                fact_identity(fact)
+            except (TypeError, ValueError, KeyError):
+                continue
+            facts.append(fact)
+    return tuple(facts)
+
+
 def _is_trusted_calibration(
     calibration_status: str, calibration_id: str | None, trust_state: str
 ) -> bool:
@@ -351,7 +373,7 @@ def is_redaction_marker(value: object) -> bool:
 
 @dataclass(frozen=True)
 class RedactedEvidenceCard(EvidenceCard):
-    """A card whose content `recall_forget` erased: the memo's name and the card's place remain.
+    """A card whose content a redaction erased: the memo's name and the card's place remain.
 
     Its id is a fresh random one, not a hash of content it no longer holds, so the content check
     `EvidenceCard` makes is skipped. It supports no fact, is never live, and serializes back to

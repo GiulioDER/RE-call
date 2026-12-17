@@ -18,10 +18,10 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from recall.fact_ledger import SQLITE_REDACTION_SESSION_DDL
+from recall.fact_ledger import SQLITE_REDACTION_SESSION_DDL, connect_tenant
+from recall.fact_ledger_local import _immediate_transaction, connect_fact_file
 from recall.provenance_controller import EvidenceCardStore, evidence_card_from_payload
 from recall.provenance_json import encode_jsonb
-from recall.store import TENANT_GUC
 from recall.types import EvidenceCard, RedactedEvidenceCard
 
 
@@ -62,6 +62,16 @@ WHEN EXISTS (SELECT 1 FROM recall_redaction_session) AND NOT (
 BEGIN SELECT RAISE(ABORT, 'recall evidence card redaction may change only what it erases'); END;
 CREATE TRIGGER IF NOT EXISTS {EVIDENCE_CARD_TABLE}_no_delete BEFORE DELETE ON {EVIDENCE_CARD_TABLE}
 BEGIN SELECT RAISE(ABORT, 'recall evidence cards are immutable'); END;
+"""
+
+# The ledger's replace trigger (`recall.fact_ledger_local.SQLITE_FACT_LEDGER_NO_REPLACE_DDL`) for cards,
+# except that it skips the insert and keeps the stored card. It also runs for the INSERT OR IGNORE with
+# which every release puts a card again, and an ABORT there would refuse that card.
+SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL = f"""
+CREATE TRIGGER IF NOT EXISTS {EVIDENCE_CARD_TABLE}_no_replace BEFORE INSERT ON {EVIDENCE_CARD_TABLE}
+WHEN EXISTS (SELECT 1 FROM {EVIDENCE_CARD_TABLE} WHERE card_id = NEW.card_id)
+    OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM {EVIDENCE_CARD_TABLE} WHERE rowid = NEW.rowid))
+BEGIN SELECT RAISE(IGNORE); END;
 """
 
 
@@ -137,6 +147,7 @@ def _sqlite_put_cards(conn: sqlite3.Connection, tenant_id: str, cards: tuple[Evi
     `SQLiteEvidenceCardStore.put` and the lite store's card store share it: a card already present
     with identical content is accepted, a different card under the same identity is refused.
     """
+    conn.execute(SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL)
     for card in cards:
         encoded = json.dumps(card.to_payload(), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
         conn.execute(
@@ -165,7 +176,7 @@ def _sqlite_put_cards(conn: sqlite3.Connection, tenant_id: str, cards: tuple[Evi
 def _sqlite_resolved_card(card_id: str, tenant_id: str, row: tuple[Any, ...]) -> EvidenceCard | None:
     """Revalidate a card read back from SQLite: `(generation_id, chunk_id, digest, indexed_at, card)`.
 
-    None for a card `recall_forget` erased: it supports nothing, as a card never written would not.
+    None for a card a redaction erased: it supports nothing, as a card never written would not.
     """
     generation_id, chunk_id, source_digest_value, indexed_at, encoded = row
     payload = json.loads(encoded)
@@ -201,10 +212,7 @@ class PostgresEvidenceCardStore:
         self._held: psycopg.Connection | None = None
 
     def _connect(self) -> psycopg.Connection:
-        conn = psycopg.connect(self.dsn, autocommit=True, connect_timeout=10)
-        conn.execute(f"SELECT set_config('{TENANT_GUC}', %s, false)", (self.tenant_id,))
-        conn.execute(f"SET statement_timeout = {int(self.statement_timeout_ms)}")
-        return conn
+        return connect_tenant(self.dsn, self.tenant_id, self.statement_timeout_ms)
 
     def put(self, cards: Iterable[EvidenceCard]) -> None:
         """Insert cards idempotently, rejecting an identity collision with different content."""
@@ -218,11 +226,17 @@ class PostgresEvidenceCardStore:
 
     @contextmanager
     def one_connection(self) -> Iterator[None]:
-        """Serve every `resolve` inside the block from one connection, opened once."""
+        """Serve every `resolve` inside the block from one connection, opened once.
+
+        An application waits inside the block for a rebuild or a forget
+        (`PostgresFactLedger.application_lock`), so the connection turns the server's idle-session
+        timeout off, as the lock's own session does.
+        """
         if self._held is not None:
             yield
             return
         with self._connect() as conn:
+            conn.execute("SET idle_session_timeout = 0")
             self._held = conn
             try:
                 yield
@@ -255,7 +269,7 @@ class PostgresEvidenceCardStore:
         if card.card_id != card_id or card.tenant_id != self.tenant_id:
             raise ValueError("durable evidence card identity mismatch")
         if isinstance(card, RedactedEvidenceCard):
-            return None  # erased by `recall_forget`: it supports nothing
+            return None  # erased by a redaction: it supports nothing
         if (
             card.generation_id != generation_id
             or card.chunk_id != chunk_id
@@ -275,7 +289,7 @@ class SQLiteEvidenceCardStore(EvidenceCardStore):
         super().__init__()
         self.path = path
         self.tenant_id = tenant_id
-        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn = connect_fact_file(path)
         self._conn.executescript(SQLITE_EVIDENCE_CARD_DDL)
 
     def put(self, cards: Iterable[EvidenceCard]) -> None:
@@ -284,28 +298,24 @@ class SQLiteEvidenceCardStore(EvidenceCardStore):
             raise ValueError("evidence card tenant mismatch")
         if not materialized:
             return
-        self._conn.execute("BEGIN IMMEDIATE")
-        try:
+        with self._lock, _immediate_transaction(self._conn):
             _sqlite_put_cards(self._conn, self.tenant_id, materialized)
-            self._conn.execute("COMMIT")
-        except Exception:  # BROAD-CATCH: fail-closed
-            if self._conn.in_transaction:
-                self._conn.execute("ROLLBACK")
-            raise
 
     def resolve(self, card_id: str) -> EvidenceCard | None:
-        row = self._conn.execute(
-            f"SELECT generation_id, chunk_id, source_digest, indexed_at, card "
-            f"FROM {EVIDENCE_CARD_TABLE} WHERE tenant_id = ? AND card_id = ?",
-            (self.tenant_id, card_id),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT generation_id, chunk_id, source_digest, indexed_at, card "
+                f"FROM {EVIDENCE_CARD_TABLE} WHERE tenant_id = ? AND card_id = ?",
+                (self.tenant_id, card_id),
+            ).fetchone()
         if row is None:
             return None
         card = _sqlite_resolved_card(card_id, self.tenant_id, tuple(row))
         return card
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
     def __enter__(self) -> "SQLiteEvidenceCardStore":
         return self

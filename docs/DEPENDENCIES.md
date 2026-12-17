@@ -20,8 +20,13 @@ Lite uses SQLite on a local disk and needs no PostgreSQL, pgvector server, or Do
 not contain Lite. See [LITE.md](LITE.md) for the installation and maintenance path.
 
 PostgreSQL 16, 17, 18, and 19 are supported with pgvector. The local Docker default tracks PostgreSQL
-18 through `pgvector/pgvector:pg18`, while CI keeps migration coverage for 16 and 17 as older
-supported majors and runs the complete suite on 19 as well as 18.
+18 through `pgvector/pgvector:pg18-bookworm`, while CI keeps migration coverage for 16 and 17 as
+older supported majors and runs the complete suite on 19 as well as 18.
+
+Keep a database on the Debian release it was created on. The plain `pg18` tag moved from bookworm to
+trixie with pgvector 1.0.0, and their C library versions may sort some text differently. A database
+opened on the other one logs a collation version mismatch: run `REINDEX DATABASE <name>;` and then
+`ALTER DATABASE <name> REFRESH COLLATION VERSION;` in it, with writers stopped.
 
 PostgreSQL 19 updated eight Snowball stemmers, English among them, which now "produce different
 stems for some words" (19 release notes). A database moved to 19, by `pg_upgrade` or by dump and

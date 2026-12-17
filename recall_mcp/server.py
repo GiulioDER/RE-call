@@ -573,7 +573,7 @@ def _served_tool_surface(
         raise ToolSurfaceError(
             f"{TOOL_SURFACE_ENV} keeps no tool once the tools this server does not serve are removed: "
             "those a lite store never serves, the assistant tools without RECALL_ASSISTANT_MEMOS, and "
-            "recall_sql_plan or recall_repair_checks without their settings. Name a tool it serves, or "
+            "opt-in caller-model tools without their settings. Name a tool it serves, or "
             f"unset {TOOL_SURFACE_ENV}."
         )
     return surface

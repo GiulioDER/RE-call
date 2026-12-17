@@ -124,6 +124,10 @@ _LATEST = datetime.max.replace(tzinfo=UTC)
 SUPERSESSION_REQUEST_SUFFIX = ":supersession"
 
 
+#: The suffix of that event's id after its assertion's (`recall.provenance_controller.supersession_ids`).
+SUPERSESSION_EVENT_SUFFIX = "_sup"
+
+
 #: The request-id prefix of a `retracted` event (`recall.fact_ledger.retraction_ids`).
 RETRACTION_REQUEST_PREFIX = "retraction:"
 
@@ -366,8 +370,8 @@ def _withdrawn_for(successor: FactEvent, withdrawn: frozenset[str]) -> str | Non
     """
     if successor.event_id in withdrawn:
         return successor.event_id
-    if successor.event_type == "superseded" and successor.event_id.endswith("_sup"):
-        holder = successor.event_id[: -len("_sup")]
+    if successor.event_type == "superseded" and successor.event_id.endswith(SUPERSESSION_EVENT_SUFFIX):
+        holder = successor.event_id.removesuffix(SUPERSESSION_EVENT_SUFFIX)
         if holder in withdrawn:
             return holder
     return None

@@ -122,6 +122,7 @@ flowchart LR
     f_graph["Semantic graph and related evidence"]
     f_reasoning["Reasoning, proposals and query construction"]
     f_repair_rule_shadow["Repair rule shadow selection"]
+    f_receipt_fields["Receipt evidence fields"]
   end
   subgraph a_4["Memory truth"]
     f_supersession["Supersession and write-time lint"]
@@ -202,6 +203,7 @@ flowchart LR
   s_mcp --> f_supersession_proposals
   s_cli --> f_fact_observations
   s_mcp --> f_fact_observations
+  s_mcp --> f_receipt_fields
 ```
 
 ## Index
@@ -252,6 +254,7 @@ flowchart LR
 | [Write-time supersession proposals](#supersession-proposals) | tool | Memory truth | `recall_decide_supersession` |
 | [Rules apart from observations](#lessons) | library | Memory truth | library only |
 | [Fact observations and probes](#fact-observations) | command-and-tool | Memory truth | `recall observations`, `recall observe`, `recall_observe_fact` |
+| [Receipt evidence fields](#receipt-fields) | tool | Read path | `recall_sum_receipt_items` |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -312,8 +315,8 @@ Turn files into chunks and vectors: reading documents, front matter, chunking, b
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall index`, `recall_index`, `recall_ingest`, `recall_job_status`
-- **Files:** `recall/index.py`, `recall/chunking.py`, `recall/index_discovery.py`, `recall/index_fingerprint.py`, `recall/index_budget.py`, `recall/index_lock.py`, `recall/document.py`, `recall/index_pruning.py`, `recall/frontmatter.py`, `recall/frontmatter_validity.py`, `recall/extraction.py`, `recall/extracted_document.py`, `recall/context.py`, `recall/chunk_records.py`, `recall/uploads.py`, `recall/cli_commands/index_cmd.py#def _cmd_index`, `recall_mcp/indexing.py`, `recall_mcp/server_ingest.py`, `recall_mcp/desktop_ingest.py`, `scripts/attest_corpus.py`, `scripts/check_libreoffice_msg.py`, `scripts/bench_libreoffice_profile.py`
-- **Tests:** `tests/test_index*.py`, `tests/test_context*.py`, `tests/test_document*.py`, `tests/test_frontmatter*.py`, `tests/test_extraction.py`, `tests/test_legacy_document_extraction.py`, `tests/test_extracted_block_nul.py`, `tests/test_libreoffice_profile_pool.py`, `tests/test_prune_guard.py`, `tests/test_analyze_after_index.py`, `tests/test_attest_corpus.py`, `tests/test_corpus_rewrite_contract.py`, `tests/test_pr289_280_regressions.py`, `tests/test_pr29_20_regressions.py`, `tests/test_validity_empty_window.py`, `tests/test_validity_instants.py`, `tests/test_validity_frontmatter_2_0.py`, `tests/test_memo_value_writers.py`
+- **Files:** `recall/index.py`, `recall/chunking.py`, `recall/index_discovery.py`, `recall/index_fingerprint.py`, `recall/index_budget.py`, `recall/index_lock.py`, `recall/document.py`, `recall/index_pruning.py`, `recall/frontmatter.py`, `recall/frontmatter_validity.py`, `recall/rule_scope.py`, `recall/extraction.py`, `recall/extracted_document.py`, `recall/context.py`, `recall/chunk_records.py`, `recall/uploads.py`, `recall/cli_commands/index_cmd.py#def _cmd_index`, `recall_mcp/indexing.py`, `recall_mcp/server_ingest.py`, `recall_mcp/desktop_ingest.py`, `scripts/attest_corpus.py`, `scripts/check_libreoffice_msg.py`, `scripts/bench_libreoffice_profile.py`
+- **Tests:** `tests/test_index*.py`, `tests/test_context*.py`, `tests/test_document*.py`, `tests/test_frontmatter*.py`, `tests/test_extraction.py`, `tests/test_legacy_document_extraction.py`, `tests/test_extracted_block_nul.py`, `tests/test_libreoffice_profile_pool.py`, `tests/test_prune_guard.py`, `tests/test_analyze_after_index.py`, `tests/test_attest_corpus.py`, `tests/test_corpus_rewrite_contract.py`, `tests/test_pr289_280_regressions.py`, `tests/test_pr29_20_regressions.py`, `tests/test_validity_empty_window.py`, `tests/test_validity_instants.py`, `tests/test_validity_frontmatter_2_0.py`, `tests/test_memo_value_writers.py`, `tests/test_rule_scope.py`, `tests/test_rule_scope_rebuild.py`, `tests/test_rule_scope_search.py`
 - **Docs:** `docs/HOW_IT_WORKS.md`
 - **Verify:** [`docs/verify/indexing.md`](../docs/verify/indexing.md)
 - **Change also:** the command-and-tool recipe, and `docs/HOW_IT_WORKS.md`, `docs/verify/indexing.md`
@@ -351,7 +354,7 @@ Immutable blue green index generations: build, promote, roll back, the routing c
 - **Kind:** command
 - **Entry points:** `recall-enterprise` (script), `recall generation`
 - **Files:** `recall/generations.py`, `recall/generation_build.py`, `recall/generation_build_execution.py`, `recall/generation_lifecycle.py`, `recall/generation_retention.py`, `recall/generation_source_build.py`, `recall/generation_validation.py`, `recall/generation_store.py`, `recall/generation_queries.py`, `recall/generation_types.py`, `recall/control_plane.py`, `recall/lineage.py`, `recall/migration.py`, `recall/promotion.py`, `recall/generation_promotion.py`, `recall/build_progress.py`, `recall/runtime_route.py`, `recall/enterprise_cli.py`, `recall/source_conditioning.py`, `recall/cli_commands/generation_cmd.py`, `recall/cli_commands/generation_lifecycle_cmd.py`, `recall_mcp/generation_admin.py`
-- **Tests:** `tests/test_generation*.py`, `tests/test_promotion*.py`, `tests/test_enterprise*.py`, `tests/test_lineage.py`, `tests/test_runtime_route.py`, `tests/test_build_progress.py`, `tests/test_source_conditioning.py`, `tests/test_local_manifest_gate.py`, `tests/test_code_anchor_chunks.py`, `tests/test_pr449_440_calibration_budget.py`, `tests/test_pr449_440_rollback_seed.py`, `tests/test_pr522_hosted_persistence.py`, `tests/test_pr525_manifest_bytes.py`, `tests/test_pr543_dependency_cache.py`, `tests/test_pr545_reuse_paths.py`, `tests/test_fts_stemmer_probe.py`
+- **Tests:** `tests/test_generation*.py`, `tests/test_promotion*.py`, `tests/test_enterprise*.py`, `tests/test_lineage.py`, `tests/test_runtime_route.py`, `tests/test_build_progress.py`, `tests/test_source_conditioning.py`, `tests/test_local_manifest_gate.py`, `tests/test_cutover_host_facts.py`, `tests/test_code_anchor_chunks.py`, `tests/test_pr449_440_calibration_budget.py`, `tests/test_pr449_440_rollback_seed.py`, `tests/test_pr522_hosted_persistence.py`, `tests/test_pr525_manifest_bytes.py`, `tests/test_pr543_dependency_cache.py`, `tests/test_pr545_reuse_paths.py`, `tests/test_fts_stemmer_probe.py`
 - **Docs:** `docs/GENERATIONS.md`, `docs/ENTERPRISE_RETRIEVAL.md`, `docs/adr/0002-index-identity-is-the-pipeline-fingerprint.md`
 - **Verify:** [`docs/verify/generations.md`](../docs/verify/generations.md)
 - **Change also:** the command recipe, and `docs/GENERATIONS.md`, `docs/verify/generations.md`
@@ -808,3 +811,16 @@ Check a typed fact against a value a registered probe measured, on the serving h
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/fact-observations.md`](../docs/verify/fact-observations.md)
 - **Change also:** the command-and-tool recipe, and `docs/verify/fact-observations.md`, `docs/PROVENANCE_CONTROLLER.md`, `recall/migrations/sql/0037_fact_observations.sql`
+
+<a id="receipt-fields"></a>
+## Receipt evidence fields
+
+Extract item names, quantities and reconciled integer amounts from one trusted receipt chunk.
+
+- **Kind:** tool
+- **Entry points:** `recall_sum_receipt_items`
+- **Files:** `recall/receipt_fields.py`, `recall_mcp/server_caller_model.py#async def recall_sum_receipt_items`
+- **Tests:** `tests/test_receipt_fields.py`, `tests/test_caller_model_tools.py`
+- **Docs:** `docs/API.md`, `docs/ENVIRONMENT.md`
+- **Verify:** [`docs/verify/receipt-fields.md`](../docs/verify/receipt-fields.md)
+- **Change also:** the tool recipe, and `docs/API.md`, `docs/verify/receipt-fields.md`

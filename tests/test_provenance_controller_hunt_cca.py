@@ -6,6 +6,10 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
+
+import recall.evidence
+import recall.provenance_controller
 from recall import (
     AtomicFact,
     DecisionCode,
@@ -223,6 +227,30 @@ def test_code001_a_malformed_authored_fact_is_skipped_not_raised():
     cards = cards_from_trusted_result(_result(_hit(metadata)))
     assert len(cards) == 1
     assert [f.object for f in cards[0].structured_facts] == ["busy"]
+
+
+@pytest.mark.parametrize(
+    "module", [recall.evidence, recall.provenance_controller], ids=["evidence", "controller"]
+)
+def test_a_memo_with_a_lone_surrogate_costs_only_what_holds_it(module):
+    """An escaped lone surrogate is valid in the one-line JSON of `recall_graph` and has no canonical
+    bytes. In a fact it drops that fact; in a link it drops that hit's card; the other cards stay.
+
+    Red proof: red_proofs.toml#evidence-fact-without-canonical-bytes-kept and
+    red_proofs.toml#evidence-card-that-cannot-be-built-raises.
+    """
+    good = {"subject": "user", "predicate": "status", "object": "busy"}
+    result = _result(_hit({"facts": [{**good, "object": "\ud800"}, good], "content_hash": "d"}))
+    result.hits.append(_hit({"facts": [good], "supersedes": ["\ud800"], "content_hash": "d"}))
+    result.hits.append(_hit({"facts": [good], "content_hash": "d"}))
+    try:
+        cards = module.cards_from_trusted_result(result)
+    except ValueError as exc:
+        cards = exc
+    assert isinstance(cards, tuple), f"one memo lost every card: {cards!r}"
+    assert [(card.rank, [f.object for f in card.structured_facts]) for card in cards] == [
+        (1, ["busy"]), (3, ["busy"]),
+    ]
 
 
 def _event(index: int, value: str, predicate: str, cardinality=None):

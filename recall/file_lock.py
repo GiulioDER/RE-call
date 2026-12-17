@@ -76,14 +76,22 @@ def wait_for_lock(fh: IO[bytes], timeout_s: float = DEFAULT_LOCK_WAIT_S) -> Iter
     """Wait for the exclusive lock, yield whether it was acquired, and release it on exit."""
     deadline = time.monotonic() + timeout_s
     delay = _FIRST_POLL_S
-    while not try_lock(fh):
+    held = try_lock(fh)
+    while not held:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            yield False
-            return
+            break
         time.sleep(min(delay, remaining))
+        if time.monotonic() >= deadline:
+            break
+        held = try_lock(fh)
+        if held and time.monotonic() >= deadline:
+            unlock(fh)
+            held = False
+            break
         delay = min(delay * 2, _MAX_POLL_S)
     try:
-        yield True
+        yield held
     finally:
-        unlock(fh)
+        if held:
+            unlock(fh)

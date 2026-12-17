@@ -5,7 +5,9 @@ Only VALIDITY_KEYS and the namespaced ``recall_graph`` JSON object are meaningfu
 the graph object may additionally carry an authored ``authority`` tier and exact source
 ``depends_on`` references. An audit record, ``recall_record``, is one more one-line JSON object,
 returned as written (see `recall.records`), and RECORD_LABEL_KEYS (``name``, ``description``)
-are kept only beside one. FACET_KEYS (``type``) is kept as a retrieval facet when it is 1 to 64
+are kept only beside one. A top-level ``scope`` line, the author's words on where the memo's
+rule applies, is returned as ``rule_scope`` (see `recall.rule_scope`).
+FACET_KEYS (``type``) is kept as a retrieval facet when it is 1 to 64
 characters. Unknown keys are ignored and the returned body always excludes the block. A validity
 date is ISO ``YYYY-MM-DD``, interpreted in UTC: ``valid_from`` starts at 00:00:00 (inclusive),
 ``valid_until`` ends at 23:59:59.999999 (inclusive end of day). It may instead be a date-time with
@@ -33,6 +35,7 @@ from recall.frontmatter_validity import (
     parse_validity_window as parse_validity_window,
     validity_bounds as validity_bounds,
 )
+from recall.rule_scope import DECLARED_TWICE, NOT_ONE_LINE, RULE_SCOPE_KEY, SCOPE_KEY, parse_rule_scope
 
 VALIDITY_KEYS = ("valid_from", "valid_until", "supersedes")
 #: The one validity key that may hold several values. Read it with `supersedes_targets`.
@@ -450,11 +453,37 @@ def parse_frontmatter(text: str) -> tuple[dict[str, object], str]:
                     meta[key] = {"__parse_error__": "recall_record must be one line of JSON"}
             elif key in RECORD_LABEL_KEYS and line[:1].strip():
                 labels[key] = _label_value(value.strip())
+            elif key == SCOPE_KEY and line[:1].strip():
+                repeated = RULE_SCOPE_KEY in meta
+                meta[RULE_SCOPE_KEY] = _rule_scope_value(value, block, index, repeated=repeated)
     if targets is not None:
         meta[SUPERSEDES] = _supersedes_value(targets)
     if RECORD_KEY in meta:
         meta.update(labels)
     return meta, "\n".join(lines[span + 1 :]).lstrip("\n")
+
+
+def _rule_scope_value(
+    raw: str, block: Sequence[str], following: int, *, repeated: bool
+) -> str | dict[str, str]:
+    """The text of one `scope:` line, or the marker `recall.rule_scope.admit_rule_scope` warns on.
+
+    `following` is the index in `block` of the line after it. A value that goes on there is refused,
+    since its first line alone would be a shortened scope. YAML folds a plain value across blank
+    lines, so those are skipped when looking for the rest of it.
+    """
+    if repeated:
+        return {"__parse_error__": DECLARED_TWICE}
+    while following < len(block) and not block[following].strip():
+        following += 1
+    if following < len(block):
+        next_line = block[following]
+        if next_line[:1].isspace() or (not raw.strip() and _SEQUENCE_ITEM.match(next_line)):
+            return {"__parse_error__": NOT_ONE_LINE}
+    try:
+        return parse_rule_scope(raw)
+    except ValueError as reason:
+        return {"__parse_error__": str(reason)}
 
 
 def _nonfinite(token: str) -> dict[str, str]:

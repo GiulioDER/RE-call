@@ -81,6 +81,7 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset(
         # operator turns each on, so `all` adds them nowhere else.
         "recall_sql_plan",
         "recall_repair_checks",
+        "recall_sum_receipt_items",
     }
 )
 
@@ -111,7 +112,7 @@ TOOL_PRESETS: Mapping[str, frozenset[str]] = {
         }
     ),
     # The workflows in which the calling agent is the model; each still needs its own setting.
-    "caller-model": frozenset({"recall_sql_plan", "recall_repair_checks"}),
+    "caller-model": frozenset({"recall_sql_plan", "recall_repair_checks", "recall_sum_receipt_items"}),
 }
 
 #: Tools a lite server (one SQLite file, `sqlite:///`) does not register. A lite calibration that

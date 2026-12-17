@@ -224,12 +224,14 @@ def test_a_shown_value_loses_every_credential_shape(value: str) -> None:
 
 
 def test_ordinary_urls_stay_readable() -> None:
-    """F6, the other side: nothing is replaced in a URL that carries no credential."""
+    """F6, the other side: nothing is replaced in a URL that carries no credential, nor in an
+    empty field. red_proofs.toml#policy-delimiter-may-end-an-empty-field"""
     from recall_mcp.config_report import redact_value
 
     for plain in ("https://api.openai.com/v1", "https://h.example/x?lang=it&top=5", "https://host/path/@user",
                   "https://h.example/x?author=me&design=a&keyword=k", "https://host.example?x=a@b",
-                  "postgresql://dbhost?user=bob@corp.example", "https://host.example#me@x"):
+                  "postgresql://dbhost?user=bob@corp.example", "https://host.example#me@x",
+                  "https://h.example/x?token=;lang=it", "host=h password=;dbname=recall"):
         assert redact_value(plain) == plain
 
 
@@ -382,3 +384,35 @@ def test_registration_inventory_skips_malformed_args_and_keeps_valid_servers(tmp
 
     assert servers is not None, "malformed args prevented the MCP server inventory"
     assert [server.name for server in servers] == ["valid"]
+
+
+@pytest.mark.parametrize("unit", ["a.", "a-", "1a", "a://", "a:@"])
+def test_a_long_value_is_redacted_in_linear_time(unit: str) -> None:
+    """A long run of URL scheme characters is tried once, not once per letter in it.
+
+    Proof: red_proofs.toml#config-report-url-scheme-starts-a-run.
+    """
+    import time
+
+    from recall_mcp.config_report import redact_value
+
+    started = time.process_time()
+    redact_value(unit * 12000)
+    assert time.process_time() - started < 1.0
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("1http://u:p@h", "1http://***@h"),
+        ("+.-http://tok@h", "+.-http://***@h"),
+        ("http://u:p@http://v:q@h", "http://***@http://***@h"),
+        ("1://u:p@h", "1://u:p@h"),
+    ],
+    ids=["digit-first", "signs-first", "url-after-userinfo", "no-letter-in-scheme"],
+)
+def test_url_userinfo_is_withheld_wherever_its_run_starts(value: str, shown: str) -> None:
+    """Proof: red_proofs.toml#config-report-url-scheme-follows-other-characters."""
+    from recall_mcp.config_report import redact_value
+
+    assert redact_value(value) == shown

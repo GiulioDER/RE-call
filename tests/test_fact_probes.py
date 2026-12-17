@@ -104,6 +104,68 @@ def test_a_parser_that_reads_nothing_raises() -> None:
         parse(probe, b"no number here")
 
 
+@pytest.mark.parametrize(
+    ("value", "problem"),
+    [
+        ('{"caf\\u00e9": "private", "cafe\\u0301": 2}', "mapping keys collide"),
+        ('["private", NaN]', "non-finite"),
+        ('"private\\u0000"', "NUL"),
+        ('{"private": [{"\\u0000": 1}]}', "NUL"),
+    ],
+    ids=["twin-keys", "nan", "nul", "nested-nul-key"],
+)
+def test_a_local_capture_refuses_a_value_that_cannot_be_signed(
+    tmp_path: Path, value: str, problem: str
+) -> None:
+    """`recall observe` signs what `capture` returns and reports its `ProbeError`, which names the
+    problem and not the value.
+
+    Red proof: red_proofs.toml#observation-probe-value-requires-canonical-data and
+    red_proofs.toml#probe-value-nul-accepted
+    """
+    reading = tmp_path / "reading.json"
+    reading.write_text(f'{{"x": {value}}}', encoding="utf-8")
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                  path=str(reading), parser="json_pointer", pointer="/x")
+    with pytest.raises(ProbeError, match=problem) as refused:
+        capture(probe, now=NOW, writer="w", session_id="s", provenance="captured-local")
+    assert "private" not in str(refused.value)
+
+
+@pytest.mark.parametrize("output", ["9" * 5000, "[" * 1_000_000], ids=["long-integer", "deep"])
+def test_json_that_python_refuses_to_read_is_a_probe_error(output: str) -> None:
+    """An integer past Python's digit limit and a list nested past its recursion limit are refused by
+    name, as text that is not JSON is.
+
+    Red proof: red_proofs.toml#probe-json-reader-errors-escape
+    """
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x",
+                  kind="file", path="unused", parser="json_pointer", pointer="/0")
+    refused: Exception | None = None
+    try:
+        parse(probe, output.encode())
+    except (ValueError, RecursionError) as exc:
+        refused = exc
+    assert isinstance(refused, ProbeError), type(refused)
+    assert "not JSON" in str(refused)
+
+
+def test_a_list_index_is_a_plain_decimal() -> None:
+    """A pointer token that Python calls a digit but cannot read as a number names nothing.
+
+    Red proof: red_proofs.toml#probe-pointer-index-superscript
+    """
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x",
+                  kind="file", path="unused", parser="json_pointer", pointer="/\u00b2")
+    refused: Exception | None = None
+    try:
+        parse(probe, b"[1, 2, 3]")
+    except ValueError as exc:
+        refused = exc
+    assert isinstance(refused, ProbeError), repr(refused)
+    assert "names nothing" in str(refused)
+
+
 def test_number_parser_preserves_decimal_precision() -> None:
     """red_proofs.toml#observation-number-parser-preserves-decimal-precision"""
     probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x",
@@ -120,9 +182,14 @@ def test_number_parser_preserves_decimal_precision() -> None:
         ('kind = "file"\npath = "/x"\nparser = "regex"\npattern = "(a)(b)"\n', "exactly one capture group"),
         ('kind = "file"\npath = "/x"\nparser = "model"\n', "parser must be one of"),
         ('kind = "file"\npath = "/x"\nparser = "exact"\nttl_seconds = 0\n', "ttl_seconds"),
+        pytest.param(
+            'kind = "file"\npath = "/x"\nparser = "exact"\nttl_seconds = 999999999999\n', "ttl_seconds", id="ttl-too-large"
+        ),
+        pytest.param('kind = "file"\npath = "/x\\u0000"\nparser = "exact"\n', "NUL", id="nul"),
     ],
 )
 def test_a_malformed_registry_is_refused_whole(tmp_path: Path, extra: str, message: str) -> None:
+    """Red proof: red_proofs.toml#probe-ttl-unbounded and red_proofs.toml#probe-registry-nul-accepted"""
     with pytest.raises(ProbeError, match=message):
         load_registry(registry(tmp_path, BASE + extra))
 

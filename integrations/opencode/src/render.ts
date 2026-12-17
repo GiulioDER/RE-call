@@ -1,4 +1,4 @@
-/** recall-hermes 86fdc528 `re_call_hermes/render.py`, ported line for line.
+/** `integrations/hermes/re_call_hermes/render.py`, ported line for line (first from recall-hermes 86fdc528).
  *
  * Turn RE-call's compact `recall_search` answer into the block injected before a turn. Three outcomes,
  * and the model must be able to tell them apart: citable hits (`evidence.citable`), retired hits
@@ -75,8 +75,11 @@ function pyIter(v: unknown): unknown[] {
 
 // -- render.py ---------------------------------------------------------------------------------
 
+const oneLine = (text: unknown): string =>
+  (pyTruthy(text) ? pyStr(text) : "").split(WS_RUN).filter(Boolean).join(" ");
+
 function clip(text: unknown): string {
-  const flat = (pyTruthy(text) ? pyStr(text) : "").split(WS_RUN).filter(Boolean).join(" ");
+  const flat = oneLine(text);
   const points = Array.from(flat);
   return points.length <= MAX_HIT_CHARS ? flat : points.slice(0, MAX_HIT_CHARS - 3).join("") + "...";
 }
@@ -86,6 +89,12 @@ function validity(hit: Record<string, unknown>): string {
   if (pyTruthy(hit.valid_from)) parts.push(`valid from ${pyStr(hit.valid_from)}`);
   if (pyTruthy(hit.valid_until)) parts.push(`valid until ${pyStr(hit.valid_until)}`);
   return parts.length ? ` (${parts.join(", ")})` : "";
+}
+
+/** The author's statement of where the memory applies, whole: half of one can say the opposite. */
+function scopeLines(hit: Record<string, unknown>): string[] {
+  const stated = typeof hit.rule_scope === "string" ? oneLine(hit.rule_scope) : "";
+  return stated ? [`  Scope: ${stated}`] : [];
 }
 
 function citableIds(answer: Record<string, unknown>): Set<string> | null {
@@ -117,7 +126,10 @@ export function renderSearch(answer: unknown): Rendered {
   const lines = [HEADER];
   if (citable.length) {
     lines.push(CITABLE_LEAD);
-    for (const h of citable) lines.push(`- [ok] memo ${pyStr(h.memo_id)}${validity(h)}: ${clip(textOf(h))}`);
+    for (const h of citable) {
+      lines.push(`- [ok] memo ${pyStr(h.memo_id)}${validity(h)}: ${clip(textOf(h))}`);
+      lines.push(...scopeLines(h));
+    }
   } else {
     lines.push(ABSTAIN_LINE);
   }
@@ -126,6 +138,7 @@ export function renderSearch(answer: unknown): Rendered {
     for (const h of retired) {
       const replaced = pyTruthy(h.superseded_by) ? `, replaced by ${pyStr(h.superseded_by)}` : "";
       lines.push(`- [${pyStr(h.verdict)}${replaced}] memo ${pyStr(h.memo_id)}${validity(h)}: ${clip(textOf(h))}`);
+      lines.push(...scopeLines(h));
     }
   }
   return { text: lines.join("\n"), citable: citable.length };

@@ -82,9 +82,45 @@ def _application_name(table: str, tenant: str) -> str:
     Postgres truncates `application_name` at 63 bytes, so the identifying part (host and pid)
     comes FIRST: a truncated name that still says which machine and which process is useful,
     while one truncated to "recall index chunks/very-long-tena…" is not.
+
+    The server does not store a non-ASCII name as sent: it rewrites every byte outside printable
+    ASCII as a four character `\\xNN` escape and only then clips to 63 (measured on PostgreSQL
+    18.6, where one 2-byte character becomes 8 characters). So the name is built in that stored
+    form here and clipped in it, never mid-escape. What is sent is printable ASCII within 63
+    characters, which the server keeps unchanged, so the host's 20 and the pid after it are
+    what `pg_stat_activity` shows.
     """
-    host = socket.gethostname()[:20]
-    return f"{host} pid={os.getpid()} recall index {table}/{tenant}"[:63]
+    host = _clip(_server_form(socket.gethostname()), _HOST_BUDGET)
+    name = f"{host} pid={os.getpid()} recall index {table}/{tenant}"
+    return _clip(_server_form(name), _APPLICATION_NAME_BUDGET)
+
+
+#: `NAMEDATALEN - 1`: the most of `application_name` that `pg_stat_activity` keeps.
+_APPLICATION_NAME_BUDGET = 63
+#: The share of that budget the host may spend, so the pid after it always fits.
+_HOST_BUDGET = 20
+
+
+def _server_form(text: str) -> list[str]:
+    """`text` as the server stores it in `application_name`, one piece per UTF-8 byte.
+
+    A printable ASCII byte stays itself and any other byte becomes `\\xNN`, which is what
+    PostgreSQL's `pg_clean_ascii` does to `application_name`. Printable ASCII maps to itself, so
+    applying this to its own joined output changes nothing.
+    """
+    return [chr(b) if 32 <= b <= 126 else f"\\x{b:02x}" for b in text.encode("utf-8", "replace")]
+
+
+def _clip(pieces: list[str], budget: int) -> str:
+    """Join whole pieces while they fit in `budget` characters, so no escape is cut in half."""
+    out: list[str] = []
+    used = 0
+    for piece in pieces:
+        used += len(piece)
+        if used > budget:
+            break
+        out.append(piece)
+    return "".join(out)
 
 
 def _holder(conn: "psycopg.Connection", key: str) -> str:
@@ -102,6 +138,8 @@ def _holder(conn: "psycopg.Connection", key: str) -> str:
         JOIN pg_stat_activity a USING (pid), k
         WHERE l.locktype = 'advisory'
           AND l.granted
+          -- pg_locks is cluster-wide; scope it to this database, exactly as the acquire is.
+          AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
           AND l.objsubid = 1
           AND l.classid = ((k.key >> 32) & 4294967295)::oid
           AND l.objid = (k.key & 4294967295)::oid
@@ -135,11 +173,18 @@ def single_writer(
 ) -> Iterator[bool]:
     """Hold this corpus's index lock for the duration of the block. Yields whether it was taken.
 
-    Yields `False`, having locked nothing, in exactly two cases, and both are reported rather than
-    assumed:
+    Yields `False`, having locked nothing, in exactly two cases. One of them logs a warning; the
+    other is silent, and its bullet says so:
 
-    * **the store has no DSN or connection factory** — an in-memory or stubbed store used by a test. There is no shared
-      database, so there is nothing to serialise against;
+    * **the store has no `_dsn` and no `_index_connection` factory**: any store shaped that way,
+      not only a stubbed one used by a test. The lock runs on a connection, so with neither
+      attribute there is no way to take it here. The shipped case is the lite store, which sets
+      neither; a lite file IS shared between processes, and what serialises a write to it is its
+      write lane, `recall.lite.writer_lock.lite_lane`, not this lock.
+      `recall.backends.write_session` wraps that lane for the CLI and MCP write paths, and
+      `recall.lite.refresh` takes it directly. This branch yields `False` and logs nothing: a
+      caller that took that lane first is serialised, while anything that reaches here without
+      it, the lite store included, is unguarded and this branch says nothing about it;
     * **the escape hatch is set** — `RECALL_INDEX_ALLOW_CONCURRENT` to 1, true, yes or on (any
       other value, `0` included, keeps the lock), which logs a warning.
 

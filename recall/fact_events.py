@@ -1,7 +1,8 @@
 """The fact ledger's event vocabulary: decision codes, canonical identity and the event row.
 
-Moved verbatim out of `recall.provenance_controller`, which re-exports every name, so both
-import paths give the same objects. It imports nothing from the controller or the projections.
+Moved verbatim out of `recall.provenance_controller`, which re-exports every moved name, so both
+import paths give the same objects; `FACT_VALUE_EVENT_TYPES` was added here. It imports nothing
+from the controller or the projections.
 """
 from __future__ import annotations
 
@@ -9,11 +10,12 @@ import hashlib
 import json
 import math
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 
+from recall.provenance_card_hash import canonical_mapping
 from recall.types import AtomicFact, EvidenceCard
 
 
@@ -58,13 +60,7 @@ def _canonical(value: object) -> object:
         instant = _as_utc(value)
         return instant.isoformat().replace("+00:00", "Z")
     if isinstance(value, Mapping):
-        return {
-            unicodedata.normalize("NFC", str(key)): _canonical(item)
-            for key, item in sorted(
-                value.items(),
-                key=lambda pair: unicodedata.normalize("NFC", str(pair[0])),
-            )
-        }
+        return canonical_mapping(value, _canonical)
     if isinstance(value, (list, tuple)):
         return [_canonical(item) for item in value]
     if isinstance(value, float):
@@ -89,6 +85,12 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
+#: The event types whose fact value a redaction erases, leaving its marker in the value's place: an
+#: application, a refusal, an abstention, and the `superseded` event, which `SQLiteFactLedger` wrote
+#: with its successor's value until 2026-12-15.
+FACT_VALUE_EVENT_TYPES = frozenset({"asserted", "rejected", "abstained", "superseded"})
+
+
 @dataclass(frozen=True)
 class FactEvent:
     """One immutable ledger row.
@@ -96,9 +98,10 @@ class FactEvent:
     `event_type` is one of `asserted` (an application; its `decision_code` is APPLIED, or
     DUPLICATE for a new application of a fact already in force), `superseded` (the receipt of
     a successor retiring `supersedes_fact_ids`), `retracted` (a forget or gc took every memo the
-    fact rested on), `withdrawn` (a withdraw gave a superseded value back), `rejected` and
-    `abstained` (refusals, coded by `decision_code`). `lease_token` is set only on an event an
-    outbox `claim` handed out, and names that lease.
+    fact rested on), `withdrawn` (the memo behind an assertion was withdrawn as a mistake,
+    so that assertion is taken back), `rejected` and `abstained` (refusals, coded by
+    `decision_code`). `lease_token` is set only on an event an outbox `claim` handed out, and
+    names that lease.
     """
 
     event_id: str
@@ -108,6 +111,8 @@ class FactEvent:
     fact: AtomicFact | None
     fact_id: str | None
     evidence_cards: tuple[EvidenceCard, ...]
+    #: On `asserted` and `superseded`, the facts the successor retires; on `retracted` and
+    #: `withdrawn`, the fact taken back.
     supersedes_fact_ids: tuple[str, ...]
     request_id: str
     writer: str
@@ -116,6 +121,21 @@ class FactEvent:
     controller_version: int
     created_at: datetime
     lease_token: str | None = None
-    #: Set when `recall_forget` erased this event's fact value (`recall.fact_redaction`): `fact` is
-    #: then None and `fact_id` the fresh id the redaction gave it, so its retraction still pairs.
+    #: Set when a redaction (`recall_forget`, `recall_withdraw` or `recall provenance erase`) erased
+    #: this event's fact value (`recall.fact_redaction`): `fact` is then None and `fact_id` the fresh
+    #: id the redaction gave it, so its retraction still pairs.
     redaction_id: str | None = None
+
+
+def refuse_foreign_cards(
+    event_type: str, tenant_id: str, generation_id: str, cards: Iterable[EvidenceCard]
+) -> None:
+    """Refuse an event that brings a card of another tenant or generation into a ledger.
+
+    PostgreSQL's `recall_append_fact_ledger_event` refuses a `retracted` event's too. That event only
+    copies its assertion's cards, and a SQLite file written before this check may hold a foreign one:
+    refused here, its memo could never be forgotten."""
+    if event_type != "retracted" and any(
+        card.tenant_id != tenant_id or card.generation_id != generation_id for card in cards
+    ):
+        raise ValueError("evidence card tenant or generation mismatch")

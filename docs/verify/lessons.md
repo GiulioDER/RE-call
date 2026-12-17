@@ -29,3 +29,7 @@ The walk's report lists each block it ran with its exit code, and prints a faili
   memo with no claim.
 - Revision through the fact ledger needs no code here: a rule written with a `fact` and
   `settle=True` supersedes the earlier rule for the same key, and a superseded rule reads `retired`.
+- A path two indexed folders hold is two memos, each with its own claim and state, named by its
+  absolute source. `evidence` and `follows` name a memo by its file stem alone: a cited stem two
+  memos share supports nothing, and a later failure that followed a shared rule stem contests
+  both copies.

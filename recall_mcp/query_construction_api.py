@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from recall.embeddings import Embedder
@@ -45,6 +44,7 @@ from recall_mcp.reasoning_common import (
     _query_construction_retrieval,
     _reasoning_generation,
     _same_generation,
+    _with_store_identity,
 )
 from recall_mcp.retrieval import _Retrieval, _retrieve_trusted
 
@@ -116,6 +116,7 @@ def _query_construction_graph(
     access_context: AccessContext | None = None,
     *,
     source: str | None = None,
+    query_vector: list[float] | None = None,
     _expand_semantic_graph_fn: Callable[..., SemanticGraphExpansionResult] = _expand_semantic_graph,
 ) -> tuple[TrustedResult, dict[str, object]]:
     if graph_expansion == "off":
@@ -128,6 +129,7 @@ def _query_construction_graph(
         policy=ReasoningPolicy(name="retrieval_only", graph_expansion="one_hop"),
         budget=ReasoningBudget(max_graph_nodes=max_graph_nodes, max_graph_hops=1),
     )
+    graph_request._context.query_vector = query_vector
     try:
         expanded = _expand_semantic_graph_fn(
             store,
@@ -236,31 +238,27 @@ def query_construction_challenge(
         proposals = _frame_proposals(arm, parsed_frame, query, baseline_evidence)
         validation = validate_query_proposals(request, proposals)
 
-        expanded_results, failures, retrieval_calls = _retrieve_candidates(
-            validation.accepted, baseline, generation, store, embedder, source, k,
+        graph_query = parsed_frame.query
+        expanded_results, failures, retrieval_calls, graph_query_vector = _retrieve_candidates(
+            validation.accepted, graph_query, baseline, generation, store, embedder, source, k,
             calibration, policy, security_policy, access_context, _retrieve_trusted_fn,
         )
 
-        merged, new_ids = _merge_candidates(baseline, expanded_results, query, store, generation)
-        if new_ids:
+        merged, seed_ids = _merge_candidates(baseline, expanded_results, query, store, generation)
+        if seed_ids:
             graph_result, graph_diagnostics = _query_construction_graph_fn(
-                store,
-                embedder,
-                parsed_frame.query,
-                merged,
-                generation,
-                calibration,
-                graph_expansion,
-                max_graph_nodes,
+                store, embedder, graph_query, merged, generation, calibration,
+                graph_expansion, max_graph_nodes,
                 security_policy=security_policy,
                 access_context=access_context,
                 source=source,
+                query_vector=graph_query_vector,
             )
         else:
             graph_result = merged
             graph_diagnostics = _empty_graph_diagnostics("deferred_until_trusted_seed")
         return _finish_round(
-            arm, round_index, original_prompt, parsed_frame, generation, graph_result, new_ids,
+            arm, round_index, original_prompt, parsed_frame, generation, graph_result, baseline,
             proposals, validation, retrieval_calls, failures, graph_diagnostics,
         )
 
@@ -292,11 +290,7 @@ def _baseline_request(
         security_policy=security_policy,
         access_context=access_context,
     ).result
-    baseline = replace(
-        baseline,
-        tenant_id=baseline.tenant_id or store.tenant,
-        generation_id=baseline.generation_id or generation.generation_id,
-    )
+    baseline = _with_store_identity(baseline, store, generation)
     _same_generation(generation, baseline)
     baseline_evidence = _query_construction_evidence(baseline)
     request = QueryConstructionRequest(
@@ -317,7 +311,7 @@ def _finish_round(
     parsed_frame: QueryFrame,
     generation: GenerationSelection,
     graph_result: TrustedResult,
-    new_ids: tuple[str, ...],
+    baseline: TrustedResult,
     proposals: tuple[QueryProposal, ...],
     validation: QueryValidation,
     retrieval_calls: int,
@@ -325,6 +319,7 @@ def _finish_round(
     graph_diagnostics: dict[str, object],
 ) -> dict[str, object]:
     """The round's reply, carrying the next challenge when the model should refine again."""
+    new_ids = _new_trusted_ids(baseline, graph_result)
     needs_followup = _needs_followup(graph_result, new_ids, parsed_frame, round_index)
     response = _round_response(
         arm,
@@ -441,6 +436,7 @@ def _frame_proposals(
 
 def _retrieve_candidates(
     accepted: tuple[QueryProposal, ...],
+    graph_query: str,
     baseline: TrustedResult,
     generation: GenerationSelection,
     store: PgVectorStore,
@@ -452,14 +448,15 @@ def _retrieve_candidates(
     security_policy: SourceSecurityPolicy | None,
     access_context: AccessContext | None,
     _retrieve_trusted_fn: Callable[..., _Retrieval],
-) -> tuple[list[TrustedResult], list[str], int]:
+) -> tuple[list[TrustedResult], list[str], int, list[float] | None]:
     expanded_results: list[TrustedResult] = []
     failures: list[str] = []
     retrieval_calls = 1
+    graph_query_vector: list[float] | None = None
     for proposal in accepted:
         retrieval_calls += 1
         try:
-            candidate = _retrieve_trusted_fn(
+            executed = _retrieve_trusted_fn(
                 store,
                 embedder,
                 proposal.query,
@@ -469,18 +466,16 @@ def _retrieve_candidates(
                 policy,
                 security_policy=security_policy,
                 access_context=access_context,
-            ).result
-            candidate = replace(
-                candidate,
-                tenant_id=candidate.tenant_id or store.tenant,
-                generation_id=candidate.generation_id or generation.generation_id,
             )
+            candidate = _with_store_identity(executed.result, store, generation)
             _same_generation(generation, candidate)
             validate_expansion_binding(baseline, candidate)
             expanded_results.append(candidate)
+            if proposal.query == graph_query:
+                graph_query_vector = getattr(executed, "query_vector", None)
         except Exception as exc:  # BROAD-CATCH: fail-open
             failures.append(type(exc).__name__)
-    return expanded_results, failures, retrieval_calls
+    return expanded_results, failures, retrieval_calls, graph_query_vector
 
 
 def _merge_candidates(
@@ -491,14 +486,14 @@ def _merge_candidates(
     generation: GenerationSelection,
 ) -> tuple[TrustedResult, tuple[str, ...]]:
     merged = merge_trusted_results(baseline, expanded_results, original_query=query)
-    merged = replace(
-        merged,
-        tenant_id=merged.tenant_id or store.tenant,
-        generation_id=merged.generation_id or generation.generation_id,
-    )
+    merged = _with_store_identity(merged, store, generation)
+    return merged, _new_trusted_ids(baseline, merged)
+
+
+def _new_trusted_ids(baseline: TrustedResult, result: TrustedResult) -> tuple[str, ...]:
     baseline_ids = {hit.chunk.id for hit in baseline.hits if is_trusted(hit)}
-    merged_ids = {hit.chunk.id for hit in merged.hits if is_trusted(hit)}
-    return merged, tuple(sorted(merged_ids - baseline_ids))
+    result_ids = {hit.chunk.id for hit in result.hits if is_trusted(hit)}
+    return tuple(sorted(result_ids - baseline_ids))
 
 
 def _needs_followup(

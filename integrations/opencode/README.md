@@ -148,6 +148,8 @@ the model gives none.
   answer, wraps it in a `<memory-context>` block, and appends it to the user message after a blank line.
   It does this in OpenCode's `prompt` hook, so the block is part of the stored user message and later
   requests replay it.
+- When a memory's author stated where it applies (the memo's `scope:` line), the line under that memory
+  gives it whole, as `Scope: <the author's text>`.
 - A trivial turn (greetings, acknowledgements, slash commands) gets no search and no block.
 - A search that fails or takes longer than 6 s gives the block RE-call's "could not answer" line, and the
   turn goes on.

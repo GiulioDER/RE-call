@@ -211,9 +211,34 @@ def test_a_table_that_is_not_a_corpus_is_reported_rather_than_raised() -> None:
         schema = next(c for c in report.checks if c.name == "schema")
         assert schema.status == "fail"
         assert "not a recall corpus" in schema.detail, schema.detail
+        assert schema.fix is not None and "schema apply" in schema.fix, schema.fix
     finally:
         with psycopg.connect(TEST_DSN, autocommit=True) as conn:
             _ddl(conn, "DROP TABLE IF EXISTS {}", NOT_A_CORPUS)
+
+
+@pytest.mark.parametrize("table", ["recall_chunks_v1", "RECALL_SCHEMA_MIGRATIONS"])
+@pytest.mark.parametrize("exists", [True, False], ids=["exists", "missing"])
+def test_a_managed_table_is_never_told_to_apply_a_schema_or_change_version(
+    corpus_with_one_chunk, monkeypatch, table, exists
+) -> None:
+    """Neither repair can work: `schema apply` refuses the name, and another version cannot help.
+
+    red_proofs.toml#doctor-advises-schema-apply-for-a-managed-table
+    red_proofs.toml#doctor-advises-a-version-change-for-a-managed-table
+    """
+    if not exists:
+        monkeypatch.setattr("recall.doctor_corpus._chunk_tables", lambda _conn: {})
+    report = run_checks(
+        dsn=TEST_DSN, embedder="hashing", table=table, tenant=DEFAULT_TENANT,
+        trust_mode="development",
+    )
+    failed = {c.name: c.fix for c in report.checks if c.name in {"schema", "migrations"} and c.fix}
+    assert "schema" in failed
+    assert ("migrations" in failed) == (table == "recall_chunks_v1")
+    for name, fix in failed.items():
+        assert "point --table at a chunk table" in fix, (name, fix)
+        assert "schema apply" not in fix and "upgrade or downgrade" not in fix, (name, fix)
 
 
 def test_bookkeeping_tables_are_not_reported_as_populated_corpora(corpus_with_one_chunk) -> None:

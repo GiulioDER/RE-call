@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from typing import Any, cast, get_args
 
 from recall import eval_clock
-from recall.evidence import evidence_source_digest
+from recall.evidence import evidence_card_for_hit
 from recall.observability import get_logger
 from recall.supersession import reference_path_key, reference_stem_key
 from recall.types import (
@@ -34,6 +34,7 @@ from recall.types import (
     EvidenceCard,
     RedactedEvidenceCard,
     Verdict,
+    is_redaction_marker,
     source_content_digest,
 )
 from recall.fact_events import (  # re-exported: moved verbatim, same objects
@@ -43,6 +44,7 @@ from recall.fact_events import (  # re-exported: moved verbatim, same objects
     DecisionCode as DecisionCode,
     fact_identity as fact_identity,
     FactEvent as FactEvent,
+    refuse_foreign_cards,
 )
 from recall.fact_projection import (  # re-exported: moved verbatim, same objects
     _EARLIEST as _EARLIEST,
@@ -67,6 +69,7 @@ from recall.fact_projection import (  # re-exported: moved verbatim, same object
     RETRACTION_REQUEST_PREFIX as RETRACTION_REQUEST_PREFIX,
     RetractionKey as RetractionKey,
     STATED_REQUEST_PREFIX as STATED_REQUEST_PREFIX,
+    SUPERSESSION_EVENT_SUFFIX as SUPERSESSION_EVENT_SUFFIX,
     SUPERSESSION_REQUEST_SUFFIX as SUPERSESSION_REQUEST_SUFFIX,
     WITHDRAWAL_REQUEST_PREFIX as WITHDRAWAL_REQUEST_PREFIX,
     withdrawn_event_ids as withdrawn_event_ids,
@@ -98,6 +101,7 @@ from recall.provenance_ledger import (  # re-exported: moved verbatim, same obje
     replays_request as replays_request,
     ServedSources as ServedSources,
 )
+from recall.provenance_ledger import application_lock_for
 
 
 from recall.provenance_listing import (
@@ -124,6 +128,11 @@ from recall.fact_observations import Observation, contradiction, refuted_ids
 #: The writer and policy version of the events the stated path appends.
 STATED_WRITER = "recall_stated"
 STATED_POLICY_VERSION = "stated-facts-v1"
+
+
+def supersession_ids(event_id: str, request_id: str) -> tuple[str, str]:
+    """The event id and request id of the `superseded` event that follows an applied assertion."""
+    return event_id + SUPERSESSION_EVENT_SUFFIX, request_id + SUPERSESSION_REQUEST_SUFFIX
 
 
 def _link_names(link: str, sources: Sequence[str]) -> bool:
@@ -155,11 +164,11 @@ source_digest = source_content_digest
 def evidence_card_from_payload(payload: Mapping[str, Any]) -> EvidenceCard:
     """Parse a card produced by ``recall_evidence`` for a local CLI handoff.
 
-    A card `recall_forget` erased (`recall.fact_redaction`) parses as a `RedactedEvidenceCard`.
+    A card a redaction erased (`recall.fact_redaction`) parses as a `RedactedEvidenceCard`.
     """
     from recall.provenance_json import decode_jsonb
     payload = decode_jsonb(payload)
-    if payload.get("redacted") is True:
+    if is_redaction_marker(payload):
         return RedactedEvidenceCard.from_marker(payload)
 
     def parse_time(value: object) -> datetime | None:
@@ -306,7 +315,8 @@ def unresolved_conflicts(
 def project_candidates(
     events: Sequence[FactEvent], *, index: FactSupersession | None = None
 ) -> tuple[FactEvent, ...]:
-    """Asserted, not retracted, and in force at SOME instant: what a new claim may conflict with.
+    """Asserted, taken back by no retraction or withdrawal, and in force at SOME instant: what a
+    new claim may conflict with.
 
     A value its successors hide over its whole window is no candidate (so asserting it again is
     a new assertion, not a DUPLICATE); one hidden only part of the time still is.
@@ -322,6 +332,48 @@ def project_candidates(
         and retraction_key(event) not in retracted
         and index.in_force(event)
     )
+
+
+def assertion_is_duplicate(
+    candidates: Sequence[FactEvent],
+    fact: AtomicFact,
+    supersedes_fact_ids: Sequence[str],
+    absent: frozenset[str] = frozenset(),
+    *,
+    history: Sequence[FactEvent],
+    stated: bool = False,
+    index: FactSupersession | None = None,
+    moment: datetime | None = None,
+) -> bool:
+    """Whether `fact` repeats a current candidate; refuses one it contradicts without superseding.
+
+    The decision every ledger makes before it appends an `asserted` event, so that PostgreSQL and
+    a lite store decide the same application the same way. A fact in `absent` (its memos are
+    not served now) still makes a re-application a DUPLICATE, so it is never listed twice when its
+    memo returns, but it is never a conflict: a deleted memo cannot block a new value.
+
+    `stated` is the path a memo's own facts take (`recall.stated_facts`): a disagreement is
+    recorded, not refused, and the projection lists both values as contested
+    (`recall.provenance_controller.split_contested`).
+
+    A repeat is a DUPLICATE only when it adds nothing (`repeats_assertion`). A conflict is judged
+    over `history` as if `fact` were already recorded (`unresolved_conflicts`), the rule the
+    controller refuses on; `index` is that history's supersession index, when the caller has it.
+    The fallback that judged `candidates` alone was unreachable once every ledger passed its
+    history, and was removed (2026-10-21 audit, CODE-003).
+    """
+    if repeats_assertion(candidates, fact, supersedes_fact_ids):
+        return True
+    if stated:
+        return False
+    if unresolved_conflicts(history, fact, supersedes_fact_ids, absent, moment=moment, index=index):
+        raise ValueError(DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION)
+    return False
+
+
+def decision_event_type(decision_code: str) -> str:
+    """A refusal is `abstained` when fresh evidence was insufficient, `rejected` otherwise."""
+    return "abstained" if decision_code == DecisionCode.FRESH_SEARCH_INSUFFICIENT else "rejected"
 
 
 class InMemoryFactLedger:
@@ -347,6 +399,7 @@ class InMemoryFactLedger:
         now: datetime | None = None,
         policy_version: str = CONTROLLER_POLICY_VERSION,
     ) -> FactEvent:
+        refuse_foreign_cards(event_type, tenant_id, generation_id, cards)
         moment = _as_utc(now or datetime.now(UTC))
         event_id = "evt_" + hashlib.sha256(
             f"{tenant_id}\0{request_id}\0{event_type}\0{len(self._events)}".encode()
@@ -418,7 +471,11 @@ class InMemoryFactLedger:
             index = fact_supersession(history)
             candidates = project_candidates(history, index=index)
             now = ordered_after(now or datetime.now(UTC), history, fact)
-            if repeats_assertion(candidates, fact, supersedes_fact_ids):
+            absent = absent_fact_ids(history, served, now) | refuted
+            if assertion_is_duplicate(
+                candidates, fact, supersedes_fact_ids, absent, stated=stated, index=index,
+                history=history, moment=now,
+            ):
                 event = self._event(
                     event_type="asserted",
                     tenant_id=tenant_id,
@@ -434,14 +491,6 @@ class InMemoryFactLedger:
                 self._events.append(event)
                 self._by_request[(tenant_id, request_id)] = event
                 return LedgerApplyResult(event, duplicate=True)
-            # A fact whose memos the store no longer serves is a DUPLICATE above (a re-application
-            # must not list it twice) but never a conflict: a deleted memo cannot block a new value.
-            absent = absent_fact_ids(history, served, now) | refuted
-            # A stated fact that disagrees is recorded, not refused (`assertion_is_duplicate`).
-            if not stated and unresolved_conflicts(
-                history, fact, supersedes_fact_ids, absent, moment=now, index=index
-            ):
-                raise ValueError(DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION)
             event = self._event(
                 event_type="asserted",
                 tenant_id=tenant_id,
@@ -458,18 +507,10 @@ class InMemoryFactLedger:
             self._events.append(event)
             self._by_request[(tenant_id, request_id)] = event
             if supersedes_fact_ids:
-                replacement = self._event(
-                    event_type="superseded",
-                    tenant_id=tenant_id,
-                    generation_id=generation_id,
-                    request_id=request_id + SUPERSESSION_REQUEST_SUFFIX,
-                    writer=writer,
-                    decision_code=DecisionCode.APPLIED,
-                    fact=fact,
-                    cards=cards,
-                    supersedes_fact_ids=tuple(supersedes_fact_ids),
-                    now=now,
-                    policy_version=policy_version,
+                sup_event_id, sup_request_id = supersession_ids(event.event_id, request_id)
+                replacement = replace(
+                    event, event_id=sup_event_id, event_type="superseded", fact=None, fact_id=None,
+                    request_id=sup_request_id,
                 )
                 self._events.append(replacement)
                 # Registered as every durable ledger holds it (its id is unique per tenant there),
@@ -494,7 +535,7 @@ class InMemoryFactLedger:
             if prior is not None:
                 return prior
             event = self._event(
-                event_type="rejected" if decision_code != DecisionCode.FRESH_SEARCH_INSUFFICIENT else "abstained",
+                event_type=decision_event_type(decision_code),
                 tenant_id=tenant_id,
                 generation_id=generation_id,
                 request_id=request_id,
@@ -602,8 +643,10 @@ class ProvenanceController:
             raise ValueError("materialization_outbox requires a materializer")
         self.materialization_outbox = materialization_outbox
         self.fresh_search = fresh_search
-        # The evaluation clock (`recall.eval_clock`) when one is installed, else the wall clock.
-        self.now = now or (lambda: eval_clock.now() or datetime.now(UTC))
+        #: The time the caller's clock or the evaluation clock (`recall.eval_clock`) sets, or None for
+        #: the wall clock, which the outbox reads itself: the SQLite one after its wait for the file.
+        self._set_time: Callable[[], datetime | None] = now or eval_clock.now
+        self.now = lambda: self._set_time() or datetime.now(UTC)
         self.writer = writer
         #: The memo names the store serves now; facts whose every memo it lacks are neither
         #: current nor a conflict (`absent_fact_ids`). None checks nothing.
@@ -798,7 +841,7 @@ class ProvenanceController:
 
     def _erasure_lock(self) -> AbstractContextManager[Any]:
         """The ledger's application side of its erasure lock, or nothing for one without it."""
-        return erasure_lock_for(self.ledger, shared=True)
+        return application_lock_for(self.ledger)
 
     def apply_fact(self, request: FactApplicationRequest) -> ControllerDecision:
         """Validate and append one fact, with at most one deterministic fresh-search retry.
@@ -1118,7 +1161,7 @@ class ProvenanceController:
                         tenant_id=self.tenant_id,
                         event_id=event.event_id,
                         limit=1,
-                        now=self.now(),
+                        now=self._set_time(),
                     )
                     # An already applied outbox entry is a successful idempotent replay.  It is
                     # important not to invoke an external writer again in that case.
@@ -1277,71 +1320,13 @@ def _decision_code(value: str) -> DecisionCode:
         return DecisionCode.LEDGER_UNAVAILABLE
 
 
-def _evidence_links(
-    graph: Mapping[str, object], metadata: Mapping[str, object], key: str
-) -> tuple[str, ...]:
-    values: list[str] = []
-    raw_values = [graph.get(key, metadata.get(key, ()))]
-    if key == "authored_supersedes":
-        raw_values.append(metadata.get("supersedes"))
-    for raw in raw_values:
-        if isinstance(raw, str):
-            raw = (raw,)
-        if isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
-            values.extend(item for item in raw if isinstance(item, str) and item)
-    return tuple(dict.fromkeys(values))
-
-
 def cards_from_trusted_result(result: Any, *, selected_only: bool = True) -> tuple[EvidenceCard, ...]:
     """Build write cards from ok hits with complete identity and structured fact support."""
-    cards: list[EvidenceCard] = []
-    rank = 0
-    for hit in result.hits:
-        if hit.verdict != "ok":
-            continue
-        rank += 1
-        if selected_only and hasattr(result, "selected_chunk_ids") and hit.chunk.id not in result.selected_chunk_ids:
-            continue
-        metadata = hit.chunk.metadata or {}
-        graph = metadata.get("recall_graph", {})
-        if not isinstance(graph, Mapping):
-            graph = {}
-        # One malformed authored fact (no subject, a bad date) is skipped, as `recall.evidence`
-        # skips it; it raised out of the public `recall.cards_from_trusted_result` and discarded
-        # every card of the result (2026-11-04 hunt, CODE-001).
-        facts: list[AtomicFact] = []
-        raw_facts = graph.get("facts", metadata.get("facts", []))
-        for item in raw_facts if isinstance(raw_facts, Sequence) and not isinstance(raw_facts, str) else ():
-            if isinstance(item, Mapping):
-                try:
-                    facts.append(AtomicFact.from_payload(item))
-                except (TypeError, ValueError, KeyError):
-                    continue
-        file_name = hit.provenance.file or hit.chunk.source
-        card = EvidenceCard(
-            card_id="",
-            chunk_id=hit.chunk.id,
-            source=file_name,
-            source_digest=evidence_source_digest(hit.chunk),
-            valid_from=hit.validity.valid_from,
-            valid_until=hit.validity.valid_until,
-            first_indexed_at=hit.provenance.first_indexed_at or hit.provenance.indexed_at,
-            indexed_at=hit.provenance.indexed_at,
-            tenant_id=result.tenant_id or "legacy",
-            generation_id=result.generation_id or result.diagnostics.index_generation,
-            pipeline_fingerprint=result.pipeline_fingerprint,
-            corpus_fingerprint=result.corpus_fingerprint,
-            calibration_id=result.calibration_id,
-            calibration_status=result.calibration_status,
-            trust_state=result.trust_state,
-            verdict=hit.verdict,
-            confidence=hit.confidence,
-            rank=rank,
-            supersession_links=_evidence_links(graph, metadata, "authored_supersedes"),
-            contradiction_links=_evidence_links(graph, metadata, "authored_contradicts"),
-            support_refs=_evidence_links(graph, metadata, "support_refs"),
-            structured_facts=tuple(facts),
-        )
-        if card.has_usable_support:
-            cards.append(card)
-    return tuple(cards)
+    selected = getattr(result, "selected_chunk_ids", None) if selected_only else None
+    ok = [hit for hit in result.hits if hit.verdict == "ok"]
+    cards = (
+        evidence_card_for_hit(result, hit, rank)
+        for rank, hit in enumerate(ok, start=1)
+        if selected is None or hit.chunk.id in selected
+    )
+    return tuple(card for card in cards if card is not None)

@@ -610,3 +610,48 @@ def test_explicit_candidate_preserves_nonclaiming_chunk_window() -> None:
     edge, = graph.authored_edges
     assert edge.valid_from == datetime(2027, 1, 1, tzinfo=timezone.utc), "explicit candidate lost its source window"
     assert edge.asserted_at == MON, "explicit candidate lost its supplied assertion date"
+
+
+def _prefix_the_file_rule(monkeypatch, *modules) -> None:
+    import recall.dependency_invalidation as dependency_invalidation
+
+    owner_rule = dependency_invalidation.source_file
+
+    def prefixed(chunk: Chunk) -> str:
+        return "corpus/" + owner_rule(chunk)
+
+    for module in (dependency_invalidation, *modules):
+        monkeypatch.setattr(module, "source_file", prefixed, raising=False)
+
+
+def test_source_nodes_are_named_by_the_dependency_projections_file_rule(monkeypatch) -> None:
+    """A dependency edge finds its nodes by file name, so one rule must name both.
+
+    red_proofs.toml#reasoning-graph-names-files-by-the-dependency-rule
+    """
+    import recall.reasoning_graph as reasoning_graph
+
+    _prefix_the_file_rule(monkeypatch, reasoning_graph)
+    dependent = {"file": "dependent.md", "recall_graph": {"depends_on": ["corpus/prereq.md"]}}
+    graph = build_reasoning_graph(
+        [_chunk("p", "prereq.md"), Chunk("d", "/corpus/dependent.md", "text", dependent)],
+        tenant_id="acme", generation_id="gen_1",
+    )
+
+    node_by_source = {node.source: node.id for node in graph.nodes if node.kind == "source"}
+    assert [(edge.from_node_id, edge.to_node_id) for edge in graph.authored_dependency_edges] == [
+        (node_by_source["/corpus/dependent.md"], node_by_source["/corpus/prereq.md"])
+    ]
+
+
+def test_chunk_nodes_are_named_by_the_dependency_projections_file_rule(monkeypatch) -> None:
+    """A chunk node and its source node name one file, so one rule must name both.
+
+    red_proofs.toml#reasoning-graph-names-chunks-by-the-dependency-rule
+    """
+    import recall.reasoning_graph as reasoning_graph
+
+    _prefix_the_file_rule(monkeypatch, reasoning_graph)
+    graph = build_reasoning_graph([_chunk("a", "a.md")], tenant_id="acme", generation_id="gen_1")
+
+    assert {node.kind: node.file for node in graph.nodes} == {"source": "corpus/a.md", "chunk": "corpus/a.md"}

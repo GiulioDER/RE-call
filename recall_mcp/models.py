@@ -79,6 +79,11 @@ class SearchHit(BaseModel):
         "cli_index | recall_index | recall_ingest | recall_remember | folder_refresh. A re-index "
         "keeps the first. Null for a source indexed before this was recorded, or by another path.",
     )
+    rule_scope: str | None = Field(
+        default=None,
+        description="The author's statement of where this memory applies; check it before applying "
+        "the memory elsewhere. Null means the author stated none, not that it applies everywhere.",
+    )
     text: str = Field(description="The retrieved memory chunk.")
     authority: str = Field(default="unknown", description="Authored authority tier.")
     dependencies: list[str] = Field(

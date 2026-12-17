@@ -61,6 +61,7 @@ def tenant() -> str:
 @example(CASES[4])
 @example(CASES[5])
 @example(CASES[6])
+@example(CASES[7])
 def test_postgres_tables_answer_as_the_replay_on_any_ledger(served_mode: int, ops: list[Op]) -> None:
     """Random ledgers on PostgreSQL: writes decide as on a replaying lite file, and every table
     read equals the replay.
@@ -187,7 +188,7 @@ def test_verify_on_postgres_reads_the_bounds_back_and_finds_an_edited_interval()
 def test_purge_sends_reads_to_replay_and_rebuild_restores_the_tables() -> None:
     """The erasure hook: a purge leaves no row for the tenant, and reads replay until a rebuild.
 
-    Red: `PostgresCurrentFacts.purge_in` not clearing `recall_fact_current_events` (mutation:
+    Red: `PostgresCurrentFacts.purge` not clearing `recall_fact_current_events` (mutation:
     `tables.clear()` to deleting `CURRENT_TABLE` alone) keeps the counts equal, so the read after
     the purge answers from the emptied table and the value assertion fails.
     """

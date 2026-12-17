@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from threading import Event, Lock
 from typing import Literal, cast
 
 import pytest
 
+from recall import federation
 from recall.embeddings import Embedder, HashingEmbedder, embedding_profile_id
-from recall.federation import FederationConfig
+from recall.federation import FederationConfig, FederationLeg
 from recall.multimodal import MULTIMODAL_TENANT
 from recall.retrieval_plan import (
     DEFAULT_RETRIEVAL_ROUTE_ID,
@@ -172,6 +175,53 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
     assert diagnostics["active"] is expected_active
     assert diagnostics["fanout_count"] == 2
     assert diagnostics["rescue_count"] == 1
+
+
+def test_federation_primary_deadline_beats_late_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cites red_proofs.toml#federation-primary-deadline-beats-late-worker."""
+    embedder = HashingEmbedder(dim=64)
+    profile = resolve_retrieval_profile({})
+
+    def retrieve(
+        store: object, _embedder: object, _query: str, _source: object, k: int, *_args: object
+    ) -> _Retrieval:
+        tenant = str(store).split(":", 1)[1]
+        return _Retrieval(
+            result=_result(tenant, f"{tenant}-k{k}"),
+            timed=TimedEmbedder(embedder),
+            profile=profile,
+            request_started=0.0,
+            admission_wait_ms=0.0,
+            effective_k=k,
+        )
+
+    def execute_legs(
+        legs: tuple[FederationLeg, ...], query: str, *_args: object
+    ) -> tuple[dict[int, tuple[TrustedResult, float]], set[int]]:
+        primary, rescue = legs
+        deadline_outcome = ({1: (rescue.retrieve(query, 1), 0.0)}, {0})
+        primary.retrieve(query, 3)
+        return deadline_outcome
+
+    monkeypatch.setattr(federation, "_execute_legs", execute_legs)
+
+    def execute(mode: Literal["active", "shadow"]) -> _Retrieval:
+        execution = prepare_federated_execution(
+            _plan(),
+            config=FederationConfig(mode=mode, max_legs=2),
+            registry=cast(StoreRegistry, _Registry()),
+            current_store="store:memory",
+            current_embedder=embedder,
+            env={},
+            retrieve_trusted_fn=retrieve,
+        )
+        assert execution.retrieve_trusted is not None
+        return execution.retrieve_trusted(execution.store, execution.embedder, "q", k=1, env={})
+
+    with pytest.raises(RuntimeError, match="^primary federation leg did not produce a trusted retrieval$"):
+        execute("active")
+
+    assert [hit.chunk.id for hit in execute("shadow").result.hits] == ["memory-k1"]
 
 
 def test_shadow_preserves_the_primary_out_of_scope_decision() -> None:
@@ -420,8 +470,9 @@ def test_adapter_rejects_multimodal_leg_when_feature_is_disabled() -> None:
 
 @pytest.mark.parametrize("mode", ["active", "shadow"])
 def test_federation_preserves_the_delivered_result_window(mode: Literal["active", "shadow"]) -> None:
-    """Red proofs: red_proofs.toml#federated-shadow-preserves-scope and
-    red_proofs.toml#federated-served-lineage-matches-delivery.
+    """Red proofs: red_proofs.toml#federated-shadow-preserves-scope,
+    red_proofs.toml#federated-served-lineage-matches-delivery, and
+    red_proofs.toml#federation-diagnostics-use-delivered-active-counts.
     """
     embedder = HashingEmbedder(dim=64)
     control = _result("memory", "memory-chunk")
@@ -433,6 +484,9 @@ def test_federation_preserves_the_delivered_result_window(mode: Literal["active"
             reason="no trustworthy memory",
             decision_state="no_supporting_evidence",
         )
+    else:
+        extra_primary = _result("memory", "memory-next").hits[0]
+        control = replace(control, hits=[*control.hits, extra_primary])
 
     def retrieve(store: object, _embedder: object, _query: str, *_args: object) -> _Retrieval:
         return _Retrieval(
@@ -446,7 +500,7 @@ def test_federation_preserves_the_delivered_result_window(mode: Literal["active"
 
     execution = prepare_federated_execution(
         _plan(),
-        config=FederationConfig(mode=mode, max_legs=2, result_k=2, primary_prefix=1, rescue_slots=1),
+        config=FederationConfig(mode=mode, max_legs=2, result_k=3, primary_prefix=2, rescue_slots=1),
         registry=cast(StoreRegistry, _Registry()),
         current_store="store:memory",
         current_embedder=embedder,
@@ -466,6 +520,7 @@ def test_federation_preserves_the_delivered_result_window(mode: Literal["active"
         assert diagnostics is not None
         assert [hit.chunk_id for hit in searched.hits] == ["memory-chunk"]
         assert [item["chunk_id"] for item in diagnostics["served"]] == ["memory-chunk"]
+        assert (diagnostics["primary_prefix_count"], diagnostics["rescue_count"]) == (1, 0)
 
 
 
@@ -585,6 +640,51 @@ def test_a_leg_profile_unlike_the_current_one_is_built_once_and_cached() -> None
 
     assert built == ["hashing-32"]
     assert list(cache) == ["hashing-32"]
+
+
+def test_a_cached_federation_profile_does_not_wait_for_an_unrelated_build() -> None:
+    """Cites red_proofs.toml#federation-cached-profile-does-not-wait-for-another-build."""
+    cold_started = Event()
+    release_cold = Event()
+    warm_started = Event()
+    warm_returned = Event()
+    cold_embedder = HashingEmbedder(dim=16)
+    warm_embedder = HashingEmbedder(dim=32)
+
+    def build_cold(profile: str, _env: dict[str, str]) -> HashingEmbedder:
+        assert profile == "hashing-16"
+        cold_started.set()
+        assert release_cold.wait(timeout=15), "the cold build was not released"
+        return cold_embedder
+
+    cold_binder = federation_adapter._EmbedderBinder(
+        current_profile="hashing-64",
+        current_embedder=HashingEmbedder(dim=64),
+        cache={"hashing-32": warm_embedder},
+        cache_lock=Lock(),
+        env={},
+        make_embedder_fn=build_cold,
+    )
+    warm_binder = replace(cold_binder)
+
+    def read_warm() -> Embedder:
+        warm_started.set()
+        embedder = warm_binder("hashing-32")
+        warm_returned.set()
+        return embedder
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        cold = executor.submit(cold_binder, "hashing-16")
+        try:
+            assert cold_started.wait(timeout=5), "the cold build did not start"
+            warm = executor.submit(read_warm)
+            assert warm_started.wait(timeout=5), "the warm lookup did not start"
+            assert warm_returned.wait(timeout=5), "the warm lookup waited for the unrelated build"
+        finally:
+            release_cold.set()
+
+    assert cold.result() is cold_embedder
+    assert warm.result() is warm_embedder
 
 
 def test_a_leg_profile_is_built_from_the_environment_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
