@@ -29,6 +29,7 @@ from recall.fact_ledger_records import (
     refuse_erased_event,
     sqlite_ledger_event,
 )
+from recall.lite.store_schema import _BUSY_TIMEOUT_S
 from recall.provenance_controller import (
     MAX_OUTBOX_ERROR_CHARS,
     InMemoryFactLedger,
@@ -132,6 +133,11 @@ def _by_instant(events: Iterable[FactEvent]) -> list[FactEvent]:
     return sorted(events, key=lambda event: (_as_utc(event.created_at), event.event_id))
 
 
+def connect_fact_file(path: str) -> sqlite3.Connection:
+    """An autocommit connection that waits for another writer as long as the lite store, which can be the same file."""
+    return sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=_BUSY_TIMEOUT_S)
+
+
 @contextmanager
 def _immediate_transaction(
     conn: sqlite3.Connection, restore: Callable[[], None] = lambda: None
@@ -170,7 +176,7 @@ class SQLiteFactLedger(InMemoryFactLedger):
         self.path = path
         self.tenant_id = tenant_id
         self._sqlite_lock = threading.RLock()
-        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn = connect_fact_file(path)
         self._conn.executescript(SQLITE_FACT_LEDGER_DDL)
         self._reload_from_db()
         # That load ran outside a transaction, so a redaction may have committed between its reads.
@@ -427,7 +433,7 @@ class SQLiteMaterializationOutbox:
         self.tenant_id = tenant_id
         self.lease_seconds = lease_seconds
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn = connect_fact_file(path)
         # A delivery update can move a row, and an erase zeroes only the copy it deletes.
         self._conn.execute("PRAGMA secure_delete = ON")
         self._conn.execute(

@@ -6851,6 +6851,20 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-sqlite-default-busy-timeout"
+label = "A fact file gives up on another writer after sqlite3's default 5 seconds"
+target = "recall/fact_ledger_local.py"
+symbol = "connect_fact_file"
+find = ", timeout=_BUSY_TIMEOUT_S)"
+replace = ")"
+tests = [
+    "tests/test_fact_ledger_deferred_cca.py::test_a_fact_file_waits_for_another_writer_as_long_as_the_lite_store[SQLiteEvidenceCardStore]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_fact_file_waits_for_another_writer_as_long_as_the_lite_store[SQLiteFactLedger]",
+    "tests/test_fact_ledger_deferred_cca.py::test_a_fact_file_waits_for_another_writer_as_long_as_the_lite_store[SQLiteMaterializationOutbox]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "fact-ledger-sqlite-event-takes-a-foreign-card"
 label = "an in-memory or SQLite ledger stores an event whose card is of another tenant or generation"
 target = "recall/provenance_controller.py"

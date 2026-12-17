@@ -870,7 +870,7 @@ They are observations, not automatic failures.
 | `recall.fact_current_replay` | 3 | 234 |
 | `recall.fact_events` | 2 | 5 |
 | `recall.fact_ledger` | 9 | 234 |
-| `recall.fact_ledger_local` | 5 | 234 |
+| `recall.fact_ledger_local` | 6 | 234 |
 | `recall.fact_ledger_records` | 3 | 234 |
 | `recall.fact_observations` | 8 | 234 |
 | `recall.fact_probes` | 5 | 235 |

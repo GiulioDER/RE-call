@@ -19,7 +19,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from recall.fact_ledger import SQLITE_REDACTION_SESSION_DDL, connect_tenant
-from recall.fact_ledger_local import _immediate_transaction
+from recall.fact_ledger_local import _immediate_transaction, connect_fact_file
 from recall.provenance_controller import EvidenceCardStore, evidence_card_from_payload
 from recall.provenance_json import encode_jsonb
 from recall.types import EvidenceCard, RedactedEvidenceCard
@@ -289,7 +289,7 @@ class SQLiteEvidenceCardStore(EvidenceCardStore):
         super().__init__()
         self.path = path
         self.tenant_id = tenant_id
-        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn = connect_fact_file(path)
         self._conn.executescript(SQLITE_EVIDENCE_CARD_DDL)
 
     def put(self, cards: Iterable[EvidenceCard]) -> None:
