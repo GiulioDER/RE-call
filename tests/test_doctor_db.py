@@ -30,7 +30,7 @@ from recall.doctor import run_checks
 from recall.schema import LEDGER_TABLE, apply_migrations
 from recall.store import DEFAULT_TENANT, PgVectorStore
 from recall.types import Chunk
-from tests.conftest import TEST_DSN, requires_db
+from tests.conftest import TEST_DSN, _probe_worker, requires_db
 
 # `requires_db` rather than a bare `pytest.mark.requires_db`: conftest owns the marker AND the
 # per-worker DSN rewriting that keeps xdist workers off each other's tables.
@@ -42,7 +42,15 @@ CORPUS_TABLE = "doctor_rls_chunks"
 EMPTY_TABLE = "doctor_empty_chunks"
 NOT_A_CORPUS = "doctor_not_a_corpus"
 ODD_NAME = "DoctorMixedCase"
-PROBE_ROLE = "doctorprobe"
+
+
+def _worker_role(name: str) -> str:
+    """`name` made this xdist worker's own: a role is cluster-wide, unlike the worker's database."""
+    return f"{name}_{_probe_worker}" if _probe_worker else name
+
+
+PROBE_ROLE = _worker_role("doctorprobe")
+BLIND_ROLE = _worker_role("doctorblind")
 
 
 def _ddl(conn: psycopg.Connection, statement: str, *identifiers: str) -> None:
@@ -331,7 +339,7 @@ def test_a_role_that_can_read_almost_nothing_still_gets_the_index_command(
     This role holds SELECT on one EMPTY corpus and nothing else, so every sibling lands in the
     unreadable list — which is exactly the shape that defeated the previous two fixes.
     """
-    blind = "doctorblind"
+    blind = BLIND_ROLE
     _rebuild(EMPTY_TABLE, 64)
     with psycopg.connect(TEST_DSN, autocommit=True) as conn:
         _ddl(conn, "DROP ROLE IF EXISTS {}", blind)

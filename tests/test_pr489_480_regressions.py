@@ -142,27 +142,41 @@ def test_worker_isolation_never_returns_shared_dsn(monkeypatch, failure):
     assert os.environ["RECALL_TEST_DSN"] == isolated
 
 
+def _value_under_worker(worker: str, module: str, name: str) -> str:
+    """A test module's constant as that xdist worker imports it, with no database configured."""
+    env = dict(os.environ)
+    env.pop("RECALL_TEST_DSN", None)
+    env.pop("RECALL_DSN", None)
+    env["PYTEST_XDIST_WORKER"] = worker
+    env["PYTHONPATH"] = str(ROOT / "tests") + os.pathsep + str(ROOT)
+    result = subprocess.run(
+        [sys.executable, "-c", f"import {module} as module; print(module.{name})"],
+        cwd=ROOT, env=env, text=True, capture_output=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout.strip()
+
+
 def test_workers_use_distinct_unprivileged_roles():
     """DAT-001: baseline's two module imports select the same cluster-wide role.
 
     Real fixture constants are loaded under each worker's environment. No DB is
     configured, so these imports cannot create or alter a role or a database.
     """
-    names = []
-    for worker in ("gw0", "gw1"):
-        env = dict(os.environ)
-        env.pop("RECALL_TEST_DSN", None)
-        env.pop("RECALL_DSN", None)
-        env["PYTEST_XDIST_WORKER"] = worker
-        env["PYTHONPATH"] = str(ROOT / "tests") + os.pathsep + str(ROOT)
-        result = subprocess.run(
-            [sys.executable, "-c", "import conftest; print(conftest.UNPRIVILEGED_ROLE)"],
-            cwd=ROOT, env=env, text=True, capture_output=True, timeout=30,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        names.append(result.stdout.strip())
+    names = [_value_under_worker(worker, "conftest", "UNPRIVILEGED_ROLE") for worker in ("gw0", "gw1")]
     assert len(set(names)) == 2
     assert all(name.startswith("recall_rls_probe_") for name in names)
+
+
+@pytest.mark.parametrize("constant", ["PROBE_ROLE", "BLIND_ROLE"])
+def test_workers_use_distinct_doctor_roles(constant):
+    """Two workers must not create and drop one server-wide role between them.
+
+    red_proofs.toml#doctor-db-blind-role-shared-by-workers
+    red_proofs.toml#doctor-db-probe-role-shared-by-workers
+    """
+    names = [_value_under_worker(worker, "tests.test_doctor_db", constant) for worker in ("gw0", "gw1")]
+    assert len(set(names)) == 2, names
 
 
 def test_bmi_input_uses_harness_units_with_optional_tokenizer(monkeypatch, tmp_path, capsys):
