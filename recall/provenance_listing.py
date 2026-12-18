@@ -85,10 +85,9 @@ class ServedState:
 
 
 def card_liveness(
-    served: ServedSources | None, names: frozenset[str], now: datetime | None = None
+    served: ServedSources, names: frozenset[str], now: datetime | None = None
 ) -> Callable[[EvidenceCard], bool]:
-    """Whether the memo behind a card still stands behind it, asked once for `names`. With `served`
-    None no memo is checked, and every card lives but one a redaction erased.
+    """Whether the memo behind a card still stands behind it, asked once for `names`.
 
     An applied card lives while its memo's name is served (#932). A stated card lives while its
     memo is served with the content hash the card recorded, so an edit retires what the old text
@@ -97,8 +96,6 @@ def card_liveness(
     the store's supersession graph retires its memo: memo-level, the graph search's `superseded`
     verdict comes from, counting only memos the operator lets state facts (`ServedState`).
     """
-    if served is None:
-        return lambda card: not isinstance(card, RedactedEvidenceCard)
     present = set(served(names)) if names else set()
     retired: frozenset[str] = frozenset()
     if isinstance(served, ServedState) and names:
@@ -142,13 +139,11 @@ def absent_fact_ids(
     not serve is hidden at read time and reappears when the memo does, with nothing written.
     A stated card also needs its memo served with the content it recorded, and no card counts
     while the store's supersession graph retires its memo (`card_liveness`).
-    `recall_forget` is the decision, and writes a `retracted` event instead. `served` None, which is
-    how a caller without a store reads the ledger, checks no memo: only a fact whose every card a
-    redaction erased is absent then.
+    `recall_forget` is the decision, and writes a `retracted` event instead. `served` None checks
+    nothing (every fact counts as present), which is how a caller without a store reads the
+    ledger.
     """
-    if served is None and not any(
-        isinstance(card, RedactedEvidenceCard) for event in events for card in event.evidence_cards
-    ):
+    if served is None:
         return frozenset()
     cards = assertion_cards(events, index=fact_supersession(events))
     names = frozenset(card.source for group in cards.values() for card in group)
@@ -193,10 +188,11 @@ def live_cards(
 ) -> dict[str, tuple[EvidenceCard, ...]]:
     """Per fact id, its live cards across its live applications (`assertion_cards`, `card_liveness`).
 
-    What `recall_current_facts` cites as a fact's evidence. `served` None counts every card a
-    redaction has not erased.
+    What `recall_current_facts` cites as a fact's evidence. `served` None counts every card.
     """
     cards = assertion_cards(events)
+    if served is None:
+        return cards
     live = card_liveness(served, frozenset(card.source for group in cards.values() for card in group), now)
     return {fact_id: tuple(card for card in group if live(card)) for fact_id, group in cards.items()}
 
@@ -207,7 +203,8 @@ def live_sources(
     """Per fact id, the sorted memo names of its live cards, across its live applications.
 
     What `recall_current_facts` shows as a fact's `sources`, so an answer can cite the memo. A
-    DUPLICATE application counts, since a second memo stating a fact is a second source.
+    DUPLICATE application counts, since a second memo stating a fact is a second source. `served`
+    None counts every card.
     """
     return {
         fact_id: tuple(sorted({card.source for card in group}))
@@ -226,7 +223,7 @@ def current_fact_listing(
     left out every memo that restated a fact (2026-10-21 supersession audit). One snapshot serves
     both halves: the materialized current facts and the listed facts' live assertions where the
     ledger has them (`recall.fact_current`), else the history replayed, else what `current`
-    returns. `served` None reads the ledger alone (`card_liveness`). `latest`, when given, is
+    returns. `served` None reads the ledger alone (`listing_from_current_view`). `latest`, when given, is
     filled from the same snapshot with when each listed fact was last asserted (`latest_assertions`).
     """
     view = getattr(ledger, "current_view", None)
@@ -270,12 +267,20 @@ def latest_assertions(
     return latest
 
 
+def _every_memo(names: frozenset[str]) -> frozenset[str]:
+    return names
+
+
 def listing_from_current_view(
     events: Sequence[FactEvent],
     history: Sequence[FactEvent],
     now: datetime,
     served: ServedSources | None,
 ) -> tuple[tuple[FactEvent, ...], dict[str, tuple[EvidenceCard, ...]]]:
+    """The listed events and their live cards. `served` None counts every memo as served, so a card a
+    redaction erased is the only one that neither keeps its fact listed nor is cited."""
+    if served is None:
+        served = _every_memo
     history = _current_episode_support(events, history)
     absent = absent_fact_ids(history, served, now)
     events = tuple(event for event in events if event.fact_id not in absent)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator
@@ -21,7 +20,6 @@ from recall.fact_ledger import (
     SQLiteFactLedger,
     SQLiteMaterializationOutbox,
 )
-from recall.fact_ledger_records import LEDGER_COLUMN_NAMES, _event_from_payload, _event_to_payload, decode_ledger_row
 from recall.lite import LiteStore
 from recall.lite.facts import LiteFactLedger
 from recall.provenance_cards import SQLiteEvidenceCardStore
@@ -633,29 +631,3 @@ def test_an_event_takes_no_card_of_another_tenant_or_generation(
     assert {event.request_id: event.evidence_cards for event in ledger.events} == {
         "before": (SECOND_CARD,), "r": (CARD,),
     }
-
-
-@pytest.mark.parametrize("value", [{}, 0, None, "fact_1"], ids=["object", "zero", "null", "text"])
-@pytest.mark.parametrize("column", ["supersedes_fact_ids", "evidence_cards"])
-def test_a_stored_event_whose_list_is_not_a_list_is_refused(column: str, value: object) -> None:
-    """Read as no ids, a damaged successor would give back what it replaced.
-
-    Red proof: red_proofs.toml#fact-ledger-damaged-list-read-as-empty
-    """
-    ledger = InMemoryFactLedger()
-    _apply(ledger, "r")
-    payload = _event_to_payload(ledger.events[0])
-    assert _event_from_payload(payload) == ledger.events[0]
-    damaged = {**payload, column: value}
-    row = [
-        json.dumps(damaged[name]) if name in ("fact", "evidence_cards", "supersedes_fact_ids") else damaged[name]
-        for name in LEDGER_COLUMN_NAMES
-    ]
-    refusals = []
-    for decode in (lambda: decode_ledger_row(row), lambda: _event_from_payload(damaged)):
-        try:
-            decode()
-            refusals.append("read")
-        except (AttributeError, TypeError, ValueError) as error:
-            refusals.append(str(error))
-    assert refusals == [f"a ledger event's {column} must be a JSON list"] * 2

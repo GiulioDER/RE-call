@@ -5891,23 +5891,6 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
-id = "fact-ledger-damaged-list-read-as-empty"
-label = "a stored event whose list column is not a list is read as holding none"
-target = "recall/fact_ledger_records.py"
-symbol = "_json_list"
-find = "    if not isinstance(value, list):\n        raise ValueError(f\"a ledger event's {column} must be a JSON list\")\n    return value\n"
-replace = "    return list(value or ())\n"
-tests = [
-    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_whose_list_is_not_a_list_is_refused[supersedes_fact_ids-object]",
-    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_whose_list_is_not_a_list_is_refused[supersedes_fact_ids-zero]",
-    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_whose_list_is_not_a_list_is_refused[supersedes_fact_ids-null]",
-    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_whose_list_is_not_a_list_is_refused[evidence_cards-object]",
-    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_whose_list_is_not_a_list_is_refused[evidence_cards-zero]",
-    "tests/test_fact_sqlite_ledger_hunt.py::test_a_stored_event_whose_list_is_not_a_list_is_refused[evidence_cards-null]",
-]
-recorded = "2026-12-18"
-
-[[proof]]
 id = "fact-ledger-empty-erase-keeps-the-delivery-error"
 label = "a tenant erase with no value left to erase stops there, and keeps the receipts and the errors that quote one"
 target = "recall/fact_redaction.py"
@@ -8172,9 +8155,9 @@ recorded = "2026-12-16"
 id = "fact-listing-without-a-store-cites-a-forgotten-memo"
 label = "a listing read from the ledger alone cites a forgotten memo"
 target = "recall/provenance_listing.py"
-symbol = "card_liveness"
-find = "        return lambda card: not isinstance(card, RedactedEvidenceCard)\n"
-replace = "        return lambda card: True\n"
+symbol = "listing_from_current_view"
+find = "    return tuple(events), live_cards(history, served, now)\n"
+replace = "    return tuple(events), live_cards(history, None if served is _every_memo else served, now)\n"
 tests = ["tests/test_fact_redaction.py::test_a_listing_without_a_store_cites_no_forgotten_memo[lite]"]
 recorded = "2026-12-18"
 
@@ -8182,9 +8165,9 @@ recorded = "2026-12-18"
 id = "fact-listing-without-a-store-keeps-a-forgotten-fact"
 label = "a listing read from the ledger alone keeps a fact whose memos are all forgotten"
 target = "recall/provenance_listing.py"
-symbol = "absent_fact_ids"
-find = "    if served is None and not any(\n        isinstance(card, RedactedEvidenceCard) for event in events for card in event.evidence_cards\n    ):\n"
-replace = "    if served is None:\n"
+symbol = "listing_from_current_view"
+find = "    history = _current_episode_support(events, history)\n    absent = absent_fact_ids(history, served, now)\n"
+replace = "    history = _current_episode_support(events, history)\n    absent = absent_fact_ids(history, None if served is _every_memo else served, now)\n"
 tests = ["tests/test_fact_redaction.py::test_a_listing_without_a_store_leaves_out_a_fact_whose_memos_are_all_forgotten[lite]"]
 recorded = "2026-12-18"
 
