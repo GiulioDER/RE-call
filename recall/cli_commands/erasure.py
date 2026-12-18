@@ -324,16 +324,23 @@ def _erase(
         # Imported here, not at module top: it pulls in pydantic, which every `recall
         # index` and `recall search` otherwise paid for at startup without using it.
         from recall_mcp.lifecycle import _restate_after_withdrawal, forget_memory, withdraw_memory
+        from recall_mcp.models import ForgetResult, WithdrawResult
 
         control_plane = ControlPlane(args.dsn) if generation_route else None
-        remove = withdraw_memory if withdraw else forget_memory
         withdrew: list[bool] = []
         try:
-            result = remove(
-                store, names, control_plane=control_plane,
-                security_policy=security_policy, security_context=security_context,
-                embedder=embedder, **({"withdrew": withdrew} if withdraw and lite_meta is not None else {}),
-            )
+            if withdraw:
+                result: ForgetResult | WithdrawResult = withdraw_memory(
+                    store, names, control_plane=control_plane,
+                    security_policy=security_policy, security_context=security_context,
+                    embedder=embedder, withdrew=withdrew if lite_meta is not None else None,
+                )
+            else:
+                result = forget_memory(
+                    store, names, control_plane=control_plane,
+                    security_policy=security_policy, security_context=security_context,
+                    embedder=embedder,
+                )
         except ErasurePreflightRefused as exc:
             raise SystemExit(f"{command}: {exc}; nothing deleted") from None
         message = result.message

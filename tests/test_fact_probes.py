@@ -326,13 +326,19 @@ def test_a_pattern_that_backtracks_is_stopped_at_the_limit(monkeypatch: pytest.M
 def test_a_pattern_stopped_at_the_limit_leaves_no_process(monkeypatch: pytest.MonkeyPatch) -> None:
     """The process that matches connects to the test first, so the test sees it die.
 
+    On POSIX it ignores the CPU bound it sets itself, so only the kill at the limit can stop it in
+    time; an alarm ends it a minute later in any case.
+
     Red proof: red_proofs.toml#probe-pattern-child-left-running
     """
     monkeypatch.setattr("recall.fact_probes.PROBE_PATTERN_TIMEOUT_S", 2)
     with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(1) as pool:
         listener.settimeout(30)
         accepted = pool.submit(listener.accept)
-        connect = ("import socket\n"
+        connect = ("import signal, socket\n"
+                   "if hasattr(signal, 'SIGXCPU'):\n"
+                   "    signal.signal(signal.SIGXCPU, signal.SIG_IGN)\n"
+                   "    signal.alarm(60)\n"
                    f"peer = socket.create_connection(('127.0.0.1', {listener.getsockname()[1]}))\n")
         monkeypatch.setattr("recall.fact_probes.PATTERN_CHILD", connect + PATTERN_CHILD)
         with pytest.raises(ProbeError, match="took longer"):
