@@ -370,3 +370,20 @@ hides what it superseded at every instant.
 A lite file needs no migration. Its redaction trigger is replaced when a build that ships this
 change next opens its fact tables. From then on its markers can keep the window too. A command that
 only reads the file, such as `recall provenance current`, does not replace it.
+
+### Migration 0044: A tenant erase covers the whole tenant
+
+Migration 0043 lets `recall_redact_fact_values` strip the window a marker kept when the caller gives
+`tenant_erase` as its reason, and took that reason on trust. Migration
+`0044_tenant_erase_covers_tenant.sql` replaces the function so that it checks the result. Once it has
+applied a tenant erase, the tenant must hold no fact value, no evidence card, in the ledger or in the
+card table, and no kept window, and the call must ask for every replay receipt to be deleted.
+Otherwise the function raises `this tenant erase does not cover the tenant` and the whole erase is rolled back. A forget is
+judged as before.
+
+`recall provenance erase --yes` plans a full erase, so it passes the check. Current writers wait for
+it. A process of an earlier version, or a direct SQL session, does not: if it writes a fact or an
+evidence card during the erase, the erase is refused, and you run it again. The check sees only what
+is committed when it runs, so stop such processes before the erase. The migration rewrites no row and needs no new grants. Apply it before serving a
+build that ships it. A lite file needs no migration: its erase reads and writes in one transaction
+and goes through no such function.

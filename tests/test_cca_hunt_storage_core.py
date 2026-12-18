@@ -488,6 +488,8 @@ def test_redaction_marker_window_keys_match_both_ledgers() -> None:
     assert [_quoted(pairs) for pairs in re.findall(copied, function)] == [paired]
     stripped = re.findall(r"old_row\.fact \?\| ARRAY\[([^\]]+)\]", function)
     assert [_quoted(keys) for keys in stripped] == [REDACTED_WINDOW_KEYS]
+    left = re.findall(r"ledger\.fact \?\| ARRAY\[([^\]]+)\]", function)
+    assert [_quoted(keys) for keys in left] == [REDACTED_WINDOW_KEYS]
 
     lite = re.sub(r"--[^\n]*", "", SQLITE_FACT_LEDGER_DDL)
     counted = re.findall(r"json_each\(OLD\.fact\)\s*WHERE key IN \(([^)]+)\)", lite)

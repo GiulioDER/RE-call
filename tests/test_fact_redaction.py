@@ -60,7 +60,15 @@ from recall.fact_ledger import (
     decision_event_id,
 )
 from recall.fact_projection import windowed_successors
-from recall.fact_redaction import LedgerRow, LiteFactRedactor, PostgresFactRedactor, RedactionPlan, plan_redaction
+from recall.fact_redaction import (
+    _LEDGER_ROW_SQL,
+    LedgerRow,
+    LiteFactRedactor,
+    PostgresFactRedactor,
+    RedactionPlan,
+    _pg_row,
+    plan_redaction,
+)
 from recall.lite import LiteStore
 from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger, ensure_fact_tables
 from recall.provenance_cards import PostgresEvidenceCardStore
@@ -1150,14 +1158,15 @@ def test_t23_the_function_lets_only_a_tenant_erase_strip_a_kept_window(make_stor
     store = PgVectorStore(TEST_DSN, dim=DIM, table=make_store(DIM).table, tenant=tenant)
     try:
         _bounded_successor(Backend("pg", store, tenant, PostgresEvidenceCardStore(TEST_DSN, tenant_id=tenant)))
-        assert forget_memory(store, ["s.md"]).facts_redacted == 1
+        # Both memos: the function refuses a tenant erase that leaves any value (migration 0044).
+        assert forget_memory(store, ["s.md", "old.md"]).facts_redacted == 2
     finally:
         store.close()
     with psycopg.connect(TEST_DSN, autocommit=True) as conn:
         conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
         event_id, request_id, fact_id, fact, cards, supersedes = conn.execute(
             "SELECT event_id, request_id, fact_id, fact, evidence_cards, supersedes_fact_ids "
-            "FROM recall_fact_ledger_events WHERE tenant_id = %s AND event_type = 'asserted' AND fact ? 'redacted'",
+            "FROM recall_fact_ledger_events WHERE tenant_id = %s AND event_type = 'asserted' AND fact ? 'valid_from'",
             (tenant,),
         ).fetchone()
 
@@ -1171,8 +1180,8 @@ def test_t23_the_function_lets_only_a_tenant_erase_strip_a_kept_window(make_stor
                 with conn.transaction(force_rollback=True):
                     conn.execute(
                         "SELECT recall_redact_fact_values(%s::text, %s::text, %s::text, 'probe', 0, "
-                        "%s::jsonb, '[]'::jsonb, '[]'::jsonb, false)",
-                        (tenant, _MARKER_ID, reason, Jsonb([item])),
+                        "%s::jsonb, '[]'::jsonb, '[]'::jsonb, %s::boolean)",
+                        (tenant, _MARKER_ID, reason, Jsonb([item]), reason == "tenant_erase"),
                     )
             except psycopg.Error as exc:
                 return str(exc)
@@ -1185,8 +1194,78 @@ def test_t23_the_function_lets_only_a_tenant_erase_strip_a_kept_window(make_stor
             "another fact id": apply("tenant_erase", bare | {"fact_id": "fact_" + "3" * 32}),
             "one bound kept": apply("tenant_erase", bare | {"valid_from": fact["valid_from"]}),
         }
-    admitted = [case for case, error in refused.items() if error is None]
+    admitted = [case for case, error in refused.items() if "changes the fact of event" not in (error or "")]
     assert not admitted, f"the function stripped a kept window for: {admitted}"
+
+
+@requires_db
+def test_t30_the_function_refuses_a_tenant_erase_that_leaves_anything(make_store: Callable[[int], PgVectorStore]) -> None:
+    """`recall_redact_fact_values` (migration 0044) applies a tenant erase that covers the tenant and
+    refuses one that leaves a fact value, an evidence card in the ledger or in the card table or a
+    kept window, or that keeps the replay receipts. A forget may leave all of them.
+
+    Red proof (prose: the mutation is in a SQL migration, which a ledger row cannot anchor), each
+    clause of 0044's check removed alone with its checksum updated: the case that clause covers is
+    the only one listed by "the function applied a tenant erase that left". The check applied to a
+    forget as well refuses the forget that sets the test up."""
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    tenant = f"redact-whole-{uuid4().hex}"
+    store = PgVectorStore(TEST_DSN, dim=DIM, table=make_store(DIM).table, tenant=tenant)
+    try:
+        _bounded_successor(Backend("pg", store, tenant, PostgresEvidenceCardStore(TEST_DSN, tenant_id=tenant)))
+        assert forget_memory(store, ["s.md"]).facts_redacted == 1
+    finally:
+        store.close()
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
+        rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (tenant,)).fetchall()]
+        stored = PostgresFactRedactor(TEST_DSN, tenant_id=tenant)._stored_cards(None)
+        plan = plan_redaction(tenant, rows, stored, erased=None, everything=True)
+        kept = {row.event_id for row in rows if "valid_from" in (row.fact or {}) and "redacted" in (row.fact or {})}
+        assert kept and plan.cards, "the tenant holds no kept window or no card, so nothing would be tested"
+
+        def apply(
+            *, reason: str = "tenant_erase", events: list[Any] | None = None, cards: list[Any] | None = None,
+            all_receipts: bool = True, before: str | None = None,
+        ) -> str | None:
+            chosen = list(plan.events) if events is None else events
+            try:
+                with conn.transaction(force_rollback=True):
+                    if before is not None:
+                        conn.execute(before, (tenant,))  # type: ignore[call-overload]  # a probe written in this test
+                    conn.execute(
+                        "SELECT recall_redact_fact_values(%s::text, %s::text, %s::text, 'probe', 0, "
+                        "%s::jsonb, %s::jsonb, '[]'::jsonb, %s::boolean)",
+                        (
+                            tenant, plan.redaction_id, reason, Jsonb([item.payload() for item in chosen]),
+                            Jsonb([item.payload() for item in (plan.cards if cards is None else cards)]), all_receipts,
+                        ),
+                    )
+            except psycopg.Error as exc:
+                return str(exc)
+            return None
+
+        assert apply() is None, "the function refused a tenant erase that covers the tenant"
+        assert apply(reason="forget", events=[], cards=[], all_receipts=False) is None, "a forget may leave values"
+        carded = """INSERT INTO recall_fact_ledger_events (tenant_id, generation_id, event_id, event_type,
+                request_id, writer, decision_code, policy_version, controller_version, evidence_cards)
+            SELECT tenant_id, generation_id, 'evt_' || md5(random()::text), 'abstained', 'r-card', writer,
+                decision_code, policy_version, controller_version, '[{"card_id": "c"}]'::jsonb
+              FROM recall_fact_ledger_events WHERE tenant_id = %s LIMIT 1"""
+        valued = carded.replace("evidence_cards)", "fact)").replace("abstained", "rejected").replace(
+            '[{"card_id": "c"}]', '{"object": "x"}'
+        )
+        left = {
+            "a fact value": apply(before=valued),
+            "a card in the ledger": apply(before=carded),
+            "a card in the card table": apply(cards=[]),
+            "a kept window": apply(events=[item for item in plan.events if item.event_id not in kept]),
+            "the replay receipts": apply(all_receipts=False),
+        }
+    admitted = [case for case, error in left.items() if "does not cover the tenant" not in (error or "")]
+    assert not admitted, f"the function applied a tenant erase that left: {admitted} ({left})"
 
 
 @pytest.mark.parametrize("backend", ["lite"], indirect=True)
