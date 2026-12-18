@@ -112,6 +112,22 @@ def _parsed(argv: list[str]) -> argparse.Namespace:
     return cli.build_parser().parse_args(argv)
 
 
+def test_setup_refuses_a_lite_migration_dsn_before_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cites red_proofs.toml#cli-setup-refuses-lite-migration-dsn."""
+    from recall.cli_commands import setup_cmd
+
+    calls: list[argparse.Namespace] = []
+    monkeypatch.setattr(setup_cmd, "_cmd_setup", calls.append)
+    out = run_cli(["--dsn", PG, "--migration-dsn", LITE, "setup"])
+    assert "EXIT" in out and "recall setup" in out and "lite store" in out, out
+    assert "--migration-dsn" in out and "RECALL_MIGRATION_DSN" in out, out
+    assert not calls
+    assert lite_command_refusal(_parsed(["--dsn", PG, "--migration-dsn", PG, "setup"])) is None
+    assert lite_command_refusal(_parsed(["--dsn", PG, "--migration-dsn", LITE, "setup", "--lite"])) is None
+    serving_refusal = lite_command_refusal(_parsed(["--dsn", LITE, "--migration-dsn", LITE, "setup"]))
+    assert serving_refusal is not None and "--serving-dsn" in serving_refusal, serving_refusal
+
+
 @pytest.mark.parametrize(
     "argv",
     [
@@ -140,14 +156,11 @@ def test_r5_schema_is_judged_on_the_dsn_it_opens() -> None:
 
 
 def test_schema_compact_points_a_lite_store_to_vacuum() -> None:
-    """`schema compact` is judged like `status` and `plan`: on the migration DSN when given, else
-    the serving DSN, so a lite user without a migration DSN is pointed to `recall forget --vacuum`,
-    the lite equivalent, rather than told to supply a migration DSN.
+    """Lite compaction guidance distinguishes optional vacuuming from source erasure.
 
-    Red proof: with the compact reason removed from `recall.backends.lite_command_refusal` (every
-    schema subcommand gets "A lite file has no migrations"), this fails on the first `--vacuum`
-    assertion. Judging the migration DSN alone, as `apply` is, was tried and dropped: it changes
-    only the lite-serving case without a migration DSN, and for the worse."""
+    Cites red_proofs.toml#cli-schema-compact-lite-vacuum-guidance and
+    red_proofs.toml#cli-schema-compact-lite-vacuum-requires-erasure.
+    """
     assert lite_command_refusal(_parsed(["--dsn", LITE, "--migration-dsn", PG, "schema", "compact"])) is None
     for argv in (
         ["--dsn", PG, "--migration-dsn", LITE, "schema", "compact"],
@@ -155,6 +168,9 @@ def test_schema_compact_points_a_lite_store_to_vacuum() -> None:
     ):
         refused = lite_command_refusal(_parsed(argv))
         assert refused is not None and "--vacuum" in refused, refused
+        assert "no standalone compaction command" in refused, refused
+        assert "When you intend to erase sources" in refused, refused
+        assert "Lite erasure already zeroes freed bytes" in refused, refused
 
 
 def test_r6_a_postgres_run_does_not_import_the_lite_store() -> None:

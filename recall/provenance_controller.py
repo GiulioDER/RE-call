@@ -644,8 +644,10 @@ class ProvenanceController:
             raise ValueError("materialization_outbox requires a materializer")
         self.materialization_outbox = materialization_outbox
         self.fresh_search = fresh_search
-        # The evaluation clock (`recall.eval_clock`) when one is installed, else the wall clock.
-        self.now = now or (lambda: eval_clock.now() or datetime.now(UTC))
+        #: The time the caller's clock or the evaluation clock (`recall.eval_clock`) sets, or None for
+        #: the wall clock, which the outbox reads itself: the SQLite one after its wait for the file.
+        self._set_time: Callable[[], datetime | None] = now or eval_clock.now
+        self.now = lambda: self._set_time() or datetime.now(UTC)
         self.writer = writer
         #: The memo names the store serves now; facts whose every memo it lacks are neither
         #: current nor a conflict (`absent_fact_ids`). None checks nothing.
@@ -1170,7 +1172,7 @@ class ProvenanceController:
                         tenant_id=self.tenant_id,
                         event_id=event.event_id,
                         limit=1,
-                        now=self.now(),
+                        now=self._set_time(),
                     )
                     # An already applied outbox entry is a successful idempotent replay.  It is
                     # important not to invoke an external writer again in that case.

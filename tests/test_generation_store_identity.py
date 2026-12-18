@@ -24,8 +24,9 @@ The database form, against a promoted generation, is
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
+from types import SimpleNamespace
 
 import pytest
 
@@ -45,9 +46,8 @@ class _PinnedGenerationStore(GenerationStore):
         self._dsn = "postgresql://unused/never-connected"
         # What `PgVectorStore.__init__` stores when `GenerationStore` calls it: the default.
         self._index_generation_id = "legacy"
+        self._init_generation_state()
         self._pinned_generation = ContextVar("pinned_generation", default=pinned)
-        self._pinned_corpus = ContextVar("pinned_corpus", default=None)
-        self._fixed_generation = None
 
     def active_generation_id(self) -> str:
         return "gen-active"
@@ -56,6 +56,38 @@ class _PinnedGenerationStore(GenerationStore):
 def test_the_property_follows_the_pin() -> None:
     assert _PinnedGenerationStore("gen-1").generation_id == "gen-1"
     assert _PinnedGenerationStore(None).generation_id == "gen-active"
+
+
+def test_fixed_generation_read_snapshot_rechecks_readable_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fixed generation is checked at read entry, red_proofs.toml#hunt-fixed-generation-read-state."""
+    store = _PinnedGenerationStore(None)
+    store._closed = False
+    pool = SimpleNamespace(tenant_transaction=lambda *_a, **_kw: nullcontext(object()))
+    monkeypatch.setattr(store, "_shared", pool, raising=False)
+
+    checks: list[tuple[str, bool]] = []
+
+    def read_fingerprint(generation: str, *, readable_only: bool = False) -> str:
+        checks.append((generation, readable_only))
+        return "fixed-corpus"
+
+    monkeypatch.setattr(store, "_read_corpus_fingerprint", read_fingerprint)
+    store.set_fixed_generation("gen-fixed")
+    checks.clear()
+
+    with store.read_snapshot() as generation:
+        assert generation == "gen-fixed"
+
+    assert checks == [("gen-fixed", True)]
+
+    checks.clear()
+    with store.pin_generation("gen-fixed"):
+        with store.read_snapshot() as generation:
+            assert generation == "gen-fixed"
+
+    assert checks == [("gen-fixed", True)]
 
 
 class _CardStore:

@@ -202,7 +202,8 @@ the cache off or absent, a forget creates none.
 
 With `--check`, exit code `0` means current and `1` means changed, never refreshed, or missing input. It compares the memo files, the store and the policy; it does not detect a change to the facts a refresh would state (an upgraded stating rule with no memo edited), which only a refresh records.
 A writing refresh returns `0` for refreshed, unchanged, or coalesced work, `1` for failure, and `3`
-when the write queue is busy. A successful refresh is not itself proof of certification; read its
+when the write queue is busy. A contended file-lock wait stops retrying at its deadline.
+A successful refresh is not itself proof of certification; read its
 calibration result.
 
 Automatic refresh enforces the indexing file and byte budgets. If it cannot refresh, search

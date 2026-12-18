@@ -25,7 +25,7 @@ Properties, one test each:
     nothing to `PgVectorStore.supersession_all`: no dangling claim on ``[]`` or ``["mem_…"]``,
     and no live edge from a record id resolving against the ``{chunk_id}.md`` file it names. The
     store's scan and the reasoning graph's Python fallback agree on that table.
-12. A memo indexed while two references sharing a file name were read as one (before #1766) is
+12. A memo that lost a reference under the old parser (before #1766) is
     indexed again once, and only such a memo is (`red_proofs.toml#supersedes-namesakes-not-reread`,
     `red_proofs.toml#supersedes-namesakes-reread-every-list`).
 
@@ -326,16 +326,27 @@ def test_a_compiled_aml_record_adds_nothing_to_the_store_scan() -> None:
     assert fallback == edges
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param("a/notes.md", "b/notes.md", id="same-basename"),
+        pytest.param("a/notes .md", "b/notes.md", id="legacy-trim"),
+        pytest.param("a/notes.markdown.md", "b/notes.markdown", id="legacy-extension"),
+    ],
+)
 def test_a_memo_whose_second_namesake_was_dropped_is_read_again_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    first: str, second: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`b/notes.md` must stop being served as current without anyone editing the memo that retired it."""
+    """An unchanged memo recovers its missing edge after reindexing.
+
+    See `red_proofs.toml#supersedes-reread-uses-modern-basename`.
+    """
     monkeypatch.setenv("RECALL_EMBED_CACHE", "off")
     folder = tmp_path / "memos"
     memos = {
-        "a/notes.md": "# Notes A\n\nFlushed weekly.\n",
-        "b/notes.md": "# Notes B\n\nFlushed monthly.\n",
-        "new.md": "---\nsupersedes: [a/notes.md, b/notes.md]\n---\n# New\n\nFlushed daily.\n",
+        first: "# Notes A\n\nFlushed weekly.\n",
+        second: "# Notes B\n\nFlushed monthly.\n",
+        "new.md": f"---\nsupersedes: [{first}, {second}]\n---\n# New\n\nFlushed daily.\n",
         "one.md": "---\nsupersedes: old-one.md\n---\n# One\n\nOne reference.\n",
         "two.md": "---\nsupersedes: [old-two.md, old-three.md]\n---\n# Two\n\nTwo names.\n",
     }
@@ -349,11 +360,11 @@ def test_a_memo_whose_second_namesake_was_dropped_is_read_again_once(
             old.setattr(frontmatter, "reference_path_key", supersedes_key)
             indexer.index_path(folder)
         edges = store.supersession_all()[0]
-        assert (edges.get("a/notes.md"), edges.get("b/notes.md")) == ("new.md", None)
+        assert (edges.get(first), edges.get(second)) == ("new.md", None)
 
         upgraded = indexer.index_path(folder)
         edges = store.supersession_all()[0]
-        assert (edges.get("a/notes.md"), edges.get("b/notes.md")) == ("new.md", "new.md")
+        assert (edges.get(first), edges.get(second)) == ("new.md", "new.md")
         assert (upgraded.files, upgraded.skipped) == (1, 4)
 
         later = indexer.index_path(folder)
@@ -371,11 +382,13 @@ def test_a_memo_whose_second_namesake_was_dropped_is_read_again_once(
         pytest.param("supersedes: a/notes.md", False, id="one"),
         pytest.param("supersedes: [a/notes.md, a/notes]", False, id="one-spelled-twice"),
         pytest.param("supersedes: [a/one.md, b/two.md]", False, id="two-names"),
+        pytest.param("supersedes: [a/Notes.md, b/notes.md]", False, id="legacy-distinct-case"),
         pytest.param("supersedes:", False, id="empty"),
         pytest.param("type: project", False, id="absent"),
     ],
 )
-def test_only_references_sharing_a_file_name_move_the_body_hash(front: str, read_again: bool) -> None:
+def test_only_references_lost_by_legacy_dedup_move_the_body_hash(front: str, read_again: bool) -> None:
+    """See red_proofs.toml#supersedes-reread-uses-modern-basename."""
     raw = f"---\n{front}\n---\n# x\n\nsupersedes: [a/notes.md, b/notes.md]\n"
     content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
     assert (_body_derivation_hash(raw, content_hash) != content_hash) is read_again

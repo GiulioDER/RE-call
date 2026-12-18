@@ -113,7 +113,6 @@ class GenerationStore(_GenerationQueries):
     #: so every read is a plain attribute access. `_init_generation_state` still resets each one
     #: per instance; `_coverage_cache` is a dict and must not be shared, so it has no default.
     _calibration_resolution: tuple[tuple[str, str, str], "CalibrationResolution", float] | None = None
-    _graph_readiness_cache: tuple[tuple[str, str], GraphReadiness] | None = None
     _binding_cache: tuple[tuple[str, str], dict[str, str]] | None = None
     _newest_indexed_at_cache: tuple[tuple[str, str], datetime | None] | None = None
 
@@ -159,7 +158,10 @@ class GenerationStore(_GenerationQueries):
         # The cached calibration resolution is tenant derived too; the key would catch a stale
         # entry anyway, but a view should never start life holding another tenant's verdict.
         self._calibration_resolution = None
-        self._graph_readiness_cache = None
+        self._graph_readiness_cache: ContextVar[
+            tuple[tuple[str, str], object, GraphReadiness] | None
+        ] = ContextVar(f"recall_graph_readiness_{uuid.uuid4().hex}", default=None)
+        self._graph_readiness_revision = object()
         self._binding_cache = None
         self._newest_indexed_at_cache = None
         self._coverage_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
@@ -298,16 +300,30 @@ class GenerationStore(_GenerationQueries):
             fingerprint = self._read_corpus_fingerprint(generation_id, readable_only=True)
         else:
             generation_id, fingerprint = self._active_generation_state()
+        with self._activate_generation_pin(generation_id, fingerprint):
+            yield generation_id
+
+    @contextmanager
+    def _activate_generation_pin(self, generation_id: str, fingerprint: str) -> Iterator[None]:
         token = self._pinned_generation.set(generation_id)
         corpus_token = self._pinned_corpus.set((generation_id, fingerprint))
+        readiness_token = self._graph_readiness_cache.set(None)
         try:
-            yield generation_id
+            yield
         finally:
+            self._graph_readiness_cache.reset(readiness_token)
             self._pinned_corpus.reset(corpus_token)
             self._pinned_generation.reset(token)
 
     def _generation_id(self) -> str:
-        return self._pinned_generation.get() or self._fixed_generation or self.active_generation_id()
+        pinned = self._pinned_generation.get()
+        if pinned:
+            return pinned
+        fixed = self._fixed_generation
+        if fixed:
+            self._read_corpus_fingerprint(fixed, readable_only=True)
+            return fixed
+        return self.active_generation_id()
 
     @property
     def generation_id(self) -> str:
@@ -349,13 +365,8 @@ class GenerationStore(_GenerationQueries):
             yield generation_id
             return
         fingerprint = self._read_corpus_fingerprint(generation_id, readable_only=True)
-        token = self._pinned_generation.set(generation_id)
-        corpus_token = self._pinned_corpus.set((generation_id, fingerprint))
-        try:
+        with self._activate_generation_pin(generation_id, fingerprint):
             yield generation_id
-        finally:
-            self._pinned_corpus.reset(corpus_token)
-            self._pinned_generation.reset(token)
 
     def atomic_rescue_manifest(self, root: str | Path, generation_id: str, calibration_id: str | None) -> Path:
         """The atomic rescue manifest the trust gate loads for this generation and calibration
@@ -501,35 +512,26 @@ class GenerationStore(_GenerationQueries):
         self._with_retry(_op)
 
     def graph_readiness(self, generation_id: str | None = None) -> GraphReadiness:
-        """Return graph readiness without changing retrieval behavior."""
-        # Keyed on the corpus fingerprint as well as the generation: an erasure removes graph
-        # rows while leaving the marker in place (see `_serving_identity`). Outside a snapshot
-        # the fingerprint would cost the same one statement as the marker itself, so the marker
-        # is read directly and nothing is cached.
+        """Read the graph marker, reusing a positive result only within the current pin.
+
+        An in-place graph rebuild preserves the generation and corpus fingerprint.
+        """
         target = generation_id or self._generation_id()
         key = self._pinned_identity(target)
-        cached = self._graph_readiness_cache
-        if key is not None and cached is not None and cached[0] == key:
-            return cached[1]
+        revision = self._graph_readiness_revision
+        cached = self._graph_readiness_cache.get()
+        if key is not None and cached is not None and cached[0] == key and cached[1] is revision:
+            return cached[2]
         readiness = self._with_retry(
             lambda conn: read_graph_readiness(conn, self._tenant, target)
         )
-        # Do not cache a negative result: a generation can be observed before its graph marker is
-        # written during an administrative build. A ready verdict is cached per (generation,
-        # corpus fingerprint), and `recall graph rebuild` rewrites the marker without moving the
-        # fingerprint, so the graph cache calls `invalidate_graph_readiness` to drop it.
         if readiness.ready and key is not None:
-            self._graph_readiness_cache = (key, readiness)
+            self._graph_readiness_cache.set((key, revision, readiness))
         return readiness
 
     def invalidate_graph_readiness(self) -> None:
-        """Drop the cached readiness marker, so the next read asks the database again.
-
-        `recall graph rebuild` rewrites the marker of a ready generation without changing its
-        corpus fingerprint, so the cache key alone cannot see a rebuild. The graph cache calls
-        this while the loaded graph disagrees with the marker it holds.
-        """
-        self._graph_readiness_cache = None
+        """Make active pins reread readiness on their next lookup."""
+        self._graph_readiness_revision = object()
 
     def delete_generation_graph(self, generation_id: str | None = None) -> int:
         """Delete all derived graph rows, and the readiness marker, for one generation."""
@@ -540,9 +542,7 @@ class GenerationStore(_GenerationQueries):
                 return delete_semantic_graph(conn, self._tenant, target)
 
         removed = self._with_retry(_op)
-        # A ready verdict is cached per serving identity, and a delete leaves that identity as it
-        # was, so the cached verdict would outlive the marker it was read from.
-        self._graph_readiness_cache = None
+        self.invalidate_graph_readiness()
         return removed
 
     def resolve_calibration(self) -> CalibrationResolution:
@@ -736,16 +736,18 @@ class GenerationStore(_GenerationQueries):
         rows += self._legacy_rows_for_identifiers(identifiers)
         requested = set(identifiers)
         resolved = _bucket_sources(rows, requested)
-        unresolved = requested - set(resolved)
-        if unresolved:
+        missing_exact = {
+            identifier for identifier in requested if identifier not in resolved.get(identifier, [])
+        }
+        if missing_exact:
             # Chunk rows are not the corpus. An object that chunks to nothing has no rows, and
             # during a build NOTHING has rows yet for any object not already committed --
             # `build()` opens a transaction per manifest entry. Resolving on rows alone meant
             # an erasure issued through MCP mid-build was answered "not found", wrote no
             # tombstone, and the build then indexed the content the user asked to erase, while
             # the CLI (which consults the manifest) erased it. The two surfaces must agree.
-            for identifier in self.manifest_uris_matching(sorted(unresolved)):
-                resolved[identifier] = [identifier]
+            for identifier in self.manifest_uris_matching(sorted(missing_exact)):
+                resolved.setdefault(identifier, []).append(identifier)
         return resolved
 
     def _erasure_subject_rows(self, sources: list[str]) -> list[tuple[Any, ...]]:

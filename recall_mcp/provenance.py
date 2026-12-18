@@ -12,7 +12,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any, cast
 
 from recall import eval_clock
-from recall.evidence import cards_from_trusted_result, evidence_source_digest
+from recall.evidence import _evidence_links, cards_from_trusted_result, evidence_source_digest
 from recall.fact_ledger import PostgresFactLedger
 from recall.fact_observations import (
     Observation,
@@ -176,22 +176,6 @@ def _readable_whole(policy: SourceSecurityPolicy, context: AccessContext, name: 
     return decision.allowed and not decision.redactions
 
 
-def _metadata_links(
-    graph: Mapping[str, object], metadata: Mapping[str, object], key: str
-) -> tuple[str, ...]:
-    """The distinct nonempty names a chunk links under `key`, graph block first."""
-    raw_values = [graph.get(key, metadata.get(key, ()))]
-    if key == "authored_supersedes":
-        raw_values.append(metadata.get("supersedes"))
-    values: list[str] = []
-    for raw in raw_values:
-        if isinstance(raw, str):
-            raw = (raw,)
-        if isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
-            values.extend(item for item in raw if isinstance(item, str) and item)
-    return tuple(dict.fromkeys(values))
-
-
 def _revalidated_card(card: EvidenceCard, chunk: Chunk | None) -> EvidenceCard | None:
     """`card` restated from its chunk as served now, or None when the chunk no longer supports one."""
     if chunk is None:
@@ -225,9 +209,9 @@ def _revalidated_card(card: EvidenceCard, chunk: Chunk | None) -> EvidenceCard |
         valid_from=valid_from,
         valid_until=valid_until,
         structured_facts=tuple(structured_facts),
-        supersession_links=_metadata_links(graph, metadata, "authored_supersedes"),
-        contradiction_links=_metadata_links(graph, metadata, "authored_contradicts"),
-        support_refs=_metadata_links(graph, metadata, "support_refs"),
+        supersession_links=_evidence_links(graph, metadata, "authored_supersedes"),
+        contradiction_links=_evidence_links(graph, metadata, "authored_contradicts"),
+        support_refs=_evidence_links(graph, metadata, "support_refs"),
     )
 
 

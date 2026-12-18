@@ -165,6 +165,9 @@ class _EmbedderBinder:
     def __call__(self, profile: str, *, deadline: float | None = None) -> Embedder:
         if self.current_profile == profile:
             return self.current_embedder
+        cached = self.cache.get(profile)
+        if cached is not None:
+            return cached
         with self.cache_lock:
             embedder = self.cache.get(profile)
             if embedder is None:
@@ -443,6 +446,15 @@ class _BoundFederation:
         merged = _merged_result(
             result, primary_retrieval, retrievals, candidates, limit, primary_tenant
         )
+        if result.active:
+            result = replace(
+                result,
+                diagnostics=replace(
+                    result.diagnostics,
+                    primary_prefix_count=min(result.diagnostics.primary_prefix_count, len(candidates)),
+                    rescue_count=sum(candidate.tenant_id != primary_tenant for candidate in candidates),
+                ),
+            )
         self.holder["result"] = replace(result, served=candidates)
         return replace(
             primary_retrieval,

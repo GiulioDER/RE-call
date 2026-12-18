@@ -14,6 +14,7 @@ import pytest
 
 from recall import fact_ledger, provenance_cards
 from recall.fact_current import SQLiteCurrentFacts
+from recall.fact_ledger import SQLiteFactLedger, SQLiteMaterializationOutbox
 from recall.lite import LiteStore
 from recall.lite.facts import LiteEvidenceCardStore
 from recall.provenance_cards import EVIDENCE_CARD_TABLE, SQLiteEvidenceCardStore
@@ -187,6 +188,20 @@ def test_a_current_facts_write_whose_commit_fails_is_rolled_back(
             SQLiteCurrentFacts(conn, tenant_id=TENANT).reconcile()
         assert not conn.in_transaction
         _run(path, "INSERT INTO parent VALUES (2)")
+
+
+@pytest.mark.parametrize("opened", [SQLiteFactLedger, SQLiteMaterializationOutbox, SQLiteEvidenceCardStore])
+def test_a_fact_file_waits_for_another_writer_as_long_as_the_lite_store(opened: Any, tmp_path: Path) -> None:
+    """Both can be the same file, so a writer it waits out must not fail a fact write
+    (`red_proofs.toml#fact-ledger-sqlite-default-busy-timeout`)."""
+    path = tmp_path / "facts.sqlite"
+    store = LiteStore(path, dim=3, tenant=TENANT)
+    try:
+        with closing(opened(str(path), tenant_id=TENANT)) as facts:
+            waits = [conn.execute("PRAGMA busy_timeout").fetchone()[0] for conn in (facts._conn, store._conn)]
+    finally:
+        store.close()
+    assert waits == [30_000, 30_000]
 
 
 @pytest.mark.parametrize("failing", ["set_config", "statement_timeout"])

@@ -115,10 +115,10 @@ def test_prepared_request_survives_interrupted_publication(serving, monkeypatch,
     create, save = memo_requests._create, memo_requests._save
     def broken_create(*args):
         raise OSError("injected interruption before memo publication")
-    def broken_save(path, ledger):
+    def broken_save(path, ledger, **kwargs):
         if ledger.get("requests", {}).get("interrupted", {}).get("state") == "written":
             raise OSError("injected interruption after memo publication")
-        return save(path, ledger)
+        return save(path, ledger, **kwargs)
     monkeypatch.setattr(memo_requests, "_create", broken_create if stage == "before_publish" else create)
     monkeypatch.setattr(memo_requests, "_save", broken_save if stage == "after_publish" else save)
     try:
@@ -134,6 +134,42 @@ def test_prepared_request_survives_interrupted_publication(serving, monkeypatch,
     assert result["memo_id"] == entry["memo_id"]
     assert result["receipt"]["index_state"] == "indexed"
     assert len(list(memos.folder.glob("*.md"))) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX directory fsync")
+def test_reservation_sync_failure_leaves_a_retryable_request(tmp_path, monkeypatch):
+    """Cites red_proofs.toml#memo-reservation-requires-directory-sync."""
+    import os
+    import stat
+
+    from recall.lite.memo_requests import write_memo
+
+    ledger_path = tmp_path / ".recall-authors.json"
+    real_fsync = os.fsync
+
+    def fail_directory_sync(fd: int) -> None:
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(errno.EIO, "injected journal directory sync failure")
+        real_fsync(fd)
+
+    def publish():
+        return write_memo(
+            tmp_path, ledger_path, "A synthetic memo.\n", kind="note", author="assistant",
+            supersedes=None, request_id="sync-failure", expected_revision=None, include_receipt=True,
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_directory_sync)
+        with pytest.raises(OSError, match="injected journal directory sync failure"):
+            publish()
+
+    entry = json.loads(ledger_path.read_text(encoding="utf-8"))["requests"]["sync-failure"]
+    assert entry["state"] == "prepared"
+    assert list(tmp_path.glob("*.md")) == []
+    result = publish()
+    assert result["memo_id"] == entry["memo_id"]
+    assert result["receipt"]["replayed"] is True
+    assert [path.stem for path in tmp_path.glob("*.md")] == [entry["memo_id"]]
 
 
 def test_calibration_inspection_failure_does_not_erase_indexing_success(serving, monkeypatch):
@@ -302,10 +338,10 @@ def test_forget_cancels_a_published_but_uncommitted_request(serving, monkeypatch
     from recall.lite import memo_requests
     store, memos = serving
     save = memo_requests._save
-    def interrupted(path, ledger):
+    def interrupted(path, ledger, **kwargs):
         if ledger.get("requests", {}).get("interrupted", {}).get("state") == "written":
             raise OSError("injected final journal save failure")
-        return save(path, ledger)
+        return save(path, ledger, **kwargs)
     monkeypatch.setattr(memo_requests, "_save", interrupted)
     with pytest.raises(OSError, match="final journal save"):
         remember(store, memos, request_id="interrupted")
@@ -833,10 +869,10 @@ def test_forget_deletes_a_published_memo_that_was_never_indexed(serving, monkeyp
     from recall.lite import memo_requests
     store, memos = serving
     save = memo_requests._save
-    def interrupted(path, ledger):
+    def interrupted(path, ledger, **kwargs):
         if ledger.get("requests", {}).get("unindexed", {}).get("state") == "written":
             raise OSError("injected final journal save failure")
-        return save(path, ledger)
+        return save(path, ledger, **kwargs)
     monkeypatch.setattr(memo_requests, "_save", interrupted)
     with pytest.raises(OSError, match="final journal save"):
         remember(store, memos, "The user door code is 4512.", fact=_door("4512"), request_id="unindexed")
@@ -968,10 +1004,10 @@ def test_a_retry_is_not_made_stale_by_its_own_indexed_memo(serving, monkeypatch)
     store, memos = serving
     target, _ = initial(store, memos)
     save = memo_requests._save
-    def final_save_fails(path, ledger):
+    def final_save_fails(path, ledger, **kwargs):
         if ledger.get("requests", {}).get("fix-1", {}).get("state") == "written":
             raise OSError("injected final journal save failure")
-        return save(path, ledger)
+        return save(path, ledger, **kwargs)
     monkeypatch.setattr(memo_requests, "_save", final_save_fails)
     with pytest.raises(OSError, match="final journal save"):
         remember(store, memos, "The user drinks coffee.", supersedes=target, request_id="fix-1")

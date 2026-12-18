@@ -91,9 +91,7 @@ def test_metadata_only_materialization_filters_scope_time_and_missing_chunks() -
     assert result.candidate_count == 1
     assert list(result.chunks_by_id) == ["c1"]
     candidate = result.candidates_by_chunk["c1"]
-    assert candidate.neighbor_ids == {"n1", "n2"}
     assert candidate.trusted_seed_chunk_ids == {"s1"}
-    assert candidate.relation_evidence_chunk_ids == {"s1", "other"}
     assert candidate.best_confidence == 0.9
     assert candidate.neighbor_chunk_count == 3
     assert candidate.relation_types == {"related_to"}

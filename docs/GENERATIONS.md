@@ -125,6 +125,9 @@ an active generation whose calibration is absent, stale or uncertified raises `T
 before any corpus text is fetched. Only development mode still answers, marked `degraded` with
 the reason in `failure_code` ([CALIBRATION.md](CALIBRATION.md#the-seven-failure-codes)).
 
+A store configured to read a fixed generation also checks that the generation is still readable
+when it starts a new read.
+
 ## Atomic rescue
 
 When `RECALL_ATOMIC_RESCUE_MODE` resolves to `active` for a tenant (`RECALL_ATOMIC_RESCUE_MODE_BY_TENANT`

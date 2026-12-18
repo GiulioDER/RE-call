@@ -238,9 +238,9 @@ _METADATA_RULE_VERSION_KEY = "metadata_rule_version"
 #: side `security_policy_digest` alone, so text an older redaction rule stored is rebuilt.
 _POLICY_BUILD_DIGEST_KEY = "security_policy_build_digest"
 #: Bump whenever the code that derives chunk metadata from a document changes, so sources whose
-#: bytes are unchanged are re-derived instead of reused. "rule-scope-2026-12-16": the parser
-#: learned `scope` (`recall.rule_scope`).
+#: bytes are unchanged are re-derived instead of reused.
 _METADATA_RULE_VERSION = METADATA_RULE_VERSION
+_SCOPE_METADATA_RULE_VERSION = "rule-scope-2026-12-16"
 #: The rule before `scope`, under which the parser learned `recall_record` (`recall.records`).
 #: Two changes since it moved derived metadata without moving any reuse term (pipeline
 #: fingerprint, body rule, policy digests, context group, sha256). Which `recall_record` is
@@ -258,7 +258,8 @@ _PRE_RECORD_METADATA_RULE_VERSION = "relative-file-paths-2026-08-29"
 #: re-embed through any cache miss, every source of every tenant. A later bump narrows the same
 #: way only after checking every un-fingerprinted derivation change since the rule it accepts.
 _METADATA_RULE_VERSIONS = (
-    _METADATA_RULE_VERSION, _RECORD_METADATA_RULE_VERSION, _PRE_RECORD_METADATA_RULE_VERSION,
+    _METADATA_RULE_VERSION, _SCOPE_METADATA_RULE_VERSION,
+    _RECORD_METADATA_RULE_VERSION, _PRE_RECORD_METADATA_RULE_VERSION,
 )
 #: The front matter keys those changes read, as written and as `parse_document` returns them.
 _REREAD_KEYS = {SCOPE_KEY: RULE_SCOPE_KEY, RECORD_KEY: RECORD_KEY, SUPERSEDES: SUPERSEDES}
@@ -309,19 +310,20 @@ def manifest_relative_paths(
 def _metadata_rules_accepted(media_type: str, text: str | None) -> tuple[str, ...]:
     """The metadata rule versions a source's earlier chunks may carry and still be reused.
 
-    Only the current rule for a markdown document whose front matter declares one of
-    `_REREAD_KEYS`, valid or not; `text` None, a markdown text not read yet, counts as declaring,
-    so an unknown is never reused on a guess. Every version for anything else, which none of the
-    changes can have reached. A substring test first: this runs per source of every build, and
-    most documents declare none of the keys.
+    Scoped memos and unread markdown require the current rule. Memos with only records or
+    supersession references can also reuse the first scope rule, which already read those keys
+    the current way. Everything else can reuse any recognized version.
     """
     if media_type not in _MARKDOWN_MEDIA_TYPES:
         return _METADATA_RULE_VERSIONS
-    if text is None or (
-        any(key in text for key in _REREAD_KEYS)
-        and not parse_document(text).meta.keys().isdisjoint(_REREAD_KEYS.values())
-    ):
+    if text is None:
         return (_METADATA_RULE_VERSION,)
+    if any(key in text for key in _REREAD_KEYS):
+        keys = parse_document(text).meta.keys() & _REREAD_KEYS.values()
+        if RULE_SCOPE_KEY in keys:
+            return (_METADATA_RULE_VERSION,)
+        if keys:
+            return (_METADATA_RULE_VERSION, _SCOPE_METADATA_RULE_VERSION)
     return _METADATA_RULE_VERSIONS
 
 

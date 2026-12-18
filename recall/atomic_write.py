@@ -34,16 +34,20 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
-def atomic_write_bytes(path: Path, data: bytes, *, private: bool = False) -> None:
-    """Write `data` to `path` atomically: on any failure the original file is left intact.
+def atomic_write_bytes(
+    path: Path, data: bytes, *, private: bool = False, require_directory_sync: bool = False,
+) -> None:
+    """Replace `path` atomically, preserving the original on failures before replacement.
 
-    With ``private=True``, retain the staging file's owner and permissions for credentials.
+    Existing files with multiple hard links are refused. With ``private=True``, retain the
+    staging file's owner and permissions for credentials. With ``require_directory_sync=True``,
+    a parent-directory sync error after replacement propagates to the caller.
 
     `Path.write_bytes` opens the target with mode ``'wb'``, which truncates it to zero bytes at
     open — before a single byte of new content is written. A crash / disk-full / I/O error in that
     window leaves the original truncated or half-written and unrecoverable. Instead, stage the new
-    content in a sibling temp file and replace the target in a single ``os.replace``. If anything
-    fails, the temp file is removed and the original is never touched.
+    content in a sibling temp file and replace the target in a single ``os.replace``. The
+    temporary file is cleaned up on exit.
 
     Bytes rather than text is the whole point of this being the primitive. Text mode applies the
     platform's newline translation, so an identical `str` becomes different files on Windows and
@@ -56,16 +60,21 @@ def atomic_write_bytes(path: Path, data: bytes, *, private: bool = False) -> Non
     # user is actually editing. Vaults that link notes in from another tree are common enough.
     path = Path(os.path.realpath(path))
     with _staged_bytes(path, data) as tmp_name:
-        if not private and path.exists():
+        try:
+            existing = path.stat()
+        except FileNotFoundError:
+            existing = None
+        if existing is not None:
+            _require_single_link(path, existing)
+        if existing is not None and not private:
             if sys.platform != "win32":
-                owner = path.stat()
                 # chown can clear special mode bits, so preserve ownership before copymode.
-                os.chown(tmp_name, owner.st_uid, owner.st_gid)
+                os.chown(tmp_name, existing.st_uid, existing.st_gid)
             # The temp file is created 0600 by mkstemp; carry the original's permission bits over
             # so the atomic swap does not silently tighten the user's memo.
             shutil.copymode(path, tmp_name)
         os.replace(tmp_name, path)  # atomic on POSIX and on Windows for a same-directory target
-    _flush_directory(path.parent)
+    _flush_directory(path.parent, required=require_directory_sync)
 
 
 def atomic_create_bytes(path: Path, data: bytes) -> None:
@@ -133,6 +142,10 @@ def _manifest_output_lock(target: Path) -> Iterator[None]:
 def _require_replaceable_output(path: Path, info: os.stat_result) -> None:
     if not stat.S_ISREG(info.st_mode):
         raise OSError(f"{path} is not a regular file")
+    _require_single_link(path, info)
+
+
+def _require_single_link(path: Path, info: os.stat_result) -> None:
     if info.st_nlink != 1:
         raise OSError(f"{path} has multiple hard links; choose a different output path")
 
@@ -183,7 +196,8 @@ def _copy_output_xattrs(source: int, staged: int) -> None:
 
 @contextmanager
 def _staged_bytes(path: Path, data: bytes) -> Iterator[str]:
-    tmp_fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    prefix = ".1" if path.name.startswith(".0") else ".0"
+    tmp_fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=prefix, suffix=".tmp")
     try:
         try:
             handle = os.fdopen(tmp_fd, "wb")
@@ -206,25 +220,27 @@ def _staged_bytes(path: Path, data: bytes) -> Iterator[str]:
             pass
 
 
-def _flush_directory(directory: Path) -> None:
+def _flush_directory(directory: Path, *, required: bool = False) -> None:
     """`fsync` the directory so the RENAME is durable, not just the bytes it points at.
 
     Fsyncing the file puts its contents on the platter; on ext4 and xfs the directory entry
     created by `os.replace` can still be in the page cache, so a power loss reverts the memo to
     its pre-edit content after the caller has already been told the edit was applied.
 
-    Best effort by necessity: a directory cannot be opened for `fsync` on Windows, and a failure
-    here means the swap already happened and cannot be undone, so there is nothing to report and
-    nothing to roll back.
+    The default is best effort because the swap has already happened and Windows does not
+    support this directory flush. A caller that needs a durability barrier can require sync.
     """
     try:
         dir_fd = os.open(directory, os.O_RDONLY)
     except OSError:
+        if required:
+            raise
         return
     try:
         os.fsync(dir_fd)
     except OSError:
-        pass
+        if required:
+            raise
     finally:
         os.close(dir_fd)
 

@@ -1,7 +1,6 @@
-* A memo whose `supersedes` names two files of the same name in different folders, such as
-  `[a/notes.md, b/notes.md]`, now retires both in a PostgreSQL store filled with `recall index`.
-  Versions 0.15.0 to 0.18.0 stored only the first reference. The reading was fixed, but an
-  unchanged memo was skipped, so the second file was still served as current. The next
-  `recall index` indexes each such memo once more, embedding its text again where the cache does
-  not hold it, and no other file is indexed again for this. A Lite store needs no separate repair:
-  its first refresh after the upgrade already indexes every memo again.
+* When `recall index` upgrades a PostgreSQL store from versions 0.15.0 to 0.18.0, it reads
+  unchanged memos again if the old parser dropped one of their `supersedes` references. That
+  includes `[a/notes.md, b/notes.md]` and `[a/notes.markdown.md, b/notes.markdown]`. The repaired
+  references take effect as soon as the index is updated. A store already updated with the
+  earlier basename check may read some unaffected memos again once as their fingerprints
+  return to normal. Lite refresh already reindexes every memo on its first run after upgrade.

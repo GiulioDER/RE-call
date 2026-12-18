@@ -35,6 +35,8 @@ these rewrites and nothing else:
 - QUEUED DELIVERIES (the materialization outbox) hold a snapshot of their event. Migration 0029's
   function rebuilds it on PostgreSQL. In a lite file, a queued event the rewritten ledger does not
   hold as queued is deleted (`LiteFactRedactor._drop_erased_deliveries` states the one exception).
+  The error of every delivery of the tenant is cleared, whichever event it belongs to: one event's
+  error can quote another's value, and nothing can tell which does (owner decision 2026-12-17).
 
 What stays is the shape of the history: event types, writers, decision codes, times, the memo
 names, and one `recall_fact_redactions` row per redaction. What this cannot reach is disclosed in
@@ -472,6 +474,28 @@ def _pg_row(row: Sequence[Any]) -> LedgerRow:
     )
 
 
+def _clear_delivery_errors(conn: Any, tenant_id: str, mark: str) -> None:
+    """Clear the materializer error of each of the tenant's deliveries; `mark` is the driver's
+    placeholder. An event in delivery gets a note, so that the error it may still raise is not recorded.
+
+    PostgreSQL locks the waiting events too: until the erase commits, a delivery could still read the
+    erased value, so no claim may start. The lock is a statement of its own because the update then
+    reads a new snapshot, which holds a claim the lock waited for, and rewrites no waiting event
+    without an error. SQLite's write transaction already excludes every claim."""
+    if mark == "%s":
+        conn.execute(
+            f"SELECT count(*) FROM (SELECT 1 FROM {PostgresMaterializationOutbox.TABLE} "
+            "WHERE tenant_id = %s AND status <> 'applied' FOR NO KEY UPDATE) AS locked",
+            (tenant_id,),
+        )
+    conn.execute(
+        f"UPDATE {PostgresMaterializationOutbox.TABLE} "
+        f"SET last_error = CASE WHEN status = 'processing' THEN {mark} END "
+        f"WHERE tenant_id = {mark} AND (last_error IS NOT NULL OR status = 'processing')",
+        (PostgresMaterializationOutbox.ERASED_IN_DELIVERY, tenant_id),
+    )
+
+
 class PostgresFactRedactor:
     """Redaction on PostgreSQL, through migration 0029's protected function.
 
@@ -529,21 +553,6 @@ class PostgresFactRedactor:
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
         return _preview(plan_redaction(self.tenant_id, rows, stored, erased=None, everything=everything))
 
-    def _clear_delivery_errors(self, conn: Any, event_ids: Sequence[str] | None) -> None:
-        """Clear the materializer errors of these events' deliveries, or of every delivery for None:
-        an error may quote the fact value, and migration 0029's function does not touch it. An event
-        in delivery is marked, so that the error it may still raise is not recorded."""
-        sql = (
-            f"UPDATE {PostgresMaterializationOutbox.TABLE} "
-            "SET last_error = CASE WHEN status = 'processing' THEN %s END "
-            "WHERE tenant_id = %s AND (last_error IS NOT NULL OR status = 'processing')"
-        )
-        params: list[Any] = [PostgresMaterializationOutbox.ERASED_IN_DELIVERY, self.tenant_id]
-        if event_ids is not None:
-            sql += " AND event_id = ANY(%s)"
-            params.append(list(event_ids))
-        conn.execute(sql, params)
-
     def redact(
         self,
         *,
@@ -577,7 +586,7 @@ class PostgresFactRedactor:
             )
             if first.empty:
                 if everything:  # an erase before 2026-12-15 left the errors beside the markers
-                    self._clear_delivery_errors(conn, None)
+                    _clear_delivery_errors(conn, self.tenant_id, "%s")
                 return RedactionReport()
             lock_fact_keys(conn, self.tenant_id, conflict_keys(rows, first))
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
@@ -587,7 +596,7 @@ class PostgresFactRedactor:
             )
             if plan.empty:
                 if everything:
-                    self._clear_delivery_errors(conn, None)
+                    _clear_delivery_errors(conn, self.tenant_id, "%s")
                 return RedactionReport()
             # The function checks that this plan is a redaction and nothing else, and rebuilds the
             # outbox snapshots from the rows it rewrites (migration 0029).
@@ -601,8 +610,9 @@ class PostgresFactRedactor:
                     Jsonb(list(plan.needles)), everything,
                 ),
             ).fetchone()
-            self._clear_delivery_errors(conn, None if everything else [item.new_event_id for item in plan.events])
             _rebuild_pg_current_facts(conn, self.tenant_id)
+            # Migration 0029's function does not touch them. Last: it locks every delivery until the commit.
+            _clear_delivery_errors(conn, self.tenant_id, "%s")
         counts = dict(row[0]) if row and isinstance(row[0], Mapping) else {}
         return RedactionReport(
             facts_redacted=plan.facts,
@@ -741,14 +751,14 @@ class LiteFactRedactor:
         ).fetchone() is not None
 
     def _drop_erased_deliveries(
-        self, conn: sqlite3.Connection, known: Collection[str] | None, *, everything: bool,
+        self, conn: sqlite3.Connection, known: Collection[str] | None, *, clear_errors: bool,
     ) -> int:
         """Delete the tenant's queued events that the ledger, as it is now, does not hold as queued; count them.
 
         An id outside `known`, the ledger's ids before the rewrite, is another ledger's event and
         stays; None spares no id. An id that is not a text is no ledger's, and is deleted. Runs inside
-        the redaction session, which the outbox's trigger asks for. With `everything`, the delivery
-        errors of the events that stay are cleared too."""
+        the redaction session, which the outbox's trigger asks for. With `clear_errors`, or when
+        an event is deleted, the delivery errors of the events that stay are cleared too."""
         outbox = PostgresMaterializationOutbox.TABLE
         if not self._has_table(outbox):
             return 0
@@ -770,11 +780,8 @@ class LiteFactRedactor:
                 )
             if not stays:
                 dropped += conn.execute(f"DELETE FROM {outbox} WHERE rowid = ?", (rowid,)).rowcount
-        if everything:
-            conn.execute(
-                f"UPDATE {outbox} SET last_error = NULL WHERE tenant_id = ? AND last_error IS NOT NULL",
-                (self.tenant_id,),
-            )
+        if clear_errors or dropped:
+            _clear_delivery_errors(conn, self.tenant_id, "?")
         return dropped
 
     def redact(
@@ -813,7 +820,7 @@ class LiteFactRedactor:
                 return RedactionReport()
             conn.execute("INSERT INTO recall_redaction_session (redaction_id) VALUES (?)", (plan.redaction_id,))
             if plan.empty:  # an erase by 0.18.0 or earlier left the queued events
-                dropped = self._drop_erased_deliveries(conn, known, everything=everything)
+                dropped = self._drop_erased_deliveries(conn, known, clear_errors=everything)
                 conn.execute("DELETE FROM recall_redaction_session")
                 return RedactionReport(deliveries_dropped=dropped)
             for item in plan.events:
@@ -859,7 +866,7 @@ class LiteFactRedactor:
                     len(plan.cards), int(receipts), datetime.now(UTC).isoformat(timespec="microseconds"),
                 ),
             )
-            dropped = self._drop_erased_deliveries(conn, known, everything=everything)
+            dropped = self._drop_erased_deliveries(conn, known, clear_errors=True)
             conn.execute("DELETE FROM recall_redaction_session")
             # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
             rebuild_tables(SQLiteTables(conn, self.tenant_id))

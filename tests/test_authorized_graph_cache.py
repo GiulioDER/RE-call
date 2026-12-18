@@ -63,8 +63,8 @@ class _Store:
 def _graph():
     return build_reasoning_graph(
         [
-            Chunk("a", "public/a.md", "decision: public note.", {"file": "a.md", "ord": 0}),
-            Chunk("b", "secret/b.md", "decision: secret note.", {"file": "b.md", "ord": 0}),
+            Chunk("a", "public/a.md", "decision: public note.", {"file": "public/a.md", "ord": 0}),
+            Chunk("b", "secret/b.md", "decision: secret note.", {"file": "secret/b.md", "ord": 0}),
         ],
         tenant_id="acme",
         generation_id="gen-1",

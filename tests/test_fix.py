@@ -379,6 +379,81 @@ def test_apply_proposal_preserves_the_memo_when_the_write_fails(tmp_path, monkey
     assert set(tmp_path.iterdir()) == {memo, tmp_path / ".recall"}, "no partial temp file should be left behind"
 
 
+@pytest.mark.skipif(not hasattr(os, "pathconf"), reason="requires the filesystem name limit")
+def test_apply_proposal_supports_a_memo_at_the_filename_limit(tmp_path):
+    """Cites red_proofs.toml#atomic-write-bounds-staging-name."""
+    name_limit = os.pathconf(tmp_path, "PC_NAME_MAX")
+    memo = tmp_path / ("n" * (name_limit - len(".md")) + ".md")
+    memo.write_bytes(b"# Original memo\n")
+    proposal = Proposal(memo.name, "new_decision", "other.md", "An explicit replacement.")
+
+    error = None
+    try:
+        apply_proposal(tmp_path, proposal)
+    except OSError as exc:
+        error = exc
+
+    assert error is None
+    assert b"supersedes: new_decision" in memo.read_bytes()
+
+
+@pytest.mark.parametrize("private", [False, True])
+def test_atomic_replacement_refuses_hard_linked_targets(tmp_path, private):
+    """Cites red_proofs.toml#atomic-write-preserves-hard-link-aliases."""
+    from recall.atomic_write import atomic_write_bytes
+
+    memo = tmp_path / "memo.md"
+    alias = tmp_path / "alias.md"
+    memo.write_bytes(b"original memo\n")
+    try:
+        os.link(memo, alias)
+    except OSError as exc:
+        pytest.skip(f"Hard links are unavailable: {exc}")
+
+    with pytest.raises(OSError, match="multiple hard links"):
+        atomic_write_bytes(memo, b"revised memo\n", private=private)
+
+    assert memo.read_bytes() == alias.read_bytes() == b"original memo\n"
+    assert memo.samefile(alias)
+    assert set(tmp_path.iterdir()) == {memo, alias}
+
+
+def test_atomic_replacement_keeps_the_stage_short_for_a_short_target(tmp_path, monkeypatch):
+    """Cites red_proofs.toml#atomic-write-keeps-short-staging-paths."""
+    from recall import atomic_write
+
+    path = tmp_path / "a"
+    path.write_bytes(b"old")
+    mkstemp = atomic_write.tempfile.mkstemp
+
+    def stage(*, dir, prefix, suffix):
+        assert len(prefix) <= len(f".{path.name}."), "a short target needs more directory path space"
+        return mkstemp(dir=dir, prefix=prefix, suffix=suffix)
+
+    monkeypatch.setattr(atomic_write.tempfile, "mkstemp", stage)
+    atomic_write.atomic_write_bytes(path, b"new")
+    assert path.read_bytes() == b"new"
+
+
+def test_atomic_write_stages_away_from_a_missing_hidden_output(tmp_path, monkeypatch):
+    """Cites red_proofs.toml#atomic-write-keeps-stage-separate-from-destination."""
+    from recall import atomic_write
+
+    mkstemp = atomic_write.tempfile.mkstemp
+    for name in (".0destination.tmp", ".1destination.tmp"):
+        path = tmp_path / name
+
+        def stage(*, dir, prefix, suffix):
+            assert not name.startswith(prefix)
+            assert not path.exists()
+            return mkstemp(dir=dir, prefix=prefix, suffix=suffix)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(atomic_write.tempfile, "mkstemp", stage)
+            atomic_write.atomic_write_bytes(path, b"new")
+        assert path.read_bytes() == b"new"
+
+
 # --- bytes, not text --------------------------------------------------------------------------
 #
 # Every assertion above reads back through `read_text`, whose universal-newline decoding and

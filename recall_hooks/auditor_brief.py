@@ -590,10 +590,12 @@ def render(
     now: datetime,
     retraction_files: set[str],
     unnamed_files: frozenset[str] = frozenset(),
+    whole_files: int = 0,
 ) -> str:
-    """Render matching records using the hook's file-level ranking policy."""
+    """Render matching records using the hook's file-level ranking policy. `whole_files` is the
+    number of whole files a scope names, 0 for the hook and a diff scope (see `_render`)."""
     return _render(entries, now=now, retraction_files=retraction_files, unnamed_files=unnamed_files,
-                   file_level_only=FILE_LEVEL_RANKS_AS_FILE_ONLY)
+                   file_level_only=FILE_LEVEL_RANKS_AS_FILE_ONLY, whole_files=whole_files)
 
 
 def build_block(cwd: str, prompt: str, *, deadline: float, now: datetime | None = None) -> str:

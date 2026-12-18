@@ -316,7 +316,8 @@ cleans up, once, the outbox of every tenant that had an erase:
   event again.
 
 It does not clear the error of an event that an earlier erase did bring up to date. Version 0.18.0 and
-earlier left that error in place, and it may quote an erased value: to remove it, set `last_error` to
+earlier left that error in place, and it may quote an erased value. The tenant's next forget that erases
+something clears it, and so does `recall provenance erase --yes`. To remove it at once, set `last_error` to
 NULL in the tenant's rows, after `SELECT set_config('recall.tenant_id', '<tenant>', false);`.
 
 The deletion also takes the events of a ledger kept in another database, if the tenant had an erase in

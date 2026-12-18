@@ -7,7 +7,7 @@ generation state, trust verdicts, or retrieval ranking.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Protocol, cast
 
@@ -331,17 +331,11 @@ def _chunk_nodes(
 
 def _supersession_rows(
     chunks: list[Chunk],
+    first_writes: Mapping[str, datetime] | None = None,
 ) -> list[tuple[str | None, str | None, datetime | None, str, object, object]]:
-    # This fallback path is undated by design: chunk metadata carries no asserted_at, so
-    # every row it yields is (file, supersedes, None, ...). The store path supplies real
-    # asserted_at values, and because asserted_at participates in _edge_id, the two paths
-    # hash different edge identities for the same authored data. Populating dates here
-    # would silently change every fallback edge id, so the third element must stay None.
-    # The source and the validity bounds ARE carried, as the store's scan carries them, so the
-    # shared resolver tells two roots apart and reads each successor's window the same way.
-    # Keep distinct raw windows, including malformed ones, for the resolver's parsed-window
-    # comparison. The fingerprint only deduplicates raw pairs and makes their order stable.
-    pairs: dict[tuple[str | None, str | None, str, str], tuple[object, object]] = {}
+    # Dates come from the store's first writes. Chunk-only projections keep their undated edge
+    # identities. Preserve distinct raw validity windows for the resolver's parsed comparison.
+    pairs: dict[tuple[str | None, str | None, str, str], tuple[datetime | None, object, object]] = {}
     for chunk in chunks:
         file = chunk.metadata.get("file")
         if not isinstance(file, str):
@@ -351,15 +345,20 @@ def _supersession_rows(
         targets = chunk_supersedes_targets(chunk.metadata)
         bounds = (chunk.metadata.get("valid_from"), chunk.metadata.get("valid_until"))
         window_key = canonical_sha256(_fingerprint_value(bounds))
+        first_write = first_writes.get(chunk.id) if first_writes is not None else None
         for supersedes in targets or (None,):
-            pairs.setdefault(
-                (file, supersedes, chunk.source, window_key), bounds,
-            )
+            key = (file, supersedes, chunk.source, window_key)
+            previous = pairs.get(key)
+            if previous is None or (
+                first_write is not None and (previous[0] is None or first_write < previous[0])
+            ):
+                pairs[key] = (first_write, *bounds)
     ordered = sorted(pairs, key=lambda key: (key[0] or "", key[1] or "", key[2], key[3]))
-    return [
-        (file, supersedes, None, source, *pairs[(file, supersedes, source, window_key)])
-        for file, supersedes, source, window_key in ordered
-    ]
+    rows = []
+    for file, supersedes, source, window_key in ordered:
+        first_write, valid_from, valid_until = pairs[(file, supersedes, source, window_key)]
+        rows.append((file, supersedes, first_write, source, valid_from, valid_until))
+    return rows
 
 
 def _authored_edges(
@@ -798,12 +797,12 @@ def build_reasoning_graph(
     inferred_candidate_edges: tuple[ReasoningGraphEdge, ...] = (),
     include_text: bool = False,
     semantic_graph: SemanticGraphProjection | None = None,
+    first_writes: Mapping[str, datetime] | None = None,
 ) -> ReasoningGraphProjection:
     """Project chunks and authored metadata into an immutable graph value."""
     ordered_chunks = sorted(chunks, key=lambda item: item.id)
-    # The same per-copy keys as the stores, even when a store supplies
-    # dated candidates below. Fallback rows stay undated; supplied assertion dates stay intact.
-    supersession = resolve_supersession_graph(_supersession_rows(ordered_chunks))
+    # Match the stores' per-copy keys even when they supply candidates below.
+    supersession = resolve_supersession_graph(_supersession_rows(ordered_chunks, first_writes))
     source_nodes, source_node_by_source = _source_nodes(
         ordered_chunks, tenant_id=tenant_id, generation_id=generation_id
     )
@@ -946,46 +945,52 @@ def project_store_graph(
     pipeline_fingerprint: str | None = None,
     corpus_fingerprint: str | None = None,
     include_text: bool = False,
+    chunk_reader: Callable[[], Iterable[tuple[Chunk, datetime | None]]] | None = None,
 ) -> ReasoningGraphProjection:
-    """Project the chunks visible through a store into a graph without mutating the store."""
+    """Project the chunks visible through a store into a graph without mutating the store.
+
+    A custom reader runs inside the store snapshot. It supplies chunks and their first
+    writes for supersession because persisted graphs describe the full corpus.
+    """
+
+    def project(generation_id: str | None = None) -> ReasoningGraphProjection:
+        pipeline, corpus = _store_binding_fingerprints(
+            store,
+            pipeline_fingerprint=pipeline_fingerprint,
+            corpus_fingerprint=corpus_fingerprint,
+        )
+        unresolved = None
+        candidates = None
+        first_writes: dict[str, datetime] = {}
+        if chunk_reader is None:
+            _edges, unresolved, candidates = store.supersession_all()
+            chunks = list(store.iter_chunks())
+        else:
+            chunks = []
+            for chunk, first_write in chunk_reader():
+                chunks.append(chunk)
+                if first_write is not None:
+                    first_writes[chunk.id] = first_write
+        generation = store.generation_id if generation_id is None else generation_id
+        return build_reasoning_graph(
+            chunks,
+            tenant_id=store.tenant,
+            generation_id=generation,
+            pipeline_fingerprint=pipeline,
+            corpus_fingerprint=corpus,
+            authored_edge_candidates=candidates,
+            unresolved_references=unresolved,
+            include_text=include_text,
+            semantic_graph=_load_semantic_graph(store, generation) if chunk_reader is None else None,
+            first_writes=first_writes or None,
+        )
+
     snapshot = getattr(store, "snapshot", None)
     if callable(snapshot):
         with snapshot() as pinned:
             generation_id = store.generation_id if pinned is None else str(pinned)
-            pipeline, corpus = _store_binding_fingerprints(
-                store,
-                pipeline_fingerprint=pipeline_fingerprint,
-                corpus_fingerprint=corpus_fingerprint,
-            )
-            _edges, unresolved, candidates = store.supersession_all()
-            return build_reasoning_graph(
-                list(store.iter_chunks()),
-                tenant_id=store.tenant,
-                generation_id=generation_id,
-                pipeline_fingerprint=pipeline,
-                corpus_fingerprint=corpus,
-                authored_edge_candidates=candidates,
-                unresolved_references=unresolved,
-                include_text=include_text,
-                semantic_graph=_load_semantic_graph(store, generation_id),
-            )
-    pipeline, corpus = _store_binding_fingerprints(
-        store,
-        pipeline_fingerprint=pipeline_fingerprint,
-        corpus_fingerprint=corpus_fingerprint,
-    )
-    _edges, unresolved, candidates = store.supersession_all()
-    return build_reasoning_graph(
-        list(store.iter_chunks()),
-        tenant_id=store.tenant,
-        generation_id=store.generation_id,
-        pipeline_fingerprint=pipeline,
-        corpus_fingerprint=corpus,
-        authored_edge_candidates=candidates,
-        unresolved_references=unresolved,
-        include_text=include_text,
-        semantic_graph=_load_semantic_graph(store, store.generation_id),
-    )
+            return project(generation_id)
+    return project()
 
 
 def _load_semantic_graph(store: ChunkIterable, generation_id: str) -> SemanticGraphProjection | None:
