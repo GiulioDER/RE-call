@@ -69,7 +69,7 @@ import secrets
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from recall.fact_events import FACT_VALUE_EVENT_TYPES, FactEvent, kept_window
 from recall.fact_ledger import (
@@ -517,23 +517,62 @@ def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
+class FactRedactor(Protocol):
+    """The methods both backends' redactors declare. `fact_redactor_for` returns this type, so a
+    class whose methods drift from it fails the type check at that function's returns; every
+    forget calls the redactor through it. `recall provenance erase` builds the two classes
+    directly, so its calls are checked against each class's own signatures."""
+
+    def card_sources(self) -> set[str]: ...
+
+    def preview(self, *, everything: bool = True) -> RedactionReport: ...
+
+    def redact(
+        self,
+        *,
+        erased: Callable[[str], bool] | None = None,
+        names: Collection[str] | None = None,
+        everything: bool = False,
+        reason: str = "forget",
+        writer: str = REDACTION_WRITER,
+        token: Callable[[], str] | None = None,
+        erased_chunk: Callable[[str], bool] | None = None,
+        chunk_ids: Collection[str] = (),
+        kept_chunk: Callable[[str], bool] | None = None,
+        name_gone: Callable[[str], bool] | None = None,
+        sources: Collection[str] = (),
+    ) -> RedactionReport: ...
+
+
 # --------------------------------------------------------------------------------------- PostgreSQL
 
-_LEDGER_ROW_SQL = (
-    "SELECT event_id, event_type, generation_id, fact_id, fact, evidence_cards, "
-    f"supersedes_fact_ids, request_id, decision_code FROM {FACT_LEDGER_TABLE} WHERE tenant_id = %s "
-    "ORDER BY created_at, event_id"
-)
+def _ledger_row_sql(mark: str) -> str:
+    """The read `plan_redaction` takes its rows from, in the order it plans them; `mark` is the
+    driver's placeholder. One text for both backends, so `_ledger_row` decodes the same columns."""
+    return (
+        "SELECT event_id, event_type, generation_id, fact_id, fact, evidence_cards, "
+        f"supersedes_fact_ids, request_id, decision_code FROM {FACT_LEDGER_TABLE} WHERE tenant_id = {mark} "
+        "ORDER BY created_at, event_id"
+    )
 
 
-def _pg_row(row: Sequence[Any]) -> LedgerRow:
+_LEDGER_ROW_SQL = _ledger_row_sql("%s")
+
+
+def _ledger_row(row: Sequence[Any], decode: Callable[[Any], Any]) -> LedgerRow:
+    """A row of `_ledger_row_sql`; `decode` turns a JSON column into its value (PostgreSQL's driver
+    has already done it, a lite file stores text)."""
     event_id, event_type, generation_id, fact_id, fact, cards, supersedes, request_id, code = row
     return LedgerRow(
         event_id=str(event_id), event_type=str(event_type), generation_id=str(generation_id),
-        fact_id=None if fact_id is None else str(fact_id), fact=fact,
-        evidence_cards=list(cards or []), supersedes_fact_ids=[str(v) for v in supersedes or []],
+        fact_id=None if fact_id is None else str(fact_id), fact=decode(fact),
+        evidence_cards=list(decode(cards) or []), supersedes_fact_ids=[str(v) for v in decode(supersedes) or []],
         request_id=str(request_id), decision_code=str(code),
     )
+
+
+def _pg_row(row: Sequence[Any]) -> LedgerRow:
+    return _ledger_row(row, lambda value: value)
 
 
 def _clear_delivery_errors(conn: Any, tenant_id: str, mark: str) -> None:
@@ -738,14 +777,7 @@ BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
 
 
 def _lite_row(row: Sequence[Any]) -> LedgerRow:
-    event_id, event_type, generation_id, fact_id, fact, cards, supersedes, request_id, code = row
-    return LedgerRow(
-        event_id=str(event_id), event_type=str(event_type), generation_id=str(generation_id),
-        fact_id=None if fact_id is None else str(fact_id),
-        fact=json.loads(fact) if fact else None, evidence_cards=list(json.loads(cards or "[]")),
-        supersedes_fact_ids=[str(v) for v in json.loads(supersedes or "[]")],
-        request_id=str(request_id), decision_code=str(code),
-    )
+    return _ledger_row(row, lambda value: json.loads(value) if value else None)
 
 
 def _lite_plan_inputs(
@@ -755,12 +787,7 @@ def _lite_plan_inputs(
     has_cards: bool = True,
 ) -> tuple[list[LedgerRow], list[tuple[str, Mapping[str, Any]]]]:
     rows = [
-        _lite_row(row) for row in read(
-            "SELECT event_id, event_type, generation_id, fact_id, fact, evidence_cards, "
-            f"supersedes_fact_ids, request_id, decision_code FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ? "
-            "ORDER BY created_at, event_id",
-            (tenant_id,),
-        )
+        _lite_row(row) for row in read(_ledger_row_sql("?"), (tenant_id,))
     ]
     cards = [
         (str(card_id), json.loads(card)) for card_id, card in read(
@@ -958,7 +985,7 @@ def _preview(plan: RedactionPlan) -> RedactionReport:
     )
 
 
-def fact_redactor_for(store: object, env: Mapping[str, str] | None = None) -> Any | None:
+def fact_redactor_for(store: object, env: Mapping[str, str] | None = None) -> FactRedactor | None:
     """The redactor for `store`'s fact ledger (`recall.fact_retraction.fact_ledger_for`'s), or None
     for a store that has no ledger."""
     from recall.fact_retraction import fact_write_targets
@@ -975,6 +1002,7 @@ def fact_redactor_for(store: object, env: Mapping[str, str] | None = None) -> An
 
 __all__ = [
     "FACT_REDACTIONS_TABLE",
+    "FactRedactor",
     "LedgerRow",
     "LiteFactRedactor",
     "PostgresFactRedactor",
