@@ -1715,6 +1715,31 @@ def test_the_whole_file_budget_scales_with_the_file_count() -> None:
     assert len(_ids(two)) == len(entries)
 
 
+def test_a_cut_whole_file_brief_keeps_the_most_severe_bugs() -> None:
+    """When the budget is short, severity decides before date and date before id; the hook's
+    order (`whole_files` 0) stays newest first, then id.
+
+    Red proof: red_proofs.toml#auditor-brief-whole-file-severity-first and
+    red_proofs.toml#auditor-brief-whole-file-severity-hook-order.
+    """
+
+    def bug(number: int, severity: str | None, date: str) -> dict[str, Any]:
+        entry = _long_bug(number)
+        entry["recall_record"]["date"] = date
+        entry["recall_record"]["severity"] = severity
+        return entry
+
+    minor = [bug(n, "P3", "2026-10-20") for n in range(1, 9)]
+    unrated = bug(30, None, "2026-10-20")
+    same_day, older = bug(20, "P2", "2026-10-20"), bug(21, "P2", "2026-10-01")
+    entries = [*minor, unrated, same_day, older]
+    shown = _ids(_whole(entries, 1))
+    assert "not shown" in _whole(entries, 1) and len(shown) < len(entries)
+    assert shown[:3] == [same_day["id"], older["id"], minor[0]["id"]]
+    assert unrated["id"] not in shown
+    assert _ids(_render(entries)) == [e["id"] for e in minor[:5]]
+
+
 def test_without_whole_files_the_brief_keeps_five_bugs() -> None:
     """The hook and a diff scope still see `MAX_BUGS` bugs.
 

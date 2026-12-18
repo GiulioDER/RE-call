@@ -79,6 +79,24 @@ def _newest_first(entries: list[dict[str, Any]], file_level_only: bool) -> list[
     return ordered
 
 
+#: Bug severities, most severe first; a bug with none, or another value, sorts after the last.
+SEVERITY_ORDER = ("P1", "P2", "P3")
+
+
+def _severity_first(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The bugs of `entries`, already in `_newest_first` order, by severity, then newest first, then
+    the earlier keys (the sorts are stable), followed by the other kinds in their order."""
+
+    def severity(entry: dict[str, Any]) -> int:
+        value = (entry.get("recall_record") or {}).get("severity")
+        return SEVERITY_ORDER.index(value) if value in SEVERITY_ORDER else len(SEVERITY_ORDER)
+
+    bugs = [entry for entry in entries if entry.get("kind") == "bug"]
+    bugs.sort(key=lambda e: str((e.get("recall_record") or {}).get("date") or ""), reverse=True)
+    bugs.sort(key=severity)
+    return bugs + [entry for entry in entries if entry.get("kind") != "bug"]
+
+
 def _line(entry: dict[str, Any], now: datetime, retraction_files: set[str], unnamed_files: Set[str], file_level_only: bool) -> str | None:
     """One record as one line, or None when a retraction in force hides it.
 
@@ -121,15 +139,19 @@ def render(
 
     With `whole_files` 0 (the hook, and a diff scope) it holds at most `MAX_BUGS` bugs and
     `MAX_LESSONS` lessons in `MAX_BLOCK_CHARS`. With `whole_files` N > 0, a scope of N whole files,
-    bugs have no count cap and the block may hold `MAX_BLOCK_CHARS * N`; lessons keep their cap.
+    bugs have no count cap, are ordered by severity, then newest first (`_severity_first`), and
+    the block may hold `MAX_BLOCK_CHARS * N`; lessons keep their cap.
     Either way the note at the end counts every line the size cap left out.
     """
     if whole_files < 0:
         raise ValueError(f"whole_files must be 0 or more, not {whole_files}")
     uncapped: set[str] = {"bug"} if whole_files else set()
     block_chars = MAX_BLOCK_CHARS * max(whole_files, 1)
+    ordered = _newest_first(entries, file_level_only)
+    if whole_files:
+        ordered = _severity_first(ordered)
     buckets: dict[str, list[str]] = {kind: [] for kind in _KIND_VIEW}
-    for entry in _newest_first(entries, file_level_only):
+    for entry in ordered:
         kind = entry.get("kind")
         if kind not in _KIND_VIEW:
             continue

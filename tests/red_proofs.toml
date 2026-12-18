@@ -766,6 +766,26 @@ expect = "did-not-raise"
 recorded = "2026-12-18"
 
 [[proof]]
+id = "auditor-brief-whole-file-severity-first"
+label = "a cut whole-file brief keeps bugs by date and id, ignoring severity"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "_severity_first"
+find = '    bugs.sort(key=severity)'
+replace = '    bugs.sort(key=lambda e: 0)'
+tests = ["tests/test_auditor_brief_hook.py::test_a_cut_whole_file_brief_keeps_the_most_severe_bugs"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "auditor-brief-whole-file-severity-hook-order"
+label = "the hook's brief is ordered by severity as well"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '    if whole_files:'
+replace = '    if True:'
+tests = ["tests/test_auditor_brief_hook.py::test_a_cut_whole_file_brief_keeps_the_most_severe_bugs"]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "aurora-drill-resource-admission"
 label = "cluster cleanup skips the resource ownership check"
 target = "recall/ops/backup.py"
