@@ -70,10 +70,10 @@ Cross package edges: 569
 | 25 | `recall_mcp.server_search` |
 | 23 | `recall_mcp.reasoning_engine` |
 | 22 | `recall` |
+| 22 | `recall.cli_commands.provenance_cmd` |
 | 22 | `recall.lite.store` |
 | 22 | `recall_mcp.indexing` |
 | 22 | `recall_mcp.provenance` |
-| 21 | `recall.cli_commands.provenance_cmd` |
 | 21 | `recall.index` |
 | 21 | `recall.rewrite` |
 | 21 | `recall_mcp.server_ingest` |
@@ -722,7 +722,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.dashboard_cmd` | 4 | 322 |
 | `recall.cli_commands.demo_code` | 6 | 237 |
 | `recall.cli_commands.doctor_cmd` | 1 | 315 |
-| `recall.cli_commands.erasure` | 12 | 254 |
+| `recall.cli_commands.erasure` | 13 | 254 |
 | `recall.cli_commands.extract_cmd` | 9 | 237 |
 | `recall.cli_commands.extract_rewrite` | 2 | 239 |
 | `recall.cli_commands.generation_cmd` | 13 | 241 |
@@ -736,7 +736,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.manifest_cmd` | 6 | 242 |
 | `recall.cli_commands.observations_cmd` | 4 | 266 |
 | `recall.cli_commands.policy` | 1 | 9 |
-| `recall.cli_commands.provenance_cmd` | 21 | 265 |
+| `recall.cli_commands.provenance_cmd` | 22 | 265 |
 | `recall.cli_commands.query_review` | 3 | 237 |
 | `recall.cli_commands.quickstart_cmd` | 8 | 311 |
 | `recall.cli_commands.reasoning_cmd` | 13 | 266 |
