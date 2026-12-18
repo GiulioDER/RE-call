@@ -111,12 +111,13 @@ def test_a_probe_pattern_that_backtracks_records_nothing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`(a+)+$` takes about 10 s on this reading when matched in the server's own process.
+    """`(a+)+$` on this reading outlasts the time allowed when matched in the server's own process
+    (`tests/test_fact_probes.py::BACKTRACKS_OUTPUT` says by how much).
 
     Red proof: red_proofs.toml#probe-pattern-matched-in-process
     """
     reading = tmp_path / "drink.txt"
-    reading.write_bytes(b"a" * 26 + b"b")
+    reading.write_bytes(b"a" * 28 + b"b")
     registry = _registry(tmp_path, reading)
     registry.write_text(
         registry.read_text(encoding="utf-8").replace(

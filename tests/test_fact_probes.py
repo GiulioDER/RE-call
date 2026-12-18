@@ -302,12 +302,13 @@ def test_a_pattern_reads_a_field_of_nul_separated_output(tmp_path: Path, output:
     assert read_output(tmp_path, "number", "port\0(\\d+)", output)[0] == 5432
 
 
-#: `(a+)+$` tries every split of the a's before it finds no match: about 10 s in one process on
-#: the machine this was written on, so a match in this process fails the time the tests below
-#: allow, and still ends.
+#: `(a+)+$` tries every split of the a's before it finds no match. Measured 2026-12-18: 4 s for 24
+#: a's on the machine this was written on, each further a about 1.8 times as long, and CI's
+#: runner matched 26 in under 4 s. Twenty eight make a match in this process outlast the time the
+#: tests below allow on that runner, and end within pytest's 120 s limit on this machine.
 BACKTRACKS = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
                    path="unused", parser="regex", pattern="(a+)+$")
-BACKTRACKS_OUTPUT = b"a" * 26 + b"b"
+BACKTRACKS_OUTPUT = b"a" * 28 + b"b"
 
 
 def test_a_pattern_that_backtracks_is_stopped_at_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -326,8 +327,9 @@ def test_a_pattern_that_backtracks_is_stopped_at_the_limit(monkeypatch: pytest.M
 def test_a_pattern_stopped_at_the_limit_leaves_no_process(monkeypatch: pytest.MonkeyPatch) -> None:
     """The process that matches connects to the test first, so the test sees it die.
 
-    On POSIX it ignores the CPU bound it sets itself, so only the kill at the limit can stop it in
-    time; an alarm ends it a minute later in any case.
+    It loops before the pattern child's code runs, so it never ends by itself and sets no CPU
+    bound: only the kill at the limit can stop it. On POSIX an alarm ends it a minute later in
+    any case.
 
     Red proof: red_proofs.toml#probe-pattern-child-left-running
     """
@@ -336,10 +338,11 @@ def test_a_pattern_stopped_at_the_limit_leaves_no_process(monkeypatch: pytest.Mo
         listener.settimeout(30)
         accepted = pool.submit(listener.accept)
         connect = ("import signal, socket\n"
-                   "if hasattr(signal, 'SIGXCPU'):\n"
-                   "    signal.signal(signal.SIGXCPU, signal.SIG_IGN)\n"
+                   "if hasattr(signal, 'alarm'):\n"
                    "    signal.alarm(60)\n"
-                   f"peer = socket.create_connection(('127.0.0.1', {listener.getsockname()[1]}))\n")
+                   f"peer = socket.create_connection(('127.0.0.1', {listener.getsockname()[1]}))\n"
+                   "while True:\n"
+                   "    pass\n")
         monkeypatch.setattr("recall.fact_probes.PATTERN_CHILD", connect + PATTERN_CHILD)
         with pytest.raises(ProbeError, match="took longer"):
             parse(BACKTRACKS, BACKTRACKS_OUTPUT)
