@@ -344,10 +344,10 @@ choice of backend is for the embedder.
 - **The Postgres DSNs (`RECALL_SERVING_DSN` and `RECALL_MIGRATION_DSN`)** carry passwords in their
   connection strings. The serving credential must not own schema objects or have DDL privileges;
   the migration credential must not be present in the MCP process. `RECALL_DSN` is a deprecated
-  local-development fallback for the serving DSN. `recall/dsn_security.py`
-  redacts it before logging (`redacted_dsn`) so a connection failure never writes a plaintext
-  password to a log file or a systemd journal — but the DSN itself, wherever you configure it
-  (environment, `.env`, an MCP client's config block), is a credential and should be handled as one.
+  local-development fallback for the serving DSN. `redacted_dsn` masks passwords in the
+  connection strings it formats for logging. The diagnostic scrubber recognizes TLS private-key
+  passphrases in PostgreSQL URI DSNs. Treat the configured DSN as a credential in environment
+  variables, `.env` and MCP client config.
 - **The published `recall:recall` default credentials are for the local Docker dev database only.**
   `require_secure_dsn` makes the MCP server refuse to start if those exact credentials are pointed
   at a non-local host, and the CLI warns on the same condition; `RECALL_ALLOW_INSECURE_DSN=1` is the

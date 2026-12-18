@@ -4511,6 +4511,27 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "dsn-scrub-overlapping-passwords-masked-together"
+label = "each password is replaced in turn, so the tail of an overlapping one is left in the text"
+target = "recall/dsn_security.py"
+symbol = "scrub_dsn_secrets"
+find = """    passwords = {
+        password
+        for dsn in dsns
+        for password in _dsn_passwords(dsn)
+        if len(password) >= _MIN_SCRUBBED_PASSWORD_LENGTH
+    }
+"""
+replace = """    for dsn in dsns:
+        for password in _dsn_passwords(dsn):
+            if len(password) >= _MIN_SCRUBBED_PASSWORD_LENGTH:
+                text = text.replace(password, "***")
+    passwords: set[str] = set()
+"""
+tests = ["tests/test_secret_redactors.py::test_overlapping_passwords_from_two_dsns_are_masked_together[uri-first]", "tests/test_secret_redactors.py::test_overlapping_passwords_from_two_dsns_are_masked_together[keyword-first]"]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "dsn-scrub-uri-after-leading-whitespace"
 label = "the URI scheme is matched only at the first character, so a DSN after any leading character, which libpq echoes whole, keeps its password"
 target = "recall/dsn_security.py"
@@ -4521,12 +4542,22 @@ tests = ["tests/test_security_hardening.py::test_a_uri_password_is_scrubbed_afte
 recorded = "2026-12-11"
 
 [[proof]]
+id = "dsn-scrub-uri-query-classifies-tls-passphrase"
+label = "the URI classifier omits the TLS private-key passphrase option"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "        if equals and unquote(key) in (\"password\", \"sslpassword\"):\n"
+replace = "        if equals and unquote(key) == \"password\":\n"
+tests = ["tests/test_secret_redactors.py::test_uri_dsn_collector_identifies_tls_passphrase"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "dsn-scrub-uri-query-key-decoded"
 label = "a URI query key is compared undecoded, though libpq reads pass%77ord as password"
 target = "recall/dsn_security.py"
 symbol = "_uri_passwords"
-find = "        if equals and unquote(key) == \"password\":\n"
-replace = "        if equals and key == \"password\":\n"
+find = "        if equals and unquote(key) in (\"password\", \"sslpassword\"):\n"
+replace = "        if equals and key in (\"password\", \"sslpassword\"):\n"
 tests = ["tests/test_security_hardening.py::test_a_uri_query_password_under_an_encoded_key_is_scrubbed"]
 recorded = "2026-12-11"
 
