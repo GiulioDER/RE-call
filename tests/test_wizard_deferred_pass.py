@@ -125,8 +125,8 @@ def test_forget_on_the_generation_route_looks_up_only_the_named_sources(
 ) -> None:
     """PERF-010 (DEF-3), generation route. Invariant: the existence check of a forget on the
     generation route asks about the named sources only, across generations and in the adopted v0.8
-    table. Failure caught: `sources_in_any_generation` and `sources_in_legacy_table` listed every
-    source of the tenant.
+    table. Failure caught: the CLI's own two probes (since replaced by
+    `GenerationStore.sources_for_identifiers`) listed every source of the tenant.
     Red proof: against the pre-fix `recall/generation_store.py` and CLI call site, both DISTINCT
     statements lacked `ANY(` and the `_unscoped` assertion failed."""
     import recall.generation_store as generation_store

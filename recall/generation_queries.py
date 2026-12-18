@@ -423,57 +423,6 @@ class _GenerationQueries(PgVectorStore):
         """
         return self.source_content_hashes()
 
-    def sources_in_any_generation(self, sources: Sequence[str]) -> frozenset[str]:
-        """Which of `sources` this tenant has indexed, across ALL generations.
-
-        `source_content_hashes()` is scoped to one generation, so it answers "can I read this
-        now", not "does this exist". Erasure needs the second question: a source that dropped
-        out of the active generation must still be erasable, while one that was never indexed
-        must still be refused as a typo, because forgetting it writes a permanent tombstone
-        that bars that URI from every future build.
-
-        Scoped to `sources` in SQL: listing every source of the tenant to check a few named ones
-        cost a scan of the whole tenant on every erasure request.
-        """
-        if not sources:
-            return frozenset()
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                "SELECT DISTINCT source_uri FROM recall_chunks_v1 "
-                "WHERE tenant_id = %s AND source_uri = ANY(%s)",
-                (self._tenant, list(sources)),
-            ).fetchall()
-        )
-        return frozenset(str(row[0]) for row in rows)
-
-    def sources_in_legacy_table(self, sources: Sequence[str]) -> frozenset[str]:
-        """Which of `sources` are still held in the adopted v0.8 table for this tenant.
-
-        Migration 0008 adopts a v0.8 install's rows IN PLACE: they never enter
-        `recall_chunks_v1`, and its `legacy_unverified` generation carries a
-        `{"legacy_table": ...}` manifest with no `objects`, so neither of the other two probes
-        can see them. Without this an erasure request for a legacy source was answered with
-        "check for typos" about data the tenant demonstrably holds. Scoped to `sources` in SQL,
-        as `sources_in_any_generation` is.
-        """
-        if not sources:
-            return frozenset()
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                "SELECT to_regclass(%s) IS NOT NULL", (self._migration_target,)
-            ).fetchone()
-        )
-        if not rows or not rows[0]:
-            return frozenset()
-        found = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT DISTINCT source FROM {self._migration_target} "
-                "WHERE tenant_id = %s AND source = ANY(%s)",
-                (self._tenant, list(sources)),
-            ).fetchall()
-        )
-        return frozenset(str(row[0]) for row in found)
-
     def _legacy_rows_for_identifiers(
         self, identifiers: list[str], *, include_policy_digest: bool = False,
     ) -> list[tuple[Any, ...]]:
