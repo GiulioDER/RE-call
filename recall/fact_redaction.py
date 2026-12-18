@@ -28,7 +28,9 @@ these rewrites and nothing else:
   keeps a receipt that names only `notes/x.md` or `box.md` (owner decision 2026-11-07). A name
   counts only when the name itself is erased: a card erased by its chunk while another root still
   serves its name leaves that name's receipts to the surviving namesake (CCA BUG-002 of run
-  20261106T121445Z).
+  20261106T121445Z). A tenant erase (`recall provenance erase`) deletes every receipt of the
+  tenant instead, on both backends, but only when it rewrites something: an erase that finds
+  nothing left to rewrite deletes none.
 - The MATERIALIZED CURRENT FACTS (`recall.fact_current`, migration 0030) are rebuilt from the
   rewritten ledger in the same transaction. A read would replay rather than trust rows naming
   ids that no longer resolve, so this is not about answers: those old ids hash the erased values,
@@ -607,7 +609,11 @@ class PostgresFactRedactor:
             return [(str(card_id), card) for card_id, card in conn.execute(sql, params).fetchall()]
 
     def preview(self, *, everything: bool = True) -> RedactionReport:
-        """What `redact(everything=...)` would rewrite, writing nothing (`recall provenance erase`)."""
+        """What `redact(everything=...)` would rewrite, writing nothing (`recall provenance erase`).
+
+        A preview does not count receipts: `receipts_deleted` stays 0 whatever the redaction would
+        delete, and a tenant erase that rewrites something deletes every receipt of the tenant.
+        """
         stored = self._stored_cards(None)
         with self._connect(self.dsn) as conn:
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
@@ -631,6 +637,9 @@ class PostgresFactRedactor:
         """Plan and apply one redaction in one transaction. `names` bounds the card-table read to
         the memos `erased` may answer for, and `chunk_ids` adds the cards citing a chunk
         `erased_chunk` may answer for, whatever name they carry (all of them with `everything`).
+        A forget must pass `names`: without `everything`, None reads as no names, so only the
+        cards `chunk_ids` matches are read, and a card citing an erased memo by name is neither
+        planned nor redacted. `LiteFactRedactor.redact` ignores both and reads every card.
         `kept_chunk` exempts a card whose chunk is only pruned (`plan_redaction`)."""
         from psycopg.types.json import Jsonb
 
@@ -796,7 +805,11 @@ class LiteFactRedactor:
         return {str(name) for (name,) in rows if name}
 
     def preview(self, *, everything: bool = True) -> RedactionReport:
-        """What `redact(everything=...)` would rewrite, writing nothing."""
+        """What `redact(everything=...)` would rewrite, writing nothing.
+
+        A preview does not count receipts: `receipts_deleted` stays 0 whatever the redaction would
+        delete, and a tenant erase that rewrites something deletes every receipt of the tenant.
+        """
         rows, cards = _lite_plan_inputs(self._store._metadata_values, self.tenant_id)
         return _preview(plan_redaction(self.tenant_id, rows, cards, erased=None, everything=everything))
 
@@ -859,7 +872,9 @@ class LiteFactRedactor:
         name_gone: Callable[[str], bool] | None = None,
         sources: Collection[str] = (),
     ) -> RedactionReport:
-        """`PostgresFactRedactor.redact` on the file, in one write transaction."""
+        """`PostgresFactRedactor.redact` on the file, in one write transaction, except that
+        `names` and `chunk_ids` are ignored: the whole card table is read, so a card citing a memo
+        `erased` answers for is redacted whether or not its name was passed."""
         from recall.fact_current import SQLiteTables, rebuild_tables
 
         del names, chunk_ids  # one file: the card table is read whole, there is no second connection
