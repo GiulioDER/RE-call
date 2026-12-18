@@ -5851,15 +5851,16 @@ recorded = "2026-12-05"
 
 [[proof]]
 id = "fact-ledger-empty-erase-keeps-the-delivery-error"
-label = "a tenant erase with no value left to erase keeps the errors that quote one"
+label = "a tenant erase with no value left to erase stops there, and keeps the receipts and the errors that quote one"
 target = "recall/fact_redaction.py"
 symbol = "PostgresFactRedactor.redact"
-find = "                if everything:  # an erase"
-replace = "                if False:  # an erase"
+find = "if first.empty and not everything:"
+replace = "if first.empty:"
 tests = [
+    "tests/test_fact_erase_receipts.py::test_a_tenant_erase_with_nothing_to_redact_deletes_the_receipts[pg]",
     "tests/test_fact_outbox_erasure.py::test_a_second_tenant_erase_erases_an_error_the_first_left",
 ]
-recorded = "2026-12-15"
+recorded = "2026-12-18"
 
 [[proof]]
 id = "fact-ledger-forget-keeps-another-events-delivery-error"
@@ -5918,10 +5919,10 @@ target = "recall/fact_redaction.py"
 symbol = "LiteFactRedactor.redact"
 find = '''
                 conn.execute("DELETE FROM recall_redaction_session")
-                return RedactionReport(deliveries_dropped=dropped)
+                receipts = self._delete_receipts(conn, plan, everything=everything)
 '''
 replace = '''
-                return RedactionReport(deliveries_dropped=dropped)
+                receipts = self._delete_receipts(conn, plan, everything=everything)
 '''
 tests = [
     "tests/test_fact_outbox_erasure.py::test_the_next_lite_erase_heals_the_outbox[_left_raw-same-forget]",
@@ -8142,8 +8143,8 @@ id = "fact-outbox-cli-hides-the-drops"
 label = "`recall provenance erase` does not print the deliveries it dropped"
 target = "recall/cli_commands/provenance_cmd.py"
 symbol = "_erase"
-find = "            **({} if dry_run else {\"deliveries_dropped\": report.deliveries_dropped}),\n"
-replace = ""
+find = ', "deliveries_dropped": report.deliveries_dropped,'
+replace = ','
 tests = [
     "tests/test_fact_outbox_deferred_cca.py::test_a_tenant_erase_reports_the_deliveries_it_dropped",
 ]
@@ -8154,8 +8155,8 @@ id = "fact-outbox-empty-erase-hides-its-drops"
 label = "an erase that finds only old deliveries does not report them"
 target = "recall/fact_redaction.py"
 symbol = "LiteFactRedactor.redact"
-find = "RedactionReport(deliveries_dropped=dropped)"
-replace = "RedactionReport()"
+find = "RedactionReport(deliveries_dropped=dropped, receipts_deleted=receipts)"
+replace = "RedactionReport(receipts_deleted=receipts)"
 tests = [
     "tests/test_fact_outbox_deferred_cca.py::test_a_tenant_erase_reports_the_deliveries_it_dropped",
 ]
@@ -13272,7 +13273,7 @@ label = "provenance erase skips an outbox in a file that has no ledger"
 target = "recall/cli_commands/provenance_cmd.py"
 symbol = "_erase"
 find = '''
-        if not tables & {FACT_LEDGER_TABLE, PostgresMaterializationOutbox.TABLE}:
+        if not tables & {FACT_LEDGER_TABLE, PostgresMaterializationOutbox.TABLE, RECEIPTS_TABLE}:
 '''
 replace = '''
         if FACT_LEDGER_TABLE not in tables:
@@ -13301,6 +13302,18 @@ find = "                try:\n                    store.vacuum()\n              
 replace = "                store.vacuum()"
 tests = ["tests/test_lite_cli_provenance.py::test_erase_reports_the_committed_receipt_when_explicit_vacuum_fails"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-provenance-erase-skips-a-file-with-only-receipts"
+label = "a tenant erase of a lite file that holds receipts and no fact table does nothing"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = "PostgresMaterializationOutbox.TABLE, RECEIPTS_TABLE}"
+replace = "PostgresMaterializationOutbox.TABLE}"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_tenant_erase_reaches_receipts_in_a_file_without_fact_tables",
+]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "lite-provenance-rebuild-check-keeps-existing-schema"
@@ -16386,6 +16399,18 @@ recorded = "2026-12-12"
 expect = "did-not-raise"
 
 [[proof]]
+id = "provenance-erase-preview-counts-receipts"
+label = "a preview of a tenant erase prints a count of receipts it did not read"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = "**({} if dry_run else {\n"
+replace = "**({\n"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_tenant_erase_reaches_receipts_in_a_file_without_fact_tables",
+]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "provenance-erase-without-the-erasure-lock"
 label = "recall provenance erase takes no erasure lock on PostgreSQL"
 target = "recall/cli_commands/provenance_cmd.py"
@@ -17871,6 +17896,19 @@ tests = ["tests/test_cli_check.py::test_multi_file_check_enumerates_a_shared_cor
 recorded = "2026-12-10"
 
 [[proof]]
+id = "receipt-cached-without-the-held-check"
+label = "a receipt the store failed to write is cached without the check of its ids"
+target = "recall_mcp/server_common.py"
+symbol = "_record_mutation_result"
+find = "if held_ids:\n                await _release_without_receipt(state, tenant, idempotency_key)\n            elif callable(record):"
+replace = "if callable(record):"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_receipt_that_could_not_be_written_is_not_cached[lite]",
+    "tests/test_fact_erase_receipts.py::test_a_receipt_that_could_not_be_written_is_not_cached[pg]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "receipt-fields-before-parsing-source-scope"
 label = "an unverified source is parsed even if the caller identifies a different receipt"
 target = "recall/receipt_fields.py"
@@ -18116,6 +18154,101 @@ replace = "        store = cast(PgVectorStore, object())\n        if scope != \"
 tests = ["tests/test_caller_model_tools.py::test_receipt_sum_requires_read_scope_before_retrieval"]
 expect = "did-not-raise"
 recorded = "2026-12-13"
+
+[[proof]]
+id = "receipt-of-a-held-fact-is-dropped"
+label = "the receipt of every applied fact is treated as refused by an erasure"
+target = "recall_mcp/server_common.py"
+symbol = "_record_mutation_result"
+find = "if held_ids and not stored:"
+replace = "if held_ids:"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_an_applied_fact_keeps_its_receipt[lite]",
+    "tests/test_fact_erase_receipts.py::test_an_applied_fact_keeps_its_receipt[pg]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "receipt-of-an-erased-fact-is-stored"
+label = "a receipt that names an erased id is stored on PostgreSQL"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.record_operation_receipt"
+find = "return gone is None"
+replace = "return True"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_an_erase_before_the_receipt_is_written_leaves_no_receipt[pg-forget]",
+    "tests/test_fact_erase_receipts.py::test_an_erase_before_the_receipt_is_written_leaves_no_receipt[pg-tenant-erase]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "receipt-of-an-erased-fact-is-stored-lite"
+label = "a receipt that names an erased id is stored in a lite file"
+target = "recall/lite/receipts.py"
+symbol = "record_receipt"
+find = "if held_ids and store._conn.execute("
+replace = "if not held_ids and store._conn.execute("
+tests = [
+    "tests/test_fact_erase_receipts.py::test_an_erase_before_the_receipt_is_written_leaves_no_receipt[lite-forget]",
+    "tests/test_fact_erase_receipts.py::test_an_erase_before_the_receipt_is_written_leaves_no_receipt[lite-tenant-erase]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "receipt-of-an-erased-fact-is-unchecked"
+label = "recall_apply_fact records its receipt without naming the ids that must still be held"
+target = "recall_mcp/server_facts.py"
+symbol = "_register_recall_apply_fact"
+find = "held_ids=held_ids,"
+replace = "held_ids=(),"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_an_erase_before_the_receipt_is_written_leaves_no_receipt[lite-forget]",
+    "tests/test_fact_erase_receipts.py::test_an_erase_before_the_receipt_is_written_leaves_no_receipt[lite-tenant-erase]",
+    "tests/test_fact_erase_receipts.py::test_an_erase_before_the_receipt_is_written_leaves_no_receipt[pg-forget]",
+    "tests/test_fact_erase_receipts.py::test_an_erase_before_the_receipt_is_written_leaves_no_receipt[pg-tenant-erase]",
+    "tests/test_fact_erase_receipts.py::test_no_receipt_of_a_fact_is_written_while_an_erase_runs",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "receipt-of-an-unrecorded-refusal-is-stored"
+label = "recall_apply_fact stores a receipt of a refusal the ledger did not record"
+target = "recall_mcp/server_facts.py"
+symbol = "_register_recall_apply_fact"
+find = "if held_ids is None:"
+replace = "if False:"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_refusal_the_ledger_did_not_record_keeps_no_receipt[lite-reserved]",
+    "tests/test_fact_erase_receipts.py::test_a_refusal_the_ledger_did_not_record_keeps_no_receipt[lite-reused]",
+    "tests/test_fact_erase_receipts.py::test_a_refusal_the_ledger_did_not_record_keeps_no_receipt[pg-reserved]",
+    "tests/test_fact_erase_receipts.py::test_a_refusal_the_ledger_did_not_record_keeps_no_receipt[pg-reused]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "receipt-release-failure-fails-the-call"
+label = "a Redis failure while a key is released fails a call that has its answer"
+target = "recall_mcp/server_common.py"
+symbol = "_release_without_receipt"
+find = "except Exception:  # BROAD-CATCH: fail-open, a Redis failure must not turn the answer into an error"
+replace = "except ZeroDivisionError:"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_failed_release_does_not_fail_an_answered_call[lite]",
+    "tests/test_fact_erase_receipts.py::test_a_failed_release_does_not_fail_an_answered_call[pg]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "receipt-written-during-an-erase"
+label = "a receipt is written while an erasure holds the tenant's erasure lock"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.record_operation_receipt"
+find = "if locked is None or not locked[0]:"
+replace = "if locked is None:"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_no_receipt_of_a_fact_is_written_while_an_erase_runs",
+]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "recorded-sources-keep-pruned-ones"
@@ -23716,6 +23849,18 @@ replace = "if False and k < 1:"
 tests = ["tests/test_temporal_scope.py::test_out_of_scope_still_requires_positive_k"]
 expect = "did-not-raise"
 recorded = "2026-12-06"
+
+[[proof]]
+id = "tenant-erase-with-an-empty-plan-keeps-receipts-lite"
+label = "a tenant erase with nothing to redact stops before the receipts in a lite file"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "receipts = self._delete_receipts(conn, plan, everything=everything)\n                return"
+replace = "receipts = 0\n                return"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_tenant_erase_with_nothing_to_redact_deletes_the_receipts[lite]",
+]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "textless-batch-size-current-state"

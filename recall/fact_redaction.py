@@ -644,9 +644,9 @@ class PostgresFactRedactor:
                 self.tenant_id, rows, stored, erased=erased, everything=everything, token=lambda: "0" * 32,
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
-            if first.empty:
-                if everything:  # an erase before 2026-12-15 left the errors beside the markers
-                    _clear_delivery_errors(conn, self.tenant_id, "%s")
+            # A tenant erase goes on with an empty plan: the function deletes the receipts, and an
+            # erase before 2026-12-15 left the delivery errors beside the markers.
+            if first.empty and not everything:
                 return RedactionReport()
             lock_fact_keys(conn, self.tenant_id, conflict_keys(rows, first))
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
@@ -654,9 +654,7 @@ class PostgresFactRedactor:
                 self.tenant_id, rows, stored, erased=erased, everything=everything, token=token,
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
-            if plan.empty:
-                if everything:
-                    _clear_delivery_errors(conn, self.tenant_id, "%s")
+            if plan.empty and not everything:
                 return RedactionReport()
             # The function checks that this plan is a redaction and nothing else, and rebuilds the
             # outbox snapshots from the rows it rewrites (migration 0029).
@@ -810,6 +808,21 @@ class LiteFactRedactor:
             f"SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE tenant_id = ? LIMIT 1", (self.tenant_id,)
         ).fetchone() is not None
 
+    def _delete_receipts(self, conn: sqlite3.Connection, plan: RedactionPlan, *, everything: bool) -> int:
+        """Delete the tenant's receipts, all of them or those naming what `plan` erases; count them."""
+        if not self._has_table(RECEIPTS_TABLE):
+            return 0
+        if everything:
+            return conn.execute(
+                f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ?", (self.tenant_id,)
+            ).rowcount
+        return conn.execute(
+            f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ? AND EXISTS ("
+            "SELECT 1 FROM json_each(?) AS needle "
+            "WHERE length(needle.value) > 0 AND instr(result, needle.value) > 0)",
+            (self.tenant_id, json.dumps(list(plan.needles))),
+        ).rowcount
+
     def _drop_erased_deliveries(
         self, conn: sqlite3.Connection, known: Collection[str] | None, *, clear_errors: bool,
     ) -> int:
@@ -880,7 +893,8 @@ class LiteFactRedactor:
             if plan.empty:  # an erase by 0.18.0 or earlier left the queued events
                 dropped = self._drop_erased_deliveries(conn, known, clear_errors=everything)
                 conn.execute("DELETE FROM recall_redaction_session")
-                return RedactionReport(deliveries_dropped=dropped)
+                receipts = self._delete_receipts(conn, plan, everything=everything)
+                return RedactionReport(deliveries_dropped=dropped, receipts_deleted=receipts)
             for item in plan.events:
                 changed = conn.execute(
                     f"UPDATE {FACT_LEDGER_TABLE} SET event_id = ?, request_id = ?, fact_id = ?, fact = ?, "
@@ -901,19 +915,7 @@ class LiteFactRedactor:
                 ).rowcount
                 if changed != 1:
                     raise RuntimeError(f"fact redaction target card {card.card_id} is not in this tenant")
-            receipts = 0
-            if self._has_table(RECEIPTS_TABLE):
-                if everything:
-                    receipts = conn.execute(
-                        f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ?", (self.tenant_id,)
-                    ).rowcount
-                else:
-                    receipts = conn.execute(
-                        f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ? AND EXISTS ("
-                        "SELECT 1 FROM json_each(?) AS needle "
-                        "WHERE length(needle.value) > 0 AND instr(result, needle.value) > 0)",
-                        (self.tenant_id, json.dumps(list(plan.needles))),
-                    ).rowcount
+            receipts = self._delete_receipts(conn, plan, everything=everything)
             conn.execute(SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL)
             conn.execute(
                 f"INSERT INTO {FACT_REDACTIONS_TABLE} (redaction_id, tenant_id, reason, writer, "
@@ -921,7 +923,7 @@ class LiteFactRedactor:
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     plan.redaction_id, self.tenant_id, reason, writer, plan.facts, len(plan.events),
-                    len(plan.cards), int(receipts), datetime.now(UTC).isoformat(timespec="microseconds"),
+                    len(plan.cards), receipts, datetime.now(UTC).isoformat(timespec="microseconds"),
                 ),
             )
             dropped = self._drop_erased_deliveries(conn, known, clear_errors=True)
@@ -930,7 +932,7 @@ class LiteFactRedactor:
             rebuild_tables(SQLiteTables(conn, self.tenant_id))
         return RedactionReport(
             facts_redacted=plan.facts, events_rewritten=len(plan.events),
-            cards_redacted=len(plan.cards), receipts_deleted=int(receipts),
+            cards_redacted=len(plan.cards), receipts_deleted=receipts,
             deliveries_dropped=dropped, redaction_id=plan.redaction_id,
         )
 

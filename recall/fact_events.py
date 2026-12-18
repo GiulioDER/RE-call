@@ -20,6 +20,12 @@ from recall.provenance_card_hash import canonical_mapping
 from recall.types import AtomicFact, EvidenceCard, parse_iso_time
 
 
+def fact_erasure_lock(tenant_id: str) -> str:
+    """The advisory lock string that orders a tenant's fact applications against its erasures
+    (`PostgresFactLedger.erasure_lock`)."""
+    return f"fact-erasure\x1f{tenant_id}"
+
+
 class DecisionCode(StrEnum):
     APPLIED = "APPLIED"
     DUPLICATE = "DUPLICATE"

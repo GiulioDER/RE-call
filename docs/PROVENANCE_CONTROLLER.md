@@ -327,8 +327,14 @@ The erasure then follows these rules:
   only inside a longer string is kept (owner decision 2026-11-07). A card name counts only when
   the name itself is erased: a card erased by its chunk while another root still serves its name
   leaves receipts naming that name, which the surviving namesake shares, and only its absolute
-  source deletes them (owner decision 2026-11-07, CCA BUG-002 of run 20261106T121445Z). One row
-  per redaction is appended to `recall_fact_redactions`.
+  source deletes them (owner decision 2026-11-07, CCA BUG-002 of run 20261106T121445Z). A tenant
+  erase deletes every receipt, also when no value is left to erase. One row per redaction is
+  appended to `recall_fact_redactions`; on PostgreSQL every tenant erase appends one.
+- `recall_apply_fact` writes its receipt after the fact is committed, so an erasure can come between
+  the two. The receipt is stored only while the ledger and the card table still hold the event and
+  card ids it names and, on PostgreSQL, no erasure is running. Otherwise the caller gets its answer,
+  no receipt or Redis copy is kept, and the same `request_id` can be sent again. A refusal the ledger
+  did not record keeps no receipt at all, because no event of its own says whether its fact was erased.
 - The materialized current facts are rebuilt from the rewritten ledger in the same transaction.
   A read would replay rather than trust rows naming ids that no longer resolve, but those ids hash
   the erased values, so leaving them would leave what the redaction removes.

@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 518
-Cross package edges: 568
+Cross package edges: 569
 
 ## Highest fan in modules
 
@@ -515,6 +515,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_common` | `recall.store` |
 | `recall_mcp.server_common` | `recall.trust_policy` |
 | `recall_mcp.server_facts` | `recall.declared_keys` |
+| `recall_mcp.server_facts` | `recall.provenance_controller` |
 | `recall_mcp.server_ingest` | `recall.desktop.uploads` |
 | `recall_mcp.server_ingest` | `recall.embeddings` |
 | `recall_mcp.server_ingest` | `recall.errors` |
@@ -874,7 +875,7 @@ They are observations, not automatic failures.
 | `recall.fact_current` | 7 | 235 |
 | `recall.fact_current_replay` | 3 | 235 |
 | `recall.fact_events` | 2 | 5 |
-| `recall.fact_ledger` | 9 | 235 |
+| `recall.fact_ledger` | 10 | 235 |
 | `recall.fact_ledger_local` | 6 | 235 |
 | `recall.fact_ledger_records` | 3 | 235 |
 | `recall.fact_observations` | 9 | 235 |
@@ -1043,7 +1044,7 @@ They are observations, not automatic failures.
 | `recall.store_connection` | 4 | 58 |
 | `recall.store_dense` | 5 | 58 |
 | `recall.store_mutation` | 5 | 58 |
-| `recall.store_receipts` | 6 | 25 |
+| `recall.store_receipts` | 7 | 25 |
 | `recall.store_scope` | 3 | 3 |
 | `recall.store_sources` | 2 | 35 |
 | `recall.store_sparse` | 6 | 58 |
@@ -1182,7 +1183,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_calibration` | 6 | 283 |
 | `recall_mcp.server_caller_model` | 18 | 284 |
 | `recall_mcp.server_common` | 11 | 271 |
-| `recall_mcp.server_facts` | 5 | 274 |
+| `recall_mcp.server_facts` | 6 | 274 |
 | `recall_mcp.server_ingest` | 21 | 296 |
 | `recall_mcp.server_lifespan` | 34 | 284 |
 | `recall_mcp.server_memory_admin` | 18 | 274 |
