@@ -803,6 +803,16 @@ def _redactor(backend: Backend) -> Any:
     return PostgresFactRedactor(TEST_DSN, tenant_id=backend.tenant)
 
 
+def _erase_tenant(backend: Backend) -> Any:
+    """Erase the tenant. On PostgreSQL migration 0044 refuses an erase that leaves anything: a failure."""
+    import psycopg
+
+    try:
+        return _redactor(backend).redact(everything=True, reason="tenant_erase")
+    except psycopg.errors.RaiseException as exc:
+        raise AssertionError(f"the tenant erase was refused: {exc}") from exc
+
+
 def _windowed(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The redaction markers among `facts` that hold more than the bare marker's keys."""
     return [fact for fact in facts if fact.get("redacted") and sorted(fact) != ["fact_id", "redacted", "redaction_id"]]
@@ -826,7 +836,7 @@ def test_t17_a_tenant_erase_keeps_no_window(backend: Backend) -> None:
     (`red_proofs.toml#fact-redaction-tenant-erase-keeps-the-window`)."""
     _bounded_successor(backend)
 
-    report = _redactor(backend).redact(everything=True, reason="tenant_erase")
+    report = _erase_tenant(backend)
 
     assert report.facts_redacted == 2
     facts = _markers(backend)
@@ -866,7 +876,7 @@ def test_t20_a_tenant_erase_strips_the_window_an_earlier_forget_kept(backend: Ba
     assert forget_memory(backend.store, ["s.md"]).facts_redacted == 1
     (marker,) = _windowed(_markers(backend))  # the scenario: the forget kept the successor's window
 
-    report = _redactor(backend).redact(everything=True, reason="tenant_erase")
+    report = _erase_tenant(backend)
 
     assert report.facts_redacted == 1, report
     facts = _markers(backend)
