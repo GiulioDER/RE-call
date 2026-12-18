@@ -47,6 +47,7 @@ from recall.fact_ledger import (
     supersession_ids,
 )
 from recall.fact_ledger_local import SQLITE_FACT_LEDGER_NO_REPLACE_DDL
+from recall.fact_ledger_records import REDACTION_SESSION_TABLE
 from recall.fact_projection import RetractionPlan
 from recall.fact_events import refuse_foreign_cards
 from recall.lite.store import LiteStore
@@ -105,8 +106,8 @@ def ensure_fact_tables(store: LiteStore) -> None:
     statement is `IF NOT EXISTS`, so running it on each adapter construction costs a catalog read.
     A ledger table made before `retracted` or `withdrawn` existed is upgraded in place
     (`_admit_retraction`), a file whose update triggers predate redaction gets the current
-    ones (`_admit_redaction`), and one whose redaction trigger predates the kept window gets the
-    current one (`_admit_kept_window`).
+    ones (`_admit_redaction`), and one whose redaction triggers predate the current marker shape gets
+    the current ones (`_admit_marker_shape`).
     The current-facts tables (`recall.fact_current`) come last, because the first upgrade rebuilds
     the ledger table and drops the index they add to it.
     """
@@ -115,8 +116,8 @@ def ensure_fact_tables(store: LiteStore) -> None:
         _admit_retraction(store)
     if not _admits_redaction(store):
         _admit_redaction(store)
-    if not _admits_kept_window(store):
-        _admit_kept_window(store)
+    if not _admits_marker_shape(store):
+        _admit_marker_shape(store)
     store.ensure_schema(SQLITE_FACT_CURRENT_DDL)
 
 
@@ -137,7 +138,7 @@ def _admits_redaction(store: LiteStore) -> bool:
         "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name IN (?, ?)",
         _REDACTION_AWARE_TRIGGERS,
     )
-    return all("recall_redaction_session" in str(sql) for _name, sql in rows)
+    return all(REDACTION_SESSION_TABLE in str(sql) for _name, sql in rows)
 
 
 def _admit_redaction(store: LiteStore) -> None:
@@ -158,25 +159,27 @@ def _admit_redaction(store: LiteStore) -> None:
                 conn.execute(statement)
 
 
-_REDACTION_SHAPE_TRIGGER = "recall_fact_ledger_redaction_shape"
+_REDACTION_SHAPE_TRIGGERS = ("recall_fact_ledger_redaction_shape", f"{EVIDENCE_CARD_TABLE}_redaction_shape")
 
 
-def _admits_kept_window(store: LiteStore) -> bool:
+def _admits_marker_shape(store: LiteStore) -> bool:
     rows = store._metadata_values(
-        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?", (_REDACTION_SHAPE_TRIGGER,)
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name IN (?, ?)", _REDACTION_SHAPE_TRIGGERS
     )
-    return all("valid_until" in str(sql) for (sql,) in rows)
+    return all("json_type" in str(sql) for (sql,) in rows)
 
 
-def _admit_kept_window(store: LiteStore) -> None:
-    """Replace a redaction trigger made before the kept window, which refused the marker that keeps the
-    erased fact's window (`recall.fact_events.kept_window`), with the current one, in one transaction."""
+def _admit_marker_shape(store: LiteStore) -> None:
+    """Replace a file's redaction triggers made before the current ones, in one transaction: those took
+    `redacted: 1` for a marker, and the oldest refused the marker that keeps the erased fact's window
+    (`recall.fact_events.kept_window`)."""
     with store._write():
-        if _admits_kept_window(store):  # another handle upgraded it first
+        if _admits_marker_shape(store):  # another handle upgraded it first
             return
-        store._conn.execute(f"DROP TRIGGER IF EXISTS {_REDACTION_SHAPE_TRIGGER}")
-        for statement in _ledger_statements():
-            if statement.startswith(f"CREATE TRIGGER IF NOT EXISTS {_REDACTION_SHAPE_TRIGGER} "):
+        for name in _REDACTION_SHAPE_TRIGGERS:
+            store._conn.execute(f"DROP TRIGGER IF EXISTS {name}")
+        for statement in _statements(SQLITE_FACT_LEDGER_DDL) + _statements(SQLITE_EVIDENCE_CARD_DDL):
+            if statement.startswith(tuple(f"CREATE TRIGGER IF NOT EXISTS {name} " for name in _REDACTION_SHAPE_TRIGGERS)):
                 store._conn.execute(statement)
 
 

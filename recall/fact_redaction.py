@@ -81,12 +81,14 @@ from recall.fact_ledger import (
 )
 from recall.fact_ledger_records import (
     FACT_REDACTIONS_TABLE,
+    REDACTION_SESSION_TABLE,
     SQLITE_OUTBOX_TRIGGERS,
     _decode_fact,
     _stored_marker_window,
     sqlite_holds_queued,
 )
 from recall.fact_projection import windowed_successors
+from recall.lite.facts import _json
 from recall.observability import get_logger
 from recall.provenance_controller import (
     RETRACTION_REQUEST_PREFIX,
@@ -512,11 +514,6 @@ def conflict_keys(rows: Sequence[LedgerRow], plan: RedactionPlan) -> list[str]:
     return sorted(keys)
 
 
-def _json(value: Any) -> str:
-    """The lite file's JSON form (`recall.lite.facts._json`), so an unchanged card reads back equal."""
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-
-
 class FactRedactor(Protocol):
     """The methods both backends' redactors declare. `fact_redactor_for` returns this type, so a
     class whose methods drift from it fails the type check at that function's returns; every
@@ -628,7 +625,7 @@ class PostgresFactRedactor:
         with self._connect(self.card_dsn) as conn:
             rows = conn.execute(
                 f"SELECT DISTINCT card->>'source' FROM {EVIDENCE_CARD_TABLE} "
-                "WHERE tenant_id = %s AND NOT (card ? 'redacted')",
+                "WHERE tenant_id = %s AND card->'redacted' IS DISTINCT FROM 'true'::jsonb",
                 (self.tenant_id,),
             ).fetchall()
         return {str(name) for (name,) in rows if name}
@@ -638,7 +635,7 @@ class PostgresFactRedactor:
     ) -> list[tuple[str, Mapping[str, Any]]]:
         sql = (
             f"SELECT card_id, card FROM {EVIDENCE_CARD_TABLE} "
-            "WHERE tenant_id = %s AND NOT (card ? 'redacted')"
+            "WHERE tenant_id = %s AND card->'redacted' IS DISTINCT FROM 'true'::jsonb"
         )
         params: list[Any] = [self.tenant_id]
         if names is not None:
@@ -754,7 +751,7 @@ SQLITE_FACT_REDACTIONS_DDL = f"""
 CREATE TABLE IF NOT EXISTS {FACT_REDACTIONS_TABLE} (
     redaction_id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
-    reason TEXT NOT NULL CHECK (reason IN ('forget', 'tenant_erase')),
+    reason TEXT NOT NULL CHECK (reason IN ({', '.join(f"'{reason}'" for reason in sorted(REASONS))})),
     writer TEXT NOT NULL,
     facts_redacted INTEGER NOT NULL,
     events_rewritten INTEGER NOT NULL,
@@ -824,7 +821,7 @@ class LiteFactRedactor:
     def card_sources(self) -> set[str]:
         rows = self._store._metadata_values(
             f"SELECT DISTINCT json_extract(card, '$.source') FROM {EVIDENCE_CARD_TABLE} "
-            "WHERE tenant_id = ? AND json_extract(card, '$.redacted') IS NOT 1",
+            "WHERE tenant_id = ? AND json_type(card, '$.redacted') IS NOT 'true'",
             (self.tenant_id,),
         )
         return {str(name) for (name,) in rows if name}
@@ -931,10 +928,10 @@ class LiteFactRedactor:
             known = None if everything or self._had_redaction(conn) else {row.event_id for row in rows}
             if plan.empty and known is not None:
                 return RedactionReport()
-            conn.execute("INSERT INTO recall_redaction_session (redaction_id) VALUES (?)", (plan.redaction_id,))
+            conn.execute(f"INSERT INTO {REDACTION_SESSION_TABLE} (redaction_id) VALUES (?)", (plan.redaction_id,))
             if plan.empty:  # an erase by 0.18.0 or earlier left the queued events
                 dropped = self._drop_erased_deliveries(conn, known, clear_errors=everything)
-                conn.execute("DELETE FROM recall_redaction_session")
+                conn.execute(f"DELETE FROM {REDACTION_SESSION_TABLE}")
                 receipts = self._delete_receipts(conn, plan, everything=everything)
                 return RedactionReport(deliveries_dropped=dropped, receipts_deleted=receipts)
             for item in plan.events:
@@ -969,7 +966,7 @@ class LiteFactRedactor:
                 ),
             )
             dropped = self._drop_erased_deliveries(conn, known, clear_errors=True)
-            conn.execute("DELETE FROM recall_redaction_session")
+            conn.execute(f"DELETE FROM {REDACTION_SESSION_TABLE}")
             # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
             rebuild_tables(SQLiteTables(conn, self.tenant_id))
         return RedactionReport(
