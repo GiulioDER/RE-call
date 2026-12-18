@@ -91,16 +91,11 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
     with forget_store as store:
         store.check_schema()
         requested = _requested_sources(args.sources, command, security_policy, security_context)
-        found = (
-            _resolve_on_generations(gen_store, requested, withdraw=withdraw)
-            if gen_store is not None
-            else _resolve_on_legacy_table(store, requested, withdraw=withdraw)
-        )
+        found = _resolve(store, requested, withdraw=withdraw, generation_route=gen_store is not None)
         if security_policy is not None and found.targets:
             assert security_context is not None
             _authorize_targets(
-                store, gen_store, command, requested, found, security_policy, security_context,
-                withdraw=withdraw,
+                store, command, requested, found, security_policy, security_context, withdraw=withdraw
             )
         try:
             refuse_ambiguous_names(found.resolved, found.targets)
@@ -180,67 +175,35 @@ def _requested_sources(
     return requested
 
 
-def _resolve_on_generations(
-    gen_store: GenerationStore, requested: list[str], *, withdraw: bool
+def _resolve(
+    store: PgVectorStore, requested: list[str], *, withdraw: bool, generation_route: bool
 ) -> _Resolution:
-    """The requested names the corpus contains, on the generation route."""
-    # Widen the existence check, do not drop it, and ask the right question.
-    # `source_content_hashes()` is scoped to ONE generation, so FILTERING on it
-    # called a source that had left the active generation "not found" and left it
-    # with its rows and no tombstone. But no check at all is not the answer either:
-    # forgetting a never-indexed URI writes a permanent tombstone (nothing deletes
-    # one, and `build()` skips every manifest entry it matches), so a typo would
-    # irreversibly bar that URI. The question is "does the corpus contain this",
-    # which the MANIFEST answers and chunk rows do not: an object that chunks to
-    # nothing is built as `empty_objects` and writes no row, yet is unquestionably
-    # part of the corpus and must be erasable.
-    # Scoped to `requested`, and the SAME call the MCP surface makes. Asking the
-    # wholesale question here instead put the two surfaces on separate copies of
-    # the live-state list, and only this one was pinned by a test.
-    known = (
-        gen_store.sources_in_any_generation(requested)
-        | gen_store.manifest_uris_matching(list(requested))
-        | gen_store.sources_in_legacy_table(requested)
-    )
-    if withdraw:
-        # A memo every generation lost (forgotten, or left out of a promotion) is still
-        # withdrawable by the name its record keeps.
-        known |= set(gen_store.recorded_sources_for_identifiers(list(requested)))
-    targets = [s for s in requested if s in known]
-    unseen = [s for s in requested if s not in known]
-    return _Resolution(
-        resolved={s: [s] for s in targets},
-        targets=targets,
-        unseen=unseen,
-        unseen_note=(
-            "not present in any generation, manifest, or the adopted v0.8 table, so "
-            f"NOT erased and NOT tombstoned (check for typos): {', '.join(unseen)}"
-        ),
-    )
+    """The requested names the tenant holds, by any name RE-call shows for them.
 
-
-def _resolve_on_legacy_table(
-    store: PgVectorStore, requested: list[str], *, withdraw: bool
-) -> _Resolution:
-    """The requested names the tenant's v0.8 table (or lite file) holds, by any name it shows."""
+    The preview asks the resolution the erasure acts on, so a name a search hit or `recall
+    provenance current` shows (a memo's `file`) is found by both, on every route. On the
+    generation route it covers every generation, the manifests and the adopted v0.8 table.
+    """
     from recall_mcp.lifecycle import resolve_erasure_sources
 
-    # The v0.8 table has no generations, so the probe covers everything the tenant owns
-    # and an absent name really is a typo. The preview asks the resolution the erasure
-    # below acts on, so a name a search hit shows (its `file`) is found by both.
     resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)
     unseen = [s for s in requested if s not in resolved]
+    note = (
+        "not present in any generation, manifest, or the adopted v0.8 table, so "
+        "NOT erased and NOT tombstoned (check for typos)"
+        if generation_route
+        else "not found (check for typos)"
+    )
     return _Resolution(
         resolved=resolved,
         targets=[s for s in requested if s in resolved],
         unseen=unseen,
-        unseen_note=f"not found (check for typos): {', '.join(unseen)}",
+        unseen_note=f"{note}: {', '.join(unseen)}",
     )
 
 
 def _authorize_targets(
     store: PgVectorStore,
-    gen_store: GenerationStore | None,
     command: str,
     requested: list[str],
     found: _Resolution,
@@ -252,27 +215,17 @@ def _authorize_targets(
     """Refuse the erasure if the policy denies any name a found source is known by."""
     from recall_mcp.lifecycle import ErasureNotAuthorized, authorize_erasure_sources
 
-    targets = found.targets
-    if gen_store is None:
-        erasable = sorted({source for name in targets for source in found.resolved[name]})
-        try:
-            authorize_erasure_sources(
-                store, None, erasable, security_policy, security_context,
-                withdraw=withdraw, requested=requested,
-            )
-        except ErasureNotAuthorized as exc:
-            reason = str(exc)
-            if exc.denied_subjects:
-                reason = "source authorization denied for " + ", ".join(exc.denied_subjects)
-            raise SystemExit(f"{command}: {reason}; nothing deleted") from None
-    else:
-        subjects = store.erasure_subjects(targets, recorded=withdraw)
-        denied = sorted({
-            name for source in targets for name in subjects.get(source, ())
-            if not security_policy.decide(name, security_context).allowed
-        })
-        if denied:
-            raise SystemExit(f"{command}: source authorization denied for " + ", ".join(denied))
+    erasable = sorted({source for name in found.targets for source in found.resolved[name]})
+    try:
+        authorize_erasure_sources(
+            store, None, erasable, security_policy, security_context,
+            withdraw=withdraw, requested=requested,
+        )
+    except ErasureNotAuthorized as exc:
+        reason = str(exc)
+        if exc.denied_subjects:
+            reason = "source authorization denied for " + ", ".join(exc.denied_subjects)
+        raise SystemExit(f"{command}: {reason}; nothing deleted") from None
 
 
 def _print_preview(command: str, found: _Resolution, *, generation_route: bool) -> None:

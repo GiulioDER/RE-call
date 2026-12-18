@@ -158,7 +158,7 @@
  "tests/test_fact_probes.py": 1,
  "tests/test_fact_rebuild_writer_cca_981.py": 1,
  "tests/test_fact_reconcile_delivery_cca_981.py": 2,
- "tests/test_fact_redaction.py": 5,
+ "tests/test_fact_redaction.py": 6,
  "tests/test_fact_request_ids.py": 1,
  "tests/test_fact_retraction.py": 1,
  "tests/test_fact_retraction_deferred_cca.py": 1,

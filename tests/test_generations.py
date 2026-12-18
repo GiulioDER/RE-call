@@ -1687,7 +1687,7 @@ def test_every_live_state_is_erasable_and_only_failed_is_not(manager) -> None:
         # is permanent, so these must never resolve.
         "failed": False,
         # Migration 0008's adopted rows carry a `{"legacy_table": ...}` manifest with no
-        # objects; `sources_in_legacy_table()` is what finds them, not this query.
+        # objects; `_legacy_rows_for_identifiers()` is what finds them, not this query.
         "legacy_unverified": False,
     }
     # A state added to EITHER domain must force a decision here rather than fall outside the

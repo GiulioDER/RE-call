@@ -344,7 +344,9 @@ for the table's owner, which `current_user` is only inside `recall_redact_fact_v
 granted UPDATE on the outbox's delivery columns cannot raise it for itself. Nor does the function take
 the controller's plan on trust: it derives which fact and card ids the plan replaces and refuses any
 row that is not exactly what those replacements make of it (an event renamed although its value is
-not erased, a superseded id remapped), and it rebuilds each outbox snapshot from its rewritten ledger
+not erased, a superseded id remapped). It refuses a tenant erase that leaves the tenant a fact value,
+an evidence card or a kept window, or that does not delete the replay receipts (migration 0044). It
+also rebuilds each outbox snapshot from its rewritten ledger
 row, the only change of a snapshot the outbox's trigger takes. A delivery's recorded error may quote
 the value, even when the delivery is another event's, so on PostgreSQL and lite the same transaction
 clears every delivery error of the tenant. The events stay queued, and their next failure is recorded again.
