@@ -5960,7 +5960,7 @@ label = "an erase with nothing left to rewrite leaves the redaction session open
 target = "recall/fact_redaction.py"
 symbol = "LiteFactRedactor.redact"
 find = '''
-                conn.execute("DELETE FROM recall_redaction_session")
+                conn.execute(f"DELETE FROM {REDACTION_SESSION_TABLE}")
                 receipts = self._delete_receipts(conn, plan, everything=everything)
 '''
 replace = '''
@@ -6152,12 +6152,12 @@ target = "recall/fact_redaction.py"
 symbol = "LiteFactRedactor.redact"
 find = '''
             dropped = self._drop_erased_deliveries(conn, known, clear_errors=True)
-            conn.execute("DELETE FROM recall_redaction_session")
+            conn.execute(f"DELETE FROM {REDACTION_SESSION_TABLE}")
             # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
 '''
 replace = '''
             dropped = 0
-            conn.execute("DELETE FROM recall_redaction_session")
+            conn.execute(f"DELETE FROM {REDACTION_SESSION_TABLE}")
             # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
 '''
 tests = [
@@ -7380,6 +7380,20 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-sqlite-one-for-true-trigger-not-upgraded"
+label = "a lite file whose redaction triggers take 1 for true keeps them when it is opened"
+target = "recall/lite/facts.py"
+symbol = "_admits_marker_shape"
+find = 'return all("json_type" in str(sql) for (sql,) in rows)'
+replace = 'return all("redaction_id" in str(sql) for (sql,) in rows)'
+tests = [
+    "tests/test_fact_redaction.py::test_t32_a_lite_marker_needs_the_boolean_true[fact-older-lite]",
+    "tests/test_fact_redaction.py::test_t32_a_lite_marker_needs_the_boolean_true[ledger card-older-lite]",
+    "tests/test_fact_redaction.py::test_t32_a_lite_marker_needs_the_boolean_true[stored card-older-lite]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "fact-ledger-sqlite-open-adds-the-trigger"
 label = "opening an older SQLite ledger writes to its file"
 target = "recall/fact_ledger_local.py"
@@ -7422,7 +7436,7 @@ label = "the SQLite outbox admits a DELETE outside a redaction"
 target = "recall/fact_ledger_records.py"
 symbol = "SQLITE_OUTBOX_TRIGGERS"
 find = '''
-    WHEN NOT EXISTS (SELECT 1 FROM recall_redaction_session)
+    WHEN NOT EXISTS (SELECT 1 FROM {REDACTION_SESSION_TABLE})
 '''
 replace = '''
     WHEN 0
@@ -8035,11 +8049,41 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-sqlite-trigger-takes-one-for-true-card"
+label = "the lite ledger admits a card marker whose redacted is the number 1"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLITE_FACT_LEDGER_DDL"
+find = "json_type(n.value, '$.redacted') IS 'true'"
+replace = "json_extract(n.value, '$.redacted') IS 1"
+tests = ["tests/test_fact_redaction.py::test_t32_a_lite_marker_needs_the_boolean_true[ledger card-current-lite]"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-ledger-sqlite-trigger-takes-one-for-true-fact"
+label = "the lite ledger admits a fact marker whose redacted is the number 1"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLITE_FACT_LEDGER_DDL"
+find = "json_type(NEW.fact, '$.redacted') IS 'true'"
+replace = "json_extract(NEW.fact, '$.redacted') IS 1"
+tests = ["tests/test_fact_redaction.py::test_t32_a_lite_marker_needs_the_boolean_true[fact-current-lite]"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-ledger-sqlite-trigger-takes-one-for-true-stored-card"
+label = "the lite card table admits a marker whose redacted is the number 1"
+target = "recall/provenance_cards.py"
+symbol = "SQLITE_EVIDENCE_CARD_DDL"
+find = "json_type(NEW.card, '$.redacted') IS 'true'"
+replace = "json_extract(NEW.card, '$.redacted') IS 1"
+tests = ["tests/test_fact_redaction.py::test_t32_a_lite_marker_needs_the_boolean_true[stored card-current-lite]"]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "fact-ledger-sqlite-window-trigger-not-upgraded"
 label = "a lite file whose redaction trigger predates the kept window keeps refusing the marker"
 target = "recall/lite/facts.py"
-symbol = "_admits_kept_window"
-find = 'return all("valid_until" in str(sql) for (sql,) in rows)'
+symbol = "_admits_marker_shape"
+find = 'return all("json_type" in str(sql) for (sql,) in rows)'
 replace = "return True"
 tests = ["tests/test_fact_redaction.py::test_t16_an_older_lite_file_admits_the_window_after_its_upgrade[lite]"]
 recorded = "2026-12-18"
@@ -8048,10 +8092,10 @@ recorded = "2026-12-18"
 id = "fact-ledger-sqlite-window-trigger-upgrade-drops-it"
 label = "the upgrade of an older lite file drops its redaction trigger without making the current one"
 target = "recall/lite/facts.py"
-symbol = "_admit_kept_window"
+symbol = "_admit_marker_shape"
 find = '''
-        for statement in _ledger_statements():
-            if statement.startswith(f"CREATE TRIGGER IF NOT EXISTS {_REDACTION_SHAPE_TRIGGER} "):
+        for statement in _statements(SQLITE_FACT_LEDGER_DDL) + _statements(SQLITE_EVIDENCE_CARD_DDL):
+            if statement.startswith(tuple(f"CREATE TRIGGER IF NOT EXISTS {name} " for name in _REDACTION_SHAPE_TRIGGERS)):
                 store._conn.execute(statement)
 '''
 replace = "\n"
@@ -8376,6 +8420,16 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "fact-redaction-lite-card-sources-takes-one-for-true"
+label = "a lite card whose redacted flag is the number 1 is skipped as a redaction marker, which is_redaction_marker says it is not"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.card_sources"
+find = "json_type(card, '$.redacted') IS NOT 'true'"
+replace = "json_extract(card, '$.redacted') IS NOT 1"
+tests = ["tests/test_fact_redaction.py::test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads[lite-one]"]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "fact-redaction-lite-row-decodes-null-as-list"
 label = "a lite ledger row decodes a missing JSON column to a list where PostgreSQL gives None"
 target = "recall/fact_redaction.py"
@@ -8412,6 +8466,34 @@ tests = [
     "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a b, withdraw a b-inside5]",
     "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[lite-forget a b, withdraw a, restate c-inside6]",
     "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a b, withdraw a, restate c-inside6]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-pg-card-sources-takes-any-flag-for-true"
+label = "a PostgreSQL card with any redacted key, false included, is skipped as a redaction marker by card_sources"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor.card_sources"
+find = "\"WHERE tenant_id = %s AND card->'redacted' IS DISTINCT FROM 'true'::jsonb\","
+replace = "\"WHERE tenant_id = %s AND NOT (card ? 'redacted')\","
+tests = [
+    "tests/test_fact_redaction.py::test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads[pg-false]",
+    "tests/test_fact_redaction.py::test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads[pg-one]",
+    "tests/test_fact_redaction.py::test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads[pg-string]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-pg-stored-cards-takes-any-flag-for-true"
+label = "a PostgreSQL card with any redacted key, false included, is left out of the cards a redaction plans over"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor._stored_cards"
+find = "\"WHERE tenant_id = %s AND card->'redacted' IS DISTINCT FROM 'true'::jsonb\"\n        )"
+replace = "\"WHERE tenant_id = %s AND NOT (card ? 'redacted')\"\n        )"
+tests = [
+    "tests/test_fact_redaction.py::test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads[pg-false]",
+    "tests/test_fact_redaction.py::test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads[pg-one]",
+    "tests/test_fact_redaction.py::test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads[pg-string]",
 ]
 recorded = "2026-12-18"
 

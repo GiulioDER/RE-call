@@ -40,7 +40,7 @@ TOMBSTONE_NOTE = (
     "on the generation route each of these is also TOMBSTONED: no future generation build "
     "re-admits it, and nothing deletes a tombstone."
 )
-CLOSING = "nothing deleted — re-run with --yes to actually delete."
+CLOSING = "nothing deleted: re-run with --yes to actually delete."
 
 
 class _GenerationStore:
