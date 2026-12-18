@@ -457,7 +457,10 @@ authenticated principal, so reusing one key for a different operation, different
 from another principal of the same tenant is rejected as `idempotency_conflict`. A replay is
 still a request and spends one unit of the tool's budget. Receipts and reservations written
 before principal binding hold the unbound fingerprint, so a key in flight across that upgrade
-cannot be replayed and needs a new key. The
+cannot be replayed and needs a new key. `recall_apply_fact` keeps no receipt of a
+refusal the fact ledger did not record, nor of an answer whose fact an erasure took before the
+receipt was written or, on PostgreSQL, while an erasure runs. The key is then released, and a retry
+is judged on the fact ledger. The
 `recall_apply_fact` tool calls this public key `request_id`; other mutating tools call it
 `idempotency_key`. If neither receipt is available, the server returns
 `reconciliation_required` and does not execute the mutation again.

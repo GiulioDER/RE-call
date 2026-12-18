@@ -583,6 +583,18 @@ def decision_payload(decision: ControllerDecision) -> dict[str, object]:
     }
 
 
+def decision_ids(payload: Mapping[str, object]) -> list[str] | None:
+    """The ledger event and evidence card ids a `decision_payload` names, or None when the ledger
+    recorded no event of the request: it names no event, or another application's
+    (REQUEST_ID_REUSED). The fact id is left out: the event named holds it, and an erasure that
+    replaces it replaces the event's id too."""
+    event_id, card_ids = payload["event_id"], payload["evidence_card_ids"]
+    if event_id is None or payload["decision_code"] == DecisionCode.REQUEST_ID_REUSED:
+        return None
+    assert isinstance(card_ids, list)
+    return [str(event_id), *card_ids]
+
+
 class _FreshSearch:
     """`ProvenanceController._apply_fact`'s answer when the request's own cards failed and the
     fresh search, run outside the erasure lock, is to propose others."""
