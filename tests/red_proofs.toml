@@ -7522,7 +7522,7 @@ id = "fact-ledger-sqlite-outbox-claims-by-instant"
 label = "the SQLite outbox orders its claims by the text of created_at, not by the instant"
 target = "recall/fact_ledger_local.py"
 symbol = "SQLiteMaterializationOutbox.claim"
-find = "(row[3], _parse_time(row[4]), row[0])"
+find = "(row[3], parse_iso_time(row[4]), row[0])"
 replace = "(row[3], row[4], row[0])"
 tests = [
     "tests/test_fact_outbox_hunt.py::test_the_earlier_instant_is_claimed_first_whatever_its_offset[sqlite]",
@@ -7534,8 +7534,8 @@ id = "fact-ledger-sqlite-outbox-claims-fewest-attempts-first"
 label = "the SQLite outbox claims the oldest events however often they have failed"
 target = "recall/fact_ledger_local.py"
 symbol = "SQLiteMaterializationOutbox.claim"
-find = "(row[3], _parse_time(row[4]), row[0])"
-replace = "(_parse_time(row[4]), row[0])"
+find = "(row[3], parse_iso_time(row[4]), row[0])"
+replace = "(parse_iso_time(row[4]), row[0])"
 tests = [
     "tests/test_fact_outbox_hunt.py::test_failing_events_do_not_keep_a_newer_event_waiting[sqlite]",
 ]
@@ -7875,6 +7875,40 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-sqlite-redaction-window-partial"
+label = "a lite redaction marker may keep one bound of a two-bound fact, so it reads open ended"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLITE_FACT_LEDGER_DDL"
+find = '''
+        AND (SELECT count(*) FROM json_each(NEW.fact)) IN (3, 3 + (
+            SELECT count(*) FROM json_each(OLD.fact)
+            WHERE key IN ('valid_from', 'valid_until') AND value IS NOT NULL))
+'''
+replace = "\n"
+tests = ["tests/test_fact_redaction.py::test_t15_a_redaction_keeps_only_the_window_the_fact_had[lite]"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-ledger-sqlite-redaction-window-repeated-key"
+label = "a lite redaction marker may repeat one window key in place of the other, so it reads open ended"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLITE_FACT_LEDGER_DDL"
+find = "        AND (SELECT count(DISTINCT key) FROM json_each(NEW.fact)) = (SELECT count(*) FROM json_each(NEW.fact))\n"
+replace = ""
+tests = ["tests/test_fact_redaction.py::test_t15_a_redaction_keeps_only_the_window_the_fact_had[lite]"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-ledger-sqlite-redaction-window-unchecked"
+label = "a lite redaction marker may keep any validity window, not only the erased fact's own"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLITE_FACT_LEDGER_DDL"
+find = "kept.value IS NOT CASE kept.key"
+replace = "kept.key NOT IN ('valid_from', 'valid_until') AND kept.value IS NOT CASE kept.key"
+tests = ["tests/test_fact_redaction.py::test_t15_a_redaction_keeps_only_the_window_the_fact_had[lite]"]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "fact-ledger-sqlite-redaction-write-adds-no-trigger"
 label = "a redaction record a lite store appends can be replaced"
 target = "recall/fact_redaction.py"
@@ -7956,6 +7990,30 @@ tests = [
     "tests/test_fact_sqlite_ledger_hunt.py::test_a_rebuilt_lite_ledger_refuses_a_replaced_event",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-ledger-sqlite-window-trigger-not-upgraded"
+label = "a lite file whose redaction trigger predates the kept window keeps refusing the marker"
+target = "recall/lite/facts.py"
+symbol = "_admits_kept_window"
+find = 'return all("valid_until" in str(sql) for (sql,) in rows)'
+replace = "return True"
+tests = ["tests/test_fact_redaction.py::test_t16_an_older_lite_file_admits_the_window_after_its_upgrade[lite]"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-ledger-sqlite-window-trigger-upgrade-drops-it"
+label = "the upgrade of an older lite file drops its redaction trigger without making the current one"
+target = "recall/lite/facts.py"
+symbol = "_admit_kept_window"
+find = '''
+        for statement in _ledger_statements():
+            if statement.startswith(f"CREATE TRIGGER IF NOT EXISTS {_REDACTION_SHAPE_TRIGGER} "):
+                store._conn.execute(statement)
+'''
+replace = "\n"
+tests = ["tests/test_fact_redaction.py::test_t16_an_older_lite_file_admits_the_window_after_its_upgrade[lite]"]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "fact-ledger-sqlite-write-adds-no-trigger"
@@ -8250,6 +8308,148 @@ find = "    try:\n        captured_at = eval_clock.now() or datetime.now(UTC)\n 
 replace = "    captured_at = eval_clock.now() or datetime.now(UTC)\n    return capture(probe, now=captured_at, writer=writer, session_id=_SESSION_ID)\n"
 tests = ["tests/test_fact_observations_lite_mcp.py::test_a_fact_probe_refusal_sanitizes_internal_diagnostics"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "fact-redaction-decodes-the-ledger-twice"
+label = "a forget that erases a value decodes again every value it has just decoded"
+target = "recall/fact_redaction.py"
+symbol = "_successor_events"
+find = "(*held, None) if held else _decode_fact(row.fact)"
+replace = "_decode_fact(row.fact)"
+tests = ["tests/test_fact_redaction.py::test_t29_a_forget_decodes_each_stored_fact_once"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-keeps-the-window-of-every-holder"
+label = "a forget keeps the validity window of an erased fact that supersedes nothing"
+target = "recall/fact_redaction.py"
+symbol = "_IdMap.new_fact"
+find = "kept_window(fact or {}) if event_id in self.windowed else {}"
+replace = "kept_window(fact or {})"
+tests = [
+    "tests/test_fact_redaction.py::test_t19_a_forget_keeps_no_window_of_a_fact_that_supersedes_nothing[lite]",
+    "tests/test_fact_redaction.py::test_t19_a_forget_keeps_no_window_of_a_fact_that_supersedes_nothing[pg]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-marker-drops-the-window"
+label = "the marker of an erased successor loses its validity window, so it hides its predecessor at every instant"
+target = "recall/fact_redaction.py"
+symbol = "_IdMap.new_fact"
+find = "kept_window(fact or {}) if event_id in self.windowed else {}"
+replace = "{}"
+tests = [
+    "tests/test_fact_redaction.py::test_t14_an_erased_successor_hides_its_predecessor_only_inside_its_window[lite]",
+    "tests/test_fact_redaction.py::test_t14_an_erased_successor_hides_its_predecessor_only_inside_its_window[pg]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[lite-forget a, forget b-inside0]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a, forget b-inside0]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[lite-forget b, forget a-inside1]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget b, forget a-inside1]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[lite-forget a b, withdraw b-inside2]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a b, withdraw b-inside2]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[lite-forget a b, withdraw b, withdraw a-inside3]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a b, withdraw b, withdraw a-inside3]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[lite-forget a b, withdraw a, withdraw b-inside4]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a b, withdraw a, withdraw b-inside4]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[lite-forget a b, withdraw a b-inside5]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a b, withdraw a b-inside5]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[lite-forget a b, withdraw a, restate c-inside6]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a b, withdraw a, restate c-inside6]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-possible-stand-in-keeps-no-window"
+label = "a DUPLICATE erased with its successor loses the window it needs if that successor is withdrawn later"
+target = "recall/fact_projection.py"
+symbol = "windowed_successors"
+find = "return frozenset(read | stand_ins)"
+replace = "return frozenset(read)"
+tests = [
+    "tests/test_fact_redaction.py::test_t24_a_duplicate_forgotten_with_its_successor_stands_in_with_its_window[lite]",
+    "tests/test_fact_redaction.py::test_t24_a_duplicate_forgotten_with_its_successor_stands_in_with_its_window[pg]",
+    "tests/test_fact_redaction.py::test_t25_every_duplicate_of_a_successor_may_stand_in_and_keeps_the_window",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[lite-forget a b, withdraw a, withdraw b-inside4]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a b, withdraw a, withdraw b-inside4]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[lite-forget a b, withdraw a, restate c-inside6]",
+    "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a b, withdraw a, restate c-inside6]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-scans-successors-for-nothing"
+label = "a forget that erases no value still searches the whole ledger for successors"
+target = "recall/fact_redaction.py"
+symbol = "plan_redaction"
+find = "if erased_facts and not everything else"
+replace = "if not everything else"
+tests = ["tests/test_fact_redaction.py::test_t28_a_forget_that_erases_no_value_looks_for_no_successor"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-stand-in-keeps-no-window"
+label = "a DUPLICATE standing in for a withdrawn successor is read as an application, so its marker loses the window"
+target = "recall/fact_redaction.py"
+symbol = "_successor_events"
+find = "decision_code=row.decision_code,"
+replace = "decision_code=\"APPLIED\","
+tests = [
+    "tests/test_fact_redaction.py::test_t22_a_duplicate_standing_in_for_a_withdrawn_successor_keeps_the_window[lite]",
+    "tests/test_fact_redaction.py::test_t22_a_duplicate_standing_in_for_a_withdrawn_successor_keeps_the_window[pg]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-successor-of-nothing-keeps-the-window"
+label = "a successor that names no applied fact, and hides nothing, keeps its window"
+target = "recall/fact_projection.py"
+symbol = "windowed_successors"
+find = " and not by_fact.keys().isdisjoint(event.supersedes_fact_ids)"
+replace = ""
+tests = ["tests/test_fact_redaction.py::test_t26_a_successor_of_no_applied_fact_keeps_no_window"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-tenant-erase-keeps-a-forgets-window"
+label = "a tenant erase leaves the validity window an earlier forget kept on its marker"
+target = "recall/fact_redaction.py"
+symbol = "plan_redaction"
+find = "bare_markers=everything,"
+replace = "bare_markers=False,"
+tests = [
+    "tests/test_fact_redaction.py::test_t20_a_tenant_erase_strips_the_window_an_earlier_forget_kept[lite]",
+    "tests/test_fact_redaction.py::test_t20_a_tenant_erase_strips_the_window_an_earlier_forget_kept[pg]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-tenant-erase-keeps-the-window"
+label = "a tenant erase leaves each erased fact's validity window in its marker"
+target = "recall/fact_redaction.py"
+symbol = "plan_redaction"
+find = "if erased_facts and not everything else"
+replace = "if erased_facts else"
+tests = [
+    "tests/test_fact_redaction.py::test_t17_a_tenant_erase_keeps_no_window[lite]",
+    "tests/test_fact_redaction.py::test_t17_a_tenant_erase_keeps_no_window[pg]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-withdrawn-successor-keeps-the-window"
+label = "a withdrawn successor counts as one whose window is read, so its erased value's marker keeps the window"
+target = "recall/fact_projection.py"
+symbol = "windowed_successors"
+find = "if _withdrawn_for(event, withdrawn) is None and"
+replace = "if"
+tests = [
+    "tests/test_fact_redaction.py::test_t21_a_withdrawn_successor_keeps_no_window[lite]",
+    "tests/test_fact_redaction.py::test_t21_a_withdrawn_successor_keeps_no_window[pg]",
+    "tests/test_fact_redaction.py::test_t22_a_duplicate_standing_in_for_a_withdrawn_successor_keeps_the_window[lite]",
+    "tests/test_fact_redaction.py::test_t22_a_duplicate_standing_in_for_a_withdrawn_successor_keeps_the_window[pg]",
+]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "fact-redactor-timeout-unchecked"
@@ -17987,8 +18187,8 @@ id = "redaction-marker-fact-built-twice"
 label = "the payload of a redacted event is built with a copy of the fact marker"
 target = "recall/fact_ledger_records.py"
 symbol = "_fact_payload"
-find = "        return fact_redaction_marker(event.fact_id, event.redaction_id)\n"
-replace = "        return {\"fact_id\": event.fact_id, \"redacted\": True, \"redaction_id\": event.redaction_id}\n"
+find = "        marker = fact_redaction_marker(event.fact_id, event.redaction_id)\n"
+replace = "        marker = {\"fact_id\": event.fact_id, \"redacted\": True, \"redaction_id\": event.redaction_id}\n"
 tests = [
     "tests/test_cca_hunt_storage_core.py::test_the_redacted_fact_marker_is_built_in_one_place",
 ]
@@ -18023,12 +18223,22 @@ id = "redaction-marker-queued-fact-drifts"
 label = "the payload of a redacted event has a key the stored marker lacks"
 target = "recall/fact_ledger_records.py"
 symbol = "_fact_payload"
-find = "        return fact_redaction_marker(event.fact_id, event.redaction_id)\n"
-replace = "        return fact_redaction_marker(event.fact_id, event.redaction_id) | {\"event_type\": event.event_type}\n"
+find = "        marker = fact_redaction_marker(event.fact_id, event.redaction_id)\n"
+replace = "        marker = fact_redaction_marker(event.fact_id, event.redaction_id) | {\"event_type\": event.event_type}\n"
 tests = [
     "tests/test_cca_hunt_storage_core.py::test_redaction_marker_constants_match_migration_0029_and_every_writer",
 ]
 recorded = "2026-12-17"
+
+[[proof]]
+id = "redaction-marker-window-keys-drift"
+label = "the window keys a redaction marker keeps lose valid_until, which both ledgers still admit"
+target = "recall/fact_events.py"
+symbol = "REDACTED_WINDOW_KEYS"
+find = "REDACTED_WINDOW_KEYS = (\"valid_from\", \"valid_until\")"
+replace = "REDACTED_WINDOW_KEYS = (\"valid_from\",)"
+tests = ["tests/test_cca_hunt_storage_core.py::test_redaction_marker_window_keys_match_both_ledgers"]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "redis-check-fallback-never-spent"
@@ -18603,6 +18813,34 @@ expect = "did-not-raise"
 recorded = "2026-12-04"
 
 [[proof]]
+id = "remember-bad-scope-written"
+label = "a bad scope is written instead of refused"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = '        scope, scope_error = normalize_rule_scope(scope or "")'
+replace = '        scope, scope_error = (scope or "").strip(), None'
+tests = [
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[escape-character]",
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[too-long]",
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[two-lines]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-blank-scope-written"
+label = "a memo without a scope gets an empty scope line"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "        if scope:\n            front.append("
+replace = "        if True:\n            front.append("
+tests = [
+    "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[blank]",
+    "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[empty]",
+    "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[omitted]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "remember-refuses-a-date-time"
 label = "recall_remember accepts only a bare date"
 target = "recall/lite/assistant_memos.py"
@@ -18630,6 +18868,98 @@ tests = [
     "tests/test_validity_instants.py::test_a_legacy_timestamp_can_replay_only_an_already_published_memo[prepared-with-file]",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "remember-scope-controls-trimmed-away"
+label = "the writer trims forbidden characters before checking the scope"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = '        scope, scope_error = normalize_rule_scope(scope or "")'
+replace = '        scope, scope_error = normalize_rule_scope((scope or "").strip())'
+tests = [
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[leading-newline]",
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[separator-only]",
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[trailing-tab]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-dropped-by-a-declined-settle"
+label = "the write a declined settle repeats loses the scope"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.remember"
+find = "claim=claim, scope=scope, author=author,"
+replace = "claim=claim, scope=None if note and \"declined\" in note else scope, author=author,"
+tests = [
+    "tests/test_assistant_settle.py::test_a_settling_write_keeps_its_scope_whether_it_settles_or_declines",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-dropped-by-the-tool"
+label = "the tool takes a scope and does not pass it on"
+target = "recall_mcp/server_assistant.py"
+symbol = "_register_assistant_tools"
+find = "                    scope=scope,\n"
+replace = ""
+tests = [
+    "tests/test_assistant_surface.py::test_a_remembered_scope_comes_back_with_the_next_search",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-escapes-non-ascii"
+label = "a scope is written with escapes its reader refuses"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "front.append(\"scope: \" + json.dumps(scope, ensure_ascii=False))"
+replace = "front.append(\"scope: \" + json.dumps(scope))"
+tests = [
+    "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[invisible]",
+    "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[non-ascii]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-not-passed-to-write"
+label = "remember takes a scope and write never sees it"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.remember"
+find = "claim=claim, scope=scope, author=author,"
+replace = "claim=claim, author=author,"
+tests = [
+    "tests/test_assistant_postgres.py::test_q4_a_remembered_scope_is_in_the_next_generation",
+    "tests/test_assistant_surface.py::test_a_remembered_scope_comes_back_with_the_next_search",
+    "tests/test_assistant_surface.py::test_a_retry_with_another_scope_is_a_request_mismatch",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-not-trimmed"
+label = "the spaces around a scope are written"
+target = "recall/rule_scope.py"
+symbol = "normalize_rule_scope"
+find = "    text = text.strip()\n"
+replace = ""
+tests = [
+    "tests/test_assistant_surface.py::test_a_remembered_scope_comes_back_with_the_next_search",
+    "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[blank]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-unquoted"
+label = "a scope is written without quotes"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "front.append(\"scope: \" + json.dumps(scope, ensure_ascii=False))"
+replace = "front.append(\"scope: \" + scope)"
+tests = [
+    "tests/test_assistant_surface.py::test_a_remembered_scope_comes_back_with_the_next_search",
+    "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[bar]",
+    "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[null]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "repair-rule-abstains-on-current-conflict"
@@ -22423,7 +22753,7 @@ id = "stated-fact-return-reconciles-before-the-cli-upkeep"
 label = "the lite CLI withdrawal records the stated facts before its upkeep records them again"
 target = "recall/cli_commands/erasure.py"
 symbol = "_erase"
-find = "embedder=embedder, **({\"withdrew\": withdrew} if withdraw and lite_meta is not None else {}),\n"
+find = "embedder=embedder, withdrew=withdrew if lite_meta is not None else None,\n"
 replace = "embedder=embedder,\n"
 tests = [
     "tests/test_stated_facts_return_cca.py::test_a_lite_cli_withdrawal_records_the_stated_facts_once",

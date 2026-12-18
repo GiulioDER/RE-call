@@ -32,6 +32,13 @@ Invariants and the failure each one catches:
 - A12 `recall_forget` does the same for a forget: a memo of the folder named by its id or its file
   loses its rows and its file, and the next refresh does not index it again; a source outside the
   folder is forgotten by the plain tool and keeps its file (CCA STAKES-003).
+- A13 a remembered `scope` is written so that the reader gives back its exact trimmed text, and the
+  next search returns it as `rule_scope`: a scope lost between the tool and the file, or written in
+  a form the reader refuses or changes.
+- A14 a bad scope is refused by name and the folder keeps its bytes: a memo saved without the limit
+  its author stated.
+- A15 without a scope (omitted or blank) the memo is byte for byte what it was before.
+- A16 the scope is part of a request: a retry with another one is `request_mismatch`.
 
 Red proof, 2026-10-16, on a Linux test host: each mutation applied alone to the commit's tree, its
 test run alone, failing in the intended assertion, then restored byte for byte (sha256 checked) and
@@ -74,6 +81,7 @@ from typing import Any
 
 import pytest
 
+from recall.document import parse_document
 from recall_mcp import server as srv
 from recall_mcp.assistant import ASSISTANT_TOOLS, AssistantMemos, AssistantSurfaceError
 from recall_mcp.settings import bootstrap_settings
@@ -774,3 +782,129 @@ def test_the_read_scope_is_decided_as_the_tools_decide_it(monkeypatch: pytest.Mo
         assert srv._caller_may_read(stores) is expected, scopes
     setattr_on_server(monkeypatch, "get_access_token", lambda: None)
     assert srv._caller_may_read(stores) is False
+
+
+def test_a_remembered_scope_comes_back_with_the_next_search(
+    envs: tuple[dict[str, str], dict[str, str]], tmp_path: Path
+) -> None:
+    """A13. Red proof: `red_proofs.toml#remember-scope-dropped-by-the-tool`,
+    `red_proofs.toml#remember-scope-not-passed-to-write`,
+    `red_proofs.toml#remember-scope-not-trimmed`, `red_proofs.toml#remember-scope-unquoted`."""
+    scope = r'Only "lite" stores under C:\data'
+
+    async def body(a: Call, p: Call, state: dict[str, Any]) -> None:
+        text = "The sitemap generator skips nested folders."
+        stored = json.loads(await a("recall_remember", text=text, scope=f"  {scope} "))
+        assert stored == {"memo_id": "note-0001"}, stored
+        written = (tmp_path / "memos" / "note-0001.md").read_text(encoding="utf-8")
+        assert written == '---\nscope: "Only \\"lite\\" stores under C:\\\\data"\n---\n' + text + "\n", written
+        hits = json.loads(await a("recall_search", query="sitemap generator skips nested folders"))["hits"]
+        assert hits[0]["memo_id"] == "note-0001", hits
+        assert hits[0].get("rule_scope") == scope, hits[0]
+
+    _serve_both(envs, body)
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        pytest.param("""it's "both" quotes""", id="quotes"),
+        pytest.param("ends with a backslash \\", id="final-backslash"),
+        pytest.param(r'\" \\" \n \u0041', id="looks-escaped"),
+        pytest.param("solo in caffè ✅ 日本", id="non-ascii"),
+        pytest.param("inner\u00a0space \ufeff mark", id="invisible"),
+        pytest.param("null", id="null"),
+        pytest.param("|", id="bar"),
+        pytest.param("---", id="fence"),
+        pytest.param("supersedes: note-0001.md # not a comment", id="other-key"),
+        pytest.param('"' * 500, id="longest-quotes"),
+        pytest.param("\\" * 500, id="longest-backslashes"),
+    ],
+)
+def test_a_scope_is_read_back_as_it_was_written(tmp_path: Path, scope: str) -> None:
+    """A13. Red proof: `red_proofs.toml#remember-scope-escapes-non-ascii`,
+    `red_proofs.toml#remember-scope-unquoted`."""
+    memos = AssistantMemos(tmp_path / "memos", index_root=tmp_path)
+    written = memos.write("The sitemap generator skips nested folders.", scope=scope)
+    assert written == {"memo_id": "note-0001"}, written
+    document = parse_document((tmp_path / "memos" / "note-0001.md").read_text(encoding="utf-8"))
+    assert document.meta == {"rule_scope": scope}, document.meta
+
+
+@pytest.mark.parametrize(
+    ("scope", "reason"),
+    [
+        pytest.param("a\nb", "it holds a control character or a line separator", id="two-lines"),
+        pytest.param("\nOnly here.", "it holds a control character or a line separator", id="leading-newline"),
+        pytest.param("Only here.\t", "it holds a control character or a line separator", id="trailing-tab"),
+        pytest.param("\u2028", "it holds a control character or a line separator", id="separator-only"),
+        pytest.param("x" * 501, "it is longer than 500 characters", id="too-long"),
+        pytest.param("a\x1bb", "it holds a control character or a line separator", id="escape-character"),
+    ],
+)
+def test_a_bad_scope_is_refused_and_writes_nothing(
+    envs: tuple[dict[str, str], dict[str, str]], tmp_path: Path, scope: str, reason: str
+) -> None:
+    """A14. Red proof: `red_proofs.toml#remember-bad-scope-written`,
+    `red_proofs.toml#remember-scope-controls-trimmed-away`."""
+    memos = tmp_path / "memos"
+
+    def held() -> dict[str, bytes]:
+        return {path.name: path.read_bytes() for path in memos.iterdir() if path.suffix in (".md", ".json")}
+
+    async def body(a: Call, p: Call, state: dict[str, Any]) -> None:
+        await a("recall_remember", text="The user drink tea, every morning.")
+        before = held()
+        assert sorted(before) == [".recall-authors.json", "note-0001.md"], sorted(before)
+        refused = json.loads(await a("recall_remember", text="The sitemap skips folders.", scope=scope, request_id="r1"))
+        assert refused == {"refused": f"scope is not a valid scope: {reason}"}, refused
+        assert held() == before, "a refused scope changed the memo folder"
+
+    _serve_both(envs, body)
+
+
+@pytest.mark.parametrize(
+    "absent",
+    [
+        pytest.param({}, id="omitted"),
+        pytest.param({"scope": ""}, id="empty"),
+        pytest.param({"scope": "  "}, id="blank"),
+    ],
+)
+def test_without_a_scope_the_file_is_what_it_was(
+    envs: tuple[dict[str, str], dict[str, str]], tmp_path: Path, absent: dict[str, str]
+) -> None:
+    """A15. Red proof: `red_proofs.toml#remember-blank-scope-written`,
+    `red_proofs.toml#remember-scope-not-trimmed`."""
+
+    async def body(a: Call, p: Call, state: dict[str, Any]) -> None:
+        await a("recall_remember", text="The user drink coffee now.", kind="pref")
+        stored = json.loads(await a(
+            "recall_remember", text="The user drink tea, every morning.", kind="pref", fact=TEA,
+            valid_from="2026-01-01", supersedes="pref-0001", **absent))
+        assert stored == {"memo_id": "pref-0002"}, stored
+        written = (tmp_path / "memos" / "pref-0002.md").read_bytes()
+        assert written == (
+            b"---\nvalid_from: 2026-01-01\nsupersedes: memos/pref-0001.md\n"
+            b'recall_graph: {"facts": [{"namespace": "memory", "subject": "user", "predicate": "drink", "object": "tea", "context": {}, "valid_from": null, "valid_until": null}]}\n'
+            b"---\nThe user drink tea, every morning.\n"
+        ), written
+
+    _serve_both(envs, body)
+
+
+def test_a_retry_with_another_scope_is_a_request_mismatch(
+    envs: tuple[dict[str, str], dict[str, str]], tmp_path: Path
+) -> None:
+    """A16. Red proof: `red_proofs.toml#remember-scope-not-passed-to-write`."""
+
+    async def body(a: Call, p: Call, state: dict[str, Any]) -> None:
+        fields = {"text": "The sitemap generator skips nested folders.", "request_id": "r1"}
+        first = json.loads(await a("recall_remember", scope="The docs monorepo only.", **fields))
+        same = json.loads(await a("recall_remember", scope=" The docs monorepo only. ", **fields))
+        assert same["memo_id"] == first["memo_id"] and same["receipt"]["replayed"] is True, same
+        other = json.loads(await a("recall_remember", scope="Every repository.", **fields))
+        assert other.get("conflict") == "request_mismatch", other
+        assert [path.name for path in (tmp_path / "memos").glob("*.md")] == ["note-0001.md"]
+
+    _serve_both(envs, body)

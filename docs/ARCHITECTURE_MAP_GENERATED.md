@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 518
-Cross package edges: 568
+Cross package edges: 569
 
 ## Highest fan in modules
 
@@ -112,6 +112,7 @@ They are observations, not automatic failures.
 | `recall.claude_code` | `recall_hooks.relay` |
 | `recall.cli_commands.calibration_reports_cmd` | `recall_mcp.service` |
 | `recall.cli_commands.erasure` | `recall_mcp.lifecycle` |
+| `recall.cli_commands.erasure` | `recall_mcp.models` |
 | `recall.cli_commands.provenance_cmd` | `recall_mcp.provenance` |
 | `recall.cli_commands.reasoning_cmd` | `recall_mcp.graph_projection` |
 | `recall.cli_commands.reasoning_cmd` | `recall_mcp.reasoning_admin` |
@@ -721,7 +722,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.dashboard_cmd` | 4 | 322 |
 | `recall.cli_commands.demo_code` | 6 | 237 |
 | `recall.cli_commands.doctor_cmd` | 1 | 315 |
-| `recall.cli_commands.erasure` | 12 | 254 |
+| `recall.cli_commands.erasure` | 13 | 254 |
 | `recall.cli_commands.extract_cmd` | 9 | 237 |
 | `recall.cli_commands.extract_rewrite` | 2 | 239 |
 | `recall.cli_commands.generation_cmd` | 13 | 241 |
@@ -881,7 +882,7 @@ They are observations, not automatic failures.
 | `recall.fact_probe_pattern` | 0 | 0 |
 | `recall.fact_probes` | 6 | 237 |
 | `recall.fact_projection` | 2 | 6 |
-| `recall.fact_redaction` | 12 | 235 |
+| `recall.fact_redaction` | 13 | 235 |
 | `recall.fact_retraction` | 17 | 235 |
 | `recall.federation` | 4 | 235 |
 | `recall.file_lock` | 0 | 0 |
@@ -918,7 +919,7 @@ They are observations, not automatic failures.
 | `recall.lineage` | 4 | 16 |
 | `recall.lint` | 6 | 37 |
 | `recall.lite` | 2 | 235 |
-| `recall.lite.assistant_memos` | 9 | 235 |
+| `recall.lite.assistant_memos` | 10 | 235 |
 | `recall.lite.atomic` | 11 | 235 |
 | `recall.lite.calibration` | 13 | 235 |
 | `recall.lite.calibration_admin` | 8 | 237 |

@@ -129,6 +129,21 @@ class StdioMcpClient:
 
     def call_tool(self, name: str, arguments: Mapping[str, Any], timeout: float) -> Any:
         """The tool's answer, parsed from its JSON text. Raises ToolError when `isError` is set."""
+        if name == "recall_remember" and arguments.get("scope") not in (None, ""):
+            deadline = time.monotonic() + timeout
+            tools = self._request("tools/list", {}, timeout).get("tools")
+            if not isinstance(tools, list) or not any(
+                isinstance(tool, dict)
+                and tool.get("name") == name
+                and isinstance(schema := tool.get("inputSchema"), dict)
+                and isinstance(properties := schema.get("properties"), dict)
+                and "scope" in properties
+                for tool in tools
+            ):
+                raise ToolError("The RE-call server does not support recall_remember scope. Upgrade RE-call.")
+            timeout = deadline - time.monotonic()
+            if timeout <= 0:
+                raise NotSent("recall_remember timed out before the write was sent")
         result = self._request("tools/call", {"name": name, "arguments": dict(arguments)}, timeout)
         content = result.get("content")
         parts = content if isinstance(content, list) else []

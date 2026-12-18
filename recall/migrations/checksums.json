@@ -40,5 +40,6 @@
   "0039_fact_probe_reservations.sql": "82713789f59c406f74bdd9fc427b67b7307641a165319593463fc4b29c4b14f5",
   "0040_fact_observations_probe_cooldown_index.sql": "71451397189cd2ae8cecb9579a5895b489ec102df97bc1ec5ed35b90ea250c99",
   "0041_fact_current_instant_index.sql": "56a69fd64d1b2379d6ad50e7993519dd61c7eb78c3f06ba46aa28e2b1bf6470f",
-  "0042_outbox_snapshot_follows_ledger.sql": "a3a6312e6fc7b2265b640a753d7a46b91ac3a336eda221b5f8bb1e1116c763b1"
+  "0042_outbox_snapshot_follows_ledger.sql": "a3a6312e6fc7b2265b640a753d7a46b91ac3a336eda221b5f8bb1e1116c763b1",
+  "0043_redaction_marker_keeps_window.sql": "d8e9ee789101c903ed34d5ffed05ee6b47bd8a9b34e8b48a8ef89504f17c3f3e"
 }

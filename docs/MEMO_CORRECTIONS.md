@@ -9,7 +9,7 @@ already in place, can replay without rechecking the supersession target.
 
 * `request_id`: an opaque string with at least one non-whitespace character and at most 128 code
   points; over MCP an empty string means no `request_id`. Reuse it only for the same
-  text, fact, kind, dates, supersession target and revision precondition. The memo folder journals
+  text, fact, kind, dates, scope, supersession target and revision precondition. The memo folder journals
   its reserved memo id and request hash before publication. On POSIX, the reserved memo is
   published after its journal directory sync succeeds. If the sync fails, the same request can
   retry publication. A retry finishes the original write and refreshes that memo instead of
@@ -35,7 +35,7 @@ an assistant memo, reply `{"refused": "<reason>"}`; a refused precondition repli
 
 | `conflict` | When |
 |---|---|
-| `request_mismatch` | the `request_id` was used for other text, fact, kind, dates, target or precondition |
+| `request_mismatch` | the `request_id` was used for other text, fact, kind, dates, scope, target or precondition |
 | `revision_without_target` | `expected_revision` without `supersedes` |
 | `revision_requires_read` | `expected_revision` from a caller without the read scope |
 | `target_missing` | the target's file is gone |

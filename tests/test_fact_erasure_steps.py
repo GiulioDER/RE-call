@@ -54,6 +54,7 @@ def _row(
     return LedgerRow(
         event_id=event_id, event_type=event_type, generation_id=GEN, fact_id=fact_id, fact=fact,
         evidence_cards=cards, supersedes_fact_ids=supersedes or [], request_id=request_id or "req_" + event_id,
+        decision_code="APPLIED",
     )
 
 
