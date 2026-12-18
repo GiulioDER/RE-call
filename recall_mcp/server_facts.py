@@ -13,6 +13,7 @@ from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
 from recall.declared_keys import subject_view
+from recall.provenance_controller import decision_ids
 from recall_mcp.auth import SCOPE_FACT_WRITE, SCOPE_READ
 from recall_mcp.provenance import apply_fact_memory, current_facts_memory, observe_fact_memory
 from recall_mcp.tool_surface import ToolRegistrar
@@ -22,6 +23,7 @@ from recall_mcp.server_common import (
     _mutation_fingerprint,
     _parse_as_of,
     _release_mutation_reservation,
+    _release_without_receipt,
     _to_thread_with_settings,
     _trust_policy_for,
 )
@@ -178,6 +180,12 @@ def _register_recall_apply_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             await _release_mutation_reservation(state, store.tenant, request_id)
             raise
         payload = json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True)
+        held_ids = decision_ids(result)
+        if held_ids is None:
+            # The ledger recorded nothing for the request, so a retry is judged again. A receipt
+            # would name a fact id that no event of the request lets an erasure be checked by.
+            await _release_without_receipt(state, store.tenant, request_id)
+            return payload
         await _record_mutation_result(
             state,
             store.tenant,
@@ -185,6 +193,7 @@ def _register_recall_apply_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             payload,
             idempotency_operation=operation,
             idempotency_fingerprint=fingerprint,
+            held_ids=held_ids,
         )
         return payload
 

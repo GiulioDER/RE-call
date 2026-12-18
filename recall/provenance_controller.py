@@ -35,6 +35,7 @@ from recall.types import (
     RedactedEvidenceCard,
     Verdict,
     is_redaction_marker,
+    parse_iso_time,
     source_content_digest,
 )
 from recall.fact_events import (  # re-exported: moved verbatim, same objects
@@ -113,6 +114,7 @@ from recall.provenance_listing import (
     live_cards as live_cards,
     live_sources as live_sources,
     current_fact_listing as current_fact_listing,
+    latest_assertions,
     listing_payload as listing_payload,
     split_contested as split_contested,
     intervals_overlap as intervals_overlap,
@@ -171,22 +173,15 @@ def evidence_card_from_payload(payload: Mapping[str, Any]) -> EvidenceCard:
     if is_redaction_marker(payload):
         return RedactedEvidenceCard.from_marker(payload)
 
-    def parse_time(value: object) -> datetime | None:
-        if value is None:
-            return None
-        if not isinstance(value, str):
-            raise ValueError("card timestamps must be ISO strings")
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
     return EvidenceCard(
         card_id=str(payload["card_id"]),
         chunk_id=str(payload["chunk_id"]),
         source=str(payload["source"]),
         source_digest=str(payload["source_digest"]),
-        valid_from=parse_time(payload.get("valid_from")),
-        valid_until=parse_time(payload.get("valid_until")),
-        first_indexed_at=parse_time(payload.get("first_indexed_at")),
-        indexed_at=parse_time(payload.get("indexed_at")),
+        valid_from=parse_iso_time(payload.get("valid_from")),
+        valid_until=parse_iso_time(payload.get("valid_until")),
+        first_indexed_at=parse_iso_time(payload.get("first_indexed_at")),
+        indexed_at=parse_iso_time(payload.get("indexed_at")),
         tenant_id=str(payload["tenant_id"]),
         generation_id=str(payload["generation_id"]),
         pipeline_fingerprint=payload.get("pipeline_fingerprint"),
@@ -587,6 +582,18 @@ def decision_payload(decision: ControllerDecision) -> dict[str, object]:
         "event_id": decision.event.event_id if decision.event else None,
         "evidence_card_ids": [card.card_id for card in decision.cards],
     }
+
+
+def decision_ids(payload: Mapping[str, object]) -> list[str] | None:
+    """The ledger event and evidence card ids a `decision_payload` names, or None when the ledger
+    recorded no event of the request: it names no event, or another application's
+    (REQUEST_ID_REUSED). The fact id is left out: the event named holds it, and an erasure that
+    replaces it replaces the event's id too."""
+    event_id, card_ids = payload["event_id"], payload["evidence_card_ids"]
+    if event_id is None or payload["decision_code"] == DecisionCode.REQUEST_ID_REUSED:
+        return None
+    assert isinstance(card_ids, list)
+    return [str(event_id), *card_ids]
 
 
 class _FreshSearch:
@@ -1079,7 +1086,17 @@ class ProvenanceController:
                     f"{canonical_json(found.value)} at {found.observed_at.isoformat() if found.observed_at else None}"
                 ),
             )
-        return replace(in_force, refuted=refuted_ids(in_force.candidates, rows))
+        if not rows:
+            return in_force
+        history = in_force.history or in_force.candidates
+        try:
+            evidence = live_cards(history, self.served_sources, in_force.instant)
+        except Exception as exc:  # BROAD-CATCH: fail-closed
+            return self._record_refusal(
+                request, DecisionCode.LEDGER_UNAVAILABLE, cards, retried=retried, detail=type(exc).__name__
+            )
+        latest = latest_assertions(in_force.candidates, history, evidence)
+        return replace(in_force, refuted=refuted_ids(in_force.candidates, rows, latest))
 
     def _append(
         self,

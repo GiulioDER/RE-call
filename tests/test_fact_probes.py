@@ -2,20 +2,33 @@
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
+import os
+import re
+import signal
+import socket
+import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from recall.fact_probes import (
+    PATTERN_CHILD,
+    PATTERN_CHILD_FLAG,
     PROBE_OUTPUT_CAP,
     SIGNED_MAX_AGE_S,
     Probe,
     ProbeError,
     capture,
     load_registry,
+    measure,
     parse,
     read_key,
     sign,
@@ -80,6 +93,112 @@ def test_a_failing_or_oversized_command_records_nothing(tmp_path: Path) -> None:
         capture(big, now=NOW, writer="w", session_id="s")
 
 
+def command(*argv: str) -> Probe:
+    return Probe(id="p", tenant="t", namespace="n", subject="s", predicate="port", kind="command",
+                 parser="exact", argv=(sys.executable, *argv))
+
+
+def test_an_oversized_command_is_stopped_at_the_cap(tmp_path: Path) -> None:
+    """The writer is stopped early, so this process never holds more of its output than the cap.
+
+    Red proof: red_proofs.toml#probe-output-read-whole
+    """
+    finished = tmp_path / "finished"
+    writer = ("import pathlib, sys\n"
+              f"for _ in range(64): sys.stdout.write('x' * {PROBE_OUTPUT_CAP})\n"
+              "sys.stdout.flush()\n"
+              "pathlib.Path(sys.argv[1]).touch()\n")
+    with pytest.raises(ProbeError, match="exceeds"):
+        measure(command("-c", writer, str(finished)))
+    assert not finished.exists()
+
+
+def test_a_command_may_write_exactly_the_cap() -> None:
+    """red_proofs.toml#probe-output-cap-excludes-itself"""
+    refused = ""
+    try:
+        output = measure(command("-c", f"print('x' * {PROBE_OUTPUT_CAP}, end='')"))
+    except ProbeError as exc:
+        refused = str(exc)
+    assert refused == ""
+    assert output == b"x" * PROBE_OUTPUT_CAP
+
+
+def test_a_command_runs_in_a_directory_its_caller_does_not_choose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red proof: red_proofs.toml#probe-command-runs-in-the-callers-directory"""
+    where = command("-c", "import os; print(os.getcwd())")
+    measured = []
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        monkeypatch.chdir(tmp_path / name)
+        measured.append(measure(where))
+    assert measured[0] == measured[1]
+
+
+#: Connects to the test, so the test sees it die, and ends by itself after 20 seconds.
+GRANDCHILD = ("import socket, sys\n"
+              "peer = socket.create_connection(('127.0.0.1', int(sys.argv[1])), timeout=20)\n"
+              "print('up', flush=True)\n"
+              "peer.recv(1)\n")
+
+
+def measure_with_grandchild(wrapper: str) -> tuple[bytes | ProbeError, float, bool]:
+    """Measure `wrapper`, which starts `GRANDCHILD`: the result, the seconds it took, and whether
+    the grandchild was dead afterwards."""
+    with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(1) as pool:
+        listener.settimeout(30)
+        accepted = pool.submit(listener.accept)
+        argv = ("-c", wrapper, GRANDCHILD, str(listener.getsockname()[1]))
+        result: bytes | ProbeError
+        started = time.monotonic()
+        try:
+            result = measure(command(*argv))
+        except ProbeError as exc:
+            result = exc
+        elapsed = time.monotonic() - started
+        peer, _ = accepted.result()
+        with peer:
+            peer.settimeout(5)
+            try:
+                gone = peer.recv(1) == b""
+            except ConnectionError:
+                gone = True
+            except TimeoutError:
+                gone = False
+    return result, elapsed, gone
+
+
+def test_the_deadline_holds_while_a_grandchild_holds_the_pipe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Red proof: red_proofs.toml#probe-deadline-waits-for-the-pipe and
+    red_proofs.toml#probe-kill-leaves-descendants
+    """
+    monkeypatch.setattr("recall.fact_probes.PROBE_TIMEOUT_S", 3)
+    result, elapsed, gone = measure_with_grandchild(
+        "import subprocess, sys\nsubprocess.run([sys.executable, '-c', *sys.argv[1:]])\n"
+    )
+    assert elapsed < 13
+    assert isinstance(result, ProbeError) and "timed out" in str(result)
+    assert gone
+
+
+def test_a_successful_command_leaves_no_descendant() -> None:
+    """Red proof: red_proofs.toml#probe-kill-leaves-descendants"""
+    result, _, gone = measure_with_grandchild(
+        "import subprocess, sys\n"
+        "child = subprocess.Popen([sys.executable, '-c', *sys.argv[1:]],"
+        " stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)\n"
+        "child.stdout.readline()\n"
+        "print(5432, end='', flush=True)\n"
+        "import os; os._exit(0)\n"
+    )
+    assert result == b"5432"
+    assert gone
+
+
 @pytest.mark.parametrize(
     ("parser", "pattern", "pointer", "output", "value"),
     [
@@ -95,6 +214,292 @@ def test_each_parser_reads_one_value(
     probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
                   path="unused", parser=parser, pattern=pattern, pointer=pointer)
     assert parse(probe, output) == value
+
+
+def read_output(tmp_path: Path, parser: str, pattern: str, output: bytes) -> tuple[object, str | None]:
+    """What a probe captures from a file of `output` and its digest, or the refusal and None."""
+    reading = tmp_path / "reading"
+    reading.write_bytes(output)
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                  path=str(reading), parser=parser, pattern=pattern, pointer="/port")
+    try:
+        observation = capture(probe, now=NOW, writer="w", session_id="s")
+    except ProbeError as exc:
+        return str(exc), None
+    return observation.value, observation.output_sha256
+
+
+@pytest.mark.parametrize(
+    ("parser", "pattern", "output", "value"),
+    [
+        ("exact", "", "v2", "v2"),
+        ("regex", "(\\S+)", "v2", "v2"),
+        ("number", "(\\S+)", "5432", 5432),
+        ("json_pointer", "", '{"port": 5432}', 5432),
+        ("exact", "", "\ufeffv2", "\ufeffv2"),
+    ],
+    ids=["exact", "regex", "number", "json_pointer", "second-mark"],
+)
+def test_one_leading_byte_order_mark_is_not_part_of_the_output(
+    tmp_path: Path, parser: str, pattern: str, output: str, value: object
+) -> None:
+    """The digest stays that of the bytes the probe read, mark included.
+
+    Red proof: red_proofs.toml#probe-output-bom-kept and
+    red_proofs.toml#probe-output-digest-drops-bom
+    """
+    raw = output.encode("utf-8-sig")
+    assert read_output(tmp_path, parser, pattern, raw) == (value, hashlib.sha256(raw).hexdigest())
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("text", ["5432", "port 5432\r\n", "42"], ids=["digits", "line", "short"])
+def test_utf_16_without_a_mark_is_refused(tmp_path: Path, encoding: str, text: str) -> None:
+    """It is valid UTF-8 with a NUL beside each character, so `(\\d+)` would read 5 from 5432.
+
+    Red proof: red_proofs.toml#probe-output-utf16-big-endian-read and
+    red_proofs.toml#probe-output-utf16-little-endian-read
+    """
+    refused, _ = read_output(tmp_path, "number", "(\\d+)", text.encode(encoding))
+    assert "UTF-16" in str(refused)
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("text", ["42\n", "\n42", "4\n", "\n4"],
+                         ids=["newline-last", "newline-first", "digit-first", "digit-last"])
+def test_utf_16_through_a_windows_text_stream_is_refused(
+    tmp_path: Path, encoding: str, text: str
+) -> None:
+    """Such a stream writes CR LF for each LF byte, so the length is odd.
+
+    Red proof: red_proofs.toml#probe-output-utf16-newline-read,
+    red_proofs.toml#probe-output-utf16-big-endian-newline-read and
+    red_proofs.toml#probe-output-utf16-little-endian-newline-read
+    """
+    output = text.encode(encoding).replace(b"\n", b"\r\n")
+    reading = read_output(tmp_path, "number", r"(\d+)", output)[0]
+    assert "UTF-16" in str(reading)
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("text", ["543\u2026", "\u2026543"], ids=["wide-last", "wide-first"])
+def test_utf_16_with_a_wide_character_is_refused(tmp_path: Path, encoding: str, text: str) -> None:
+    """Neither byte of U+2026 is NUL.
+
+    Red proof: red_proofs.toml#probe-output-utf16-big-endian-wide-read and
+    red_proofs.toml#probe-output-utf16-little-endian-wide-read
+    """
+    reading = read_output(tmp_path, "number", r"(\d+)", text.encode(encoding))[0]
+    assert "UTF-16" in str(reading)
+
+
+@pytest.mark.parametrize(
+    "output",
+    [b"/usr/bin/db\0--port\0" b"5432\0", b"a\0b\0port\0" b"5432\0", b"\0port\0" b"5432"],
+    ids=["command-line", "short-fields", "empty-first-field"],
+)
+def test_a_pattern_reads_a_field_of_nul_separated_output(tmp_path: Path, output: bytes) -> None:
+    """Red proof: red_proofs.toml#probe-output-nul-separated-refused"""
+    assert len(output) % 2 == 0
+    assert read_output(tmp_path, "number", "port\0(\\d+)", output)[0] == 5432
+
+
+#: `(a+)+$` tries every split of the a's before it finds no match, far past the time limit on any
+#: machine (measured 2026-12-18: 4 s for 24 a's, each further a about 1.8 times as long). Only the
+#: pattern's own process matches it; one in the test's process is caught by `searches_here`.
+BACKTRACKS = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                   path="unused", parser="regex", pattern="(a+)+$")
+BACKTRACKS_OUTPUT = b"a" * 40 + b"b"
+
+
+def searches_here(monkeypatch: pytest.MonkeyPatch, pattern: str) -> list[str]:
+    """Each `re.search` this process makes with `pattern`. It answers None at once, so a match made
+    here shows in the list, whatever the speed of the machine, instead of taking forever."""
+    calls: list[str] = []
+    search = re.search
+
+    def recording(searched: Any, *args: Any, **kwargs: Any) -> Any:
+        if searched == pattern:
+            calls.append(searched)
+            return None
+        return search(searched, *args, **kwargs)
+
+    monkeypatch.setattr(re, "search", recording)
+    return calls
+
+
+def test_a_pattern_that_backtracks_is_stopped_at_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#probe-pattern-matched-in-process"""
+    monkeypatch.setattr("recall.fact_probes.PROBE_PATTERN_TIMEOUT_S", 1)
+    searched = searches_here(monkeypatch, BACKTRACKS.pattern or "")
+    refused = ""
+    started = time.monotonic()
+    try:
+        parse(BACKTRACKS, BACKTRACKS_OUTPUT)
+    except ProbeError as exc:
+        refused = str(exc)
+    assert time.monotonic() - started < 1 + 3
+    assert searched == []
+    assert refused == "probe 'p': the pattern took longer than 1 s"
+
+
+def test_a_pattern_stopped_at_the_limit_leaves_no_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The process that matches connects to the test first, so the test sees it die.
+
+    It loops before the pattern child's code runs, so it never ends by itself and sets no CPU
+    bound: only the kill at the limit can stop it. On POSIX an alarm ends it a minute later in
+    any case.
+
+    Red proof: red_proofs.toml#probe-pattern-child-left-running
+    """
+    monkeypatch.setattr("recall.fact_probes.PROBE_PATTERN_TIMEOUT_S", 2)
+    with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(1) as pool:
+        listener.settimeout(30)
+        accepted = pool.submit(listener.accept)
+        connect = ("import signal, socket\n"
+                   "if hasattr(signal, 'alarm'):\n"
+                   "    signal.alarm(60)\n"
+                   f"peer = socket.create_connection(('127.0.0.1', {listener.getsockname()[1]}))\n"
+                   "while True:\n"
+                   "    pass\n")
+        monkeypatch.setattr("recall.fact_probes.PATTERN_CHILD", connect + PATTERN_CHILD)
+        with pytest.raises(ProbeError, match="took longer"):
+            parse(BACKTRACKS, BACKTRACKS_OUTPUT)
+        peer, _ = accepted.result()
+        with peer:
+            peer.settimeout(5)
+            try:
+                gone = peer.recv(1) == b""
+            except ConnectionError:
+                gone = True
+            except TimeoutError:
+                gone = False
+    assert gone
+
+
+@pytest.mark.parametrize(
+    ("parser", "pattern", "output", "value"),
+    [
+        ("regex", "version=(\\S+)", "version=2.4.1 ok", "2.4.1"),
+        ("regex", "(x)?y", "y", None),
+        ("regex", "café (\\w+)", "café ünïcødé ✓", "ünïcødé"),
+        ("regex", "\U0001f600 (\\d)", "\U0001f600\U0001f600 7", "7"),
+        ("regex", "(?s)a(.*)b", "a\r\nline\nb\r\n", "\r\nline\n"),
+        ("number", "(?m)^port (\\d+)\r?$", "x\r\nport 5432\r\nend", 5432),
+        ("regex", "x(x+)", "x" * PROBE_OUTPUT_CAP, "x" * (PROBE_OUTPUT_CAP - 1)),
+    ],
+    ids=["found", "optional-group", "unicode", "astral", "line-ends", "number", "whole-cap"],
+)
+def test_a_pattern_reads_what_it_read_in_this_process(
+    parser: str, pattern: str, output: str, value: object
+) -> None:
+    """red_proofs.toml#probe-pattern-child-reads-the-whole-match"""
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                  path="unused", parser=parser, pattern=pattern)
+    assert parse(probe, output.encode()) == value
+
+
+def test_a_frozen_program_runs_the_pattern_child() -> None:
+    """A frozen RE-call program has no `-c`; its entry point runs the child under a flag.
+
+    The child lowers its own CPU limit on POSIX, so the entry point runs in a process of its own,
+    with the installer it would otherwise start replaced by one that exits 2.
+
+    Red proof: red_proofs.toml#probe-pattern-flag-unknown-to-the-frozen-program
+    """
+    entry = (
+        "import importlib.util, sys, types\n"
+        "sys.modules['recall.desktop.main'] = types.SimpleNamespace(install_main=lambda argv: 2)\n"
+        "spec = importlib.util.spec_from_file_location('entry_install', 'packaging/entry_install.py')\n"
+        "module = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(module)\n"
+        "raise SystemExit(module.main())\n"
+    )
+    ran = subprocess.run(  # noqa: S603 (this interpreter, with the test's own script)
+        [sys.executable, "-c", entry, PATTERN_CHILD_FLAG], cwd=Path(__file__).parents[1],
+        input=json.dumps([5, "port (\\d+)", "port 5432"]).encode(), capture_output=True, timeout=60,
+    )
+    assert (ran.returncode, ran.stdout) == (0, b"5 9")
+
+
+def test_a_frozen_server_runs_the_pattern_child_under_its_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#probe-pattern-frozen-server-passes-c"""
+    commands: list[list[str]] = []
+
+    def output(argv: list[str], timeout: float, data: bytes | None = None) -> bytes:
+        commands.append(argv)
+        return b"5 9"
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr("recall.fact_probes._command_output", output)
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                  path="unused", parser="regex", pattern="port (\\d+)")
+    assert parse(probe, b"port 5432") == "5432"
+    assert commands == [[sys.executable, PATTERN_CHILD_FLAG]]
+
+
+def test_the_pattern_child_loads_no_other_recall_module() -> None:
+    """The frozen program imports it to start the child, which must not load the server.
+
+    red_proofs.toml#probe-pattern-child-imports-the-server
+    """
+    loaded = subprocess.run(
+        [sys.executable, "-c", "import json, sys\nimport recall.fact_probe_pattern\n"
+         "print(json.dumps(sorted(m for m in sys.modules if m.split('.')[0] == 'recall')))"],
+        cwd=Path(__file__).parents[1], capture_output=True, text=True, check=True,
+    ).stdout
+    assert json.loads(loaded) == ["recall", "recall.fact_probe_pattern"]
+
+
+def test_a_pattern_child_dies_with_its_server() -> None:
+    """A server killed while its pattern matches runs no `finally`; the match must end with it.
+
+    The server and the pattern's child each connect to the test and send their process id.
+
+    Red proof on POSIX: red_proofs.toml#probe-pattern-child-outlives-its-server-on-posix
+
+    Red proof on Windows, which no ledger row holds (CI's red proof job runs on Linux):
+    `_JOB_KILL_ON_CLOSE = 0` in recall/fact_probes.py fails `assert gone`.
+    """
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        listener.settimeout(30)
+        report = ("import os, socket\n"
+                  f"peer = socket.create_connection(('127.0.0.1', {listener.getsockname()[1]}))\n"
+                  "peer.sendall(b'%d\\n' % os.getpid())\n")
+        server = report + (
+            "from recall import fact_probes\n"
+            "fact_probes.PROBE_PATTERN_TIMEOUT_S = 3\n"
+            f"fact_probes.PATTERN_CHILD = {report!r} + fact_probes.PATTERN_CHILD\n"
+            "fact_probes.parse(fact_probes.Probe(id='p', tenant='t', namespace='n', subject='s',"
+            " predicate='x', kind='file', path='unused', parser='regex', pattern='(a+)+$'),"
+            " b'a' * 32 + b'b')\n"
+        )
+        kill = getattr(signal, "SIGKILL", signal.SIGTERM)
+        pids: list[int] = []
+        launched = subprocess.Popen(  # noqa: S603 (this interpreter, with the test's own script)
+            [sys.executable, "-c", server], cwd=Path(__file__).parents[1],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        try:
+            server_peer, _ = listener.accept()
+            child_peer, _ = listener.accept()
+            with server_peer, child_peer:
+                pids = [int(peer.makefile("rb").readline()) for peer in (server_peer, child_peer)]
+                os.kill(pids[0], kill)
+                child_peer.settimeout(15)
+                try:
+                    gone = child_peer.recv(1) == b""
+                except ConnectionError:
+                    gone = True
+                except TimeoutError:
+                    gone = False
+        finally:
+            launched.kill()
+            launched.wait(10)
+            for pid in pids:
+                with contextlib.suppress(OSError):
+                    os.kill(pid, kill)
+    assert gone
 
 
 def test_a_parser_that_reads_nothing_raises() -> None:
@@ -173,6 +578,53 @@ def test_number_parser_preserves_decimal_precision() -> None:
     assert parse(probe, b"value=0.123456789012345678901") == "0.123456789012345678901"
 
 
+def number_probe(path: str = "unused") -> Probe:
+    return Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                 path=path, parser="number", pattern="value=(.+)")
+
+
+@pytest.mark.parametrize("output", ["1e4300", "1e200000"])
+def test_a_number_of_more_digits_than_python_writes_is_refused(output: str) -> None:
+    """`1e4300` is the smallest number of 4301 digits; `1e200000` takes seconds to convert.
+
+    Red proof: red_proofs.toml#probe-number-magnitude-unbounded
+    """
+    refused = ""
+    try:
+        parse(number_probe(), f"value={output}".encode())
+    except ProbeError as exc:
+        refused = str(exc)
+    assert "more than 4300 digits" in refused
+
+
+@pytest.mark.parametrize(
+    ("output", "value"),
+    [
+        ("9" * 4300, 10**4300 - 1),
+        ("-1e4299", -(10**4299)),
+        ("5e3", 5000),
+        ("0e999999", 0),
+        ("1e-200000", "1E-200000"),
+    ],
+    ids=["largest", "negative", "exponent", "zero", "tiny"],
+)
+def test_a_number_python_can_write_is_captured_exactly(
+    tmp_path: Path, output: str, value: object
+) -> None:
+    """Red proof: red_proofs.toml#probe-number-bound-excludes-itself and
+    red_proofs.toml#probe-number-bound-refuses-zero
+    """
+    reading = tmp_path / "reading.txt"
+    reading.write_text(f"value={output}", encoding="utf-8")
+    refused = ""
+    try:
+        captured = capture(number_probe(str(reading)), now=NOW, writer="w", session_id="s").value
+    except ProbeError as exc:
+        refused = str(exc)
+    assert refused == ""
+    assert captured == value
+
+
 @pytest.mark.parametrize(
     ("extra", "message"),
     [
@@ -194,6 +646,16 @@ def test_a_malformed_registry_is_refused_whole(tmp_path: Path, extra: str, messa
         load_registry(registry(tmp_path, BASE + extra))
 
 
+def test_a_file_probe_needs_an_absolute_path(tmp_path: Path) -> None:
+    """Red proof: red_proofs.toml#probe-file-path-relative"""
+    refused = ""
+    try:
+        load_registry(registry(tmp_path, BASE + 'kind = "file"\npath = "port.txt"\nparser = "exact"\n'))
+    except ProbeError as exc:
+        refused = str(exc)
+    assert "the file's absolute path" in refused
+
+
 def test_a_set_valued_predicate_cannot_be_probed(tmp_path: Path) -> None:
     body = BASE.replace('predicate = "port"', 'predicate = "email"') + 'kind = "file"\npath = "/x"\nparser = "exact"\n'
     with pytest.raises(ProbeError, match="single-valued"):
@@ -204,6 +666,78 @@ def test_a_probe_registered_twice_is_refused(tmp_path: Path) -> None:
     entry = BASE + 'kind = "file"\npath = "/x"\nparser = "exact"\n'
     with pytest.raises(ProbeError, match="registered twice"):
         load_registry(registry(tmp_path, entry + entry))
+
+
+COMMAND = 'kind = "command"\nargv = ["/bin/cat", "/x"]\n'
+FILE = 'kind = "file"\npath = "/x"\n'
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (COMMAND + 'path = "/x"\nparser = "exact"\n', "kind 'command' does not use path"),
+        (COMMAND + 'path = ""\nparser = "exact"\n', "kind 'command' does not use path"),
+        (FILE + 'argv = ["/bin/cat", "/x"]\nparser = "exact"\n', "kind 'file' does not use argv"),
+        (FILE + 'argv = []\nparser = "exact"\n', "kind 'file' does not use argv"),
+        (FILE + 'parser = "exact"\npattern = "(a)"\n', "parser 'exact' does not use pattern"),
+        (FILE + 'parser = "json_pointer"\npointer = "/a"\npattern = ""\n',
+         "parser 'json_pointer' does not use pattern"),
+        (FILE + 'parser = "exact"\npointer = "/a"\n', "parser 'exact' does not use pointer"),
+        (FILE + 'parser = "regex"\npattern = "(a)"\npointer = "/a"\n', "parser 'regex' does not use pointer"),
+        (FILE + 'parser = "number"\npattern = "(a)"\npointer = ""\n', "parser 'number' does not use pointer"),
+    ],
+    ids=["path-command", "empty-path-command", "argv-file", "empty-argv-file", "pattern-exact",
+         "empty-pattern-json-pointer", "pointer-exact", "pointer-regex", "empty-pointer-number"],
+)
+def test_a_setting_its_kind_or_parser_does_not_use_is_refused(
+    tmp_path: Path, entry: str, message: str
+) -> None:
+    """The probe would measure something other than its author meant.
+
+    Red proof: red_proofs.toml#probe-unused-setting-ignored
+    """
+    refused = ""
+    try:
+        load_registry(registry(tmp_path, BASE + entry))
+    except ProbeError as exc:
+        refused = str(exc)
+    assert refused == f"probe 'port': {message}"
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ('kind = "socket"\npath = "/x"\nparser = "exact"\npattern = "(a)"\n', "kind must be one of"),
+        (FILE + 'parser = "model"\npattern = "(a)"\npointer = "/a"\n', "parser must be one of"),
+    ],
+    ids=["kind", "parser"],
+)
+def test_an_unknown_kind_or_parser_keeps_its_own_error(tmp_path: Path, entry: str, message: str) -> None:
+    with pytest.raises(ProbeError, match=message):
+        load_registry(registry(tmp_path, BASE + entry))
+
+
+@pytest.mark.parametrize("kind", ["command", "file"])
+@pytest.mark.parametrize("parser", ["exact", "regex", "number", "json_pointer"])
+def test_each_kind_and_parser_loads_with_the_settings_they_use(
+    tmp_path: Path, kind: str, parser: str
+) -> None:
+    """A control for the refusal above: every combination with only its own settings loads."""
+    settings = {"command": COMMAND, "file": FILE}[kind] + f'parser = "{parser}"\n' + {
+        "exact": "", "regex": 'pattern = "(a)"\n', "number": 'pattern = "(a)"\n',
+        "json_pointer": 'pointer = "/a"\n',
+    }[parser]
+    probe = load_registry(registry(tmp_path, BASE + settings))["port"]
+    assert (probe.kind, probe.parser) == (kind, parser)
+
+
+def test_the_module_docstring_example_loads(tmp_path: Path) -> None:
+    """A control: the example a reader copies from the source of `recall.fact_probes` loads."""
+    source = Path(sys.modules[load_registry.__module__].__file__ or "").read_text(encoding="utf-8")
+    example = source.split("\n    [[probe]]\n", 1)[1].split("\n\n", 1)[0]
+    body = "[[probe]]\n" + "\n".join(line.removeprefix("    ") for line in example.splitlines())
+    probe = load_registry(registry(tmp_path, body))["service-port"]
+    assert (probe.kind, probe.parser, probe.pattern) == ("command", "number", "(\\d+)")
 
 
 KEY = b"k" * 32

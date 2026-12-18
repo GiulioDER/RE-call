@@ -47,6 +47,7 @@ from recall.fact_ledger import (
     supersession_ids,
 )
 from recall.fact_ledger_local import SQLITE_FACT_LEDGER_NO_REPLACE_DDL
+from recall.fact_projection import RetractionPlan
 from recall.fact_events import refuse_foreign_cards
 from recall.lite.store import LiteStore
 from recall.observability import get_logger
@@ -103,8 +104,9 @@ def ensure_fact_tables(store: LiteStore) -> None:
     Outside `_write()` on purpose: `executescript` commits any open transaction first, and every
     statement is `IF NOT EXISTS`, so running it on each adapter construction costs a catalog read.
     A ledger table made before `retracted` or `withdrawn` existed is upgraded in place
-    (`_admit_retraction`), and a file whose update triggers predate redaction gets the current
-    ones (`_admit_redaction`).
+    (`_admit_retraction`), a file whose update triggers predate redaction gets the current
+    ones (`_admit_redaction`), and one whose redaction trigger predates the kept window gets the
+    current one (`_admit_kept_window`).
     The current-facts tables (`recall.fact_current`) come last, because the first upgrade rebuilds
     the ledger table and drops the index they add to it.
     """
@@ -113,6 +115,8 @@ def ensure_fact_tables(store: LiteStore) -> None:
         _admit_retraction(store)
     if not _admits_redaction(store):
         _admit_redaction(store)
+    if not _admits_kept_window(store):
+        _admit_kept_window(store)
     store.ensure_schema(SQLITE_FACT_CURRENT_DDL)
 
 
@@ -152,6 +156,28 @@ def _admit_redaction(store: LiteStore) -> None:
         for statement in _statements(SQLITE_FACT_LEDGER_DDL) + _statements(SQLITE_EVIDENCE_CARD_DDL):
             if statement.startswith("CREATE TRIGGER"):
                 conn.execute(statement)
+
+
+_REDACTION_SHAPE_TRIGGER = "recall_fact_ledger_redaction_shape"
+
+
+def _admits_kept_window(store: LiteStore) -> bool:
+    rows = store._metadata_values(
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?", (_REDACTION_SHAPE_TRIGGER,)
+    )
+    return all("valid_until" in str(sql) for (sql,) in rows)
+
+
+def _admit_kept_window(store: LiteStore) -> None:
+    """Replace a redaction trigger made before the kept window, which refused the marker that keeps the
+    erased fact's window (`recall.fact_events.kept_window`), with the current one, in one transaction."""
+    with store._write():
+        if _admits_kept_window(store):  # another handle upgraded it first
+            return
+        store._conn.execute(f"DROP TRIGGER IF EXISTS {_REDACTION_SHAPE_TRIGGER}")
+        for statement in _ledger_statements():
+            if statement.startswith(f"CREATE TRIGGER IF NOT EXISTS {_REDACTION_SHAPE_TRIGGER} "):
+                store._conn.execute(statement)
 
 
 def _ledger_statements() -> list[str]:
@@ -412,6 +438,7 @@ class LiteFactLedger:
         writer: str = RETRACTION_WRITER,
         now: datetime | None = None,
         decision_code: str = DecisionCode.SOURCE_FORGOTTEN,
+        plans: list[RetractionPlan] | None = None,
     ) -> tuple[FactEvent, ...]:
         """`PostgresFactLedger.retract_forgotten` on the file: plan and append in one transaction."""
         self._check(tenant_id)
@@ -420,7 +447,10 @@ class LiteFactLedger:
         moment = _as_utc(now or datetime.now(UTC))
         written: list[FactEvent] = []
         with self._store._write():
-            for assertion in plan_retractions(self._events(), touched=touched, gone=gone):
+            plan = plan_retractions(self._events(), touched=touched, gone=gone)
+            if plans is not None:
+                plans.append(plan)
+            for assertion in plan.assertions:
                 event_id, request_id = retraction_ids(self.tenant_id, assertion)
                 written.append(self._insert(
                     event_id=event_id, event_type="retracted", generation_id=assertion.generation_id,

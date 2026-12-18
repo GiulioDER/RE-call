@@ -18,6 +18,8 @@ Invariants and the failure each one catches:
   refusing as incomplete.
 - Q3 `recall_withdraw` given a memo id deletes the file too: the held tool falling back to the plain
   erase on a store that is not lite, which leaves the file for the next build to index again.
+- Q4 a settled write keeps its `scope`, and the next generation holds it as the memo's `rule_scope`:
+  a scope lost on the route that indexes nothing at write time.
 
 Not covered: two servers writing one folder at once (the folder lane, `AssistantMemos._lane`).
 
@@ -173,3 +175,24 @@ def test_q3_withdraw_by_memo_id_deletes_the_file(corpus: tuple[Any, Path]) -> No
     assert not (root / "memos" / "pref-0001.md").exists(), (
         f"the withdrawn memo's file is left for the next build to index again: {answer}"
     )
+
+
+@requires_db
+def test_q4_a_remembered_scope_is_in_the_next_generation(corpus: tuple[Any, Path]) -> None:
+    """Node tests/test_assistant_postgres.py::test_q4_a_remembered_scope_is_in_the_next_generation.
+    Red proof: `red_proofs.toml#remember-scope-not-passed-to-write`."""
+    _build_tea(corpus)
+    generations, root = corpus
+    with served(generations) as store:
+        second = _remember(_tools(store), "coffee", "2026-02-01", scope="At the office only.")
+    assert second == {"memo_id": "pref-0002", "settle": {"settled": "pref-0001"}}, second
+    generation = promote(generations, _corpus_files(root), "corpus-v2")
+    with generations._connect() as conn:
+        rows = conn.execute(
+            "SELECT metadata->>'file', metadata->>'rule_scope' FROM recall_chunks_v1 "
+            "WHERE tenant_id = %s AND generation_id = %s",
+            (generations.tenant_id, generation),
+        ).fetchall()
+    assert dict(rows) == {
+        "mem/other.md": None, "memos/pref-0001.md": None, "memos/pref-0002.md": "At the office only.",
+    }, rows

@@ -360,14 +360,8 @@ def test_the_forget_preview_warns_of_the_tombstone_on_the_generation_route(
         def check_schema(self) -> None:
             return None
 
-        def sources_in_any_generation(self, names: list[str]) -> set[str]:
-            return {"memo.md"}
-
-        def manifest_uris_matching(self, names: list[str]) -> set[str]:
-            return set()
-
-        def sources_in_legacy_table(self, names: list[str]) -> set[str]:
-            return set()
+        def sources_for_identifiers(self, names: list[str]) -> dict[str, list[str]]:
+            return {"memo.md": ["memo.md"]}
 
     monkeypatch.setattr(generation_store, "GenerationStore", _GenerationStore)
     monkeypatch.setattr(erasure, "_make_embedder", lambda name: SimpleNamespace(dim=8))

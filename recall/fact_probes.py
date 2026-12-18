@@ -28,26 +28,38 @@ command touching them makes forging visible and harder; it is not a security bou
     predicate = "port"
     context = {}                       # optional
     kind = "command"                   # or "file"
-    argv = ["/usr/bin/cat", "/etc/billing/port"]  # kind = "command": absolute path, no shell
-    path = "/etc/billing/port"         # kind = "file"
+    argv = ["/usr/bin/cat", "/etc/billing/port"]  # kind = "command" only: absolute path, no shell,
+                                       # run in the root directory of that path
+    # path = "/etc/billing/port"       # kind = "file" only: absolute path
     parser = "number"                  # exact | regex | number | json_pointer
-    pattern = "(\\d+)"                 # regex and number: exactly one capture group
-    pointer = "/port"                  # json_pointer
+    pattern = "(\\d+)"                 # regex and number only: exactly one capture group
+    # pointer = "/port"                # json_pointer only
     ttl_seconds = 86400                # optional, at most 1000 years: when an observation stops judging new claims
+
+An entry that holds a setting its kind or its parser does not use is refused, also when the
+setting is empty, and with it the whole registry (`_SETTING_USERS`).
 """
 from __future__ import annotations
 
 import base64
+import contextlib
+import ctypes
 import hmac
 import json
+import os
 import re
+import signal
 import subprocess  # noqa: S404 (probes are argv lists from the operator's registry, never a shell)
+import sys
+import threading
+import time
 import tomllib
+from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from recall.errors import RecallError
 from recall.fact_events import canonical_json
@@ -57,6 +69,7 @@ from recall.fact_observations import (
     new_observation_id,
     output_digest,
 )
+from recall.fact_probe_pattern import PATTERN_CHILD, PATTERN_CHILD_FLAG
 from recall.provenance_listing import predicate_cardinality
 from recall.types import AtomicFact
 
@@ -66,16 +79,37 @@ LOCAL_PROBE_KEY_ENV = "RECALL_LOCAL_PROBE_KEY_FILE"
 #: A signed observation older than this, or this far in the future, is refused.
 SIGNED_MAX_AGE_S = 300
 PROBE_TIMEOUT_S = 10
+#: How long a probe's pattern may take to match, the start of the process it runs in included.
+PROBE_PATTERN_TIMEOUT_S = 5
 PROBE_OUTPUT_CAP = 64 * 1024
+#: How long a killed probe may take to be gone before `measure` answers without it.
+PROBE_KILL_GRACE_S = 2
+#: Windows process creation flag that `subprocess` does not export.
+_CREATE_SUSPENDED = 0x4
+#: PROCESS_SUSPEND_RESUME, PROCESS_SET_QUOTA and PROCESS_TERMINATE: what `_own_tree` needs.
+_OWN_PROCESS_ACCESS = 0x0901
+#: JobObjectExtendedLimitInformation, and its JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE flag.
+_JOB_EXTENDED_LIMITS = 9
+_JOB_KILL_ON_CLOSE = 0x2000
 #: One captured observation per probe per this many seconds.
 PROBE_MIN_INTERVAL_S = 60
 #: A thousand years. A lifetime past the year 9999 has no expiry date to store.
 PROBE_MAX_TTL_S = 1000 * 365 * 86_400
+#: Python's default limit for writing an int as text. Converting a number is quadratic in its
+#: digits, and one past this could not be stored.
+PROBE_MAX_DIGITS = 4300
 PARSERS = ("exact", "regex", "number", "json_pointer")
 KINDS = ("command", "file")
 _FIELDS = {
     "id", "tenant", "namespace", "subject", "predicate", "context", "kind", "argv", "path",
     "parser", "pattern", "pointer", "ttl_seconds",
+}
+#: The kinds or the parsers that use each setting; an entry that holds one otherwise is refused.
+_SETTING_USERS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "argv": ("kind", ("command",)),
+    "path": ("kind", ("file",)),
+    "pattern": ("parser", ("regex", "number")),
+    "pointer": ("parser", ("json_pointer",)),
 }
 
 
@@ -85,6 +119,10 @@ class ProbeError(ValueError, RecallError):
 
 class ProbeRegistryReadError(ProbeError):
     """The registry file could not be read as TOML."""
+
+
+class ProbeKeyReadError(ProbeError):
+    """The probe key file could not be read, or holds fewer than 32 bytes."""
 
 
 @dataclass(frozen=True)
@@ -146,7 +184,7 @@ def _probe(entry: object) -> Probe:
     if not isinstance(context, dict):
         raise ProbeError(f"probe {entry['id']!r}: context must be a table")
     try:
-        canonical_json(context)
+        context = json.loads(canonical_json(context))
     except (TypeError, ValueError) as exc:
         raise ProbeError(
             f"probe {entry['id']!r}: context must contain canonical provenance data"
@@ -164,23 +202,28 @@ def _probe(entry: object) -> Probe:
         pattern=entry.get("pattern", ""), pointer=entry.get("pointer", ""),
         ttl_seconds=entry.get("ttl_seconds"),
     )
-    _check(probe)
+    _check(probe, entry.keys())
     return probe
 
 
-def _check(probe: Probe) -> None:
+def _check(probe: Probe, held: Collection[str]) -> None:
+    """Refuse `probe`, whose registry entry holds the settings `held`, unless it can be run."""
     name = probe.id
     if probe.kind not in KINDS:
         raise ProbeError(f"probe {name!r}: kind must be one of {KINDS}")
     if probe.parser not in PARSERS:
         raise ProbeError(f"probe {name!r}: parser must be one of {PARSERS}")
+    for setting, (chooser, users) in _SETTING_USERS.items():
+        choice = getattr(probe, chooser)
+        if setting in held and choice not in users:
+            raise ProbeError(f"probe {name!r}: {chooser} {choice!r} does not use {setting}")
     if probe.kind == "command" and (not probe.argv or not all(probe.argv)):
         raise ProbeError(f"probe {name!r}: a command probe needs argv, a list of strings")
     if probe.kind == "command" and not _absolute(probe.argv[0]):
         raise ProbeError(f"probe {name!r}: argv must start with the executable's absolute path")
-    if probe.kind == "file" and not probe.path:
-        raise ProbeError(f"probe {name!r}: a file probe needs a path")
-    if probe.parser in ("regex", "number"):
+    if probe.kind == "file" and not _absolute(probe.path):
+        raise ProbeError(f"probe {name!r}: path must be the file's absolute path")
+    if probe.parser in _SETTING_USERS["pattern"][1]:
         try:
             groups = re.compile(probe.pattern).groups if probe.pattern else 0
         except re.error as exc:
@@ -227,9 +270,9 @@ def read_key(path: str | Path) -> bytes:
     try:
         key = Path(path).read_bytes().strip()
     except OSError as exc:
-        raise ProbeError(f"probe key {path} cannot be read: {exc}") from exc
+        raise ProbeKeyReadError(f"probe key {path} cannot be read: {exc}") from exc
     if len(key) < 32:
-        raise ProbeError(f"probe key {path} holds fewer than 32 bytes")
+        raise ProbeKeyReadError(f"probe key {path} holds fewer than 32 bytes")
     return key
 
 
@@ -243,45 +286,180 @@ def measure(probe: Probe) -> bytes:
             raise ProbeError(f"probe {probe.id!r}: {exc}") from exc
     else:
         try:
-            done = subprocess.run(  # noqa: S603 (argv from the operator's registry, no shell)
-                list(probe.argv), capture_output=True, timeout=PROBE_TIMEOUT_S, check=False,
-                stdin=subprocess.DEVNULL,
-            )
+            output = _command_output(list(probe.argv), PROBE_TIMEOUT_S)
+        except subprocess.CalledProcessError as exc:
+            raise ProbeError(f"probe {probe.id!r} exited {exc.returncode}") from exc
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ProbeError(f"probe {probe.id!r}: {exc}") from exc
-        if done.returncode != 0:
-            raise ProbeError(f"probe {probe.id!r} exited {done.returncode}")
-        output = done.stdout
     if len(output) > PROBE_OUTPUT_CAP:
         raise ProbeError(f"probe {probe.id!r}: output exceeds {PROBE_OUTPUT_CAP} bytes")
     return output
 
 
-def parse(probe: Probe, output: bytes) -> Any:
-    """The value the probe's parser reads from `output`; a probe that reads none raises."""
+def _command_output(argv: list[str], timeout: float, data: bytes | None = None) -> bytes:
+    """The command's stdout, read to one byte past the cap at most, with one deadline for reading
+    it and for the command's exit. `data`, if given, is its stdin. Everything the command started
+    is killed on the way out.
+
+    It runs in the root directory of its executable's path, so the caller's working directory does
+    not choose what a relative name in `argv` measures."""
+    deadline = time.monotonic() + timeout
+    process = subprocess.Popen(  # noqa: S603 (argv from the operator's registry or RE-call, no shell)
+        argv, cwd=Path(argv[0]).anchor,
+        stdin=subprocess.DEVNULL if data is None else subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, start_new_session=sys.platform != "win32",
+        creationflags=_CREATE_SUSPENDED if sys.platform == "win32" else 0,
+    )
+    kill_tree: Callable[[], None] = process.kill
     try:
-        text = output.decode("utf-8")
+        if data is not None:
+            threading.Thread(target=_write_all, args=(process.stdin, data), daemon=True).start()
+        kill_tree = _own_tree(process)
+        chunks: list[bytes] = []
+        reader = threading.Thread(target=_read_capped, args=(process.stdout, chunks), daemon=True)
+        reader.start()
+        reader.join(timeout)
+        if reader.is_alive():
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        output = b"".join(chunks)
+        if len(output) <= PROBE_OUTPUT_CAP and process.wait(max(0, deadline - time.monotonic())):
+            raise subprocess.CalledProcessError(process.returncode, process.args)
+        return output
+    finally:
+        kill_tree()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(PROBE_KILL_GRACE_S)
+
+
+def _write_all(pipe: IO[bytes], data: bytes) -> None:
+    """Write `data` to `pipe` and close it, on a thread of its own so that the deadline holds while
+    the command does not read. A command killed first breaks the pipe, and nothing is left to do."""
+    with contextlib.suppress(OSError), pipe:
+        pipe.write(data)
+
+
+def _read_capped(pipe: IO[bytes], chunks: list[bytes]) -> None:
+    """Read `pipe` and close it, on a thread of its own: closing it from another thread would wait
+    for the read."""
+    with pipe:
+        chunks.append(pipe.read(PROBE_OUTPUT_CAP + 1))
+
+
+class _JobLimits(ctypes.Structure):
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION, as Windows lays it out."""
+
+    _fields_ = [
+        ("per_process_user_time", ctypes.c_int64), ("per_job_user_time", ctypes.c_int64),
+        ("limit_flags", ctypes.c_uint32), ("minimum_working_set", ctypes.c_size_t),
+        ("maximum_working_set", ctypes.c_size_t), ("active_process_limit", ctypes.c_uint32),
+        ("affinity", ctypes.c_size_t), ("priority_class", ctypes.c_uint32),
+        ("scheduling_class", ctypes.c_uint32), ("io_counters", ctypes.c_uint64 * 6),
+        ("memory_limits", ctypes.c_size_t * 4),
+    ]
+
+
+def _own_tree(process: subprocess.Popen[bytes]) -> Callable[[], None]:
+    """What kills `process` and every process it started, also after `process` itself has exited.
+
+    On POSIX that is the group the process leads. On Windows it is a job object, because `taskkill
+    /T` finds no descendant of a process that has exited; the process starts suspended and runs only
+    once it is in the job, so it can start nothing outside it. Windows also kills the job when its
+    last handle closes, so a server that dies takes the tree with it.
+    """
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.CreateJobObjectW.restype = kernel32.OpenProcess.restype = ctypes.c_void_p
+        job = ctypes.c_void_p(kernel32.CreateJobObjectW(None, None))
+        handle = ctypes.c_void_p(kernel32.OpenProcess(_OWN_PROCESS_ACCESS, False, process.pid))
+
+        def kill_job() -> None:
+            kernel32.TerminateJobObject(job, 1)
+            kernel32.CloseHandle(job)
+
+        limits = _JobLimits(limit_flags=_JOB_KILL_ON_CLOSE)
+        owned = kernel32.SetInformationJobObject(
+            job, _JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)
+        ) and kernel32.AssignProcessToJobObject(job, handle)
+        resumed = owned and ctypes.WinDLL("ntdll").NtResumeProcess(handle) == 0
+        kernel32.CloseHandle(handle)
+        if not resumed:
+            kill_job()
+            raise OSError("the command could not be started in a job object")
+        return kill_job
+    else:
+
+        def kill_group() -> None:
+            # macOS answers EPERM, not ESRCH, for a group that holds only an unreaped process.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+        return kill_group
+
+
+def parse(probe: Probe, output: bytes) -> Any:
+    """The value the probe's parser reads from `output`; a probe that reads none raises.
+
+    `output` is UTF-8, less one leading byte order mark. UTF-16 without a mark can decode here to
+    wrong text; it is refused when every character is ASCII or three ASCII characters other than
+    NUL stand in a row, also after a Windows text stream changed its line ends. NUL separated
+    output with one character fields can have the same bytes, and is then refused too.
+    """
+    folded = output.replace(b"\r\n\0", b"\n\0").replace(b"\0\r\n", b"\0\n")
+    parity = folded and len(folded) % 2 == 0 and not (any(folded[1::2]) and any(folded[::2]))
+    if parity or re.search(rb"(?:[^\0]\0){3}|(?:\0[^\0]){3}", folded):
+        raise ProbeError(f"probe {probe.id!r}: NUL bytes alternate with text, as in UTF-16, not UTF-8")
+    try:
+        text = output.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise ProbeError(f"probe {probe.id!r}: output is not UTF-8") from exc
     if probe.parser == "exact":
         return text.strip()
     if probe.parser == "json_pointer":
         return _pointer(probe, text)
-    found = re.search(probe.pattern, text)
-    if found is None:
-        raise ProbeError(f"probe {probe.id!r}: pattern found nothing")
+    group = _first_group(probe, text)
     if probe.parser == "regex":
-        return found.group(1)
+        return group
     try:
-        number = Decimal(found.group(1).strip())
+        number = Decimal((group or "").strip())
     except InvalidOperation as exc:
-        raise ProbeError(f"probe {probe.id!r}: {found.group(1)!r} is not a number") from exc
+        raise ProbeError(f"probe {probe.id!r}: {group!r} is not a number") from exc
     if not number.is_finite():
-        raise ProbeError(f"probe {probe.id!r}: {found.group(1)!r} is not a finite number")
+        raise ProbeError(f"probe {probe.id!r}: {group!r} is not a finite number")
+    if number and number.adjusted() >= PROBE_MAX_DIGITS:
+        raise ProbeError(
+            f"probe {probe.id!r}: the number has more than {PROBE_MAX_DIGITS} digits"
+            " before the decimal point"
+        )
     if number == number.to_integral_value():
         return int(number)
     as_float = float(number)
     return as_float if Decimal(str(as_float)) == number else str(number)
+
+
+def _first_group(probe: Probe, text: str) -> str | None:
+    """Group 1 of the pattern's first match in `text`, None when it took no part.
+
+    The pattern is the operator's, and `re` holds the interpreter lock while it matches, so one that
+    backtracks would stop this whole process. It runs in a child killed at the time limit."""
+    argv = [sys.executable, "-I", "-c", PATTERN_CHILD]
+    if getattr(sys, "frozen", False):
+        argv = [sys.executable, PATTERN_CHILD_FLAG]
+    try:
+        reply = _command_output(
+            argv, PROBE_PATTERN_TIMEOUT_S, json.dumps([PROBE_PATTERN_TIMEOUT_S, probe.pattern, text]).encode()
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ProbeError(
+            f"probe {probe.id!r}: the pattern took longer than {PROBE_PATTERN_TIMEOUT_S} s"
+        ) from exc
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ProbeError(f"probe {probe.id!r}: the pattern could not be run") from exc
+    if reply == b"-":
+        raise ProbeError(f"probe {probe.id!r}: pattern found nothing")
+    if not re.fullmatch(rb"-1 -1|\d+ \d+", reply):
+        raise ProbeError(f"probe {probe.id!r}: the pattern could not be run")
+    start, end = map(int, reply.split())
+    return None if start < 0 else text[start:end]
 
 
 def _pointer(probe: Probe, text: str) -> Any:
@@ -345,7 +523,7 @@ def verify_signed(signed: str, key: bytes, *, now: datetime) -> Observation:
     was observed within `SIGNED_MAX_AGE_S` of `now`; `recorded_at`, `writer` and `session_id` are
     left for the server to set."""
     body, _, mac = signed.strip().rpartition(".")
-    if not body or not hmac.compare_digest(mac, _mac(key, body)):
+    if not body or not (body + mac).isascii() or not hmac.compare_digest(mac, _mac(key, body)):
         raise ProbeError("the signed observation does not verify under this server's probe key")
     data = json.loads(base64.urlsafe_b64decode(body.encode("ascii")))
     observed = datetime.fromisoformat(data["observed_at"])

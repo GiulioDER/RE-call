@@ -7,9 +7,17 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from recall.fact_events import FactEvent, _as_utc, canonical_json, fact_identity
+from recall.fact_events import (
+    REDACTED_WINDOW_KEYS,
+    FactEvent,
+    FactWindow,
+    _as_utc,
+    canonical_json,
+    fact_identity,
+    marker_window,
+)
 from recall.provenance_controller import evidence_card_from_payload
-from recall.types import AtomicFact, is_redaction_marker
+from recall.types import AtomicFact, fact_redaction_marker, is_redaction_marker, parse_iso_time
 
 if TYPE_CHECKING:
     import sqlite3
@@ -58,12 +66,9 @@ def _decode_fact(payload: object) -> tuple[AtomicFact | None, str | None, str | 
     return None, None, None
 
 
-def _parse_time(value: object) -> datetime | None:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise ValueError("ledger timestamp must be an ISO string")
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+def _stored_marker_window(payload: object) -> FactWindow | None:
+    """The window a stored redaction marker kept (`recall.fact_events.marker_window`), else None."""
+    return marker_window(payload) if isinstance(payload, Mapping) and is_redaction_marker(payload) else None
 
 
 def _event_from_row(row: tuple[Any, ...]) -> FactEvent:
@@ -73,7 +78,7 @@ def _event_from_row(row: tuple[Any, ...]) -> FactEvent:
     ) = row
     fact, fact_id, redaction_id = _decode_fact(fact_json)
     cards = tuple(evidence_card_from_payload(item) for item in (cards_json or ()))
-    created = _parse_time(created_at) if isinstance(created_at, str) else created_at
+    created = parse_iso_time(created_at) if isinstance(created_at, str) else created_at
     if not isinstance(created, datetime):
         raise ValueError("ledger event timestamp is invalid")
     return FactEvent(
@@ -92,12 +97,17 @@ def _event_from_row(row: tuple[Any, ...]) -> FactEvent:
         controller_version=int(controller_version),
         created_at=_as_utc(created),
         redaction_id=redaction_id,
+        redacted_window=_stored_marker_window(fact_json),
     )
 
 
 def _fact_payload(event: FactEvent) -> dict[str, Any] | None:
     if event.redaction_id is not None and event.fact is None and event.fact_id is not None:
-        return {"fact_id": event.fact_id, "redacted": True, "redaction_id": event.redaction_id}
+        marker = fact_redaction_marker(event.fact_id, event.redaction_id)
+        for key, moment in zip(REDACTED_WINDOW_KEYS, event.redacted_window or (None, None), strict=True):
+            if moment is not None:
+                marker[key] = moment.isoformat()
+        return marker
     return event.fact.to_payload() if event.fact else None
 
 
@@ -122,7 +132,7 @@ def _event_to_payload(event: FactEvent) -> dict[str, Any]:
 def _event_from_payload(payload: dict[str, Any]) -> FactEvent:
     fact, fact_id, redaction_id = _decode_fact(payload.get("fact"))
     cards = tuple(evidence_card_from_payload(item) for item in payload.get("evidence_cards", ()))
-    created = _parse_time(payload.get("created_at"))
+    created = parse_iso_time(payload.get("created_at"))
     if created is None:
         raise ValueError("materialization event timestamp is invalid")
     return FactEvent(
@@ -133,6 +143,7 @@ def _event_from_payload(payload: dict[str, Any]) -> FactEvent:
         fact=fact,
         fact_id=fact_id,
         redaction_id=redaction_id,
+        redacted_window=_stored_marker_window(payload.get("fact")),
         evidence_cards=cards,
         supersedes_fact_ids=tuple(payload.get("supersedes_fact_ids", ())),
         request_id=str(payload["request_id"]),

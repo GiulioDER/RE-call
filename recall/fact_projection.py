@@ -5,19 +5,22 @@ retraction and withdrawal planning, validity
 windows and the interval helpers (`fact_window`), the supersession index (`fact_supersession`),
 the write-ordering helper `ordered_after` and the conflict-key hash `fact_conflict_key`.
 
-Moved verbatim out of `recall.provenance_controller`, which re-exports every name, so both
-import paths give the same objects. It imports the event vocabulary (`recall.fact_events`) and
-never the controller.
+`recall.provenance_controller` re-exports the projection names it held before this module existed,
+so both import paths give the same objects. Import the planners from here; `recall.fact_ledger`
+re-exports `plan_retractions` and `plan_withdrawals`. This module imports the event vocabulary
+(`recall.fact_events`) and never the controller.
 """
 from __future__ import annotations
 
 import hashlib
-from bisect import bisect_left
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from bisect import bisect_left, bisect_right
+from collections import Counter, defaultdict
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from recall.fact_events import DecisionCode, FactEvent, _as_utc, canonical_json, fact_identity
+from recall.fact_events import FactWindow as FactWindow
 from recall.types import AtomicFact, EvidenceCard
 
 
@@ -38,11 +41,11 @@ def applications(events: Iterable[FactEvent]) -> dict[str, FactEvent]:
     it: with its supersession (a DUPLICATE is stored with none) and at its point in the ledger,
     so it hides exactly what the withdrawn application hid, and a value another memo still states
     keeps its supersession and all, which is what `plan_withdrawals` promises. A retracted
-    application needs no stand-in: a retraction takes every application of the fact together,
-    and a retracted successor still hides (`FactSupersession`). Before this, withdrawing the
-    APPLIED memo of a fact whose DUPLICATE's memo had been forgotten made the value the fact
-    superseded current again, while the other order kept it retired (2026-10-27 audit of #921,
-    STAKES-001).
+    application needs no stand-in: none is retracted while a DUPLICATE that repeats it has a memo left
+    (`plan_retractions`), and a retracted successor still hides (`FactSupersession`). Before this,
+    withdrawing the APPLIED memo of a fact whose DUPLICATE's memo had been forgotten made the value
+    the fact superseded current again, while the other order kept it retired (2026-10-27 audit of
+    #921, STAKES-001).
     """
     history = tuple(events)
     withdrawn = withdrawn_event_ids(history)
@@ -109,11 +112,6 @@ def withdrawn_event_ids(events: Iterable[FactEvent]) -> frozenset[str]:
     )
 
 
-#: A fact's validity as the ledger reads it: half-open, ``[valid_from, valid_until)``, either end
-#: None when open. A successor's window decides when it hides what it supersedes.
-FactWindow = tuple[datetime | None, datetime | None]
-
-
 _EARLIEST = datetime.min.replace(tzinfo=UTC)
 
 
@@ -159,6 +157,12 @@ def fact_window(fact: AtomicFact) -> FactWindow:
         _as_utc(fact.valid_from) if fact.valid_from else None,
         _as_utc(fact.valid_until) if fact.valid_until else None,
     )
+
+
+def event_window(event: FactEvent) -> FactWindow | None:
+    """The window `event`'s fact holds in: its fact's, else the one its redaction marker kept, else
+    unknown (None), which every marker without a window gives (`recall.fact_events.marker_window`)."""
+    return fact_window(event.fact) if event.fact is not None else event.redacted_window
 
 
 def _holds(window: FactWindow | None, instant: datetime) -> bool:
@@ -263,6 +267,43 @@ class FactSupersession:
         return any(max(a, low) < min(b, high) for a, b in self.in_force(event))
 
 
+class _WindowTree:
+    """The union of the windows in any run of positions.
+
+    A change only marks the unions above it as unknown, and a query merges those it needs.
+    """
+
+    def __init__(self, windows: Sequence[tuple[Interval, ...]]) -> None:
+        self.size = 1 << max(len(windows) - 1, 0).bit_length()
+        self.unions: list[tuple[Interval, ...] | None] = [None] * self.size + [()] * self.size
+        self.unions[self.size : self.size + len(windows)] = windows
+
+    def put(self, position: int, windows: tuple[Interval, ...]) -> None:
+        node = self.size + position
+        self.unions[node] = windows
+        while (node := node // 2) and self.unions[node] is not None:
+            self.unions[node] = None
+
+    def _union(self, node: int) -> tuple[Interval, ...]:
+        known = self.unions[node]
+        if known is None:
+            known = self.unions[node] = _merge((*self._union(2 * node), *self._union(2 * node + 1)))
+        return known
+
+    def over(self, low: int, high: int) -> tuple[Interval, ...]:
+        low, high = low + self.size, high + self.size
+        spans: list[Interval] = []
+        while low < high:
+            if low & 1:
+                spans.extend(self._union(low))
+                low += 1
+            if high & 1:
+                high -= 1
+                spans.extend(self._union(high))
+            low, high = low // 2, high // 2
+        return _merge(spans)
+
+
 class _FactSuccessorIndex:
     """One fact identity's successors, without assertion/successor pairs.
 
@@ -292,16 +333,13 @@ class _FactSuccessorIndex:
             self.first[position] = tuple(sorted((*self.first[position + 1], ordered[position]))[:2])
         self.size = 1 << (len(claims) - 1).bit_length()
         self.active: list[datetime | None] = [None] * (2 * self.size)
-        self.unions: list[tuple[Interval, ...]] = [()] * (2 * self.size)
+        self.unions = _WindowTree([own_windows[claim] for claim in ordered])
         for position, claim in enumerate(claims):
             event = successors[claim][0]
             if children[claim] is not None:
                 self.active[self.size + position] = _as_utc(event.created_at)
-        for position, claim in enumerate(ordered):
-            self.unions[self.size + position] = own_windows[claim]
         for node in range(self.size - 1, 0, -1):
             self._refresh_active(node)
-            self.unions[node] = _merge((*self.unions[2 * node], *self.unions[2 * node + 1]))
 
     def _refresh_active(self, node: int) -> None:
         left, right = self.active[2 * node], self.active[2 * node + 1]
@@ -331,34 +369,17 @@ class _FactSuccessorIndex:
             self._refresh_active(node)
 
     def publish(self, claim: int, impact: tuple[Interval, ...]) -> None:
-        node = self.size + self.time_position[claim]
-        self.unions[node] = impact
-        while node > 1:
-            node //= 2
-            self.unions[node] = _merge((*self.unions[2 * node], *self.unions[2 * node + 1]))
-
-    def _range(self, low: int, high: int) -> tuple[Interval, ...]:
-        low, high = low + self.size, high + self.size
-        spans: list[Interval] = []
-        while low < high:
-            if low & 1:
-                spans.extend(self.unions[low])
-                low += 1
-            if high & 1:
-                high -= 1
-                spans.extend(self.unions[high])
-            low, high = low // 2, high // 2
-        return _merge(spans)
+        self.unions.put(self.time_position[claim], impact)
 
     def hidden(self, written: datetime, own: int | None) -> tuple[Interval, ...]:
         low = bisect_left(self.times, written)
         own_position = self.time_position.get(own) if own is not None else None
         if own_position is not None and own_position >= low:
             return _merge((
-                *self._range(low, own_position),
-                *self._range(own_position + 1, len(self.times)),
+                *self.unions.over(low, own_position),
+                *self.unions.over(own_position + 1, len(self.times)),
             ))
-        return self._range(low, len(self.times))
+        return self.unions.over(low, len(self.times))
 
 
 def _withdrawn_for(successor: FactEvent, withdrawn: frozenset[str]) -> str | None:
@@ -388,27 +409,57 @@ def _assertions_and_successors(
     for event in applications(events).values():
         if event.fact_id is not None:
             by_fact.setdefault(event.fact_id, []).append(event)
-            if event.supersedes_fact_ids and event.fact is not None:
-                successors.append((event, fact_window(event.fact)))
+            window = event_window(event)
+            if event.supersedes_fact_ids and window is not None:
+                successors.append((event, window))
                 paired.add(event.request_id + SUPERSESSION_REQUEST_SUFFIX)
             elif event.supersedes_fact_ids and not asserts_fact(event):
                 # A DUPLICATE standing in for a withdrawn application whose value a forget or
-                # withdraw erased: it has no `superseded` event of its own, so it hides what that
-                # application superseded, from its point in the ledger and with an unknown window,
-                # as the erased application's own `superseded` event did.
+                # withdraw erased with no window kept: it has no `superseded` event of its own, so it
+                # hides what that application superseded, from its point in the ledger and with an
+                # unknown window, as the erased application's own `superseded` event did.
                 successors.append((event, None))
     for event in events:
         if event.event_type == "superseded" and event.request_id not in paired:
-            successors.append((event, fact_window(event.fact) if event.fact is not None else None))
+            successors.append((event, event_window(event)))
     return by_fact, successors
+
+
+def windowed_successors(events: Sequence[FactEvent]) -> frozenset[str]:
+    """The ids of the events whose own window `fact_supersession` reads, or may come to read.
+
+    It reads the window of every successor `_assertions_and_successors` lists that is not withdrawn,
+    does not speak for a withdrawn assertion, and names a fact that was applied. It may come to read
+    the window of a DUPLICATE whose latest earlier application is one of these: withdrawing that
+    application makes the DUPLICATE the successor in its place (`applications`). A forget keeps the
+    window on the markers of these events alone (`recall.fact_redaction`).
+    """
+    withdrawn = withdrawn_event_ids(events)
+    by_fact, successors = _assertions_and_successors(events)
+    read = {
+        event.event_id
+        for event, _window in successors
+        if _withdrawn_for(event, withdrawn) is None and not by_fact.keys().isdisjoint(event.supersedes_fact_ids)
+    }
+    counted = applications(events)
+    latest: dict[str, str] = {}
+    stand_ins: set[str] = set()
+    for event in events:
+        if event.event_type != "asserted" or event.fact_id is None:
+            continue
+        if event.event_id in counted:
+            latest[event.fact_id] = event.event_id
+        elif latest.get(event.fact_id) in read:
+            stand_ins.add(event.event_id)
+    return frozenset(read | stand_ins)
 
 
 def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
     """The successors of every assertion in events, in original ledger traversal order.
 
     Applied assertions name the facts they supersede; an unpaired legacy superseded receipt
-    contributes its own window (unknown when it has no fact). Equal recorded times count as
-    before, while self-reference never hides the assertion itself.
+    contributes its own window (unknown when it has no fact and its marker kept none). Equal recorded
+    times count as before, while self-reference never hides the assertion itself.
 
     The original iterative DFS order, including equal-time legacy cycles, is retained using
     per-identity indexes rather than expanding assertion/successor pairs. With compact interval
@@ -498,44 +549,243 @@ def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
     return FactSupersession(resolved)
 
 
+def _episodes(
+    events: Sequence[FactEvent], index: FactSupersession, counted: Mapping[str, FactEvent]
+) -> dict[str, list[tuple[bool, list[FactEvent]]]]:
+    """Per fact, its episodes in ledger order: whether one is in force at some instant, and its
+    assertions, retracted or not. `index` is `fact_supersession(events)` and `counted` is
+    `applications(events)`.
+
+    A DUPLICATE is of the episode of the application it repeats (`applications`), so once successors
+    hide that one over its whole window, the DUPLICATE is replaced with it. An erased assertion, which
+    has no fact, is left out.
+    """
+    episodes: dict[str, list[tuple[bool, list[FactEvent]]]] = {}
+    for event in events:
+        if event.event_type != "asserted" or event.fact is None or event.fact_id is None:
+            continue
+        told = episodes.setdefault(event.fact_id, [])
+        if event.event_id in counted or not told:
+            told.append((bool(index.in_force(event)), []))
+        told[-1][1].append(event)
+    return episodes
+
+
+def statements_in_force(events: Sequence[FactEvent]) -> frozenset[str]:
+    """The event ids of the assertions no successor hides over their whole window, retracted or not,
+    a DUPLICATE judged by the application it repeats (`_episodes`)."""
+    episodes = _episodes(events, fact_supersession(events), applications(events))
+    return frozenset(event.event_id for told in episodes.values() for live, stated in told if live for event in stated)
+
+
+@dataclass(frozen=True)
+class RetractionPlan:
+    """What `plan_retractions` selects, and what it read the history with: its supersession index, its
+    applications and the retraction keys already taken, which `retracted_facts` counts with."""
+
+    assertions: tuple[FactEvent, ...]
+    index: FactSupersession
+    applications: Mapping[str, FactEvent]
+    retracted: frozenset[RetractionKey]
+
+
 def plan_retractions(
     events: Sequence[FactEvent],
     *,
     touched: Callable[[EvidenceCard], bool],
     gone: Callable[[EvidenceCard], bool],
-) -> tuple[FactEvent, ...]:
-    """The live assertions a forget retracts: every one of each fact it leaves without evidence.
+) -> RetractionPlan:
+    """The assertions a forget retracts of each fact it leaves without evidence: every one in force,
+    and every replaced one whose own cards are all gone (`RetractionPlan.assertions`).
 
     A fact is retracted when at least one of its cards names a source this forget erased
-    (`touched`) and every card on every live assertion of it, the APPLIED one and any DUPLICATE
-    re-application alike, names a source that is gone. One surviving card keeps the fact, so a
-    fact two memos support survives forgetting one of them. A value its successors hide over its
-    whole window is left as it is: forgetting never makes a fact current again. One hidden only
-    part of the time (a successor that starts next month) is still in force and is retracted.
+    (`touched`) and every card on every statement of it still in force names a source that is gone.
+    One such card left keeps the fact, so a fact two memos support survives forgetting one of them.
+    A statement successors hide over its whole window is replaced, and so is a DUPLICATE that repeats it
+    (`_episodes`): neither is support. A replaced statement is planned because a withdrawal of the
+    successor would otherwise bring it back, and so its cards count for `touched`. One hidden only part
+    of the time (a successor that starts next month) is still in force.
+
+    A retraction is stored by `retraction_key`, so it takes back every assertion of the fact on the
+    same cards. None is planned for cards on which a later surviving statement of a hidden episode
+    relies, since a DUPLICATE stands only while what it repeats does. Forgetting that statement's
+    memo plans the fact again.
     """
-    index = fact_supersession(events)
-    hidden = {
-        event.event_id
-        for event in applications(events).values()
-        if event.fact is not None and not index.in_force(event)
-    }
-    retracted = retracted_keys(events)
-    live: dict[str, list[FactEvent]] = {}
-    for event in events:
-        if (
-            event.event_type == "asserted"
-            and event.fact is not None  # a redacted assertion was retracted or erased already
-            and event.fact_id is not None
-            and event.event_id not in hidden
-            and retraction_key(event) not in retracted
-        ):
-            live.setdefault(event.fact_id, []).append(event)
+    index, counted, retracted = fact_supersession(events), applications(events), retracted_keys(events)
     planned: list[FactEvent] = []
-    for assertions in live.values():
-        cards = [card for event in assertions for card in event.evidence_cards]
-        if cards and any(touched(card) for card in cards) and all(gone(card) for card in cards):
-            planned.extend(assertions)
-    return tuple(planned)
+    for episodes in _episodes(events, index, counted).values():
+        told = [
+            (live, [event for event in stated if retraction_key(event) not in retracted]) for live, stated in episodes
+        ]
+        in_force = [event for live, stated in told if live for event in stated]
+        replaced = [event for live, stated in told if not live for event in stated]
+        if not any(touched(card) for event in (*in_force, *replaced) for card in event.evidence_cards):
+            continue
+        if not all(gone(card) for event in in_force for card in event.evidence_cards):
+            continue
+        relied_on: set[RetractionKey] = set()
+        for live, stated in told:
+            waiting: list[RetractionKey] = []
+            for event in () if live else stated:
+                if all(gone(card) for card in event.evidence_cards):
+                    waiting.append(retraction_key(event))
+                else:
+                    relied_on.update(waiting)
+                    waiting.clear()
+        planned.extend(
+            event
+            for event in (*in_force, *replaced)
+            if retraction_key(event) not in relied_on and all(gone(card) for card in event.evidence_cards)
+        )
+    return RetractionPlan(tuple(planned), index, counted, retracted)
+
+
+def retracted_facts(plan: RetractionPlan, written: Sequence[FactEvent]) -> frozenset[str]:
+    """The facts the `written` retractions take off the ledger's listing; `plan` is the one they were
+    written from, whose index and applications this reuses rather than replaying the history.
+
+    A fact counts when a retraction takes back an application of it (`applications`) that was in force
+    at some instant, and no application left is in force at any. A DUPLICATE is not listed for itself,
+    and a retraction undoes no supersession, so one index answers for before and after.
+    """
+    if not written:
+        return frozenset()
+    taken, before, index = retracted_keys(written), plan.retracted, plan.index
+    lost: set[str] = set()
+    listed: set[str] = set()
+    for event in plan.applications.values():
+        key = retraction_key(event)
+        if key not in before and index.in_force(event):
+            (lost if key in taken else listed).add(str(event.fact_id))
+    return frozenset(lost - listed)
+
+
+def _surviving(events: Sequence[FactEvent], gone: Callable[[EvidenceCard], bool]) -> list[int]:
+    """The places of the assertions nothing takes back that have a card left."""
+    retracted = retracted_keys(events)
+    return [
+        place
+        for place, event in enumerate(events)
+        if event.event_type == "asserted"
+        and retraction_key(event) not in retracted
+        and not all(gone(card) for card in event.evidence_cards)
+    ]
+
+
+def _episode_survives(
+    events: Sequence[FactEvent], statements: Collection[tuple[str, int]], surviving: Sequence[int]
+) -> set[tuple[str, int]]:
+    """The ones of `statements`, each a fact and the place of an assertion of it, that share an
+    episode with one of the `surviving` places.
+
+    Two statements share one when the earlier was still in force as the later was recorded, read
+    from the history before the later, so withdrawals plan the same in any order. An episode is an
+    unbroken run, so the nearest surviving statement on each side decides, and mostly the next
+    successor of the earlier one answers alone (`settled`). For the rest, a successor hides a fact's
+    first n applications, withdrawn or not: one walk finds each n (`reach`), and a second answers while
+    it adds and removes the successors' windows, clipped to the fact's own. An answer merges only the
+    unions it needs that no earlier one left up to date, each as long as its disjoint windows.
+    """
+    owner: dict[str, int] = {}  # each assertion's application: itself, or the one a DUPLICATE repeats
+    latest: dict[str, int] = {}
+    replaced: defaultdict[str, list[int]] = defaultdict(list)  # where a fact is superseded by name
+    ended: dict[str, int] = {}  # where an assertion is withdrawn
+    for at, event in enumerate(events):
+        if event.event_type == "asserted":
+            if asserts_fact(event):
+                latest[str(event.fact_id)] = at
+            owner[event.event_id] = latest.get(str(event.fact_id), at)
+        elif event.event_type == "withdrawn":
+            ended[event.request_id.removeprefix(WITHDRAWAL_REQUEST_PREFIX)] = at
+        if event.event_type in ("asserted", "superseded"):
+            for name in event.supersedes_fact_ids:
+                replaced[name].append(at)
+
+    def settled(fact_id: str, first: int, last: int) -> bool | None:
+        """Whether the statement at `first` was in force as `last` was recorded, when nothing had
+        replaced it or the next value had, at every instant and still; None when it takes the walk."""
+        event, later, begun = events[first], replaced[fact_id], owner[events[first].event_id]
+        following = bisect_right(later, begun)
+        hidden: tuple[Interval, ...] = ()
+        if following < len(later) and later[following] < last:
+            successor = events[later[following]]
+            if successor.event_type != "asserted" or ended.get(successor.event_id, last) < last:
+                return None if event.fact else False
+            hidden = (_span(fact_window(successor.fact) if successor.fact else None),)
+        if not asserts_fact(events[begun]) or not FactSupersession({event.event_id: hidden}).in_force(event):
+            return False
+        return None if hidden else True
+
+    remaining: dict[str, list[int]] = {}
+    for place in surviving:
+        remaining.setdefault(str(events[place].fact_id), []).append(place)
+    asked: dict[int, list[tuple[int, tuple[str, int]]]] = {}
+    successors: dict[str, list[tuple[int, int, Interval]]] = {}
+    kept: set[tuple[str, int]] = set()
+    for fact_id, place in statements:
+        others = remaining.get(fact_id, [])
+        at = bisect_left(others, place)
+        pairs = [(min(place, other), max(place, other)) for other in others[max(at - 1, 0) : at + 1]]
+        answers = [settled(fact_id, first, last) for first, last in pairs]
+        if True in answers:
+            kept.add((fact_id, place))
+            continue
+        for (first, last), answer in zip(pairs, answers, strict=True):
+            if answer is None:
+                asked.setdefault(last, []).append((first, (fact_id, place)))
+                successors[fact_id] = []
+    if not asked:
+        return kept
+    held = {
+        fact_id: _span(fact_window(fact))
+        for first, (fact_id, _place) in (pair for pairs in asked.values() for pair in pairs)
+        if (fact := events[first].fact) is not None
+    }
+    reach: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    rank: dict[int, int] = {}
+    paired: set[str] = set()
+    for at, event in enumerate(events):
+        fact_id = str(event.fact_id)
+        reached: Counter[str] = Counter()
+        for name in event.supersedes_fact_ids:
+            reached |= reach[name]
+        if event.event_type == "asserted":
+            if asserts_fact(event):
+                reach[fact_id] |= reached
+                if fact_id in successors:
+                    reach[fact_id][fact_id] += 1
+            rank[at] = reach[fact_id][fact_id]
+        elif event.event_type != "superseded" or event.request_id in paired:
+            continue
+        low, high = _span(fact_window(event.fact) if event.fact else None)
+        for hidden_fact, applied in reached.items():
+            clipped = max(low, held[hidden_fact][0]), min(high, held[hidden_fact][1])
+            if clipped[0] < clipped[1]:
+                successors[hidden_fact].append((applied, at, clipped))
+            paired.add(event.request_id + SUPERSESSION_REQUEST_SUFFIX)
+    trees: dict[str, _WindowTree] = {}
+    leaves: dict[int, list[tuple[_WindowTree, int, Interval]]] = {}
+    for fact_id, found in successors.items():
+        found.sort()
+        trees[fact_id] = _WindowTree([()] * len(found))
+        for position, (_applied, at, clipped) in enumerate(found):
+            leaves.setdefault(at, []).append((trees[fact_id], position, clipped))
+    live: defaultdict[int, set[str]] = defaultdict(set)  # each application's statements not withdrawn
+    for at, event in enumerate(events):
+        for first, (fact_id, place) in asked.get(at, ()):
+            since = bisect_left(successors[fact_id], rank[first], key=lambda successor: successor[0])
+            if rank[first] and trees[fact_id].over(since, len(successors[fact_id])) != (held[fact_id],):
+                kept.add((fact_id, place))
+        withdrawal = event.event_type == "withdrawn"
+        named = event.request_id.removeprefix(WITHDRAWAL_REQUEST_PREFIX) if withdrawal else event.event_id
+        source = owner.get(named, at)
+        if withdrawal:
+            live[source].discard(named)
+        elif ended.get(named, at) >= at:
+            live[source].add(named)
+        for tree, position, clipped in leaves.get(source, ()):
+            tree.put(position, (clipped,) if live[source] else ())
+    return kept
 
 
 def plan_withdrawals(
@@ -546,36 +796,66 @@ def plan_withdrawals(
 ) -> tuple[FactEvent, ...]:
     """The assertions a withdrawal of memos takes back (owner decision, 2026-10-22).
 
-    An application is withdrawn when one of its cards names a memo this withdrawal names or
-    erases (`touched`) and every one of its cards is gone, and no live application of the same
-    fact still has a card that is not: a fact another memo still states stays, and so does the
-    supersession it made. Unlike `plan_retractions`, an application its successors hide, or one an
-    earlier forget retracted, is withdrawn too, since withdrawing is what undoes the supersession
-    it made (`fact_supersession`): withdrawing the middle of a chain, or a memo forgotten earlier,
-    must reach it. An application of another memo that was forgotten, not withdrawn, keeps its
+    An assertion is withdrawn when one of its cards names a memo this withdrawal names or erases
+    (`touched`) and every one of its cards is gone, even while another memo states the fact. The
+    fact stays with the other memo, and so does its supersession: a later DUPLICATE takes the
+    withdrawn application's place (`applications`), and an application nothing would replace is left
+    as it is while its episode has another statement. In Paris, Rome, Paris again, the first memo is
+    of a replaced episode and does not keep the last one's.
+
+    Unlike `plan_retractions`, an application its successors hide, or one an earlier forget
+    retracted, is withdrawn too, since withdrawing is what undoes the supersession it made
+    (`fact_supersession`): withdrawing the middle of a chain, or a memo forgotten earlier, must
+    reach it. An application of another memo that was forgotten, not withdrawn, keeps its
     supersession. One already withdrawn is never planned again.
     """
     withdrawn = withdrawn_event_ids(events)
-    retracted = retracted_keys(events)
-    by_fact: dict[str, list[FactEvent]] = {}
-    for event in events:
-        if event.event_type == "asserted" and event.fact_id is not None and event.event_id not in withdrawn:
-            by_fact.setdefault(event.fact_id, []).append(event)
-    planned: list[FactEvent] = []
-    for applications in by_fact.values():
-        if any(
-            retraction_key(event) not in retracted and not all(gone(card) for card in event.evidence_cards)
-            for event in applications
-        ):
+    counted = applications(events)
+    surviving = _surviving(events, gone)
+    survivors = set(surviving)
+    planned: dict[tuple[str, int], FactEvent] = {}
+    replacing: list[tuple[str, int]] = []
+    taken_over: set[str] = set()  # the facts a surviving DUPLICATE repeats, walking back from the end
+    for place in range(len(events) - 1, -1, -1):
+        event = events[place]
+        if event.event_type != "asserted" or event.fact_id is None or event.event_id in withdrawn:
             continue
-        planned.extend(
-            event
-            for event in applications
-            if event.evidence_cards
-            and any(touched(card) for card in event.evidence_cards)
-            and all(gone(card) for card in event.evidence_cards)
-        )
-    return tuple(planned)
+        statement = (event.fact_id, place)
+        if any(touched(card) for card in event.evidence_cards) and all(gone(card) for card in event.evidence_cards):
+            planned[statement] = event
+        if (application := counted.get(event.event_id)) is not None:
+            if statement in planned and application.supersedes_fact_ids and event.fact_id not in taken_over:
+                replacing.append(statement)
+            taken_over.discard(event.fact_id)
+        elif place in survivors:
+            taken_over.add(event.fact_id)
+    lost = _episode_survives(events, replacing, surviving)
+    return tuple(event for statement, event in reversed(planned.items()) if statement not in lost)
+
+
+def withdrawn_facts(
+    events: Sequence[FactEvent],
+    written: Sequence[FactEvent],
+    *,
+    gone: Callable[[EvidenceCard], bool],
+) -> frozenset[str]:
+    """The facts the `written` withdrawals, already in `events`, take a statement of back and no
+    remaining memo lists for any date.
+
+    A fact they name is counted unless a remaining statement of it, one nothing takes back that has
+    a card left, is in force at some instant. A statement another value replaced keeps no fact.
+    """
+    if not written:
+        return frozenset()
+    counted, index, left = applications(events), fact_supersession(events), set(_surviving(events, gone))
+    live: dict[str | None, bool] = {}
+    listed: set[str] = set()
+    for place, event in enumerate(events):
+        if event.event_id in counted:
+            live[event.fact_id] = bool(index.in_force(event))
+        if place in left and live.get(event.fact_id):
+            listed.add(str(event.fact_id))
+    return frozenset(fact_id for event in written for fact_id in event.supersedes_fact_ids) - listed
 
 
 def ordered_after(moment: datetime, history: Sequence[FactEvent], fact: AtomicFact) -> datetime:
@@ -602,9 +882,9 @@ def ordered_after(moment: datetime, history: Sequence[FactEvent], fact: AtomicFa
         and event.fact.namespace == fact.namespace
         and fact_conflict_key(event.fact) == key
     ]
-    # A `superseded` receipt carries no fact on the durable ledgers, and one whose successor a
-    # forget erased pairs with nothing: it hides what it names over the whole line. It belongs
-    # to the key of the facts it names, so it orders a new assertion of them too; without it a
+    # A `superseded` receipt carries no fact on the durable ledgers, and one whose successor was
+    # erased with no window kept pairs with nothing: it hides what it names over the whole line. It
+    # belongs to the key of the facts it names, so it orders a new assertion of them too; without it a
     # value asserted again after its successor was forgotten took the receipt's own time under a
     # fixed clock and stayed hidden while the ledger answered APPLIED (2026-11-04 hunt, NUM-001).
     key_ids = {event.fact_id for event in members} | {fact_identity(fact)}

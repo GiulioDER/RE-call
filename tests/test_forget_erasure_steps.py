@@ -270,7 +270,7 @@ def test_a_forget_runs_every_step_in_order_and_reports_each(steps: Steps, log: l
         message=(
             "Forgot 2 chunk(s) from 1 source(s); 1 source(s) not found: gone.md."
             " Scrubbed 3 pending replay record(s)."
-            " Retracted 2 fact(s) that had no other evidence."
+            " Retracted 2 fact(s) that no other memo currently supports."
             " Erased the values of 1 fact(s) from the fact ledger."
             " Removed 1 staged upload file(s)."
             " Erased 4 cached embedding(s) of the deleted text."
@@ -494,7 +494,7 @@ def test_a_withdrawal_passes_withdraw_to_every_step_and_says_withdrew(
         chunks_removed=2, sources_removed=["a.md"], facts_retracted=1, facts_redacted=-1,
         message=(
             "Withdrew 2 chunk(s) from 1 source(s)."
-            " Withdrew 1 fact(s) that had no other evidence."
+            " Withdrew 1 fact(s) that no other memo currently supports."
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
             "fact ledger; re-run this withdraw with the same source names to erase them."
         ),

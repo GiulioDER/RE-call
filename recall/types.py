@@ -166,6 +166,15 @@ def metadata_ordinal(metadata: dict[str, Any]) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def parse_iso_time(value: object) -> datetime | None:
+    """An ISO timestamp as a fact, a card or a ledger stores it (`Z` read as UTC), or None for None."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("a stored timestamp must be an ISO string")
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 @dataclass(frozen=True)
 class AtomicFact:
     """A structured, single claim that a deterministic controller can authorize."""
@@ -219,20 +228,14 @@ class AtomicFact:
             raise ValueError("structured fact must be an object")
         from recall.provenance_json import decode_jsonb
         payload = decode_jsonb(payload)
-        def parse_time(value: object) -> datetime | None:
-            if value is None:
-                return None
-            if not isinstance(value, str):
-                raise ValueError("fact validity timestamps must be ISO strings")
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
         return cls(
             namespace=payload.get("namespace", "memory"),
             subject=payload["subject"],
             predicate=payload["predicate"],
             object=payload.get("object"),
             context=dict(payload.get("context") or {}),
-            valid_from=parse_time(payload.get("valid_from")),
-            valid_until=parse_time(payload.get("valid_until")),
+            valid_from=parse_iso_time(payload.get("valid_from")),
+            valid_until=parse_iso_time(payload.get("valid_until")),
             cardinality=fact_cardinality(payload.get("cardinality")),
         )
 
@@ -360,15 +363,23 @@ class EvidenceCard:
 
 #: The keys a redacted card keeps (`recall.fact_redaction`): its identity, its memo's name, and
 #: which redaction erased the rest. Migration 0029's triggers admit exactly this shape, and
-#: `tests/test_cca_hunt_storage_core.py` pins both constants to that migration and to every writer.
+#: `tests/test_cca_hunt_storage_core.py` pins it to that migration and to every writer.
 REDACTED_CARD_KEYS = ("card_id", "generation_id", "redacted", "redaction_id", "source", "tenant_id")
 #: The keys a redacted fact payload keeps: the fresh fact id its events pair on, and the redaction.
+#: A forget's marker of a fact that supersedes another may add the window keys
+#: (`recall.fact_events.REDACTED_WINDOW_KEYS`). Migration 0043's ledger trigger admits exactly this
+#: shape, and the same test file pins both constants to it, and the window keys to the lite trigger.
 REDACTED_FACT_KEYS = ("fact_id", "redacted", "redaction_id")
 
 
 def is_redaction_marker(value: object) -> bool:
     """Whether a stored fact or card payload is one `recall.fact_redaction` wrote in its place."""
     return isinstance(value, Mapping) and value.get("redacted") is True
+
+
+def fact_redaction_marker(fact_id: str, redaction_id: str) -> dict[str, Any]:
+    """The payload that stands in for a fact a redaction erased; its keys are `REDACTED_FACT_KEYS`."""
+    return {"fact_id": fact_id, "redacted": True, "redaction_id": redaction_id}
 
 
 @dataclass(frozen=True)

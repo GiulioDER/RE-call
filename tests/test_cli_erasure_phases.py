@@ -7,7 +7,8 @@ order and arguments `--yes` hands the erasure, the source policy's two refusals 
 route, a preflight refusal, a blank source, `--vacuum` refused on PostgreSQL, and `--vacuum`
 applied to a lite store. The generation store, control plane, policy and erasure are doubles at
 the module boundary, except the lite case, which runs the real CLI on a lite file. Every expected
-value is a literal observed on the unsplit code at origin/master 4dddad6a8.
+value is a literal observed on the unsplit code at origin/master 4dddad6a8, except the generation
+route's policy refusal, which since 2026-12-18 is the erasure's own and ends "; nothing deleted".
 
 Red proof: red_proofs.toml#cli-erasure-generation-unseen-note and
 red_proofs.toml#cli-erasure-yes-passes-unseen-after-targets.
@@ -22,9 +23,10 @@ from typing import Any
 
 import pytest
 
+import recall.fact_redaction as fact_redaction
 import recall.generation_store as generation_store
 import recall_mcp.lifecycle as lifecycle
-from recall.cli_commands import erasure
+from recall.cli_commands import erasure, provenance_cmd
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_cli import _MEMOS, _dsn, _memos
 
@@ -58,26 +60,25 @@ class _GenerationStore:
     def check_schema(self) -> None:
         _GenerationStore.calls.append(("check_schema",))
 
-    def sources_in_any_generation(self, names: list[str]) -> set[str]:
+    def sources_for_identifiers(self, names: list[str]) -> dict[str, list[str]]:
         _GenerationStore.calls.append(("generations", tuple(names)))
-        return {"memo.md"} & set(names)
+        return {name: [name] for name in names if name in {"memo.md", "empty.md"}}
 
-    def manifest_uris_matching(self, names: list[str]) -> set[str]:
-        return {"empty.md"} & set(names)
-
-    def sources_in_legacy_table(self, names: list[str]) -> set[str]:
-        return set()
-
-    def recorded_sources_for_identifiers(self, names: list[str]) -> list[str]:
+    def recorded_sources_for_identifiers(self, names: list[str]) -> dict[str, list[str]]:
         _GenerationStore.calls.append(("recorded", tuple(names)))
-        return [name for name in names if name == "gone.md"]
+        return {name: [name] for name in names if name == "gone.md"}
 
     def erasure_subjects(self, targets: list[str], *, recorded: bool) -> dict[str, list[str]]:
         _GenerationStore.calls.append(("subjects", tuple(targets), recorded))
         return {target: [target, f"file:{target}"] for target in targets}
 
+    def _erasure_subject_rows(self, targets: list[str]) -> list[tuple[str, str, str]]:
+        return [(target, f"file:{target}", _Policy.digest) for target in targets]
+
 
 class _Policy:
+    digest = "policy-digest"
+
     def __init__(self, denied: set[str]) -> None:
         self.denied = denied
 
@@ -202,7 +203,9 @@ def test_the_policy_refuses_a_target_by_any_of_its_subjects(generation_route, mo
     monkeypatch.setattr(erasure, "access_context_from_environment", lambda tenant, purpose: purpose)
     with pytest.raises(SystemExit) as caught:
         erasure._cmd_remove(_args("memo.md", yes=True), withdraw=True)
-    assert str(caught.value) == "withdraw: source authorization denied for file:memo.md"
+    assert str(caught.value) == (
+        "withdraw: source authorization denied for file:memo.md; nothing deleted"
+    )
     assert ("subjects", ("memo.md",), True) in _GenerationStore.calls
     assert generation_route == []
 
@@ -216,6 +219,7 @@ def test_an_allowed_erasure_hands_the_policy_and_its_context_on(generation_route
 
 
 def test_vacuum_is_refused_on_postgres_before_an_embedder_is_built(monkeypatch) -> None:
+    """red_proofs.toml#cli-forget-vacuum-refusal-text"""
     for name in ("RECALL_SOURCE_POLICY_FILE", "RECALL_INDEX_MODE"):
         monkeypatch.delenv(name, raising=False)
     built: list[str] = []
@@ -223,8 +227,25 @@ def test_vacuum_is_refused_on_postgres_before_an_embedder_is_built(monkeypatch) 
     with pytest.raises(SystemExit) as caught:
         erasure._cmd_remove(_args("memo.md", yes=True, vacuum=True), withdraw=False)
     assert str(caught.value) == (
-        "forget: --vacuum applies to a lite store; on PostgreSQL, VACUUM the fact tables yourself "
-        "(dead row versions stay until it runs); nothing deleted"
+        "forget: --vacuum applies to a lite store; on PostgreSQL, dead row versions stay in the table "
+        "files until the tables are rewritten (`recall schema compact` on PostgreSQL 19 or later, else "
+        "the operator); nothing deleted"
+    )
+    assert built == []
+
+
+def test_provenance_erase_vacuum_is_refused_on_postgres_before_a_redactor_is_built(monkeypatch) -> None:
+    """red_proofs.toml#cli-provenance-erase-vacuum-refusal-text"""
+    built: list[str] = []
+    monkeypatch.setattr(provenance_cmd, "_fact_write_targets", lambda dsn, op: built.append(op))
+    monkeypatch.setattr(fact_redaction, "PostgresFactRedactor", lambda *a, **k: built.append("redactor"))
+    args = argparse.Namespace(dsn=PG_DSN, tenant="t", yes=True, vacuum=True)
+    with pytest.raises(SystemExit) as caught:
+        provenance_cmd._erase(args, lite=False)
+    assert str(caught.value) == (
+        "provenance erase: --vacuum applies to a lite store; on PostgreSQL, dead row versions stay in "
+        "the table files until the tables are rewritten (`recall schema compact` on PostgreSQL 19 or "
+        "later, else the operator); nothing erased"
     )
     assert built == []
 

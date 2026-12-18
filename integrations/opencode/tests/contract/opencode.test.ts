@@ -240,7 +240,7 @@ test(
  * as Python's `json.dumps` writes it, which is what Hermes returns. The expected string was written by
  * `python -c "import json; print(json.dumps({'memo_id': 'm1.md', 'note': 'café ✓'}))"`.
  * Red proof, row PLUGIN-ARGS: `.filter(([, v]) => v !== null && v !== undefined && v !== "")` replaced
- * by `.filter(() => true)`; fails at `expect(call.arguments).toEqual({ text: "I work at Borealis." })`.
+ * by `.filter(() => true)`; fails at `expect(call.arguments).toEqual({ text: "I work at Borealis.", scope: "The Turin office only." })`.
  * Row PLUGIN-DUMPS: `content: pyJsonDumps(...)` replaced by `content: JSON.stringify(...)`; fails at
  * `expect(record!.toolCalls[0]!.result).toBe(DUMPED)`.
  */
@@ -251,11 +251,11 @@ test(
     const recall = fakeRecall({ tools: { recall_search: [ANSWER], recall_remember: [{ memo_id: "m1.md", note: "café ✓" }] } });
     const [record] = await drive(
       recall,
-      [{ toolCalls: [{ name: "recall_remember", arguments: { text: "I work at Borealis.", supersedes: "", kind: null } }] }, { text: "stored" }],
+      [{ toolCalls: [{ name: "recall_remember", arguments: { text: "I work at Borealis.", scope: "The Turin office only.", supersedes: "", kind: null } }] }, { text: "stored" }],
       [["Remember that I work at Borealis."]],
     );
     const call = recall.fake.events().find((e) => e.event === "call" && e.tool === "recall_remember")!;
-    expect<unknown>(call.arguments).toEqual({ text: "I work at Borealis." });
+    expect<unknown>(call.arguments).toEqual({ text: "I work at Borealis.", scope: "The Turin office only." });
     expect(record!.toolCalls[0]!.result).toBe(DUMPED);
   },
   TIMEOUT,
@@ -998,6 +998,26 @@ test(
       await first();
       await second();
     }
+  },
+  TIMEOUT,
+);
+
+
+/** A scoped write must reach only a server that can store it. Mutation: PLUGIN-REMEMBER-SCOPE. */
+test(
+  "an older server receives only the unscoped write",
+  async () => {
+    const tools_list = SERVED.map((t) => t.name === "recall_remember"
+      ? { ...t, inputSchema: { type: "object", properties: { text: { type: "string" } } } }
+      : t);
+    const recall = fakeRecall({ tools_list, tools: { recall_search: [ANSWER], recall_remember: [{ memo_id: "note-0001" }] } });
+    await drive(recall, [
+      { toolCalls: [{ name: "recall_remember", arguments: { text: "A fact", scope: "Here only" } }] },
+      { toolCalls: [{ name: "recall_remember", arguments: { text: "Another fact" } }] },
+      { text: "done" },
+    ], [["Write the memos."]]);
+    const writes = recall.fake.events().filter((e) => e.event === "call" && e.tool === "recall_remember");
+    expect(writes.map((e) => e.arguments)).toEqual([{ text: "Another fact" }]);
   },
   TIMEOUT,
 );

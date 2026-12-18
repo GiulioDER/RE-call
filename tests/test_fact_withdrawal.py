@@ -32,8 +32,9 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from itertools import permutations
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -204,11 +205,9 @@ def test_l4_a_value_another_memo_states_survives_withdrawing_one_memo(ledgered: 
     """Node tests/test_fact_withdrawal.py::test_l4_a_value_another_memo_states_survives_withdrawing_one_memo.
 
     Coffee is stated by two memos; withdrawing one leaves coffee current and tea retired.
-    Red, mutation of `plan_withdrawals` without its support check (the `if any(...): continue`
-    removed): the first application is withdrawn and the DUPLICATE is never listed, so it fails
-    on "a value another memo states was withdrawn". Since the DUPLICATE stands in for a withdrawn
-    application (`applications`, 2026-10-27), coffee stays listed under that mutation and it
-    fails on `facts_withdrawn == 0` instead.
+    The first memo's statement is withdrawn, the DUPLICATE stands in for it (`applications`), and
+    no fact is counted as withdrawn.
+    Red proof: red_proofs.toml#fact-withdrawal-counts-a-fact-still-stated
     """
     for name in ("tea.md", "coffee.md", "coffee-again.md"):
         ledgered.remember(name)
@@ -558,3 +557,290 @@ def test_l12_a_stand_in_hides_only_what_the_withdrawn_application_hid(ending: st
     assert listed == [("evt_tea2", "tea")], (
         f"a stand-in hid a value recorded after the application it replaces ({ending}): {listed}"
     )
+
+
+#: Juice with no end and no start: it replaces coffee at every instant.
+JUICE_ALWAYS = AtomicFact(namespace="memory", subject="user", predicate="drink", object="juice")
+
+
+def _state(side: Ledgered, *statements: tuple[str, AtomicFact, tuple[str, ...]]) -> list[str]:
+    """Remember each memo and apply its fact with its links; the decision codes."""
+    codes = []
+    for name, fact, links in statements:
+        side.remember(name)
+        codes.append(side.apply(fact, name, f"r-{name}", links=links))
+    return codes
+
+
+def _listed(side: Ledgered) -> list[str]:
+    """What the tables list, once a replay and `recall_current_facts` are seen to agree."""
+    from recall_mcp.provenance import current_facts_memory
+
+    current = sorted(map(str, side.current()))
+    assert side.ledger.last_read == "table", "the tables did not answer"
+    assert current == sorted(map(str, side.replayed())), "the tables and a replay disagree"
+    facts = cast("list[dict[str, dict[str, object]]]", current_facts_memory(side.store)["facts"])
+    served = sorted(str(item["fact"]["object"]) for item in facts)
+    assert served == current, f"served {served}, ledger {current}"
+    return current
+
+
+@pytest.mark.parametrize("duplicate", [False, True], ids=["one-memo", "and-a-duplicate"])
+def test_l13_a_replaced_statement_does_not_keep_the_fact(ledgered: Ledgered, duplicate: bool) -> None:
+    """Node tests/test_fact_withdrawal.py::test_l13_a_replaced_statement_does_not_keep_the_fact.
+
+    Paris, Rome replacing it, Paris again replacing Rome, then the last memo withdrawn. Rome had
+    replaced the first statement of Paris, with any DUPLICATE of it, so neither keeps the last.
+    Red proof: red_proofs.toml#fact-withdrawal-retired-episode-counts-as-support
+    """
+    again = (("m1b", PARIS, ()),) if duplicate else ()
+    codes = _state(ledgered, ("m1", PARIS, ()), *again, ("m2", ROME, ("m1",)), ("m3", PARIS, ("m2",)))
+    assert codes == [DecisionCode.APPLIED, *[DecisionCode.DUPLICATE] * duplicate, *[DecisionCode.APPLIED] * 2]
+
+    count = withdraw_memory(ledgered.store, ["m3"]).facts_withdrawn
+    assert (ledgered.current(), count) == (["Rome"], 1), "the withdrawn memo still replaces Rome"
+    assert _listed(ledgered) == ["Rome"]
+
+
+@pytest.mark.parametrize("order", [("m2", "m3"), ("m3", "m2")], ids="-".join)
+def test_l14_withdrawing_both_later_memos_serves_the_first(ledgered: Ledgered, order: tuple[str, str]) -> None:
+    """Node tests/test_fact_withdrawal.py::test_l14_withdrawing_both_later_memos_serves_the_first.
+
+    Paris, Rome, Paris again: once the two later memos are withdrawn, in either order, Paris is
+    listed from the first memo.
+    Red proof: red_proofs.toml#fact-withdrawal-retired-episode-counts-as-support
+    """
+    _state(ledgered, ("m1", PARIS, ()), ("m2", ROME, ("m1",)), ("m3", PARIS, ("m2",)))
+    for name in order:
+        withdraw_memory(ledgered.store, [name])
+    supporting = [
+        e.evidence_cards[0].source for e in ledgered.ledger.current(tenant_id=ledgered.store.tenant, now=NOW)
+    ]
+    assert supporting == ["m1"], f"Paris is not listed from the memo that still states it: {supporting}"
+    assert _listed(ledgered) == ["Paris"]
+
+
+@pytest.mark.parametrize("order", [("c1", "c2"), ("c2", "c1")], ids="-".join)
+def test_l15_two_separate_withdrawals_give_back_what_the_fact_replaced(
+    ledgered: Ledgered, order: tuple[str, str]
+) -> None:
+    """Node tests/test_fact_withdrawal.py::test_l15_two_separate_withdrawals_give_back_what_the_fact_replaced.
+
+    Two memos state coffee, which replaced tea; each is withdrawn in a call of its own.
+    Red proof: red_proofs.toml#fact-withdrawal-unrecorded-while-another-memo-states-it,
+    red_proofs.toml#fact-withdrawal-ignores-the-duplicate-that-takes-over
+    """
+    codes = _state(ledgered, ("tea", TEA, ()), ("c1", COFFEE, ("tea",)), ("c2", COFFEE, ("tea",)))
+    assert codes == [DecisionCode.APPLIED, DecisionCode.APPLIED, DecisionCode.DUPLICATE]
+    counts = [withdraw_memory(ledgered.store, [order[0]]).facts_withdrawn]
+    assert _listed(ledgered) == ["coffee"], "the other memo still states coffee"
+    counts.append(withdraw_memory(ledgered.store, [order[1]]).facts_withdrawn)
+    assert ledgered.current() == ["tea"], "withdrawing both memos did not give tea back"
+    assert _listed(ledgered) == ["tea"] and counts == [0, 1], counts
+
+
+@pytest.mark.parametrize("order", list(permutations(("b1", "b2", "c"))), ids="-".join)
+def test_l16_a_chain_is_undone_in_any_order(ledgered: Ledgered, order: tuple[str, ...]) -> None:
+    """Node tests/test_fact_withdrawal.py::test_l16_a_chain_is_undone_in_any_order.
+
+    Tea, coffee stated by two memos, juice: each step lists the last value still stated. Coffee
+    is counted unless the other memo still lists it, which it does not while juice replaces it.
+    Red proof: red_proofs.toml#fact-withdrawal-unrecorded-while-another-memo-states-it,
+    red_proofs.toml#fact-withdrawal-counts-a-fact-still-stated
+    """
+    codes = _state(ledgered, ("a", TEA, ()), ("b1", COFFEE, ("a",)), ("b2", COFFEE, ("a",)),
+                   ("c", JUICE_ALWAYS, ("b1",)))
+    assert codes == [DecisionCode.APPLIED, DecisionCode.APPLIED, DecisionCode.DUPLICATE, DecisionCode.APPLIED]
+    left = {"b1", "b2", "c"}
+    for name in order:
+        count = withdraw_memory(ledgered.store, [name]).facts_withdrawn
+        left.remove(name)
+        expected = "juice" if "c" in left else "coffee" if left else "tea"
+        assert ledgered.current() == [expected], f"after {name} of {order}: {ledgered.current()}"
+        assert count == int(expected != "coffee" or name == "c"), f"{name} of {order} counted {count}"
+    assert _listed(ledgered) == ["tea"]
+
+
+@pytest.mark.parametrize("first", ["c1", "c2"])
+def test_l17_withdrawing_one_memo_and_forgetting_the_other_keeps_tea_retired(
+    ledgered: Ledgered, first: str
+) -> None:
+    """Node tests/test_fact_withdrawal.py::test_l17_withdrawing_one_memo_and_forgetting_the_other_keeps_tea_retired.
+
+    A control, which passes before and after the change. The forget keeps retired
+    what coffee replaced, whichever of its two memos is the withdrawn one.
+    """
+    _state(ledgered, ("tea", TEA, ()), ("c1", COFFEE, ("tea",)), ("c2", COFFEE, ("tea",)))
+    withdraw_memory(ledgered.store, [first])
+    forget_memory(ledgered.store, ["c2" if first == "c1" else "c1"])
+    assert ledgered.current() == [], f"the forget gave back what coffee replaced: {ledgered.current()}"
+    assert _listed(ledgered) == []
+
+
+@pytest.mark.parametrize("replaced", [False, True], ids=["in-force", "since-replaced"])
+def test_l18_a_replacement_nothing_inherits_is_kept_for_an_older_memo(ledgered: Ledgered, replaced: bool) -> None:
+    """Node tests/test_fact_withdrawal.py::test_l18_a_replacement_nothing_inherits_is_kept_for_an_older_memo.
+
+    Memo a states Paris, b states Rome with no link, c states Paris replacing Rome. Memo a's
+    statement is older than Rome and replaces nothing, so taking c's back would list both cities:
+    c's is kept, whether or not Berlin has replaced Paris by then, and a's alone is listed.
+    Red proof: red_proofs.toml#fact-withdrawal-drops-a-replacement-nothing-inherits
+    """
+    from tests.test_fact_current import apply
+
+    berlin = AtomicFact(namespace="memory", subject="user", predicate="home_city", object="Berlin")
+    ledger, tenant = ledgered.ledger, ledgered.store.tenant
+    gone: set[str] = set()
+
+    def withdraw(name: str) -> None:
+        gone.add(name)
+        ledger.withdraw_forgotten(
+            tenant_id=tenant, touched=lambda card: card.source == name, gone=lambda card: card.source in gone
+        )
+
+    apply(ledger, PARIS, "r1", source="a", stated=True, tenant=tenant)
+    apply(ledger, ROME, "r2", source="b", stated=True, tenant=tenant)
+    last = apply(ledger, PARIS, "r3", source="c", supersedes=(ROME,), stated=True, tenant=tenant)
+    assert last.decision_code == DecisionCode.APPLIED and ledgered.current() == ["Paris"]
+    if replaced:
+        apply(ledger, berlin, "r4", source="d", supersedes=(PARIS,), stated=True, tenant=tenant)
+    withdraw("c")
+    if replaced:
+        assert ledgered.current() == ["Berlin"]
+        withdraw("d")
+    assert ledgered.current() == ["Paris"], f"nothing replaces Rome any more: {ledgered.current()}"
+    assert ledgered.replayed() == ["Paris"]
+
+
+def test_l19_withdrawing_a_replaced_statement_counts_no_fact_still_listed(ledgered: Ledgered) -> None:
+    """Node tests/test_fact_withdrawal.py::test_l19_withdrawing_a_replaced_statement_counts_no_fact_still_listed.
+
+    Paris, Rome, Paris again: the first memo's statement is taken back while the last one lists
+    Paris, so no fact is counted.
+    Red proof: red_proofs.toml#fact-withdrawal-counts-a-fact-listed-again
+    """
+    _state(ledgered, ("m1", PARIS, ()), ("m2", ROME, ("m1",)), ("m3", PARIS, ("m2",)))
+    count = withdraw_memory(ledgered.store, ["m1"]).facts_withdrawn
+    assert _listed(ledgered) == ["Paris"]
+    assert count == 0, f"Paris is still listed and was counted as withdrawn: {count}"
+
+
+def test_l20_a_replacement_already_withdrawn_ends_no_episode(ledgered: Ledgered) -> None:
+    """Node tests/test_fact_withdrawal.py::test_l20_a_replacement_already_withdrawn_ends_no_episode.
+
+    Paris, Berlin replacing it, Berlin withdrawn, then Rome with no link, then Paris replacing
+    Rome. Berlin was gone before the last memo spoke, so the first memo's Paris is of the same
+    episode and, as in L18, keeps Rome replaced when the last memo is withdrawn.
+    Red proof: red_proofs.toml#fact-withdrawal-episode-ignores-a-withdrawal
+    """
+    from datetime import timedelta
+
+    from tests.test_fact_current import apply
+
+    berlin = AtomicFact(namespace="memory", subject="user", predicate="home_city", object="Berlin")
+    ledger, tenant = ledgered.ledger, ledgered.store.tenant
+
+    def withdraw(name: str) -> None:
+        ledger.withdraw_forgotten(
+            tenant_id=tenant, touched=lambda card: card.source == name, gone=lambda card: card.source == name,
+            now=NOW,
+        )
+
+    apply(ledger, PARIS, "r1", source="a", stated=True, tenant=tenant)
+    apply(ledger, berlin, "r2", source="b", supersedes=(PARIS,), stated=True, tenant=tenant)
+    withdraw("b")
+    assert ledgered.current() == ["Paris"]
+    later = NOW + timedelta(minutes=1)
+    apply(ledger, ROME, "r3", source="c", stated=True, tenant=tenant, now=later)
+    last = apply(ledger, PARIS, "r4", source="d", supersedes=(ROME,), stated=True, tenant=tenant, now=later)
+    assert last.decision_code == DecisionCode.APPLIED
+    withdraw("d")
+    assert ledgered.current(later) == ["Paris"], f"nothing replaces Rome any more: {ledgered.current(later)}"
+
+
+def test_l21_withdrawing_a_much_restated_fact_takes_work_in_step_with_its_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Node tests/test_fact_withdrawal.py::test_l21_withdrawing_a_much_restated_fact_takes_work_in_step_with_its_history.
+
+    Paris, then Rome and Paris replacing each other n times, every later Paris from one memo. The
+    work of planning that memo's withdrawal is the events classified and the windows merged; four
+    times the history may take no more than six times the work.
+    Red proof: red_proofs.toml#fact-withdrawal-episodes-read-one-prefix-each
+    """
+    from datetime import timedelta
+
+    import recall.fact_projection as projection
+    from recall.provenance_controller import FactEvent, fact_identity
+
+    def event(place: int, fact: AtomicFact, source: str, replaced: AtomicFact | None) -> FactEvent:
+        return FactEvent(
+            event_id=f"evt_{place:05}", event_type="asserted", tenant_id="t", generation_id=GEN, fact=fact,
+            fact_id=fact_identity(fact),
+            evidence_cards=(evidence_card(fact, tenant="t", generation=GEN, chunk=f"c{place}", source=source),),
+            supersedes_fact_ids=(fact_identity(replaced),) if replaced else (), request_id=f"r{place}",
+            writer="w", decision_code=DecisionCode.APPLIED, policy_version="p", controller_version=1,
+            created_at=NOW + timedelta(seconds=place),
+        )
+
+    work = 0
+    classify, merge = projection.asserts_fact, projection._merge
+
+    def counted_classify(row: FactEvent) -> bool:
+        nonlocal work
+        work += 1
+        return classify(row)
+
+    def counted_merge(intervals: Any) -> Any:
+        nonlocal work
+        spans = list(intervals)
+        work += 1 + len(spans)
+        return merge(spans)
+
+    monkeypatch.setattr(projection, "asserts_fact", counted_classify)
+    monkeypatch.setattr(projection, "_merge", counted_merge)
+
+    def measured(restatements: int) -> int:
+        nonlocal work
+        events = [event(0, PARIS, "first", None)]
+        for _ in range(restatements):
+            events.append(event(len(events), ROME, "rome", PARIS))
+            events.append(event(len(events), PARIS, "last", ROME))
+        work = 0
+        planned = projection.plan_withdrawals(
+            events, touched=lambda card: card.source == "last", gone=lambda card: card.source == "last"
+        )
+        assert len(planned) == restatements, "each later statement replaced Rome and is withdrawn"
+        return work
+
+    small, large = measured(16), measured(64)
+    assert large <= 6 * small, f"four times the history took {large / small:.1f} times the work: {small}, {large}"
+
+
+def test_l22_a_recorded_withdrawal_is_counted_without_reading_the_ledger_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Node tests/test_fact_withdrawal.py::test_l22_a_recorded_withdrawal_is_counted_without_reading_the_ledger_again.
+
+    The ledger's history becomes unreadable right after the withdrawal is written: the call still
+    answers how many facts it withdrew, not -1, which says that nothing was.
+    Red proof: red_proofs.toml#fact-withdrawal-count-reads-the-ledger-again
+    """
+    side = Ledgered("lite", tmp_path, None)
+    _state(side, ("tea", TEA, ()), ("coffee", COFFEE, ("tea",)))
+    write = LiteFactLedger.withdraw_forgotten
+
+    def unreadable(_ledger: LiteFactLedger) -> tuple[Any, ...]:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    def write_then_fail(ledger: LiteFactLedger, **arguments: Any) -> tuple[Any, ...]:
+        written = write(ledger, **arguments)
+        monkeypatch.setattr(LiteFactLedger, "events", property(unreadable))
+        return written
+
+    with monkeypatch.context() as patched:
+        patched.setattr(LiteFactLedger, "withdraw_forgotten", write_then_fail)
+        count = withdraw_memory(side.store, ["coffee"]).facts_withdrawn
+    monkeypatch.undo()
+    assert side.current() == ["tea"]
+    assert count == 1, f"a withdrawal that was written answered {count}"

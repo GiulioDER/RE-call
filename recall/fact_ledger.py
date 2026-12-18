@@ -21,6 +21,7 @@ from uuid import uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
+from recall.fact_events import fact_erasure_lock as fact_erasure_lock
 from recall.fact_ledger_local import (
     SQLITE_FACT_LEDGER_DDL as SQLITE_FACT_LEDGER_DDL,
     SQLITE_FACT_LEDGER_TRIGGERS as SQLITE_FACT_LEDGER_TRIGGERS,
@@ -44,6 +45,7 @@ from recall.fact_ledger_records import (
     refuse_erased_event,
 )
 from recall.fact_projection import (
+    RetractionPlan,
     plan_retractions as plan_retractions,
     plan_withdrawals as plan_withdrawals,
 )
@@ -89,12 +91,6 @@ def fact_key_lock(tenant_id: str, key: str) -> str:
 def fact_request_lock(tenant_id: str, request_id: str) -> str:
     """The advisory lock string a PostgreSQL writer of request `request_id` holds (`lock_fact_request`)."""
     return f"fact-request\x1f{tenant_id}\x1f{request_id}"
-
-
-def fact_erasure_lock(tenant_id: str) -> str:
-    """The advisory lock string that orders a tenant's fact applications against its erasures
-    (`PostgresFactLedger.erasure_lock`)."""
-    return f"fact-erasure\x1f{tenant_id}"
 
 
 def fact_current_lock(tenant_id: str) -> str:
@@ -604,10 +600,13 @@ class PostgresFactLedger:
         self, *, tenant_id: str, touched: Callable[[EvidenceCard], bool],
         gone: Callable[[EvidenceCard], bool], writer: str = RETRACTION_WRITER,
         now: datetime | None = None, decision_code: str = DecisionCode.SOURCE_FORGOTTEN,
+        plans: list[RetractionPlan] | None = None,
     ) -> tuple[FactEvent, ...]:
         """Append a `retracted` event for each assertion `plan_retractions` selects; return them.
 
-        `decision_code` is one of `RETRACTION_CODES`: why the evidence is gone for good.
+        `decision_code` is one of `RETRACTION_CODES`: why the evidence is gone for good. `plans`,
+        when given, receives the plan the returned retractions were written from
+        (`recall.fact_projection.retracted_facts` counts with it).
 
         The plan is made twice: once to learn which conflict keys to lock, and again under those
         keys' advisory locks (the ones `apply_assertion` takes), so an application of a locked key
@@ -622,12 +621,15 @@ class PostgresFactLedger:
             raise ValueError(f"{decision_code!r} is not a retraction code")
         moment = _as_utc(now or datetime.now(UTC))
         with self._connections.borrow() as conn, conn.transaction():
-            first = plan_retractions(self._events(conn), touched=touched, gone=gone)
+            first = plan_retractions(self._events(conn), touched=touched, gone=gone).assertions
             if not first:
                 return ()
             lock_fact_keys(conn, self.tenant_id, _planned_keys(first))
+            plan = plan_retractions(self._events(conn), touched=touched, gone=gone)
+            if plans is not None:
+                plans.append(plan)
             written: list[FactEvent] = []
-            for assertion in plan_retractions(self._events(conn), touched=touched, gone=gone):
+            for assertion in plan.assertions:
                 event_id, request_id = retraction_ids(self.tenant_id, assertion)
                 written.append(self._insert(
                     conn, event_id=event_id, event_type="retracted",

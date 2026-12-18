@@ -25,16 +25,20 @@ def _needs_original(value: Any) -> bool:
     return False
 
 
+def _spelling(payload: Mapping[str, Any]) -> str:
+    # Apply JSON's key coercion before sorting: Python facts can contain mixed
+    # integer/string keys, while JSONB and the identity canonicalizers use strings.
+    normalized = json.loads(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+    return json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
 def encode_jsonb(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Add the original numeric spelling only to payloads JSONB would alter."""
     if _ORIGINAL in payload:
         raise ValueError("reserved provenance storage field")
     result = dict(payload)
     if _needs_original(payload):
-        # Apply JSON's key coercion before sorting: Python facts can contain mixed
-        # integer/string keys, while JSONB and the identity canonicalizers use strings.
-        normalized = json.loads(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
-        result[_ORIGINAL] = json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        result[_ORIGINAL] = _spelling(payload)
     return result
 
 
@@ -62,3 +66,18 @@ def decode_jsonb(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     if not isinstance(original, dict) or not _same(original, stored):
         raise ValueError("provenance storage companion mismatch")
     return original
+
+
+def encode_jsonb_value(value: Any) -> Any:
+    """`value`, any JSON value, as JSONB keeps it without loss: itself, or wrapped with its
+    original spelling when JSONB would alter it or a reader would take it for a wrapped one."""
+    if not (_needs_original(value) or (isinstance(value, Mapping) and _ORIGINAL in value)):
+        return value
+    return {"value": value, _ORIGINAL: _spelling({"value": value})}
+
+
+def decode_jsonb_value(stored: Any) -> Any:
+    """The value `encode_jsonb_value` was given."""
+    if isinstance(stored, Mapping) and stored.keys() == {"value", _ORIGINAL}:
+        return decode_jsonb(stored)["value"]
+    return stored

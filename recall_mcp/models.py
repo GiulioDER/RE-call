@@ -593,9 +593,9 @@ class ForgetResult(BaseModel):
     )
     facts_retracted: int = Field(
         default=0,
-        description="Facts in the fact ledger retracted because every piece of their evidence "
-        "was in these (or earlier forgotten) sources; recall_current_facts no longer lists them. "
-        "A fact with evidence in a memo that survives stays. -1 means the retraction FAILED and "
+        description="Facts the retraction took off the fact ledger's listing for every date: no "
+        "remaining memo supports a statement of them still in force. A value another value had "
+        "replaced everywhere is retracted but not counted. -1 means the retraction FAILED and "
         "this forget must be re-run with the same source names.",
     )
     facts_redacted: int = Field(
@@ -634,9 +634,9 @@ class WithdrawResult(BaseModel):
     )
     facts_withdrawn: int = Field(
         default=0,
-        description="Facts in the fact ledger withdrawn because every piece of their evidence was "
-        "in these sources: no longer listed, and their own supersession effects are undone. "
-        "What they superseded is current again only if no other assertion keeps it retired. -1 means "
+        description="Facts in the fact ledger withdrawn that no remaining memo lists for any date. "
+        "What a withdrawn statement superseded is current again only if no other statement keeps it "
+        "retired. -1 means "
         "the withdrawal FAILED and this withdraw must be re-run with the same source names.",
     )
     facts_redacted: int = Field(

@@ -213,7 +213,8 @@ def live_sources(
 
 
 def current_fact_listing(
-    ledger: Any, tenant_id: str, now: datetime, served: ServedSources | None
+    ledger: Any, tenant_id: str, now: datetime, served: ServedSources | None,
+    latest: dict[str, datetime] | None = None,
 ) -> tuple[tuple[FactEvent, ...], dict[str, tuple[EvidenceCard, ...]]]:
     """The facts in force at `now` and, per fact id, the live cards that cite them.
 
@@ -222,7 +223,8 @@ def current_fact_listing(
     left out every memo that restated a fact (2026-10-21 supersession audit). One snapshot serves
     both halves: the materialized current facts and the listed facts' live assertions where the
     ledger has them (`recall.fact_current`), else the history replayed, else what `current`
-    returns. `served` None reads the ledger alone and counts every card.
+    returns. `served` None reads the ledger alone and counts every card. `latest`, when given, is
+    filled from the same snapshot with when each listed fact was last asserted (`latest_assertions`).
     """
     view = getattr(ledger, "current_view", None)
     if callable(view):
@@ -237,7 +239,32 @@ def current_fact_listing(
             else ledger.current(tenant_id=tenant_id, now=now, served=served)
         )
         history = events
-    return listing_from_current_view(events, history, now, served)
+    events, evidence = listing_from_current_view(events, history, now, served)
+    if latest is not None:
+        latest.update(latest_assertions(events, history, evidence))
+    return events, evidence
+
+
+def latest_assertions(
+    events: Sequence[FactEvent],
+    history: Sequence[FactEvent],
+    evidence: Mapping[str, tuple[EvidenceCard, ...]],
+) -> dict[str, datetime]:
+    """Per fact id of `events`, when a memo that still stands behind it last asserted it.
+
+    Of its current episode (`_current_episode_support`), DUPLICATE ones included. `evidence` is the
+    live cards of each fact (`live_cards`): an assertion none of whose cards is live does not count.
+    """
+    cited = {fact_id: {card.card_id for card in cards} for fact_id, cards in evidence.items()}
+    latest: dict[str, datetime] = {}
+    for event in _current_episode_support(events, history):
+        fact_id = event.fact_id or ""
+        cards = {card.card_id for card in event.evidence_cards}
+        if cards and cards.isdisjoint(cited.get(fact_id, ())):
+            continue
+        moment = _as_utc(event.created_at)
+        latest[fact_id] = max(moment, latest.get(fact_id, moment))
+    return latest
 
 
 def listing_from_current_view(
@@ -257,18 +284,19 @@ def _current_episode_support(
 ) -> tuple[FactEvent, ...]:
     """The assertions each listed fact is in force under, DUPLICATE ones included.
 
-    `events` lists a fact once, under the first assertion in force, and what hides an assertion
-    hides every earlier one of its fact, so the fact's later assertions are in force too. `support`
-    may be a whole history, so one a retraction or withdrawal takes back is left out.
+    `events` holds a fact's first assertion in force, alone (a listing) or beside its later ones (the
+    write gate's candidates). What hides an assertion hides every earlier one of its fact, so those
+    after the first are in force too. `support` may be a whole history, so one a retraction or
+    withdrawal takes back is left out.
     """
     retracted = retracted_keys(support)
-    first = {event.fact_id: event.event_id for event in events}
+    listed = {event.event_id for event in events}
     started: set[str] = set()
     selected: set[str] = set()
     for event in sorted(support, key=lambda row: (_as_utc(row.created_at), row.event_id)):
         if event.event_type != "asserted" or event.fact_id is None:
             continue
-        if event.event_id == first.get(event.fact_id):
+        if event.event_id in listed:
             started.add(event.fact_id)
         if event.fact_id in started and retraction_key(event) not in retracted:
             selected.add(event.event_id)
@@ -280,13 +308,15 @@ def listing_payload(
     evidence: Mapping[str, tuple[EvidenceCard, ...]],
     permitted: Callable[[str], bool] | None = None,
     observations: Sequence[Observation] | None = None,
+    latest: Mapping[str, datetime] = MappingProxyType({}),
 ) -> dict[str, list[dict[str, object]]]:
     """The `facts` and `contested` halves of a current-facts listing, as both surfaces print them.
 
     With `observations` (the tenant's observation rows, `recall.fact_observations`), a fact that
     misfits a live one is listed under `refuted`, with the observations that refuted it, and
     takes no part in `facts` or `contested`; every listed fact carries its key's latest live
-    observations under `observations`.
+    observations under `observations`. `latest` says when each fact was last asserted
+    (`latest_assertions`), which decides what an expired observation still refutes.
 
     A fact lists its memos in `sources` and their cards in `evidence_card_ids`. With `permitted`,
     a memo it refuses is left out of both, and a fact left with no permitted memo is not listed.
@@ -315,7 +345,7 @@ def listing_payload(
     if observations is not None:
         from recall.fact_observations import live, refutations
 
-        refuted = refutations(events, observations)
+        refuted = refutations(events, observations, latest)
         refuted_events = {event.event_id: event for event in events if event.event_id in refuted}
         events = tuple(event for event in events if event.event_id not in refuted)
         by_key: dict[str, list[Observation]] = {}

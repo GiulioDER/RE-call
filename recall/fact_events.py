@@ -14,9 +14,16 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
 from recall.provenance_card_hash import canonical_mapping
-from recall.types import AtomicFact, EvidenceCard
+from recall.types import AtomicFact, EvidenceCard, parse_iso_time
+
+
+def fact_erasure_lock(tenant_id: str) -> str:
+    """The advisory lock string that orders a tenant's fact applications against its erasures
+    (`PostgresFactLedger.erasure_lock`)."""
+    return f"fact-erasure\x1f{tenant_id}"
 
 
 class DecisionCode(StrEnum):
@@ -90,6 +97,31 @@ def _as_utc(value: datetime) -> datetime:
 #: with its successor's value until 2026-12-15.
 FACT_VALUE_EVENT_TYPES = frozenset({"asserted", "rejected", "abstained", "superseded"})
 
+#: The validity keys the marker of a successor a forget erased keeps, each only when the fact had a
+#: value for it: the window bounds what the fact hides (owner decision 2026-12-18). Migration 0043 and
+#: the lite file's trigger admit a marker with none of them or with every one the fact had, each
+#: equal to the fact's own value.
+REDACTED_WINDOW_KEYS = ("valid_from", "valid_until")
+
+#: A fact's validity as the ledger reads it: half-open, ``[valid_from, valid_until)``, either end
+#: None when open. A successor's window decides when it hides what it supersedes.
+FactWindow = tuple[datetime | None, datetime | None]
+
+
+def kept_window(fact: Mapping[str, Any]) -> dict[str, Any]:
+    """The window keys of a stored fact payload that its redaction marker keeps, as the payload spells them."""
+    return {key: fact[key] for key in REDACTED_WINDOW_KEYS if fact.get(key) is not None}
+
+
+def marker_window(marker: Mapping[str, Any]) -> FactWindow | None:
+    """The window a redaction marker kept, or None when it kept none: an open ended fact, every
+    marker but a forget's of a successor whose window is read (`recall.fact_redaction`), and one
+    written before migration 0043, whose window is unknown."""
+    if not any(key in marker for key in REDACTED_WINDOW_KEYS):
+        return None
+    start, end = (parse_iso_time(marker.get(key)) for key in REDACTED_WINDOW_KEYS)
+    return (None if start is None else _as_utc(start)), (None if end is None else _as_utc(end))
+
 
 @dataclass(frozen=True)
 class FactEvent:
@@ -97,8 +129,8 @@ class FactEvent:
 
     `event_type` is one of `asserted` (an application; its `decision_code` is APPLIED, or
     DUPLICATE for a new application of a fact already in force), `superseded` (the receipt of
-    a successor retiring `supersedes_fact_ids`), `retracted` (a forget or gc took every memo the
-    fact rested on), `withdrawn` (the memo behind an assertion was withdrawn as a mistake,
+    a successor retiring `supersedes_fact_ids`), `retracted` (a forget or gc took every memo that
+    assertion cites), `withdrawn` (the memo behind an assertion was withdrawn as a mistake,
     so that assertion is taken back), `rejected` and `abstained` (refusals, coded by
     `decision_code`). `lease_token` is set only on an event an outbox `claim` handed out, and
     names that lease.
@@ -125,6 +157,9 @@ class FactEvent:
     #: this event's fact value (`recall.fact_redaction`): `fact` is then None and `fact_id` the fresh
     #: id the redaction gave it, so its retraction still pairs.
     redaction_id: str | None = None
+    #: The window the redaction marker kept (`marker_window`), so an erased successor still hides
+    #: only inside it; None when `fact` is set or the marker kept none.
+    redacted_window: FactWindow | None = None
 
 
 def refuse_foreign_cards(

@@ -313,3 +313,55 @@ def test_gc_holds_generation_source_publication_until_the_retraction_finishes(
 
     assert _gc(manager) == (first,)
     assert manager.last_gc_facts_retracted == 1
+
+
+def test_gc_of_a_replaced_value_counts_no_fact_and_keeps_it_off_the_list(
+    three: tuple[Any, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The collected generation holds the memo that states the door code and one that repeats it, and a
+    memo of another generation replaced the code before gc ran. gc changes no listing and counts no
+    fact, with no read of the ledger after its retraction; withdrawing the replacement then lists no
+    code.
+    Red proof: red_proofs.toml#fact-retraction-gc-counts-a-replaced-value,
+    red_proofs.toml#fact-retraction-leaves-a-replaced-application
+    """
+    from dataclasses import replace
+
+    from recall.fact_ledger import PostgresFactLedger
+    from recall.provenance_cards import PostgresEvidenceCardStore
+    from tests.conftest import TEST_DSN
+
+    manager, first = three
+    cards = PostgresEvidenceCardStore(TEST_DSN, tenant_id=manager.tenant_id)
+
+    def state(fact: Any, generation: str, source: str, links: tuple[str, ...] = ()) -> str:
+        card = evidence_card(
+            fact, tenant=manager.tenant_id, generation=generation, chunk=f"chunk-{source}", source=source, links=links
+        )
+        cards.put((card,))
+        return str(ProvenanceController(
+            tenant_id=manager.tenant_id, generation_id=generation, cards=cards, ledger=_ledger(manager),
+            source_digest_for=lambda _card: "digest", now=lambda: NOW, writer="gc-test",
+        ).apply_fact(FactApplicationRequest(fact, (card.card_id,), f"r-{source}")).code)
+
+    changed = replace(DOOR, object="9999")
+    assert state(DOOR, first, "repeat.md") == DecisionCode.DUPLICATE
+    assert state(changed, "legacy-generation", "changed.md", ("repeat.md",)) == DecisionCode.APPLIED
+    assert _bare_current(manager) == ["9999"]
+    retract = PostgresFactLedger.retract_forgotten
+
+    def then_unreadable(ledger: PostgresFactLedger, **arguments: Any) -> Any:
+        written = retract(ledger, **arguments)
+        patched.setattr(PostgresFactLedger, "events", None)
+        return written
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PostgresFactLedger, "retract_forgotten", then_unreadable)
+        assert _gc(manager) == (first,)
+    assert _bare_current(manager) == ["9999"]
+    assert "retracted" in [event.event_type for event in _ledger(manager).events]
+    assert manager.last_gc_facts_retracted == 0, f"no fact left the list: {manager.last_gc_facts_retracted}"
+    _ledger(manager).withdraw_forgotten(
+        tenant_id=manager.tenant_id, touched=lambda card: card.source == "changed.md", gone=lambda _card: True
+    )
+    assert _bare_current(manager) == [], f"gc left a value no generation's memo states: {_bare_current(manager)}"

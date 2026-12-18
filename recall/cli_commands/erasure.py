@@ -7,6 +7,7 @@ import os
 from typing import TYPE_CHECKING, NamedTuple
 
 from recall.backends import lite_route_refusal, open_legacy_store
+from recall.cli_commands import PG_DEAD_ROW_VERSIONS
 from recall.cli_commands._shared import _make_embedder, _runtime_route, _typed_and_shell_embedder
 from recall.control_plane import ControlPlane
 from recall.lite import LiteStoreError, is_lite_dsn, lite_dsn_path
@@ -91,16 +92,11 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
     with forget_store as store:
         store.check_schema()
         requested = _requested_sources(args.sources, command, security_policy, security_context)
-        found = (
-            _resolve_on_generations(gen_store, requested, withdraw=withdraw)
-            if gen_store is not None
-            else _resolve_on_legacy_table(store, requested, withdraw=withdraw)
-        )
+        found = _resolve(store, requested, withdraw=withdraw, generation_route=gen_store is not None)
         if security_policy is not None and found.targets:
             assert security_context is not None
             _authorize_targets(
-                store, gen_store, command, requested, found, security_policy, security_context,
-                withdraw=withdraw,
+                store, command, requested, found, security_policy, security_context, withdraw=withdraw
             )
         try:
             refuse_ambiguous_names(found.resolved, found.targets)
@@ -128,8 +124,8 @@ def _refuse_before_opening(
         return _check_lite_forget_target(args.dsn, args.tenant, command)
     if getattr(args, "vacuum", False):
         raise SystemExit(
-            f"{command}: --vacuum applies to a lite store; on PostgreSQL, VACUUM the fact tables "
-            "yourself (dead row versions stay until it runs); nothing deleted"
+            f"{command}: --vacuum applies to a lite store; on PostgreSQL, {PG_DEAD_ROW_VERSIONS}; "
+            "nothing deleted"
         )
     return None
 
@@ -180,67 +176,35 @@ def _requested_sources(
     return requested
 
 
-def _resolve_on_generations(
-    gen_store: GenerationStore, requested: list[str], *, withdraw: bool
+def _resolve(
+    store: PgVectorStore, requested: list[str], *, withdraw: bool, generation_route: bool
 ) -> _Resolution:
-    """The requested names the corpus contains, on the generation route."""
-    # Widen the existence check, do not drop it, and ask the right question.
-    # `source_content_hashes()` is scoped to ONE generation, so FILTERING on it
-    # called a source that had left the active generation "not found" and left it
-    # with its rows and no tombstone. But no check at all is not the answer either:
-    # forgetting a never-indexed URI writes a permanent tombstone (nothing deletes
-    # one, and `build()` skips every manifest entry it matches), so a typo would
-    # irreversibly bar that URI. The question is "does the corpus contain this",
-    # which the MANIFEST answers and chunk rows do not: an object that chunks to
-    # nothing is built as `empty_objects` and writes no row, yet is unquestionably
-    # part of the corpus and must be erasable.
-    # Scoped to `requested`, and the SAME call the MCP surface makes. Asking the
-    # wholesale question here instead put the two surfaces on separate copies of
-    # the live-state list, and only this one was pinned by a test.
-    known = (
-        gen_store.sources_in_any_generation(requested)
-        | gen_store.manifest_uris_matching(list(requested))
-        | gen_store.sources_in_legacy_table(requested)
-    )
-    if withdraw:
-        # A memo every generation lost (forgotten, or left out of a promotion) is still
-        # withdrawable by the name its record keeps.
-        known |= set(gen_store.recorded_sources_for_identifiers(list(requested)))
-    targets = [s for s in requested if s in known]
-    unseen = [s for s in requested if s not in known]
-    return _Resolution(
-        resolved={s: [s] for s in targets},
-        targets=targets,
-        unseen=unseen,
-        unseen_note=(
-            "not present in any generation, manifest, or the adopted v0.8 table, so "
-            f"NOT erased and NOT tombstoned (check for typos): {', '.join(unseen)}"
-        ),
-    )
+    """The requested names the tenant holds, by any name RE-call shows for them.
 
-
-def _resolve_on_legacy_table(
-    store: PgVectorStore, requested: list[str], *, withdraw: bool
-) -> _Resolution:
-    """The requested names the tenant's v0.8 table (or lite file) holds, by any name it shows."""
+    The preview asks the resolution the erasure acts on, so a name a search hit or `recall
+    provenance current` shows (a memo's `file`) is found by both, on every route. On the
+    generation route it covers every generation, the manifests and the adopted v0.8 table.
+    """
     from recall_mcp.lifecycle import resolve_erasure_sources
 
-    # The v0.8 table has no generations, so the probe covers everything the tenant owns
-    # and an absent name really is a typo. The preview asks the resolution the erasure
-    # below acts on, so a name a search hit shows (its `file`) is found by both.
     resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)
     unseen = [s for s in requested if s not in resolved]
+    note = (
+        "not present in any generation, manifest, or the adopted v0.8 table, so "
+        "NOT erased and NOT tombstoned (check for typos)"
+        if generation_route
+        else "not found (check for typos)"
+    )
     return _Resolution(
         resolved=resolved,
         targets=[s for s in requested if s in resolved],
         unseen=unseen,
-        unseen_note=f"not found (check for typos): {', '.join(unseen)}",
+        unseen_note=f"{note}: {', '.join(unseen)}",
     )
 
 
 def _authorize_targets(
     store: PgVectorStore,
-    gen_store: GenerationStore | None,
     command: str,
     requested: list[str],
     found: _Resolution,
@@ -252,27 +216,17 @@ def _authorize_targets(
     """Refuse the erasure if the policy denies any name a found source is known by."""
     from recall_mcp.lifecycle import ErasureNotAuthorized, authorize_erasure_sources
 
-    targets = found.targets
-    if gen_store is None:
-        erasable = sorted({source for name in targets for source in found.resolved[name]})
-        try:
-            authorize_erasure_sources(
-                store, None, erasable, security_policy, security_context,
-                withdraw=withdraw, requested=requested,
-            )
-        except ErasureNotAuthorized as exc:
-            reason = str(exc)
-            if exc.denied_subjects:
-                reason = "source authorization denied for " + ", ".join(exc.denied_subjects)
-            raise SystemExit(f"{command}: {reason}; nothing deleted") from None
-    else:
-        subjects = store.erasure_subjects(targets, recorded=withdraw)
-        denied = sorted({
-            name for source in targets for name in subjects.get(source, ())
-            if not security_policy.decide(name, security_context).allowed
-        })
-        if denied:
-            raise SystemExit(f"{command}: source authorization denied for " + ", ".join(denied))
+    erasable = sorted({source for name in found.targets for source in found.resolved[name]})
+    try:
+        authorize_erasure_sources(
+            store, None, erasable, security_policy, security_context,
+            withdraw=withdraw, requested=requested,
+        )
+    except ErasureNotAuthorized as exc:
+        reason = str(exc)
+        if exc.denied_subjects:
+            reason = "source authorization denied for " + ", ".join(exc.denied_subjects)
+        raise SystemExit(f"{command}: {reason}; nothing deleted") from None
 
 
 def _print_preview(command: str, found: _Resolution, *, generation_route: bool) -> None:
@@ -323,22 +277,32 @@ def _erase(
     if names:
         # Imported here, not at module top: it pulls in pydantic, which every `recall
         # index` and `recall search` otherwise paid for at startup without using it.
-        from recall_mcp.lifecycle import forget_memory, withdraw_memory
+        from recall_mcp.lifecycle import _restate_after_withdrawal, forget_memory, withdraw_memory
 
         control_plane = ControlPlane(args.dsn) if generation_route else None
-        remove = withdraw_memory if withdraw else forget_memory
+        withdrew: list[bool] = []
         try:
-            result = remove(
-                store, names, control_plane=control_plane,
-                security_policy=security_policy, security_context=security_context,
-                embedder=embedder,
-            )
+            if withdraw:
+                withdrawn = withdraw_memory(
+                    store, names, control_plane=control_plane,
+                    security_policy=security_policy, security_context=security_context,
+                    embedder=embedder, withdrew=withdrew if lite_meta is not None else None,
+                )
+                message, upkeep = withdrawn.message, lite_meta is not None and withdrawn.chunks_removed
+            else:
+                forgotten = forget_memory(
+                    store, names, control_plane=control_plane,
+                    security_policy=security_policy, security_context=security_context,
+                    embedder=embedder,
+                )
+                message, upkeep = forgotten.message, lite_meta is not None and forgotten.chunks_removed
         except ErasurePreflightRefused as exc:
             raise SystemExit(f"{command}: {exc}; nothing deleted") from None
-        message = result.message
         try:
-            if lite_meta is not None and result.chunks_removed:
-                message = _lite_erasure_upkeep(args, lite_meta, store, message)
+            if upkeep and lite_meta is not None:
+                message = _lite_erasure_upkeep(args, lite_meta, store, message, restate=any(withdrew))
+            elif any(withdrew):
+                message = _restate_after_withdrawal(store, message)
         finally:
             print(message[:1].lower() + message[1:])
     if found.unseen:
@@ -351,22 +315,25 @@ def _erase(
 
 
 def _lite_erasure_upkeep(
-    args: argparse.Namespace, lite_meta: dict[str, str], store: PgVectorStore, message: str,
+    args: argparse.Namespace, lite_meta: dict[str, str], store: PgVectorStore, message: str, *, restate: bool,
 ) -> str:
-    """Try to refit a Lite store after its erasure has committed."""
+    """Try to refit a Lite store after its erasure has committed; with `restate`, record the facts
+    its memos state whether or not the refit runs (`_after_lite_erasure`)."""
     from recall.lite.refresh import profile_mismatch
     from recall_mcp.lifecycle import _after_lite_erasure
 
     restore = profile_mismatch(lite_meta.get("embedder_profile"), os.environ.get("RECALL_EMBED_PROFILE", "").strip())
     if restore is not None:
-        return f"{message} Calibration: stale. {restore}, then run `recall lite refresh`."
+        stale = f"{message} Calibration: stale. {restore}, then run `recall lite refresh`."
+        return _after_lite_erasure(store, None, stale, restate=restate)
     typed, _ = _typed_and_shell_embedder(args)
     spec = typed or lite_meta.get("embedder_spec") or str(args.embedder)
     try:
         embedder = _make_embedder(spec)
     except SystemExit:
-        return f"{message} Lite upkeep could not initialize the embedder. Run `recall lite refresh`."
-    return _after_lite_erasure(store, embedder, message)
+        failed = f"{message} Lite upkeep could not initialize the embedder. Run `recall lite refresh`."
+        return _after_lite_erasure(store, None, failed, restate=restate)
+    return _after_lite_erasure(store, embedder, message, restate=restate)
 
 
 def _register_forget(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -391,7 +358,7 @@ def _register_forget(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
             "file was deleted from disk, and pruned by the next index, counts as surviving: its "
             "fact is hidden until the file comes back, unless this forget names that memo too "
             "(a memo pruned before 0.15.0 left no record and counts as forgotten). On a lite store the freed bytes are zeroed in the "
-            "file and its write-ahead log; PostgreSQL keeps dead row versions until VACUUM, and its "
+            f"file and its write-ahead log; on PostgreSQL, {PG_DEAD_ROW_VERSIONS}, and PostgreSQL's "
             "WAL, replicas and backups are the operator's to manage. Whatever a forgotten memo "
             "superseded stays retired: to give it back, because the memo was a mistake, use "
             "`recall withdraw`."

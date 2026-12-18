@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -13,13 +15,32 @@ import psycopg
 import pytest
 
 from recall import fact_observations
+from recall.fact_ledger import PostgresFactLedger
 from recall.fact_observations import Observation, PostgresObservationStore, new_observation_id, removal
 from recall.fact_probes import Probe, ProbeError
+from recall.provenance_controller import DecisionCode
 from recall.schema import controller_grants, serving_grants
 from recall.store import PgVectorStore
+from recall.types import AtomicFact, FactCardinality
 from recall_mcp import provenance
 from tests.conftest import TEST_DSN, requires_db
+from tests.lite_cli_support import run_cli
 from tests.test_fact_current_postgres import role
+from tests.test_fact_observations import (
+    CLAIMED_AGAIN,
+    LOSSES,
+    LOST_CLAIM,
+    LOST_SECOND_APPLICATION,
+    OTHER_TEXTS,
+    RESPELLED,
+    Env,
+    claimed_again_after_expiry,
+    judged,
+    lost_claim,
+    lost_second_application,
+    restated_before_the_expiry,
+    spelled,
+)
 
 pytestmark = requires_db
 
@@ -45,6 +66,176 @@ def test_rows_round_trip_by_key_and_tenant() -> None:
     assert table.rows(first.key) == (first,)
     assert len(table.rows()) == 2
     assert PostgresObservationStore(TEST_DSN, tenant_id=f"obs-{uuid4().hex}").rows() == ()
+
+
+@pytest.mark.parametrize("text", ["active", "2.4.1", pytest.param("", id="empty"), "true", "null", "5432", "3.10"])
+def test_a_text_value_reads_back_as_the_same_text(text: str) -> None:
+    """red_proofs.toml#observation-text-value-decoded-twice"""
+    tenant = f"obs-{uuid4().hex}"
+    table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+    first = table.append(observed(tenant, text))
+    rows: object = None
+    try:
+        rows = table.rows()
+    except ValueError as error:
+        rows = error
+    assert rows == (first,)
+
+
+def test_the_cli_lists_and_removes_an_observation_of_a_text_value() -> None:
+    """red_proofs.toml#observation-text-value-decoded-twice"""
+    tenant = f"obs-{uuid4().hex}"
+    first = PostgresObservationStore(TEST_DSN, tenant_id=tenant).append(observed(tenant, "active"))
+    command = ["--dsn", TEST_DSN, "--tenant", tenant, "observations"]
+    listed = run_cli([*command, "list"])
+    assert "RAISED" not in listed
+    assert [(row["value"], row["live"]) for row in json.loads(listed)["observations"]] == [("active", True)]
+    removed = run_cli([*command, "remove", first.observation_id])
+    assert "RAISED" not in removed
+    assert json.loads(removed)["removed"] == first.observation_id
+    assert [row["live"] for row in json.loads(run_cli([*command, "list"]))["observations"]] == [False, False]
+
+
+@pytest.mark.parametrize("cardinality", ["set", "event"])
+def test_a_claim_that_declares_itself_multi_valued_is_still_judged(cardinality: FactCardinality) -> None:
+    """red_proofs.toml#observation-claim-declares-itself-unjudged"""
+    tenant = f"obs-{uuid4().hex}"
+    env = Env(PostgresFactLedger(TEST_DSN, tenant_id=tenant), tenant)
+    table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+    claim = AtomicFact("ops", "billing service", "port", 9999, {"env": "prod"}, cardinality=cardinality)
+    email = AtomicFact("ops", "billing service", "email", "a@example.test", {"env": "prod"})
+    assert env.apply(claim, "m1.md", "r1").code == DecisionCode.APPLIED
+    table.append(observed(tenant, 5432))
+    table.append(observed(tenant, "b@example.test", predicate="email"))
+    env.observations.extend(table.rows())
+    later = env.apply(replace(claim, object=9998), "m2.md", "r2").code
+    assert env.apply(email, "m3.md", "r3").code == DecisionCode.APPLIED
+    listing = env.listing()
+    served, refuted = ([row["fact"]["object"] for row in listing[half]] for half in ("facts", "refuted"))
+    assert (later, served, refuted) == (DecisionCode.CONTRADICTS_OBSERVATION, ["a@example.test"], [9999])
+
+
+@pytest.mark.parametrize(("claimed", "measured"), OTHER_TEXTS)
+def test_a_text_fact_is_refuted_by_another_measured_text(claimed: str, measured: str) -> None:
+    """red_proofs.toml#observation-texts-compared-as-numbers"""
+    tenant = f"obs-{uuid4().hex}"
+    env = Env(PostgresFactLedger(TEST_DSN, tenant_id=tenant), tenant)
+    table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+    claim = AtomicFact("ops", "billing service", "port", claimed, {"env": "prod"})
+    assert judged(env, table, claim, observed(tenant, measured)) == ([], [claimed], True)
+
+
+@pytest.mark.parametrize(("claimed", "measured"), [(5432, "5432"), ("5432", 5432), ("3.10", "3.10")])
+def test_a_number_fits_its_text_and_a_text_fits_itself(claimed: object, measured: object) -> None:
+    """The control of the test above: neither is refuted nor refused."""
+    tenant = f"obs-{uuid4().hex}"
+    env = Env(PostgresFactLedger(TEST_DSN, tenant_id=tenant), tenant)
+    table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+    claim = AtomicFact("ops", "billing service", "port", claimed, {"env": "prod"})
+    assert judged(env, table, claim, observed(tenant, measured)) == ([claimed], [], False)
+
+
+def test_a_long_number_is_served_beside_the_float_measured_for_it() -> None:
+    """red_proofs.toml#observation-long-number-refuted-by-its-float"""
+    tenant = f"obs-{uuid4().hex}"
+    env = Env(PostgresFactLedger(TEST_DSN, tenant_id=tenant), tenant)
+    table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+    text = "0.123456789012345678901"
+    claim = AtomicFact("ops", "billing service", "port", text, {"env": "prod"})
+    assert judged(env, table, claim, observed(tenant, float(text))) == ([text], [], False)
+
+
+@pytest.mark.parametrize(("context", "value"), RESPELLED)
+def test_a_number_jsonb_respells_reads_back_as_it_was_measured(context: dict[str, object], value: object) -> None:
+    """red_proofs.toml#observation-jsonb-companion-not-read
+    red_proofs.toml#observation-jsonb-companion-not-written"""
+    tenant = f"obs-{uuid4().hex}"
+    table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+    measured = table.append(replace(observed(tenant, value), context=context))
+    taken_back = table.append(removal(measured, writer="cli", now=NOW + timedelta(minutes=1)))
+    assert spelled(table.rows(measured.key)) == spelled((measured, taken_back))
+
+
+@pytest.mark.parametrize(("context", "value"), RESPELLED)
+def test_a_number_jsonb_respells_judges_as_it_was_measured(context: dict[str, object], value: object) -> None:
+    """red_proofs.toml#observation-jsonb-companion-not-read
+    red_proofs.toml#observation-jsonb-companion-not-written"""
+    found = []
+    for stated in (9999, value):
+        tenant = f"obs-{uuid4().hex}"
+        env = Env(PostgresFactLedger(TEST_DSN, tenant_id=tenant), tenant)
+        table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+        claim = AtomicFact("ops", "billing service", "port", stated, context)
+        found.append(judged(env, table, claim, replace(observed(tenant, value), context=context)))
+    assert found == [([], [9999], True), ([value], [], False)]
+
+
+@pytest.mark.parametrize("real", [
+    pytest.param({"__recall_json": '{"value":{"a":1}}', "value": {"a": 1}}, id="whole-wrapper"),
+    pytest.param({"__recall_json": "{}", "value": 1}, id="mismatched-wrapper"),
+    pytest.param({"__recall_json": 5}, id="reserved-name"),
+])
+def test_measured_data_that_looks_like_the_stored_companion_reads_back_whole(real: dict[str, object]) -> None:
+    """red_proofs.toml#observation-jsonb-lookalike-not-wrapped"""
+    tenant = f"obs-{uuid4().hex}"
+    table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+    measured = table.append(replace(observed(tenant, real), context=real))
+    rows: object = None
+    try:
+        rows = spelled(table.rows())
+    except ValueError as error:
+        rows = error
+    assert rows == spelled((measured,))
+
+
+@pytest.mark.parametrize(("value", "stored"), [
+    (5433, "5433"), (2.5, "2.5"), (1e-7, "0.0000001"), ("active", '"active"'), (None, "null"),
+    ([1, 0.0], "[1, 0.0]"), ({"a": [True]}, '{"a": [true]}'),
+], ids=["integer", "fraction", "small", "text", "null", "list", "object"])
+def test_an_ordinary_observation_is_stored_as_plain_json(value: object, stored: str) -> None:
+    """red_proofs.toml#observation-jsonb-ordinary-value-wrapped"""
+    tenant = f"obs-{uuid4().hex}"
+    PostgresObservationStore(TEST_DSN, tenant_id=tenant).append(observed(tenant, value))
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
+        row = conn.execute(
+            "SELECT context::text, value::text FROM recall_fact_observations WHERE tenant_id = %s", (tenant,)
+        ).fetchone()
+    assert row == ('{"env": "prod"}', stored)
+
+
+def test_a_claim_after_the_expiry_establishes_a_refuted_fact_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`red_proofs.toml#observation-listing-judges-the-first-claim`,
+    `red_proofs.toml#observation-gate-judges-the-first-claim`"""
+    tenant = f"obs-{uuid4().hex}"
+    env = Env(PostgresFactLedger(TEST_DSN, tenant_id=tenant), tenant)
+    assert claimed_again_after_expiry(env, monkeypatch) == CLAIMED_AGAIN
+
+
+def test_a_restatement_before_the_expiry_does_not_escape_the_observation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#observation-restatement-escapes"""
+    tenant = f"obs-{uuid4().hex}"
+    env = Env(PostgresFactLedger(TEST_DSN, tenant_id=tenant), tenant)
+    assert restated_before_the_expiry(env, monkeypatch) == ([], [5432])
+
+
+def test_the_gate_protects_a_listed_fact_whose_later_application_lost_its_memo() -> None:
+    """red_proofs.toml#observation-gate-judges-the-last-application"""
+    tenant = f"obs-{uuid4().hex}"
+    env = Env(PostgresFactLedger(TEST_DSN, tenant_id=tenant), tenant)
+    assert lost_second_application(env) == LOST_SECOND_APPLICATION
+
+
+@pytest.mark.parametrize("loss", sorted(LOSSES))
+def test_a_claim_whose_memo_is_gone_does_not_establish_the_fact(
+    make_store: Callable[[int], PgVectorStore], loss: str
+) -> None:
+    """red_proofs.toml#observation-lost-claim-establishes"""
+    tenant = f"obs-{uuid4().hex}"
+    store = PgVectorStore(TEST_DSN, dim=4, table=make_store(4).table, tenant=tenant)
+    ledger = PostgresFactLedger(TEST_DSN, tenant_id=tenant)
+    table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+    assert lost_claim(store, ledger, table, LOSSES[loss]) == LOST_CLAIM
 
 
 def test_the_table_is_append_only_and_a_removal_names_an_observation() -> None:

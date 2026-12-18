@@ -16,17 +16,21 @@ these rewrites and nothing else:
   with it) is erased now or was before.
   A fact with evidence in a memo that survives is not touched, nor is one a memo this forget did
   not name still holds (a memo gc removed: name it in the forget too). Each holding event's
-  payload becomes `{fact_id, redacted, redaction_id}` with a fresh fact id, and its event and
-  request ids, which hash the value, are replaced too; the `retracted`, `withdrawn` and
-  `superseded` events derived from them, and every `supersedes_fact_ids` naming the fact, follow,
-  so a retraction or withdrawal still pairs with its assertion and every projection lists what it
-  listed before.
+  payload becomes `{fact_id, redacted, redaction_id}` with a fresh fact id, plus, on an event a
+  forget erases whose window `recall.fact_projection` reads or may come to read
+  (`windowed_successors`), the fact's own `valid_from` and `valid_until` when it had them
+  (`recall.fact_events.kept_window`), and its event and request ids, which hash the value, are
+  replaced too; the `retracted`, `withdrawn` and `superseded` events derived from them, and every
+  `supersedes_fact_ids` naming the fact, follow, so a retraction or withdrawal still pairs with its
+  assertion and every projection lists what it listed before.
 - RECEIPTS (`recall_idempotency_receipts`) whose result names an erased id or memo are deleted:
   an id anywhere in the result, a memo's name only as a whole JSON string value, so erasing `x.md`
   keeps a receipt that names only `notes/x.md` or `box.md` (owner decision 2026-11-07). A name
   counts only when the name itself is erased: a card erased by its chunk while another root still
   serves its name leaves that name's receipts to the surviving namesake (CCA BUG-002 of run
-  20261106T121445Z).
+  20261106T121445Z). A tenant erase (`recall provenance erase`) deletes every receipt of the
+  tenant instead, on both backends, but only when it rewrites something: an erase that finds
+  nothing left to rewrite deletes none.
 - The MATERIALIZED CURRENT FACTS (`recall.fact_current`, migration 0030) are rebuilt from the
   rewritten ledger in the same transaction. A read would replay rather than trust rows naming
   ids that no longer resolve, so this is not about answers: those old ids hash the erased values,
@@ -39,9 +43,20 @@ these rewrites and nothing else:
   error can quote another's value, and nothing can tell which does (owner decision 2026-12-17).
 
 What stays is the shape of the history: event types, writers, decision codes, times, the memo
-names, and one `recall_fact_redactions` row per redaction. What this cannot reach is disclosed in
-`docs/PRODUCTION.md`: PostgreSQL's dead tuples until VACUUM, its WAL, replicas and backups, and the
-copies other caches hold.
+names, the validity window of each successor a forget erased, and one `recall_fact_redactions` row
+per redaction. That window stays because it bounds what the fact, as a successor, hides: without it
+an erased successor dated from next quarter hid its predecessor at every instant, so a forget
+changed what was current today (owner decision 2026-12-18). A DUPLICATE of such a successor keeps it
+too, because it takes the successor's place if that is withdrawn later, when no value is left to
+read the window from. A forget writes no window for a fact that supersedes nothing, a refusal, an
+abstention or a successor already withdrawn. A successor withdrawn after a forget erased it keeps
+the window on its marker, which nothing reads any more, until a tenant erase. A tenant erase keeps
+none anywhere: it erases every value, so no fact is left for a window to bound, and it rewrites each
+marker an earlier forget left with a window to the bare marker, keeping its fact id. A marker
+written before migration 0043 (lite: before the version that ships it) has no window, which cannot
+be recovered: that erased fact still hides what it superseded at every instant. What this
+cannot reach, and what removes PostgreSQL's dead row versions, is stated in the "Data erasure" row
+of `docs/PRODUCTION.md`.
 
 Ids come from `secrets.token_hex`; `plan_redaction` takes the generator so a test can fix it.
 """
@@ -53,9 +68,10 @@ import json
 import secrets
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from recall.fact_events import FACT_VALUE_EVENT_TYPES
+from recall.fact_events import FACT_VALUE_EVENT_TYPES, FactEvent, kept_window
 from recall.fact_ledger import (
     FACT_LEDGER_TABLE,
     PostgresMaterializationOutbox,
@@ -66,8 +82,11 @@ from recall.fact_ledger import (
 from recall.fact_ledger_records import (
     FACT_REDACTIONS_TABLE,
     SQLITE_OUTBOX_TRIGGERS,
+    _decode_fact,
+    _stored_marker_window,
     sqlite_holds_queued,
 )
+from recall.fact_projection import windowed_successors
 from recall.observability import get_logger
 from recall.provenance_controller import (
     RETRACTION_REQUEST_PREFIX,
@@ -79,7 +98,7 @@ from recall.provenance_controller import (
     supersession_ids,
 )
 from recall.schema import FACT_REDACTION_FUNCTION
-from recall.types import AtomicFact, is_redaction_marker
+from recall.types import AtomicFact, fact_redaction_marker, is_redaction_marker
 
 if TYPE_CHECKING:
     import sqlite3
@@ -99,6 +118,8 @@ REASONS = frozenset({"forget", "tenant_erase"})
 #: `withdrawal_ids`), so both follow a renamed assertion.
 _NAMING_PREFIXES = {"retracted": RETRACTION_REQUEST_PREFIX, "withdrawn": WITHDRAWAL_REQUEST_PREFIX}
 
+_NO_TIME = datetime.min.replace(tzinfo=UTC)
+
 
 def _token() -> str:
     return secrets.token_hex(16)
@@ -116,6 +137,7 @@ class LedgerRow:
     evidence_cards: list[dict[str, Any]]
     supersedes_fact_ids: list[str]
     request_id: str
+    decision_code: str
 
 
 @dataclass(frozen=True)
@@ -179,7 +201,7 @@ class RedactionReport:
 
 
 def redacted_fact(fact_id: str, redaction_id: str) -> dict[str, Any]:
-    return {"fact_id": fact_id, "redacted": True, "redaction_id": redaction_id}
+    return fact_redaction_marker(fact_id, redaction_id)
 
 
 def redacted_card(card: Mapping[str, Any], card_id: str, redaction_id: str) -> dict[str, Any]:
@@ -193,11 +215,12 @@ def redacted_card(card: Mapping[str, Any], card_id: str, redaction_id: str) -> d
     }
 
 
-def _value_id(row: LedgerRow) -> str | None:
-    """The id readers give a stored fact (`recall.fact_ledger._decode_fact`), recomputed."""
+def _value(row: LedgerRow) -> tuple[AtomicFact, str] | None:
+    """A stored fact and the id readers give it (`recall.fact_ledger._decode_fact`), recomputed."""
     if row.fact is None or is_redaction_marker(row.fact):
         return None
-    return fact_identity(AtomicFact.from_payload(row.fact))
+    fact = AtomicFact.from_payload(row.fact)
+    return fact, fact_identity(fact)
 
 
 def _name_needles(names: Iterable[str]) -> set[str]:
@@ -248,8 +271,12 @@ def plan_redaction(
         name_gone=name_gone,
     )
     cards_now, names, table = rule.erased_cards(rows, stored_cards)
-    holders, erased_facts = _erased_values(rows, cards_now, everything=everything)
-    ids = _IdMap.mint(tenant_id, token, erased_facts=erased_facts, cards_now=cards_now, holders=holders)
+    holders, erased_facts, values = _erased_values(rows, cards_now, everything=everything)
+    ids = _IdMap.mint(
+        tenant_id, token, erased_facts=erased_facts, cards_now=cards_now, holders=holders,
+        windowed=_successor_events(tenant_id, rows, values) if erased_facts and not everything else frozenset(),
+        bare_markers=everything,
+    )
     events = ids.rewrites(rows, redaction_id)
     cards_out = tuple(
         CardRewrite(card_id, ids.card_map[card_id], redacted_card(card, ids.card_map[card_id], redaction_id))
@@ -323,14 +350,16 @@ class _CardRule:
 
 def _erased_values(
     rows: Sequence[LedgerRow], cards_now: set[str], *, everything: bool,
-) -> tuple[dict[str, list[LedgerRow]], list[str]]:
-    """The events holding each value, and the values erased: every value with `everything`, else
-    one with cards, each erased now or before."""
+) -> tuple[dict[str, list[LedgerRow]], list[str], dict[str, tuple[AtomicFact, str]]]:
+    """The events holding each value, the values erased (every value with `everything`, else one
+    with cards, each erased now or before), and each holding event's decoded fact and its id."""
     holders: dict[str, list[LedgerRow]] = {}
+    values: dict[str, tuple[AtomicFact, str]] = {}
     for row in rows:
-        value = _value_id(row) if row.event_type in FACT_VALUE_EVENT_TYPES else None
-        if value is not None:
-            holders.setdefault(value, []).append(row)
+        held = _value(row) if row.event_type in FACT_VALUE_EVENT_TYPES else None
+        if held is not None:
+            values[row.event_id] = held
+            holders.setdefault(held[1], []).append(row)
     erased_facts: list[str] = []
     for value, group in holders.items():
         cards = [card for row in group for card in row.evidence_cards]
@@ -339,7 +368,29 @@ def _erased_values(
             and all(is_redaction_marker(card) or str(card.get("card_id")) in cards_now for card in cards)
         ):
             erased_facts.append(value)
-    return holders, erased_facts
+    return holders, erased_facts, values
+
+
+def _successor_events(
+    tenant_id: str, rows: Sequence[LedgerRow], values: Mapping[str, tuple[AtomicFact, str]],
+) -> frozenset[str]:
+    """The events whose window a projection reads, or may come to read (`windowed_successors`), over
+    the rows in ledger order, each decoded as the ledger's readers decode it, or taken from `values`
+    (`_erased_values`). The cards, the writer's fields and the time are left empty: none decides which
+    event is read as a successor, and an erase passes a row whose time does not decode
+    (`recall.fact_ledger_records.sqlite_holds_queued`)."""
+    events = []
+    for row in rows:
+        held = values.get(row.event_id)
+        fact, fact_id, redaction_id = (*held, None) if held else _decode_fact(row.fact)
+        events.append(FactEvent(
+            event_id=row.event_id, event_type=row.event_type, tenant_id=tenant_id,
+            generation_id=row.generation_id, fact=fact, fact_id=fact_id, evidence_cards=(),
+            supersedes_fact_ids=tuple(row.supersedes_fact_ids), request_id=row.request_id, writer="",
+            decision_code=row.decision_code, policy_version="", controller_version=0,
+            created_at=_NO_TIME, redaction_id=redaction_id, redacted_window=_stored_marker_window(row.fact),
+        ))
+    return windowed_successors(events)
 
 
 @dataclass(frozen=True)
@@ -354,11 +405,16 @@ class _IdMap:
     holder_value: dict[str, str]
     #: The holding event each `superseded` event's request id names.
     superseded_by: dict[str, str]
+    #: The holding events whose markers keep their fact's window: a forget's successors and their
+    #: DUPLICATEs (owner decision 2026-12-18); none of a tenant erase's.
+    windowed: frozenset[str]
+    #: A tenant erase's: every marker an earlier forget left with a window is rewritten to the bare one.
+    bare_markers: bool
 
     @classmethod
     def mint(
         cls, tenant_id: str, token: Callable[[], str], *, erased_facts: list[str], cards_now: set[str],
-        holders: Mapping[str, list[LedgerRow]],
+        holders: Mapping[str, list[LedgerRow]], windowed: frozenset[str], bare_markers: bool,
     ) -> _IdMap:
         """Ids drawn in a fixed order (values, cards, then each holding event by id), so a fixed
         `token` gives a fixed plan."""
@@ -369,13 +425,14 @@ class _IdMap:
         )
         event_map: dict[str, str] = {}
         request_map: dict[str, str] = {}
-        holder_value: dict[str, str] = {}
+        holder_value = {row.event_id: value for value in fact_map for row in holders[value]}
         for row in holder_rows:
             event_map[row.event_id] = "evt_" + token()
             request_map[row.event_id] = "redacted:" + token()
-            holder_value[row.event_id] = str(_value_id(row))
         superseded_by = {row.request_id + SUPERSESSION_REQUEST_SUFFIX: row.event_id for row in holder_rows}
-        return cls(tenant_id, fact_map, card_map, event_map, request_map, holder_value, superseded_by)
+        return cls(
+            tenant_id, fact_map, card_map, event_map, request_map, holder_value, superseded_by, windowed, bare_markers,
+        )
 
     def new_ids(self, event_id: str, event_type: str, request_id: str) -> tuple[str, str]:
         if event_type == "superseded":
@@ -408,7 +465,12 @@ class _IdMap:
 
     def new_fact(self, event_id: str, fact: Mapping[str, Any] | None, redaction_id: str) -> dict[str, Any] | None:
         if event_id in self.holder_value:
-            return redacted_fact(self.fact_map[self.holder_value[event_id]], redaction_id)
+            window = kept_window(fact or {}) if event_id in self.windowed else {}
+            return redacted_fact(self.fact_map[self.holder_value[event_id]], redaction_id) | window
+        if fact is not None and self.bare_markers and is_redaction_marker(fact) and kept_window(fact):
+            # Its own fact id stays, so its events still pair; the redaction id is this erase's,
+            # the only one the ledger's triggers admit on a marker it writes.
+            return redacted_fact(str(fact["fact_id"]), redaction_id)
         return None if fact is None else dict(fact)
 
     def rewrites(self, rows: Sequence[LedgerRow], redaction_id: str) -> list[EventRewrite]:
@@ -459,18 +521,18 @@ def _json(value: Any) -> str:
 
 _LEDGER_ROW_SQL = (
     "SELECT event_id, event_type, generation_id, fact_id, fact, evidence_cards, "
-    f"supersedes_fact_ids, request_id FROM {FACT_LEDGER_TABLE} WHERE tenant_id = %s "
+    f"supersedes_fact_ids, request_id, decision_code FROM {FACT_LEDGER_TABLE} WHERE tenant_id = %s "
     "ORDER BY created_at, event_id"
 )
 
 
 def _pg_row(row: Sequence[Any]) -> LedgerRow:
-    event_id, event_type, generation_id, fact_id, fact, cards, supersedes, request_id = row
+    event_id, event_type, generation_id, fact_id, fact, cards, supersedes, request_id, code = row
     return LedgerRow(
         event_id=str(event_id), event_type=str(event_type), generation_id=str(generation_id),
         fact_id=None if fact_id is None else str(fact_id), fact=fact,
         evidence_cards=list(cards or []), supersedes_fact_ids=[str(v) for v in supersedes or []],
-        request_id=str(request_id),
+        request_id=str(request_id), decision_code=str(code),
     )
 
 
@@ -547,7 +609,11 @@ class PostgresFactRedactor:
             return [(str(card_id), card) for card_id, card in conn.execute(sql, params).fetchall()]
 
     def preview(self, *, everything: bool = True) -> RedactionReport:
-        """What `redact(everything=...)` would rewrite, writing nothing (`recall provenance erase`)."""
+        """What `redact(everything=...)` would rewrite, writing nothing (`recall provenance erase`).
+
+        A preview does not count receipts: `receipts_deleted` stays 0 whatever the redaction would
+        delete, and a tenant erase that rewrites something deletes every receipt of the tenant.
+        """
         stored = self._stored_cards(None)
         with self._connect(self.dsn) as conn:
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
@@ -571,6 +637,9 @@ class PostgresFactRedactor:
         """Plan and apply one redaction in one transaction. `names` bounds the card-table read to
         the memos `erased` may answer for, and `chunk_ids` adds the cards citing a chunk
         `erased_chunk` may answer for, whatever name they carry (all of them with `everything`).
+        A forget must pass `names`: without `everything`, None reads as no names, so only the
+        cards `chunk_ids` matches are read, and a card citing an erased memo by name is neither
+        planned nor redacted. `LiteFactRedactor.redact` ignores both and reads every card.
         `kept_chunk` exempts a card whose chunk is only pruned (`plan_redaction`)."""
         from psycopg.types.json import Jsonb
 
@@ -584,9 +653,9 @@ class PostgresFactRedactor:
                 self.tenant_id, rows, stored, erased=erased, everything=everything, token=lambda: "0" * 32,
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
-            if first.empty:
-                if everything:  # an erase before 2026-12-15 left the errors beside the markers
-                    _clear_delivery_errors(conn, self.tenant_id, "%s")
+            # A tenant erase goes on with an empty plan: the function deletes the receipts, and an
+            # erase before 2026-12-15 left the delivery errors beside the markers.
+            if first.empty and not everything:
                 return RedactionReport()
             lock_fact_keys(conn, self.tenant_id, conflict_keys(rows, first))
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
@@ -594,9 +663,7 @@ class PostgresFactRedactor:
                 self.tenant_id, rows, stored, erased=erased, everything=everything, token=token,
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
-            if plan.empty:
-                if everything:
-                    _clear_delivery_errors(conn, self.tenant_id, "%s")
+            if plan.empty and not everything:
                 return RedactionReport()
             # The function checks that this plan is a redaction and nothing else, and rebuilds the
             # outbox snapshots from the rows it rewrites (migration 0029).
@@ -671,13 +738,13 @@ BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
 
 
 def _lite_row(row: Sequence[Any]) -> LedgerRow:
-    event_id, event_type, generation_id, fact_id, fact, cards, supersedes, request_id = row
+    event_id, event_type, generation_id, fact_id, fact, cards, supersedes, request_id, code = row
     return LedgerRow(
         event_id=str(event_id), event_type=str(event_type), generation_id=str(generation_id),
         fact_id=None if fact_id is None else str(fact_id),
         fact=json.loads(fact) if fact else None, evidence_cards=list(json.loads(cards or "[]")),
         supersedes_fact_ids=[str(v) for v in json.loads(supersedes or "[]")],
-        request_id=str(request_id),
+        request_id=str(request_id), decision_code=str(code),
     )
 
 
@@ -690,7 +757,7 @@ def _lite_plan_inputs(
     rows = [
         _lite_row(row) for row in read(
             "SELECT event_id, event_type, generation_id, fact_id, fact, evidence_cards, "
-            f"supersedes_fact_ids, request_id FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ? "
+            f"supersedes_fact_ids, request_id, decision_code FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ? "
             "ORDER BY created_at, event_id",
             (tenant_id,),
         )
@@ -736,7 +803,11 @@ class LiteFactRedactor:
         return {str(name) for (name,) in rows if name}
 
     def preview(self, *, everything: bool = True) -> RedactionReport:
-        """What `redact(everything=...)` would rewrite, writing nothing."""
+        """What `redact(everything=...)` would rewrite, writing nothing.
+
+        A preview does not count receipts: `receipts_deleted` stays 0 whatever the redaction would
+        delete, and a tenant erase that rewrites something deletes every receipt of the tenant.
+        """
         rows, cards = _lite_plan_inputs(self._store._metadata_values, self.tenant_id)
         return _preview(plan_redaction(self.tenant_id, rows, cards, erased=None, everything=everything))
 
@@ -749,6 +820,21 @@ class LiteFactRedactor:
         return conn.execute(
             f"SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE tenant_id = ? LIMIT 1", (self.tenant_id,)
         ).fetchone() is not None
+
+    def _delete_receipts(self, conn: sqlite3.Connection, plan: RedactionPlan, *, everything: bool) -> int:
+        """Delete the tenant's receipts, all of them or those naming what `plan` erases; count them."""
+        if not self._has_table(RECEIPTS_TABLE):
+            return 0
+        if everything:
+            return conn.execute(
+                f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ?", (self.tenant_id,)
+            ).rowcount
+        return conn.execute(
+            f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ? AND EXISTS ("
+            "SELECT 1 FROM json_each(?) AS needle "
+            "WHERE length(needle.value) > 0 AND instr(result, needle.value) > 0)",
+            (self.tenant_id, json.dumps(list(plan.needles))),
+        ).rowcount
 
     def _drop_erased_deliveries(
         self, conn: sqlite3.Connection, known: Collection[str] | None, *, clear_errors: bool,
@@ -799,9 +885,9 @@ class LiteFactRedactor:
         name_gone: Callable[[str], bool] | None = None,
         sources: Collection[str] = (),
     ) -> RedactionReport:
-        """`PostgresFactRedactor.redact` on the file, in one write transaction."""
-        from datetime import UTC, datetime
-
+        """`PostgresFactRedactor.redact` on the file, in one write transaction, except that
+        `names` and `chunk_ids` are ignored: the whole card table is read, so a card citing a memo
+        `erased` answers for is redacted whether or not its name was passed."""
         from recall.fact_current import SQLiteTables, rebuild_tables
 
         del names, chunk_ids  # one file: the card table is read whole, there is no second connection
@@ -822,7 +908,8 @@ class LiteFactRedactor:
             if plan.empty:  # an erase by 0.18.0 or earlier left the queued events
                 dropped = self._drop_erased_deliveries(conn, known, clear_errors=everything)
                 conn.execute("DELETE FROM recall_redaction_session")
-                return RedactionReport(deliveries_dropped=dropped)
+                receipts = self._delete_receipts(conn, plan, everything=everything)
+                return RedactionReport(deliveries_dropped=dropped, receipts_deleted=receipts)
             for item in plan.events:
                 changed = conn.execute(
                     f"UPDATE {FACT_LEDGER_TABLE} SET event_id = ?, request_id = ?, fact_id = ?, fact = ?, "
@@ -843,19 +930,7 @@ class LiteFactRedactor:
                 ).rowcount
                 if changed != 1:
                     raise RuntimeError(f"fact redaction target card {card.card_id} is not in this tenant")
-            receipts = 0
-            if self._has_table(RECEIPTS_TABLE):
-                if everything:
-                    receipts = conn.execute(
-                        f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ?", (self.tenant_id,)
-                    ).rowcount
-                else:
-                    receipts = conn.execute(
-                        f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ? AND EXISTS ("
-                        "SELECT 1 FROM json_each(?) AS needle "
-                        "WHERE length(needle.value) > 0 AND instr(result, needle.value) > 0)",
-                        (self.tenant_id, json.dumps(list(plan.needles))),
-                    ).rowcount
+            receipts = self._delete_receipts(conn, plan, everything=everything)
             conn.execute(SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL)
             conn.execute(
                 f"INSERT INTO {FACT_REDACTIONS_TABLE} (redaction_id, tenant_id, reason, writer, "
@@ -863,7 +938,7 @@ class LiteFactRedactor:
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     plan.redaction_id, self.tenant_id, reason, writer, plan.facts, len(plan.events),
-                    len(plan.cards), int(receipts), datetime.now(UTC).isoformat(timespec="microseconds"),
+                    len(plan.cards), receipts, datetime.now(UTC).isoformat(timespec="microseconds"),
                 ),
             )
             dropped = self._drop_erased_deliveries(conn, known, clear_errors=True)
@@ -872,7 +947,7 @@ class LiteFactRedactor:
             rebuild_tables(SQLiteTables(conn, self.tenant_id))
         return RedactionReport(
             facts_redacted=plan.facts, events_rewritten=len(plan.events),
-            cards_redacted=len(plan.cards), receipts_deleted=int(receipts),
+            cards_redacted=len(plan.cards), receipts_deleted=receipts,
             deliveries_dropped=dropped, redaction_id=plan.redaction_id,
         )
 

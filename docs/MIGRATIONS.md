@@ -327,3 +327,63 @@ ledger and the outbox, reads included, until it commits, and needs no new grants
 run `ANALYZE recall_fact_ledger_events, recall_fact_materialization_outbox;` first: 300,000 rows in
 each took 37 s with statistics and more than two minutes without (2026-12-17, one CPU, 1 GB). What a delivery
 already sent out is not called back. After the migration, repeat any forget or erase that failed.
+
+### Migration 0043: An erased fact keeps its validity window
+
+A forget or an erase replaces the value of a fact it erases with a marker. Before this migration the
+marker held only `fact_id`, `redacted` and `redaction_id`, so the fact's validity window was lost.
+An erased successor then hid the fact it superseded at every instant, not only inside its own
+window: a successor dated from next quarter, once forgotten, removed today's value as well.
+
+Migration `0043_redaction_marker_keeps_window.sql` lets the marker a forget writes for an erased
+successor, or for a DUPLICATE that can take its place, keep the fact's own `valid_from` and
+`valid_until`, each only when the fact had a value for it. It replaces the ledger's trigger function
+`recall_fact_ledger_append_only` and `recall_redact_fact_values`, both from migration 0029. The
+trigger admits a kept key only when its value equals the erased fact's own, and the function admits
+only the marker with no window or with the fact's whole window; it also lets `recall provenance
+erase` rewrite a marker that kept a window to the bare marker of the same fact id, and refuses that
+to a forget. The function keeps its owner and its grants, the migration rewrites no row and needs no
+new grants. Apply it before serving a build that ships it: that build refuses a database still at
+0042, so a server does not start and `recall forget` stops before it deletes anything.
+
+Stop every process of an earlier version that writes the database or the lite file before the first
+forget by the new build. An earlier version ignores the window a marker keeps. Any forget it makes
+that erases something rebuilds the tenant's current facts tables, and any fact it applies refiles
+that fact's key, under the old rule, where the erased successor hides its predecessor at every
+instant; the new build then serves those rows. Its `recall provenance erase` also leaves the kept
+window on the marker. Nothing stops an earlier version from opening an upgraded lite file.
+
+If an earlier version wrote after that forget, first make sure every writer runs the new build. Then
+run `recall --serving-dsn <dsn> --tenant <tenant> provenance rebuild` once per tenant. The section on
+migration 0041 gives the lite form of the rebuild, its controller role setting, and the
+`--check --verify` run that finds the tenants whose rows are misfiled.
+
+A tenant erase the older process made may have left kept windows on markers. Only another
+`recall provenance erase --yes` removes them, and it permanently erases every fact value the tenant
+holds, including facts applied since that erase. Repeat it only if the tenant must hold no fact
+values.
+
+A marker written before this migration, or by a forget an earlier version made after it, has no
+window. No rebuild can recover it, because the value it came from is gone. The erased fact still
+hides what it superseded at every instant.
+
+A lite file needs no migration. Its redaction trigger is replaced when a build that ships this
+change next opens its fact tables. From then on its markers can keep the window too. A command that
+only reads the file, such as `recall provenance current`, does not replace it.
+
+### Migration 0044: A tenant erase covers the whole tenant
+
+Migration 0043 lets `recall_redact_fact_values` strip the window a marker kept when the caller gives
+`tenant_erase` as its reason, and took that reason on trust. Migration
+`0044_tenant_erase_covers_tenant.sql` replaces the function so that it checks the result. Once it has
+applied a tenant erase, the tenant must hold no fact value, no evidence card, in the ledger or in the
+card table, and no kept window, and the call must ask for every replay receipt to be deleted.
+Otherwise the function raises `this tenant erase does not cover the tenant` and the whole erase is rolled back. A forget is
+judged as before.
+
+`recall provenance erase --yes` plans a full erase, so it passes the check. Current writers wait for
+it. A process of an earlier version, or a direct SQL session, does not: if it writes a fact or an
+evidence card during the erase, the erase is refused, and you run it again. The check sees only what
+is committed when it runs, so stop such processes before the erase. The migration rewrites no row and needs no new grants. Apply it before serving a
+build that ships it. A lite file needs no migration: its erase reads and writes in one transaction
+and goes through no such function.

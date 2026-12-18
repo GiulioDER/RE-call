@@ -22,6 +22,7 @@ from recall.chunk_records import (
     latest_chunk_records,
     sources_by_name,
 )
+from recall.fact_events import fact_erasure_lock
 from recall.idempotency_receipts import (
     ANY_OPERATION,
     check_receipt_matches,
@@ -45,6 +46,10 @@ class ReceiptsAuditMixin:
         _supersession_scans: int
 
         def _with_retry(self, op: Callable[["psycopg.Connection"], _T]) -> _T: ...
+
+        def _with_read_committed_transaction(
+            self, op: Callable[["psycopg.Connection"], _T]
+        ) -> _T: ...
 
         def _borrowed(self) -> "AbstractContextManager[psycopg.Connection]": ...
 
@@ -306,14 +311,38 @@ class ReceiptsAuditMixin:
         *,
         operation: str = ANY_OPERATION,
         request_fingerprint: str | None = None,
-    ) -> None:
-        """Persist a completed mutation response before any cache response is attempted."""
+        held_ids: Sequence[str] = (),
+    ) -> bool:
+        """Persist a completed mutation response before any cache response is attempted.
+
+        `held_ids` are the fact event and evidence card ids `result` names, which hash a fact's
+        value. An erasure replaces them, so when one is gone, or an erasure is running, nothing is
+        stored and this returns False: a receipt written then would outlive the erasure.
+        """
         if request_fingerprint is None:
             request_fingerprint = ""
         check_result_size(result)
         key_hash = self._operation_receipt_event_id(idempotency_key, operation)
 
-        def _op(conn: "psycopg.Connection") -> None:
+        def _held(conn: "psycopg.Connection") -> bool:
+            locked = conn.execute(
+                "SELECT pg_try_advisory_xact_lock_shared(hashtextextended(%s, 0))",
+                (fact_erasure_lock(self._tenant),),
+            ).fetchone()
+            if locked is None or not locked[0]:
+                return False
+            gone = conn.execute(
+                "SELECT 1 FROM unnest(%s::text[]) AS held(id) WHERE NOT EXISTS ("
+                "SELECT 1 FROM recall_fact_ledger_events WHERE tenant_id = %s AND event_id = held.id) "
+                "AND NOT EXISTS (SELECT 1 FROM recall_evidence_cards WHERE tenant_id = %s AND card_id = held.id) "
+                "LIMIT 1",
+                (list(held_ids), self._tenant, self._tenant),
+            ).fetchone()
+            return gone is None
+
+        def _op(conn: "psycopg.Connection") -> bool:
+            if held_ids and not _held(conn):
+                return False
             conn.execute(
                 "DELETE FROM recall_idempotency_receipts "
                 "WHERE tenant_id = %s AND expires_at <= clock_timestamp()",
@@ -333,5 +362,8 @@ class ReceiptsAuditMixin:
                     IDEMPOTENCY_RECEIPT_RETENTION_SECONDS,
                 ),
             )
+            return True
 
-        self._with_retry(_op)
+        # Read committed, in one transaction: the ids are read after the lock is held, and the lock
+        # is held until the receipt commits.
+        return self._with_read_committed_transaction(_op) if held_ids else self._with_retry(_op)

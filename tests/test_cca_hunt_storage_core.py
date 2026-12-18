@@ -1,5 +1,6 @@
 """Fixes from the CCA hunt over the storage core (run 20261031T190444Z), and two regression
-tests from its follow-up run 20261212T114822Z, in their own section.
+tests from its follow-up run 20261212T114822Z, in their own section. CODE-006 is of run
+20261217T190105Z.
 
 Each test names the finding it covers. Red proof (`python -m cca_checks tautology verify` for the
 P1, a recorded production mutation for the others) is in the docstring of each behaviour test.
@@ -9,9 +10,11 @@ contract, which the pre-fix code also met, so red proof against it does not appl
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import warnings
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import get_args
 
@@ -427,26 +430,115 @@ def _migration_arrays() -> list[tuple[str, ...]]:
     ]
 
 
-def test_redaction_marker_constants_match_migration_0029_and_every_writer() -> None:
-    """CODE-003: REDACTED_CARD_KEYS and REDACTED_FACT_KEYS are the shape 0029 admits and writes.
+def _newest_function_body(name: str) -> str:
+    """The SQL function `name` as the last migration that defines it leaves it, without comments."""
+    for path in sorted((ROOT / "recall" / "migrations" / "sql").glob("*.sql"), reverse=True):
+        sql = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
+        found = re.search(rf"CREATE OR REPLACE FUNCTION {name}\(.*?\n\$\$;", sql, re.DOTALL)
+        if found:
+            return found.group(0)
+    raise AssertionError(f"no migration defines {name}")
+
+
+def _quoted(sql: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"'([^']+)'", sql))
+
+
+def test_redaction_marker_constants_match_the_migrations_and_every_writer() -> None:
+    """CODE-003: REDACTED_CARD_KEYS is the shape migration 0029 admits and writes, and
+    REDACTED_FACT_KEYS the one the ledger trigger of the newest migration (0043) admits.
 
     Red proof (mutation, run 2026-10-31 on the remote test host): adding `"extra": None` to the dict
     `recall.fact_redaction.redacted_card` returns failed this test (1 failed), and restoring it
     passed. The constants and the migration agree at 6eee13d87, so this guards drift.
+    For the payload of a redacted event: red_proofs.toml#redaction-marker-queued-fact-drifts.
     """
+    from recall.fact_events import FactEvent
+    from recall.fact_ledger_records import _fact_payload
     from recall.fact_redaction import redacted_card, redacted_fact
     from recall.types import REDACTED_CARD_KEYS, REDACTED_FACT_KEYS, RedactedEvidenceCard
 
-    arrays = _migration_arrays()
-    assert REDACTED_CARD_KEYS in arrays
-    assert REDACTED_FACT_KEYS in arrays
+    assert REDACTED_CARD_KEYS in _migration_arrays()
+    admitted = re.findall(
+        r"recall_jsonb_sorted_keys\(NEW\.fact[^)]*\)\s*=\s*ARRAY\[([^\]]+)\]",
+        _newest_function_body("recall_fact_ledger_append_only"),
+    )
+    assert [_quoted(keys) for keys in admitted] == [REDACTED_FACT_KEYS]
     assert tuple(sorted(redacted_fact("f", "r"))) == REDACTED_FACT_KEYS
+    event = FactEvent(
+        event_id="e", event_type="asserted", tenant_id="t", generation_id="g", fact=None, fact_id="f",
+        evidence_cards=(), supersedes_fact_ids=(), request_id="q", writer="w", decision_code="APPLIED",
+        policy_version="p", controller_version=1, created_at=datetime(2026, 12, 17, tzinfo=UTC),
+        redaction_id="r",
+    )
+    assert _fact_payload(event) == redacted_fact("f", "r")
     assert tuple(sorted(redacted_card({}, "c", "r"))) == REDACTED_CARD_KEYS
     card = RedactedEvidenceCard(
         card_id="c", generation_id="g", tenant_id="t", source="s.md", redaction_id="r",
         **_card_defaults(),
     )
     assert tuple(sorted(card.to_payload())) == REDACTED_CARD_KEYS
+
+
+def test_the_redacted_fact_marker_is_built_in_one_place() -> None:
+    """CODE-006: one dict literal in `recall/` has the keys of REDACTED_FACT_KEYS.
+
+    Under mutation testing a file is mutmut's rewrite: each mutant of a function sits beside it as
+    `x_<name>__mutmut_N`, and by version the original body as `x_<name>__mutmut_orig`. Mutants are
+    not builders, and counting them failed the mutation job's clean stats run.
+
+    Red proof: red_proofs.toml#redaction-marker-fact-built-twice
+    """
+    from recall.types import REDACTED_FACT_KEYS
+
+    builders = []
+    for path in sorted((ROOT / "recall").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        mutants = {
+            id(node)
+            for func in ast.walk(tree)
+            if isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef)
+            and "__mutmut_" in func.name and not func.name.endswith("__mutmut_orig")
+            for node in ast.walk(func)
+        }
+        builders += [
+            path.relative_to(ROOT).as_posix()
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Dict) and id(node) not in mutants
+            and {key.value if isinstance(key, ast.Constant) else None for key in node.keys} == set(REDACTED_FACT_KEYS)
+        ]
+    assert builders == ["recall/types.py"]
+
+
+def test_redaction_marker_window_keys_match_both_ledgers() -> None:
+    """REDACTED_WINDOW_KEYS are the window keys both PostgreSQL functions and the lite trigger admit.
+
+    Red proof: red_proofs.toml#redaction-marker-window-keys-drift.
+    """
+    from recall.fact_events import REDACTED_WINDOW_KEYS
+    from recall.fact_ledger_local import SQLITE_FACT_LEDGER_DDL
+
+    # Each key beside the key of the erased fact its value must equal.
+    paired = tuple(name for key in REDACTED_WINDOW_KEYS for name in (key, key))
+    copied = r"jsonb_strip_nulls\(\s*jsonb_build_object\(([^()]*)\)\)"
+
+    trigger = _newest_function_body("recall_fact_ledger_append_only")
+    optional = re.findall(r"recall_jsonb_sorted_keys\(NEW\.fact - ARRAY\[([^\]]+)\]\)", trigger)
+    assert [_quoted(keys) for keys in optional] == [REDACTED_WINDOW_KEYS]
+    assert [_quoted(pairs) for pairs in re.findall(copied, trigger)] == [paired]
+
+    function = _newest_function_body("recall_redact_fact_values")
+    assert [_quoted(pairs) for pairs in re.findall(copied, function)] == [paired]
+    stripped = re.findall(r"old_row\.fact \?\| ARRAY\[([^\]]+)\]", function)
+    assert [_quoted(keys) for keys in stripped] == [REDACTED_WINDOW_KEYS]
+    left = re.findall(r"ledger\.fact \?\| ARRAY\[([^\]]+)\]", function)
+    assert [_quoted(keys) for keys in left] == [REDACTED_WINDOW_KEYS]
+
+    lite = re.sub(r"--[^\n]*", "", SQLITE_FACT_LEDGER_DDL)
+    counted = re.findall(r"json_each\(OLD\.fact\)\s*WHERE key IN \(([^)]+)\)", lite)
+    assert [_quoted(keys) for keys in counted] == [REDACTED_WINDOW_KEYS]
+    bound = re.findall(r"WHEN '([^']+)' THEN json_extract\(OLD\.fact, '\$\.([^']+)'\)", lite)
+    assert tuple(name for pair in bound for name in pair) == paired
 
 
 def _card_defaults() -> dict[str, object]:
