@@ -483,17 +483,30 @@ def test_redaction_marker_constants_match_the_migrations_and_every_writer() -> N
 def test_the_redacted_fact_marker_is_built_in_one_place() -> None:
     """CODE-006: one dict literal in `recall/` has the keys of REDACTED_FACT_KEYS.
 
+    Under mutation testing a file is mutmut's rewrite: each mutant of a function sits beside it as
+    `x_<name>__mutmut_N`, and by version the original body as `x_<name>__mutmut_orig`. Mutants are
+    not builders, and counting them failed the mutation job's clean stats run.
+
     Red proof: red_proofs.toml#redaction-marker-fact-built-twice
     """
     from recall.types import REDACTED_FACT_KEYS
 
-    builders = [
-        path.relative_to(ROOT).as_posix()
-        for path in sorted((ROOT / "recall").rglob("*.py"))
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        if isinstance(node, ast.Dict)
-        and {key.value if isinstance(key, ast.Constant) else None for key in node.keys} == set(REDACTED_FACT_KEYS)
-    ]
+    builders = []
+    for path in sorted((ROOT / "recall").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        mutants = {
+            id(node)
+            for func in ast.walk(tree)
+            if isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef)
+            and "__mutmut_" in func.name and not func.name.endswith("__mutmut_orig")
+            for node in ast.walk(func)
+        }
+        builders += [
+            path.relative_to(ROOT).as_posix()
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Dict) and id(node) not in mutants
+            and {key.value if isinstance(key, ast.Constant) else None for key in node.keys} == set(REDACTED_FACT_KEYS)
+        ]
     assert builders == ["recall/types.py"]
 
 
