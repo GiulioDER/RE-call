@@ -427,8 +427,23 @@ def _migration_arrays() -> list[tuple[str, ...]]:
     ]
 
 
-def test_redaction_marker_constants_match_migration_0029_and_every_writer() -> None:
-    """CODE-003: REDACTED_CARD_KEYS and REDACTED_FACT_KEYS are the shape 0029 admits and writes.
+def _newest_function_body(name: str) -> str:
+    """The SQL function `name` as the last migration that defines it leaves it, without comments."""
+    for path in sorted((ROOT / "recall" / "migrations" / "sql").glob("*.sql"), reverse=True):
+        sql = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
+        found = re.search(rf"CREATE OR REPLACE FUNCTION {name}\(.*?\n\$\$;", sql, re.DOTALL)
+        if found:
+            return found.group(0)
+    raise AssertionError(f"no migration defines {name}")
+
+
+def _quoted(sql: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"'([^']+)'", sql))
+
+
+def test_redaction_marker_constants_match_the_migrations_and_every_writer() -> None:
+    """CODE-003: REDACTED_CARD_KEYS is the shape migration 0029 admits and writes, and
+    REDACTED_FACT_KEYS the one the ledger trigger of the newest migration (0043) admits.
 
     Red proof (mutation, run 2026-10-31 on the remote test host): adding `"extra": None` to the dict
     `recall.fact_redaction.redacted_card` returns failed this test (1 failed), and restoring it
@@ -437,9 +452,12 @@ def test_redaction_marker_constants_match_migration_0029_and_every_writer() -> N
     from recall.fact_redaction import redacted_card, redacted_fact
     from recall.types import REDACTED_CARD_KEYS, REDACTED_FACT_KEYS, RedactedEvidenceCard
 
-    arrays = _migration_arrays()
-    assert REDACTED_CARD_KEYS in arrays
-    assert REDACTED_FACT_KEYS in arrays
+    assert REDACTED_CARD_KEYS in _migration_arrays()
+    admitted = re.findall(
+        r"recall_jsonb_sorted_keys\(NEW\.fact[^)]*\)\s*=\s*ARRAY\[([^\]]+)\]",
+        _newest_function_body("recall_fact_ledger_append_only"),
+    )
+    assert [_quoted(keys) for keys in admitted] == [REDACTED_FACT_KEYS]
     assert tuple(sorted(redacted_fact("f", "r"))) == REDACTED_FACT_KEYS
     assert tuple(sorted(redacted_card({}, "c", "r"))) == REDACTED_CARD_KEYS
     card = RedactedEvidenceCard(
@@ -447,6 +465,35 @@ def test_redaction_marker_constants_match_migration_0029_and_every_writer() -> N
         **_card_defaults(),
     )
     assert tuple(sorted(card.to_payload())) == REDACTED_CARD_KEYS
+
+
+def test_redaction_marker_window_keys_match_both_ledgers() -> None:
+    """REDACTED_WINDOW_KEYS are the window keys both PostgreSQL functions and the lite trigger admit.
+
+    Red proof: red_proofs.toml#redaction-marker-window-keys-drift.
+    """
+    from recall.fact_events import REDACTED_WINDOW_KEYS
+    from recall.fact_ledger_local import SQLITE_FACT_LEDGER_DDL
+
+    # Each key beside the key of the erased fact its value must equal.
+    paired = tuple(name for key in REDACTED_WINDOW_KEYS for name in (key, key))
+    copied = r"jsonb_strip_nulls\(\s*jsonb_build_object\(([^()]*)\)\)"
+
+    trigger = _newest_function_body("recall_fact_ledger_append_only")
+    optional = re.findall(r"recall_jsonb_sorted_keys\(NEW\.fact - ARRAY\[([^\]]+)\]\)", trigger)
+    assert [_quoted(keys) for keys in optional] == [REDACTED_WINDOW_KEYS]
+    assert [_quoted(pairs) for pairs in re.findall(copied, trigger)] == [paired]
+
+    function = _newest_function_body("recall_redact_fact_values")
+    assert [_quoted(pairs) for pairs in re.findall(copied, function)] == [paired]
+    stripped = re.findall(r"old_row\.fact \?\| ARRAY\[([^\]]+)\]", function)
+    assert [_quoted(keys) for keys in stripped] == [REDACTED_WINDOW_KEYS]
+
+    lite = re.sub(r"--[^\n]*", "", SQLITE_FACT_LEDGER_DDL)
+    counted = re.findall(r"json_each\(OLD\.fact\)\s*WHERE key IN \(([^)]+)\)", lite)
+    assert [_quoted(keys) for keys in counted] == [REDACTED_WINDOW_KEYS]
+    bound = re.findall(r"WHEN '([^']+)' THEN json_extract\(OLD\.fact, '\$\.([^']+)'\)", lite)
+    assert tuple(name for pair in bound for name in pair) == paired
 
 
 def _card_defaults() -> dict[str, object]:

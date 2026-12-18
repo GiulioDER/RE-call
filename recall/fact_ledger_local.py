@@ -23,7 +23,6 @@ from recall.fact_ledger_records import (
     _event_from_payload,
     _event_to_payload,
     _is_stored_event,
-    _parse_time,
     decode_ledger_row,
     queued_json,
     refuse_erased_event,
@@ -36,7 +35,7 @@ from recall.provenance_controller import (
     LedgerApplyResult,
 )
 from recall.provenance_ledger import check_claim_limit
-from recall.types import AtomicFact
+from recall.types import AtomicFact, parse_iso_time
 
 
 #: The SQLite stand-in for PostgreSQL's transaction-local `recall.redaction` setting (migration
@@ -87,7 +86,17 @@ WHEN EXISTS (SELECT 1 FROM recall_redaction_session) AND NOT (
         AND json_extract(NEW.fact, '$.redacted') IS 1
         AND json_extract(NEW.fact, '$.redaction_id') IS (SELECT max(redaction_id) FROM recall_redaction_session)
         AND json_extract(NEW.fact, '$.fact_id') IS NEW.fact_id
-        AND (SELECT count(*) FROM json_each(NEW.fact)) = 3))
+        AND (SELECT count(*) FROM json_each(NEW.fact) WHERE key IN ('fact_id', 'redacted', 'redaction_id')) = 3
+        AND (SELECT count(DISTINCT key) FROM json_each(NEW.fact)) = (SELECT count(*) FROM json_each(NEW.fact))
+        AND (SELECT count(*) FROM json_each(NEW.fact)) IN (3, 3 + (
+            SELECT count(*) FROM json_each(OLD.fact)
+            WHERE key IN ('valid_from', 'valid_until') AND value IS NOT NULL))
+        AND NOT EXISTS (
+            SELECT 1 FROM json_each(NEW.fact) AS kept
+            WHERE kept.key NOT IN ('fact_id', 'redacted', 'redaction_id')
+              AND (kept.value IS NULL OR kept.value IS NOT CASE kept.key
+                  WHEN 'valid_from' THEN json_extract(OLD.fact, '$.valid_from')
+                  WHEN 'valid_until' THEN json_extract(OLD.fact, '$.valid_until') END))))
     AND (NEW.fact_id IS OLD.fact_id OR NEW.fact IS NOT OLD.fact)
     AND json_array_length(NEW.evidence_cards) = json_array_length(OLD.evidence_cards)
     AND json_array_length(NEW.supersedes_fact_ids) = json_array_length(OLD.supersedes_fact_ids)
@@ -543,9 +552,9 @@ class SQLiteMaterializationOutbox:
                 ).fetchall()
                 due = [
                     row for row in rows
-                    if row[1] != "processing" or ((expiry := _parse_time(row[2])) is not None and expiry <= moment)
+                    if row[1] != "processing" or ((expiry := parse_iso_time(row[2])) is not None and expiry <= moment)
                 ]
-                due.sort(key=lambda row: (row[3], _parse_time(row[4]), row[0]))
+                due.sort(key=lambda row: (row[3], parse_iso_time(row[4]), row[0]))
                 lease_until = moment + timedelta(seconds=self.lease_seconds)
                 events: list[FactEvent] = []
                 for row_event_id, *_ in due[:limit]:

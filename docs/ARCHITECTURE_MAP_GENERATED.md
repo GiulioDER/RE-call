@@ -879,7 +879,7 @@ They are observations, not automatic failures.
 | `recall.fact_observations` | 8 | 235 |
 | `recall.fact_probes` | 5 | 236 |
 | `recall.fact_projection` | 2 | 6 |
-| `recall.fact_redaction` | 12 | 235 |
+| `recall.fact_redaction` | 13 | 235 |
 | `recall.fact_retraction` | 15 | 235 |
 | `recall.federation` | 4 | 235 |
 | `recall.file_lock` | 0 | 0 |
