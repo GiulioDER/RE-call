@@ -19,6 +19,7 @@ _KIND_VIEW: dict[str, tuple[str, str, int]] = {
 KINDS = tuple(_KIND_VIEW)
 MAX_BLOCK_CHARS = 4000
 #: Per record line. Eight full lines exceed `MAX_BLOCK_CHARS`, so the block cap is what binds.
+#: `render` multiplies `MAX_BLOCK_CHARS` by the number of whole files a scope names.
 MAX_LINE_CHARS = 600
 
 
@@ -114,15 +115,26 @@ def render(
     retraction_files: set[str],
     unnamed_files: frozenset[str],
     file_level_only: bool,
+    whole_files: int = 0,
 ) -> str:
-    """The block for `entries` (best match first), or "" when none is shown. At most `MAX_BLOCK_CHARS`."""
+    """The block for `entries` (best match first), or "" when none is shown.
+
+    With `whole_files` 0 (the hook, and a diff scope) it holds at most `MAX_BUGS` bugs and
+    `MAX_LESSONS` lessons in `MAX_BLOCK_CHARS`. With `whole_files` N > 0, a scope of N whole files,
+    bugs have no count cap and the block may hold `MAX_BLOCK_CHARS * N`; lessons keep their cap.
+    Either way the note at the end counts every line the size cap left out.
+    """
+    if whole_files < 0:
+        raise ValueError(f"whole_files must be 0 or more, not {whole_files}")
+    uncapped: set[str] = {"bug"} if whole_files else set()
+    block_chars = MAX_BLOCK_CHARS * max(whole_files, 1)
     buckets: dict[str, list[str]] = {kind: [] for kind in _KIND_VIEW}
     for entry in _newest_first(entries, file_level_only):
         kind = entry.get("kind")
         if kind not in _KIND_VIEW:
             continue
         bucket, cap = buckets[kind], _KIND_VIEW[kind][2]
-        if len(bucket) < cap and (line := _line(entry, now, retraction_files, unnamed_files, file_level_only)) is not None:
+        if (kind in uncapped or len(bucket) < cap) and (line := _line(entry, now, retraction_files, unnamed_files, file_level_only)) is not None:
             bucket.append(line)
     lines = [line for kind in _KIND_VIEW for line in buckets[kind]]
     if not lines:
@@ -139,7 +151,7 @@ def render(
     # Room for the fence's last line and for the note at its longest (every line but none shown),
     # and for the two line breaks that join the head, the shown lines and the tail.
     joins = 2
-    budget = MAX_BLOCK_CHARS - len("\n".join(head)) - len(tail) - len(note.format(len(lines))) - joins
+    budget = block_chars - len("\n".join(head)) - len(tail) - len(note.format(len(lines))) - joins
     shown: list[str] = []
     used = 0
     for line in lines:

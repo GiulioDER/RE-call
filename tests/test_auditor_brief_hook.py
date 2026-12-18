@@ -1671,6 +1671,66 @@ def test_the_probe_constant_is_set() -> None:
     assert auditor_brief.FILE_LEVEL_RANKS_AS_FILE_ONLY is True
 
 
+# --- a whole-file scope: a budget per scoped file -------------------------------------------------
+#
+# Invariant: CCA's whole-file brief (`whole_files` N > 0) shows every matching bug, within
+# `MAX_BLOCK_CHARS * N`, and reports any line the size cap leaves out; the hook (`whole_files` 0)
+# keeps five bugs in `MAX_BLOCK_CHARS`. The failure caught: bugs dropped silently by the count cap.
+
+
+def _whole(entries: list[dict[str, Any]], whole_files: int) -> str:
+    return auditor_brief.render(entries, now=_NOW, retraction_files=set(), whole_files=whole_files)
+
+
+def _long_bug(number: int) -> dict[str, Any]:
+    """A `file_only` bug whose line is close to `MAX_LINE_CHARS`."""
+    entry = _entry(number, "file_only", None)
+    entry["recall_record"]["summary"] = f"Bug {number} leaked a connection. " + "x" * 500
+    return entry
+
+
+def test_a_whole_file_scope_shows_every_bug() -> None:
+    """Thirteen `file_only` bugs of one date over three whole files are all shown.
+
+    Red proof: red_proofs.toml#auditor-brief-whole-file-bug-cap.
+    """
+    entries = [_entry(n, "file_only", None) for n in range(1, 14)]
+    block = _whole(entries, 3)
+    assert sorted(_ids(block)) == sorted(e["id"] for e in entries)
+    assert "not shown" not in block
+
+
+def test_the_whole_file_budget_scales_with_the_file_count() -> None:
+    """Lines past `MAX_BLOCK_CHARS` are cut for one file and fit for two.
+
+    Red proof: red_proofs.toml#auditor-brief-whole-file-budget.
+    """
+    entries = [_long_bug(n) for n in range(1, 11)]
+    assert sum(len(line) + 1 for line in _whole(entries, 2).splitlines()) > auditor_brief.MAX_BLOCK_CHARS
+    one = _whole(entries, 1)
+    assert len(one) <= auditor_brief.MAX_BLOCK_CHARS
+    assert one.splitlines()[-2].endswith("more not shown: size cap)")
+    two = _whole(entries, 2)
+    assert "not shown" not in two
+    assert len(_ids(two)) == len(entries)
+
+
+def test_without_whole_files_the_brief_keeps_five_bugs() -> None:
+    """The hook and a diff scope still see `MAX_BUGS` bugs.
+
+    Red proof: red_proofs.toml#auditor-brief-whole-file-hook-cap.
+    """
+    entries = [_entry(n, "file_only", None) for n in range(1, 14)]
+    assert len(_ids(_whole(entries, 0))) == auditor_brief.MAX_BUGS
+    assert len(_ids(_render(entries))) == auditor_brief.MAX_BUGS
+
+
+def test_a_negative_whole_file_count_is_refused() -> None:
+    """Red proof: red_proofs.toml#auditor-brief-whole-file-negative."""
+    with pytest.raises(ValueError, match="whole_files"):
+        _whole([_entry(1, "file_only", None)], -1)
+
+
 # --- CCA's memory holdout (Task 2c) ------------------------------------------------------------
 #
 # Invariant: a launch inside a CCA run whose `memory-arm.json` names arm `holdout` gets no block,
