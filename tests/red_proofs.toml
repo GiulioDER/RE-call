@@ -18226,7 +18226,7 @@ symbol = "_fact_payload"
 find = "        marker = fact_redaction_marker(event.fact_id, event.redaction_id)\n"
 replace = "        marker = fact_redaction_marker(event.fact_id, event.redaction_id) | {\"event_type\": event.event_type}\n"
 tests = [
-    "tests/test_cca_hunt_storage_core.py::test_redaction_marker_constants_match_migration_0029_and_every_writer",
+    "tests/test_cca_hunt_storage_core.py::test_redaction_marker_constants_match_the_migrations_and_every_writer",
 ]
 recorded = "2026-12-17"
 
