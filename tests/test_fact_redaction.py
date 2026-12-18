@@ -81,7 +81,7 @@ from recall.provenance_controller import (
     withdrawn_event_ids,
 )
 from recall.store import PgVectorStore
-from recall.types import AtomicFact, Chunk
+from recall.types import AtomicFact, Chunk, is_redaction_marker
 from recall_mcp.lifecycle import forget_memory, withdraw_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
@@ -1568,3 +1568,152 @@ def test_an_older_lite_file_refuses_a_replaced_redaction_record_once_written(bac
     _forget_one(backend, "b.md")
     refused = _replace_first_redaction(backend.store, "NULL", "redaction_id")
     assert refused == ("recall fact redactions are append-only", True)
+
+
+@pytest.mark.parametrize("flag", [False, 1, "true"], ids=["false", "one", "string"])
+def test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads(backend: Backend, flag: object) -> None:
+    """The card table's reads skip exactly the cards `is_redaction_marker` names
+    (`red_proofs.toml#fact-redaction-lite-card-sources-takes-one-for-true`,
+    `red_proofs.toml#fact-redaction-pg-card-sources-takes-any-flag-for-true`,
+    `red_proofs.toml#fact-redaction-pg-stored-cards-takes-any-flag-for-true`)."""
+    odd = evidence_card(PET, tenant=backend.tenant, generation=GEN, chunk="chunk-odd.md", source="odd.md")
+    marker = evidence_card(CITY, tenant=backend.tenant, generation=GEN, chunk="chunk-marker.md", source="marker.md")
+    payloads = {
+        odd.card_id: odd.to_payload() | {"redacted": flag},
+        marker.card_id: marker.to_payload() | {"redacted": True},
+    }
+    insert = (
+        "INSERT INTO recall_evidence_cards (card_id, tenant_id, generation_id, chunk_id, source_digest, card) "
+        "VALUES ({p}, {p}, {p}, {p}, 'digest', {j})"
+    )
+    rows = [(card_id, backend.tenant, GEN, f"chunk-{payload['source']}", json.dumps(payload, default=str))
+            for card_id, payload in payloads.items()]
+    redactor: Any
+    if backend.name == "lite":
+        redactor = LiteFactRedactor(backend.store)
+        backend.store._conn.executemany(insert.format(p="?", j="?"), rows)
+    else:
+        import psycopg
+
+        with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+            conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (backend.tenant,))
+            conn.cursor().executemany(insert.format(p="%s", j="%s::jsonb"), rows)
+        redactor = PostgresFactRedactor(TEST_DSN, tenant_id=backend.tenant)
+
+    assert [is_redaction_marker(payload) for payload in payloads.values()] == [False, True]
+    assert redactor.card_sources() == {"odd.md"}
+    if backend.name == "pg":
+        assert [card_id for card_id, _card in redactor._stored_cards(None)] == [odd.card_id]
+
+
+@pytest.mark.parametrize("erase", ["forget", "tenant"])
+@pytest.mark.parametrize("flag", [False, 1, "true"], ids=["false", "one", "string"])
+def test_t31_a_value_whose_redacted_is_not_true_is_erased(backend: Backend, flag: object, erase: str) -> None:
+    """Only `redacted: true` marks a value as erased, so a forget and a tenant erase both erase a
+    fact and the cards that hold any other `redacted`.
+
+    Red proof (prose: the mutation is in a SQL migration, which a ledger row cannot anchor):
+    migration 0045's `recall_is_redaction_marker` returning whether `p_value` has the key, as
+    0044 judged it, with its checksum updated, fails the six PostgreSQL cases."""
+    backend.remember("a.md")
+    assert backend.apply(DOOR, "a.md", "r1") == "APPLIED"
+    _flag_stored_values(backend, flag)
+
+    if erase == "tenant":
+        assert _erase_tenant(backend).facts_redacted == 1
+    else:
+        result = forget_memory(backend.store, ["a.md"])
+        assert result.facts_redacted == 1, result.message
+
+    left = [row for row in backend.rows() if _holds(str(DOOR.object), row)]
+    assert not left, f"the value outlived the erase: {left}"
+
+
+def _flag_stored_values(backend: Backend, flag: object) -> None:
+    """Add `redacted: flag` to the tenant's stored facts and cards, which no writer of RE-call does,
+    past the append-only triggers."""
+    value = json.dumps(flag)
+    if backend.name == "lite":
+        conn = backend.store._conn
+        for name in ("recall_fact_ledger_no_update", "recall_evidence_cards_no_update"):
+            conn.execute(f"DROP TRIGGER {name}")
+        conn.execute(
+            "UPDATE recall_fact_ledger_events SET fact = json_set(fact, '$.redacted', json(?)), "
+            "evidence_cards = json_set(evidence_cards, '$[0].redacted', json(?))", (value, value),
+        )
+        conn.execute("UPDATE recall_evidence_cards SET card = json_set(card, '$.redacted', json(?))", (value,))
+        ensure_fact_tables(backend.store)
+        return
+    import psycopg
+
+    with psycopg.connect(TEST_DSN) as pg:
+        pg.execute("SELECT set_config('recall.tenant_id', %s, true)", (backend.tenant,))
+        pg.execute("SET LOCAL session_replication_role = replica")
+        pg.execute(
+            "UPDATE recall_fact_ledger_events SET fact = jsonb_set(fact, '{redacted}', %s::jsonb), "
+            "evidence_cards = jsonb_set(evidence_cards, '{0,redacted}', %s::jsonb) WHERE tenant_id = %s",
+            (value, value, backend.tenant),
+        )
+        pg.execute(
+            "UPDATE recall_evidence_cards SET card = jsonb_set(card, '{redacted}', %s::jsonb) WHERE tenant_id = %s",
+            (value, backend.tenant),
+        )
+
+
+_LITE_CARD_MARKER = (
+    "json_object('card_id', 'card_{n}', 'generation_id', json_extract({old}, '$.generation_id'), "
+    "'redacted', json('{{flag}}'), 'redaction_id', '{marker}', 'source', json_extract({old}, '$.source'), "
+    "'tenant_id', json_extract({old}, '$.tenant_id'))"
+)
+#: A lite UPDATE that writes one marker, whose `redacted` is `{flag}`.
+_LITE_MARKERS = {
+    "fact": (
+        f"UPDATE recall_fact_ledger_events SET fact_id = 'fact_1', fact = json_object('fact_id', 'fact_1', "
+        f"'redacted', json('{{flag}}'), 'redaction_id', '{_MARKER_ID}')"
+    ),
+    "ledger card": (
+        "UPDATE recall_fact_ledger_events SET evidence_cards = json_array("
+        + _LITE_CARD_MARKER.format(n=1, marker=_MARKER_ID, old="json_extract(evidence_cards, '$[0]')") + ")"
+    ),
+    "stored card": (
+        "UPDATE recall_evidence_cards SET card_id = 'card_1', chunk_id = 'redacted', source_digest = 'redacted', "
+        "card = " + _LITE_CARD_MARKER.format(n=1, marker=_MARKER_ID, old="card")
+    ),
+}
+
+
+@pytest.mark.parametrize("backend", ["lite"], indirect=True)
+@pytest.mark.parametrize("age", ["current", "older"])
+@pytest.mark.parametrize("kind", list(_LITE_MARKERS))
+def test_t32_a_lite_marker_needs_the_boolean_true(backend: Backend, age: str, kind: str) -> None:
+    """The lite triggers admit a marker whose `redacted` is true and refuse 1, as PostgreSQL's do, in
+    a file made now and in an older one once it is opened
+    (`red_proofs.toml#fact-ledger-sqlite-trigger-takes-one-for-true-fact`,
+    `red_proofs.toml#fact-ledger-sqlite-trigger-takes-one-for-true-card`,
+    `red_proofs.toml#fact-ledger-sqlite-trigger-takes-one-for-true-stored-card`,
+    `red_proofs.toml#fact-ledger-sqlite-one-for-true-trigger-not-upgraded`)."""
+    backend.remember("a.md")
+    assert backend.apply(DOOR, "a.md", "r1") == "APPLIED"
+    conn = backend.store._conn
+    if age == "older":
+        for name, sql in conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%redaction_shape'"
+        ).fetchall():
+            older = re.sub(r"json_type\(([\w.]+), '\$\.redacted'\) IS 'true'", r"json_extract(\1, '$.redacted') IS 1", sql)
+            assert older != sql, f"{name} has no test of the flag to make older"
+            conn.execute(f"DROP TRIGGER {name}")
+            conn.execute(older)
+        ensure_fact_tables(backend.store)
+
+    def run(statement: str) -> None:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("INSERT INTO recall_redaction_session VALUES (?)", (_MARKER_ID,))
+            if conn.execute(statement).rowcount != 1:
+                raise AssertionError(f"matched no row, so nothing was tested: {statement}")
+        finally:
+            conn.execute("ROLLBACK")
+
+    run(_LITE_MARKERS[kind].format(flag="true"))  # the positive control
+    refused = _refuses(run, _LITE_MARKERS[kind].format(flag="1"), (sqlite3.DatabaseError,))
+    assert refused, f"the {kind} marker was admitted with redacted 1"

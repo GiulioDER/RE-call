@@ -20,6 +20,7 @@ from psycopg.types.json import Jsonb
 
 from recall.fact_ledger import SQLITE_REDACTION_SESSION_DDL, connect_tenant
 from recall.fact_ledger_local import _immediate_transaction, connect_fact_file
+from recall.fact_ledger_records import REDACTION_SESSION_TABLE
 from recall.provenance_controller import EvidenceCardStore, evidence_card_from_payload
 from recall.provenance_json import encode_jsonb
 from recall.types import EvidenceCard, RedactedEvidenceCard
@@ -44,16 +45,16 @@ CREATE TABLE IF NOT EXISTS {EVIDENCE_CARD_TABLE} (
 CREATE INDEX IF NOT EXISTS {EVIDENCE_CARD_TABLE}_lookup_idx
     ON {EVIDENCE_CARD_TABLE} (tenant_id, generation_id, chunk_id);
 CREATE TRIGGER IF NOT EXISTS {EVIDENCE_CARD_TABLE}_no_update BEFORE UPDATE ON {EVIDENCE_CARD_TABLE}
-WHEN NOT EXISTS (SELECT 1 FROM recall_redaction_session)
+WHEN NOT EXISTS (SELECT 1 FROM {REDACTION_SESSION_TABLE})
 BEGIN SELECT RAISE(ABORT, 'recall evidence cards are immutable'); END;
 CREATE TRIGGER IF NOT EXISTS {EVIDENCE_CARD_TABLE}_redaction_shape BEFORE UPDATE ON {EVIDENCE_CARD_TABLE}
-WHEN EXISTS (SELECT 1 FROM recall_redaction_session) AND NOT (
+WHEN EXISTS (SELECT 1 FROM {REDACTION_SESSION_TABLE}) AND NOT (
     NEW.tenant_id IS OLD.tenant_id AND NEW.generation_id IS OLD.generation_id
     AND NEW.indexed_at IS OLD.indexed_at
     AND NEW.chunk_id = 'redacted' AND NEW.source_digest = 'redacted'
     AND json_extract(NEW.card, '$.card_id') IS NEW.card_id
-    AND json_extract(NEW.card, '$.redacted') IS 1
-    AND json_extract(NEW.card, '$.redaction_id') IS (SELECT max(redaction_id) FROM recall_redaction_session)
+    AND json_type(NEW.card, '$.redacted') IS 'true'
+    AND json_extract(NEW.card, '$.redaction_id') IS (SELECT max(redaction_id) FROM {REDACTION_SESSION_TABLE})
     AND json_extract(NEW.card, '$.tenant_id') IS json_extract(OLD.card, '$.tenant_id')
     AND json_extract(NEW.card, '$.generation_id') IS json_extract(OLD.card, '$.generation_id')
     AND json_extract(NEW.card, '$.source') IS json_extract(OLD.card, '$.source')

@@ -387,3 +387,16 @@ evidence card during the erase, the erase is refused, and you run it again. The 
 is committed when it runs, so stop such processes before the erase. The migration rewrites no row and needs no new grants. Apply it before serving a
 build that ships it. A lite file needs no migration: its erase reads and writes in one transaction
 and goes through no such function.
+
+### Migration 0045: A redaction marker is `redacted: true` and nothing else
+
+Stored facts and evidence cards are JSON. One that an erase replaced holds `redacted: true`, and the
+Python code takes only that boolean for a marker. `recall_redact_fact_values` took any value with a
+`redacted` key for one, so a value holding `false`, `1` or `"true"` there would have been refused by a
+forget or left in place by a tenant erase. Migration `0045_redaction_marker_is_json_true.sql` adds the
+function `recall_is_redaction_marker`, which states the rule once, and replaces
+`recall_redact_fact_values` so that it uses it. No writer of RE-call stores such a value.
+
+The migration rewrites no row and needs no new grants. Apply it before serving a build that ships it.
+A lite file needs no migration: its two redaction triggers, which took `1` for `true`, are replaced when
+a build that ships this change next opens its fact tables.

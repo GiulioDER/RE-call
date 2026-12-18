@@ -87,6 +87,7 @@ from recall.fact_ledger_records import (
     sqlite_holds_queued,
 )
 from recall.fact_projection import windowed_successors
+from recall.lite.facts import _json
 from recall.observability import get_logger
 from recall.provenance_controller import (
     RETRACTION_REQUEST_PREFIX,
@@ -512,11 +513,6 @@ def conflict_keys(rows: Sequence[LedgerRow], plan: RedactionPlan) -> list[str]:
     return sorted(keys)
 
 
-def _json(value: Any) -> str:
-    """The lite file's JSON form (`recall.lite.facts._json`), so an unchanged card reads back equal."""
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-
-
 # --------------------------------------------------------------------------------------- PostgreSQL
 
 _LEDGER_ROW_SQL = (
@@ -589,7 +585,7 @@ class PostgresFactRedactor:
         with self._connect(self.card_dsn) as conn:
             rows = conn.execute(
                 f"SELECT DISTINCT card->>'source' FROM {EVIDENCE_CARD_TABLE} "
-                "WHERE tenant_id = %s AND NOT (card ? 'redacted')",
+                "WHERE tenant_id = %s AND card->'redacted' IS DISTINCT FROM 'true'::jsonb",
                 (self.tenant_id,),
             ).fetchall()
         return {str(name) for (name,) in rows if name}
@@ -599,7 +595,7 @@ class PostgresFactRedactor:
     ) -> list[tuple[str, Mapping[str, Any]]]:
         sql = (
             f"SELECT card_id, card FROM {EVIDENCE_CARD_TABLE} "
-            "WHERE tenant_id = %s AND NOT (card ? 'redacted')"
+            "WHERE tenant_id = %s AND card->'redacted' IS DISTINCT FROM 'true'::jsonb"
         )
         params: list[Any] = [self.tenant_id]
         if names is not None:
@@ -715,7 +711,7 @@ SQLITE_FACT_REDACTIONS_DDL = f"""
 CREATE TABLE IF NOT EXISTS {FACT_REDACTIONS_TABLE} (
     redaction_id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
-    reason TEXT NOT NULL CHECK (reason IN ('forget', 'tenant_erase')),
+    reason TEXT NOT NULL CHECK (reason IN ({', '.join(f"'{reason}'" for reason in sorted(REASONS))})),
     writer TEXT NOT NULL,
     facts_redacted INTEGER NOT NULL,
     events_rewritten INTEGER NOT NULL,
@@ -797,7 +793,7 @@ class LiteFactRedactor:
     def card_sources(self) -> set[str]:
         rows = self._store._metadata_values(
             f"SELECT DISTINCT json_extract(card, '$.source') FROM {EVIDENCE_CARD_TABLE} "
-            "WHERE tenant_id = ? AND json_extract(card, '$.redacted') IS NOT 1",
+            "WHERE tenant_id = ? AND json_type(card, '$.redacted') IS NOT 'true'",
             (self.tenant_id,),
         )
         return {str(name) for (name,) in rows if name}

@@ -923,7 +923,7 @@ They are observations, not automatic failures.
 | `recall.lite.atomic` | 11 | 235 |
 | `recall.lite.calibration` | 13 | 235 |
 | `recall.lite.calibration_admin` | 8 | 237 |
-| `recall.lite.facts` | 12 | 235 |
+| `recall.lite.facts` | 13 | 235 |
 | `recall.lite.graph` | 5 | 235 |
 | `recall.lite.inspect` | 3 | 235 |
 | `recall.lite.memo_requests` | 6 | 235 |
@@ -965,7 +965,7 @@ They are observations, not automatic failures.
 | `recall.proof_obligations` | 3 | 9 |
 | `recall.proof_provider` | 4 | 13 |
 | `recall.provenance_card_hash` | 0 | 0 |
-| `recall.provenance_cards` | 5 | 235 |
+| `recall.provenance_cards` | 6 | 235 |
 | `recall.provenance_controller` | 11 | 235 |
 | `recall.provenance_json` | 0 | 0 |
 | `recall.provenance_ledger` | 2 | 6 |
