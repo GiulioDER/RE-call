@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Callable, Iterator
 from contextvars import Context
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -19,6 +21,7 @@ from recall.lite import LiteStore
 from recall_mcp import provenance
 from recall_mcp.settings import runtime_environment
 from tests.test_lite_calibration import _write_memos
+from tests.test_fact_probes import BACKTRACKS_OUTPUT, searches_here
 from tests.test_lite_mcp import _card_ids, _fact_memo, _serve
 from tests.test_lite_mcp import lite_env  # noqa: F401 (the fixture is used by name)
 
@@ -100,6 +103,40 @@ def test_a_probe_of_another_tenant_records_nothing(
             "error": "probe 'drink' is not registered for tenant 'default'",
         }
         assert provenance._fact_backends(state["store"])[2].rows() == ()
+
+    _serve(env, body)
+
+
+def test_a_probe_pattern_that_backtracks_records_nothing(
+    lite_env: dict[str, str],  # noqa: F811 (the imported fixture, by name)
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`(a+)+$` on this reading is matched only in the pattern's own process, which is stopped at
+    the limit; a match in the server's process shows in `searches_here`.
+
+    Red proof: red_proofs.toml#probe-pattern-matched-in-process
+    """
+    reading = tmp_path / "drink.txt"
+    reading.write_bytes(BACKTRACKS_OUTPUT)
+    registry = _registry(tmp_path, reading)
+    registry.write_text(
+        registry.read_text(encoding="utf-8").replace(
+            'parser = "exact"', 'parser = "regex"\npattern = "(a+)+$"'
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(fact_probes, "PROBE_PATTERN_TIMEOUT_S", 1)
+    searched = searches_here(monkeypatch, "(a+)+$")
+    env = {**lite_env, "RECALL_PROBE_REGISTRY": str(registry)}
+
+    async def body(state: dict[str, Any], call: Callable[..., Any]) -> None:
+        started = time.monotonic()
+        answer = json.loads(await call("recall_observe_fact", probe="drink"))
+        assert time.monotonic() - started < 1 + 3
+        assert answer == {"recorded": False, "probe": "drink", "error": "probe measurement failed"}
+        assert provenance._fact_backends(state["store"])[2].rows() == ()
+        assert searched == []
 
     _serve(env, body)
 
@@ -305,6 +342,37 @@ def test_a_probe_context_with_unsupported_values_is_refused(
         assert provenance._fact_backends(store)[2].rows() == ()
 
 
+def test_a_probe_context_with_a_date_time_is_recorded_and_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The date-time becomes its canonical text, which leaves the fact key and the digest as they were.
+
+    Red proof: red_proofs.toml#observation-probe-context-date-time-kept
+    """
+    reading = tmp_path / "drink.txt"
+    reading.write_text("coffee\n", encoding="utf-8")
+    registry = _registry(tmp_path, reading)
+    with registry.open("a", encoding="utf-8") as file:
+        file.write("context = { since = 2026-01-01T00:00:00Z }\n")
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(registry))
+    registered = {"since": datetime(2026, 1, 1, tzinfo=UTC)}
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        answer = provenance.observe_fact_memory(store, probe_id="drink", writer="server")
+        assert answer["recorded"] is True, answer
+        refusal = ""
+        try:
+            json.dumps(answer)
+        except TypeError as exc:
+            refusal = str(exc)
+        assert refusal == ""
+        assert answer["observation"]["context"] == {"since": "2026-01-01T00:00:00Z"}
+        (row,) = provenance._fact_backends(store)[2].rows()
+    assert row.key == replace(row, context=registered).key
+    probe = fact_probes.load_registry(registry)["drink"]
+    assert row.probe_sha256 == replace(probe, context=registered).definition_sha256
+
+
 @pytest.mark.parametrize(
     "reading",
     ['{"caf\\u00e9": 1, "cafe\\u0301": 2}', '{"city": NaN}', '{"city": 1e999}', '"\\ud800"'],
@@ -379,6 +447,48 @@ def test_a_fact_probe_refusal_sanitizes_internal_diagnostics(
         assert provenance._fact_backends(state["store"])[2].rows() == ()
 
     _serve(env, body)
+
+
+@pytest.mark.parametrize("signed", ["e30é.0a", "e30.0aé"], ids=["payload", "hmac"])
+def test_signed_text_that_is_not_ascii_is_refused_not_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, signed: str,
+) -> None:
+    """Red proof: red_proofs.toml#observation-signed-text-not-ascii-raises"""
+    key = tmp_path / "probe.key"
+    key.write_bytes(b"k" * 32)
+    monkeypatch.setenv("RECALL_LOCAL_PROBE_KEY_FILE", str(key))
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        answer: object
+        try:
+            answer = provenance.observe_fact_memory(store, signed=signed, writer="client")
+        except (TypeError, ValueError) as exc:
+            answer = exc
+        assert answer == {
+            "recorded": False,
+            "probe": None,
+            "error": "the signed observation does not verify under this server's probe key",
+        }
+        assert provenance._fact_backends(store)[2].rows() == ()
+
+
+@pytest.mark.parametrize("contents", [None, b"k" * 31], ids=["absent", "short"])
+def test_an_unusable_local_probe_key_has_a_refusal_without_its_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contents: bytes | None,
+) -> None:
+    """Red proof: red_proofs.toml#observation-local-probe-key-refusal-names-its-path"""
+    key = tmp_path / "probe.key"
+    if contents is not None:
+        key.write_bytes(contents)
+    monkeypatch.setenv("RECALL_LOCAL_PROBE_KEY_FILE", str(key))
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        assert provenance.observe_fact_memory(store, signed="e30.0a", writer="client") == {
+            "recorded": False,
+            "probe": None,
+            "error": "local probe key cannot be used",
+        }
+        assert provenance._fact_backends(store)[2].rows() == ()
 
 
 def test_a_signed_local_observation_is_recorded_once_and_only_as_signed(

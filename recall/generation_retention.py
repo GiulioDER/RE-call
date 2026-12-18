@@ -35,6 +35,7 @@ from recall.supersession_records import pg_delete_removals, pg_record_removals
 from recall.types import EvidenceCard
 
 if TYPE_CHECKING:
+    from recall.fact_projection import RetractionPlan
     from recall.fact_ledger import PostgresFactLedger
 
 _log = get_logger("generations")  # the manager's own logger name, which tests filter on
@@ -497,10 +498,11 @@ class GenerationRetentionMixin:
         rollback re-activates it), so until then its facts are only hidden at read time
         (`recall.provenance_controller.absent_fact_ids`). Once gc deletes the last generation
         holding it, nothing can bring it back, and this appends a permanent `retracted` event
-        (SOURCE_REMOVED, writer `recall_generation_gc`) for every live application of each fact
-        that has a card from a collected generation and whose every card names a memo no
-        remaining generation holds. A card whose name was not known when this started (applied
-        meanwhile) counts as held. Returns the number of facts retracted.
+        (SOURCE_REMOVED, writer `recall_generation_gc`) for every assertion `plan_retractions`
+        selects (`recall.fact_projection`): a card from a collected generation counts as touched, and
+        as gone when it names a memo no remaining generation holds. A card whose name was not known
+        when this started (applied meanwhile) counts as held. Returns how many facts that took off
+        the ledger's listing (`retracted_facts`).
 
         `collected` defaults to every generation any gc of this tenant deleted, read from the
         audit trail, which is what lets a later gc finish a retraction an earlier one failed.
@@ -547,6 +549,7 @@ class GenerationRetentionMixin:
         rows: list[tuple[str | None, str | None, str | None]],
     ) -> int:
         from recall.fact_ledger import GC_RETRACTION_WRITER
+        from recall.fact_projection import retracted_facts
         from recall.provenance_controller import DecisionCode
 
         held = {str(value) for row in rows for value in row[:2] if value is not None}
@@ -574,8 +577,9 @@ class GenerationRetentionMixin:
 
         # The exclusive erasure lock keeps the ledger's two reads from seeing different sets of
         # applications, so retract_forgotten takes the right conflict-key locks (CCA DAT-004).
+        plans: list[RetractionPlan] = []
         written = ledger.retract_forgotten(
             tenant_id=self.tenant_id, touched=touched, gone=gone,
-            writer=GC_RETRACTION_WRITER, decision_code=DecisionCode.SOURCE_REMOVED,
+            writer=GC_RETRACTION_WRITER, decision_code=DecisionCode.SOURCE_REMOVED, plans=plans,
         )
-        return len({fact_id for event in written for fact_id in event.supersedes_fact_ids})
+        return len(retracted_facts(plans[0], written)) if plans else 0

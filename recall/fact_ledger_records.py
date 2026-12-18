@@ -17,7 +17,7 @@ from recall.fact_events import (
     marker_window,
 )
 from recall.provenance_controller import evidence_card_from_payload
-from recall.types import AtomicFact, is_redaction_marker, parse_iso_time
+from recall.types import AtomicFact, fact_redaction_marker, is_redaction_marker, parse_iso_time
 
 if TYPE_CHECKING:
     import sqlite3
@@ -103,7 +103,7 @@ def _event_from_row(row: tuple[Any, ...]) -> FactEvent:
 
 def _fact_payload(event: FactEvent) -> dict[str, Any] | None:
     if event.redaction_id is not None and event.fact is None and event.fact_id is not None:
-        marker: dict[str, Any] = {"fact_id": event.fact_id, "redacted": True, "redaction_id": event.redaction_id}
+        marker = fact_redaction_marker(event.fact_id, event.redaction_id)
         for key, moment in zip(REDACTED_WINDOW_KEYS, event.redacted_window or (None, None), strict=True):
             if moment is not None:
                 marker[key] = moment.isoformat()

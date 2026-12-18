@@ -155,6 +155,7 @@
  "tests/test_fact_current_postgres.py": 1,
  "tests/test_fact_ledger_rules.py": 1,
  "tests/test_fact_outbox_stranded_snapshots.py": 4,
+ "tests/test_fact_probes.py": 1,
  "tests/test_fact_rebuild_writer_cca_981.py": 1,
  "tests/test_fact_reconcile_delivery_cca_981.py": 2,
  "tests/test_fact_redaction.py": 6,

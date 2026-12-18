@@ -277,22 +277,32 @@ def _erase(
     if names:
         # Imported here, not at module top: it pulls in pydantic, which every `recall
         # index` and `recall search` otherwise paid for at startup without using it.
-        from recall_mcp.lifecycle import forget_memory, withdraw_memory
+        from recall_mcp.lifecycle import _restate_after_withdrawal, forget_memory, withdraw_memory
 
         control_plane = ControlPlane(args.dsn) if generation_route else None
-        remove = withdraw_memory if withdraw else forget_memory
+        withdrew: list[bool] = []
         try:
-            result = remove(
-                store, names, control_plane=control_plane,
-                security_policy=security_policy, security_context=security_context,
-                embedder=embedder,
-            )
+            if withdraw:
+                withdrawn = withdraw_memory(
+                    store, names, control_plane=control_plane,
+                    security_policy=security_policy, security_context=security_context,
+                    embedder=embedder, withdrew=withdrew if lite_meta is not None else None,
+                )
+                message, upkeep = withdrawn.message, lite_meta is not None and withdrawn.chunks_removed
+            else:
+                forgotten = forget_memory(
+                    store, names, control_plane=control_plane,
+                    security_policy=security_policy, security_context=security_context,
+                    embedder=embedder,
+                )
+                message, upkeep = forgotten.message, lite_meta is not None and forgotten.chunks_removed
         except ErasurePreflightRefused as exc:
             raise SystemExit(f"{command}: {exc}; nothing deleted") from None
-        message = result.message
         try:
-            if lite_meta is not None and result.chunks_removed:
-                message = _lite_erasure_upkeep(args, lite_meta, store, message)
+            if upkeep and lite_meta is not None:
+                message = _lite_erasure_upkeep(args, lite_meta, store, message, restate=any(withdrew))
+            elif any(withdrew):
+                message = _restate_after_withdrawal(store, message)
         finally:
             print(message[:1].lower() + message[1:])
     if found.unseen:
@@ -305,22 +315,25 @@ def _erase(
 
 
 def _lite_erasure_upkeep(
-    args: argparse.Namespace, lite_meta: dict[str, str], store: PgVectorStore, message: str,
+    args: argparse.Namespace, lite_meta: dict[str, str], store: PgVectorStore, message: str, *, restate: bool,
 ) -> str:
-    """Try to refit a Lite store after its erasure has committed."""
+    """Try to refit a Lite store after its erasure has committed; with `restate`, record the facts
+    its memos state whether or not the refit runs (`_after_lite_erasure`)."""
     from recall.lite.refresh import profile_mismatch
     from recall_mcp.lifecycle import _after_lite_erasure
 
     restore = profile_mismatch(lite_meta.get("embedder_profile"), os.environ.get("RECALL_EMBED_PROFILE", "").strip())
     if restore is not None:
-        return f"{message} Calibration: stale. {restore}, then run `recall lite refresh`."
+        stale = f"{message} Calibration: stale. {restore}, then run `recall lite refresh`."
+        return _after_lite_erasure(store, None, stale, restate=restate)
     typed, _ = _typed_and_shell_embedder(args)
     spec = typed or lite_meta.get("embedder_spec") or str(args.embedder)
     try:
         embedder = _make_embedder(spec)
     except SystemExit:
-        return f"{message} Lite upkeep could not initialize the embedder. Run `recall lite refresh`."
-    return _after_lite_erasure(store, embedder, message)
+        failed = f"{message} Lite upkeep could not initialize the embedder. Run `recall lite refresh`."
+        return _after_lite_erasure(store, None, failed, restate=restate)
+    return _after_lite_erasure(store, embedder, message, restate=restate)
 
 
 def _register_forget(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

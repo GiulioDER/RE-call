@@ -25,6 +25,7 @@ from recall.fact_probes import (
     PROBE_MIN_INTERVAL_S,
     PROBE_REGISTRY_ENV,
     ProbeError,
+    ProbeKeyReadError,
     ProbeRegistryReadError,
     capture,
     load_registry,
@@ -332,7 +333,8 @@ def current_facts_memory(
     with _read_generation(store) as generation_id:
         served = served_sources(store, failures=failures)
         ledger, _cards, observation_rows = _fact_backends(store)
-        events, evidence = current_fact_listing(ledger, store.tenant, instant, served)
+        latest: dict[str, datetime] = {}
+        events, evidence = current_fact_listing(ledger, store.tenant, instant, served, latest)
         observations = observation_rows.rows()
     permitted = None
     if security_policy is not None:
@@ -346,7 +348,7 @@ def current_facts_memory(
         "tenant_id": store.tenant,
         "generation_id": generation_id,
         "as_of": instant.isoformat(),
-        **listing_payload(events, evidence, permitted, observations),
+        **listing_payload(events, evidence, permitted, observations, latest),
         "served_state": "unchecked" if served is None else ("degraded" if failures else "ok"),
         "served_lookups_failed": list(failures),
     }
@@ -419,7 +421,11 @@ def _measured(
         key_path = environment.get(LOCAL_PROBE_KEY_ENV, "").strip()
         if not key_path:
             raise ProbeError(f"no local probe key: {LOCAL_PROBE_KEY_ENV} is not set on this server")
-        observation = verify_signed(signed, read_key(key_path), now=now)
+        try:
+            key_bytes = read_key(key_path)
+        except ProbeKeyReadError as exc:
+            raise ProbeError("local probe key cannot be used") from exc
+        observation = verify_signed(signed, key_bytes, now=now)
         if observation.tenant_id != store.tenant:
             raise ProbeError(f"the signed observation is for tenant {observation.tenant_id!r}")
         return replace(observation, writer=writer, session_id=_SESSION_ID, recorded_at=now)

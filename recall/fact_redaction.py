@@ -98,7 +98,7 @@ from recall.provenance_controller import (
     supersession_ids,
 )
 from recall.schema import FACT_REDACTION_FUNCTION
-from recall.types import AtomicFact, is_redaction_marker
+from recall.types import AtomicFact, fact_redaction_marker, is_redaction_marker
 
 if TYPE_CHECKING:
     import sqlite3
@@ -201,7 +201,7 @@ class RedactionReport:
 
 
 def redacted_fact(fact_id: str, redaction_id: str) -> dict[str, Any]:
-    return {"fact_id": fact_id, "redacted": True, "redaction_id": redaction_id}
+    return fact_redaction_marker(fact_id, redaction_id)
 
 
 def redacted_card(card: Mapping[str, Any], card_id: str, redaction_id: str) -> dict[str, Any]:

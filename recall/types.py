@@ -377,6 +377,11 @@ def is_redaction_marker(value: object) -> bool:
     return isinstance(value, Mapping) and value.get("redacted") is True
 
 
+def fact_redaction_marker(fact_id: str, redaction_id: str) -> dict[str, Any]:
+    """The payload that stands in for a fact a redaction erased; its keys are `REDACTED_FACT_KEYS`."""
+    return {"fact_id": fact_id, "redacted": True, "redaction_id": redaction_id}
+
+
 @dataclass(frozen=True)
 class RedactedEvidenceCard(EvidenceCard):
     """A card whose content a redaction erased: the memo's name and the card's place remain.
