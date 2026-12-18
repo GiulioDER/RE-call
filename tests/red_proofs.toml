@@ -2270,6 +2270,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_sear
 recorded = "2026-12-03"
 
 [[proof]]
+id = "cli-forget-vacuum-refusal-text"
+label = "recall forget --vacuum on PostgreSQL tells the user to VACUUM again instead of what removes dead row versions"
+target = "recall/cli_commands/erasure.py"
+symbol = "_refuse_before_opening"
+find = "on PostgreSQL, {PG_DEAD_ROW_VERSIONS}; \"\n"
+replace = "on PostgreSQL, VACUUM the fact tables yourself (dead row versions stay until it runs); \"\n"
+tests = ["tests/test_cli_erasure_phases.py::test_vacuum_is_refused_on_postgres_before_an_embedder_is_built"]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "cli-help-documents-development-refusal"
 label = "search help reserves exit 5 for strict trust refusal"
 target = "recall/cli_commands/search_cmd.py"
@@ -2441,6 +2451,18 @@ find = "        write_baseline(path, baseline)\n"
 replace = "        pass\n"
 tests = ["tests/test_red_proof_cli.py::test_the_prose_ratchet_refuses_a_rise_and_update_lowers_the_baseline"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-provenance-erase-vacuum-refusal-text"
+label = "recall provenance erase --vacuum on PostgreSQL tells the user to VACUUM again instead of what removes dead row versions"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = "on PostgreSQL, {PG_DEAD_ROW_VERSIONS}; \"\n"
+replace = "on PostgreSQL, VACUUM the fact tables yourself; \"\n"
+tests = [
+    "tests/test_cli_erasure_phases.py::test_provenance_erase_vacuum_is_refused_on_postgres_before_a_redactor_is_built",
+]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "cli-provenance-lite-apply-other-tenant"
