@@ -444,7 +444,11 @@ values an agent reports.
 `predicate`, optional `context`), a `kind` (`command` with an `argv` list run without a shell, or
 `file` with a `path`), a `parser` (`exact`, `number`, `regex` with exactly one group, or
 `json_pointer`), and an optional `ttl_seconds`, after which the observation judges no
-new claim. `path` and the first item of `argv` must be absolute; a relative one makes the whole registry refused. A command runs in the
+new claim. `path` and the first item of `argv` must be absolute; a relative one makes the whole registry refused. An entry that
+holds a setting its kind or its parser does not use (`path` on a command, `argv` on a file,
+`pattern` for `exact` or `json_pointer`, `pointer` for any parser but `json_pointer`), also an
+empty one, is refused, and with it the whole registry: a registry that loaded before may now be
+refused as a whole until the setting is removed. A command runs in the
 root directory of its executable's path (`/`, or the drive's root on Windows), never in the
 caller's working directory, so name absolute paths in its arguments too. It is stopped after 10
 seconds, or as soon as its output passes 64 KB, and refused. Every process it started is killed

@@ -28,13 +28,16 @@ command touching them makes forging visible and harder; it is not a security bou
     predicate = "port"
     context = {}                       # optional
     kind = "command"                   # or "file"
-    argv = ["/usr/bin/cat", "/etc/billing/port"]  # kind = "command": absolute path, no shell,
+    argv = ["/usr/bin/cat", "/etc/billing/port"]  # kind = "command" only: absolute path, no shell,
                                        # run in the root directory of that path
-    path = "/etc/billing/port"         # kind = "file": absolute path
+    # path = "/etc/billing/port"       # kind = "file" only: absolute path
     parser = "number"                  # exact | regex | number | json_pointer
-    pattern = "(\\d+)"                 # regex and number: exactly one capture group
-    pointer = "/port"                  # json_pointer
+    pattern = "(\\d+)"                 # regex and number only: exactly one capture group
+    # pointer = "/port"                # json_pointer only
     ttl_seconds = 86400                # optional, at most 1000 years: when an observation stops judging new claims
+
+An entry that holds a setting its kind or its parser does not use is refused, also when the
+setting is empty, and with it the whole registry (`_SETTING_USERS`).
 """
 from __future__ import annotations
 
@@ -51,7 +54,7 @@ import sys
 import threading
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -100,6 +103,13 @@ KINDS = ("command", "file")
 _FIELDS = {
     "id", "tenant", "namespace", "subject", "predicate", "context", "kind", "argv", "path",
     "parser", "pattern", "pointer", "ttl_seconds",
+}
+#: The kinds or the parsers that use each setting; an entry that holds one otherwise is refused.
+_SETTING_USERS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "argv": ("kind", ("command",)),
+    "path": ("kind", ("file",)),
+    "pattern": ("parser", ("regex", "number")),
+    "pointer": ("parser", ("json_pointer",)),
 }
 
 
@@ -192,23 +202,28 @@ def _probe(entry: object) -> Probe:
         pattern=entry.get("pattern", ""), pointer=entry.get("pointer", ""),
         ttl_seconds=entry.get("ttl_seconds"),
     )
-    _check(probe)
+    _check(probe, entry.keys())
     return probe
 
 
-def _check(probe: Probe) -> None:
+def _check(probe: Probe, held: Collection[str]) -> None:
+    """Refuse `probe`, whose registry entry holds the settings `held`, unless it can be run."""
     name = probe.id
     if probe.kind not in KINDS:
         raise ProbeError(f"probe {name!r}: kind must be one of {KINDS}")
     if probe.parser not in PARSERS:
         raise ProbeError(f"probe {name!r}: parser must be one of {PARSERS}")
+    for setting, (chooser, users) in _SETTING_USERS.items():
+        choice = getattr(probe, chooser)
+        if setting in held and choice not in users:
+            raise ProbeError(f"probe {name!r}: {chooser} {choice!r} does not use {setting}")
     if probe.kind == "command" and (not probe.argv or not all(probe.argv)):
         raise ProbeError(f"probe {name!r}: a command probe needs argv, a list of strings")
     if probe.kind == "command" and not _absolute(probe.argv[0]):
         raise ProbeError(f"probe {name!r}: argv must start with the executable's absolute path")
     if probe.kind == "file" and not _absolute(probe.path):
         raise ProbeError(f"probe {name!r}: path must be the file's absolute path")
-    if probe.parser in ("regex", "number"):
+    if probe.parser in _SETTING_USERS["pattern"][1]:
         try:
             groups = re.compile(probe.pattern).groups if probe.pattern else 0
         except re.error as exc:

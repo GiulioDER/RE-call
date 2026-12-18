@@ -640,6 +640,78 @@ def test_a_probe_registered_twice_is_refused(tmp_path: Path) -> None:
         load_registry(registry(tmp_path, entry + entry))
 
 
+COMMAND = 'kind = "command"\nargv = ["/bin/cat", "/x"]\n'
+FILE = 'kind = "file"\npath = "/x"\n'
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (COMMAND + 'path = "/x"\nparser = "exact"\n', "kind 'command' does not use path"),
+        (COMMAND + 'path = ""\nparser = "exact"\n', "kind 'command' does not use path"),
+        (FILE + 'argv = ["/bin/cat", "/x"]\nparser = "exact"\n', "kind 'file' does not use argv"),
+        (FILE + 'argv = []\nparser = "exact"\n', "kind 'file' does not use argv"),
+        (FILE + 'parser = "exact"\npattern = "(a)"\n', "parser 'exact' does not use pattern"),
+        (FILE + 'parser = "json_pointer"\npointer = "/a"\npattern = ""\n',
+         "parser 'json_pointer' does not use pattern"),
+        (FILE + 'parser = "exact"\npointer = "/a"\n', "parser 'exact' does not use pointer"),
+        (FILE + 'parser = "regex"\npattern = "(a)"\npointer = "/a"\n', "parser 'regex' does not use pointer"),
+        (FILE + 'parser = "number"\npattern = "(a)"\npointer = ""\n', "parser 'number' does not use pointer"),
+    ],
+    ids=["path-command", "empty-path-command", "argv-file", "empty-argv-file", "pattern-exact",
+         "empty-pattern-json-pointer", "pointer-exact", "pointer-regex", "empty-pointer-number"],
+)
+def test_a_setting_its_kind_or_parser_does_not_use_is_refused(
+    tmp_path: Path, entry: str, message: str
+) -> None:
+    """The probe would measure something other than its author meant.
+
+    Red proof: red_proofs.toml#probe-unused-setting-ignored
+    """
+    refused = ""
+    try:
+        load_registry(registry(tmp_path, BASE + entry))
+    except ProbeError as exc:
+        refused = str(exc)
+    assert refused == f"probe 'port': {message}"
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ('kind = "socket"\npath = "/x"\nparser = "exact"\npattern = "(a)"\n', "kind must be one of"),
+        (FILE + 'parser = "model"\npattern = "(a)"\npointer = "/a"\n', "parser must be one of"),
+    ],
+    ids=["kind", "parser"],
+)
+def test_an_unknown_kind_or_parser_keeps_its_own_error(tmp_path: Path, entry: str, message: str) -> None:
+    with pytest.raises(ProbeError, match=message):
+        load_registry(registry(tmp_path, BASE + entry))
+
+
+@pytest.mark.parametrize("kind", ["command", "file"])
+@pytest.mark.parametrize("parser", ["exact", "regex", "number", "json_pointer"])
+def test_each_kind_and_parser_loads_with_the_settings_they_use(
+    tmp_path: Path, kind: str, parser: str
+) -> None:
+    """A control for the refusal above: every combination with only its own settings loads."""
+    settings = {"command": COMMAND, "file": FILE}[kind] + f'parser = "{parser}"\n' + {
+        "exact": "", "regex": 'pattern = "(a)"\n', "number": 'pattern = "(a)"\n',
+        "json_pointer": 'pointer = "/a"\n',
+    }[parser]
+    probe = load_registry(registry(tmp_path, BASE + settings))["port"]
+    assert (probe.kind, probe.parser) == (kind, parser)
+
+
+def test_the_module_docstring_example_loads(tmp_path: Path) -> None:
+    """A control: the example a reader copies from the source of `recall.fact_probes` loads."""
+    source = Path(sys.modules[load_registry.__module__].__file__ or "").read_text(encoding="utf-8")
+    example = source.split("\n    [[probe]]\n", 1)[1].split("\n\n", 1)[0]
+    body = "[[probe]]\n" + "\n".join(line.removeprefix("    ") for line in example.splitlines())
+    probe = load_registry(registry(tmp_path, body))["service-port"]
+    assert (probe.kind, probe.parser, probe.pattern) == ("command", "number", "(\\d+)")
+
+
 KEY = b"k" * 32
 
 

@@ -15419,6 +15419,16 @@ expect = "did-not-raise"
 recorded = "2026-12-16"
 
 [[proof]]
+id = "probe-unused-setting-ignored"
+label = "a probe entry with a setting its kind or parser does not use is loaded, the setting ignored"
+target = "recall/fact_probes.py"
+symbol = "_check"
+find = "        if setting in held and choice not in users:\n"
+replace = "        if False:\n"
+tests = ["tests/test_fact_probes.py::test_a_setting_its_kind_or_parser_does_not_use_is_refused[path-command]", "tests/test_fact_probes.py::test_a_setting_its_kind_or_parser_does_not_use_is_refused[empty-path-command]", "tests/test_fact_probes.py::test_a_setting_its_kind_or_parser_does_not_use_is_refused[argv-file]", "tests/test_fact_probes.py::test_a_setting_its_kind_or_parser_does_not_use_is_refused[empty-argv-file]", "tests/test_fact_probes.py::test_a_setting_its_kind_or_parser_does_not_use_is_refused[pattern-exact]", "tests/test_fact_probes.py::test_a_setting_its_kind_or_parser_does_not_use_is_refused[empty-pattern-json-pointer]", "tests/test_fact_probes.py::test_a_setting_its_kind_or_parser_does_not_use_is_refused[pointer-exact]", "tests/test_fact_probes.py::test_a_setting_its_kind_or_parser_does_not_use_is_refused[pointer-regex]", "tests/test_fact_probes.py::test_a_setting_its_kind_or_parser_does_not_use_is_refused[empty-pointer-number]"]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "probe-value-nul-accepted"
 label = "a captured value that holds a NUL is accepted"
 target = "recall/fact_probes.py"
