@@ -35,6 +35,7 @@ from recall.types import (
     RedactedEvidenceCard,
     Verdict,
     is_redaction_marker,
+    parse_iso_time,
     source_content_digest,
 )
 from recall.fact_events import (  # re-exported: moved verbatim, same objects
@@ -171,22 +172,15 @@ def evidence_card_from_payload(payload: Mapping[str, Any]) -> EvidenceCard:
     if is_redaction_marker(payload):
         return RedactedEvidenceCard.from_marker(payload)
 
-    def parse_time(value: object) -> datetime | None:
-        if value is None:
-            return None
-        if not isinstance(value, str):
-            raise ValueError("card timestamps must be ISO strings")
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
     return EvidenceCard(
         card_id=str(payload["card_id"]),
         chunk_id=str(payload["chunk_id"]),
         source=str(payload["source"]),
         source_digest=str(payload["source_digest"]),
-        valid_from=parse_time(payload.get("valid_from")),
-        valid_until=parse_time(payload.get("valid_until")),
-        first_indexed_at=parse_time(payload.get("first_indexed_at")),
-        indexed_at=parse_time(payload.get("indexed_at")),
+        valid_from=parse_iso_time(payload.get("valid_from")),
+        valid_until=parse_iso_time(payload.get("valid_until")),
+        first_indexed_at=parse_iso_time(payload.get("first_indexed_at")),
+        indexed_at=parse_iso_time(payload.get("indexed_at")),
         tenant_id=str(payload["tenant_id"]),
         generation_id=str(payload["generation_id"]),
         pipeline_fingerprint=payload.get("pipeline_fingerprint"),

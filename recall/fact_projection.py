@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from recall.fact_events import DecisionCode, FactEvent, _as_utc, canonical_json, fact_identity
+from recall.fact_events import FactWindow as FactWindow
 from recall.types import AtomicFact, EvidenceCard
 
 
@@ -109,11 +110,6 @@ def withdrawn_event_ids(events: Iterable[FactEvent]) -> frozenset[str]:
     )
 
 
-#: A fact's validity as the ledger reads it: half-open, ``[valid_from, valid_until)``, either end
-#: None when open. A successor's window decides when it hides what it supersedes.
-FactWindow = tuple[datetime | None, datetime | None]
-
-
 _EARLIEST = datetime.min.replace(tzinfo=UTC)
 
 
@@ -159,6 +155,12 @@ def fact_window(fact: AtomicFact) -> FactWindow:
         _as_utc(fact.valid_from) if fact.valid_from else None,
         _as_utc(fact.valid_until) if fact.valid_until else None,
     )
+
+
+def event_window(event: FactEvent) -> FactWindow | None:
+    """The window `event`'s fact holds in: its fact's, else the one its redaction marker kept, else
+    unknown (None), which every marker without a window gives (`recall.fact_events.marker_window`)."""
+    return fact_window(event.fact) if event.fact is not None else event.redacted_window
 
 
 def _holds(window: FactWindow | None, instant: datetime) -> bool:
@@ -388,27 +390,57 @@ def _assertions_and_successors(
     for event in applications(events).values():
         if event.fact_id is not None:
             by_fact.setdefault(event.fact_id, []).append(event)
-            if event.supersedes_fact_ids and event.fact is not None:
-                successors.append((event, fact_window(event.fact)))
+            window = event_window(event)
+            if event.supersedes_fact_ids and window is not None:
+                successors.append((event, window))
                 paired.add(event.request_id + SUPERSESSION_REQUEST_SUFFIX)
             elif event.supersedes_fact_ids and not asserts_fact(event):
                 # A DUPLICATE standing in for a withdrawn application whose value a forget or
-                # withdraw erased: it has no `superseded` event of its own, so it hides what that
-                # application superseded, from its point in the ledger and with an unknown window,
-                # as the erased application's own `superseded` event did.
+                # withdraw erased with no window kept: it has no `superseded` event of its own, so it
+                # hides what that application superseded, from its point in the ledger and with an
+                # unknown window, as the erased application's own `superseded` event did.
                 successors.append((event, None))
     for event in events:
         if event.event_type == "superseded" and event.request_id not in paired:
-            successors.append((event, fact_window(event.fact) if event.fact is not None else None))
+            successors.append((event, event_window(event)))
     return by_fact, successors
+
+
+def windowed_successors(events: Sequence[FactEvent]) -> frozenset[str]:
+    """The ids of the events whose own window `fact_supersession` reads, or may come to read.
+
+    It reads the window of every successor `_assertions_and_successors` lists that is not withdrawn,
+    does not speak for a withdrawn assertion, and names a fact that was applied. It may come to read
+    the window of a DUPLICATE whose latest earlier application is one of these: withdrawing that
+    application makes the DUPLICATE the successor in its place (`applications`). A forget keeps the
+    window on the markers of these events alone (`recall.fact_redaction`).
+    """
+    withdrawn = withdrawn_event_ids(events)
+    by_fact, successors = _assertions_and_successors(events)
+    read = {
+        event.event_id
+        for event, _window in successors
+        if _withdrawn_for(event, withdrawn) is None and not by_fact.keys().isdisjoint(event.supersedes_fact_ids)
+    }
+    counted = applications(events)
+    latest: dict[str, str] = {}
+    stand_ins: set[str] = set()
+    for event in events:
+        if event.event_type != "asserted" or event.fact_id is None:
+            continue
+        if event.event_id in counted:
+            latest[event.fact_id] = event.event_id
+        elif latest.get(event.fact_id) in read:
+            stand_ins.add(event.event_id)
+    return frozenset(read | stand_ins)
 
 
 def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
     """The successors of every assertion in events, in original ledger traversal order.
 
     Applied assertions name the facts they supersede; an unpaired legacy superseded receipt
-    contributes its own window (unknown when it has no fact). Equal recorded times count as
-    before, while self-reference never hides the assertion itself.
+    contributes its own window (unknown when it has no fact and its marker kept none). Equal recorded
+    times count as before, while self-reference never hides the assertion itself.
 
     The original iterative DFS order, including equal-time legacy cycles, is retained using
     per-identity indexes rather than expanding assertion/successor pairs. With compact interval
@@ -602,9 +634,9 @@ def ordered_after(moment: datetime, history: Sequence[FactEvent], fact: AtomicFa
         and event.fact.namespace == fact.namespace
         and fact_conflict_key(event.fact) == key
     ]
-    # A `superseded` receipt carries no fact on the durable ledgers, and one whose successor a
-    # forget erased pairs with nothing: it hides what it names over the whole line. It belongs
-    # to the key of the facts it names, so it orders a new assertion of them too; without it a
+    # A `superseded` receipt carries no fact on the durable ledgers, and one whose successor was
+    # erased with no window kept pairs with nothing: it hides what it names over the whole line. It
+    # belongs to the key of the facts it names, so it orders a new assertion of them too; without it a
     # value asserted again after its successor was forgotten took the receipt's own time under a
     # fixed clock and stayed hidden while the ledger answered APPLIED (2026-11-04 hunt, NUM-001).
     key_ids = {event.fact_id for event in members} | {fact_identity(fact)}

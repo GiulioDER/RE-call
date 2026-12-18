@@ -45,20 +45,24 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 
+from recall.fact_events import FactEvent
 from recall.fact_ledger import (
     PostgresFactLedger,
     PostgresMaterializationOutbox,
     assertion_event_id,
     decision_event_id,
 )
+from recall.fact_projection import windowed_successors
+from recall.fact_redaction import LedgerRow, LiteFactRedactor, PostgresFactRedactor, RedactionPlan, plan_redaction
 from recall.lite import LiteStore
-from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
+from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger, ensure_fact_tables
 from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import (
     DecisionCode,
@@ -722,6 +726,493 @@ def test_t11_the_current_facts_tables_are_rebuilt(backend: Backend) -> None:
     listed = [e.fact.object for e in ledger.current(tenant_id=backend.tenant, now=NOW) if e.fact]
     assert listed == ["Turin"]
     assert ledger.last_read == "table", "the read after the redaction was not answered by the tables"
+
+
+ROME = _fact("office", "Rome")
+#: A successor that holds only in a later window: it hides ROME there and nowhere else.
+PARIS = AtomicFact(
+    namespace="memory", subject="user", predicate="office", object="Paris",
+    valid_from=NOW + timedelta(days=90), valid_until=NOW + timedelta(days=180),
+)
+INSIDE_PARIS = NOW + timedelta(days=120)
+
+
+def _event(
+    event_id: str, fact: AtomicFact, *, kind: str = "asserted", code: str = "APPLIED",
+    supersedes: tuple[AtomicFact, ...] = (),
+) -> FactEvent:
+    return FactEvent(
+        event_id=event_id, event_type=kind, tenant_id="t", generation_id=GEN, fact=fact,
+        fact_id=fact_identity(fact), evidence_cards=(),
+        supersedes_fact_ids=tuple(fact_identity(old) for old in supersedes), request_id="r-" + event_id,
+        writer="w", decision_code=code, policy_version="p", controller_version=1, created_at=NOW,
+    )
+
+
+def _office_at(backend: Backend, instant: datetime) -> list[Any]:
+    return [e.fact.object for e in backend.ledger().current(tenant_id=backend.tenant, now=instant) if e.fact]
+
+
+def _bounded_successor(backend: Backend) -> None:
+    backend.remember("old.md")
+    backend.remember("s.md")
+    assert backend.apply(ROME, "old.md", "r-rome") == "APPLIED"
+    assert backend.apply(PARIS, "s.md", "r-paris", links=("old.md",)) == "APPLIED"
+    assert _office_at(backend, NOW) == ["Rome"] and _office_at(backend, INSIDE_PARIS) == ["Paris"]
+
+
+def test_t14_an_erased_successor_hides_its_predecessor_only_inside_its_window(backend: Backend) -> None:
+    """Forgetting a bounded successor changes nothing about what is current at any instant
+    (`red_proofs.toml#fact-redaction-marker-drops-the-window`)."""
+    _bounded_successor(backend)
+
+    result = forget_memory(backend.store, ["s.md"])
+
+    assert result.facts_redacted == 1, result.message
+    assert _office_at(backend, NOW) == ["Rome"], "the erased successor hides Rome outside its window"
+    assert _office_at(backend, INSIDE_PARIS) == [], "inside the erased successor's window Rome is listed again"
+
+
+def _stored_facts(backend: Backend) -> list[tuple[str, str, dict[str, Any]]]:
+    """Every fact payload the tenant's ledger stores, as stored, after its event type and decision code."""
+    sql = (
+        "SELECT event_type, decision_code, fact FROM recall_fact_ledger_events "
+        "WHERE tenant_id = {p} AND fact IS NOT NULL"
+    )
+    if backend.name == "lite":
+        rows = backend.store._metadata_values(sql.format(p="?"), (backend.tenant,))
+        return [(kind, code, json.loads(fact)) for kind, code, fact in rows]
+    import psycopg
+
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (backend.tenant,))
+        return list(conn.execute(sql.format(p="%s"), (backend.tenant,)).fetchall())
+
+
+def _redactor(backend: Backend) -> Any:
+    if backend.name == "lite":
+        return LiteFactRedactor(backend.store)
+    return PostgresFactRedactor(TEST_DSN, tenant_id=backend.tenant)
+
+
+def _windowed(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The redaction markers among `facts` that hold more than the bare marker's keys."""
+    return [fact for fact in facts if fact.get("redacted") and sorted(fact) != ["fact_id", "redacted", "redaction_id"]]
+
+
+def _markers(backend: Backend) -> list[dict[str, Any]]:
+    return [fact for _kind, _code, fact in _stored_facts(backend) if fact.get("redacted")]
+
+
+def _asserted_markers(backend: Backend) -> dict[str, dict[str, Any]]:
+    """The stored redaction marker of each `asserted` event that has one, by its decision code."""
+    markers = [
+        (code, fact) for kind, code, fact in _stored_facts(backend) if kind == "asserted" and fact.get("redacted")
+    ]
+    assert len({code for code, _fact in markers}) == len(markers), f"two markers share a decision code: {markers}"
+    return dict(markers)
+
+
+def test_t17_a_tenant_erase_keeps_no_window(backend: Backend) -> None:
+    """A tenant erase leaves only the bare marker, so no value is left of a windowed fact either
+    (`red_proofs.toml#fact-redaction-tenant-erase-keeps-the-window`)."""
+    _bounded_successor(backend)
+
+    report = _redactor(backend).redact(everything=True, reason="tenant_erase")
+
+    assert report.facts_redacted == 2
+    facts = _markers(backend)
+    assert len(facts) == 2, f"expected the markers of the two erased facts: {facts}"
+    assert not _windowed(facts), f"a tenant erase left more than the bare marker: {_windowed(facts)}"
+
+
+#: Two windowed facts that supersede nothing, the second refused because it contradicts the first.
+DESK = AtomicFact(
+    namespace="memory", subject="user", predicate="desk", object="D4",
+    valid_from=NOW + timedelta(days=10), valid_until=NOW + timedelta(days=40),
+)
+OTHER_DESK = replace(DESK, object="D9", valid_from=NOW + timedelta(days=20))
+
+
+def test_t19_a_forget_keeps_no_window_of_a_fact_that_supersedes_nothing(backend: Backend) -> None:
+    """Only a successor's marker keeps the window, since only a successor hides anything (owner
+    decision 2026-12-18); an applied or refused fact that supersedes nothing keeps the bare marker
+    (`red_proofs.toml#fact-redaction-keeps-the-window-of-every-holder`)."""
+    backend.remember("w.md")
+    assert backend.apply(DESK, "w.md", "r-desk") == "APPLIED"
+    assert backend.apply(OTHER_DESK, "w.md", "r-other") == DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION
+
+    result = forget_memory(backend.store, ["w.md"])
+
+    assert result.facts_redacted == 2, result.message
+    facts = _markers(backend)
+    assert len(facts) == 2, f"expected the markers of one application and one refusal: {facts}"
+    assert not _windowed(facts), f"a forget kept the window of a fact that supersedes nothing: {_windowed(facts)}"
+
+
+def test_t20_a_tenant_erase_strips_the_window_an_earlier_forget_kept(backend: Backend) -> None:
+    """A tenant erase leaves no window anywhere, not even on the marker a forget wrote before it,
+    and that marker keeps its fact id, so its events still pair
+    (`red_proofs.toml#fact-redaction-tenant-erase-keeps-a-forgets-window`)."""
+    _bounded_successor(backend)
+    assert forget_memory(backend.store, ["s.md"]).facts_redacted == 1
+    (marker,) = _windowed(_markers(backend))  # the scenario: the forget kept the successor's window
+
+    report = _redactor(backend).redact(everything=True, reason="tenant_erase")
+
+    assert report.facts_redacted == 1, report
+    facts = _markers(backend)
+    assert not _windowed(facts), f"a tenant erase left a window on: {_windowed(facts)}"
+    assert marker["fact_id"] in {fact["fact_id"] for fact in facts}, "the erase gave the forget's marker a new fact id"
+
+
+def test_t21_a_withdrawn_successor_keeps_no_window(backend: Backend) -> None:
+    """A withdrawn successor hides nothing in its own window (`recall.fact_projection`), so the
+    marker of its erased value keeps none, and what is current stays as it was
+    (`red_proofs.toml#fact-redaction-withdrawn-successor-keeps-the-window`)."""
+    _bounded_successor(backend)
+
+    result = withdraw_memory(backend.store, ["s.md"])
+
+    assert (result.facts_withdrawn, result.facts_redacted) == (1, 1), result.message
+    markers = _asserted_markers(backend)
+    assert list(markers) == ["APPLIED"], f"expected the marker of the withdrawn successor alone: {markers}"
+    assert not _windowed(list(markers.values())), f"the withdrawn successor's marker kept a window: {markers}"
+    assert _office_at(backend, NOW) == ["Rome"] and _office_at(backend, INSIDE_PARIS) == ["Rome"]
+
+
+def _successor_stated_twice(backend: Backend) -> None:
+    """`a.md` holds the APPLIED successor, `b.md` a DUPLICATE of the same fact."""
+    for name in ("old.md", "a.md", "b.md"):
+        backend.remember(name)
+    assert backend.apply(ROME, "old.md", "r-rome") == "APPLIED"
+    assert backend.apply(PARIS, "a.md", "r-paris", links=("old.md",)) == "APPLIED"
+    assert backend.apply(PARIS, "b.md", "r-paris-again", links=("old.md",)) == "DUPLICATE"
+
+
+def test_t22_a_duplicate_standing_in_for_a_withdrawn_successor_keeps_the_window(backend: Backend) -> None:
+    """A DUPLICATE counted in place of its withdrawn application is read as the successor, so its
+    marker keeps the window and the withdrawn application's does not; Rome stays hidden inside the
+    window alone (`red_proofs.toml#fact-redaction-stand-in-keeps-no-window`)."""
+    _successor_stated_twice(backend)
+    assert forget_memory(backend.store, ["b.md"]).facts_redacted == 0  # a.md still states Paris
+
+    result = withdraw_memory(backend.store, ["a.md"])
+
+    assert result.facts_redacted == 1, result.message
+    markers = _asserted_markers(backend)
+    assert sorted(markers) == ["APPLIED", "DUPLICATE"], markers
+    assert _windowed([markers["DUPLICATE"]]), f"the stand-in's marker lost the window it is read with: {markers}"
+    assert not _windowed([markers["APPLIED"]]), f"the withdrawn application's marker kept a window: {markers}"
+    assert _office_at(backend, NOW) == ["Rome"] and _office_at(backend, INSIDE_PARIS) == []
+
+
+def test_t24_a_duplicate_forgotten_with_its_successor_stands_in_with_its_window(backend: Backend) -> None:
+    """Forgetting a successor and its DUPLICATE together, then withdrawing the successor, makes the
+    DUPLICATE stand in for it, so its marker must already hold the window: the value it came from is
+    gone by then (`red_proofs.toml#fact-redaction-possible-stand-in-keeps-no-window`)."""
+    _successor_stated_twice(backend)
+    assert forget_memory(backend.store, ["a.md", "b.md"]).facts_redacted == 1
+    assert _office_at(backend, NOW) == ["Rome"] and _office_at(backend, INSIDE_PARIS) == []
+
+    result = withdraw_memory(backend.store, ["a.md"])
+
+    assert result.facts_withdrawn == 1, result.message
+    assert _office_at(backend, NOW) == ["Rome"], "the stand-in hides Rome outside its window"
+    assert _office_at(backend, INSIDE_PARIS) == [], "inside the stand-in's window Rome is listed again"
+
+
+@pytest.mark.parametrize(
+    ("steps", "inside"),
+    [
+        ("forget a, forget b", []),
+        ("forget b, forget a", []),
+        ("forget a b, withdraw b", []),
+        ("forget a b, withdraw b, withdraw a", ["Rome"]),
+        ("forget a b, withdraw a, withdraw b", ["Rome"]),
+        ("forget a b, withdraw a b", ["Rome"]),
+        ("forget a b, withdraw a, restate c", ["Paris"]),
+    ],
+)
+def test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window(
+    backend: Backend, steps: str, inside: list[str],
+) -> None:
+    """Whatever the order a successor's memos are forgotten, withdrawn or restated in, Rome is current
+    outside its window, and inside it is hidden until every memo of the successor is withdrawn
+    (`red_proofs.toml#fact-redaction-marker-drops-the-window`,
+    `red_proofs.toml#fact-redaction-possible-stand-in-keeps-no-window`)."""
+    _successor_stated_twice(backend)
+
+    for step in steps.split(", "):
+        kind, *names = step.split()
+        files = [f"{name}.md" for name in names]
+        if kind == "restate":
+            backend.remember(files[0])
+            assert backend.apply(PARIS, files[0], "r-restated", links=("old.md",)) == "APPLIED"
+        else:
+            (forget_memory if kind == "forget" else withdraw_memory)(backend.store, files)
+        assert _office_at(backend, NOW) == ["Rome"], f"after {step!r} of {steps!r} Rome is hidden outside the window"
+
+    assert _office_at(backend, INSIDE_PARIS) == inside
+
+
+def test_t25_every_duplicate_of_a_successor_may_stand_in_and_keeps_the_window() -> None:
+    """With two DUPLICATEs, the second stands in once the first is withdrawn too, so both keep the
+    window; a DUPLICATE of a fact that supersedes nothing, and a refusal of the successor's value, do
+    not (`red_proofs.toml#fact-redaction-possible-stand-in-keeps-no-window`)."""
+    history = [
+        _event("rome", ROME), _event("paris", PARIS, supersedes=(ROME,)),
+        _event("paris-2", PARIS, code="DUPLICATE"), _event("paris-3", PARIS, code="DUPLICATE"),
+        _event("desk", DESK), _event("desk-2", DESK, code="DUPLICATE"),
+        _event("paris-refused", PARIS, kind="rejected", code="CONTRADICTION_WITHOUT_SUPERSESSION"),
+    ]
+    assert windowed_successors(history) == {"paris", "paris-2", "paris-3"}
+
+
+def test_t26_a_successor_of_no_applied_fact_keeps_no_window() -> None:
+    """A successor whose superseded ids name no applied fact, as an imported ledger can hold, hides
+    nothing, so its window is never read and not kept
+    (`red_proofs.toml#fact-redaction-successor-of-nothing-keeps-the-window`)."""
+    refused = _event("rome", ROME, kind="rejected", code="CONTRADICTION_WITHOUT_SUPERSESSION")
+    paris, again = _event("paris", PARIS, supersedes=(ROME,)), _event("paris-2", PARIS, code="DUPLICATE")
+    assert windowed_successors([refused, paris, again]) == frozenset()
+    assert windowed_successors([_event("rome", ROME), paris, again]) == {"paris", "paris-2"}
+
+
+def _plan_and_decodes(monkeypatch: pytest.MonkeyPatch, forgotten: str) -> tuple[RedactionPlan, int]:
+    """The plan that forgets `forgotten`, and how many payloads it decoded, over a ledger of three
+    stored facts: Rome, its successor Paris, and a retraction, which holds no value of its own."""
+    rows = [
+        LedgerRow(
+            event_id=event_id, event_type=kind, generation_id=GEN, fact_id=fact_identity(fact), fact=fact.to_payload(),
+            evidence_cards=[{"card_id": f"card-{event_id}", "chunk_id": event_id, "source": f"{event_id}.md"}],
+            supersedes_fact_ids=supersedes, request_id=f"r-{event_id}", decision_code="APPLIED",
+        )
+        for event_id, kind, fact, supersedes in (
+            ("rome", "asserted", ROME, []), ("paris", "asserted", PARIS, [fact_identity(ROME)]),
+            ("gone", "retracted", DOOR, []),
+        )
+    ]
+    decoded: list[Any] = []
+    decode = AtomicFact.from_payload
+    monkeypatch.setattr(AtomicFact, "from_payload", lambda payload: decoded.append(payload) or decode(payload))
+    plan = plan_redaction("t", rows, [], erased=lambda name: name == forgotten)
+    return plan, len(decoded)
+
+
+def test_t28_a_forget_that_erases_no_value_looks_for_no_successor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It decodes the two value rows once each and the retraction, which only the search for
+    successors reads, never (`red_proofs.toml#fact-redaction-scans-successors-for-nothing`)."""
+    plan, decodes = _plan_and_decodes(monkeypatch, "absent.md")
+    assert plan.empty
+    assert decodes == 2, f"a forget of nothing decoded {decodes} payloads for 2 value rows"
+
+
+def test_t29_a_forget_decodes_each_stored_fact_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The search for successors reuses the values already decoded, and the erased one keeps its
+    window (`red_proofs.toml#fact-redaction-decodes-the-ledger-twice`)."""
+    plan, decodes = _plan_and_decodes(monkeypatch, "paris.md")
+    assert len(_windowed([event.fact for event in plan.events if event.fact])) == 1, plan.events
+    assert decodes == 3, f"a forget of one memo decoded {decodes} payloads for 3 stored facts"
+
+
+def test_t15_a_redaction_keeps_only_the_window_the_fact_had(backend: Backend) -> None:
+    """Under the redaction flag the ledger admits a marker keeping the fact's own window and
+    refuses one with any other window, one bound of two, a null bound or a repeated key included
+    (`red_proofs.toml#fact-ledger-sqlite-redaction-window-unchecked`,
+    `red_proofs.toml#fact-ledger-sqlite-redaction-window-partial`,
+    `red_proofs.toml#fact-ledger-sqlite-redaction-window-repeated-key`)."""
+    _bounded_successor(backend)
+    t, fid = backend.tenant, "fact_" + "3" * 32
+    if backend.name == "lite":
+        conn = backend.store._conn
+        errors: tuple[type[BaseException], ...] = (sqlite3.DatabaseError,)
+
+        def marker(window: str) -> str:
+            return (
+                f"UPDATE recall_fact_ledger_events SET fact_id = '{fid}', fact = json_object('fact_id', '{fid}', "
+                f"'redacted', json('true'), 'redaction_id', '{_MARKER_ID}', {window}) WHERE tenant_id = '{t}' "
+                "AND event_type = 'asserted' AND json_extract(fact, '$.object') = 'Paris'"
+            )
+
+        def run(statement: str) -> None:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute("INSERT INTO recall_redaction_session VALUES (?)", (_MARKER_ID,))
+                if conn.execute(statement).rowcount != 1:
+                    raise AssertionError(f"matched no row, so nothing was tested: {statement}")
+            finally:
+                conn.execute("ROLLBACK")
+
+        kept = "'valid_from', json_extract(fact, '$.valid_from'), 'valid_until', json_extract(fact, '$.valid_until')"
+        forged = [
+            "'valid_from', '2000-01-01T00:00:00+00:00', 'valid_until', json_extract(fact, '$.valid_until')",
+            "'valid_from', json_extract(fact, '$.valid_from'), 'valid_until', '2999-01-01T00:00:00+00:00'",
+            "'valid_from', json_extract(fact, '$.valid_from'), 'object', 'Paris'",
+            "'valid_from', json_extract(fact, '$.valid_from')",
+            "'valid_from', json_extract(fact, '$.valid_from'), 'valid_until', json('null')",
+            # PostgreSQL's jsonb keeps one of two equal keys; a lite file's text keeps both.
+            "'valid_from', json_extract(fact, '$.valid_from'), 'valid_from', json_extract(fact, '$.valid_from')",
+        ]
+    else:
+        import psycopg
+
+        errors = (psycopg.Error,)
+
+        def marker(window: str) -> str:
+            return (
+                f"UPDATE recall_fact_ledger_events SET fact_id = '{fid}', fact = jsonb_build_object('fact_id', "
+                f"'{fid}', 'redacted', true, 'redaction_id', '{_MARKER_ID}', {window}) WHERE tenant_id = '{t}' "
+                "AND event_type = 'asserted' AND fact->>'object' = 'Paris'"
+            )
+
+        def run(statement: str) -> None:
+            with psycopg.connect(TEST_DSN, autocommit=True) as pg:
+                pg.execute("SELECT set_config('recall.tenant_id', %s, false)", (t,))
+                with pg.transaction(force_rollback=True):
+                    pg.execute("SELECT set_config('recall.redaction', %s, true)", (_MARKER_ID,))
+                    if pg.execute(statement).rowcount != 1:  # type: ignore[call-overload]  # a probe composed from test constants
+                        raise AssertionError(f"matched no row, so nothing was tested: {statement}")
+
+        kept = "'valid_from', fact->'valid_from', 'valid_until', fact->'valid_until'"
+        forged = [
+            "'valid_from', to_jsonb('2000-01-01T00:00:00+00:00'::text), 'valid_until', fact->'valid_until'",
+            "'valid_from', fact->'valid_from', 'valid_until', to_jsonb('2999-01-01T00:00:00+00:00'::text)",
+            "'valid_from', fact->'valid_from', 'object', to_jsonb('Paris'::text)",
+            "'valid_from', fact->'valid_from'",
+            "'valid_from', fact->'valid_from', 'valid_until', 'null'::jsonb",
+        ]
+    run(marker(kept))  # the positive control: the window the fact had is admitted
+    admitted = [window for window in forged if not _refuses(run, marker(window), errors)]
+    assert not admitted, f"under the redaction flag, the ledger admitted a marker keeping: {admitted}"
+
+
+@requires_db
+def test_t18_the_function_refuses_a_plan_keeping_a_forged_window(make_store: Callable[[int], PgVectorStore]) -> None:
+    """`recall_redact_fact_values` (migration 0043) applies a plan whose marker keeps the fact's whole
+    window and refuses one keeping one bound of two, a null bound or another bound."""
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    tenant = f"redact-window-{uuid4().hex}"
+    store = PgVectorStore(TEST_DSN, dim=DIM, table=make_store(DIM).table, tenant=tenant)
+    try:
+        _bounded_successor(Backend("pg", store, tenant, PostgresEvidenceCardStore(TEST_DSN, tenant_id=tenant)))
+    finally:
+        store.close()
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
+        event_id, request_id, fact, cards, supersedes = conn.execute(
+            "SELECT event_id, request_id, fact, evidence_cards, supersedes_fact_ids FROM recall_fact_ledger_events "
+            "WHERE tenant_id = %s AND event_type = 'asserted' AND fact->>'object' = 'Paris'",
+            (tenant,),
+        ).fetchone()
+        fid = "fact_" + "3" * 32
+
+        def apply(window: dict[str, Any]) -> str | None:
+            item = {
+                "event_id": event_id, "new_event_id": "evt_" + "4" * 32, "request_id": "redacted:" + "5" * 32,
+                "fact_id": fid, "fact": {"fact_id": fid, "redacted": True, "redaction_id": _MARKER_ID, **window},
+                "evidence_cards": cards, "supersedes_fact_ids": supersedes,
+            }
+            try:
+                with conn.transaction(force_rollback=True):
+                    conn.execute(
+                        "SELECT recall_redact_fact_values(%s::text, %s::text, 'forget', 'probe', 1, "
+                        "%s::jsonb, '[]'::jsonb, '[]'::jsonb, false)",
+                        (tenant, _MARKER_ID, Jsonb([item])),
+                    )
+            except psycopg.Error as exc:
+                return str(exc)
+            return None
+
+        whole = {"valid_from": fact["valid_from"], "valid_until": fact["valid_until"]}
+        assert apply(whole) is None, "the function refused the marker keeping the fact's own window"
+        assert apply({}) is None, "the function refused the bare marker"
+        forged = [
+            {"valid_from": fact["valid_from"]},
+            {"valid_from": fact["valid_from"], "valid_until": None},
+            {"valid_from": "2000-01-01T00:00:00+00:00", "valid_until": fact["valid_until"]},
+        ]
+        admitted = [window for window in forged if "into something else" not in (apply(window) or "")]
+    assert not admitted, f"the function applied a marker keeping: {admitted}"
+
+
+@requires_db
+def test_t23_the_function_lets_only_a_tenant_erase_strip_a_kept_window(make_store: Callable[[int], PgVectorStore]) -> None:
+    """`recall_redact_fact_values` (migration 0043) lets a tenant erase rewrite the marker a forget
+    left with a window to the bare marker of the same fact id, and refuses that rewrite to a forget,
+    and to a tenant erase that changes the fact id or keeps one bound."""
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    tenant = f"redact-strip-{uuid4().hex}"
+    store = PgVectorStore(TEST_DSN, dim=DIM, table=make_store(DIM).table, tenant=tenant)
+    try:
+        _bounded_successor(Backend("pg", store, tenant, PostgresEvidenceCardStore(TEST_DSN, tenant_id=tenant)))
+        assert forget_memory(store, ["s.md"]).facts_redacted == 1
+    finally:
+        store.close()
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
+        event_id, request_id, fact_id, fact, cards, supersedes = conn.execute(
+            "SELECT event_id, request_id, fact_id, fact, evidence_cards, supersedes_fact_ids "
+            "FROM recall_fact_ledger_events WHERE tenant_id = %s AND event_type = 'asserted' AND fact ? 'redacted'",
+            (tenant,),
+        ).fetchone()
+
+        def apply(reason: str, new_fact: dict[str, Any]) -> str | None:
+            item = {
+                "event_id": event_id, "new_event_id": event_id, "request_id": request_id,
+                "fact_id": new_fact["fact_id"], "fact": new_fact, "evidence_cards": cards,
+                "supersedes_fact_ids": supersedes,
+            }
+            try:
+                with conn.transaction(force_rollback=True):
+                    conn.execute(
+                        "SELECT recall_redact_fact_values(%s::text, %s::text, %s::text, 'probe', 0, "
+                        "%s::jsonb, '[]'::jsonb, '[]'::jsonb, false)",
+                        (tenant, _MARKER_ID, reason, Jsonb([item])),
+                    )
+            except psycopg.Error as exc:
+                return str(exc)
+            return None
+
+        bare = {"fact_id": fact_id, "redacted": True, "redaction_id": _MARKER_ID}
+        assert apply("tenant_erase", bare) is None, "the function refused a tenant erase the bare marker"
+        refused = {
+            "a forget": apply("forget", bare),
+            "another fact id": apply("tenant_erase", bare | {"fact_id": "fact_" + "3" * 32}),
+            "one bound kept": apply("tenant_erase", bare | {"valid_from": fact["valid_from"]}),
+        }
+    admitted = [case for case, error in refused.items() if error is None]
+    assert not admitted, f"the function stripped a kept window for: {admitted}"
+
+
+@pytest.mark.parametrize("backend", ["lite"], indirect=True)
+def test_t16_an_older_lite_file_admits_the_window_after_its_upgrade(backend: Backend) -> None:
+    """A file whose redaction trigger predates the kept window gets the current one
+    (`red_proofs.toml#fact-ledger-sqlite-window-trigger-not-upgraded`,
+    `red_proofs.toml#fact-ledger-sqlite-window-trigger-upgrade-drops-it`)."""
+    _bounded_successor(backend)
+    conn = backend.store._conn
+    conn.execute("DROP TRIGGER recall_fact_ledger_redaction_shape")
+    conn.execute(
+        "CREATE TRIGGER recall_fact_ledger_redaction_shape BEFORE UPDATE ON recall_fact_ledger_events "
+        "WHEN EXISTS (SELECT 1 FROM recall_redaction_session) AND NEW.fact IS NOT OLD.fact "
+        "AND (SELECT count(*) FROM json_each(NEW.fact)) <> 3 "
+        "BEGIN SELECT RAISE(ABORT, 'recall fact ledger redaction may change only what it erases'); END"
+    )
+
+    ensure_fact_tables(backend.store)
+
+    triggers = backend.store._metadata_values(
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'recall_fact_ledger_redaction_shape'"
+    )
+    assert len(triggers) == 1 and "valid_until" in str(triggers[0][0]), f"the upgrade left {triggers}"
+    result = forget_memory(backend.store, ["s.md"])
+    assert result.facts_redacted == 1, f"the older file refused the marker: {result.message}"
+    assert _office_at(backend, NOW) == ["Rome"]
 
 
 @requires_db

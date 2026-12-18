@@ -284,6 +284,21 @@ memo was forgotten. Since migration 0029, `recall_forget` (CLI, MCP, and the ass
 - A fact value is erased when every card on every event holding it (asserted, DUPLICATE, rejected,
   abstained, and a `superseded` event written by an older SQLite ledger) cites a forgotten memo:
   its payload becomes `{fact_id, redacted, redaction_id}`. A value another surviving memo states stays.
+- When a forget erases a fact that supersedes another, its marker keeps the fact's `valid_from`
+  and `valid_until`, each only when the fact had a value for it (migration 0043, owner decision
+  2026-12-18). The window bounds what the fact, as a successor, hides: an erased successor still
+  hides what it superseded inside its own window and nowhere else, so erasing its value does not
+  change when the fact it superseded is current. Only a successor whose window the projections read
+  when it is erased keeps it: the marker of a fact that supersedes nothing, of a refusal or
+  abstention, and of a successor already withdrawn when it is erased keeps none. A DUPLICATE of
+  such a successor keeps its own, because it takes the successor's place if the successor is
+  withdrawn, even after both values were erased. A successor withdrawn after a forget erased it
+  keeps the window on its marker, which nothing reads any more, until `recall provenance erase`.
+  `recall provenance erase` keeps no window on any marker, and rewrites a marker an earlier forget
+  left with one to the bare marker of the same fact id: it erases every value, so no fact is left
+  for a window to bound. A marker written before migration 0043 (on a lite file, before the version
+  that ships it), or by an earlier version after it, has no window. The window cannot be recovered:
+  the erased fact itself still hides what it superseded at every instant.
 - Every id that hashes erased content (fact, card, event and request ids) is replaced by a fresh
   random one, consistently, so a retraction still pairs with its assertion and every projection
   lists what it listed before. Unkeyed hashes would leave a low-entropy value (a four-digit code)
