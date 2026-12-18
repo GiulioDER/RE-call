@@ -41,6 +41,7 @@ from recall.supersession import SupersessionGraph, store_supersession_graph, win
 
 if TYPE_CHECKING:
     from recall.fact_events import FactEvent
+    from recall.fact_redaction import FactRedactor
     from recall.lite import LiteStore
     from recall.provenance_controller import ServedSources
     from recall.stated_facts import StatingRule
@@ -273,7 +274,7 @@ def prepare_fact_erasure(
     *,
     named: Collection[str],
     erased: Collection[str],
-    redactor: Any | None = None,
+    redactor: FactRedactor | None = None,
     withdraw: bool = False,
 ) -> FactErasure:
     """Prepare, before any chunk is deleted, the retraction and redaction a deletion owes the ledger.
@@ -354,7 +355,7 @@ def prepare_fact_erasure(
     return FactErasure(retract=prepared.retract, redact=prepared.redact, withdrew=prepared.withdrew)
 
 
-def _cited(events: Sequence[FactEvent], redactor: Any | None) -> tuple[list[Any], set[str]]:
+def _cited(events: Sequence[FactEvent], redactor: FactRedactor | None) -> tuple[list[Any], set[str]]:
     """The unredacted cards every ledger event cites, and the names of every card: theirs and,
     with a `redactor`, the card table's."""
     from recall.types import RedactedEvidenceCard
@@ -478,7 +479,7 @@ class _PreparedErasure:
     events: tuple[FactEvent, ...]
     store: Any
     shadow_store: Any | None
-    redactor: Any | None
+    redactor: FactRedactor | None
     withdraw: bool
     names: list[str]
     known: set[str]

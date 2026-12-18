@@ -150,6 +150,7 @@ NOT_CREDENTIAL: dict[str, str] = {
     ),
     "recall.fact_redaction:redacted_fact": "builds the redacted form of an erased fact",
     "recall.fact_redaction:redacted_card": "builds the redacted form of an erased card",
+    "recall.fact_redaction:FactRedactor.redact": "the type both fact ledger redactors declare; it erases nothing itself",
     "recall.fact_redaction:LiteFactRedactor.redact": "erases forgotten memo values from the fact ledger",
     "recall.fact_redaction:PostgresFactRedactor.redact": "erases forgotten memo values from the fact ledger",
     "recall.fact_retraction:_PreparedErasure.redact": "runs a fact redactor over the memo values an erasure removed",

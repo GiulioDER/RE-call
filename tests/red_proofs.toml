@@ -8412,6 +8412,19 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "fact-redaction-lite-row-decodes-null-as-list"
+label = "a lite ledger row decodes a missing JSON column to a list where PostgreSQL gives None"
+target = "recall/fact_redaction.py"
+symbol = "_lite_row"
+find = "lambda value: json.loads(value) if value else None"
+replace = "lambda value: json.loads(value) if value else []"
+tests = [
+    "tests/test_fact_redaction.py::test_lite_and_postgres_decode_one_ledger_row_the_same[empty]",
+    "tests/test_fact_redaction.py::test_lite_and_postgres_decode_one_ledger_row_the_same[null]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "fact-redaction-marker-drops-the-window"
 label = "the marker of an erased successor loses its validity window, so it hides its predecessor at every instant"
 target = "recall/fact_redaction.py"
