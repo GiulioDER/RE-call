@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Callable, Iterator
 from contextvars import Context
 from dataclasses import replace
@@ -100,6 +101,37 @@ def test_a_probe_of_another_tenant_records_nothing(
             "recorded": False, "probe": "drink",
             "error": "probe 'drink' is not registered for tenant 'default'",
         }
+        assert provenance._fact_backends(state["store"])[2].rows() == ()
+
+    _serve(env, body)
+
+
+def test_a_probe_pattern_that_backtracks_records_nothing(
+    lite_env: dict[str, str],  # noqa: F811 (the imported fixture, by name)
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`(a+)+$` takes about 10 s on this reading when matched in the server's own process.
+
+    Red proof: red_proofs.toml#probe-pattern-matched-in-process
+    """
+    reading = tmp_path / "drink.txt"
+    reading.write_bytes(b"a" * 26 + b"b")
+    registry = _registry(tmp_path, reading)
+    registry.write_text(
+        registry.read_text(encoding="utf-8").replace(
+            'parser = "exact"', 'parser = "regex"\npattern = "(a+)+$"'
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(fact_probes, "PROBE_PATTERN_TIMEOUT_S", 1)
+    env = {**lite_env, "RECALL_PROBE_REGISTRY": str(registry)}
+
+    async def body(state: dict[str, Any], call: Callable[..., Any]) -> None:
+        started = time.monotonic()
+        answer = json.loads(await call("recall_observe_fact", probe="drink"))
+        assert time.monotonic() - started < 1 + 3
+        assert answer == {"recorded": False, "probe": "drink", "error": "probe measurement failed"}
         assert provenance._fact_backends(state["store"])[2].rows() == ()
 
     _serve(env, body)

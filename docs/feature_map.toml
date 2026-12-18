@@ -958,7 +958,8 @@ verify = "docs/verify/fact-observations.md"
 cli = ["observations", "observe"]
 mcp = ["recall_observe_fact"]
 modules = [
-    "recall/fact_observations.py", "recall/fact_probes.py", "recall/cli_commands/observations_cmd.py",
+    "recall/fact_observations.py", "recall/fact_probes.py", "recall/fact_probe_pattern.py",
+    "recall/cli_commands/observations_cmd.py",
     "recall_mcp/server_facts.py#async def recall_observe_fact",
 ]
 tests = [

@@ -15111,7 +15111,7 @@ id = "probe-command-runs-in-the-callers-directory"
 label = "a probe's command runs in the working directory of whoever runs the probe"
 target = "recall/fact_probes.py"
 symbol = "_command_output"
-find = "cwd=Path(probe.argv[0]).anchor"
+find = "cwd=Path(argv[0]).anchor"
 replace = "cwd=None"
 tests = ["tests/test_fact_probes.py::test_a_command_runs_in_a_directory_its_caller_does_not_choose"]
 recorded = "2026-12-16"
@@ -15121,7 +15121,7 @@ id = "probe-deadline-waits-for-the-pipe"
 label = "a probe waits past its deadline while a descendant holds its pipe"
 target = "recall/fact_probes.py"
 symbol = "_command_output"
-find = "        reader.join(PROBE_TIMEOUT_S)\n"
+find = "        reader.join(timeout)\n"
 replace = "        reader.join()\n"
 tests = ["tests/test_fact_probes.py::test_the_deadline_holds_while_a_grandchild_holds_the_pipe"]
 recorded = "2026-12-16"
@@ -15305,6 +15305,76 @@ find = "    folded = output.replace(b\"\\r\\n\\0\", b\"\\n\\0\").replace(b\"\\0\
 replace = "    folded = output\n"
 tests = ["tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[newline-last-utf-16-le]", "tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[newline-first-utf-16-be]"]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-pattern-child-imports-the-server"
+label = "the module the pattern child starts from loads a module of the server"
+target = "recall/fact_probe_pattern.py"
+symbol = "PATTERN_CHILD_FLAG"
+find = "PATTERN_CHILD_FLAG = \"--probe-pattern\"\n"
+replace = "from recall.errors import RecallError as RecallError\nPATTERN_CHILD_FLAG = \"--probe-pattern\"\n"
+tests = ["tests/test_fact_probes.py::test_the_pattern_child_loads_no_other_recall_module"]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "probe-pattern-child-left-running"
+label = "a probe pattern's process is left matching after the time limit"
+target = "recall/fact_probes.py"
+symbol = "_command_output"
+find = "        kill_tree()\n"
+replace = "        pass\n"
+tests = ["tests/test_fact_probes.py::test_a_pattern_stopped_at_the_limit_leaves_no_process"]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "probe-pattern-child-outlives-its-server-on-posix"
+label = "a POSIX pattern child sets no CPU bound, so it keeps matching after its server is killed"
+target = "recall/fact_probe_pattern.py"
+symbol = "PATTERN_CHILD"
+find = "resource.setrlimit(resource.RLIMIT_CPU, (soft, hard))"
+replace = "pass"
+tests = ["tests/test_fact_probes.py::test_a_pattern_child_dies_with_its_server"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "probe-pattern-child-reads-the-whole-match"
+label = "the pattern's child answers the whole match, not its group"
+target = "recall/fact_probe_pattern.py"
+symbol = "PATTERN_CHILD"
+find = "found.span(1)"
+replace = "found.span(0)"
+tests = ["tests/test_fact_probes.py::test_a_pattern_reads_what_it_read_in_this_process[found]", "tests/test_fact_probes.py::test_a_pattern_reads_what_it_read_in_this_process[optional-group]", "tests/test_fact_probes.py::test_a_pattern_reads_what_it_read_in_this_process[unicode]", "tests/test_fact_probes.py::test_a_pattern_reads_what_it_read_in_this_process[astral]", "tests/test_fact_probes.py::test_a_pattern_reads_what_it_read_in_this_process[line-ends]", "tests/test_fact_probes.py::test_a_pattern_reads_what_it_read_in_this_process[whole-cap]"]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "probe-pattern-flag-unknown-to-the-frozen-program"
+label = "a frozen program does not know the flag its pattern child runs under"
+target = "packaging/entry_install.py"
+symbol = "main"
+find = "    if sys.argv[1:] == [PATTERN_CHILD_FLAG]:\n"
+replace = "    if sys.argv[1:] == [\"--probe-pattern-child\"]:\n"
+tests = ["tests/test_fact_probes.py::test_a_frozen_program_runs_the_pattern_child"]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "probe-pattern-frozen-server-passes-c"
+label = "a frozen server starts its pattern child with -c, which its program does not know"
+target = "recall/fact_probes.py"
+symbol = "_first_group"
+find = "    if getattr(sys, \"frozen\", False):\n        argv = [sys.executable, PATTERN_CHILD_FLAG]\n"
+replace = ""
+tests = ["tests/test_fact_probes.py::test_a_frozen_server_runs_the_pattern_child_under_its_flag"]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "probe-pattern-matched-in-process"
+label = "an operator's probe pattern is matched in the server's own process"
+target = "recall/fact_probes.py"
+symbol = "_first_group"
+find = "        reply = _command_output(\n            argv, PROBE_PATTERN_TIMEOUT_S, json.dumps([PROBE_PATTERN_TIMEOUT_S, probe.pattern, text]).encode()\n        )\n"
+replace = "        found = re.search(probe.pattern, text); reply = b\"-\" if found is None else b\"%d %d\" % found.span(1)\n"
+tests = ["tests/test_fact_probes.py::test_a_pattern_that_backtracks_is_stopped_at_the_limit", "tests/test_fact_observations_lite_mcp.py::test_a_probe_pattern_that_backtracks_records_nothing"]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "probe-pointer-index-superscript"

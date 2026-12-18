@@ -25,6 +25,11 @@ def main() -> int:
         os.environ["RECALL_TRANSPORT"] = "stdio"
         serve_mcp()
         return 0
+    from recall.fact_probe_pattern import PATTERN_CHILD, PATTERN_CHILD_FLAG
+
+    if sys.argv[1:] == [PATTERN_CHILD_FLAG]:
+        exec(PATTERN_CHILD)  # noqa: S102 (RE-call's own constant: the child a probe's pattern runs in)
+        return 0
 
     from recall.desktop.main import install_main
 

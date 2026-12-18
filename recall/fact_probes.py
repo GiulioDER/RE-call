@@ -66,6 +66,7 @@ from recall.fact_observations import (
     new_observation_id,
     output_digest,
 )
+from recall.fact_probe_pattern import PATTERN_CHILD, PATTERN_CHILD_FLAG
 from recall.provenance_listing import predicate_cardinality
 from recall.types import AtomicFact
 
@@ -75,6 +76,8 @@ LOCAL_PROBE_KEY_ENV = "RECALL_LOCAL_PROBE_KEY_FILE"
 #: A signed observation older than this, or this far in the future, is refused.
 SIGNED_MAX_AGE_S = 300
 PROBE_TIMEOUT_S = 10
+#: How long a probe's pattern may take to match, the start of the process it runs in included.
+PROBE_PATTERN_TIMEOUT_S = 5
 PROBE_OUTPUT_CAP = 64 * 1024
 #: How long a killed probe may take to be gone before `measure` answers without it.
 PROBE_KILL_GRACE_S = 2
@@ -82,6 +85,9 @@ PROBE_KILL_GRACE_S = 2
 _CREATE_SUSPENDED = 0x4
 #: PROCESS_SUSPEND_RESUME, PROCESS_SET_QUOTA and PROCESS_TERMINATE: what `_own_tree` needs.
 _OWN_PROCESS_ACCESS = 0x0901
+#: JobObjectExtendedLimitInformation, and its JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE flag.
+_JOB_EXTENDED_LIMITS = 9
+_JOB_KILL_ON_CLOSE = 0x2000
 #: One captured observation per probe per this many seconds.
 PROBE_MIN_INTERVAL_S = 60
 #: A thousand years. A lifetime past the year 9999 has no expiry date to store.
@@ -265,7 +271,9 @@ def measure(probe: Probe) -> bytes:
             raise ProbeError(f"probe {probe.id!r}: {exc}") from exc
     else:
         try:
-            output = _command_output(probe)
+            output = _command_output(list(probe.argv), PROBE_TIMEOUT_S)
+        except subprocess.CalledProcessError as exc:
+            raise ProbeError(f"probe {probe.id!r} exited {exc.returncode}") from exc
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ProbeError(f"probe {probe.id!r}: {exc}") from exc
     if len(output) > PROBE_OUTPUT_CAP:
@@ -273,36 +281,46 @@ def measure(probe: Probe) -> bytes:
     return output
 
 
-def _command_output(probe: Probe) -> bytes:
+def _command_output(argv: list[str], timeout: float, data: bytes | None = None) -> bytes:
     """The command's stdout, read to one byte past the cap at most, with one deadline for reading
-    it and for the command's exit. Everything the command started is killed on the way out.
+    it and for the command's exit. `data`, if given, is its stdin. Everything the command started
+    is killed on the way out.
 
     It runs in the root directory of its executable's path, so the caller's working directory does
     not choose what a relative name in `argv` measures."""
-    deadline = time.monotonic() + PROBE_TIMEOUT_S
-    process = subprocess.Popen(  # noqa: S603 (argv from the operator's registry, no shell)
-        list(probe.argv), cwd=Path(probe.argv[0]).anchor,
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    deadline = time.monotonic() + timeout
+    process = subprocess.Popen(  # noqa: S603 (argv from the operator's registry or RE-call, no shell)
+        argv, cwd=Path(argv[0]).anchor,
+        stdin=subprocess.DEVNULL if data is None else subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, start_new_session=sys.platform != "win32",
         creationflags=_CREATE_SUSPENDED if sys.platform == "win32" else 0,
     )
     kill_tree: Callable[[], None] = process.kill
     try:
+        if data is not None:
+            threading.Thread(target=_write_all, args=(process.stdin, data), daemon=True).start()
         kill_tree = _own_tree(process)
         chunks: list[bytes] = []
         reader = threading.Thread(target=_read_capped, args=(process.stdout, chunks), daemon=True)
         reader.start()
-        reader.join(PROBE_TIMEOUT_S)
+        reader.join(timeout)
         if reader.is_alive():
-            raise subprocess.TimeoutExpired(process.args, PROBE_TIMEOUT_S)
+            raise subprocess.TimeoutExpired(process.args, timeout)
         output = b"".join(chunks)
         if len(output) <= PROBE_OUTPUT_CAP and process.wait(max(0, deadline - time.monotonic())):
-            raise ProbeError(f"probe {probe.id!r} exited {process.returncode}")
+            raise subprocess.CalledProcessError(process.returncode, process.args)
         return output
     finally:
         kill_tree()
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(PROBE_KILL_GRACE_S)
+
+
+def _write_all(pipe: IO[bytes], data: bytes) -> None:
+    """Write `data` to `pipe` and close it, on a thread of its own so that the deadline holds while
+    the command does not read. A command killed first breaks the pipe, and nothing is left to do."""
+    with contextlib.suppress(OSError), pipe:
+        pipe.write(data)
 
 
 def _read_capped(pipe: IO[bytes], chunks: list[bytes]) -> None:
@@ -312,12 +330,26 @@ def _read_capped(pipe: IO[bytes], chunks: list[bytes]) -> None:
         chunks.append(pipe.read(PROBE_OUTPUT_CAP + 1))
 
 
+class _JobLimits(ctypes.Structure):
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION, as Windows lays it out."""
+
+    _fields_ = [
+        ("per_process_user_time", ctypes.c_int64), ("per_job_user_time", ctypes.c_int64),
+        ("limit_flags", ctypes.c_uint32), ("minimum_working_set", ctypes.c_size_t),
+        ("maximum_working_set", ctypes.c_size_t), ("active_process_limit", ctypes.c_uint32),
+        ("affinity", ctypes.c_size_t), ("priority_class", ctypes.c_uint32),
+        ("scheduling_class", ctypes.c_uint32), ("io_counters", ctypes.c_uint64 * 6),
+        ("memory_limits", ctypes.c_size_t * 4),
+    ]
+
+
 def _own_tree(process: subprocess.Popen[bytes]) -> Callable[[], None]:
     """What kills `process` and every process it started, also after `process` itself has exited.
 
     On POSIX that is the group the process leads. On Windows it is a job object, because `taskkill
     /T` finds no descendant of a process that has exited; the process starts suspended and runs only
-    once it is in the job, so it can start nothing outside it.
+    once it is in the job, so it can start nothing outside it. Windows also kills the job when its
+    last handle closes, so a server that dies takes the tree with it.
     """
     if sys.platform == "win32":
         kernel32 = ctypes.WinDLL("kernel32")
@@ -329,7 +361,10 @@ def _own_tree(process: subprocess.Popen[bytes]) -> Callable[[], None]:
             kernel32.TerminateJobObject(job, 1)
             kernel32.CloseHandle(job)
 
-        owned = kernel32.AssignProcessToJobObject(job, handle)
+        limits = _JobLimits(limit_flags=_JOB_KILL_ON_CLOSE)
+        owned = kernel32.SetInformationJobObject(
+            job, _JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)
+        ) and kernel32.AssignProcessToJobObject(job, handle)
         resumed = owned and ctypes.WinDLL("ntdll").NtResumeProcess(handle) == 0
         kernel32.CloseHandle(handle)
         if not resumed:
@@ -366,17 +401,15 @@ def parse(probe: Probe, output: bytes) -> Any:
         return text.strip()
     if probe.parser == "json_pointer":
         return _pointer(probe, text)
-    found = re.search(probe.pattern, text)
-    if found is None:
-        raise ProbeError(f"probe {probe.id!r}: pattern found nothing")
+    group = _first_group(probe, text)
     if probe.parser == "regex":
-        return found.group(1)
+        return group
     try:
-        number = Decimal(found.group(1).strip())
+        number = Decimal((group or "").strip())
     except InvalidOperation as exc:
-        raise ProbeError(f"probe {probe.id!r}: {found.group(1)!r} is not a number") from exc
+        raise ProbeError(f"probe {probe.id!r}: {group!r} is not a number") from exc
     if not number.is_finite():
-        raise ProbeError(f"probe {probe.id!r}: {found.group(1)!r} is not a finite number")
+        raise ProbeError(f"probe {probe.id!r}: {group!r} is not a finite number")
     if number and number.adjusted() >= PROBE_MAX_DIGITS:
         raise ProbeError(
             f"probe {probe.id!r}: the number has more than {PROBE_MAX_DIGITS} digits"
@@ -386,6 +419,32 @@ def parse(probe: Probe, output: bytes) -> Any:
         return int(number)
     as_float = float(number)
     return as_float if Decimal(str(as_float)) == number else str(number)
+
+
+def _first_group(probe: Probe, text: str) -> str | None:
+    """Group 1 of the pattern's first match in `text`, None when it took no part.
+
+    The pattern is the operator's, and `re` holds the interpreter lock while it matches, so one that
+    backtracks would stop this whole process. It runs in a child killed at the time limit."""
+    argv = [sys.executable, "-I", "-c", PATTERN_CHILD]
+    if getattr(sys, "frozen", False):
+        argv = [sys.executable, PATTERN_CHILD_FLAG]
+    try:
+        reply = _command_output(
+            argv, PROBE_PATTERN_TIMEOUT_S, json.dumps([PROBE_PATTERN_TIMEOUT_S, probe.pattern, text]).encode()
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ProbeError(
+            f"probe {probe.id!r}: the pattern took longer than {PROBE_PATTERN_TIMEOUT_S} s"
+        ) from exc
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ProbeError(f"probe {probe.id!r}: the pattern could not be run") from exc
+    if reply == b"-":
+        raise ProbeError(f"probe {probe.id!r}: pattern found nothing")
+    if not re.fullmatch(rb"-1 -1|\d+ \d+", reply):
+        raise ProbeError(f"probe {probe.id!r}: the pattern could not be run")
+    start, end = map(int, reply.split())
+    return None if start < 0 else text[start:end]
 
 
 def _pointer(probe: Probe, text: str) -> Any:

@@ -448,12 +448,19 @@ new claim. `path` and the first item of `argv` must be absolute; a relative one 
 root directory of its executable's path (`/`, or the drive's root on Windows), never in the
 caller's working directory, so name absolute paths in its arguments too. It is stopped after 10
 seconds, or as soon as its output passes 64 KB, and refused. Every process it started is killed
-when the probe ends, also after a success; on Linux and macOS a process that moved to a process
-group of its own is not. Output is read as UTF-8, less a leading byte order mark. UTF-16
+when the probe ends, also after a success, and on Windows also when the server dies; on Linux and
+macOS a process that moved to a process group of its own is not. Output is read as UTF-8, less a leading byte order mark. UTF-16
 without a mark is refused when every character is ASCII or three ASCII characters other than NUL
 stand in a row. NUL separated output with one character fields can have the same bytes, and is then
 refused too; a `regex` or `number` pattern can read a field of NUL separated output that is not
-refused. **A probe must be read-only**: it runs as the server's own user on the
+refused. A `regex` or `number` pattern is matched in a child process of the interpreter that runs
+the server (`python -I`, or the frozen Windows installer run with `--probe-pattern`), killed with
+everything it started after 5 seconds, its start included; the probe is then refused and nothing is
+recorded, so a pattern that backtracks cannot stop the server. A server that dies while its
+pattern matches does not leave the child running: on Windows the child dies with it, and on Linux
+and macOS the child stops itself one second of CPU time past the limit. The `python -I` child
+costs each observation about 0.1 s (measured 2026-12-17 and 2026-12-18 on a Windows workstation);
+the frozen installer's start was not measured. **A probe must be read-only**: it runs as the server's own user on the
 serving host, which may run other services. The format is documented in
 `recall/fact_probes.py`.
 

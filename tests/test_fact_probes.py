@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
+import signal
 import socket
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +18,8 @@ from pathlib import Path
 import pytest
 
 from recall.fact_probes import (
+    PATTERN_CHILD,
+    PATTERN_CHILD_FLAG,
     PROBE_OUTPUT_CAP,
     SIGNED_MAX_AGE_S,
     Probe,
@@ -294,6 +300,178 @@ def test_a_pattern_reads_a_field_of_nul_separated_output(tmp_path: Path, output:
     """Red proof: red_proofs.toml#probe-output-nul-separated-refused"""
     assert len(output) % 2 == 0
     assert read_output(tmp_path, "number", "port\0(\\d+)", output)[0] == 5432
+
+
+#: `(a+)+$` tries every split of the a's before it finds no match: about 10 s in one process on
+#: the machine this was written on, so a match in this process fails the time the tests below
+#: allow, and still ends.
+BACKTRACKS = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                   path="unused", parser="regex", pattern="(a+)+$")
+BACKTRACKS_OUTPUT = b"a" * 26 + b"b"
+
+
+def test_a_pattern_that_backtracks_is_stopped_at_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#probe-pattern-matched-in-process"""
+    monkeypatch.setattr("recall.fact_probes.PROBE_PATTERN_TIMEOUT_S", 1)
+    refused = ""
+    started = time.monotonic()
+    try:
+        parse(BACKTRACKS, BACKTRACKS_OUTPUT)
+    except ProbeError as exc:
+        refused = str(exc)
+    assert time.monotonic() - started < 1 + 3
+    assert refused == "probe 'p': the pattern took longer than 1 s"
+
+
+def test_a_pattern_stopped_at_the_limit_leaves_no_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The process that matches connects to the test first, so the test sees it die.
+
+    Red proof: red_proofs.toml#probe-pattern-child-left-running
+    """
+    monkeypatch.setattr("recall.fact_probes.PROBE_PATTERN_TIMEOUT_S", 2)
+    with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(1) as pool:
+        listener.settimeout(30)
+        accepted = pool.submit(listener.accept)
+        connect = ("import socket\n"
+                   f"peer = socket.create_connection(('127.0.0.1', {listener.getsockname()[1]}))\n")
+        monkeypatch.setattr("recall.fact_probes.PATTERN_CHILD", connect + PATTERN_CHILD)
+        with pytest.raises(ProbeError, match="took longer"):
+            parse(BACKTRACKS, BACKTRACKS_OUTPUT)
+        peer, _ = accepted.result()
+        with peer:
+            peer.settimeout(5)
+            try:
+                gone = peer.recv(1) == b""
+            except ConnectionError:
+                gone = True
+            except TimeoutError:
+                gone = False
+    assert gone
+
+
+@pytest.mark.parametrize(
+    ("parser", "pattern", "output", "value"),
+    [
+        ("regex", "version=(\\S+)", "version=2.4.1 ok", "2.4.1"),
+        ("regex", "(x)?y", "y", None),
+        ("regex", "café (\\w+)", "café ünïcødé ✓", "ünïcødé"),
+        ("regex", "\U0001f600 (\\d)", "\U0001f600\U0001f600 7", "7"),
+        ("regex", "(?s)a(.*)b", "a\r\nline\nb\r\n", "\r\nline\n"),
+        ("number", "(?m)^port (\\d+)\r?$", "x\r\nport 5432\r\nend", 5432),
+        ("regex", "x(x+)", "x" * PROBE_OUTPUT_CAP, "x" * (PROBE_OUTPUT_CAP - 1)),
+    ],
+    ids=["found", "optional-group", "unicode", "astral", "line-ends", "number", "whole-cap"],
+)
+def test_a_pattern_reads_what_it_read_in_this_process(
+    parser: str, pattern: str, output: str, value: object
+) -> None:
+    """red_proofs.toml#probe-pattern-child-reads-the-whole-match"""
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                  path="unused", parser=parser, pattern=pattern)
+    assert parse(probe, output.encode()) == value
+
+
+def test_a_frozen_program_runs_the_pattern_child() -> None:
+    """A frozen RE-call program has no `-c`; its entry point runs the child under a flag.
+
+    The child lowers its own CPU limit on POSIX, so the entry point runs in a process of its own,
+    with the installer it would otherwise start replaced by one that exits 2.
+
+    Red proof: red_proofs.toml#probe-pattern-flag-unknown-to-the-frozen-program
+    """
+    entry = (
+        "import importlib.util, sys, types\n"
+        "sys.modules['recall.desktop.main'] = types.SimpleNamespace(install_main=lambda argv: 2)\n"
+        "spec = importlib.util.spec_from_file_location('entry_install', 'packaging/entry_install.py')\n"
+        "module = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(module)\n"
+        "raise SystemExit(module.main())\n"
+    )
+    ran = subprocess.run(  # noqa: S603 (this interpreter, with the test's own script)
+        [sys.executable, "-c", entry, PATTERN_CHILD_FLAG], cwd=Path(__file__).parents[1],
+        input=json.dumps([5, "port (\\d+)", "port 5432"]).encode(), capture_output=True, timeout=60,
+    )
+    assert (ran.returncode, ran.stdout) == (0, b"5 9")
+
+
+def test_a_frozen_server_runs_the_pattern_child_under_its_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#probe-pattern-frozen-server-passes-c"""
+    commands: list[list[str]] = []
+
+    def output(argv: list[str], timeout: float, data: bytes | None = None) -> bytes:
+        commands.append(argv)
+        return b"5 9"
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr("recall.fact_probes._command_output", output)
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
+                  path="unused", parser="regex", pattern="port (\\d+)")
+    assert parse(probe, b"port 5432") == "5432"
+    assert commands == [[sys.executable, PATTERN_CHILD_FLAG]]
+
+
+def test_the_pattern_child_loads_no_other_recall_module() -> None:
+    """The frozen program imports it to start the child, which must not load the server.
+
+    red_proofs.toml#probe-pattern-child-imports-the-server
+    """
+    loaded = subprocess.run(
+        [sys.executable, "-c", "import json, sys\nimport recall.fact_probe_pattern\n"
+         "print(json.dumps(sorted(m for m in sys.modules if m.split('.')[0] == 'recall')))"],
+        cwd=Path(__file__).parents[1], capture_output=True, text=True, check=True,
+    ).stdout
+    assert json.loads(loaded) == ["recall", "recall.fact_probe_pattern"]
+
+
+def test_a_pattern_child_dies_with_its_server() -> None:
+    """A server killed while its pattern matches runs no `finally`; the match must end with it.
+
+    The server and the pattern's child each connect to the test and send their process id.
+
+    Red proof on POSIX: red_proofs.toml#probe-pattern-child-outlives-its-server-on-posix
+
+    Red proof on Windows, which no ledger row holds (CI's red proof job runs on Linux):
+    `_JOB_KILL_ON_CLOSE = 0` in recall/fact_probes.py fails `assert gone`.
+    """
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        listener.settimeout(30)
+        report = ("import os, socket\n"
+                  f"peer = socket.create_connection(('127.0.0.1', {listener.getsockname()[1]}))\n"
+                  "peer.sendall(b'%d\\n' % os.getpid())\n")
+        server = report + (
+            "from recall import fact_probes\n"
+            "fact_probes.PROBE_PATTERN_TIMEOUT_S = 3\n"
+            f"fact_probes.PATTERN_CHILD = {report!r} + fact_probes.PATTERN_CHILD\n"
+            "fact_probes.parse(fact_probes.Probe(id='p', tenant='t', namespace='n', subject='s',"
+            " predicate='x', kind='file', path='unused', parser='regex', pattern='(a+)+$'),"
+            " b'a' * 32 + b'b')\n"
+        )
+        kill = getattr(signal, "SIGKILL", signal.SIGTERM)
+        pids: list[int] = []
+        launched = subprocess.Popen(  # noqa: S603 (this interpreter, with the test's own script)
+            [sys.executable, "-c", server], cwd=Path(__file__).parents[1],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        try:
+            server_peer, _ = listener.accept()
+            child_peer, _ = listener.accept()
+            with server_peer, child_peer:
+                pids = [int(peer.makefile("rb").readline()) for peer in (server_peer, child_peer)]
+                os.kill(pids[0], kill)
+                child_peer.settimeout(15)
+                try:
+                    gone = child_peer.recv(1) == b""
+                except ConnectionError:
+                    gone = True
+                except TimeoutError:
+                    gone = False
+        finally:
+            launched.kill()
+            launched.wait(10)
+            for pid in pids:
+                with contextlib.suppress(OSError):
+                    os.kill(pid, kill)
+    assert gone
 
 
 def test_a_parser_that_reads_nothing_raises() -> None:
