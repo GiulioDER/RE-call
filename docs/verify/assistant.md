@@ -4,7 +4,8 @@ One fact per memo, remembered and forgotten by memo id, on a lite store.
 
 ## Reach it
 
-An assistant calls `recall_remember` and `recall_forget_memo` over MCP.
+An assistant calls `recall_remember` and `recall_forget_memo` over MCP. `recall_remember` takes an
+optional `scope`, which the next `recall_search` returns on the memo's hit as `rule_scope`.
 
 ## Drive it
 
@@ -20,4 +21,6 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 
 ## Gotchas
 
-- Nothing recorded yet. Add what broke, and what looks broken but is not, when you find it.
+- On PostgreSQL a remembered `scope` reaches search only after the next build of the corpus, like the
+  memo itself. The block covers the lite store; `tests/test_assistant_postgres.py` covers that route and
+  needs the checkout's own database.

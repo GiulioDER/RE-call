@@ -151,6 +151,7 @@ def test_env004_the_replay_and_the_redactor_read_one_set_of_value_holding_event_
     row = fact_redaction.LedgerRow(
         event_id="noted", event_type="noted", generation_id="g", fact_id=fact_identity(CLAIM),
         fact=CLAIM.to_payload(), evidence_cards=[], supersedes_fact_ids=[], request_id="noted",
+        decision_code="APPLIED",
     )
     assert fact_redaction.plan_redaction("t", [row], [], erased=None, everything=True).facts == 1
 

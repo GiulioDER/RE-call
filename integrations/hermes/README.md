@@ -128,7 +128,9 @@ RE-call's six assistant tools, with RE-call's own names, descriptions and schema
 `recall_search`, `recall_evidence`, `recall_current_facts`, `recall_apply_fact`, `recall_remember`
 and `recall_forget_memo`. They are copied from this repository, so an older server may not know all
 they describe: `recall_remember` takes `settle` since 0.17.0, and a date-time in `valid_from` and
-`valid_until` since 0.18.0. The provider never turns `settle` on in the server (RE-call's
+`valid_until` since 0.18.0. A scoped write requires a server that lists `scope` for `recall_remember`.
+If the server lacks support, the provider refuses the write and asks for an upgrade. The provider
+never turns `settle` on in the server (RE-call's
 `RECALL_ASSISTANT_SETTLE_SUCCESSORS`), so a server that has it refuses a write that sets it.
 
 The three write tools (`recall_apply_fact`, `recall_remember`, `recall_forget_memo`) are offered only

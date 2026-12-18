@@ -7,9 +7,10 @@ names a memo folder in `RECALL_ASSISTANT_MEMOS`:
 
 - `recall_remember` writes ONE fact as one memo file in that folder, with RE-call frontmatter
   (`valid_from` and `valid_until` as dates, `supersedes` as the target's path under the index root,
-  an optional structured fact as `recall_graph`). On a lite store (`sqlite:///`) it indexes the
-  memo before it returns, so the next search finds it. On PostgreSQL it leaves the memo to the next
-  build of the corpus, as production indexes nothing at write time (`recall.runtime_route`).
+  an optional `scope`, an optional structured fact as `recall_graph`). On a lite store
+  (`sqlite:///`) it indexes the memo before it returns, so the next search finds it. On PostgreSQL it
+  leaves the memo to the next build of the corpus, as production indexes nothing at write time
+  (`recall.runtime_route`).
 - `supersedes` may name only a memo this surface wrote with the author `assistant`: of this folder
   by its memo id, or of another assistant's memo folder under the same index root by the id search
   names it by (`agent-b/note-0001`). A memo the person wrote, or one seeded from elsewhere, is not
@@ -86,7 +87,12 @@ REMEMBER_DESCRIPTION = (
     "YYYY-MM-DD with the weekday and the user's time zone. valid_from/valid_until say when the fact "
     "holds: a date YYYY-MM-DD is a UTC day, so for a time in the user's zone give a date-time with "
     "its offset (2026-12-05T09:00+01:00); leave valid_from out for a fact that holds from now. "
-    "supersedes names a memo_id this fact replaces. fact (optional) is the "
+    "supersedes names a memo_id this fact replaces. scope (optional, at most 500 characters on one "
+    "line) repeats a limit the user or the source stated, such as \"only in the billing "
+    "repository\", and the nearest place someone might wrongly apply the fact. No stated limit, no "
+    "scope: omit it for \"My brother is called Pavel\", \"We invoice in dollars\" and \"From "
+    "2027-06-07 I work in Lyon\", and never fill it with a topic, a person, a date or a purpose. "
+    "fact (optional) is the "
     "same fact as {subject, predicate, object}: recall_evidence then returns cards that "
     "recall_apply_fact can cite."
     " Corrections should pass supersedes and the revision returned by search or a write receipt "
@@ -249,6 +255,7 @@ class AssistantMemos(MemoFolder):
         read_facts: bool = True,
         settle: bool = False,
         claim: object = None,
+        scope: str | None = None,
         **refresh_kwargs: Any,
     ) -> dict[str, Any]:
         """`write` then `refresh`, both under the store's write lane.
@@ -286,7 +293,7 @@ class AssistantMemos(MemoFolder):
                 )
             def write_with(target: str | None, note: dict[str, Any] | None) -> dict[str, Any]:
                 return self.write(
-                    text, kind, valid_from, valid_until, target, fact, claim=claim, author=author,
+                    text, kind, valid_from, valid_until, target, fact, claim=claim, scope=scope, author=author,
                     request_id=request_id, expected_revision=expected_revision, include_receipt=include_receipt,
                     has_successor=lambda target, own: self._indexed_successor(store, target, own),
                     settled_by=STATED_KEY_SUCCESSOR_RULE if note is not None and note.get("settled") else None,

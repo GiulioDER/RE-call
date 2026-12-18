@@ -54,6 +54,8 @@ for line in sys.stdin:
         if scenario.get("stall_after_init"):
             time.sleep(120)
             sys.exit(0)
+    elif method == "tools/list":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"tools": scenario.get("tools_list", [])}})
     elif method == "tools/call":
         name = message["params"]["name"]
         record({"event": "call", "tool": name, "arguments": message["params"]["arguments"]})

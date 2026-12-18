@@ -335,8 +335,9 @@ def _register_recall_forget(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         applied with `recall_apply_fact` whose only evidence was in these sources is retracted
         with them, so `recall_current_facts` stops listing it, and its value is erased: the fact
         ledger and the evidence cards citing these sources are rewritten in place under fresh ids,
-        keeping the shape of the history but not the value, and the receipts naming them are deleted. A
-        fact with evidence in a memo that survives stays. On a lite store or the legacy table a
+        keeping the shape of the history but not the value, and the receipts naming them are deleted
+        (an erased successor keeps its validity window, which bounds what it hides).
+        A fact with evidence in a memo that survives stays. On a lite store or the legacy table a
         memo whose file was deleted from disk, and pruned by the next index, counts as surviving:
         its fact is hidden until the file comes back, unless this call names that memo too (a
         memo pruned before 0.15.0 left no record and counts as forgotten). A name that matches nothing still

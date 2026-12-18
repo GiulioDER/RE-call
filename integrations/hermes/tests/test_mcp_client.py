@@ -49,6 +49,37 @@ def _client(tmp_path, **scenario):
                           stderr_path=tmp_path / "err.log")
 
 
+@pytest.mark.parametrize("supports_scope", [False, True])
+def test_a_scoped_write_requires_server_support(tmp_path, supports_scope):
+    """The declared server schema must admit scope before a write. Mutation: SCOPE-SUPPORT."""
+    properties = {"text": {"type": "string"}}
+    if supports_scope:
+        properties["scope"] = {"type": "string"}
+    client = _client(
+        tmp_path,
+        tools_list=[{"name": "recall_remember", "inputSchema": {"properties": properties}}],
+        tools={"recall_remember": [{"memo_id": "note-0001"}]},
+    )
+    client.start(20)
+    try:
+        try:
+            scoped = client.call_tool("recall_remember", {"text": "A fact", "scope": "Here only"}, 10)
+        except McpError as exc:
+            scoped = str(exc)
+        expected = (
+            {"memo_id": "note-0001"} if supports_scope
+            else "The RE-call server does not support recall_remember scope. Upgrade RE-call."
+        )
+        assert scoped == expected
+        assert client.call_tool("recall_remember", {"text": "Another fact"}, 10) == {"memo_id": "note-0001"}
+        events = [json.loads(line) for line in (tmp_path / "log.jsonl").read_text().splitlines()]
+        assert [e["arguments"] for e in events if e["event"] == "call"] == (
+            ([{"text": "A fact", "scope": "Here only"}] if supports_scope else []) + [{"text": "Another fact"}]
+        )
+    finally:
+        client.close()
+
+
 def test_a_wedged_server_cannot_hold_a_caller_past_its_deadline(tmp_path):
     """Invariant: when the child stops reading, a call still returns at its deadline.
 
