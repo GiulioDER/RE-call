@@ -4309,6 +4309,26 @@ tests = ["tests/test_doctor_db.py::test_doctor_rls_guidance_names_the_required_a
 recorded = "2026-12-10"
 
 [[proof]]
+id = "doctor-db-blind-role-shared-by-workers"
+label = "every xdist worker creates and drops one server-wide doctorblind role"
+target = "tests/test_doctor_db.py"
+symbol = "BLIND_ROLE"
+find = '_worker_role("doctorblind")'
+replace = '"doctorblind"'
+tests = ["tests/test_pr489_480_regressions.py::test_workers_use_distinct_doctor_roles[BLIND_ROLE]"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "doctor-db-probe-role-shared-by-workers"
+label = "every xdist worker creates and drops one server-wide doctorprobe role"
+target = "tests/test_doctor_db.py"
+symbol = "PROBE_ROLE"
+find = '_worker_role("doctorprobe")'
+replace = '"doctorprobe"'
+tests = ["tests/test_pr489_480_regressions.py::test_workers_use_distinct_doctor_roles[PROBE_ROLE]"]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "doctor-enterprise-physical-table"
 label = "doctor treats enterprise physical tables as immutable generations"
 target = "recall/doctor.py"
