@@ -46,7 +46,7 @@ import math
 import os
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -214,10 +214,14 @@ _PERSONAL = re.compile(
     r"""(?<!\w)\+?\(?\d(?:[ .()-]*\d){9,14}(?!\w)|"""
     r"""(?:\b[a-z]:[/\\]|/(?:home|Users|opt|srv)/|/var/(?:lib|log|tmp)/)[^\s<>"']+)"""
 )
+#: A home path under `~` or `/root/`. It is searched on its own, because as an alternative of
+#: `_PERSONAL` it would start earlier than a phone inside the path's run and so take the phone's
+#: place (`~/calls/555 123.4567`).
+_HOME_PATH = re.compile(r"""(?:~[/\\]|/root/)[^\s<>"']+""")
 
 
-def _redact_personal(text: str) -> str:
-    """`text` with each URL, email and `_PERSONAL` match replaced, earliest first.
+def _ledger_spans(text: str) -> Iterator[tuple[int, int]]:
+    """The span of each URL, email and `_PERSONAL` match in `text`, earliest first.
 
     The URL wins a tie, then the email. A URL starts at any word start letter of its run
     (`1-http://x/y` keeps `1-`). An email starts where its run starts or, when the previous match
@@ -230,7 +234,6 @@ def _redact_personal(text: str) -> str:
     )
     emails = _EMAIL.finditer(text)
     url, email, other = next(urls, None), next(emails, None), _PERSONAL.search(text)
-    pieces: list[str] = []
     done = 0
     while True:
         while url is not None and url[0] < done:
@@ -242,7 +245,6 @@ def _redact_personal(text: str) -> str:
         url_at = url[0] if url is not None else len(text)
         email_at = max(done, email.start()) if email is not None else len(text)
         start = min(url_at, email_at, other.start() if other is not None else len(text))
-        pieces.append(text[done:start])
         if url is not None and start == url_at:
             stop = _URL_STOP.search(text, url[1])
             done = stop.start() if stop is not None else len(text)
@@ -251,7 +253,34 @@ def _redact_personal(text: str) -> str:
         elif other is not None:
             done = other.end()
         else:
-            return "[redacted]".join(pieces)
+            return
+        yield start, done
+
+
+def _hidden_spans(text: str) -> list[tuple[int, int]]:
+    """The spans of `_ledger_spans` with each `_HOME_PATH` match, overlapping spans joined.
+
+    Spans that only touch stay apart, so text without a home path keeps one marker per match.
+    """
+    home = (match.span() for match in _HOME_PATH.finditer(text))
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted([*_ledger_spans(text), *home]):
+        if merged and start < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _redact_personal(text: str) -> str:
+    """`text` with each span of `_hidden_spans` replaced, earliest first."""
+    pieces: list[str] = []
+    done = 0
+    for start, end in _hidden_spans(text):
+        pieces.append(text[done:start])
+        done = end
+    pieces.append(text[done:])
+    return "[redacted]".join(pieces)
 
 
 def review_query(query: str) -> dict[str, Any]:

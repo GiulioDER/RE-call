@@ -57,7 +57,7 @@ class SupersessionMixin:
         @property
         def generation_id(self) -> str: ...
 
-        # `dependency_projection` hands the store itself to `project_current_state`, whose
+        # `dependency_projection` hands the store itself to `project_dependency_state`, whose
         # `StateStore` protocol also needs these two.
         @property
         def tenant(self) -> str: ...
@@ -212,7 +212,7 @@ class SupersessionMixin:
         omitted times mean the current instant, and even an explicit historical time cannot make
         a prior readiness marker or a same-generation corpus survive erasure.
         """
-        from recall.current_state import project_current_state
+        from recall.current_state import project_dependency_state
 
         generation_reader = getattr(self, "_generation_id", None)
         generation_id = (
@@ -248,9 +248,7 @@ class SupersessionMixin:
         marker = summary.get("dependency_projection")
         if not isinstance(marker, Mapping) or marker.get("ready") is not True:
             return None
-        projection = project_current_state(
-            self, as_of=as_of, known_as_of=known_as_of
-        ).dependency_projection
+        projection = project_dependency_state(self, as_of=as_of, known_as_of=known_as_of)
         if projection is None:
             return None
         computed_edge_ids = tuple(edge.id for edge in projection.edges)
