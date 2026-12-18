@@ -17476,6 +17476,34 @@ expect = "did-not-raise"
 recorded = "2026-12-04"
 
 [[proof]]
+id = "remember-bad-scope-written"
+label = "a bad scope is written instead of refused"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = '        scope, scope_error = normalize_rule_scope(scope or "")'
+replace = '        scope, scope_error = (scope or "").strip(), None'
+tests = [
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[escape-character]",
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[too-long]",
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[two-lines]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-blank-scope-written"
+label = "a memo without a scope gets an empty scope line"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "        if scope:\n            front.append("
+replace = "        if True:\n            front.append("
+tests = [
+    "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[blank]",
+    "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[empty]",
+    "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[omitted]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "remember-refuses-a-date-time"
 label = "recall_remember accepts only a bare date"
 target = "recall/lite/assistant_memos.py"
@@ -17503,6 +17531,98 @@ tests = [
     "tests/test_validity_instants.py::test_a_legacy_timestamp_can_replay_only_an_already_published_memo[prepared-with-file]",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "remember-scope-controls-trimmed-away"
+label = "the writer trims forbidden characters before checking the scope"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = '        scope, scope_error = normalize_rule_scope(scope or "")'
+replace = '        scope, scope_error = normalize_rule_scope((scope or "").strip())'
+tests = [
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[leading-newline]",
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[separator-only]",
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[trailing-tab]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-dropped-by-a-declined-settle"
+label = "the write a declined settle repeats loses the scope"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.remember"
+find = "claim=claim, scope=scope, author=author,"
+replace = "claim=claim, scope=None if note and \"declined\" in note else scope, author=author,"
+tests = [
+    "tests/test_assistant_settle.py::test_a_settling_write_keeps_its_scope_whether_it_settles_or_declines",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-dropped-by-the-tool"
+label = "the tool takes a scope and does not pass it on"
+target = "recall_mcp/server_assistant.py"
+symbol = "_register_assistant_tools"
+find = "                    scope=scope,\n"
+replace = ""
+tests = [
+    "tests/test_assistant_surface.py::test_a_remembered_scope_comes_back_with_the_next_search",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-escapes-non-ascii"
+label = "a scope is written with escapes its reader refuses"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "front.append(\"scope: \" + json.dumps(scope, ensure_ascii=False))"
+replace = "front.append(\"scope: \" + json.dumps(scope))"
+tests = [
+    "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[invisible]",
+    "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[non-ascii]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-not-passed-to-write"
+label = "remember takes a scope and write never sees it"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.remember"
+find = "claim=claim, scope=scope, author=author,"
+replace = "claim=claim, author=author,"
+tests = [
+    "tests/test_assistant_postgres.py::test_q4_a_remembered_scope_is_in_the_next_generation",
+    "tests/test_assistant_surface.py::test_a_remembered_scope_comes_back_with_the_next_search",
+    "tests/test_assistant_surface.py::test_a_retry_with_another_scope_is_a_request_mismatch",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-not-trimmed"
+label = "the spaces around a scope are written"
+target = "recall/rule_scope.py"
+symbol = "normalize_rule_scope"
+find = "    text = text.strip()\n"
+replace = ""
+tests = [
+    "tests/test_assistant_surface.py::test_a_remembered_scope_comes_back_with_the_next_search",
+    "tests/test_assistant_surface.py::test_without_a_scope_the_file_is_what_it_was[blank]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-unquoted"
+label = "a scope is written without quotes"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "front.append(\"scope: \" + json.dumps(scope, ensure_ascii=False))"
+replace = "front.append(\"scope: \" + scope)"
+tests = [
+    "tests/test_assistant_surface.py::test_a_remembered_scope_comes_back_with_the_next_search",
+    "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[bar]",
+    "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[null]",
+]
+recorded = "2026-12-17"
 
 [[proof]]
 id = "repair-rule-abstains-on-current-conflict"

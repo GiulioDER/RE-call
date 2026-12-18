@@ -136,6 +136,7 @@ def _register_assistant_tools(mcp: ToolRegistrar, deps: _ToolDeps, held: _HeldTo
         expected_revision: str = "",
         include_receipt: bool = False,
         settle: bool = False,
+        scope: str = "",
     ) -> str:
         state = _state(ctx)
         store = await _require(SCOPE_WRITE, ctx)
@@ -156,6 +157,7 @@ def _register_assistant_tools(mcp: ToolRegistrar, deps: _ToolDeps, held: _HeldTo
                     access_context=_access_context(state, store),
                     read_facts=_caller_may_read(state),
                     settle=settle,
+                    scope=scope,
                     proposal_env=_runtime_env_for(state),
                     **_policy(state, store),
                 )

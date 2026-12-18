@@ -22,6 +22,8 @@ INIT = "re_call_hermes/__init__.py"
 S = "re_call_hermes/surface.py"
 
 MUTATIONS = [
+    ("SCOPE-SUPPORT", M, 'if name == "recall_remember" and arguments.get("scope") not in (None, ""):',
+     "if False:", "tests/test_mcp_client.py::test_a_scoped_write_requires_server_support[False]"),
     ("RENDER-CITABLE", R, 'citable_ids is None or str(hit.get("chunk_id")) in citable_ids', "True",
      "tests/test_render.py::test_only_citable_hits_are_presented_as_current"),
     ("RENDER-RETIRED", R, "if verdict in RETIRED_VERDICTS:", "if verdict in ():",
@@ -283,6 +285,9 @@ MUTATIONS = [
      "tests/test_write_approval.py::test_reads_are_never_gated"),
     ("APPROVAL-SHOWS-SUPERSEDES", P, """            line += f", replacing memo {str(arguments['supersedes'])!r}\"""",
      "            pass",
+     "tests/test_write_approval.py::test_the_prompt_shows_what_a_write_replaces_and_forgets"),
+    ("APPROVAL-SHOWS-SCOPE", P, "detail = json.dumps(arguments, ensure_ascii",
+     'detail = json.dumps({k: v for k, v in arguments.items() if k != "scope"}, ensure_ascii',
      "tests/test_write_approval.py::test_the_prompt_shows_what_a_write_replaces_and_forgets"),
     ("APPROVAL-SHOWS-FORGOTTEN", P, "text = _memo_text(folder, memo_id) if folder is not None else None", "text = None",
      "tests/test_write_approval.py::test_the_prompt_shows_what_a_write_replaces_and_forgets"),

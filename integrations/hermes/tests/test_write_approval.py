@@ -107,8 +107,9 @@ def test_reads_are_never_gated(harness, gate):
 
 
 def test_the_prompt_shows_what_a_write_replaces_and_forgets(harness, gate):
-    """Invariant (review BUG-001, BUG-004): the approval prompt names the memo a correction replaces
-    and shows the text of the memo a forget deletes, so the user never approves a hidden effect.
+    """Invariant (review BUG-001, BUG-004): the approval prompt names the memo a correction replaces,
+    shows the scope a memo states (`python tests/mutations.py APPROVAL-SHOWS-SCOPE`), and shows the
+    text of the memo a forget deletes, so the user never approves a hidden effect.
 
     Red proof (2026-11-20, `python tests/mutations.py APPROVAL-SHOWS-SUPERSEDES`): in
     re_call_hermes/provider.py, the `line += f", replacing memo ...` line became `pass`; the test
@@ -119,11 +120,17 @@ def test_the_prompt_shows_what_a_write_replaces_and_forgets(harness, gate):
     became `text = None`; the test failed at `AssertionError: assert 'Has a cat' in '{...'`. Restored,
     green.
     """
-    harness.scenario({"recall_remember": [{"memo_id": "m6.md"}], "recall_forget_memo": [{"deleted": True}]})
+    harness.scenario(
+        {"recall_remember": [{"memo_id": "m6.md"}], "recall_forget_memo": [{"deleted": True}]},
+        tools_list=[{"name": "recall_remember", "inputSchema": {"properties": {"scope": {"type": "string"}}}}],
+    )
     provider = harness.start()
-    provider.handle_tool_call("recall_remember", {"text": "Lives in Milan", "supersedes": "m5.md"})
+    provider.handle_tool_call("recall_remember", {
+        "text": "Lives in Milan", "supersedes": "m5.md", "scope": "The Milan office only."})
     assert "replacing memo 'm5.md'" in gate.CALLS[-1]["summary"]
     assert '"supersedes": "m5.md"' in gate.CALLS[-1]["detail"]
+    assert '"scope": "The Milan office only."' in gate.CALLS[-1]["detail"]
+    assert _calls(harness, "recall_remember")[-1]["arguments"]["scope"] == "The Milan office only."
     folder = provider._settings.assistant_folder
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "note-0003.md").write_text("---\nvalid_from: 2026-11-01\n---\nHas a cat\n", encoding="utf-8")
