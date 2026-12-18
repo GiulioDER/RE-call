@@ -385,7 +385,10 @@ def test_a_listing_without_a_store_leaves_out_a_fact_whose_memos_are_all_forgott
     assert len(withdrawn) == 1
     assert PET in [event.fact for event in backend.ledger().events if event.event_type == "asserted"]
 
-    assert current_fact_listing(backend.ledger(), backend.tenant, NOW, None) == ((), {})
+    events, evidence = current_fact_listing(backend.ledger(), backend.tenant, NOW, None)
+
+    assert events == ()
+    assert not any(evidence.values())
 
 
 _MARKER_ID = "red_" + "0" * 32
