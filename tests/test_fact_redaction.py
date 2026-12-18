@@ -66,6 +66,7 @@ from recall.fact_redaction import (
     LiteFactRedactor,
     PostgresFactRedactor,
     RedactionPlan,
+    _lite_row,
     _pg_row,
     plan_redaction,
 )
@@ -1032,6 +1033,31 @@ def test_t29_a_forget_decodes_each_stored_fact_once(monkeypatch: pytest.MonkeyPa
     plan, decodes = _plan_and_decodes(monkeypatch, "paris.md")
     assert len(_windowed([event.fact for event in plan.events if event.fact])) == 1, plan.events
     assert decodes == 3, f"a forget of one memo decoded {decodes} payloads for 3 stored facts"
+
+
+@pytest.mark.parametrize(
+    ("fact", "cards", "supersedes"),
+    [
+        ({"fact_id": "f1", "value": "blue"}, [{"card_id": "c1", "source": "a.md"}], ["f0"]),
+        (None, [], []),
+        (None, None, None),
+    ],
+    ids=["filled", "empty", "null"],
+)
+def test_lite_and_postgres_decode_one_ledger_row_the_same(
+    fact: dict[str, Any] | None, cards: list[dict[str, Any]] | None, supersedes: list[str] | None
+) -> None:
+    """A lite file stores the JSON columns as text and PostgreSQL's driver returns them decoded;
+    either way the planner gets the same row (`red_proofs.toml#fact-redaction-lite-row-decodes-null-as-list`)."""
+    head = ("e1", "asserted", "g1", "f1")
+    tail = ("r1", "applied")
+
+    def text(value: Any) -> str | None:
+        return None if value is None else json.dumps(value)
+
+    assert _lite_row((*head, text(fact), text(cards), text(supersedes), *tail)) == _pg_row(
+        (*head, fact, cards, supersedes, *tail)
+    )
 
 
 def test_t15_a_redaction_keeps_only_the_window_the_fact_had(backend: Backend) -> None:

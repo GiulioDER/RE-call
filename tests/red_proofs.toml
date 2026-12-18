@@ -5960,7 +5960,7 @@ label = "an erase with nothing left to rewrite leaves the redaction session open
 target = "recall/fact_redaction.py"
 symbol = "LiteFactRedactor.redact"
 find = '''
-                conn.execute("DELETE FROM recall_redaction_session")
+                conn.execute(f"DELETE FROM {REDACTION_SESSION_TABLE}")
                 receipts = self._delete_receipts(conn, plan, everything=everything)
 '''
 replace = '''
@@ -6152,12 +6152,12 @@ target = "recall/fact_redaction.py"
 symbol = "LiteFactRedactor.redact"
 find = '''
             dropped = self._drop_erased_deliveries(conn, known, clear_errors=True)
-            conn.execute("DELETE FROM recall_redaction_session")
+            conn.execute(f"DELETE FROM {REDACTION_SESSION_TABLE}")
             # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
 '''
 replace = '''
             dropped = 0
-            conn.execute("DELETE FROM recall_redaction_session")
+            conn.execute(f"DELETE FROM {REDACTION_SESSION_TABLE}")
             # `ensure_fact_tables` (in __init__) made the file's current-facts tables.
 '''
 tests = [
@@ -8427,6 +8427,19 @@ symbol = "LiteFactRedactor.card_sources"
 find = "json_type(card, '$.redacted') IS NOT 'true'"
 replace = "json_extract(card, '$.redacted') IS NOT 1"
 tests = ["tests/test_fact_redaction.py::test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads[lite-one]"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-lite-row-decodes-null-as-list"
+label = "a lite ledger row decodes a missing JSON column to a list where PostgreSQL gives None"
+target = "recall/fact_redaction.py"
+symbol = "_lite_row"
+find = "lambda value: json.loads(value) if value else None"
+replace = "lambda value: json.loads(value) if value else []"
+tests = [
+    "tests/test_fact_redaction.py::test_lite_and_postgres_decode_one_ledger_row_the_same[empty]",
+    "tests/test_fact_redaction.py::test_lite_and_postgres_decode_one_ledger_row_the_same[null]",
+]
 recorded = "2026-12-18"
 
 [[proof]]
