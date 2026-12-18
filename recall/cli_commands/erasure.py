@@ -7,6 +7,7 @@ import os
 from typing import TYPE_CHECKING, NamedTuple
 
 from recall.backends import lite_route_refusal, open_legacy_store
+from recall.cli_commands import PG_DEAD_ROW_VERSIONS
 from recall.cli_commands._shared import _make_embedder, _runtime_route, _typed_and_shell_embedder
 from recall.control_plane import ControlPlane
 from recall.lite import LiteStoreError, is_lite_dsn, lite_dsn_path
@@ -128,8 +129,8 @@ def _refuse_before_opening(
         return _check_lite_forget_target(args.dsn, args.tenant, command)
     if getattr(args, "vacuum", False):
         raise SystemExit(
-            f"{command}: --vacuum applies to a lite store; on PostgreSQL, VACUUM the fact tables "
-            "yourself (dead row versions stay until it runs); nothing deleted"
+            f"{command}: --vacuum applies to a lite store; on PostgreSQL, {PG_DEAD_ROW_VERSIONS}; "
+            "nothing deleted"
         )
     return None
 
@@ -391,7 +392,7 @@ def _register_forget(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
             "file was deleted from disk, and pruned by the next index, counts as surviving: its "
             "fact is hidden until the file comes back, unless this forget names that memo too "
             "(a memo pruned before 0.15.0 left no record and counts as forgotten). On a lite store the freed bytes are zeroed in the "
-            "file and its write-ahead log; PostgreSQL keeps dead row versions until VACUUM, and its "
+            f"file and its write-ahead log; on PostgreSQL, {PG_DEAD_ROW_VERSIONS}, and PostgreSQL's "
             "WAL, replicas and backups are the operator's to manage. Whatever a forgotten memo "
             "superseded stays retired: to give it back, because the memo was a mistake, use "
             "`recall withdraw`."

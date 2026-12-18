@@ -12,6 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from recall.cli_commands import PG_DEAD_ROW_VERSIONS
 from recall.provenance_controller import (
     FactApplicationRequest,
     ProvenanceController,
@@ -91,8 +92,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
             "(event types, times, memo names) and no value or hash of one, and the replay receipts "
             "naming them are deleted. Nothing is listed by `recall_current_facts` afterwards. Chunks are not touched; "
             "forget their sources too. IRREVERSIBLE. Without --yes it only previews the counts. "
-            "On PostgreSQL it runs through the controller role (RECALL_FACT_WRITE_DSN) and dead row "
-            "versions stay until VACUUM; WAL, replicas and backups are the operator's to manage. It waits "
+            "On PostgreSQL it runs through the controller role (RECALL_FACT_WRITE_DSN) and "
+            f"{PG_DEAD_ROW_VERSIONS}; WAL, replicas and backups are the operator's to manage. It waits "
             "up to 300 seconds for the tenant's fact applications and other erasures to end. "
             "On a lite store the freed bytes are zeroed in the file and its write-ahead log."
         ),
@@ -595,8 +596,8 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
         return
     if args.vacuum:
         raise SystemExit(
-            "provenance erase: --vacuum applies to a lite store; on PostgreSQL, VACUUM the fact "
-            "tables yourself; nothing erased"
+            f"provenance erase: --vacuum applies to a lite store; on PostgreSQL, {PG_DEAD_ROW_VERSIONS}; "
+            "nothing erased"
         )
     ledger_dsn, card_dsn = _fact_write_targets(args.dsn, "redaction" if args.yes else "ledger")
     pg = PostgresFactRedactor(ledger_dsn, tenant_id=args.tenant, card_dsn=card_dsn)

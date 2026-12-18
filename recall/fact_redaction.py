@@ -39,9 +39,8 @@ these rewrites and nothing else:
   error can quote another's value, and nothing can tell which does (owner decision 2026-12-17).
 
 What stays is the shape of the history: event types, writers, decision codes, times, the memo
-names, and one `recall_fact_redactions` row per redaction. What this cannot reach is disclosed in
-`docs/PRODUCTION.md`: PostgreSQL's dead tuples until VACUUM, its WAL, replicas and backups, and the
-copies other caches hold.
+names, and one `recall_fact_redactions` row per redaction. What this cannot reach, and what removes
+PostgreSQL's dead row versions, is stated in the "Data erasure" row of `docs/PRODUCTION.md`.
 
 Ids come from `secrets.token_hex`; `plan_redaction` takes the generator so a test can fix it.
 """

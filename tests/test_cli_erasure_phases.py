@@ -22,9 +22,10 @@ from typing import Any
 
 import pytest
 
+import recall.fact_redaction as fact_redaction
 import recall.generation_store as generation_store
 import recall_mcp.lifecycle as lifecycle
-from recall.cli_commands import erasure
+from recall.cli_commands import erasure, provenance_cmd
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_cli import _MEMOS, _dsn, _memos
 
@@ -216,6 +217,7 @@ def test_an_allowed_erasure_hands_the_policy_and_its_context_on(generation_route
 
 
 def test_vacuum_is_refused_on_postgres_before_an_embedder_is_built(monkeypatch) -> None:
+    """red_proofs.toml#cli-forget-vacuum-refusal-text"""
     for name in ("RECALL_SOURCE_POLICY_FILE", "RECALL_INDEX_MODE"):
         monkeypatch.delenv(name, raising=False)
     built: list[str] = []
@@ -223,8 +225,25 @@ def test_vacuum_is_refused_on_postgres_before_an_embedder_is_built(monkeypatch) 
     with pytest.raises(SystemExit) as caught:
         erasure._cmd_remove(_args("memo.md", yes=True, vacuum=True), withdraw=False)
     assert str(caught.value) == (
-        "forget: --vacuum applies to a lite store; on PostgreSQL, VACUUM the fact tables yourself "
-        "(dead row versions stay until it runs); nothing deleted"
+        "forget: --vacuum applies to a lite store; on PostgreSQL, dead row versions stay in the table "
+        "files until the tables are rewritten (`recall schema compact` on PostgreSQL 19 or later, else "
+        "the operator); nothing deleted"
+    )
+    assert built == []
+
+
+def test_provenance_erase_vacuum_is_refused_on_postgres_before_a_redactor_is_built(monkeypatch) -> None:
+    """red_proofs.toml#cli-provenance-erase-vacuum-refusal-text"""
+    built: list[str] = []
+    monkeypatch.setattr(provenance_cmd, "_fact_write_targets", lambda dsn, op: built.append(op))
+    monkeypatch.setattr(fact_redaction, "PostgresFactRedactor", lambda *a, **k: built.append("redactor"))
+    args = argparse.Namespace(dsn=PG_DSN, tenant="t", yes=True, vacuum=True)
+    with pytest.raises(SystemExit) as caught:
+        provenance_cmd._erase(args, lite=False)
+    assert str(caught.value) == (
+        "provenance erase: --vacuum applies to a lite store; on PostgreSQL, dead row versions stay in "
+        "the table files until the tables are rewritten (`recall schema compact` on PostgreSQL 19 or "
+        "later, else the operator); nothing erased"
     )
     assert built == []
 
