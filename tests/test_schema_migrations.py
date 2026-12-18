@@ -71,7 +71,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 45)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 46)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
