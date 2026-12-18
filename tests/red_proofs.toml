@@ -12902,8 +12902,8 @@ id = "lite-cli-erasure-interrupted-upkeep-receipt"
 label = "interrupted Lite erasure upkeep suppresses a committed receipt"
 target = "recall/cli_commands/erasure.py"
 symbol = "_erase"
-find = "        try:\n            if lite_meta is not None and result.chunks_removed:\n                message = _lite_erasure_upkeep(args, lite_meta, store, message, restate=any(withdrew))\n            elif any(withdrew):\n                message = _restate_after_withdrawal(store, message)\n        finally:\n            print(message[:1].lower() + message[1:])"
-replace = "        if lite_meta is not None and result.chunks_removed:\n            message = _lite_erasure_upkeep(args, lite_meta, store, message, restate=any(withdrew))\n        elif any(withdrew):\n            message = _restate_after_withdrawal(store, message)\n        print(message[:1].lower() + message[1:])"
+find = "        try:\n            if upkeep and lite_meta is not None:\n                message = _lite_erasure_upkeep(args, lite_meta, store, message, restate=any(withdrew))\n            elif any(withdrew):\n                message = _restate_after_withdrawal(store, message)\n        finally:\n            print(message[:1].lower() + message[1:])"
+replace = "        if upkeep and lite_meta is not None:\n            message = _lite_erasure_upkeep(args, lite_meta, store, message, restate=any(withdrew))\n        elif any(withdrew):\n            message = _restate_after_withdrawal(store, message)\n        print(message[:1].lower() + message[1:])"
 tests = [
     "tests/test_lite_cli_forget.py::test_lite_erasure_prints_receipt_when_upkeep_is_interrupted[forget-forgot]",
     "tests/test_lite_cli_forget.py::test_lite_erasure_prints_receipt_when_upkeep_is_interrupted[withdraw-withdrew]",
