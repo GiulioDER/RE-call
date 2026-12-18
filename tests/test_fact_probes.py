@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -14,6 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -302,18 +304,34 @@ def test_a_pattern_reads_a_field_of_nul_separated_output(tmp_path: Path, output:
     assert read_output(tmp_path, "number", "port\0(\\d+)", output)[0] == 5432
 
 
-#: `(a+)+$` tries every split of the a's before it finds no match. Measured 2026-12-18: 4 s for 24
-#: a's on the machine this was written on, each further a about 1.8 times as long, and CI's
-#: runner matched 26 in under 4 s. Twenty eight make a match in this process outlast the time the
-#: tests below allow on that runner, and end within pytest's 120 s limit on this machine.
+#: `(a+)+$` tries every split of the a's before it finds no match, far past the time limit on any
+#: machine (measured 2026-12-18: 4 s for 24 a's, each further a about 1.8 times as long). Only the
+#: pattern's own process matches it; one in the test's process is caught by `searches_here`.
 BACKTRACKS = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
                    path="unused", parser="regex", pattern="(a+)+$")
-BACKTRACKS_OUTPUT = b"a" * 28 + b"b"
+BACKTRACKS_OUTPUT = b"a" * 40 + b"b"
+
+
+def searches_here(monkeypatch: pytest.MonkeyPatch, pattern: str) -> list[str]:
+    """Each `re.search` this process makes with `pattern`. It answers None at once, so a match made
+    here shows in the list, whatever the speed of the machine, instead of taking forever."""
+    calls: list[str] = []
+    search = re.search
+
+    def recording(searched: Any, *args: Any, **kwargs: Any) -> Any:
+        if searched == pattern:
+            calls.append(searched)
+            return None
+        return search(searched, *args, **kwargs)
+
+    monkeypatch.setattr(re, "search", recording)
+    return calls
 
 
 def test_a_pattern_that_backtracks_is_stopped_at_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     """red_proofs.toml#probe-pattern-matched-in-process"""
     monkeypatch.setattr("recall.fact_probes.PROBE_PATTERN_TIMEOUT_S", 1)
+    searched = searches_here(monkeypatch, BACKTRACKS.pattern or "")
     refused = ""
     started = time.monotonic()
     try:
@@ -321,6 +339,7 @@ def test_a_pattern_that_backtracks_is_stopped_at_the_limit(monkeypatch: pytest.M
     except ProbeError as exc:
         refused = str(exc)
     assert time.monotonic() - started < 1 + 3
+    assert searched == []
     assert refused == "probe 'p': the pattern took longer than 1 s"
 
 

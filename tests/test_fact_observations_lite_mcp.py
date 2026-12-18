@@ -21,6 +21,7 @@ from recall.lite import LiteStore
 from recall_mcp import provenance
 from recall_mcp.settings import runtime_environment
 from tests.test_lite_calibration import _write_memos
+from tests.test_fact_probes import BACKTRACKS_OUTPUT, searches_here
 from tests.test_lite_mcp import _card_ids, _fact_memo, _serve
 from tests.test_lite_mcp import lite_env  # noqa: F401 (the fixture is used by name)
 
@@ -111,13 +112,13 @@ def test_a_probe_pattern_that_backtracks_records_nothing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`(a+)+$` on this reading outlasts the time allowed when matched in the server's own process
-    (`tests/test_fact_probes.py::BACKTRACKS_OUTPUT` says by how much).
+    """`(a+)+$` on this reading is matched only in the pattern's own process, which is stopped at
+    the limit; a match in the server's process shows in `searches_here`.
 
     Red proof: red_proofs.toml#probe-pattern-matched-in-process
     """
     reading = tmp_path / "drink.txt"
-    reading.write_bytes(b"a" * 28 + b"b")
+    reading.write_bytes(BACKTRACKS_OUTPUT)
     registry = _registry(tmp_path, reading)
     registry.write_text(
         registry.read_text(encoding="utf-8").replace(
@@ -126,6 +127,7 @@ def test_a_probe_pattern_that_backtracks_records_nothing(
         encoding="utf-8",
     )
     monkeypatch.setattr(fact_probes, "PROBE_PATTERN_TIMEOUT_S", 1)
+    searched = searches_here(monkeypatch, "(a+)+$")
     env = {**lite_env, "RECALL_PROBE_REGISTRY": str(registry)}
 
     async def body(state: dict[str, Any], call: Callable[..., Any]) -> None:
@@ -134,6 +136,7 @@ def test_a_probe_pattern_that_backtracks_records_nothing(
         assert time.monotonic() - started < 1 + 3
         assert answer == {"recorded": False, "probe": "drink", "error": "probe measurement failed"}
         assert provenance._fact_backends(state["store"])[2].rows() == ()
+        assert searched == []
 
     _serve(env, body)
 
