@@ -29,6 +29,7 @@ from recall.fact_retraction import prepare_fact_erasure, served_sources
 from recall.lite import LiteStore
 from recall.provenance_listing import ServedState
 from recall.types import AtomicFact
+from tests import fact_fixtures
 
 TENANT = "t1"
 GEN = "g1"
@@ -282,10 +283,26 @@ class _Ledger:
         self.log, self.cards = log, cards
         self.events = [SimpleNamespace(evidence_cards=cards)]
 
-    def retract_forgotten(self, *, tenant_id: str, touched: Callable[[Any], bool], gone: Callable[[Any], bool]) -> list[Any]:
+    def _event(self, name: str, kind: str, fact: AtomicFact | None, retracted: list[str]) -> Any:
+        """An event with what the count of a forget reads, of facts named after their assertions."""
+        return SimpleNamespace(
+            event_id=name, event_type=kind, request_id=name, fact=fact, fact_id=name if fact else None, generation_id=GEN,
+            decision_code="", supersedes_fact_ids=retracted, evidence_cards=[], created_at=fact_fixtures.NOW,
+        )
+
+    def retract_forgotten(
+        self, *, tenant_id: str, touched: Callable[[Any], bool], gone: Callable[[Any], bool], plans: list[Any],
+    ) -> list[Any]:
+        from recall import fact_projection as projection
+
         verdicts = tuple((card.source, touched(card), gone(card)) for card in self.cards)
         self.log.append(("ledger", "retract_forgotten", tenant_id, verdicts))
-        return [SimpleNamespace(supersedes_fact_ids=["f1", "f2", "f1"])]
+        events = [self._event(name, "asserted", fact_fixtures.TEA, []) for name in ("f1", "f2")]
+        plans.append(projection.RetractionPlan(
+            (), projection.fact_supersession(events), projection.applications(events),
+            projection.retracted_keys(events),
+        ))
+        return [self._event("retraction", "retracted", None, ["f1", "f2", "f1"])]
 
 
 CARDS = [

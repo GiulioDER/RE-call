@@ -40,11 +40,11 @@ def applications(events: Iterable[FactEvent]) -> dict[str, FactEvent]:
     it: with its supersession (a DUPLICATE is stored with none) and at its point in the ledger,
     so it hides exactly what the withdrawn application hid, and a value another memo still states
     keeps its supersession and all, which is what `plan_withdrawals` promises. A retracted
-    application needs no stand-in: a retraction takes every application of the fact together,
-    and a retracted successor still hides (`FactSupersession`). Before this, withdrawing the
-    APPLIED memo of a fact whose DUPLICATE's memo had been forgotten made the value the fact
-    superseded current again, while the other order kept it retired (2026-10-27 audit of #921,
-    STAKES-001).
+    application needs no stand-in: none is retracted while a DUPLICATE that repeats it has a memo left
+    (`plan_retractions`), and a retracted successor still hides (`FactSupersession`). Before this,
+    withdrawing the APPLIED memo of a fact whose DUPLICATE's memo had been forgotten made the value
+    the fact superseded current again, while the other order kept it retired (2026-10-27 audit of
+    #921, STAKES-001).
     """
     history = tuple(events)
     withdrawn = withdrawn_event_ids(history)
@@ -517,47 +517,77 @@ def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
     return FactSupersession(resolved)
 
 
-def plan_retractions(
-    events: Sequence[FactEvent],
-    *,
-    touched: Callable[[EvidenceCard], bool],
-    gone: Callable[[EvidenceCard], bool],
-) -> tuple[FactEvent, ...]:
-    """The assertions a forget retracts of each fact it leaves without evidence: every one in force,
-    and every DUPLICATE of a replaced one whose own cards are all gone.
+def _episodes(
+    events: Sequence[FactEvent], index: FactSupersession, counted: Mapping[str, FactEvent]
+) -> dict[str, list[tuple[bool, list[FactEvent]]]]:
+    """Per fact, its episodes in ledger order: whether one is in force at some instant, and its
+    assertions, retracted or not. `index` is `fact_supersession(events)` and `counted` is
+    `applications(events)`.
 
-    A fact is retracted when at least one of its cards names a source this forget erased
-    (`touched`) and every card on every statement of it still in force names a source that is gone.
-    One such card left keeps the fact, so a fact two memos support survives forgetting one of them.
-    A DUPLICATE is of the episode of the application it repeats (`applications`): once successors
-    hide that one over its whole window, neither is support. The application is not planned; the
-    DUPLICATE is, and its retraction goes on hiding it, and any application on the same cards, when a
-    withdrawal of the successor brings the replaced statement back. One hidden only part of the time (a
-    successor that starts next month) is still in force.
-
-    A retraction is stored by `retraction_key`, so it takes back every assertion of the fact on the
-    same cards. None is planned for cards on which a later surviving statement of a hidden episode
-    relies, since a DUPLICATE stands only while what it repeats does. Forgetting that statement's
-    memo plans the fact again, so the cards of a hidden DUPLICATE count for `touched`.
+    A DUPLICATE is of the episode of the application it repeats (`applications`), so once successors
+    hide that one over its whole window, the DUPLICATE is replaced with it. An erased assertion, which
+    has no fact, is left out.
     """
-    index = fact_supersession(events)
-    counted = applications(events)
-    retracted = retracted_keys(events)
-    episodes: dict[str, list[tuple[bool, list[FactEvent]]]] = {}  # per fact: in force, and its statements
+    episodes: dict[str, list[tuple[bool, list[FactEvent]]]] = {}
     for event in events:
-        # A redacted assertion, which has no fact, was retracted or erased already.
         if event.event_type != "asserted" or event.fact is None or event.fact_id is None:
             continue
         told = episodes.setdefault(event.fact_id, [])
         if event.event_id in counted or not told:
             told.append((bool(index.in_force(event)), []))
-        if retraction_key(event) not in retracted:
-            told[-1][1].append(event)
+        told[-1][1].append(event)
+    return episodes
+
+
+def statements_in_force(events: Sequence[FactEvent]) -> frozenset[str]:
+    """The event ids of the assertions no successor hides over their whole window, retracted or not,
+    a DUPLICATE judged by the application it repeats (`_episodes`)."""
+    episodes = _episodes(events, fact_supersession(events), applications(events))
+    return frozenset(event.event_id for told in episodes.values() for live, stated in told if live for event in stated)
+
+
+@dataclass(frozen=True)
+class RetractionPlan:
+    """What `plan_retractions` selects, and what it read the history with: its supersession index, its
+    applications and the retraction keys already taken, which `retracted_facts` counts with."""
+
+    assertions: tuple[FactEvent, ...]
+    index: FactSupersession
+    applications: Mapping[str, FactEvent]
+    retracted: frozenset[RetractionKey]
+
+
+def plan_retractions(
+    events: Sequence[FactEvent],
+    *,
+    touched: Callable[[EvidenceCard], bool],
+    gone: Callable[[EvidenceCard], bool],
+) -> RetractionPlan:
+    """The assertions a forget retracts of each fact it leaves without evidence: every one in force,
+    and every replaced one whose own cards are all gone (`RetractionPlan.assertions`).
+
+    A fact is retracted when at least one of its cards names a source this forget erased
+    (`touched`) and every card on every statement of it still in force names a source that is gone.
+    One such card left keeps the fact, so a fact two memos support survives forgetting one of them.
+    A statement successors hide over its whole window is replaced, and so is a DUPLICATE that repeats it
+    (`_episodes`): neither is support. A replaced statement is planned because a withdrawal of the
+    successor would otherwise bring it back, and so its cards count for `touched`. One hidden only part
+    of the time (a successor that starts next month) is still in force.
+
+    A retraction is stored by `retraction_key`, so it takes back every assertion of the fact on the
+    same cards. None is planned for cards on which a later surviving statement of a hidden episode
+    relies, since a DUPLICATE stands only while what it repeats does. Forgetting that statement's
+    memo plans the fact again.
+    """
+    index, counted, retracted = fact_supersession(events), applications(events), retracted_keys(events)
     planned: list[FactEvent] = []
-    for told in episodes.values():
+    for episodes in _episodes(events, index, counted).values():
+        told = [
+            (live, [event for event in stated if retraction_key(event) not in retracted]) for live, stated in episodes
+        ]
         in_force = [event for live, stated in told if live for event in stated]
-        repeats = [event for live, stated in told if not live for event in stated if event.event_id not in counted]
-        if not any(touched(card) for event in (*in_force, *repeats) for card in event.evidence_cards):
+        replaced = [event for live, stated in told if not live for event in stated]
+        if not any(touched(card) for event in (*in_force, *replaced) for card in event.evidence_cards):
             continue
         if not all(gone(card) for event in in_force for card in event.evidence_cards):
             continue
@@ -572,10 +602,30 @@ def plan_retractions(
                     waiting.clear()
         planned.extend(
             event
-            for event in (*in_force, *repeats)
+            for event in (*in_force, *replaced)
             if retraction_key(event) not in relied_on and all(gone(card) for card in event.evidence_cards)
         )
-    return tuple(planned)
+    return RetractionPlan(tuple(planned), index, counted, retracted)
+
+
+def retracted_facts(plan: RetractionPlan, written: Sequence[FactEvent]) -> frozenset[str]:
+    """The facts the `written` retractions take off the ledger's listing; `plan` is the one they were
+    written from, whose index and applications this reuses rather than replaying the history.
+
+    A fact counts when a retraction takes back an application of it (`applications`) that was in force
+    at some instant, and no application left is in force at any. A DUPLICATE is not listed for itself,
+    and a retraction undoes no supersession, so one index answers for before and after.
+    """
+    if not written:
+        return frozenset()
+    taken, before, index = retracted_keys(written), plan.retracted, plan.index
+    lost: set[str] = set()
+    listed: set[str] = set()
+    for event in plan.applications.values():
+        key = retraction_key(event)
+        if key not in before and index.in_force(event):
+            (lost if key in taken else listed).add(str(event.fact_id))
+    return frozenset(lost - listed)
 
 
 def _surviving(events: Sequence[FactEvent], gone: Callable[[EvidenceCard], bool]) -> list[int]:

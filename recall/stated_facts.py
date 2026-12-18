@@ -23,12 +23,13 @@ from __future__ import annotations
 import hashlib
 import os
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from recall.evidence import _evidence_links
+from recall.fact_projection import statements_in_force
 from recall.frontmatter import GRAPH_KEY, holds_nonfinite, validity_bounds
 from recall.observability import get_logger
 from recall.provenance_controller import (
@@ -422,39 +423,59 @@ def _fact_stores(store: Any, write_env: Mapping[str, str] | None = None) -> tupl
     return ledger, fact_backend_for(store, PostgresEvidenceCardStore, card_dsn)
 
 
-def _current_request_ids(events: Sequence[Any]) -> tuple[set[str], set[str]]:
-    """`(known, removed)`: the request ids the ledger holds, and those whose assertion gc retracted.
+def _current_request_ids(events: Sequence[Any], stated: Collection[str]) -> tuple[set[str], set[str]]:
+    """`(known, removed)`: the request ids the ledger holds, and those whose fact gc took away.
 
     gc retracts, for good, a fact whose memos no generation holds (SOURCE_REMOVED, PR 933). The
     same memo coming back byte for byte computes the same request id, which then counted as known,
     so its facts never returned. A request whose assertion gc retracted is recorded again under a
-    derived id (`_next_request_id`). A forget that erases a value replaces the request ids of the
-    events holding it with random ones (`recall.fact_redaction`), so a forgotten memo indexed again
-    byte for byte (lite and the legacy table allow it; production's tombstone does not) states
-    those facts again, with its chunks. A fact another memo still supports keeps its value and its
-    request ids, so the same re-index records nothing for it until that value is erased.
+    derived id (`_next_request_id`), unless another value had replaced the assertion over its whole
+    window (`recall.fact_projection.statements_in_force`): that one was not lost, and recorded again
+    it would date from after its replacement and be in force beside it. It counts as known until the
+    replacement is withdrawn; the withdrawal then records it
+    (`recall_mcp.lifecycle.withdraw_memory`: the lite upkeep or `_restate_after_withdrawal`, which
+    `recall withdraw` on a lite store runs itself), and when that fails, withdrawing the same memos
+    again (under a new key, for a keyed `recall_withdraw`, whose same key replays its receipt) or
+    the next reconcile does. A request already recorded again is judged by its derived id.
+    The supersessions are computed only when one of `stated`, the requests the memos make now, would
+    record under an id gc retracted that was not recorded again.
+
+    A forget that erases a value replaces the request ids of the events holding it with random ones
+    (`recall.fact_redaction`), so a forgotten memo indexed again byte for byte (lite and the legacy
+    table allow it; production's tombstone does not) states those facts again, with its chunks. A
+    fact another memo still supports keeps its value and its request ids, so the same re-index
+    records nothing for it until that value is erased.
     """
     retraction_prefix = RETRACTION_REQUEST_PREFIX
-    removed_events = {
+    known = {event.request_id for event in events}
+    retracted = {
         event.request_id[len(retraction_prefix):]
         for event in events
         if event.event_type == "retracted"
         and event.decision_code == DecisionCode.SOURCE_REMOVED
         and event.request_id.startswith(retraction_prefix)
     }
-    known = {event.request_id for event in events}
-    removed = {
-        event.request_id for event in events
-        if event.event_type == "asserted" and event.event_id in removed_events
+    collected = {
+        event.event_id: event.request_id for event in events
+        if event.event_type == "asserted" and event.event_id in retracted
     }
-    return known, removed
+    removed = {request_id for request_id in collected.values() if _derived_request_id(request_id) in known}
+    if not {_next_request_id(request_id, removed) for request_id in stated}.intersection(collected.values()):
+        return known, removed
+    in_force = statements_in_force(events)
+    return known, removed | {request_id for event_id, request_id in collected.items() if event_id in in_force}
+
+
+def _derived_request_id(request_id: str) -> str:
+    """The id a statement is recorded under after gc retracted the one under `request_id`."""
+    return STATED_REQUEST_PREFIX + hashlib.sha256(f"{request_id}\0again".encode()).hexdigest()[:32]
 
 
 def _next_request_id(request_id: str, removed: set[str]) -> str:
-    """The request id a statement records under now: its own, or, after each gc retraction, the
+    """The request id a statement records under now: its own, or, for each one in `removed`, the
     next derived one. Deterministic, so a re-run after a return records nothing twice."""
     while request_id in removed:
-        request_id = STATED_REQUEST_PREFIX + hashlib.sha256(f"{request_id}\0again".encode()).hexdigest()[:32]
+        request_id = _derived_request_id(request_id)
     return request_id
 
 
@@ -497,7 +518,7 @@ def _reconcile(store: Any, rule: StatingRule, write_env: Mapping[str, str] | Non
         report.reason = "no admitted memo states a fact"
         return report
     ledger, card_store = _fact_stores(store, write_env)
-    known, removed = _current_request_ids(ledger.events)
+    known, removed = _current_request_ids(ledger.events, [request_id for _fact, _card, request_id in pending])
     todo = [
         (fact, card, rid)
         for fact, card, request_id in pending

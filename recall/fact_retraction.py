@@ -35,7 +35,7 @@ from recall.chunk_records import (
     PRUNE_SOURCE_CHUNKS,
     ChunkRecord,
 )
-from recall.fact_projection import withdrawn_facts
+from recall.fact_projection import RetractionPlan, retracted_facts, withdrawn_event_ids, withdrawn_facts
 from recall.observability import get_logger
 from recall.supersession import SupersessionGraph, store_supersession_graph, window_contains
 
@@ -180,7 +180,7 @@ def prepare_retraction(
     erased: Collection[str],
     withdraw: bool = False,
 ) -> Callable[[], int]:
-    """The retraction half of `prepare_fact_erasure`: a callable answering how many facts it retracted."""
+    """The retraction half of `prepare_fact_erasure`: a callable answering `FactErasure.retract`."""
     return prepare_fact_erasure(
         ledger, store, shadow_store, named=named, erased=erased, withdraw=withdraw
     ).retract
@@ -190,14 +190,21 @@ def prepare_retraction(
 class FactErasure:
     """What a deletion owes the fact ledger, prepared while the memos' rows still exist.
 
-    `retract()` appends the retractions and answers how many facts it retracted; `redact()`, run
+    `retract()` appends the retractions and answers how many facts left the ledger's listing for
+    every date (`retracted_facts`); for a withdrawal, how many facts it takes a statement of back
+    that no remaining memo lists, listed before or not (`withdrawn_facts`). `redact()`, run
     after it, erases the values those memos supplied (`recall.fact_redaction`) and answers how many
     fact values it erased. Both run after the chunks are deleted, and both are no-ops when there
-    is nothing left to do, so a forget re-run with the same names completes either.
+    is nothing left to do, so a forget re-run with the same names completes either. `withdrew()`,
+    after `retract()`, answers whether a statement of the memos it touches is withdrawn: by a
+    `withdrawn` event it appended, or one an earlier withdrawal of them appended, whose restate
+    may have failed or been cut short. Only that gives back a value the withdrawn statement had
+    replaced.
     """
 
     retract: Callable[[], int]
     redact: Callable[[], int]
+    withdrew: Callable[[], bool] = lambda: False
 
 
 def chunk_targets(store: Any, shadow_store: Any | None) -> list[Any]:
@@ -344,7 +351,7 @@ def prepare_fact_erasure(
         names=names, known=set(names), touched_names=touched_names, erased_chunks=erased_chunks, pruned=pruned,
         forgotten=forgotten, targets=targets, present=present,
     )
-    return FactErasure(retract=prepared.retract, redact=prepared.redact)
+    return FactErasure(retract=prepared.retract, redact=prepared.redact, withdrew=prepared.withdrew)
 
 
 def _cited(events: Sequence[FactEvent], redactor: Any | None) -> tuple[list[Any], set[str]]:
@@ -482,6 +489,7 @@ class _PreparedErasure:
     targets: list[Any]
     present: Callable[[], set[str]]
     remaining_cache: list[dict[str, list[str]]] = field(default_factory=list)
+    withdrawals: list[FactEvent] = field(default_factory=list)
 
     def chunk_gone(self, chunk_id: str) -> bool:
         return chunk_id in self.erased_chunks and chunk_id not in self.present()
@@ -513,11 +521,31 @@ class _PreparedErasure:
         return self.gone_name(card.source) and card.chunk_id not in self.pruned
 
     def retract(self) -> int:
-        append = self.ledger.withdraw_forgotten if self.withdraw else self.ledger.retract_forgotten
-        written = append(tenant_id=self.store.tenant, touched=self.touched, gone=self.gone)
+        tenant = self.store.tenant
         if self.withdraw:
+            written = self.ledger.withdraw_forgotten(tenant_id=tenant, touched=self.touched, gone=self.gone)
+            self.withdrawals.extend(written)
             return len(withdrawn_facts((*self.events, *written), written, gone=self.gone))
-        return len({fact_id for event in written for fact_id in event.supersedes_fact_ids})
+        plans: list[RetractionPlan] = []
+        written = self.ledger.retract_forgotten(
+            tenant_id=tenant, touched=self.touched, gone=self.gone, plans=plans
+        )
+        return len(retracted_facts(plans[0], written)) if plans else 0
+
+    def withdrew(self) -> bool:
+        if not self.withdraw:
+            return False
+        if self.withdrawals:
+            return True
+        earlier = withdrawn_event_ids(self.events)
+        return bool(earlier) and any(
+            event.event_id in earlier
+            and any(
+                card.source in self.touched_names or card.chunk_id in self.erased_chunks
+                for card in event.evidence_cards
+            )
+            for event in self.events
+        )
 
     def redact(self) -> int:
         if self.redactor is None:

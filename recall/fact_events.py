@@ -97,8 +97,8 @@ class FactEvent:
 
     `event_type` is one of `asserted` (an application; its `decision_code` is APPLIED, or
     DUPLICATE for a new application of a fact already in force), `superseded` (the receipt of
-    a successor retiring `supersedes_fact_ids`), `retracted` (a forget or gc took every memo the
-    fact rested on), `withdrawn` (the memo behind an assertion was withdrawn as a mistake,
+    a successor retiring `supersedes_fact_ids`), `retracted` (a forget or gc took every memo that
+    assertion cites), `withdrawn` (the memo behind an assertion was withdrawn as a mistake,
     so that assertion is taken back), `rejected` and `abstained` (refusals, coded by
     `decision_code`). `lease_token` is set only on an event an outbox `claim` handed out, and
     names that lease.

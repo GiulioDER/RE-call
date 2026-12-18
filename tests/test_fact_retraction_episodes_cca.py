@@ -7,6 +7,7 @@ statement is of, and which facts a withdrawal counts.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -112,7 +113,229 @@ def test_a_forgotten_repeat_stays_off_the_list_when_its_replacement_is_withdrawn
     assert _listed(ledgered) == ["Rome"]
     withdraw_memory(ledgered.store, ["a"])
     assert ledgered.current() == [], f"the forgotten memo's value is listed again: {ledgered.current()}"
+    assert (_listed(ledgered), count) == ([], 0)
+
+
+@pytest.mark.parametrize("forgotten", [("m1",), ("m1", "d"), ("d", "m1")], ids="-".join)
+def test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn(
+    ledgered: Ledgered, forgotten: tuple[str, ...]
+) -> None:
+    """Memo m1 states Paris, and d may repeat it; a replaces it with Rome, and e's statement of Paris
+    is refused, which keeps the value in the history. Once each memo that had Paris accepted is
+    forgotten, in a call of its own, withdrawing a lists nothing.
+    Red proof: red_proofs.toml#fact-retraction-leaves-a-replaced-application,
+    red_proofs.toml#fact-retraction-counts-a-value-never-in-force
+    """
+    repeated = (("d", PARIS, ()),) if "d" in forgotten else ()
+    codes = _state(ledgered, ("m1", PARIS, ()), *repeated, ("a", ROME, ("m1",)), ("e", PARIS, ()))
+    assert codes == [
+        DecisionCode.APPLIED, *[DecisionCode.DUPLICATE] * len(repeated), DecisionCode.APPLIED,
+        DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION,
+    ]
+    counts = []
+    for name in forgotten:
+        counts.append(forget_memory(ledgered.store, [name]).facts_retracted)
+        assert _listed(ledgered) == ["Rome"]
+    withdraw_memory(ledgered.store, ["a"])
+    assert ledgered.current() == [], f"a value no remaining memo has accepted is listed: {ledgered.current()}"
+    assert _listed(ledgered) == [] and counts == [0] * len(forgotten), counts
+
+
+def test_a_replaced_value_another_memo_repeated_outlives_the_first_memo(ledgered: Ledgered) -> None:
+    """Memo m1 states Paris, d repeats it, a replaces it with Rome. Forgetting m1 takes no fact off the
+    list, and withdrawing a lists the Paris that d still states.
+    Red proof: red_proofs.toml#fact-retraction-takes-a-kept-statement-of-the-same-card
+    """
+    _state(ledgered, ("m1", PARIS, ()), ("d", PARIS, ()), ("a", ROME, ("m1",)))
+    count = forget_memory(ledgered.store, ["m1"]).facts_retracted
+    assert (_listed(ledgered), count) == (["Rome"], 0)
+    withdraw_memory(ledgered.store, ["a"])
+    assert ledgered.current() == ["Paris"], "the statement memo d repeats was retracted"
+    assert _listed(ledgered) == ["Paris"]
+
+
+@pytest.mark.parametrize("returned", [2, 1], ids=["both-retractions", "the-replaced-ones-alone"])
+def test_forgetting_a_memo_whose_card_holds_a_replaced_and_a_standing_statement(
+    ledgered: Ledgered, monkeypatch: pytest.MonkeyPatch, returned: int
+) -> None:
+    """Memo m1 states Paris before and after Rome on one card; e's statement in between is refused.
+    Forgetting m1 takes Paris off the list, and withdrawing Rome's memo lists nothing. A retraction
+    takes back every statement on its card, so the one written for the replaced statement counts
+    Paris on its own.
+    Red proof: red_proofs.toml#fact-retraction-count-reads-only-the-named-statement
+    """
+    _state(ledgered, ("m1", PARIS, ("m2",)), ("m2", ROME, ("m1",)), ("e", PARIS, ()))
+    assert ledgered.apply(PARIS, "m1", "again", links=("m2",)) == DecisionCode.APPLIED
+    kind = type(ledgered.ledger)
+    retract = kind.retract_forgotten
+
+    def last_of(ledger: Any, **arguments: Any) -> tuple[FactEvent, ...]:
+        return tuple(retract(ledger, **arguments)[-returned:])
+
+    with monkeypatch.context() as patched:
+        patched.setattr(kind, "retract_forgotten", last_of)
+        count = forget_memory(ledgered.store, ["m1"]).facts_retracted
     assert (_listed(ledgered), count) == ([], 1)
+    withdraw_memory(ledgered.store, ["m2"])
+    assert _listed(ledgered) == []
+
+
+def test_forgetting_a_memo_that_repeated_a_replaced_value_counts_no_fact(ledgered: Ledgered) -> None:
+    """Memos m1 and d state Paris and a replaces it with Rome: forgetting d changes no listing.
+    Red proof: red_proofs.toml#fact-retraction-counts-a-replaced-value
+    """
+    _state(ledgered, ("m1", PARIS, ()), ("d", PARIS, ()), ("a", ROME, ("m1",)))
+    count = forget_memory(ledgered.store, ["d"]).facts_retracted
+    assert _listed(ledgered) == ["Rome"]
+    assert count == 0, f"no fact left the listing and {count} were counted"
+
+
+def test_a_fact_kept_for_a_repeat_on_its_card_is_not_counted(ledgered: Ledgered) -> None:
+    """Memo a states Paris, d repeats it, b states Rome in its place, a states Paris again on its first
+    card, and c repeats that. Forgetting a and c takes back c's statement alone: d's keeps the card of
+    memo a, so Paris stays listed and is not counted.
+    Red proof: red_proofs.toml#fact-retraction-counts-a-fact-still-listed
+    """
+    from tests.test_fact_current import apply
+
+    ledger, tenant = ledgered.ledger, ledgered.store.tenant
+    for name in "abcd":
+        ledgered.remember(name)
+    said = (("a", PARIS, ()), ("d", PARIS, ()), ("b", ROME, (PARIS,)), ("a", PARIS, ()), ("c", PARIS, (ROME,)))
+    for place, (source, fact, replaced) in enumerate(said):
+        apply(ledger, fact, f"r{place}", source=source, supersedes=replaced, stated=True, tenant=tenant)
+    assert ledgered.current() == ["Paris"]
+    count = forget_memory(ledgered.store, ["a", "c"]).facts_retracted
+    assert [event.event_type for event in ledger.events].count("retracted") == 1
+    assert ledgered.current() == ["Paris"] == ledgered.replayed()
+    assert count == 0, f"Paris is still listed and was counted as retracted: {count}"
+
+
+def test_a_statement_retracted_earlier_does_not_keep_its_fact_listed(ledgered: Ledgered) -> None:
+    """Memo m1 states Paris, a replaces it with Rome, and e's Paris is refused, which keeps the value in
+    the history. Forgetting m1 counts nothing. Once a is withdrawn m3 states Paris, and forgetting m3
+    takes it off the list: the statement retracted with m1 does not count as one left.
+    Red proof: red_proofs.toml#fact-retraction-count-reads-a-retracted-statement
+    """
+    _state(ledgered, ("m1", PARIS, ()), ("a", ROME, ("m1",)), ("e", PARIS, ()))
+    assert forget_memory(ledgered.store, ["m1"]).facts_retracted == 0
+    withdraw_memory(ledgered.store, ["a"])
+    assert _state(ledgered, ("m3", PARIS, ())) == [DecisionCode.APPLIED]
+    assert _listed(ledgered) == ["Paris"]
+    count = forget_memory(ledgered.store, ["m3"]).facts_retracted
+    assert (_listed(ledgered), count) == ([], 1)
+
+
+def test_forgetting_the_repeat_of_a_withdrawn_statement_counts_its_fact(ledgered: Ledgered) -> None:
+    """Memo m1 states Paris and d repeats it. Withdrawing m1 leaves Paris listed for d, whose statement
+    takes the withdrawn one's place, so forgetting d takes Paris off the list.
+    Red proof: red_proofs.toml#fact-retraction-count-leaves-out-a-stand-in
+    """
+    assert _state(ledgered, ("m1", PARIS, ()), ("d", PARIS, ())) == [DecisionCode.APPLIED, DecisionCode.DUPLICATE]
+    withdraw_memory(ledgered.store, ["m1"])
+    assert _listed(ledgered) == ["Paris"]
+    count = forget_memory(ledgered.store, ["d"]).facts_retracted
+    assert (_listed(ledgered), count) == ([], 1)
+
+
+def test_a_value_replaced_while_the_forget_was_prepared_is_not_counted(ledgered: Ledgered) -> None:
+    """The forget of Paris's memo is prepared, then Rome replaces Paris, then the retraction is written.
+    It takes back a replaced value, so it counts no fact: the count reads the history the retraction
+    was planned from.
+    Red proof: red_proofs.toml#fact-retraction-count-reads-an-earlier-history
+    """
+    from recall.fact_retraction import prepare_fact_erasure
+
+    _state(ledgered, ("m1", PARIS, ()), ("d", PARIS, ()))
+    erasure = prepare_fact_erasure(
+        ledgered.ledger, ledgered.store, None, named=["m1", "d"], erased=["/notes/m1", "/notes/d"]
+    )
+    assert _state(ledgered, ("a", ROME, ("m1",))) == [DecisionCode.APPLIED]
+    ledgered.store.delete_sources(["/notes/m1", "/notes/d"])
+    count = erasure.retract()
+    assert ledgered.current() == ["Rome"] == ledgered.replayed()
+    assert "retracted" in [event.event_type for event in ledgered.ledger.events]
+    assert count == 0, f"Paris was replaced before the retraction and was counted: {count}"
+
+
+def test_forgetting_a_memo_of_many_dated_values_takes_work_in_step_with_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One memo states n values of one key, each with a later start and replacing the last; another memo
+    states them all again and is forgotten, which takes every value off the list. The work of the plan
+    is the windows merged, and that of the count the statements it judges and the retractions it reads:
+    twice the values, at most two and a half times the work, for each.
+    Red proof: red_proofs.toml#fact-retraction-count-reads-the-retractions-per-statement
+    """
+    import recall.fact_projection as projection
+    from recall.fact_ledger import retraction_ids
+
+    work = 0
+    merge, in_force = projection._merge, projection.FactSupersession.in_force
+
+    def counted_merge(intervals: Any) -> Any:
+        nonlocal work
+        spans = list(intervals)
+        work += 1 + len(spans)
+        return merge(spans)
+
+    def counted_in_force(index: Any, event: Any) -> Any:
+        nonlocal work
+        work += 1
+        return in_force(index, event)
+
+    class Read(list[FactEvent]):
+        """The written retractions, counting each one read."""
+
+        def __iter__(self) -> Iterator[FactEvent]:
+            nonlocal work
+            for event in super().__iter__():
+                work += 1
+                yield event
+
+    def gone(card: Any) -> bool:
+        return bool(card.source == "m")
+
+    def measured(values: int) -> tuple[int, int]:
+        nonlocal work
+        facts = [
+            AtomicFact(
+                namespace="memory", subject="user", predicate="home_city", object=f"city {value}",
+                valid_from=NOW + timedelta(days=value),
+            )
+            for value in range(values)
+        ]
+        ids = [fact_identity(fact) for fact in facts]
+        events = [
+            FactEvent(
+                event_id=f"evt_{place:05}", event_type="asserted", tenant_id="t", generation_id=GEN,
+                fact=facts[value], fact_id=ids[value],
+                evidence_cards=(evidence_card(facts[value], tenant="t", generation=GEN, chunk=source, source=source),),
+                supersedes_fact_ids=(ids[value - 1],) if place else (), request_id=f"r{place}", writer="w",
+                decision_code=DecisionCode.APPLIED, policy_version="p", controller_version=1,
+                created_at=NOW + timedelta(seconds=place),
+            )
+            for place, (source, value) in enumerate((s, v) for s in ("kept", "m") for v in range(values))
+        ]
+        work = 0
+        plan = projection.plan_retractions(events, touched=gone, gone=gone)
+        planning, work = work, 0
+        written = Read(
+            replace(
+                taken, event_id=retraction_ids("t", taken)[0], event_type="retracted", fact=None, fact_id=None,
+                supersedes_fact_ids=(str(taken.fact_id),), request_id=retraction_ids("t", taken)[1],
+            )
+            for taken in plan.assertions
+        )
+        work = 0
+        assert projection.retracted_facts(plan, written) == set(ids)
+        assert work, "the count judged no statement and read no retraction"
+        return planning, work
+
+    monkeypatch.setattr(projection, "_merge", counted_merge)
+    monkeypatch.setattr(projection.FactSupersession, "in_force", counted_in_force)
+    small, large = measured(200), measured(400)
+    assert all(b <= 2.5 * a for a, b in zip(small, large, strict=True)), f"the work grew from {small} to {large}"
 
 
 def test_a_repeat_whose_memo_is_gone_does_not_keep_a_later_statement(ledgered: Ledgered) -> None:

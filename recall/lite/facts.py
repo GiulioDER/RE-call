@@ -47,6 +47,7 @@ from recall.fact_ledger import (
     supersession_ids,
 )
 from recall.fact_ledger_local import SQLITE_FACT_LEDGER_NO_REPLACE_DDL
+from recall.fact_projection import RetractionPlan
 from recall.fact_events import refuse_foreign_cards
 from recall.lite.store import LiteStore
 from recall.observability import get_logger
@@ -412,6 +413,7 @@ class LiteFactLedger:
         writer: str = RETRACTION_WRITER,
         now: datetime | None = None,
         decision_code: str = DecisionCode.SOURCE_FORGOTTEN,
+        plans: list[RetractionPlan] | None = None,
     ) -> tuple[FactEvent, ...]:
         """`PostgresFactLedger.retract_forgotten` on the file: plan and append in one transaction."""
         self._check(tenant_id)
@@ -420,7 +422,10 @@ class LiteFactLedger:
         moment = _as_utc(now or datetime.now(UTC))
         written: list[FactEvent] = []
         with self._store._write():
-            for assertion in plan_retractions(self._events(), touched=touched, gone=gone):
+            plan = plan_retractions(self._events(), touched=touched, gone=gone)
+            if plans is not None:
+                plans.append(plan)
+            for assertion in plan.assertions:
                 event_id, request_id = retraction_ids(self.tenant_id, assertion)
                 written.append(self._insert(
                     event_id=event_id, event_type="retracted", generation_id=assertion.generation_id,

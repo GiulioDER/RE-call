@@ -2161,7 +2161,7 @@ id = "cli-forget-passes-no-embedder"
 label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
 target = "recall/cli_commands/erasure.py"
 symbol = "_erase"
-find = "            message = _lite_erasure_upkeep(args, lite_meta, store, message)\n"
+find = "            message = _lite_erasure_upkeep(args, lite_meta, store, message, restate=any(withdrew))\n"
 replace = "            message = result.message\n"
 tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering"]
 recorded = "2026-12-03"
@@ -6278,12 +6278,12 @@ label = "a retraction that selects no fact reads the tenant's history a second t
 target = "recall/fact_ledger.py"
 symbol = "PostgresFactLedger.retract_forgotten"
 find = '''
-            first = plan_retractions(self._events(conn), touched=touched, gone=gone)
+            first = plan_retractions(self._events(conn), touched=touched, gone=gone).assertions
             if not first:
                 return ()
 '''
 replace = '''
-            first = plan_retractions(self._events(conn), touched=touched, gone=gone)
+            first = plan_retractions(self._events(conn), touched=touched, gone=gone).assertions
 '''
 tests = [
     "tests/test_fact_retraction_postgres.py::test_an_erasure_that_selects_no_fact_reads_the_history_once[retract_forgotten]",
@@ -7927,15 +7927,134 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-retraction-count-leaves-out-a-stand-in"
+label = "a forget counts only statements recorded as applications"
+target = "recall/fact_projection.py"
+symbol = "retracted_facts"
+find = "    for event in plan.applications.values():\n        key = retraction_key(event)\n"
+replace = "    for event in filter(asserts_fact, plan.applications.values()):\n        key = retraction_key(event)\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_the_repeat_of_a_withdrawn_statement_counts_its_fact[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_the_repeat_of_a_withdrawn_statement_counts_its_fact[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-count-reads-a-retracted-statement"
+label = "a statement retracted earlier counts as one left"
+target = "recall/fact_projection.py"
+symbol = "retracted_facts"
+find = "        if key not in before and index.in_force(event):\n"
+replace = "        if index.in_force(event):\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_statement_retracted_earlier_does_not_keep_its_fact_listed[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_statement_retracted_earlier_does_not_keep_its_fact_listed[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-count-reads-an-earlier-history"
+label = "a forget counts its retractions against a history read before it was planned"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.retract"
+find = "retracted_facts(plans[0], written)"
+replace = "retracted_facts(__import__(\"recall.fact_projection\").fact_projection.plan_retractions(self.events, touched=self.touched, gone=self.gone), written)"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_value_replaced_while_the_forget_was_prepared_is_not_counted[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_value_replaced_while_the_forget_was_prepared_is_not_counted[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-count-reads-only-the-named-statement"
+label = "a retraction counts the statement it is named after and no other on its card"
+target = "recall/fact_projection.py"
+symbol = "retracted_facts"
+find = "            (lost if key in taken else listed).add(str(event.fact_id))\n"
+replace = "            (lost if RETRACTION_REQUEST_PREFIX + event.event_id in {row.request_id for row in written} else listed).add(str(event.fact_id))\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_a_memo_whose_card_holds_a_replaced_and_a_standing_statement[lite-the-replaced-ones-alone]",
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_a_memo_whose_card_holds_a_replaced_and_a_standing_statement[postgres-the-replaced-ones-alone]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-count-reads-the-retractions-per-statement"
+label = "counting a forget reads every written retraction again for each statement it judges"
+target = "recall/fact_projection.py"
+symbol = "retracted_facts"
+find = "            (lost if key in taken else listed).add(str(event.fact_id))\n"
+replace = "            (lost if key in retracted_keys(written) else listed).add(str(event.fact_id))\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_a_memo_of_many_dated_values_takes_work_in_step_with_them",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-retraction-counts-a-fact-still-listed"
+label = "a forget counts a fact another statement still lists"
+target = "recall/fact_projection.py"
+symbol = "retracted_facts"
+find = "    return frozenset(lost - listed)\n"
+replace = "    return frozenset(lost)\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_fact_kept_for_a_repeat_on_its_card_is_not_counted[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_fact_kept_for_a_repeat_on_its_card_is_not_counted[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-counts-a-replaced-value"
+label = "a forget counts every fact a retraction names"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.retract"
+find = "len(retracted_facts(plans[0], written)) if plans else 0"
+replace = "len({fact_id for event in written for fact_id in event.supersedes_fact_ids})"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_a_memo_that_repeated_a_replaced_value_counts_no_fact[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_forgetting_a_memo_that_repeated_a_replaced_value_counts_no_fact[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-counts-a-value-never-in-force"
+label = "a forget counts a value that was replaced over its whole window"
+target = "recall/fact_projection.py"
+symbol = "retracted_facts"
+find = "        if key not in before and index.in_force(event):\n"
+replace = "        if key not in before:\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[lite-m1]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[lite-m1-d]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[lite-d-m1]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[postgres-m1]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[postgres-m1-d]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[postgres-d-m1]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "fact-retraction-forgets-a-statement-kept-for-a-repeat"
 label = "a statement kept for a repeat stays listed once the memo of the repeat is forgotten"
 target = "recall/fact_projection.py"
 symbol = "plan_retractions"
-find = "for event in (*in_force, *repeats) for card"
+find = "for event in (*in_force, *replaced) for card"
 replace = "for event in in_force for card"
 tests = [
     "tests/test_fact_retraction_episodes_cca.py::test_forgetting_the_memo_a_statement_was_kept_for_retracts_it[lite]",
     "tests/test_fact_retraction_episodes_cca.py::test_forgetting_the_memo_a_statement_was_kept_for_retracts_it[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-gc-counts-a-replaced-value"
+label = "generation gc counts every fact a retraction names"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._retract_unheld_facts"
+find = "len(retracted_facts(plans[0], written)) if plans else 0"
+replace = "len({fact_id for event in written for fact_id in event.supersedes_fact_ids})"
+tests = [
+    "tests/test_gc_retraction.py::test_gc_of_a_replaced_value_counts_no_fact_and_keeps_it_off_the_list",
 ]
 recorded = "2026-12-17"
 
@@ -7970,7 +8089,7 @@ id = "fact-retraction-leaves-a-forgotten-repeat"
 label = "a repeat of a replaced statement is not retracted when its memo is forgotten"
 target = "recall/fact_projection.py"
 symbol = "plan_retractions"
-find = "            for event in (*in_force, *repeats)\n"
+find = "            for event in (*in_force, *replaced)\n"
 replace = "            for event in in_force\n"
 tests = [
     "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_repeat_stays_off_the_list_when_its_replacement_is_withdrawn[lite]",
@@ -7979,15 +8098,35 @@ tests = [
 recorded = "2026-12-17"
 
 [[proof]]
+id = "fact-retraction-leaves-a-replaced-application"
+label = "a forget leaves the application of a replaced value"
+target = "recall/fact_projection.py"
+symbol = "plan_retractions"
+find = "        replaced = [event for live, stated in told if not live for event in stated]\n"
+replace = "        replaced = [event for live, stated in told if not live for event in stated if event.event_id not in applications(events)]\n"
+tests = [
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[lite-m1]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[lite-m1-d]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[lite-d-m1]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[postgres-m1]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[postgres-m1-d]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_forgotten_replaced_value_stays_off_the_list_when_its_replacement_is_withdrawn[postgres-d-m1]",
+    "tests/test_gc_retraction.py::test_gc_of_a_replaced_value_counts_no_fact_and_keeps_it_off_the_list",
+]
+recorded = "2026-12-17"
+
+[[proof]]
 id = "fact-retraction-replaced-duplicate-counts-as-support"
 label = "a repeat of a replaced statement counts as support"
 target = "recall/fact_projection.py"
-symbol = "plan_retractions"
+symbol = "_episodes"
 find = "        if event.event_id in counted or not told:\n"
 replace = "        if True:\n"
 tests = [
     "tests/test_fact_retraction_episodes_cca.py::test_a_memo_that_repeated_a_replaced_statement_does_not_keep_the_fact[lite]",
     "tests/test_fact_retraction_episodes_cca.py::test_a_memo_that_repeated_a_replaced_statement_does_not_keep_the_fact[postgres]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[lite-repeat]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[postgres-repeat]",
 ]
 recorded = "2026-12-16"
 
@@ -8001,6 +8140,8 @@ replace = "if all("
 tests = [
     "tests/test_fact_retraction_episodes_cca.py::test_a_later_statement_on_a_card_another_memo_repeated_is_kept[lite]",
     "tests/test_fact_retraction_episodes_cca.py::test_a_later_statement_on_a_card_another_memo_repeated_is_kept[postgres]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_replaced_value_another_memo_repeated_outlives_the_first_memo[lite]",
+    "tests/test_fact_retraction_episodes_cca.py::test_a_replaced_value_another_memo_repeated_outlives_the_first_memo[postgres]",
 ]
 recorded = "2026-12-16"
 
@@ -12123,8 +12264,8 @@ id = "lite-cli-erasure-interrupted-upkeep-receipt"
 label = "interrupted Lite erasure upkeep suppresses a committed receipt"
 target = "recall/cli_commands/erasure.py"
 symbol = "_erase"
-find = "        try:\n            if lite_meta is not None and result.chunks_removed:\n                message = _lite_erasure_upkeep(args, lite_meta, store, message)\n        finally:\n            print(message[:1].lower() + message[1:])"
-replace = "        if lite_meta is not None and result.chunks_removed:\n            message = _lite_erasure_upkeep(args, lite_meta, store, message)\n        print(message[:1].lower() + message[1:])"
+find = "        try:\n            if lite_meta is not None and result.chunks_removed:\n                message = _lite_erasure_upkeep(args, lite_meta, store, message, restate=any(withdrew))\n            elif any(withdrew):\n                message = _restate_after_withdrawal(store, message)\n        finally:\n            print(message[:1].lower() + message[1:])"
+replace = "        if lite_meta is not None and result.chunks_removed:\n            message = _lite_erasure_upkeep(args, lite_meta, store, message, restate=any(withdrew))\n        elif any(withdrew):\n            message = _restate_after_withdrawal(store, message)\n        print(message[:1].lower() + message[1:])"
 tests = [
     "tests/test_lite_cli_forget.py::test_lite_erasure_prints_receipt_when_upkeep_is_interrupted[forget-forgot]",
     "tests/test_lite_cli_forget.py::test_lite_erasure_prints_receipt_when_upkeep_is_interrupted[withdraw-withdrew]",
@@ -12259,10 +12400,8 @@ id = "lite-forget-skips-upkeep"
 label = "a lite forget or withdraw runs no upkeep, so strict search refuses until a refresh by hand"
 target = "recall_mcp/lifecycle.py"
 symbol = "_after_lite_erasure"
-find = """if not isinstance(store, LiteStore) or embedder is None:
-        return message"""
-replace = """if True:
-        return message"""
+find = "    if not isinstance(store, LiteStore) or embedder is None:\n        return _restate_after_withdrawal(store, message) if restate else message\n"
+replace = "    if True:\n        return _restate_after_withdrawal(store, message) if restate else message\n"
 tests = [
     "tests/test_lite_forget_recalibrates.py::test_forget_leaves_strict_search_answering",
     "tests/test_lite_forget_recalibrates.py::test_withdraw_leaves_strict_search_answering",
@@ -21481,6 +21620,195 @@ find = "    age = now - newest_indexed_at\n    if now.tzinfo is newest_indexed_a
 replace = "    age = now - newest_indexed_at\n"
 tests = ["tests/test_guards.py::test_staleness_uses_elapsed_time_during_clock_change"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "stated-fact-return-forgets-a-value-gc-took"
+label = "a value gc took away is never stated again"
+target = "recall/stated_facts.py"
+symbol = "_next_request_id"
+find = "    while request_id in removed:\n"
+replace = "    while False:\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_a_value_nothing_replaced_is_stated_again_at_every_return[lite]",
+    "tests/test_stated_facts_return_cca.py::test_a_value_nothing_replaced_is_stated_again_at_every_return[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "stated-fact-return-judged-by-its-first-statement"
+label = "a value stated again is judged by its first statement"
+target = "recall/stated_facts.py"
+symbol = "_current_request_ids"
+find = "    removed = {request_id for request_id in collected.values() if _derived_request_id(request_id) in known}\n"
+replace = "    removed: set[str] = set()\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_a_returned_value_is_judged_by_its_last_statement[lite]",
+    "tests/test_stated_facts_return_cca.py::test_a_returned_value_is_judged_by_its_last_statement[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "stated-fact-return-keeps-a-value-replaced-for-good"
+label = "a withdrawn replacement still keeps the value it replaced from being stated again"
+target = "recall/stated_facts.py"
+symbol = "_current_request_ids"
+find = "    in_force = statements_in_force(events)\n"
+replace = "    in_force = statements_in_force([event for event in events if event.event_type != \"withdrawn\"])\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[lite-first-statement]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[lite-repeat]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[postgres-first-statement]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[postgres-repeat]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "stated-fact-return-reconciles-after-every-withdrawal"
+label = "a withdrawal that withdrew no statement records the stated facts"
+target = "recall_mcp/lifecycle.py"
+symbol = "withdraw_memory"
+find = "    freed = any(erasure.withdrew() for erasure in erasures)\n"
+replace = "    freed = bool(erasures)\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_only_a_withdrawal_that_withdrew_a_statement_records_the_stated_facts[lite]",
+    "tests/test_stated_facts_return_cca.py::test_only_a_withdrawal_that_withdrew_a_statement_records_the_stated_facts[postgres]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "stated-fact-return-reconciles-before-the-cli-upkeep"
+label = "the lite CLI withdrawal records the stated facts before its upkeep records them again"
+target = "recall/cli_commands/erasure.py"
+symbol = "_erase"
+find = "embedder=embedder, **({\"withdrew\": withdrew} if withdraw and lite_meta is not None else {}),\n"
+replace = "embedder=embedder,\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_a_lite_cli_withdrawal_records_the_stated_facts_once",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "stated-fact-return-reconciles-beside-the-lite-upkeep"
+label = "a lite withdrawal with an embedder records the stated facts beside the upkeep that records them"
+target = "recall_mcp/lifecycle.py"
+symbol = "_after_lite_erasure"
+find = "            _with_stated_note(upkeep.stated, message) if upkeep.stated is not None\n"
+replace = "            _with_stated_note(upkeep.stated, message) if False\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_a_lite_withdrawal_with_an_embedder_records_the_stated_facts_once",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "stated-fact-return-records-a-replaced-value"
+label = "a memo that returns after gc states a replaced value again"
+target = "recall/stated_facts.py"
+symbol = "_current_request_ids"
+find = "    return known, removed | {request_id for event_id, request_id in collected.items() if event_id in in_force}\n"
+replace = "    return known, removed | set(collected.values())\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[lite-first-statement]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[lite-repeat]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[postgres-first-statement]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[postgres-repeat]",
+    "tests/test_stated_facts_return_cca.py::test_a_value_nothing_replaced_is_stated_again_at_every_return[lite]",
+    "tests/test_stated_facts_return_cca.py::test_a_value_nothing_replaced_is_stated_again_at_every_return[postgres]",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "stated-fact-return-replays-after-the-value-returned"
+label = "a reconcile computes the supersessions for a value already recorded again"
+target = "recall/stated_facts.py"
+symbol = "_current_request_ids"
+find = "    if not {_next_request_id(request_id, removed) for request_id in stated}.intersection(collected.values()):\n"
+replace = "    if not set(stated).intersection(collected.values()):\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_supersessions_are_computed_only_for_a_memo_gc_had_removed",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "stated-fact-return-replays-for-every-reconcile"
+label = "a reconcile computes the supersessions whenever gc ever retracted a fact"
+target = "recall/stated_facts.py"
+symbol = "_current_request_ids"
+find = "    if not {_next_request_id(request_id, removed) for request_id in stated}.intersection(collected.values()):\n"
+replace = "    if not collected:\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_supersessions_are_computed_only_for_a_memo_gc_had_removed",
+]
+recorded = "2026-12-17"
+
+[[proof]]
+id = "stated-fact-return-rerun-forgets-an-earlier-withdrawal"
+label = "a withdrawal run again after its restate failed or stopped restates nothing"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.withdrew"
+find = "        earlier = withdrawn_event_ids(self.events)\n"
+replace = "        earlier: frozenset[str] = frozenset()\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_withdrawing_again_records_what_a_stopped_withdrawal_freed[lite-failed]",
+    "tests/test_stated_facts_return_cca.py::test_withdrawing_again_records_what_a_stopped_withdrawal_freed[lite-interrupted]",
+    "tests/test_stated_facts_return_cca.py::test_withdrawing_again_records_what_a_stopped_withdrawal_freed[postgres-failed]",
+    "tests/test_stated_facts_return_cca.py::test_withdrawing_again_records_what_a_stopped_withdrawal_freed[postgres-interrupted]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "stated-fact-return-restates-for-an-unrelated-withdrawal"
+label = "a withdrawal of no statement records the stated facts when the ledger holds any earlier withdrawal"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.withdrew"
+find = "            and any(\n                card.source in self.touched_names or card.chunk_id in self.erased_chunks\n                for card in event.evidence_cards\n            )\n"
+replace = "            and True\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_only_a_withdrawal_that_withdrew_a_statement_records_the_stated_facts[lite]",
+    "tests/test_stated_facts_return_cca.py::test_only_a_withdrawal_that_withdrew_a_statement_records_the_stated_facts[postgres]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "stated-fact-return-restates-for-names-never-withdrawn"
+label = "a withdrawal of memos no statement of which was ever withdrawn records the stated facts"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.withdrew"
+find = "        return bool(earlier) and any(\n"
+replace = "        return True or any(\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_only_a_withdrawal_that_withdrew_a_statement_records_the_stated_facts[lite]",
+    "tests/test_stated_facts_return_cca.py::test_only_a_withdrawal_that_withdrew_a_statement_records_the_stated_facts[postgres]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "stated-fact-return-waits-for-a-reconcile-after-withdrawal"
+label = "a withdrawal leaves the value it frees unrecorded until the next reconcile"
+target = "recall_mcp/lifecycle.py"
+symbol = "withdraw_memory"
+find = "    freed = any(erasure.withdrew() for erasure in erasures)\n"
+replace = "    freed = False\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[lite-first-statement]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[lite-repeat]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[postgres-first-statement]",
+    "tests/test_stated_facts_return_cca.py::test_a_replaced_value_is_not_stated_again_when_its_memo_returns[postgres-repeat]",
+    "tests/test_stated_facts_return_cca.py::test_a_value_nothing_replaced_is_stated_again_at_every_return[lite]",
+    "tests/test_stated_facts_return_cca.py::test_a_value_nothing_replaced_is_stated_again_at_every_return[postgres]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "stated-fact-return-withdrew-reads-presence"
+label = "whether a withdrawal freed a value reads chunk presence, whose failure makes the answer raise"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.withdrew"
+find = "            and any(\n                card.source in self.touched_names or card.chunk_id in self.erased_chunks\n                for card in event.evidence_cards\n            )\n"
+replace = "            and any(self.touched(card) for card in event.evidence_cards)\n"
+tests = [
+    "tests/test_stated_facts_return_cca.py::test_a_withdrawal_whose_presence_read_failed_still_says_it_freed_a_value",
+]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "stated-reconcile-without-the-rebuild-wait"

@@ -275,8 +275,17 @@ memo was forgotten. Since migration 0029, `recall_forget` (CLI, MCP, and the ass
 `recall_forget_memo`) and `recall_withdraw` erase it, in `recall.fact_redaction`, after the retraction it appends.
 A forget retracts a fact when no remaining memo supports a statement of it still in force; a statement another
 value has replaced over its whole window is no support, nor is a DUPLICATE that repeats it.
-One exception: a statement on the same evidence card as a replaced one that a remaining memo's DUPLICATE
-repeats is retracted only once that memo is forgotten too.
+It then retracts the replaced statements of the fact whose own memos are all gone too, so withdrawing the
+replacement does not list them again.
+One exception: a replaced statement that a remaining memo's DUPLICATE repeats, with any on its evidence
+card, is retracted only once that memo is forgotten too.
+`facts_retracted` counts the facts this takes off the ledger's listing for every date, so a replaced
+statement counts none.
+A memo that generation gc removed states its facts again when it returns, except a value another had replaced
+over its whole window: that one is recorded again only once the replacement is withdrawn, and the withdrawal
+(`recall withdraw`, `recall_withdraw`) records it before it returns; when that record fails or is interrupted,
+running the same withdrawal again records it. A keyed `recall_withdraw` sent again with the same
+`idempotency_key` returns its stored receipt instead, so there a new key or the next stated reconcile records it.
 The erasure then follows these rules:
 
 - Every evidence card citing a forgotten memo, in `recall_evidence_cards` and inside every ledger

@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 517
-Cross package edges: 565
+Cross package edges: 566
 
 ## Highest fan in modules
 
@@ -63,9 +63,9 @@ Cross package edges: 565
 | 59 | `recall_mcp.service` |
 | 34 | `recall_mcp.server_lifespan` |
 | 30 | `recall_mcp.retrieval` |
+| 28 | `recall_mcp.lifecycle` |
 | 28 | `recall_mcp.server` |
 | 28 | `recall_mcp.server_reasoning` |
-| 27 | `recall_mcp.lifecycle` |
 | 26 | `recall.trust` |
 | 25 | `recall_mcp.server_search` |
 | 23 | `recall_mcp.reasoning_engine` |
@@ -99,7 +99,7 @@ Cross package edges: 565
 | 16 | `recall_mcp.graph_first_api` |
 | 15 | `recall.calibration_v2` |
 | 15 | `recall.cli_commands.index_cmd` |
-| 15 | `recall.supersession_proposals` |
+| 15 | `recall.stated_facts` |
 
 ## Cross package edges
 
@@ -316,6 +316,7 @@ They are observations, not automatic failures.
 | `recall_mcp.lifecycle` | `recall.rescue_build` |
 | `recall_mcp.lifecycle` | `recall.security_policy` |
 | `recall_mcp.lifecycle` | `recall.source_identity` |
+| `recall_mcp.lifecycle` | `recall.stated_facts` |
 | `recall_mcp.lifecycle` | `recall.store` |
 | `recall_mcp.lifecycle` | `recall.uploads` |
 | `recall_mcp.limits` | `recall._env` |
@@ -891,7 +892,7 @@ They are observations, not automatic failures.
 | `recall.generation_promotion` | 6 | 236 |
 | `recall.generation_queries` | 5 | 58 |
 | `recall.generation_rescue` | 14 | 235 |
-| `recall.generation_retention` | 11 | 235 |
+| `recall.generation_retention` | 12 | 235 |
 | `recall.generation_source_build` | 20 | 66 |
 | `recall.generation_store` | 18 | 235 |
 | `recall.generation_types` | 2 | 16 |
@@ -918,7 +919,7 @@ They are observations, not automatic failures.
 | `recall.lite.atomic` | 11 | 235 |
 | `recall.lite.calibration` | 13 | 235 |
 | `recall.lite.calibration_admin` | 8 | 237 |
-| `recall.lite.facts` | 11 | 235 |
+| `recall.lite.facts` | 12 | 235 |
 | `recall.lite.graph` | 5 | 235 |
 | `recall.lite.inspect` | 3 | 235 |
 | `recall.lite.memo_requests` | 6 | 235 |
@@ -1033,7 +1034,7 @@ They are observations, not automatic failures.
 | `recall.sqlite_rules` | 2 | 9 |
 | `recall.stale_reports` | 5 | 235 |
 | `recall.state_dir` | 0 | 0 |
-| `recall.stated_facts` | 14 | 235 |
+| `recall.stated_facts` | 15 | 235 |
 | `recall.store` | 18 | 57 |
 | `recall.store_chunks` | 3 | 8 |
 | `recall.store_connection` | 4 | 57 |
@@ -1152,7 +1153,7 @@ They are observations, not automatic failures.
 | `recall_mcp.graph_ranking` | 7 | 251 |
 | `recall_mcp.indexing` | 22 | 255 |
 | `recall_mcp.jira_native` | 8 | 252 |
-| `recall_mcp.lifecycle` | 27 | 253 |
+| `recall_mcp.lifecycle` | 28 | 253 |
 | `recall_mcp.limits` | 5 | 19 |
 | `recall_mcp.lite_refresh` | 9 | 236 |
 | `recall_mcp.memory_inspection` | 6 | 61 |

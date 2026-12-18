@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from recall.embeddings import Embedder
     from recall.generation_store import GenerationStore
     from recall.rescue_build import RescueStore
+    from recall.stated_facts import StatedFactsReport
     from recall.store import PgVectorStore
 
 _log = get_logger("mcp.service")
@@ -293,9 +294,13 @@ def defer_lite_erasure_upkeep(store: PgVectorStore, embedder: Embedder | None) -
     schedule_upkeep(store, embedder, env=runtime_environment())
 
 
-def _after_lite_erasure(store: PgVectorStore, embedder: Embedder | None, message: str) -> str:
+def _after_lite_erasure(
+    store: PgVectorStore, embedder: Embedder | None, message: str, *, restate: bool = False
+) -> str:
     """`message`, after the upkeep `recall.lite.upkeep.after_write` gives a lite store whose
-    memory an erasure changed, with the calibration it left in force.
+    memory an erasure changed, with the calibration it left in force. With `restate` (a withdrawal
+    that appended a `withdrawn` event), the facts the memos state are recorded too: by that upkeep,
+    or by `_restate_after_withdrawal` when it stopped before recording them or did not run.
 
     The erasure deletes the evidence of every fit measured on an erased source
     (`LiteStore.delete_sources`: its test questions quote that source's text), so the threshold
@@ -311,7 +316,7 @@ def _after_lite_erasure(store: PgVectorStore, embedder: Embedder | None, message
     from recall.lite import LiteStore
 
     if not isinstance(store, LiteStore) or embedder is None:
-        return message
+        return _restate_after_withdrawal(store, message) if restate else message
     from recall.lite.upkeep import ATOMIC_RESCUE, after_write
     from recall_mcp.settings import runtime_environment
 
@@ -319,7 +324,13 @@ def _after_lite_erasure(store: PgVectorStore, embedder: Embedder | None, message
         env = runtime_environment()
         upkeep = after_write(store, embedder, env=env, write_env=env, erasure=True)
     except Exception as exc:  # BROAD-CATCH: fail-open  # the erasure committed; raising would lose its receipt
-        return f"{message} Lite upkeep failed to start ({type(exc).__name__}); run `recall lite refresh`."
+        message = f"{message} Lite upkeep failed to start ({type(exc).__name__}); run `recall lite refresh`."
+        return _restate_after_withdrawal(store, message) if restate else message
+    if restate:
+        message = (
+            _with_stated_note(upkeep.stated, message) if upkeep.stated is not None
+            else _restate_after_withdrawal(store, message)
+        )
     if upkeep.calibration is not None:
         message += f" Calibration: {upkeep.calibration.status.value}. {upkeep.calibration.reason}"
     if upkeep.failure is not None:
@@ -353,6 +364,7 @@ def withdraw_memory(
     erase_memo_requests: bool = True,
     name_rescue_roots: bool = True,
     embedder: Embedder | None = None,
+    withdrew: list[bool] | None = None,
 ) -> WithdrawResult:
     """Withdraw memos that were a mistake: erase them as `forget_memory` does, and give back what
     they superseded (owner decision, 2026-10-22).
@@ -369,7 +381,14 @@ def withdraw_memory(
 
     `erase_memo_requests=False` is for an assistant memo withdrawn by its id
     (`recall_mcp.assistant.AssistantMemos.withdraw`), as `forget_memory`'s is for one forgotten.
-    `embedder` is `forget_memory`'s.
+    `embedder` is `forget_memory`'s. When a statement of the named memos is withdrawn, by this call
+    or by an earlier withdrawal of them whose restate failed or was cut short
+    (`recall.fact_retraction.FactErasure.withdrew`), which can free a value held back, the facts the
+    served memos state are recorded once it has committed: by the lite upkeep when `embedder` runs
+    one that records them, else by `_restate_after_withdrawal`. A caller that runs that upkeep itself
+    next (`recall withdraw` on a lite store) passes `withdrew` and no `embedder`: `withdrew` receives
+    that answer, this records nothing, and the caller records them with
+    `_after_lite_erasure(restate=...)`.
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
@@ -377,14 +396,22 @@ def withdraw_memory(
     _preflight_erasure(store, sources, security_policy, security_context, verb="withdrawal")
     erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
+    erasures: list[FactErasure] = []
     with write_session(store, "forget"), _erasure_lock(store), erasing, pending as scrub_pending:
         result = _forget_memory_unlocked(
             store, sources, shadow_store, scrub_pending, security_policy, security_context,
             withdraw=True, erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
+            erasures=erasures,
         )
+    freed = any(erasure.withdrew() for erasure in erasures)
+    if withdrew is not None:
+        withdrew.append(freed)
+        freed = False
     message = _with_checkpoint_note(store, result.message)
     if result.chunks_removed:
-        message = _after_lite_erasure(store, embedder, message)
+        message = _after_lite_erasure(store, embedder, message, restate=freed)
+    elif freed:
+        message = _restate_after_withdrawal(store, message)
     return WithdrawResult(
         chunks_removed=result.chunks_removed,
         sources_withdrawn=result.sources_removed,
@@ -395,6 +422,33 @@ def withdraw_memory(
         facts_withdrawn=result.facts_retracted,
         facts_redacted=result.facts_redacted,
     )
+
+
+def _restate_after_withdrawal(store: PgVectorStore, message: str) -> str:
+    """`message`, after recording the facts the served memos of `store` state
+    (`recall.stated_facts.reconcile_stated_facts`), with a note when it recorded one or failed.
+
+    A memo that returned after generation gc removed it does not state a value another value had
+    replaced while that replacement stands (`recall.stated_facts._current_request_ids`). Withdrawing
+    the replacement frees it, and a withdrawal records it with this, or with the lite upkeep when
+    that records the stated facts, before `withdraw_memory` or `recall withdraw` returns, so no later
+    index, activation or refresh is needed to list it. When this reconcile fails, the note says so,
+    and withdrawing the same memos again runs it again (`withdraw_memory`), unless a keyed
+    `recall_withdraw` is sent with the same idempotency key, which replays the stored receipt: a
+    new key, or the next stated reconcile, records it then. It runs after the
+    withdrawal released the erasure lock, since a stated reconcile takes that lock shared; a caller
+    holding the lite write lane around the withdrawal (an assistant memo, a keyed MCP erasure, whose
+    receipt carries this message) still holds that lane. Never raises.
+    """
+    from recall.stated_facts import reconcile_stated_facts
+    from recall_mcp.settings import runtime_environment
+
+    return _with_stated_note(reconcile_stated_facts(store, write_env=runtime_environment()), message)
+
+
+def _with_stated_note(stated: StatedFactsReport, message: str) -> str:
+    """`message`, saying what a stated reconcile recorded when it recorded a fact or failed."""
+    return f"{message} Stated facts: {stated.summary()}." if stated.enabled and stated.facts_stated else message
 
 
 #: The audit event a forget writes, just before deleting them, for the assistant memos it removes.
@@ -920,9 +974,10 @@ def _forget_memory_unlocked(
     withdraw: bool = False,
     erase_memo_requests: bool = True,
     name_rescue_roots: bool = True,
+    erasures: list[FactErasure] | None = None,
 ) -> ForgetResult:
     """`forget_memory` (or with `withdraw`, `withdraw_memory`) without the lite store's write
-    lane; call one of those."""
+    lane; call one of those. `erasures` receives the fact erasure it ran, if any."""
     from recall.rescue_build import RescueStore
 
     verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
@@ -930,6 +985,8 @@ def _forget_memory_unlocked(
         store, sources, shadow_store, security_policy, security_context, withdraw=withdraw, verb=verb
     )
     erasure = _prepared_fact_erasure(store, shadow_store, targets, withdraw)
+    if erasures is not None and erasure is not None:
+        erasures.append(erasure)
     rescue_store = store if isinstance(store, RescueStore) else None
     erased = _read_erased_text(store, shadow_store, targets.to_delete, rescue_store)
     roots = _RescueRoots()

@@ -593,9 +593,10 @@ class ForgetResult(BaseModel):
     )
     facts_retracted: int = Field(
         default=0,
-        description="Facts in the fact ledger retracted because no remaining memo supports a "
-        "statement of them still in force; recall_current_facts no longer lists them. -1 "
-        "means the retraction FAILED and this forget must be re-run with the same source names.",
+        description="Facts the retraction took off the fact ledger's listing for every date: no "
+        "remaining memo supports a statement of them still in force. A value another value had "
+        "replaced everywhere is retracted but not counted. -1 means the retraction FAILED and "
+        "this forget must be re-run with the same source names.",
     )
     facts_redacted: int = Field(
         default=0,
