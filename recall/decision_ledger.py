@@ -77,7 +77,8 @@ REVIEW_VERSION = 1
 
 #: Longest query recorded verbatim. The query is the trigger and belongs in the record, but the
 #: record must stay bounded: an unbounded caller string is an unbounded row. The MCP service
-#: REFUSES queries over its own 4096-char limit (it never truncates), while the CLI accepts any
+#: REFUSES queries longer than its own limit, `MAX_QUERY_CHARS` in
+#: `recall_mcp/trusted_retrieval.py` (it never truncates), while the CLI accepts any
 #: length, so the ledger bounds the recorded copy itself. Truncation is declared in the payload
 #: rather than silent — `query_chars` keeps the true length.
 MAX_QUERY_CHARS_RECORDED = 2000
