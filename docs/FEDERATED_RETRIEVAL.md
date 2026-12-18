@@ -56,8 +56,10 @@ The route planner puts the primary leg first, and the serving adapter binds each
 own `StoreRegistry` store. `recall_search` responses include bounded federation diagnostics
 inside `retrieval_plan`; in `active` mode its `served` list gives each served chunk's tenant,
 generation, embedding profile and calibration, because a rescued hit is served inside the
-primary result. The list is limited to the hits delivered in the response. `recall_evidence` always runs single tenant (federation off), because evidence
-cards persist through the primary store's provenance controller, so it carries no federation
+primary result. The list and the active primary prefix and rescue counts describe the hits
+delivered in the response. Shadow mode keeps the hypothetical merge counts.
+`recall_evidence` always runs single tenant (federation off), because evidence cards persist
+through the primary store's provenance controller, so it carries no federation
 diagnostics. Keep `RECALL_FEDERATION_MODE=off` for deployments without independently
 certified specialist generations; use `shadow` to observe bounded fanout before an approved
 promotion to `active`. No deployment or external release action is implied by this module.

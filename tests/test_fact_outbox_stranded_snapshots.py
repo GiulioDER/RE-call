@@ -26,7 +26,7 @@ from recall.schema import FACT_MATERIALIZATION_APPEND_FUNCTION, apply_migrations
 from recall.types import AtomicFact
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
-from tests.test_fact_redaction import CITY, DIM, DOOR, GEN, PET, REFUSED
+from tests.test_fact_redaction import CITY, DIM, DOOR, GEN, PET, REFUSED, _holds
 from tests.test_schema_migrations import _fresh_database
 
 ERROR = "ValueError: cannot store 4512"
@@ -145,7 +145,7 @@ def migrated() -> Iterator[SimpleNamespace]:
                 _apply(dsn, "erased", PET, "a.md"),
             ]
             _apply(dsn, "erased", PET, "p.md")
-            city = _apply(dsn, "erased", CITY, "k.md")
+            city = _apply(dsn, "erased", CITY, f"k-a{DOOR.object}b.md")
             _forget(dsn, "erased", "a.md")
             # A snapshot that differs although its tenant had no erase is not one an erase left.
             plain = replace(_apply(dsn, "plain", CITY, "k.md"), supersedes_fact_ids=("fact_elsewhere",))
@@ -194,7 +194,7 @@ def test_the_migration_cleans_up_what_earlier_erases_left(migrated: SimpleNamesp
     kept = {migrated.city.event_id: ERROR, **{event.event_id: None for event in migrated.rewritten}}
     assert {event_id: row["last_error"] for event_id, row in rows.items()} == kept
     assert _differing(migrated.dsn, "erased") == []
-    assert "4512" not in json.dumps([row["event"] for row in rows.values()])
+    assert not _holds(str(DOOR.object), json.dumps([row["event"] for row in rows.values()]))
 
 
 @requires_db

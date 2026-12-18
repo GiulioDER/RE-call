@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from functools import wraps
 from typing import TYPE_CHECKING, Concatenate, ParamSpec, TypeVar
 
@@ -64,6 +65,16 @@ def _reasoning_generation(store: PgVectorStore) -> GenerationSelection:
         )
     generation_id = str(getattr(store, "generation_id", "legacy"))
     return GenerationSelection(generation_id=generation_id if generation_id != "legacy" else None)
+
+
+def _with_store_identity(
+    result: TrustedResult, store: PgVectorStore, generation: GenerationSelection
+) -> TrustedResult:
+    return replace(
+        result,
+        tenant_id=result.tenant_id or store.tenant,
+        generation_id=result.generation_id or generation.generation_id,
+    )
 
 
 def _query_construction_generation(generation: GenerationSelection) -> dict[str, object]:

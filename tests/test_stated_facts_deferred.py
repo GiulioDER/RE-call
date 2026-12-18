@@ -20,7 +20,6 @@ Red proof, 2026-10-28, on this workstation (no database), CCA deferred run 20261
 
 from __future__ import annotations
 
-from contextvars import ContextVar
 from types import SimpleNamespace
 from typing import Any
 
@@ -38,9 +37,7 @@ def test_s1_a_keyword_argument_is_part_of_the_settled_call() -> None:
 def _bare_store() -> GenerationStore:
     store = GenerationStore.__new__(GenerationStore)
     store._tenant = "t"
-    store._fixed_generation = None
-    store._pinned_generation = ContextVar("pinned_generation", default=None)
-    store._pinned_corpus = ContextVar("pinned_corpus", default=None)
+    store._init_generation_state()
     return store
 
 

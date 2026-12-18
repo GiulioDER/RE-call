@@ -338,7 +338,7 @@ def _with_checkpoint_note(store: object, message: str) -> str:
     one-time VACUUM failed (`recall.lite.store.erase_note`)."""
     from recall.lite.store import erase_note
 
-    note = erase_note(store, "recall forget --vacuum")
+    note = erase_note(store)
     return f"{message} {note}" if note else message
 
 

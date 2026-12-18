@@ -699,10 +699,7 @@ class PostgresMaterializationOutbox:
     """Tenant-scoped durable delivery queue for downstream fact materializers."""
 
     TABLE = "recall_fact_materialization_outbox"
-    #: What an erase writes as the error of an event in delivery (`recall.fact_redaction`). The
-    #: materializer may still hold what was erased, so `mark_failed` keeps this in place of its error.
-    #: A delivery that succeeds removes it, and so does the next claim, which reads the redacted event.
-    ERASED_IN_DELIVERY = "error withheld: facts were erased while this event was being delivered"
+    ERASED_IN_DELIVERY = SQLiteMaterializationOutbox.ERASED_IN_DELIVERY
 
     def __init__(self, dsn: str, *, tenant_id: str, lease_seconds: int = 300,
                  statement_timeout_ms: int = 15000) -> None:

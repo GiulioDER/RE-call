@@ -64,13 +64,13 @@ class _StubGenerationStore(GenerationStore):
     def __init__(self) -> None:  # deliberately does not call super().__init__
         self._tenant = "acme"
         self._dsn = "postgresql://unused/never-connected"
+        self._init_generation_state()
         self._pinned_generation = ContextVar("pinned_generation", default="gen-1")
         self._pinned_corpus = ContextVar("pinned_corpus", default=("gen-1", "corpus-1"))
         self._fixed_generation = None
         self._supersession_cache = None
         self._supersession_scans = 0
         self._calibration_resolution = None
-        self._graph_readiness_cache = None
         self.statements = 0
 
     def erase(self) -> None:

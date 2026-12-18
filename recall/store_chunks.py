@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeVar
 from uuid import uuid4
@@ -256,9 +256,30 @@ class ChunkReadMixin:
         basenames: Sequence[str] = (), include_text: bool = True,
     ) -> "Iterator[Chunk]":
         """Stream only serving rows within a source scope, optionally for specific names."""
+        with self._scoped_chunk_rows(scope, sources, basenames, include_text) as rows:
+            for cid, source, text, metadata in rows:
+                yield Chunk(id=cid, source=source, text=text, metadata=metadata or {})
+
+    def iter_scoped_chunks_with_times(
+        self, scope: Scope, *, sources: Sequence[str] | None = None,
+        basenames: Sequence[str] = (), include_text: bool = True,
+    ) -> "Iterator[tuple[Chunk, datetime | None]]":
+        """Stream scoped chunks with their first transaction-time visibility instant."""
+        with self._scoped_chunk_rows(
+            scope, sources, basenames, include_text, with_first_write=True,
+        ) as rows:
+            for cid, source, text, metadata, first_write in rows:
+                yield Chunk(id=cid, source=source, text=text, metadata=metadata or {}), first_write
+
+    @contextmanager
+    def _scoped_chunk_rows(
+        self, scope: Scope, sources: Sequence[str] | None, basenames: Sequence[str],
+        include_text: bool, *, with_first_write: bool = False,
+    ) -> "Iterator[Iterable[tuple[Any, ...]]]":
         policy_sql, policy_args = scope.predicate("c", self._SOURCE_COL)
         row_sql, row_args = self._row_scope("c.")
         text_column = "c.text" if include_text else "''"
+        time_column = f", {_first_write_sql('c.')}" if with_first_write else ""
         source_sql = ""
         params: dict[str, object] = {"tenant": self._tenant, **policy_args, **row_args}
         if sources is not None:
@@ -276,13 +297,12 @@ class ChunkReadMixin:
             with conn.cursor(name=f"recall_scoped_{uuid4().hex[:12]}") as cur:
                 cur.itersize = 1000
                 cur.execute(
-                    f"SELECT c.{self._ID_COL}, c.{self._SOURCE_COL}, {text_column}, c.metadata "
+                    f"SELECT c.{self._ID_COL}, c.{self._SOURCE_COL}, {text_column}, c.metadata{time_column} "
                     f"FROM {self._table} AS c WHERE c.tenant_id = %(tenant)s{row_sql} {policy_sql}{source_sql} "
                     f"ORDER BY c.{self._ID_COL}",
                     params,
                 )
-                for cid, source, text, metadata in cur:
-                    yield Chunk(id=cid, source=source, text=text, metadata=metadata or {})
+                yield cur
 
     def iter_chunks_with_times(
         self, batch_size: int = 1000

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
+import pytest
+
 from recall.generation_store import GenerationStore
 from recall.semantic_graph import GraphReadiness
 
@@ -38,6 +42,7 @@ class _Connection:
 class _Store(GenerationStore):
     def __init__(self, connection):
         self._tenant = "tenant-1"
+        self._init_generation_state()
         self._supersession_cache = None
         self._supersession_scans = 0
         self._connection = connection
@@ -50,8 +55,8 @@ class _Store(GenerationStore):
     def _serving_identity(self, generation_id=None):  # type: ignore[no-untyped-def]
         return generation_id or self.generation, self.corpus_fingerprint
 
-    def _pinned_identity(self, generation_id):  # type: ignore[no-untyped-def]
-        return self._serving_identity(generation_id)
+    def _active_generation_state(self) -> tuple[str, str]:
+        return self.generation, self.corpus_fingerprint
 
     def _with_retry(self, operation):  # type: ignore[no-untyped-def]
         return operation(self._connection)
@@ -140,12 +145,73 @@ def test_generation_store_caches_ready_marker_without_caching_not_ready(monkeypa
     monkeypatch.setattr("recall.generation_store.read_graph_readiness", read)
     store = _Store(_Connection([]))
 
-    assert store.graph_readiness() is ready
-    assert store.graph_readiness() is ready
-    assert calls == ["generation-1"]
+    with store.snapshot():
+        assert store.graph_readiness() is ready
+        assert store.graph_readiness() is ready
+        assert calls == ["generation-1"]
 
-    store._graph_readiness_cache = None
-    outcomes = iter((not_ready, ready))
-    assert store.graph_readiness() is not_ready
-    assert store.graph_readiness() is ready
-    assert calls == ["generation-1", "generation-1", "generation-1"]
+        store.invalidate_graph_readiness()
+        outcomes = iter((not_ready, ready))
+        assert store.graph_readiness() is not_ready
+        assert store.graph_readiness() is ready
+        assert calls == ["generation-1", "generation-1", "generation-1"]
+
+
+def test_generation_store_rereads_ready_marker_after_rebuild(monkeypatch) -> None:
+    """red_proofs.toml#hunt-graph-readiness-across-snapshots."""
+    store = object.__new__(GenerationStore)
+    store._tenant = "tenant-1"
+    store._init_generation_state()
+    monkeypatch.setattr(store, "_active_generation_state", lambda: ("generation-1", "corpus-1"))
+    monkeypatch.setattr(store, "_with_retry", lambda operation: operation(None))
+    readiness = GraphReadiness(
+        ready=True,
+        tenant_id="tenant-1",
+        generation_id="generation-1",
+        graph_id="graph-1",
+        graph_fingerprint="fingerprint-1",
+        entity_count=1,
+        mention_count=1,
+        relation_count=1,
+        diagnostic_count=0,
+    )
+    monkeypatch.setattr("recall.generation_store.read_graph_readiness", lambda *_args: readiness)
+
+    with store.snapshot():
+        assert store.graph_readiness().graph_fingerprint == "fingerprint-1"
+
+    readiness = replace(readiness, graph_id="graph-2", graph_fingerprint="fingerprint-2")
+    with store.snapshot():
+        assert store.graph_readiness().graph_fingerprint == "fingerprint-2"
+
+
+@pytest.mark.parametrize("explicit", [False, True], ids=["snapshot", "explicit"])
+def test_generation_store_releases_ready_marker_on_pin_exit(monkeypatch, explicit: bool) -> None:
+    """red_proofs.toml#hunt-graph-readiness-releases-pin."""
+    store = _Store(_Connection([]))
+    monkeypatch.setattr(store, "_read_corpus_fingerprint", lambda *_args, **_kwargs: "corpus-1")
+    reads: list[str] = []
+
+    def read(_connection: object, tenant: str, generation: str) -> GraphReadiness:
+        reads.append(generation)
+        return GraphReadiness(
+            ready=True,
+            tenant_id=tenant,
+            generation_id=generation,
+            graph_id="graph-1",
+            graph_fingerprint="fingerprint-1",
+            entity_count=1,
+            mention_count=1,
+            relation_count=1,
+            diagnostic_count=0,
+        )
+
+    monkeypatch.setattr("recall.generation_store.read_graph_readiness", read)
+    pin = store.pin_generation(store.generation) if explicit else store.snapshot()
+    with pin:
+        readiness = store.graph_readiness()
+        assert readiness.ready
+        assert store.graph_readiness() is readiness
+        assert reads == ["generation-1"]
+
+    assert store._graph_readiness_cache.get() is None

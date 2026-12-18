@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterator, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Generator, Iterator, Sequence
+from contextlib import AbstractContextManager, closing
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -60,6 +60,24 @@ class LiteChunkReadsMixin:
         basenames: Sequence[str] = (), include_text: bool = True,
     ) -> Iterator[Chunk]:
         """Stream eligible source rows without reading unrelated passage text."""
+        statement, params = self._scoped_chunk_statement(scope, sources, basenames, include_text)
+        yield from self._iter_chunk_rows(statement, params, 1000)
+
+    def iter_scoped_chunks_with_times(
+        self, scope: Scope, *, sources: Sequence[str] | None = None,
+        basenames: Sequence[str] = (), include_text: bool = True,
+    ) -> Iterator[tuple[Chunk, datetime | None]]:
+        """Stream scoped chunks with their first transaction-time visibility instant."""
+        statement, params = self._scoped_chunk_statement(
+            scope, sources, basenames, include_text, with_first_write=True,
+        )
+        yield from self._iter_timed_chunk_rows(statement, params, 1000)
+
+    @staticmethod
+    def _scoped_chunk_statement(
+        scope: Scope, sources: Sequence[str] | None, basenames: Sequence[str],
+        include_text: bool, *, with_first_write: bool = False,
+    ) -> tuple[str, list[str]]:
         if scope.source is not None or scope.folder is not None or scope.facet is not None:
             raise ValueError("scoped row reads accept only source policy predicates")
         clauses: list[str] = []
@@ -89,10 +107,9 @@ class LiteChunkReadsMixin:
             params.append(json.dumps([_normalize_path(prefix) for prefix in scope.source_prefixes]))
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         text_column = "text" if include_text else "''"
-        yield from self._iter_chunk_rows(
-            f"SELECT id, source, {text_column}, metadata FROM chunks{where} ORDER BY id",  # noqa: S608  # fixed clauses, bound data
-            params, 1000,
-        )
+        time_column = ", first_indexed_at" if with_first_write else ""
+        statement = f"SELECT id, source, {text_column}, metadata{time_column} FROM chunks{where} ORDER BY id"  # noqa: S608  # fixed clauses, bound data
+        return statement, params
 
     def iter_chunks_with_times(self, batch_size: int = 1000) -> Iterator[tuple[Chunk, datetime | None]]:
         """Yield chunks with their first transaction-time visibility instant.
@@ -110,8 +127,15 @@ class LiteChunkReadsMixin:
             raise ValueError("batch_size must be a positive int")
         text_column = "text" if include_text else "''"
         statement = f"SELECT id, source, {text_column}, metadata, first_indexed_at FROM chunks ORDER BY id"  # noqa: S608  # a fixed column choice, no data
-        for cid, source, text, metadata, first_indexed_at in self._iter_rows(statement, (), batch_size):
-            yield Chunk(id=cid, source=source, text=text, metadata=json.loads(metadata)), _parse_time(first_indexed_at)
+        yield from self._iter_timed_chunk_rows(statement, (), batch_size)
+
+    def _iter_timed_chunk_rows(
+        self, statement: str, params: Sequence[str], batch_size: int,
+    ) -> Iterator[tuple[Chunk, datetime | None]]:
+        with closing(self._iter_rows(statement, params, batch_size)) as rows:
+            for cid, source, text, metadata, first_indexed_at in rows:
+                chunk = Chunk(id=cid, source=source, text=text, metadata=json.loads(metadata))
+                yield chunk, _parse_time(first_indexed_at)
 
     def _iter_chunk_rows(
         self, statement: str, params: Sequence[str], batch_size: int,
@@ -121,7 +145,7 @@ class LiteChunkReadsMixin:
 
     def _iter_rows(
         self, statement: str, params: Sequence[str], batch_size: int,
-    ) -> Iterator[tuple[Any, ...]]:
+    ) -> Generator[tuple[Any, ...], None, None]:
         with self._lock:
             if self._conn.in_transaction:
                 cursor = self._conn.execute(statement, params)

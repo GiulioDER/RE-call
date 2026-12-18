@@ -13,6 +13,7 @@ from urllib.parse import unquote, urlsplit
 
 from recall._env import truthy
 from recall.observability import get_logger
+from recall.security_policy import splice_spans
 
 _log = get_logger("store")  # the store's own logger name, which tests filter on
 
@@ -78,7 +79,7 @@ def _uri_passwords(dsn: str) -> list[str]:
     _location, question, query = rest.partition("?")
     for parameter in query.split("&") if question else ():
         key, equals, value = parameter.partition("=")
-        if equals and unquote(key) == "password":
+        if equals and unquote(key) in ("password", "sslpassword"):
             raw.append(value)
     found: list[str] = []
     for value in raw:
@@ -146,12 +147,19 @@ def scrub_dsn_secrets(text: str, *dsns: str) -> str:
     to `psycopg.conninfo`, because this function must not fail on a MALFORMED dsn: malformed is the
     case that produced the second measurement above.
     """
-    for dsn in dsns:
-        for password in _dsn_passwords(dsn):
-            if len(password) < _MIN_SCRUBBED_PASSWORD_LENGTH:
-                continue
-            text = text.replace(password, "***")
-    return text
+    passwords = {
+        password
+        for dsn in dsns
+        for password in _dsn_passwords(dsn)
+        if len(password) >= _MIN_SCRUBBED_PASSWORD_LENGTH
+    }
+    # Match each literal against the original text so overlaps are masked together.
+    spans = (
+        match.span(1)
+        for password in passwords
+        for match in re.finditer(f"(?=({re.escape(password)}))", text)
+    )
+    return splice_spans(text, spans, "***")
 
 
 def redacted_dsn(dsn: str) -> str:

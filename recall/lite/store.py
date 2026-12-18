@@ -182,13 +182,8 @@ def lite_dsn_path(dsn: str) -> Path:
     return path
 
 
-def erase_note(store: object, vacuum_command: str) -> str:
-    """What a lite erase (`LiteStore.erasing`) left on disk, worded for its caller's answer: a
-    one-time VACUUM that could not run, a closing checkpoint a reader blocked; "" for neither, and
-    for any other store. `vacuum_command` is the command the note tells the reader to run.
-
-    Here, beside the flags, so both `recall_forget` (`recall_mcp.lifecycle`) and
-    `recall provenance erase` word it the same."""
+def erase_note(store: object, vacuum_command: str | None = None) -> str:
+    """Report a failed one-time VACUUM or a blocked checkpoint after Lite erasure."""
     notes: list[str] = []
     if getattr(store, "erase_vacuum_failed", False):
         notes.append(
@@ -197,10 +192,14 @@ def erase_note(store: object, vacuum_command: str) -> str:
             "earlier; the next forget or withdraw tries it again."
         )
     if getattr(store, "erase_checkpoint_blocked", False):
-        notes.append(
+        status = (
             "Another reader kept the write-ahead log from being truncated, so erased bytes may stay in "
-            f"it until the next checkpoint; run `{vacuum_command}` once other readers close."
+            "it until the next checkpoint"
         )
+        if vacuum_command is None:
+            notes.append(f"{status} that truncates the log.")
+        else:
+            notes.append(f"{status}; run `{vacuum_command}` once other readers close.")
     return " ".join(notes)
 
 
