@@ -7,6 +7,8 @@ for another operation or other arguments is refused rather than run again.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -93,8 +95,13 @@ def record_receipt(
     request_fingerprint: str | None = None,
     ordinary_erasure_fingerprint: str | None = None,
     now: datetime | None = None,
-) -> None:
-    """Persist a completed response; the first writer of a key wins until it expires."""
+    held_ids: Sequence[str] = (),
+) -> bool:
+    """Persist a completed response; the first writer of a key wins until it expires.
+
+    `held_ids` is `PgVectorStore.record_operation_receipt`'s: nothing is stored, and this returns
+    False, when the file no longer holds one of them. The write transaction orders the check
+    against an erasure, so it needs no lock."""
     if ordinary_erasure_fingerprint is not None:
         if (
             operation not in _ERASURE_OPERATIONS
@@ -112,6 +119,14 @@ def record_receipt(
     moment = now or datetime.now(UTC)
     _ensure(store)
     with store._write():
+        if held_ids and store._conn.execute(
+            "SELECT 1 FROM json_each(?) AS held WHERE NOT EXISTS ("
+            "SELECT 1 FROM recall_fact_ledger_events WHERE tenant_id = ? AND event_id = held.value) "
+            "AND NOT EXISTS (SELECT 1 FROM recall_evidence_cards WHERE tenant_id = ? AND card_id = held.value) "
+            "LIMIT 1",
+            (json.dumps(list(held_ids)), store.tenant, store.tenant),
+        ).fetchone():
+            return False
         store._conn.execute(
             "DELETE FROM recall_idempotency_receipts WHERE tenant_id = ? AND expires_at <= ?",
             (store.tenant, _stamp(moment)),
@@ -125,3 +140,4 @@ def record_receipt(
                 _stamp(moment + timedelta(seconds=IDEMPOTENCY_RECEIPT_RETENTION_SECONDS)),
             ),
         )
+    return True

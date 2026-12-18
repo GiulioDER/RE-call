@@ -21,6 +21,7 @@ from uuid import uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
+from recall.fact_events import fact_erasure_lock as fact_erasure_lock
 from recall.fact_ledger_local import (
     SQLITE_FACT_LEDGER_DDL as SQLITE_FACT_LEDGER_DDL,
     SQLITE_FACT_LEDGER_TRIGGERS as SQLITE_FACT_LEDGER_TRIGGERS,
@@ -89,12 +90,6 @@ def fact_key_lock(tenant_id: str, key: str) -> str:
 def fact_request_lock(tenant_id: str, request_id: str) -> str:
     """The advisory lock string a PostgreSQL writer of request `request_id` holds (`lock_fact_request`)."""
     return f"fact-request\x1f{tenant_id}\x1f{request_id}"
-
-
-def fact_erasure_lock(tenant_id: str) -> str:
-    """The advisory lock string that orders a tenant's fact applications against its erasures
-    (`PostgresFactLedger.erasure_lock`)."""
-    return f"fact-erasure\x1f{tenant_id}"
 
 
 def fact_current_lock(tenant_id: str) -> str:

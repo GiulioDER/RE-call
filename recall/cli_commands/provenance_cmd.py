@@ -540,6 +540,7 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
 
     from recall.fact_ledger import FACT_LEDGER_TABLE, PostgresFactLedger, PostgresMaterializationOutbox
     from recall.fact_redaction import (
+        RECEIPTS_TABLE,
         TENANT_ERASE_WRITER,
         LiteFactRedactor,
         PostgresFactRedactor,
@@ -554,9 +555,10 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
             "facts_redacted": report.facts_redacted,
             "events_rewritten": report.events_rewritten,
             "cards_redacted": report.cards_redacted,
-            "receipts_deleted": report.receipts_deleted,
-            # A preview does not read the queue, and 0 would say that it did.
-            **({} if dry_run else {"deliveries_dropped": report.deliveries_dropped}),
+            # A preview reads neither the receipts nor the queue, and 0 would say that it did.
+            **({} if dry_run else {
+                "receipts_deleted": report.receipts_deleted, "deliveries_dropped": report.deliveries_dropped,
+            }),
             "redaction_id": report.redaction_id,
             **({"warning": warning} if warning else {}),
         }, ensure_ascii=False, indent=2, sort_keys=True))
@@ -570,7 +572,7 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
                 report = preview_lite_redaction(conn, args.tenant, snapshot_tables)
             emit(report, dry_run=True)
             return
-        if not tables & {FACT_LEDGER_TABLE, PostgresMaterializationOutbox.TABLE}:
+        if not tables & {FACT_LEDGER_TABLE, PostgresMaterializationOutbox.TABLE, RECEIPTS_TABLE}:
             emit(RedactionReport(), dry_run=False)
             return
         with _open_lite(args, int(meta["dim"])) as store:

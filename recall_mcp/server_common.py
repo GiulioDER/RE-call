@@ -8,7 +8,7 @@ Moved out of `recall_mcp.server` (server split). `recall_mcp.server` re-imports 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol, TypeVar
@@ -62,8 +62,13 @@ async def _record_mutation_result(
     *,
     idempotency_operation: str | None = None,
     idempotency_fingerprint: str | None = None,
+    held_ids: Sequence[str] = (),
 ) -> None:
-    """Persist a mutation receipt before attempting the Redis replay-cache write."""
+    """Persist a mutation receipt before attempting the Redis replay-cache write.
+
+    With `held_ids` (`PgVectorStore.record_operation_receipt`) a copy is cached only once the store
+    has checked them. When the store refuses the receipt, or fails to write it, the reservation is
+    released instead, so the same request can be sent again."""
     if not idempotency_key:
         return
     idempotency_fingerprint = _principal_bound_fingerprint(idempotency_fingerprint)
@@ -76,19 +81,23 @@ async def _record_mutation_result(
     limiter = state.get("limiter")
     record = getattr(limiter, "store_idempotency_result", None)
     if callable(durable):
+        held = {"held_ids": held_ids} if held_ids else {}
         try:
-            await _to_thread(
+            stored = await _to_thread(
                 lambda: durable(
                     idempotency_key,
                     result,
                     operation=idempotency_operation or ANY_OPERATION,
                     request_fingerprint=idempotency_fingerprint,
+                    **held,
                 )
             )
         except BaseException as durable_error:
             # The mutation has committed but its durable receipt did not. The Redis copy is then
             # the only replay a retry can find, so still try it, and surface the durable failure.
-            if callable(record):
+            if held_ids:
+                await _release_without_receipt(state, tenant, idempotency_key)
+            elif callable(record):
                 try:
                     await record(
                         tenant,
@@ -102,6 +111,9 @@ async def _record_mutation_result(
                         "idempotency replay cache write failed after the durable receipt failed"
                     )
             raise durable_error
+        if held_ids and not stored:
+            await _release_without_receipt(state, tenant, idempotency_key)
+            return
     if callable(record):
         try:
             await record(
@@ -129,6 +141,14 @@ async def _release_mutation_reservation(
     release = getattr(limiter, "release_idempotency_reservation", None)
     if callable(release):
         await release(tenant, idempotency_key)
+
+
+async def _release_without_receipt(state: dict[str, object], tenant: str, idempotency_key: str) -> None:
+    """Release the reservation of a call that has its answer and keeps no receipt."""
+    try:
+        await _release_mutation_reservation(state, tenant, idempotency_key)
+    except Exception:  # BROAD-CATCH: fail-open, a Redis failure must not turn the answer into an error
+        _log.warning("idempotency reservation release failed; the key stays reserved until it expires")
 
 
 #: `_meta` key under which a tool advertises a required scope the annotation hints cannot
@@ -197,6 +217,7 @@ class _RecordMutationResult(Protocol):
         *,
         idempotency_operation: str | None = None,
         idempotency_fingerprint: str | None = None,
+        held_ids: Sequence[str] = (),
     ) -> None: ...
 
 
