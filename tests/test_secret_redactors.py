@@ -195,6 +195,17 @@ def test_uri_dsn_collector_identifies_tls_passphrase() -> None:
     assert _uri_passwords(dsn) == ["sample-value"]
 
 
+@pytest.mark.parametrize("reverse", [False, True], ids=["uri-first", "keyword-first"])
+def test_overlapping_passwords_from_two_dsns_are_masked_together(reverse: bool) -> None:
+    """Cites red_proofs.toml#dsn-scrub-overlapping-passwords-masked-together."""
+    from recall.dsn_security import scrub_dsn_secrets
+
+    dsns = ["postgresql://u:alpha-bravo@example.invalid/db", "host=example.invalid password=bravo-charlie"]
+    if reverse:
+        dsns.reverse()
+    assert scrub_dsn_secrets("error near alpha-bravo-charlie here", *dsns) == "error near *** here"
+
+
 def test_every_redactor_is_registered() -> None:
     covered = {name for _call, _kinds, names in REDACTORS.values() for name in names}
     unregistered = sorted(_discovered() - covered - set(NOT_CREDENTIAL))
