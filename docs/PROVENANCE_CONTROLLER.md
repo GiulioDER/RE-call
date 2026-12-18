@@ -431,7 +431,7 @@ the owner's workstation ran and signed ([Local probes](#local-probes)). Each sto
 definition's SHA256, the raw output's SHA256 and the value a fixed parser read from it. A value
 an agent merely reports does not retire anything. The MCP current-facts listing includes captured
 observations. The ledger-only `recall provenance current` CLI view does not apply observation
-refutations.
+refutations. It asks no store which memos are served, and cites no memo a forget erased.
 
 A fact fits an observation when the observed instant is outside the fact's validity window or the
 two values are equal: the same JSON value, or a number and a text that reads as that number (`5432`
@@ -475,16 +475,19 @@ new claim. `path` and the first item of `argv` must be absolute; a relative one 
 holds a setting its kind or its parser does not use (`path` on a command, `argv` on a file,
 `pattern` for `exact` or `json_pointer`, `pointer` for any parser but `json_pointer`), also an
 empty one, is refused, and with it the whole registry: a registry that loaded before may now be
-refused as a whole until the setting is removed. A command runs in the
+refused as a whole until the setting is removed. The client is told only that the registry is
+malformed, since the entry may be another tenant's; the server's log names the entry. A command runs in the
 root directory of its executable's path (`/`, or the drive's root on Windows), never in the
-caller's working directory, so name absolute paths in its arguments too. It is stopped after 10
+caller's working directory, so name absolute paths in its arguments too. A `file` probe reads a
+regular file only, so a directory, a FIFO or a device is refused, and one that is not read after 10
+seconds, as on a mount that stopped answering, is refused too. A command is stopped after 10
 seconds, or as soon as its output passes 64 KB, and refused. Every process it started is killed
 when the probe ends, also after a success, and on Windows also when the server dies; on Linux and
 macOS a process that moved to a process group of its own is not. Output is read as UTF-8, less a leading byte order mark. UTF-16
 without a mark is refused when every character is ASCII or three ASCII characters other than NUL
 stand in a row. NUL separated output with one character fields can have the same bytes, and is then
 refused too; a `regex` or `number` pattern can read a field of NUL separated output that is not
-refused. A `regex` or `number` pattern is matched in a child process of the interpreter that runs
+refused. Output that reads as UTF-32 is refused. A `regex` or `number` pattern is matched in a child process of the interpreter that runs
 the server (`python -I`, or the frozen Windows installer run with `--probe-pattern`), killed with
 everything it started after 5 seconds, its start included; the probe is then refused and nothing is
 recorded, so a pattern that backtracks cannot stop the server. A server that dies while its

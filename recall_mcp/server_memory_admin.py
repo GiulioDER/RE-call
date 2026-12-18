@@ -382,10 +382,12 @@ def _register_recall_withdraw(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         whatever the forgotten memory superseded (forgetting "moved to Rome" does not make Paris
         current again); `recall_withdraw` voids its `supersedes:` claims, so what it replaced is
         current again, and whatever superseded IT now supersedes what it replaced instead (in
-        A -> B -> C, withdrawing B leaves A retired by C). In the fact ledger, each fact it alone
-        supported is withdrawn, which also undoes the supersession that fact made, and the
-        values it supplied are erased as `recall_forget` erases them. A memory forgotten earlier
-        can be withdrawn by the name it had. Scoped to the caller's tenant.
+        A -> B -> C, withdrawing B leaves A retired by C). In the fact ledger, each statement
+        accepted on its evidence alone is withdrawn and stops retiring what it superseded, and the
+        values it supplied are erased as `recall_forget` erases them. A fact another memory still
+        states stays current and can keep retiring that value; naming every memory that states it
+        in one call takes them all back. A memory forgotten earlier can be withdrawn by the name it
+        had. Scoped to the caller's tenant.
 
         Args:
             sources: one or more source values to withdraw, exactly as they appear in

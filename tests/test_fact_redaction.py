@@ -75,6 +75,7 @@ from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import (
     DecisionCode,
     FactApplicationRequest,
+    current_fact_listing,
     WITHDRAWAL_REQUEST_PREFIX,
     ProvenanceController,
     fact_identity,
@@ -348,6 +349,42 @@ def test_t4_a_shared_fact_survives(backend: Backend) -> None:
     assert not [e for e in events if e.event_type == "retracted"], "the shared fact was retracted"
     assert all(e.fact == PET for e in events if e.event_type == "asserted"), "the shared fact was erased"
     assert (result.facts_retracted, result.facts_redacted) == (0, 0)
+
+
+def test_a_listing_without_a_store_cites_no_forgotten_memo(backend: Backend) -> None:
+    """Two memos state a fact and one is forgotten; `recall provenance current` reads the ledger alone.
+
+    Red proof: red_proofs.toml#fact-listing-without-a-store-cites-a-forgotten-memo
+    """
+    backend.remember("a.md")
+    backend.remember("s.md")
+    assert backend.apply(PET, "a.md", "r1") == "APPLIED"
+    assert backend.apply(PET, "s.md", "r2") == "DUPLICATE"
+    forget_memory(backend.store, ["a.md"])
+
+    events, evidence = current_fact_listing(backend.ledger(), backend.tenant, NOW, None)
+
+    assert [event.fact for event in events] == [PET]
+    assert [[card.source for card in cards] for cards in evidence.values()] == [["s.md"]]
+
+
+def test_a_listing_without_a_store_leaves_out_a_fact_whose_memos_are_all_forgotten(backend: Backend) -> None:
+    """The second memo is withdrawn and its redaction has not run, so the ledger still holds the value.
+
+    Red proof: red_proofs.toml#fact-listing-without-a-store-keeps-a-forgotten-fact
+    """
+    backend.remember("a.md")
+    backend.remember("s.md")
+    backend.apply(PET, "a.md", "r1")
+    backend.apply(PET, "s.md", "r2")
+    forget_memory(backend.store, ["a.md"])
+    withdrawn = backend.ledger().withdraw_forgotten(
+        tenant_id=backend.tenant, touched=lambda card: card.source == "s.md", gone=lambda _card: True
+    )
+    assert len(withdrawn) == 1
+    assert PET in [event.fact for event in backend.ledger().events if event.event_type == "asserted"]
+
+    assert current_fact_listing(backend.ledger(), backend.tenant, NOW, None) == ((), {})
 
 
 _MARKER_ID = "red_" + "0" * 32

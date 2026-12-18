@@ -38,7 +38,7 @@ from recall.types import (
     parse_iso_time,
     source_content_digest,
 )
-from recall.fact_events import (  # re-exported: moved verbatim, same objects
+from recall.fact_events import (  # re-exported: same objects
     _as_utc as _as_utc,
     _canonical as _canonical,
     canonical_json as canonical_json,
@@ -47,7 +47,7 @@ from recall.fact_events import (  # re-exported: moved verbatim, same objects
     FactEvent as FactEvent,
     refuse_foreign_cards,
 )
-from recall.fact_projection import (  # re-exported: moved verbatim, same objects
+from recall.fact_projection import (  # re-exported: same objects
     _EARLIEST as _EARLIEST,
     _FactSuccessorIndex as _FactSuccessorIndex,
     _holds as _holds,

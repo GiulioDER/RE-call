@@ -11,6 +11,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -216,6 +217,57 @@ def test_each_parser_reads_one_value(
     assert parse(probe, output) == value
 
 
+def file_refusal(path: Path) -> str:
+    """Why a file probe of `path` is refused, or what it read."""
+    try:
+        return repr(measure(Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x",
+                                  kind="file", path=str(path), parser="exact")))
+    except ProbeError as exc:
+        return str(exc)
+
+
+def test_a_file_probe_that_stalls_is_refused_at_the_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As on a mount that stopped answering, which no signal can interrupt.
+
+    Red proof: red_proofs.toml#probe-file-read-without-a-deadline
+    """
+    reading = tmp_path / "reading"
+    reading.write_bytes(b"5432")
+    answers = threading.Event()
+
+    def stalled(*args: Any) -> Any:
+        answers.wait(3)
+        return open(*args)
+
+    monkeypatch.setattr("recall.fact_probes.open", stalled, raising=False)
+    monkeypatch.setattr("recall.fact_probes.PROBE_TIMEOUT_S", 0.2)
+    refused = file_refusal(reading)
+    answers.set()
+    assert "could not be read in 0.2 s" in refused
+
+
+@pytest.mark.parametrize("kind", [
+    "directory",
+    pytest.param("fifo", marks=pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mkfifo")),
+])
+def test_a_file_probe_reads_a_regular_file_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """Opening a FIFO waits for a writer that may never come.
+
+    Red proof: red_proofs.toml#probe-file-opens-a-fifo
+    """
+    monkeypatch.setattr("recall.fact_probes.PROBE_TIMEOUT_S", 1)
+    reading = tmp_path / "reading"
+    if sys.platform != "win32" and kind == "fifo":
+        os.mkfifo(reading)
+    else:
+        reading.mkdir()
+    assert "is not a regular file" in file_refusal(reading)
+
+
 def read_output(tmp_path: Path, parser: str, pattern: str, output: bytes) -> tuple[object, str | None]:
     """What a probe captures from a file of `output` and its digest, or the refusal and None."""
     reading = tmp_path / "reading"
@@ -291,6 +343,18 @@ def test_utf_16_with_a_wide_character_is_refused(tmp_path: Path, encoding: str, 
     """
     reading = read_output(tmp_path, "number", r"(\d+)", text.encode(encoding))[0]
     assert "UTF-16" in str(reading)
+
+
+@pytest.mark.parametrize("encoding", ["utf-32-le", "utf-32-be"])
+@pytest.mark.parametrize("text", ["5\u2026", "\u20265", "5\u2026\n"], ids=["wide-last", "wide-first", "line"])
+def test_utf_32_with_a_wide_character_is_refused(tmp_path: Path, encoding: str, text: str) -> None:
+    """The line went through a Windows text stream, which writes CR LF for its LF byte.
+
+    Red proof: red_proofs.toml#probe-output-utf32-little-endian-read and
+    red_proofs.toml#probe-output-utf32-big-endian-read
+    """
+    output = text.encode(encoding).replace(b"\n", b"\r\n")
+    assert "UTF-32" in str(read_output(tmp_path, "number", r"(\d+)", output)[0])
 
 
 @pytest.mark.parametrize(

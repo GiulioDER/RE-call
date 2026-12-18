@@ -71,13 +71,20 @@ def _stored_marker_window(payload: object) -> FactWindow | None:
     return marker_window(payload) if isinstance(payload, Mapping) and is_redaction_marker(payload) else None
 
 
+def _json_list(value: object, column: str) -> list[Any]:
+    """A stored JSON list. Any other value is refused, so a damaged row is not read as holding none."""
+    if not isinstance(value, list):
+        raise ValueError(f"a ledger event's {column} must be a JSON list")
+    return value
+
+
 def _event_from_row(row: tuple[Any, ...]) -> FactEvent:
     (
         event_id, event_type, tenant_id, generation_id, fact_json, cards_json, supersedes_json,
         request_id, writer, decision_code, policy_version, controller_version, created_at,
     ) = row
     fact, fact_id, redaction_id = _decode_fact(fact_json)
-    cards = tuple(evidence_card_from_payload(item) for item in (cards_json or ()))
+    cards = tuple(evidence_card_from_payload(item) for item in _json_list(cards_json, "evidence_cards"))
     created = parse_iso_time(created_at) if isinstance(created_at, str) else created_at
     if not isinstance(created, datetime):
         raise ValueError("ledger event timestamp is invalid")
@@ -89,7 +96,7 @@ def _event_from_row(row: tuple[Any, ...]) -> FactEvent:
         fact=fact,
         fact_id=fact_id,
         evidence_cards=cards,
-        supersedes_fact_ids=tuple(supersedes_json or ()),
+        supersedes_fact_ids=tuple(_json_list(supersedes_json, "supersedes_fact_ids")),
         request_id=str(request_id),
         writer=str(writer),
         decision_code=str(decision_code),
@@ -131,7 +138,7 @@ def _event_to_payload(event: FactEvent) -> dict[str, Any]:
 
 def _event_from_payload(payload: dict[str, Any]) -> FactEvent:
     fact, fact_id, redaction_id = _decode_fact(payload.get("fact"))
-    cards = tuple(evidence_card_from_payload(item) for item in payload.get("evidence_cards", ()))
+    cards = tuple(evidence_card_from_payload(item) for item in _json_list(payload.get("evidence_cards", []), "evidence_cards"))
     created = parse_iso_time(payload.get("created_at"))
     if created is None:
         raise ValueError("materialization event timestamp is invalid")
@@ -145,7 +152,7 @@ def _event_from_payload(payload: dict[str, Any]) -> FactEvent:
         redaction_id=redaction_id,
         redacted_window=_stored_marker_window(payload.get("fact")),
         evidence_cards=cards,
-        supersedes_fact_ids=tuple(payload.get("supersedes_fact_ids", ())),
+        supersedes_fact_ids=tuple(_json_list(payload.get("supersedes_fact_ids", []), "supersedes_fact_ids")),
         request_id=str(payload["request_id"]),
         writer=str(payload["writer"]),
         decision_code=str(payload["decision_code"]),

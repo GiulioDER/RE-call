@@ -49,6 +49,7 @@ import json
 import os
 import re
 import signal
+import stat
 import subprocess  # noqa: S404 (probes are argv lists from the operator's registry, never a shell)
 import sys
 import threading
@@ -280,8 +281,7 @@ def measure(probe: Probe) -> bytes:
     """The probe's raw output: the command's stdout, or the file's bytes, at most the cap."""
     if probe.kind == "file":
         try:
-            with open(probe.path, "rb") as handle:
-                output = handle.read(PROBE_OUTPUT_CAP + 1)
+            output = _file_output(probe.path, PROBE_TIMEOUT_S)
         except OSError as exc:
             raise ProbeError(f"probe {probe.id!r}: {exc}") from exc
     else:
@@ -294,6 +294,33 @@ def measure(probe: Probe) -> bytes:
     if len(output) > PROBE_OUTPUT_CAP:
         raise ProbeError(f"probe {probe.id!r}: output exceeds {PROBE_OUTPUT_CAP} bytes")
     return output
+
+
+def _file_output(path: str, timeout: float) -> bytes:
+    """The file's bytes, read to one byte past the cap at most, within `timeout` seconds.
+
+    Nothing can interrupt a read of a stalled mount, so it runs on a thread of its own, which is left
+    behind at the deadline and ends when the mount answers. Only a regular file is opened: a FIFO
+    with no writer would keep its thread for good."""
+    outcome: list[bytes | Exception] = []
+
+    def read() -> None:
+        try:
+            if not stat.S_ISREG(os.stat(path).st_mode):
+                raise OSError(f"{path} is not a regular file")
+            with open(path, "rb") as handle:
+                outcome.append(handle.read(PROBE_OUTPUT_CAP + 1))
+        except (OSError, ValueError) as exc:
+            outcome.append(exc)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(timeout)
+    if not outcome:
+        raise TimeoutError(f"{path} could not be read in {timeout} s")
+    if isinstance(outcome[0], Exception):
+        raise outcome[0]
+    return outcome[0]
 
 
 def _command_output(argv: list[str], timeout: float, data: bytes | None = None) -> bytes:
@@ -402,12 +429,15 @@ def parse(probe: Probe, output: bytes) -> Any:
     `output` is UTF-8, less one leading byte order mark. UTF-16 without a mark can decode here to
     wrong text; it is refused when every character is ASCII or three ASCII characters other than
     NUL stand in a row, also after a Windows text stream changed its line ends. NUL separated
-    output with one character fields can have the same bytes, and is then refused too.
+    output with one character fields can have the same bytes, and is then refused too. Output that
+    reads as UTF-32 is refused.
     """
     folded = output.replace(b"\r\n\0", b"\n\0").replace(b"\0\r\n", b"\0\n")
     parity = folded and len(folded) % 2 == 0 and not (any(folded[1::2]) and any(folded[::2]))
     if parity or re.search(rb"(?:[^\0]\0){3}|(?:\0[^\0]){3}", folded):
         raise ProbeError(f"probe {probe.id!r}: NUL bytes alternate with text, as in UTF-16, not UTF-8")
+    if folded and _reads_as_utf_32(folded):
+        raise ProbeError(f"probe {probe.id!r}: output is UTF-32, not UTF-8")
     try:
         text = output.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -434,6 +464,15 @@ def parse(probe: Probe, output: bytes) -> Any:
         return int(number)
     as_float = float(number)
     return as_float if Decimal(str(as_float)) == number else str(number)
+
+
+def _reads_as_utf_32(output: bytes) -> bool:
+    """Whether `output` is UTF-32 in either byte order: one byte of every four is NUL at a fixed place."""
+    for encoding in ("utf-32-le", "utf-32-be"):
+        with contextlib.suppress(UnicodeDecodeError):
+            output.decode(encoding)
+            return True
+    return False
 
 
 def _first_group(probe: Probe, text: str) -> str | None:
