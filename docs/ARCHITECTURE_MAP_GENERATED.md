@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 518
-Cross package edges: 569
+Cross package edges: 568
 
 ## Highest fan in modules
 
@@ -112,7 +112,6 @@ They are observations, not automatic failures.
 | `recall.claude_code` | `recall_hooks.relay` |
 | `recall.cli_commands.calibration_reports_cmd` | `recall_mcp.service` |
 | `recall.cli_commands.erasure` | `recall_mcp.lifecycle` |
-| `recall.cli_commands.erasure` | `recall_mcp.models` |
 | `recall.cli_commands.provenance_cmd` | `recall_mcp.provenance` |
 | `recall.cli_commands.reasoning_cmd` | `recall_mcp.graph_projection` |
 | `recall.cli_commands.reasoning_cmd` | `recall_mcp.reasoning_admin` |
@@ -722,7 +721,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.dashboard_cmd` | 4 | 322 |
 | `recall.cli_commands.demo_code` | 6 | 237 |
 | `recall.cli_commands.doctor_cmd` | 1 | 315 |
-| `recall.cli_commands.erasure` | 13 | 254 |
+| `recall.cli_commands.erasure` | 12 | 254 |
 | `recall.cli_commands.extract_cmd` | 9 | 237 |
 | `recall.cli_commands.extract_rewrite` | 2 | 239 |
 | `recall.cli_commands.generation_cmd` | 13 | 241 |
