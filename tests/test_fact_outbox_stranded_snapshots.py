@@ -128,7 +128,7 @@ def test_an_erase_updates_a_snapshot_an_earlier_one_missed(make_store: Any, miss
 
 @pytest.fixture(scope="module")
 def migrated() -> Iterator[SimpleNamespace]:
-    """A database with the rows earlier erases left, taken from 0041 to 0042 by an owner that is no superuser."""
+    """Upgrade a database at 0041 with stranded rows as a nonsuperuser owner."""
     role, password = f"owner_{uuid4().hex[:12]}", uuid4().hex
     with psycopg.connect(TEST_DSN, autocommit=True) as admin:
         admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{password}' NOSUPERUSER NOBYPASSRLS")
@@ -189,7 +189,7 @@ def test_the_migration_cleans_up_what_earlier_erases_left(migrated: SimpleNamesp
 
     Red proof (prose: the mutation is in a SQL migration, which a ledger row cannot anchor):
     0042 without its DELETE, and without its UPDATE, each fail on the list of rows."""
-    assert migrated.applied == ["0042", "0043", "0044", "0045", "0046"]
+    assert migrated.applied == ["0042", "0043", "0044", "0045", "0046", "0047"]
     rows = _queued(migrated.dsn, "erased")
     kept = {migrated.city.event_id: ERROR, **{event.event_id: None for event in migrated.rewritten}}
     assert {event_id: row["last_error"] for event_id, row in rows.items()} == kept

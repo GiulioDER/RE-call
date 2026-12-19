@@ -197,6 +197,69 @@ def test_a_receipt_that_could_not_be_written_is_not_cached(
     assert limiter.released == [KEY]
 
 
+def test_forget_removes_receipts_without_fact_rewrites(backend: Backend) -> None:
+    """Forgetting an indexed source removes its receipt even when no fact or card cites it
+    (`red_proofs.toml#receipt-only-forget-skips-cleanup-lite`,
+    `red_proofs.toml#receipt-only-forget-skips-cleanup-pg`)."""
+    name = "meeting.md"
+    backend.remember(name)
+    operation = "recall_report_use"
+    forgotten = json.dumps({"used": [{"source": f"/notes/{name}"}]})
+    unrelated = json.dumps({"used": [{"source": "/notes/agenda.md"}]})
+    assert backend.store.record_operation_receipt("forgotten", forgotten, operation=operation)
+    assert backend.store.record_operation_receipt("unrelated", unrelated, operation=operation)
+
+    result = forget_memory(backend.store, [name])
+
+    assert (result.chunks_removed, result.facts_redacted) == (1, 0)
+    stored = backend.store.get_operation_receipt("forgotten", operation=operation)
+    assert stored is None, f"the erased source still has a receipt: {stored}"
+    assert backend.store.get_operation_receipt("unrelated", operation=operation) == unrelated
+
+
+def test_forget_matches_whole_json_receipt_values(backend: Backend) -> None:
+    """A forget treats equivalent JSON strings as equal and preserves unrelated metadata
+    (`red_proofs.toml#receipt-forget-ignores-json-object-keys`)."""
+    name = "caf\u00e9.md"
+    backend.remember(name)
+    assert backend.apply(DOOR, name, "fact") == "APPLIED"
+    operation = "recall_report_use"
+    payloads = {
+        "literal-value": json.dumps({"used": [name]}, ensure_ascii=False),
+        "escaped-value": json.dumps({"used": [name]}),
+        "absolute-value": json.dumps({"used": [{"source": f"/notes/{name}"}]}),
+        "metadata-key": json.dumps({"labels": {name: 2}}),
+        "longer-value": json.dumps({"used": [f"archive/{name}"]}),
+    }
+    for key, payload in payloads.items():
+        assert backend.store.record_operation_receipt(key, payload, operation=operation)
+
+    assert forget_memory(backend.store, [name]).facts_redacted == 1
+
+    for key in ("literal-value", "escaped-value", "absolute-value"):
+        assert backend.store.get_operation_receipt(key, operation=operation) is None, key
+    for key in ("metadata-key", "longer-value"):
+        assert backend.store.get_operation_receipt(key, operation=operation) == payloads[key], key
+
+
+def test_forget_matches_receipt_with_nonfinite_metadata(backend: Backend) -> None:
+    """A receipt can use Python's nonfinite numbers in unrelated response metadata
+    (`red_proofs.toml#receipt-forget-accepts-nonfinite-metadata`)."""
+    name = "weather.md"
+    backend.remember(name)
+    assert backend.apply(DOOR, name, "fact") == "APPLIED"
+    operation = "recall_report_use"
+    payload = json.dumps({"used": [name], "scores": [float("nan"), float("inf"), float("-inf")]})
+    legacy = f"Archived response for {json.dumps(name)} (score unavailable: NaN)"
+    assert backend.store.record_operation_receipt("scores", payload, operation=operation)
+    assert backend.store.record_operation_receipt("legacy", legacy, operation=operation)
+
+    assert forget_memory(backend.store, [name]).facts_redacted == 1
+
+    assert backend.store.get_operation_receipt("legacy", operation=operation) == legacy
+    assert backend.store.get_operation_receipt("scores", operation=operation) is None
+
+
 @requires_db
 def test_no_receipt_of_a_fact_is_written_while_an_erase_runs(
     monkeypatch: pytest.MonkeyPatch, make_store: Callable[[int], Any]
