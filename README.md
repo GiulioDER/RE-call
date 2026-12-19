@@ -54,6 +54,13 @@ The default embedder runs on your machine after a one-time model download. If th
 existing decision, a correction and a question your notes leave open.
 [Getting started](docs/GETTING_STARTED.md) covers the other integrations.
 
+**Guides for your agent.** How its built-in memory works, where it stops, and how to add RE-call:
+
+- [Claude Code: the MEMORY.md limit and how to fix it](https://re-call.dev/claude-code-memory-limit.html)
+- [Codex memory](https://re-call.dev/integrations/codex.html)
+- [OpenCode memory](https://re-call.dev/integrations/opencode.html)
+- [Hermes Agent memory](https://re-call.dev/integrations/hermes.html)
+
 **Personal use, research and teaching.** Running RE-call on your own machine with your own agent,
 including academic research at a university, places no obligation on you under the AGPL. The
 license's conditions apply when you distribute RE-call, or a modified version, to others, or let
