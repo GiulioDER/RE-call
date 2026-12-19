@@ -60,7 +60,7 @@ is unavailable or unusable. For the separate serving and calibration settings, s
   validity windows. On a build with migration `0046` on PostgreSQL, or its corresponding Lite
   update, it also redacts matching observations and clears their output digests. Source forget
   leaves observations alone. See [fact erasure](PROVENANCE_CONTROLLER.md#forgetting-erases-fact-values)
-  and [migration 0046](MIGRATIONS.md#migration-0046-a-tenant-erase-covers-the-observations).
+  and [migration `0046`](MIGRATIONS.md#migration-0046-a-tenant-erase-covers-the-observations)<!--@ citation-pending: migration identifier in the preceding link -->.
 - **Local files and delivery queues.** Lite zeroes freed bytes and vacuums a file made before
   `0.16.0` on its first forget. Budget roughly one extra copy of the file for that vacuum. Lite
   drops queued deliveries of erased events in the store's own file. For a separate SQLite outbox, deliver its
@@ -184,12 +184,12 @@ These changes are [unreleased](../changelog.d/README.md).
   events from a ledger in another database, deliver its pending events before migration `0042`.
   Reapply the controller grants after `0046` and upgrade every client that can run
   `recall provenance erase` before the next tenant erase. Earlier erasures can leave values in
-  observations. See [migration 0042](MIGRATIONS.md#migration-0042-queued-events-an-earlier-erase-missed)
-  and [migration 0046](MIGRATIONS.md#migration-0046-a-tenant-erase-covers-the-observations).
+  observations. See [migration `0042`](MIGRATIONS.md#migration-0042-queued-events-an-earlier-erase-missed)<!--@ citation-pending: migration identifier in the preceding link -->
+  and [migration `0046`](MIGRATIONS.md#migration-0046-a-tenant-erase-covers-the-observations)<!--@ citation-pending: migration identifier in the preceding link -->.
 - **Current facts.** Once all writers run the new build, use
   `recall provenance rebuild --check --verify` to find tenants whose current-facts projection
   differs from the ledger. Rebuild the projection once for each tenant whose tables an older build
-  wrote, including on Lite. See [migration 0041](MIGRATIONS.md#migration-0041-current-facts-read-by-instant)
+  wrote, including on Lite. See [migration `0041`](MIGRATIONS.md#migration-0041-current-facts-read-by-instant)<!--@ citation-pending: migration identifier in the preceding link -->
   for role and DSN settings.
 - **Retrieval routes and probes.** Review any `RECALL_RETRIEVAL_PLANS_JSON` before restarting.
   Invalid or unknown settings now refuse startup. A route without selectors must be named
