@@ -52,7 +52,7 @@ from typing import Any, Protocol
 
 from recall import _env
 from recall.observability import METRICS, get_logger
-from recall.security_policy import contains_credential, contains_token, personal_spans
+from recall.security_policy import _ISO_DATE, contains_credential, contains_token, personal_spans
 from recall.trust_policy import TrustRefusal
 from recall.types import TrustedResult
 
@@ -212,9 +212,15 @@ _URL_SCHEME = re.compile(r"""(?<![\w+.-])[\w+.-]++://(?=[^\s<>"'])""")
 _URL_START = re.compile(r"(?i)\b[a-z]")
 _URL_STOP = re.compile(r"""[\s<>"']""")
 _EMAIL = re.compile(r"(?i)(?<![\w.+%-])[\w.+%-]++@(?=([\w.-]+\.[a-z]{2,}))")
+#: A date the source policy's phone rule keeps (owner, 2026-12-19), standing alone: no digit is joined
+#: to it by the dots, dashes or parentheses that join a phone (at most two of them before it, since a
+#: lookbehind has a fixed width), so a longer number that holds a date (`1985-03-12-1234`) stays one.
+_DATE = r"(?<!\d[.()-])(?<!\d[.()-]{2})" + _ISO_DATE.pattern + r"(?![.()-]+\d)"
+#: A date is matched so that the scan steps over it whole, and a phone ends before one: the text on
+#: each side of a date is read as if a word that no phone can hold stood in the date's place.
 _PERSONAL = re.compile(
-    r"""(?ix)(?:\b(?:\d{1,3}\.){3}\d{1,3}\b|"""
-    r"""(?<!\w)\+?\(?\d(?:[ .()-]*\d){9,14}(?!\w)|"""
+    r"""(?ix)(?:(?P<date>""" + _DATE + r""")|\b(?:\d{1,3}\.){3}\d{1,3}\b|"""
+    r"""(?<!\w)\+?\(?(?!""" + _DATE + r""")\d(?:[ .()-]*(?!""" + _DATE + r""")\d){9,14}(?!\w)|"""
     r"""(?:\b[a-z]:[/\\]|/(?:home|Users|opt|srv)/|/var/(?:lib|log|tmp)/)[^\s<>"']+)"""
 )
 #: A home path under `~` or `/root/`. It is searched on its own, because as an alternative of
@@ -224,7 +230,7 @@ _HOME_PATH = re.compile(r"""(?:~[/\\]|/root/)[^\s<>"']+""")
 
 
 def _ledger_spans(text: str) -> Iterator[tuple[int, int]]:
-    """The span of each URL, email and `_PERSONAL` match in `text`, earliest first.
+    """The span of each URL, email and `_PERSONAL` match but a date in `text`, earliest first.
 
     The URL wins a tie, then the email. A URL starts at any word start letter of its run
     (`1-http://x/y` keeps `1-`). An email starts where its run starts or, when the previous match
@@ -255,6 +261,8 @@ def _ledger_spans(text: str) -> Iterator[tuple[int, int]]:
             done = email.end(1)
         elif other is not None:
             done = other.end()
+            if other["date"] is not None:
+                continue
         else:
             return
         yield start, done
