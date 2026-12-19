@@ -129,8 +129,10 @@ WITHDRAW_DESCRIPTION = (
     "Withdraw memory that was a MISTAKE, and give back what it replaced. IRREVERSIBLE. Use this, "
     "not recall_forget_memo, when a memory should never have been believed: a wrong correction, a "
     "mistaken \"this replaces that\". It erases the memory as recall_forget_memo does, file "
-    "included, and voids its supersedes claims, so what it replaced is current again. Each fact it "
-    "alone supported is withdrawn and its value erased. Name each memory in sources by the memo_id "
+    "included, and voids its supersedes claims, so what it replaced is current again. Each fact "
+    "statement accepted on its evidence alone is withdrawn and stops retiring what it superseded, "
+    "and the values it alone supplied are erased; a fact another memory still states stays current "
+    "and can keep that value retired. Name each memory in sources by the memo_id "
     "search returned it by, or by its file. A server with a shared rate limiter requires "
     "idempotency_key, as for every write."
 )

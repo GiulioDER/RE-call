@@ -305,7 +305,7 @@ def test_an_invalid_probe_registry_is_refused_without_recording(
 
     async def body(state: dict[str, Any], call: Callable[..., Any]) -> None:
         invalid_registries = (
-            (valid_registry + b"context = 1\n", "context"),
+            (valid_registry + b"context = 1\n", "malformed"),
             (b"\xff", "cannot be read"),
         )
         for contents, error in invalid_registries:
@@ -337,7 +337,7 @@ def test_a_probe_context_with_unsupported_values_is_refused(
         assert provenance.observe_fact_memory(store, probe_id="drink", writer="server") == {
             "recorded": False,
             "probe": "drink",
-            "error": "probe 'drink': context must contain canonical provenance data",
+            "error": "probe registry is malformed; the server's log names the entry",
         }
         assert provenance._fact_backends(store)[2].rows() == ()
 
@@ -402,6 +402,35 @@ def test_a_probe_value_the_store_cannot_hold_is_refused_not_raised(
             answer = exc
         assert answer == {"recorded": False, "probe": "drink", "error": "probe measurement failed"}
         assert provenance._fact_backends(store)[2].rows() == ()
+
+
+def test_a_malformed_entry_of_another_tenant_is_named_in_the_log_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One registry holds every tenant's probes, and one bad entry refuses it whole.
+
+    Red proof: red_proofs.toml#observation-registry-refusal-names-another-tenants-probe and
+    red_proofs.toml#observation-registry-refusal-not-logged
+    """
+    reading = tmp_path / "drink.txt"
+    reading.write_text("coffee\n", encoding="utf-8")
+    registry = _registry(tmp_path, reading)
+    entry = registry.read_text(encoding="utf-8")
+    other = entry.replace('"drink"', '"acme-merger"', 1).replace('"default"', '"acme"') + "ttl_seconds = 0\n"
+    registry.write_text(entry + other, encoding="utf-8")
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(registry))
+    logged: list[str] = []
+    monkeypatch.setattr(provenance._log, "warning", lambda message, *args: logged.append(message % args))
+
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        answer = provenance.observe_fact_memory(store, probe_id="drink", writer="server")
+
+    assert answer == {
+        "recorded": False,
+        "probe": "drink",
+        "error": "probe registry is malformed; the server's log names the entry",
+    }
+    assert logged == ["probe registry refused: probe 'acme-merger': ttl_seconds must be a positive integer"]
 
 
 def test_an_unreadable_probe_registry_has_a_stable_refusal(

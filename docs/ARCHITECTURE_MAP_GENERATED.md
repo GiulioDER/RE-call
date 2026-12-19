@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 519
-Cross package edges: 571
+Cross package edges: 572
 
 ## Highest fan in modules
 
@@ -68,12 +68,12 @@ Cross package edges: 571
 | 28 | `recall_mcp.server_reasoning` |
 | 26 | `recall.trust` |
 | 25 | `recall_mcp.server_search` |
+| 23 | `recall_mcp.provenance` |
 | 23 | `recall_mcp.reasoning_engine` |
 | 22 | `recall` |
 | 22 | `recall.cli_commands.provenance_cmd` |
 | 22 | `recall.lite.store` |
 | 22 | `recall_mcp.indexing` |
-| 22 | `recall_mcp.provenance` |
 | 21 | `recall.index` |
 | 21 | `recall.rewrite` |
 | 21 | `recall_mcp.server_ingest` |
@@ -360,6 +360,7 @@ They are observations, not automatic failures.
 | `recall_mcp.provenance` | `recall.generations` |
 | `recall_mcp.provenance` | `recall.lite` |
 | `recall_mcp.provenance` | `recall.lite.facts` |
+| `recall_mcp.provenance` | `recall.observability` |
 | `recall_mcp.provenance` | `recall.provenance_cards` |
 | `recall_mcp.provenance` | `recall.provenance_controller` |
 | `recall_mcp.provenance` | `recall.security_policy` |
@@ -793,7 +794,7 @@ They are observations, not automatic failures.
 | `recall.dashboard.triage` | 6 | 236 |
 | `recall.db_constants` | 1 | 1 |
 | `recall.decision_ledger` | 5 | 236 |
-| `recall.declared_keys` | 2 | 236 |
+| `recall.declared_keys` | 3 | 236 |
 | `recall.delivery` | 2 | 237 |
 | `recall.dependency_invalidation` | 5 | 31 |
 | `recall.derived_block` | 3 | 20 |
@@ -1166,7 +1167,7 @@ They are observations, not automatic failures.
 | `recall_mcp.models` | 2 | 6 |
 | `recall_mcp.oidc` | 5 | 62 |
 | `recall_mcp.oidc_config` | 1 | 61 |
-| `recall_mcp.provenance` | 22 | 265 |
+| `recall_mcp.provenance` | 23 | 265 |
 | `recall_mcp.query_construction_api` | 15 | 264 |
 | `recall_mcp.reasoning_admin` | 8 | 253 |
 | `recall_mcp.reasoning_api` | 15 | 266 |

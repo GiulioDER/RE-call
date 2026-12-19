@@ -97,37 +97,34 @@ def test_recorded_latency_tracks_injected_delay(store, monkeypatch):
     """THE falsification test: make the query provably slow, require the instrument to say so.
 
     The delay is injected at `_with_retry`, the single funnel through which `_query_dense`
-    executes its statements. A timer that only spanned parameter setup, or one that recorded a
-    constant, would pass every other test in this file and fail this one.
+    executes its statements. The reading is bounded by two clocks around the same query, one
+    inside it and one outside, so load on the host moves all three alike. A timer that only
+    spanned parameter setup reads below the inner clock, and one that recorded a constant falls
+    outside the bounds.
+
+    Red proof: red_proofs.toml#store-latency-timer-records-a-constant and
+    red_proofs.toml#store-latency-timer-misses-the-query
     """
-    baseline_ms = 250.0
+    inside: list[float] = []
     original = type(store)._with_retry
 
     def _slow(self, op):
-        time.sleep(baseline_ms / 1000.0)
-        return original(self, op)
-
-    # The baseline is the cheapest of three warm queries. A single first query carries the
-    # connection's warm-up and any load on a shared host, which once measured 69 ms against 22 ms
-    # of real work in the slowed query, so the delta read 203 ms for 250 ms injected. Load can
-    # only make the slowed query slower, so the minimum keeps the assertion about the instrument.
-    store.query_dense(_vec(), k=2)
-    _series(LEG_DENSE)
-    for _ in range(3):
-        store.query_dense(_vec(), k=2)
-    fast, _ = _series(LEG_DENSE)
-    fast = [min(fast)]
+        started = time.perf_counter()
+        try:
+            time.sleep(0.25)
+            return original(self, op)
+        finally:
+            inside.append((time.perf_counter() - started) * 1000.0)
 
     monkeypatch.setattr(type(store), "_with_retry", _slow)
+    started = time.perf_counter()
     store.query_dense(_vec(), k=2)
-    slow, _ = _series(LEG_DENSE)
+    outside = (time.perf_counter() - started) * 1000.0
+    (recorded,), _ = _series(LEG_DENSE)
 
-    assert slow[0] >= baseline_ms, (
-        f"injected {baseline_ms} ms of query time and the instrument reported {slow[0]:.1f} ms; "
-        "it is not spanning the query"
-    )
-    assert slow[0] - fast[0] >= baseline_ms * 0.9, (
-        "the delta between a normal and a deliberately slowed query must show up in the metric"
+    assert sum(inside) <= recorded <= outside, (
+        f"the query took {sum(inside):.1f} to {outside:.1f} ms and the instrument reported "
+        f"{recorded:.1f} ms; it is not spanning the query"
     )
 
 

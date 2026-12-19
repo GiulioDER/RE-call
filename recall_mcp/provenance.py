@@ -42,6 +42,7 @@ from recall.fact_retraction import (
 )
 from recall.frontmatter import validity_bounds
 from recall.generations import NoActiveGeneration
+from recall.observability import get_logger
 from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import (
     EvidenceCardResolver,
@@ -62,6 +63,8 @@ if TYPE_CHECKING:
     from recall.lite import LiteStore
     from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
+
+_log = get_logger("provenance")
 
 #: This server process: one stdio client session, recorded on the observations it captures.
 _SESSION_ID = f"proc_{uuid.uuid4().hex}"
@@ -436,6 +439,10 @@ def _measured(
         probe = load_registry(path).get(probe_id)
     except ProbeRegistryReadError as exc:
         raise ProbeError("probe registry cannot be read") from exc
+    except ProbeError as exc:
+        # The registry holds every tenant's probes, and this answer goes to the client of one.
+        _log.warning("probe registry refused: %s", exc)
+        raise ProbeError("probe registry is malformed; the server's log names the entry") from exc
     if probe is None or probe.tenant != store.tenant:
         raise ProbeError(f"probe {probe_id!r} is not registered for tenant {store.tenant!r}")
     key = fact_conflict_key(AtomicFact(probe.namespace, probe.subject, probe.predicate, None, probe.context))

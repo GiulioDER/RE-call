@@ -233,7 +233,7 @@ def _register_recall_observe_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         key, the command and the parser are the operator's. Each fact of that key either fits the
         observation (`fits`) or is refuted by it (`refuted`): a refuted fact leaves
         `recall_current_facts`, which lists it under `refuted` beside the observation, and
-        `recall_apply_fact` refuses a claim that contradicts a live observation
+        `recall_apply_fact` refuses a claim that contradicts a live, unexpired observation
         (`CONTRADICTS_OBSERVATION`). A claim that fits it needs no supersession link to replace
         the refuted value. A check that can tell competing values apart is the one to choose.
         A probe runs at most once a minute; `recorded` false names why nothing was recorded.

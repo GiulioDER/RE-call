@@ -400,8 +400,10 @@ def _register_withdraw(sub: argparse._SubParsersAction[argparse.ArgumentParser])
             "what they superseded. `forget` keeps retired whatever a memo superseded; `withdraw` "
             "voids its `supersedes:` claims, so what it replaced is current again, and whatever "
             "superseded it now supersedes what it replaced (in a -> b -> c, withdrawing b leaves a "
-            "retired by c). In the fact ledger each fact it alone supported is withdrawn, which "
-            "also undoes the supersession that fact made, and the fact values these sources "
+            "retired by c). In the fact ledger each statement accepted on their evidence alone "
+            "is withdrawn and stops retiring what it superseded; a fact another memo still states "
+            "stays current and can keep retiring that value, so name every memo that states it in "
+            "one call to take them all back. The fact values these sources "
             "supplied are erased as `recall forget` erases them. A memo forgotten or pruned "
             "earlier can be withdrawn by the name it had."
         ),
