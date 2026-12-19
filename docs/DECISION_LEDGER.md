@@ -129,8 +129,11 @@ In review mode the ledger screens the full query before bounding it. It withhold
 credentials and redacts common identifiers including email addresses, URLs, IPv4 addresses,
 phone numbers and home paths. It applies its own patterns together with the shared rules: the
 source policy's `secret`, `email` and `phone` rules and the hosted upload screen's token rules
-(`recall_rules`). It hides what any of them reads, so a run of digits such as a card number, or a
-date written with its hour, can be redacted as a phone number. Regex screening can miss sensitive
+(`recall_rules`). It hides what any of them reads, so a run of digits such as a card number, a
+dotted date or a list of versions can be redacted as a phone number. A calendar date written
+`YYYY-MM-DD`, years 1000 to 2999, is kept with its hour, and the text on each side of it is
+screened as if no date stood there; a date inside a URL, an address or a path is hidden with it. A
+phone number written in the form of a date is therefore kept. Regex screening can miss sensitive
 wording. The review queue
 admits complete queries only. A call under a caller supplied `now` or `known_as_of`, whatever its
 outcome, is recorded as `historical_replay` with its query withheld. The ledger keeps chunk IDs,

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -102,7 +103,7 @@ def test_review_query_redacts_a_home_path(query, redacted):
 @pytest.mark.parametrize(("query", "redacted"), [
     ("notes in ~/calls/555 123.4567 today", "notes in [redacted] today"),
     ("see /root/555 123.4567", "see [redacted]"),
-    ("log ~/runs/2026-12-12 10:30 failed", "log [redacted]:30 failed"),
+    ("log ~/runs/2026-12-12 10:30 failed", "log [redacted] 10:30 failed"),
 ], ids=["tilde-path-then-phone", "root-path-then-phone", "tilde-path-then-datetime"])
 def test_review_query_hides_a_phone_that_starts_inside_a_home_path(query, redacted):
     """The phone `_PERSONAL` reads inside the path's run stays hidden with the path:
@@ -111,7 +112,8 @@ def test_review_query_hides_a_phone_that_starts_inside_a_home_path(query, redact
     assert (result["query"], result["query_status"]) == (redacted, "redacted")
 
 
-@pytest.mark.parametrize("run", ["a_" * 16384, "a." * 16384, "eyJ-" * 40000], ids=["word", "dotted", "jwt"])
+@pytest.mark.parametrize("run", ["a_" * 16384, "a." * 16384, "eyJ-" * 40000, "2026-12-12 " * 16384],
+                         ids=["word", "dotted", "jwt", "dates"])
 def test_review_query_screens_a_long_run_in_linear_time(run):
     """red_proofs.toml#review-query-finds-emails-in-linear-time,
     red_proofs.toml#review-query-finds-urls-in-linear-time,
@@ -154,14 +156,13 @@ def test_review_query_withholds_every_token_the_upload_screen_reads(rule):
     ("see ..a@b.com", "see [redacted]"),
     ("call 555.123.4567", "call [redacted]"),
     ("+33.1.23.45.67.89", "[redacted]"),
-    ("on 2026-12-12 10:30 we met", "on [redacted]:30 we met"),
     ("see http://us<er:hunter2@host x", None),
     ("ftp://'u:p?q@h.org", None),
     ("SK-" + "A" * 40, None),
     ("ghp_Ov8GZ4fKq1_OKtbgZVaMWUFuXBVjdctBYVhnS", None),
 ], ids=[
     "email-then-underscore", "email-then-non-ascii", "email-after-dots", "dotted-phone",
-    "dotted-pairs", "date-with-its-hour", "userinfo-angle", "userinfo-quote", "uppercase-openai",
+    "dotted-pairs", "userinfo-angle", "userinfo-quote", "uppercase-openai",
     "github-underscore-in-body",
 ])
 def test_review_query_hides_what_only_its_own_patterns_read(query, expected):
@@ -196,6 +197,49 @@ def test_review_query_hides_every_character_any_of_its_sources_hides():
             personal_spans(text),
         ):
             assert hidden.issuperset(at for start, end in source for at in range(start, end)), text
+
+
+@pytest.mark.parametrize("query", [
+    "what changed on 2026-12-12 10:30 in the scheduler", "at 2026-12-12 10:00:00 sharp",
+    "from 2026-12-12 2026-12-15", "why did 2026-12-12 12 runs fail", "run (2026-12-12 10:30)",
+], ids=["hour", "seconds", "two-dates", "count", "parenthesis"])
+def test_review_query_keeps_a_dated_query_complete(query):
+    """red_proofs.toml#review-query-reads-dates and
+    red_proofs.toml#review-query-phone-starts-at-no-date"""
+    result = review_query(query)
+    assert (result["query"], result["query_status"]) == (query, "complete")
+
+
+@pytest.mark.parametrize(("query", "redacted"), [
+    ("call 555 123 4567 2026-12-12T10:00", "call [redacted] 2026-12-12T10:00"),
+    ("on 2026-12-12 555 123 4567 rang", "on 2026-12-12 [redacted] rang"),
+    ("at 2026-12-10.0.0.1", "at [redacted]"),
+    ("on 2026-13-12 10:30", "on [redacted]:30"),
+    ("read /home/a/2026-12-12 now", "read [redacted] now"),
+], ids=["phone-then-date", "date-then-phone", "address-at-the-day", "no-such-month", "date-in-a-path"])
+def test_review_query_hides_what_stands_beside_a_date(query, redacted):
+    """red_proofs.toml#review-query-steps-over-a-date,
+    red_proofs.toml#review-query-phone-ends-before-a-date and
+    red_proofs.toml#review-query-date-leaves-an-address-hidden"""
+    result = review_query(query)
+    assert (result["query"], result["query_status"]) == (redacted, "redacted")
+
+
+def test_review_query_reads_each_side_of_a_date_as_if_no_date_stood_there():
+    """A date hides and shows nothing around it: the spans equal those of the same text with each
+    date replaced by a word of its length that no phone can hold.
+    red_proofs.toml#review-query-steps-over-a-date,
+    red_proofs.toml#review-query-phone-ends-before-a-date and
+    red_proofs.toml#review-query-phone-starts-at-no-date"""
+    rng = random.Random(20261219)
+    fragments = (*_FRAGMENTS, "2024-01-31", "1999-12-01 10:30", "2026-02-28T09:00:01", " 555 123 4567 ")
+    dated = 0
+    for _ in range(4000):
+        text = "".join(rng.choice(fragments) for _ in range(rng.randint(2, 9)))
+        without = re.sub(decision_ledger._DATE, "\u00e9--------\u00e9", text)
+        dated += text != without
+        assert decision_ledger._hidden_spans(text) == decision_ledger._hidden_spans(without), text
+    assert dated > 1000
 
 
 @requires_db
