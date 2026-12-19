@@ -6,10 +6,10 @@ changing trust decisions.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal, NamedTuple, Protocol
+from typing import Literal, NamedTuple, Protocol, TypeVar
 
 from recall.dependency_invalidation import (
     MAX_INVALIDATION_CHAIN,
@@ -42,8 +42,38 @@ CurrentState = Literal[
 CURRENT_STATE_SCHEMA_VERSION = 2
 MAX_CURRENT_STATE_RECORDS = 1000
 
+_T = TypeVar("_T")
+
 
 class StateStore(Protocol):
+    """The store a current state projection reads.
+
+    Three members are required: ``tenant`` names the tenant in every id, ``iter_chunks`` is the
+    row reader of last resort, and ``supersession_all`` is the edge reader
+    ``recall.supersession.store_supersession_graph`` falls back to when the store keeps no
+    resolved graph of its own.
+
+    The projection also reads these optional capabilities with ``getattr``, and each one changes
+    its output:
+
+    - ``snapshot()``: when present, the whole projection is built inside it, with the generation
+      id it yields; a yielded None is replaced by the generation id read inside the snapshot.
+      When absent, the generation id is read once and nothing pins the rows to one read view.
+    - The ``generation_id`` attribute: when the store has no ``snapshot()``, or its snapshot
+      yields None, the generation id is this attribute, and ``"legacy"`` when the store has none.
+      An id a snapshot yields is used as it is (see ``_in_snapshot``). The generation id enters
+      ``projection_id`` and every ``state_id``.
+    - ``generation_binding()``: supplies ``pipeline_fingerprint`` and ``corpus_fingerprint``,
+      the latter passed to the dependency projection too; without a binding both are None. It
+      does not supply the generation id.
+    - ``_iter_chunks_with_times``: when present, the rows are read through
+      ``recall.store_chunks.textless_chunk_rows``, without their text, each beside the instant
+      it was first indexed. It takes precedence over every other row reader.
+    - ``iter_chunks_with_times()``: otherwise the dated rows are read from it.
+    - With neither, rows come from ``iter_chunks`` undated, so no source is ever
+      ``not_yet_known``, and a ``known_as_of`` replay raises ``ValueError`` instead.
+    """
+
     @property
     def tenant(self) -> str: ...
 
@@ -206,7 +236,8 @@ def project_current_state(
     ignored, except one whose reference could name several files: each of those still reads
     ``ambiguous`` (unless ``invalid``).  A source first indexed after that instant is
     ``not_yet_known`` unless it is already ``invalid`` or ``ambiguous``.  ``None`` replays
-    nothing.  It needs a store that offers ``iter_chunks_with_times``; any other store raises
+    nothing.  It needs a store that dates its rows, through ``_iter_chunks_with_times`` or
+    ``iter_chunks_with_times()`` as ``StateStore`` describes; a store with neither raises
     ``ValueError``.
 
     ``source`` keeps the records whose key, file path or any chunk's ``source`` equals it exactly.
@@ -228,17 +259,56 @@ def project_current_state(
         raise ValueError(f"max_records must be <= {MAX_CURRENT_STATE_RECORDS}")
     instant = _utc(as_of or datetime.now(UTC))
     known_instant = None if known_as_of is None else _utc(known_as_of)
+    return _in_snapshot(
+        store,
+        lambda generation_id: _project(
+            store, instant, known_instant, source, generation_id, max_records, source_allowed
+        ),
+    )
+
+
+def project_dependency_state(
+    store: StateStore,
+    as_of: datetime | None = None,
+    known_as_of: datetime | None = None,
+) -> DependencyProjection:
+    """The dependency projection `project_current_state` carries, without its served records.
+
+    It reads the same snapshot, rows and supersession graph and builds the dependency projection
+    from the same inputs, then stops: the trust gate keeps only this. It still builds each source's
+    authored state, the base states of the dependency projection, but skips each source's served
+    record (`_projected_record`) and the projection id. ``as_of`` and ``known_as_of`` mean what
+    they mean there.
+    """
+    instant = _utc(as_of or datetime.now(UTC))
+    known_instant = None if known_as_of is None else _utc(known_as_of)
+    return _in_snapshot(
+        store,
+        lambda generation_id: _authored_state(
+            store, instant, known_instant, generation_id, lambda _chunks_by_source: None
+        ).dependency_projection,
+    )
+
+
+def _in_snapshot(store: StateStore, build: Callable[[str], _T]) -> _T:
+    """`build` run with the store's generation id, inside its snapshot when it offers one."""
     snapshot = getattr(store, "snapshot", None)
     if callable(snapshot):
         with snapshot() as generation_id:
             # `LiteStore.snapshot` pins a read view and yields None: read its identity inside it.
             if generation_id is None:
                 generation_id = getattr(store, "generation_id", "legacy")
-            return _project(
-                store, instant, known_instant, source, str(generation_id), max_records, source_allowed
-            )
-    generation_id = str(getattr(store, "generation_id", "legacy"))
-    return _project(store, instant, known_instant, source, generation_id, max_records, source_allowed)
+            return build(str(generation_id))
+    return build(str(getattr(store, "generation_id", "legacy")))
+
+
+class _AuthoredProjection(NamedTuple):
+    """Every source's authored state, and the dependency projection built from them."""
+
+    chunks_by_source: dict[str, list[Chunk]]
+    records: tuple[_AuthoredState, ...]
+    dependency_projection: DependencyProjection
+    binding: Mapping[str, str]
 
 
 def _project(
@@ -250,22 +320,65 @@ def _project(
     max_records: int | None,
     source_allowed: Callable[[str], bool] | None,
 ) -> CurrentStateProjection:
-    rows_by_file = _rows_by_file(store, known_as_of is not None)
-
     def selected(key: str, chunks: list[Chunk]) -> bool:
         return _selected(key, chunks, source, source_allowed)
 
-    def check_bound() -> None:
+    # `max_records` refuses rather than trims, so it is decided before the supersession scan, a
+    # record per source and the dependency build, and again once collided paths are split, which
+    # adds records (2026-10-21 audit, SEC-008).
+    def check_bound(chunks_by_source: dict[str, list[Chunk]]) -> None:
         if max_records is not None and sum(
             1 for key, chunks in chunks_by_source.items() if selected(key, chunks)
         ) > max_records:
             raise ValueError("current state projection exceeds max_records")
 
+    authored = _authored_state(store, as_of, known_as_of, generation_id, check_bound)
+    chunks_by_source = authored.chunks_by_source
+    dependency_projection = authored.dependency_projection
+    binding = authored.binding
+    records = tuple(
+        _projected_record(record, dependency_projection, str(store.tenant), generation_id, as_of)
+        for record in authored.records
+        if selected(record.source, chunks_by_source[record.source])
+    )
+    payload = {
+        "schema_version": CURRENT_STATE_SCHEMA_VERSION,
+        "tenant_id": str(store.tenant),
+        "generation_id": generation_id,
+        "as_of": as_of.isoformat(),
+        "known_as_of": known_as_of.isoformat() if known_as_of else None,
+        "records": [record.state_id for record in records],
+        "dependency_projection_id": dependency_projection.projection_id,
+    }
+    return CurrentStateProjection(
+        schema_version=CURRENT_STATE_SCHEMA_VERSION,
+        projection_id=f"csp_{canonical_sha256(payload)[:24]}",
+        tenant_id=str(store.tenant),
+        generation_id=generation_id,
+        pipeline_fingerprint=binding.get("pipeline_fingerprint"),
+        corpus_fingerprint=binding.get("corpus_fingerprint"),
+        as_of=as_of,
+        records=records,
+        dependency_projection=dependency_projection,
+        known_as_of=known_as_of,
+    )
+
+
+def _authored_state(
+    store: StateStore,
+    as_of: datetime,
+    known_as_of: datetime | None,
+    generation_id: str,
+    check_bound: Callable[[dict[str, list[Chunk]]], None],
+) -> _AuthoredProjection:
+    """The front half both projections share: the rows, the graph, each source's authored state.
+
+    `check_bound` is handed the chunks of each source before the supersession scan and again once
+    collided paths are split, so a serving bound refuses before the work it bounds.
+    """
+    rows_by_file = _rows_by_file(store, known_as_of is not None)
     chunks_by_source, asserted_at_by_source = _grouped(rows_by_file, source_file)
-    # `max_records` refuses rather than trims, so it is decided before the supersession scan, a
-    # record per source and the dependency build, and again once collided paths are split, which
-    # adds records (2026-10-21 audit, SEC-008).
-    check_bound()
+    check_bound(chunks_by_source)
     graph = store_supersession_graph(store)
     if graph.collided:
         # A root-relative path two roots hold is two documents, keyed by source
@@ -273,7 +386,7 @@ def _project(
         chunks_by_source, asserted_at_by_source = _grouped(
             rows_by_file, lambda chunk: graph.key(source_file(chunk), chunk.source)
         )
-        check_bound()
+        check_bound(chunks_by_source)
     all_records = tuple(
         _record(
             key,
@@ -304,32 +417,7 @@ def _project(
         corpus_fingerprint=binding.get("corpus_fingerprint"),
         collided=graph.collided,
     )
-    records = tuple(
-        _projected_record(record, dependency_projection, str(store.tenant), generation_id, as_of)
-        for record in all_records
-        if selected(record.source, chunks_by_source[record.source])
-    )
-    payload = {
-        "schema_version": CURRENT_STATE_SCHEMA_VERSION,
-        "tenant_id": str(store.tenant),
-        "generation_id": generation_id,
-        "as_of": as_of.isoformat(),
-        "known_as_of": known_as_of.isoformat() if known_as_of else None,
-        "records": [record.state_id for record in records],
-        "dependency_projection_id": dependency_projection.projection_id,
-    }
-    return CurrentStateProjection(
-        schema_version=CURRENT_STATE_SCHEMA_VERSION,
-        projection_id=f"csp_{canonical_sha256(payload)[:24]}",
-        tenant_id=str(store.tenant),
-        generation_id=generation_id,
-        pipeline_fingerprint=binding.get("pipeline_fingerprint"),
-        corpus_fingerprint=binding.get("corpus_fingerprint"),
-        as_of=as_of,
-        records=records,
-        dependency_projection=dependency_projection,
-        known_as_of=known_as_of,
-    )
+    return _AuthoredProjection(chunks_by_source, all_records, dependency_projection, binding)
 
 
 def _rows_by_file(
@@ -466,4 +554,5 @@ __all__ = [
     "CurrentStateRecord",
     "CurrentState",
     "project_current_state",
+    "project_dependency_state",
 ]

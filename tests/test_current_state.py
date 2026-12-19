@@ -441,3 +441,86 @@ def test_current_state_keys_its_records_by_the_dependency_projections_file_rule(
         "corpus/prereq.md": "expired",
         "corpus/dependent.md": "dependency_invalidated",
     }
+
+
+def _dependency_store():
+    """Three sources: one superseded, one expired prerequisite and its dependent."""
+    return Store(
+        [
+            Chunk("a", "a.md", "old", {"file": "a.md"}),
+            Chunk("b", "b.md", "new", {"file": "b.md"}),
+            Chunk("p", "prereq.md", "old", {"file": "prereq.md", "valid_until": "2026-08-01"}),
+            Chunk(
+                "d",
+                "dependent.md",
+                "text",
+                {"file": "dependent.md", "recall_graph": {"depends_on": ["prereq.md", "a.md"]}},
+            ),
+        ],
+        {"a.md": [("b.md", NOW)]},
+    )
+
+
+class _ReadyMarkerStore(Store):
+    """A store whose persisted dependency marker is ready and holds no edge or diagnostic rows."""
+
+    _tenant = "tenant-a"
+
+    def _with_retry(self, operation):
+        del operation
+        return {"dependency_projection": {"ready": True}}, (), ()
+
+
+def test_the_trust_path_reads_dependencies_without_building_served_records(monkeypatch) -> None:
+    """Both trust path readers of the dependency projection build no per source served record.
+
+    red_proofs.toml#dependency-projection-skips-records-store
+    red_proofs.toml#dependency-projection-skips-records-trust
+    """
+    import recall.current_state as current_state
+    from recall.store_supersession import SupersessionMixin
+    from recall.trust import _read_dependency_projection
+
+    built = []
+    projected_record = current_state._projected_record
+
+    def counted(*args, **kwargs):
+        built.append(args[0].source)
+        return projected_record(*args, **kwargs)
+
+    monkeypatch.setattr(current_state, "_projected_record", counted)
+
+    def refusal(code):
+        raise AssertionError(f"refused with {code}")
+
+    through_trust, fault = _read_dependency_projection(
+        Store([Chunk("a", "a.md", "text", {"file": "a.md"})]), NOW, None, False, refusal
+    )
+    through_store = SupersessionMixin.dependency_projection(
+        _ReadyMarkerStore([Chunk("a", "a.md", "text", {"file": "a.md"})]), as_of=NOW
+    )
+
+    assert fault is None
+    assert through_trust is not None
+    assert through_store is not None
+    assert built == []
+
+
+@pytest.mark.parametrize("known_as_of", [None, NOW])
+def test_the_dependency_projection_entry_matches_the_full_projection(known_as_of) -> None:
+    """Control, not a red to green test: it passes before and after the split it guards.
+
+    `project_dependency_state` reads the same rows into the same graph as `project_current_state`,
+    so its dependency projection is the one the full projection carries.
+    """
+    from recall.current_state import project_dependency_state
+
+    store = _dependency_store()
+    store.iter_chunks_with_times = lambda: ((chunk, NOW) for chunk in store._chunks)
+
+    full = project_current_state(store, as_of=NOW, known_as_of=known_as_of)
+    alone = project_dependency_state(store, as_of=NOW, known_as_of=known_as_of)
+
+    assert full.dependency_projection is not None
+    assert full.dependency_projection.invalidations
+    assert alone == full.dependency_projection

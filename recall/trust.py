@@ -457,10 +457,11 @@ def _read_dependency_projection(
         if callable(projection_reader):
             dependency_projection = projection_reader(as_of=now, known_as_of=known_as_of)
         else:
-            from recall.current_state import project_current_state
+            from recall.current_state import project_dependency_state
 
-            state_projection = project_current_state(store, as_of=now, known_as_of=known_as_of)
-            dependency_projection = state_projection.dependency_projection
+            dependency_projection = project_dependency_state(
+                store, as_of=now, known_as_of=known_as_of
+            )
     except Exception as exc:  # BROAD-CATCH: fail-closed
         # A read that raised is an outage, like the binding read, and refuses under every
         # policy; only a projection that is absent means the graph is not built yet.
