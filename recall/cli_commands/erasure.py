@@ -247,7 +247,7 @@ def _print_preview(command: str, found: _Resolution, *, generation_route: bool) 
             "on the generation route each of these is also TOMBSTONED: no future "
             "generation build re-admits it, and nothing deletes a tombstone."
         )
-    print("nothing deleted — re-run with --yes to actually delete.")
+    print("nothing deleted: re-run with --yes to actually delete.")
 
 
 def _erase(
@@ -363,7 +363,7 @@ def _register_forget(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
             "superseded stays retired: to give it back, because the memo was a mistake, use "
             "`recall withdraw`."
         ),
-        help="permanently delete indexed memory for the given source(s) — irreversible",
+        help="permanently delete indexed memory for the given source(s); irreversible",
     )
 
     p_forget.set_defaults(_opens_db=True, func=_cmd_forget)
@@ -377,7 +377,7 @@ def _register_forget(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         "--yes",
         action="store_true",
         help="actually delete. Without this flag, forget only PREVIEWS what would be removed "
-        "and changes nothing — this command is the right-to-erasure path, it is "
+        "and changes nothing: this command is the right-to-erasure path, it is "
         "irreversible, and it is also invoked from scripts, so a typo or an unattended "
         "run must not silently wipe a corpus. Re-run with --yes once the preview looks right.",
     )
@@ -405,7 +405,7 @@ def _register_withdraw(sub: argparse._SubParsersAction[argparse.ArgumentParser])
             "supplied are erased as `recall forget` erases them. A memo forgotten or pruned "
             "earlier can be withdrawn by the name it had."
         ),
-        help="erase memory that was a mistake and bring back what it replaced — irreversible",
+        help="erase memory that was a mistake and bring back what it replaced; irreversible",
     )
     p_withdraw.set_defaults(_opens_db=True, func=_cmd_withdraw)
     p_withdraw.add_argument(

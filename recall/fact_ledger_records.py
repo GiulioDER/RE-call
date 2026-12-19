@@ -25,15 +25,17 @@ if TYPE_CHECKING:
 
 FACT_LEDGER_TABLE = "recall_fact_ledger_events"
 FACT_REDACTIONS_TABLE = "recall_fact_redactions"
+#: The lite table a redaction opens its session in (`recall.fact_ledger_local.SQLITE_REDACTION_SESSION_DDL`).
+REDACTION_SESSION_TABLE = "recall_redaction_session"
 
 #: The triggers of a `SQLiteMaterializationOutbox`, one statement each, so a redaction can run them
-#: inside its transaction. They read the table `recall_redaction_session`. The last statement takes
+#: inside its transaction. They read the table `REDACTION_SESSION_TABLE`. The last statement takes
 #: away the trigger of a file made by 0.18.0 or earlier, which refused a redaction's DELETE too.
 SQLITE_OUTBOX_TRIGGERS = (
-    """CREATE TRIGGER IF NOT EXISTS recall_fact_materialization_delete_in_redaction
+    f"""CREATE TRIGGER IF NOT EXISTS recall_fact_materialization_delete_in_redaction
     BEFORE DELETE ON recall_fact_materialization_outbox
-    WHEN NOT EXISTS (SELECT 1 FROM recall_redaction_session)
-    BEGIN SELECT RAISE(ABORT, 'recall materialization outbox is append-only history'); END""",
+    WHEN NOT EXISTS (SELECT 1 FROM {REDACTION_SESSION_TABLE})
+    BEGIN SELECT RAISE(ABORT, 'recall materialization outbox is append-only history'); END""",  # noqa: S608 (a fixed table name)
     """CREATE TRIGGER IF NOT EXISTS recall_fact_materialization_immutable_event
     BEFORE UPDATE OF event_id, tenant_id, event ON recall_fact_materialization_outbox
     BEGIN SELECT RAISE(ABORT, 'recall materialization event is immutable'); END""",

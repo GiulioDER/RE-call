@@ -19,6 +19,7 @@ from recall.fact_ledger_records import (
     FACT_LEDGER_TABLE,
     FACT_REDACTIONS_TABLE,
     LEDGER_COLUMNS,
+    REDACTION_SESSION_TABLE,
     SQLITE_OUTBOX_TRIGGERS,
     _event_from_payload,
     _event_to_payload,
@@ -42,8 +43,8 @@ from recall.types import AtomicFact, parse_iso_time
 #: 0029): a row exists only inside the transaction `recall.fact_redaction` erases values in, so no
 #: other connection ever sees one. A main-schema table, because SQLite refuses a trigger in the
 #: main schema that reads a TEMP table ("cannot reference objects in database temp").
-SQLITE_REDACTION_SESSION_DDL = """
-CREATE TABLE IF NOT EXISTS recall_redaction_session (redaction_id TEXT NOT NULL);
+SQLITE_REDACTION_SESSION_DDL = f"""
+CREATE TABLE IF NOT EXISTS {REDACTION_SESSION_TABLE} (redaction_id TEXT NOT NULL);
 """
 
 # The SQLite ledger table: `SQLiteFactLedger` and the lite store's `recall.lite.facts` both run it.
@@ -72,10 +73,10 @@ CREATE TABLE IF NOT EXISTS {FACT_LEDGER_TABLE} (
 CREATE INDEX IF NOT EXISTS recall_fact_ledger_current_idx
     ON {FACT_LEDGER_TABLE} (tenant_id, fact_id, created_at);
 CREATE TRIGGER IF NOT EXISTS recall_fact_ledger_no_update BEFORE UPDATE ON {FACT_LEDGER_TABLE}
-WHEN NOT EXISTS (SELECT 1 FROM recall_redaction_session)
+WHEN NOT EXISTS (SELECT 1 FROM {REDACTION_SESSION_TABLE})
 BEGIN SELECT RAISE(ABORT, 'recall fact ledger is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS recall_fact_ledger_redaction_shape BEFORE UPDATE ON {FACT_LEDGER_TABLE}
-WHEN EXISTS (SELECT 1 FROM recall_redaction_session) AND NOT (
+WHEN EXISTS (SELECT 1 FROM {REDACTION_SESSION_TABLE}) AND NOT (
     NEW.tenant_id IS OLD.tenant_id AND NEW.generation_id IS OLD.generation_id
     AND NEW.event_type IS OLD.event_type AND NEW.writer IS OLD.writer
     AND NEW.decision_code IS OLD.decision_code AND NEW.policy_version IS OLD.policy_version
@@ -83,8 +84,8 @@ WHEN EXISTS (SELECT 1 FROM recall_redaction_session) AND NOT (
     AND NEW.event_id GLOB 'evt_*' AND length(NEW.request_id) > 0
     AND (NEW.fact IS OLD.fact OR (
         OLD.fact IS NOT NULL
-        AND json_extract(NEW.fact, '$.redacted') IS 1
-        AND json_extract(NEW.fact, '$.redaction_id') IS (SELECT max(redaction_id) FROM recall_redaction_session)
+        AND json_type(NEW.fact, '$.redacted') IS 'true'
+        AND json_extract(NEW.fact, '$.redaction_id') IS (SELECT max(redaction_id) FROM {REDACTION_SESSION_TABLE})
         AND json_extract(NEW.fact, '$.fact_id') IS NEW.fact_id
         AND (SELECT count(*) FROM json_each(NEW.fact) WHERE key IN ('fact_id', 'redacted', 'redaction_id')) = 3
         AND (SELECT count(DISTINCT key) FROM json_each(NEW.fact)) = (SELECT count(*) FROM json_each(NEW.fact))
@@ -103,8 +104,8 @@ WHEN EXISTS (SELECT 1 FROM recall_redaction_session) AND NOT (
     AND NOT EXISTS (
         SELECT 1 FROM json_each(NEW.evidence_cards) AS n JOIN json_each(OLD.evidence_cards) AS o ON n.key = o.key
         WHERE n.value IS NOT o.value AND NOT (
-            json_extract(n.value, '$.redacted') IS 1
-            AND json_extract(n.value, '$.redaction_id') IS (SELECT max(redaction_id) FROM recall_redaction_session)
+            json_type(n.value, '$.redacted') IS 'true'
+            AND json_extract(n.value, '$.redaction_id') IS (SELECT max(redaction_id) FROM {REDACTION_SESSION_TABLE})
             AND json_extract(n.value, '$.tenant_id') IS json_extract(o.value, '$.tenant_id')
             AND json_extract(n.value, '$.generation_id') IS json_extract(o.value, '$.generation_id')
             AND json_extract(n.value, '$.source') IS json_extract(o.value, '$.source')
