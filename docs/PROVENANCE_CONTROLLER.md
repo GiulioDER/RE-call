@@ -340,6 +340,10 @@ The erasure then follows these rules:
   no receipt or Redis copy is kept, and the same `request_id` can be sent again. A refusal the ledger
   did not record keeps no receipt at all, because no event of its own says whether its fact was erased.
 - The materialized current facts are rebuilt from the rewritten ledger in the same transaction.
+  A PostgreSQL tenant erase with no ledger or card rewrites may keep the existing projection.
+  Under the exclusive tenant lock, it derives the projection from the ledger, compares every filed
+  event row, and checks that neither side has current intervals or replay state. Receipt,
+  observation, and delivery cleanup still runs.
   A read would replay rather than trust rows naming ids that no longer resolve, but those ids hash
   the erased values, so leaving them would leave what the redaction removes.
   An erased fact has no conflict key of its own; its assertion stays filed under the key of the

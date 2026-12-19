@@ -382,6 +382,21 @@ def fact_redaction_marker(fact_id: str, redaction_id: str) -> dict[str, Any]:
     return {"fact_id": fact_id, "redacted": True, "redaction_id": redaction_id}
 
 
+def redacted_card_marker(
+    card_id: str, redaction_id: str, *, generation_id: object, source: object, tenant_id: object,
+) -> dict[str, Any]:
+    """The payload that stands in for an erased card, with the keys migration 0029 admits."""
+    values = {
+        "card_id": card_id,
+        "generation_id": generation_id,
+        "redacted": True,
+        "redaction_id": redaction_id,
+        "source": source,
+        "tenant_id": tenant_id,
+    }
+    return {key: values[key] for key in REDACTED_CARD_KEYS}
+
+
 @dataclass(frozen=True)
 class RedactedEvidenceCard(EvidenceCard):
     """A card whose content a redaction erased: the memo's name and the card's place remain.
@@ -398,17 +413,13 @@ class RedactedEvidenceCard(EvidenceCard):
             raise ValueError("a redacted evidence card needs its id and its redaction id")
 
     def to_payload(self) -> dict[str, Any]:
-        values = {
-            "card_id": self.card_id,
-            "generation_id": self.generation_id,
-            "redacted": True,
-            "redaction_id": self.redaction_id,
-            "source": self.source,
-            "tenant_id": self.tenant_id,
-        }
-        # Keyed by the constant, so the payload always has the shape migration 0029's triggers
-        # admit: a key the constant names and this card lacks raises KeyError here, at once.
-        return {key: values[key] for key in REDACTED_CARD_KEYS}
+        return redacted_card_marker(
+            self.card_id,
+            self.redaction_id,
+            generation_id=self.generation_id,
+            source=self.source,
+            tenant_id=self.tenant_id,
+        )
 
     @classmethod
     def from_marker(cls, payload: Mapping[str, Any]) -> RedactedEvidenceCard:

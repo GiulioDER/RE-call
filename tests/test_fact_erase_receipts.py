@@ -219,7 +219,8 @@ def test_forget_removes_receipts_without_fact_rewrites(backend: Backend) -> None
 
 def test_forget_matches_whole_json_receipt_values(backend: Backend) -> None:
     """A forget treats equivalent JSON strings as equal and preserves unrelated metadata
-    (`red_proofs.toml#receipt-forget-ignores-json-object-keys`)."""
+    (`red_proofs.toml#receipt-forget-accepts-equivalent-json-spellings`,
+    `red_proofs.toml#receipt-forget-ignores-json-object-keys`)."""
     name = "caf\u00e9.md"
     backend.remember(name)
     assert backend.apply(DOOR, name, "fact") == "APPLIED"
@@ -227,6 +228,7 @@ def test_forget_matches_whole_json_receipt_values(backend: Backend) -> None:
     payloads = {
         "literal-value": json.dumps({"used": [name]}, ensure_ascii=False),
         "escaped-value": json.dumps({"used": [name]}),
+        "alternate-value": r'{"used":["\u0063af\u00e9.md"]}',
         "absolute-value": json.dumps({"used": [{"source": f"/notes/{name}"}]}),
         "metadata-key": json.dumps({"labels": {name: 2}}),
         "longer-value": json.dumps({"used": [f"archive/{name}"]}),
@@ -236,7 +238,7 @@ def test_forget_matches_whole_json_receipt_values(backend: Backend) -> None:
 
     assert forget_memory(backend.store, [name]).facts_redacted == 1
 
-    for key in ("literal-value", "escaped-value", "absolute-value"):
+    for key in ("literal-value", "escaped-value", "absolute-value", "alternate-value"):
         assert backend.store.get_operation_receipt(key, operation=operation) is None, key
     for key in ("metadata-key", "longer-value"):
         assert backend.store.get_operation_receipt(key, operation=operation) == payloads[key], key

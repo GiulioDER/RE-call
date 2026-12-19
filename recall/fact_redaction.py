@@ -34,7 +34,8 @@ exactly these rewrites and nothing else:
 - The MATERIALIZED CURRENT FACTS (`recall.fact_current`, migration 0030) are rebuilt from the
   rewritten ledger in the same transaction. A read would replay rather than trust rows naming
   ids that no longer resolve, so this is not about answers: those old ids hash the erased values,
-  and an erasure that left them would leave what it exists to remove.
+  and an erasure that left them would leave what it exists to remove. A PostgreSQL tenant erase
+  with no ledger or card rewrites may keep the tables if they already match the erased ledger.
 
 - QUEUED DELIVERIES (the materialization outbox) hold a snapshot of their event. Migration 0029's
   function rebuilds it on PostgreSQL. In a lite file, a queued event the rewritten ledger does not
@@ -97,6 +98,7 @@ from recall.fact_ledger_records import (
     REDACTION_SESSION_TABLE,
     SQLITE_OUTBOX_TRIGGERS,
     _decode_fact,
+    _decode_live_fact,
     _stored_marker_window,
     sqlite_holds_queued,
 )
@@ -117,14 +119,17 @@ from recall.provenance_controller import (
     SUPERSESSION_REQUEST_SUFFIX,
     WITHDRAWAL_REQUEST_PREFIX,
     fact_conflict_key,
-    fact_identity,
     supersession_ids,
 )
 from recall.schema import FACT_REDACTION_FUNCTION, TENANT_ERASE_FUNCTION
-from recall.types import AtomicFact, fact_redaction_marker, is_redaction_marker
+from recall.types import AtomicFact, fact_redaction_marker, is_redaction_marker, redacted_card_marker
 
 if TYPE_CHECKING:
     import sqlite3
+
+    import psycopg
+
+    from recall.lite import LiteStore
 
 _log = get_logger("fact_redaction")
 
@@ -142,6 +147,13 @@ REASONS = frozenset({"forget", "tenant_erase"})
 _NAMING_PREFIXES = {"retracted": RETRACTION_REQUEST_PREFIX, "withdrawn": WITHDRAWAL_REQUEST_PREFIX}
 
 _NO_TIME = datetime.min.replace(tzinfo=UTC)
+
+
+def _validate_redaction(reason: str, *, everything: bool) -> None:
+    if reason not in REASONS:
+        raise ValueError(f"{reason!r} is not a redaction reason")
+    if everything != (reason == "tenant_erase"):
+        raise ValueError("everything must be true exactly when reason is 'tenant_erase'")
 
 
 def _token() -> str:
@@ -231,22 +243,20 @@ def redacted_fact(fact_id: str, redaction_id: str) -> dict[str, Any]:
 
 
 def redacted_card(card: Mapping[str, Any], card_id: str, redaction_id: str) -> dict[str, Any]:
-    return {
-        "card_id": card_id,
-        "generation_id": card.get("generation_id"),
-        "redacted": True,
-        "redaction_id": redaction_id,
-        "source": card.get("source"),
-        "tenant_id": card.get("tenant_id"),
-    }
+    return redacted_card_marker(
+        card_id,
+        redaction_id,
+        generation_id=card.get("generation_id"),
+        source=card.get("source"),
+        tenant_id=card.get("tenant_id"),
+    )
 
 
 def _value(row: LedgerRow) -> tuple[AtomicFact, str] | None:
-    """A stored fact and the id readers give it (`recall.fact_ledger._decode_fact`), recomputed."""
+    """A stored fact and the id readers give it (`recall.fact_ledger_records._decode_fact`), recomputed."""
     if row.fact is None or is_redaction_marker(row.fact):
         return None
-    fact = AtomicFact.from_payload(row.fact)
-    return fact, fact_identity(fact)
+    return _decode_live_fact(row.fact)
 
 
 def _name_needles(names: Iterable[str]) -> set[str]:
@@ -659,7 +669,7 @@ class PostgresFactRedactor:
         self.tenant_id = tenant_id
         self.statement_timeout_ms = statement_timeout_ms
 
-    def _connect(self, dsn: str) -> Any:
+    def _connect(self, dsn: str) -> psycopg.Connection:
         return connect_tenant(dsn, self.tenant_id, self.statement_timeout_ms)
 
     def card_sources(self) -> set[str]:
@@ -724,10 +734,7 @@ class PostgresFactRedactor:
         `kept_chunk` exempts a card whose chunk is only pruned (`plan_redaction`)."""
         from psycopg.types.json import Jsonb
 
-        if reason not in REASONS:
-            raise ValueError(f"{reason!r} is not a redaction reason")
-        if everything != (reason == "tenant_erase"):
-            raise ValueError("everything must be true exactly when reason is 'tenant_erase'")
+        _validate_redaction(reason, everything=everything)
         stored = self._stored_cards(None if everything else (names or ()), chunk_ids)
         with self._connect(self.dsn) as conn, conn.transaction():
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
@@ -777,7 +784,10 @@ class PostgresFactRedactor:
             counts = dict(row[0]) if row and isinstance(row[0], Mapping) else {}
             if plan.empty and not everything:
                 return RedactionReport(receipts_deleted=int(counts.get("receipts_deleted", 0)))
-            _rebuild_pg_current_facts(conn, self.tenant_id)
+            if everything and plan.empty:
+                _rebuild_pg_current_facts(conn, self.tenant_id, check_freshness=True)
+            else:
+                _rebuild_pg_current_facts(conn, self.tenant_id)
             # Migration 0029's function does not touch them. Last: it locks every delivery until the commit.
             _clear_delivery_errors(conn, self.tenant_id, "%s")
         return RedactionReport(
@@ -790,7 +800,9 @@ class PostgresFactRedactor:
         )
 
 
-def _rebuild_pg_current_facts(conn: Any, tenant_id: str) -> None:
+def _rebuild_pg_current_facts(
+    conn: psycopg.Connection, tenant_id: str, *, check_freshness: bool = False,
+) -> None:
     """Rebuild the tenant's current-facts tables inside the redaction's transaction.
 
     A database migrated before 0030 has none, so there is nothing naming an old id; any other
@@ -801,7 +813,7 @@ def _rebuild_pg_current_facts(conn: Any, tenant_id: str) -> None:
 
     try:
         with conn.transaction():  # a savepoint: a missing table must not abort the redaction
-            rebuild_tables(PostgresTables(conn, tenant_id))
+            rebuild_tables(PostgresTables(conn, tenant_id), check_freshness=check_freshness)
     except psycopg.errors.UndefinedTable:
         _log.info("no current-facts tables to rebuild for tenant %r (migration 0030 not applied)", tenant_id)
 
@@ -876,7 +888,7 @@ class LiteFactRedactor:
     the rewrite frees and checkpoints the write-ahead log, so the old values leave the file too.
     """
 
-    def __init__(self, store: Any) -> None:
+    def __init__(self, store: LiteStore) -> None:
         from recall.lite.facts import ensure_fact_tables
 
         self._store = store
@@ -997,10 +1009,7 @@ class LiteFactRedactor:
         `names` and `chunk_ids` are ignored: the whole card table is read, so a card citing a memo
         `erased` answers for is redacted whether or not its name was passed."""
         del names, chunk_ids  # one file: the card table is read whole, there is no second connection
-        if reason not in REASONS:
-            raise ValueError(f"{reason!r} is not a redaction reason")
-        if everything != (reason == "tenant_erase"):
-            raise ValueError("everything must be true exactly when reason is 'tenant_erase'")
+        _validate_redaction(reason, everything=everything)
         conn = self._store._conn
         with self._store._write():
             rows, cards = _lite_plan_inputs(self._store._metadata_values, self.tenant_id)

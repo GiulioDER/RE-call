@@ -777,6 +777,51 @@ def test_t11_the_current_facts_tables_are_rebuilt(backend: Backend) -> None:
     assert ledger.last_read == "table", "the read after the redaction was not answered by the tables"
 
 
+@pytest.mark.parametrize("backend", ["pg"], indirect=True)
+@requires_db
+def test_repeat_postgres_tenant_erase_preserves_only_a_fresh_projection(backend: Backend) -> None:
+    """An empty erase repairs a stale projection and leaves a verified one in place
+    (`red_proofs.toml#fact-ledger-repeat-tenant-erase-rebuilds-fresh-projection`,
+    `red_proofs.toml#fact-ledger-repeat-tenant-erase-reuses-stale-projection`)."""
+    import psycopg
+
+    backend.remember("museum.md")
+    assert backend.apply(CITY, "museum.md", "museum") == "APPLIED"
+    redactor = _redactor(backend)
+    assert redactor.redact(everything=True, reason="tenant_erase").facts_redacted == 1
+
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (backend.tenant,))
+        filed_sql = (
+            "SELECT event_id, fact_id, xmin::text FROM recall_fact_current_events "
+            "WHERE tenant_id = %s ORDER BY event_id"
+        )
+        tenant = (backend.tenant,)
+        original = conn.execute(filed_sql, tenant).fetchall()
+        assert original, "the first erase must file the ledger markers"
+        changed = conn.execute(
+            "UPDATE recall_fact_current_events SET fact_id = %s "
+            "WHERE tenant_id = %s AND event_id = %s",
+            ("stale-projection-fixture", backend.tenant, original[0][0]),
+        )
+        assert changed.rowcount == 1
+
+        repair = redactor.redact(everything=True, reason="tenant_erase")
+        assert (repair.events_rewritten, repair.cards_redacted) == (0, 0)
+        repaired = conn.execute(filed_sql, tenant).fetchall()
+        assert [row[:2] for row in repaired] == [row[:2] for row in original], (
+            "an empty erase did not repair the stale projection"
+        )
+
+        assert backend.store.record_operation_receipt("repeat-erase", "{}", operation="recall_index")
+        repeat = redactor.redact(everything=True, reason="tenant_erase")
+        assert (repeat.events_rewritten, repeat.cards_redacted, repeat.receipts_deleted) == (0, 0, 1)
+        assert backend.store.get_operation_receipt("repeat-erase", operation="recall_index") is None
+        assert conn.execute(filed_sql, tenant).fetchall() == repaired, (
+            "an empty repeat rewrote a projection that already matched its ledger"
+        )
+
+
 ROME = _fact("office", "Rome")
 #: A successor that holds only in a later window: it hides ROME there and nowhere else.
 PARIS = AtomicFact(
