@@ -16367,8 +16367,8 @@ symbol = "_check"
 find = "    if probe.encoding not in ENCODINGS:\n"
 replace = "    if probe.encoding is None:\n"
 tests = [
-    "tests/test_fact_probes.py::test_a_malformed_registry_is_refused_whole[encoding]",
-    "tests/test_fact_probes.py::test_a_malformed_registry_is_refused_whole[encoding-empty]",
+    "tests/test_fact_probes.py::test_a_registry_with_an_unknown_encoding_is_refused_whole[unknown]",
+    "tests/test_fact_probes.py::test_a_registry_with_an_unknown_encoding_is_refused_whole[empty]",
 ]
 recorded = "2026-12-19"
 

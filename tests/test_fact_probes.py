@@ -321,13 +321,14 @@ CELSIUS = "10\u2103"
 )
 @pytest.mark.parametrize("parser", ["number", "exact"])
 def test_output_that_holds_a_nul_is_refused_by_default(tmp_path: Path, parser: str, output: bytes) -> None:
-    """Every one is valid UTF-8, and `(\\d+)` read 1 from the ten degrees.
+    """Every one is valid UTF-8, and `(\\d+)` read 1 from the ten degrees. The refusal names the
+    setting, which the later refusal of a value that holds a NUL does not.
 
     Red proof: red_proofs.toml#probe-output-nul-read-by-default
     """
     refused, digest = read_output(tmp_path, parser, r"(\d+)", output)
     assert digest is None, f"captured {refused!r}"
-    assert "holds a NUL" in str(refused)
+    assert "set the probe's encoding" in str(refused)
 
 
 @pytest.mark.parametrize("mark", ["", "\ufeff"], ids=["no-mark", "mark"])
@@ -712,23 +713,28 @@ def test_a_number_python_can_write_is_captured_exactly(
             'kind = "file"\npath = "/x"\nparser = "exact"\nttl_seconds = 999999999999\n', "ttl_seconds", id="ttl-too-large"
         ),
         pytest.param('kind = "file"\npath = "/x\\u0000"\nparser = "exact"\n', "NUL", id="nul"),
-        pytest.param(
-            'kind = "file"\npath = "/x"\nparser = "exact"\nencoding = "latin-1"\n', "encoding must be one of", id="encoding"
-        ),
-        pytest.param(
-            'kind = "file"\npath = "/x"\nparser = "exact"\nencoding = ""\n', "encoding must be one of", id="encoding-empty"
-        ),
-        pytest.param(
-            'kind = "file"\npath = "/x"\nparser = "exact"\nencoding = 8\n', "encoding must be a string", id="encoding-type"
-        ),
     ],
 )
 def test_a_malformed_registry_is_refused_whole(tmp_path: Path, extra: str, message: str) -> None:
-    """Red proof: red_proofs.toml#probe-ttl-unbounded, red_proofs.toml#probe-registry-nul-accepted
-    and red_proofs.toml#probe-registry-unknown-encoding-accepted
-    """
+    """Red proof: red_proofs.toml#probe-ttl-unbounded and red_proofs.toml#probe-registry-nul-accepted"""
     with pytest.raises(ProbeError, match=message):
         load_registry(registry(tmp_path, BASE + extra))
+
+
+@pytest.mark.parametrize(
+    ("encoding", "message"),
+    [('"latin-1"', "encoding must be one of"), ('""', "encoding must be one of"), ("8", "encoding must be a string")],
+    ids=["unknown", "empty", "number"],
+)
+def test_a_registry_with_an_unknown_encoding_is_refused_whole(tmp_path: Path, encoding: str, message: str) -> None:
+    """Red proof: red_proofs.toml#probe-registry-unknown-encoding-accepted"""
+    entry = BASE + f'kind = "file"\npath = "/x"\nparser = "exact"\nencoding = {encoding}\n'
+    refused = ""
+    try:
+        load_registry(registry(tmp_path, entry))
+    except ProbeError as exc:
+        refused = str(exc)
+    assert message in refused
 
 
 def test_a_file_probe_needs_an_absolute_path(tmp_path: Path) -> None:
