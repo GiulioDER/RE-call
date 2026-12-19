@@ -14398,8 +14398,12 @@ id = "mutation-run-writes-results-in-place"
 label = "the results file is rewritten in place, so an interrupt cuts it"
 target = "scripts/mutation_run_mutmut.py"
 symbol = "replace_whole"
-find = "    writer.meta_path = partial\n"
-replace = "    writer.meta_path = data.meta_path\n"
+find = '''        writer = copy.copy(data)
+        writer.meta_path = partial
+        save(writer)
+        os.replace(partial, data.meta_path)'''
+replace = '''        save(data)
+        partial.unlink(missing_ok=True)'''
 tests = ["tests/test_mutation_run_mutmut.py::test_an_interrupted_write_keeps_the_previous_results"]
 recorded = "2026-12-19"
 
