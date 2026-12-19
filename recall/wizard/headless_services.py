@@ -121,7 +121,7 @@ class _RealServices:
     def grant(self, dsn: str, *, role: str) -> None:
         """Grant the serving role its privileges, over the DDL-owner connection that can.
 
-        No migration emits a GRANT (`recall.schema.serving_grants` says so and says why), and
+        No migration emits a GRANT to a serving role (`recall.schema.serving_grants` says so and says why), and
         `serving_grants` had exactly one caller in the package: a CLI subcommand that only PRINTS
         the SQL. So a two-role install — the deployment the two DSN keys exist for — completed
         "successfully" and then failed at the first query with `permission denied`. It cannot fail

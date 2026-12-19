@@ -71,7 +71,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 46)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 47)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
@@ -107,6 +107,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     assert migrations[42].transactional  # 0043_redaction_marker_keeps_window
     assert migrations[43].transactional  # 0044_tenant_erase_covers_tenant
     assert migrations[44].transactional  # 0045_redaction_marker_is_json_true
+    assert migrations[45].transactional  # 0046_tenant_erase_covers_observations
     assert len({m.checksum for m in migrations}) == len(migrations)
 
 
@@ -165,7 +166,8 @@ def test_fresh_apply_repeated_apply_and_plan_is_read_only():
 
 
 #: The tables `recall forget` deletes from or rewrites, besides the legacy table `--table` names
-#: (migration 0029's `recall_redact_fact_values`, and the generation erase path).
+#: (migration 0029's `recall_redact_fact_values`, and the generation erase path), and the
+#: observations `recall provenance erase` rewrites.
 _COMPACTED = (
     "recall_chunks_v1",
     "recall_fact_ledger_events",
@@ -175,6 +177,7 @@ _COMPACTED = (
     "recall_fact_current",
     "recall_fact_current_events",
     "recall_fact_current_state",
+    "recall_fact_observations",
 )
 
 
@@ -197,8 +200,8 @@ def test_schema_compact_rewrites_the_chunk_and_fact_tables(capsys):
     leave the live data files; a VACUUM only marks their space reusable.
 
     Red proof: with `REPACK` removed from `recall.schema.compact_tables` (each table reported but
-    not rewritten), this fails on the `unchanged == []` assertion naming all nine tables; with the
-    fact tables dropped from `COMPACT_TABLES`, it fails naming those seven. Runs on PostgreSQL 19
+    not rewritten), this fails on the `unchanged == []` assertion naming every table; with the
+    fact tables dropped from `COMPACT_TABLES`, it fails naming the fact tables. Runs on PostgreSQL 19
     only (CI job `test-pg19`); the refusal test below covers older servers.
     """
     if _server_version_num() < 190000:
@@ -824,6 +827,7 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
         assert [migration.version for migration in applied] == [
             "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035",
             "0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045",
+            "0046",
         ]
 
         with psycopg.connect(dsn, autocommit=True) as conn:
@@ -847,7 +851,7 @@ def test_0029_lands_last_on_a_database_already_at_0033(monkeypatch):
     """A database migrated to 0033 before 0029 existed (PR 950 held the number) takes it last.
 
     Master shipped 0030 to 0033 while 0029 was unmerged, so a database built then has every
-    migration but 0029. Invariants: the upgrade applies 0029, and 0042 to 0045, which need it; it keeps
+    migration but 0029. Invariants: the upgrade applies 0029, and 0042 to 0046, which need it; it keeps
     0032's `withdrawn` event type (0029 replaces the ledger's trigger functions, never its
     constraints); and on that database a tenant erase of an asserted, then withdrawn, fact renames the withdrawal with its
     assertion, so the withdrawal still names a ledger event.
@@ -870,7 +874,7 @@ def test_0029_lands_last_on_a_database_already_at_0033(monkeypatch):
     from recall.types import AtomicFact
     from tests.fact_fixtures import NOW, evidence_card
 
-    without = tuple(m for m in load_migrations() if m.version not in ("0029", "0042", "0043", "0044", "0045"))
+    without = tuple(m for m in load_migrations() if m.version not in ("0029", "0042", "0043", "0044", "0045", "0046"))
     tenant = "gap-" + uuid.uuid4().hex[:10]
     with _fresh_database(prefix="gap0029_") as dsn:
         monkeypatch.setattr(schema_module, "load_migrations", lambda: without)
@@ -878,7 +882,7 @@ def test_0029_lands_last_on_a_database_already_at_0033(monkeypatch):
         monkeypatch.undo()
 
         applied = apply_migrations(dsn, table="chunks", dim=DIM)
-        assert [migration.version for migration in applied] == ["0029", "0042", "0043", "0044", "0045"]
+        assert [migration.version for migration in applied] == ["0029", "0042", "0043", "0044", "0045", "0046"]
         with psycopg.connect(dsn, autocommit=True) as conn:
             row = conn.execute(
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
@@ -1024,7 +1028,7 @@ def test_the_newest_indexed_at_read_probes_one_tenant_range():
 def test_the_generated_serving_grants_are_sufficient_for_the_control_plane():
     """A serving role given exactly `serving_grants(...)` must be able to serve.
 
-    No migration emits a GRANT, so the privilege list lived only as prose and drifted: it
+    No migration emits a GRANT to a serving role, so the privilege list lived only as prose and drifted: it
     named ten objects and missed the four enterprise control-plane tables the serving process
     reads on every routed request, plus the one `bigserial` sequence in the schema. Following
     the documentation literally produced `permission denied` at startup readiness. This pins

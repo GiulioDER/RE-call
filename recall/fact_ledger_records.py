@@ -17,6 +17,7 @@ from recall.fact_events import (
     marker_window,
 )
 from recall.provenance_controller import evidence_card_from_payload
+from recall.schema import REDACTION_SESSION_TABLE as REDACTION_SESSION_TABLE
 from recall.types import AtomicFact, fact_redaction_marker, is_redaction_marker, parse_iso_time
 
 if TYPE_CHECKING:
@@ -25,8 +26,6 @@ if TYPE_CHECKING:
 
 FACT_LEDGER_TABLE = "recall_fact_ledger_events"
 FACT_REDACTIONS_TABLE = "recall_fact_redactions"
-#: The lite table a redaction opens its session in (`recall.fact_ledger_local.SQLITE_REDACTION_SESSION_DDL`).
-REDACTION_SESSION_TABLE = "recall_redaction_session"
 
 #: The triggers of a `SQLiteMaterializationOutbox`, one statement each, so a redaction can run them
 #: inside its transaction. They read the table `REDACTION_SESSION_TABLE`. The last statement takes

@@ -8575,6 +8575,33 @@ tests = ["tests/test_fact_redaction.py::test_t28_a_forget_that_erases_no_value_l
 recorded = "2026-12-18"
 
 [[proof]]
+id = "fact-redaction-scope-unchecked-lite"
+label = "the lite redaction accepts a scope its reason contradicts"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "        if everything != (reason == \"tenant_erase\"):\n            raise ValueError(\"everything must be true exactly when reason is 'tenant_erase'\")\n        conn = "
+replace = "        conn = "
+tests = [
+    "tests/test_fact_redaction.py::test_t33_a_redaction_whose_scope_and_reason_disagree_is_refused[lite-everything-as-forget]",
+    "tests/test_fact_redaction.py::test_t33_a_redaction_whose_scope_and_reason_disagree_is_refused[lite-tenant-erase-of-some]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "fact-redaction-scope-unchecked-postgres"
+label = "the PostgreSQL redaction accepts a scope its reason contradicts"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor.redact"
+find = "        if everything != (reason == \"tenant_erase\"):\n            raise ValueError(\"everything must be true exactly when reason is 'tenant_erase'\")\n        stored = "
+replace = "        stored = "
+tests = [
+    "tests/test_fact_redaction.py::test_t33_a_redaction_whose_scope_and_reason_disagree_is_refused[pg-everything-as-forget]",
+    "tests/test_fact_redaction.py::test_t33_a_redaction_whose_scope_and_reason_disagree_is_refused[pg-tenant-erase-of-some]",
+]
+db = true
+recorded = "2026-12-19"
+
+[[proof]]
 id = "fact-redaction-stand-in-keeps-no-window"
 label = "a DUPLICATE standing in for a withdrawn successor is read as an application, so its marker loses the window"
 target = "recall/fact_redaction.py"
@@ -14384,6 +14411,17 @@ tests = ["tests/test_integrations_no_orjson.py::test_the_langchain_retriever_wor
 recorded = "2026-12-11"
 
 [[proof]]
+id = "observation-append-ignores-the-erasure-lock"
+label = "an observation is recorded while a tenant erase holds the erasure lock"
+target = "recall_mcp/provenance.py"
+symbol = "observe_fact_memory"
+find = "        with erasure_lock_for(ledger, shared=True) if on_postgres else nullcontext():\n"
+replace = "        with nullcontext():\n"
+tests = ["tests/test_fact_observations_postgres.py::test_an_observation_waits_for_an_erase_that_holds_the_erasure_lock"]
+db = true
+recorded = "2026-12-19"
+
+[[proof]]
 id = "observation-claim-declares-itself-unjudged"
 label = "a claim that declares itself `set` or `event` escapes the observations of its key"
 target = "recall/fact_observations.py"
@@ -14411,6 +14449,136 @@ find = "        f\"GRANT EXECUTE ON FUNCTION {FACT_OBSERVATION_APPEND_FUNCTION}(
 replace = ""
 tests = ["tests/test_fact_observations_postgres.py::test_the_controller_role_appends_and_a_strict_serving_role_only_reads"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-cooldown-checked-before-the-erasure-lock"
+label = "an observation that waited for a tenant erase skips the cooldown of its probe"
+target = "recall_mcp/provenance.py"
+symbol = "observe_fact_memory"
+find = "        with erasure_lock_for(ledger, shared=True) if on_postgres else nullcontext():\n            rows = observations.rows(measured.key)\n            if any(row.observation_id == measured.observation_id for row in rows):\n                raise ProbeError(f\"observation {measured.observation_id} is already recorded\")\n            if any(row.probe == measured.probe and row.recorded_at > since for row in rows):\n                raise ProbeError(f\"probe {measured.probe!r} ran less than {PROBE_MIN_INTERVAL_S} s ago\")\n"
+replace = "        rows = observations.rows(measured.key)\n        if any(row.observation_id == measured.observation_id for row in rows):\n            raise ProbeError(f\"observation {measured.observation_id} is already recorded\")\n        if any(row.probe == measured.probe and row.recorded_at > since for row in rows):\n            raise ProbeError(f\"probe {measured.probe!r} ran less than {PROBE_MIN_INTERVAL_S} s ago\")\n        with erasure_lock_for(ledger, shared=True) if on_postgres else nullcontext():\n"
+tests = ["tests/test_fact_observations_postgres.py::test_an_observation_that_waited_for_an_erase_still_obeys_the_cooldown"]
+db = true
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erase-controller-grant-missing"
+label = "the controller role may not call the tenant erase"
+target = "recall/schema.py"
+symbol = "controller_grants"
+find = "        f\"GRANT EXECUTE ON FUNCTION {TENANT_ERASE_FUNCTION}(text, text, text, integer, jsonb, jsonb, jsonb) TO {quoted};\",\n"
+replace = ""
+tests = ["tests/test_fact_observation_erasure.py::test_the_controller_role_erases_and_cannot_rewrite_an_observation_itself[pg]"]
+db = true
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erase-keeps-the-old-trigger"
+label = "the erase keeps the trigger of an older lite file"
+target = "recall/fact_observations.py"
+symbol = "erase_sqlite_observations"
+find = "    conn.execute(f\"DROP TRIGGER IF EXISTS {OBSERVATION_TABLE}_no_update\")\n"
+replace = ""
+tests = ["tests/test_fact_observation_erasure.py::test_a_lite_file_made_before_the_change_is_erased_too[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erase-matches-one-spelling"
+label = "a tenant erase leaves an observation that spells an erased number another way"
+target = "recall/fact_observations.py"
+symbol = "measured_ids"
+find = "            or (_decimal(row.value) is not None and any(values_equal(row.value, value) for value in numbers))\n"
+replace = ""
+tests = ["tests/test_fact_observation_erasure.py::test_the_match_is_the_equality_facts_are_judged_by[lite-number-and-its-text]", "tests/test_fact_observation_erasure.py::test_the_match_is_the_equality_facts_are_judged_by[lite-text-and-its-number]", "tests/test_fact_observation_erasure.py::test_the_match_is_the_equality_facts_are_judged_by[lite-float-it-rounds-to]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erase-plans-erased-rows-again"
+label = "a tenant erase plans the observations an earlier one erased"
+target = "recall/fact_observations.py"
+symbol = "measured_ids"
+find = "and not row.erased and (\n"
+replace = "and (\n"
+tests = ["tests/test_fact_observation_erasure.py::test_an_erased_observation_is_not_planned_again"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erase-preview-silent"
+label = "the preview of a tenant erase does not count the observations"
+target = "recall/fact_redaction.py"
+symbol = "_preview"
+find = "cards_redacted=len(plan.cards),\n        observations_redacted=len(plan.observations),\n"
+replace = "cards_redacted=len(plan.cards),\n"
+tests = ["tests/test_fact_observation_erasure.py::test_a_preview_counts_the_observations_and_writes_nothing[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erase-runs-on-a-forget"
+label = "a forget erases observed values too"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "                observations=self._observations() if everything else (),\n"
+replace = "                observations=self._observations(),\n"
+tests = ["tests/test_fact_observation_erasure.py::test_a_forget_and_a_withdrawal_leave_the_observations[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erase-skips-removed-rows"
+label = "a tenant erase leaves the value of an observation that was removed"
+target = "recall/fact_observations.py"
+symbol = "measured_ids"
+find = "        row.observation_id for row in observations\n"
+replace = "        row.observation_id for row in live(observations)\n"
+tests = ["tests/test_fact_observation_erasure.py::test_the_tenant_erase_erases_a_matching_observed_value[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erase-takes-a-measured-object-for-a-marker"
+label = "a measured object whose redaction_id names no redaction counts as erased once its hash is gone"
+target = "recall/fact_observations.py"
+symbol = "Observation.erased"
+find = "            and re.fullmatch(\"red_[0-9a-f]{32}\", str(self.value.get(\"redaction_id\"))) is not None\n"
+replace = ""
+tests = [
+    "tests/test_fact_observation_erasure.py::test_a_measured_object_that_lost_its_hash_is_not_taken_for_an_erased_one[lite-another-redaction-id]",
+    "tests/test_fact_observation_erasure.py::test_a_measured_object_that_lost_its_hash_is_not_taken_for_an_erased_one[pg-another-redaction-id]",
+]
+db = true
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erase-takes-a-measured-object-with-one-more-key"
+label = "a measured marker with one more key counts as erased once its hash is gone"
+target = "recall/fact_observations.py"
+symbol = "Observation.erased"
+find = "            and set(self.value) == {\"redacted\", \"redaction_id\"}\n"
+replace = ""
+tests = [
+    "tests/test_fact_observation_erasure.py::test_a_measured_object_that_lost_its_hash_is_not_taken_for_an_erased_one[lite-one-more-key]",
+    "tests/test_fact_observation_erasure.py::test_a_measured_object_that_lost_its_hash_is_not_taken_for_an_erased_one[pg-one-more-key]",
+]
+db = true
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erased-row-refusal-names-no-way-out"
+label = "the refusal of an erased observation does not say how to lift it"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._observation_gate"
+find = "takes it back\" if found.erased else \"\")"
+replace = "takes it back\" if False else \"\")"
+tests = ["tests/test_fact_observation_erasure.py::test_what_an_erased_observation_refuted_does_not_come_back[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-erased-row-stops-judging"
+label = "an erased observation refuses no claim"
+target = "recall/fact_observations.py"
+symbol = "_misfits_key_row"
+find = "    return observation.erased or not values_equal(fact.object, observation.value)\n"
+replace = "    return not observation.erased and not values_equal(fact.object, observation.value)\n"
+tests = ["tests/test_fact_observation_erasure.py::test_what_an_erased_observation_refuted_does_not_come_back[lite]"]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "observation-fit-ignores-the-window"
@@ -14490,7 +14658,7 @@ recorded = "2026-12-11"
 id = "observation-jsonb-companion-not-read"
 label = "the stored original of a number jsonb respells is not restored"
 target = "recall/fact_observations.py"
-symbol = "PostgresObservationStore.rows"
+symbol = "postgres_observation_rows"
 find = "decode_jsonb_value(value) if column in _JSON_COLUMNS else value"
 replace = "value"
 tests = [
@@ -14565,7 +14733,10 @@ target = "recall/fact_observations.py"
 symbol = "judges"
 find = "        and (observation.expires_at is None or _as_utc(recorded_at) < _as_utc(observation.expires_at))\n"
 replace = ""
-tests = ["tests/test_fact_observations.py::test_only_a_live_captured_unexpired_observation_of_the_same_single_valued_key_judges"]
+tests = [
+    "tests/test_fact_observations.py::test_only_a_live_captured_unexpired_observation_of_the_same_single_valued_key_judges",
+    "tests/test_fact_observation_erasure.py::test_an_erased_observation_stops_judging_when_it_expires_or_is_removed[lite-expiry]",
+]
 recorded = "2026-12-11"
 
 [[proof]]
@@ -14592,6 +14763,66 @@ tests = [
     "tests/test_fact_observations_postgres.py::test_a_claim_after_the_expiry_establishes_a_refuted_fact_again",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-lite-append-waits-for-the-write-lane"
+label = "a lite observation waits for the index run that holds the write lane"
+target = "recall_mcp/provenance.py"
+symbol = "observe_fact_memory"
+find = "        with erasure_lock_for(ledger, shared=True) if on_postgres else nullcontext():\n"
+replace = "        with erasure_lock_for(ledger, shared=True):\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_an_observation_is_recorded_while_an_index_run_holds_the_write_lane"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-lite-erase-keeps-a-shared-hash"
+label = "a lite erase leaves the hash of its output on another observation"
+target = "recall/fact_observations.py"
+symbol = "erase_sqlite_observations"
+find = "    conn.executemany(\n        f\"UPDATE {OBSERVATION_TABLE} SET output_sha256 = NULL WHERE row_kind = 'observed' \"\n        \"AND (tenant_id, output_sha256) IN \"\n        f\"(SELECT tenant_id, output_sha256 FROM {OBSERVATION_TABLE} WHERE observation_id = ?)\",\n        [(observation_id,) for observation_id in ids],\n    )\n"
+replace = ""
+tests = ["tests/test_fact_observation_erasure.py::test_the_erase_clears_the_hash_of_an_output_another_observation_shares[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-lite-erase-keeps-the-hash"
+label = "a lite redaction may keep the hash of the output"
+target = "recall/fact_observations.py"
+symbol = "SQLITE_OBSERVATION_NO_UPDATE_DDL"
+find = " AND NEW.output_sha256 IS NULL\n"
+replace = "\n"
+tests = ["tests/test_fact_observation_erasure.py::test_only_an_erase_may_rewrite_a_row[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-lite-erase-needs-no-redaction"
+label = "a lite file lets a row lose its hash with no redaction open"
+target = "recall/fact_observations.py"
+symbol = "SQLITE_OBSERVATION_NO_UPDATE_DDL"
+find = "SELECT 1 FROM {REDACTION_SESSION_TABLE}\n            WHERE NEW.value IS OLD.value\n"
+replace = "SELECT 1 WHERE NEW.value IS OLD.value UNION ALL SELECT 1 FROM {REDACTION_SESSION_TABLE}\n            WHERE 0\n"
+tests = ["tests/test_fact_observation_erasure.py::test_only_an_erase_may_rewrite_a_row[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-lite-erase-rewrites-a-removal"
+label = "a lite redaction may rewrite a removal row"
+target = "recall/fact_observations.py"
+symbol = "SQLITE_OBSERVATION_NO_UPDATE_DDL"
+find = "OLD.row_kind IS 'observed' AND "
+replace = ""
+tests = ["tests/test_fact_observation_erasure.py::test_only_an_erase_may_rewrite_a_row[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "observation-lite-erase-rewrites-any-column"
+label = "a lite redaction may change every column of an observation"
+target = "recall/fact_observations.py"
+symbol = "SQLITE_OBSERVATION_NO_UPDATE_DDL"
+find = "if name not in ('value', 'output_sha256'))"
+replace = "if name == 'tenant_id')"
+tests = ["tests/test_fact_observation_erasure.py::test_only_an_erase_may_rewrite_a_row[lite]"]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "observation-lite-table-takes-no-instant"
@@ -14822,6 +15053,16 @@ tests = ["tests/test_lite_cli_observations.py::test_list_then_remove_then_remove
 recorded = "2026-12-11"
 
 [[proof]]
+id = "observation-removed-row-still-judges"
+label = "an observation an operator removed is still live"
+target = "recall/fact_observations.py"
+symbol = "live"
+find = " and row.observation_id not in removed\n"
+replace = "\n"
+tests = ["tests/test_fact_observation_erasure.py::test_an_erased_observation_stops_judging_when_it_expires_or_is_removed[lite-removal]"]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "observation-restatement-escapes"
 label = "an expired observation refutes no fact"
 target = "recall/provenance_listing.py"
@@ -14840,8 +15081,8 @@ recorded = "2026-12-16"
 id = "observation-rows-ignore-the-key"
 label = "the PostgreSQL observation read returns every key of the tenant"
 target = "recall/fact_observations.py"
-symbol = "PostgresObservationStore.rows"
-find = "        if key is not None:\n            sql += \" AND conflict_key = %s\"\n            params.append(key)\n"
+symbol = "postgres_observation_rows"
+find = "    if key is not None:\n        sql += \" AND conflict_key = %s\"\n        params.append(key)\n"
 replace = ""
 tests = ["tests/test_fact_observations_postgres.py::test_rows_round_trip_by_key_and_tenant"]
 recorded = "2026-12-11"

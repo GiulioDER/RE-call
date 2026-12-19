@@ -189,7 +189,7 @@ def test_the_migration_cleans_up_what_earlier_erases_left(migrated: SimpleNamesp
 
     Red proof (prose: the mutation is in a SQL migration, which a ledger row cannot anchor):
     0042 without its DELETE, and without its UPDATE, each fail on the list of rows."""
-    assert migrated.applied == ["0042", "0043", "0044", "0045"]
+    assert migrated.applied == ["0042", "0043", "0044", "0045", "0046"]
     rows = _queued(migrated.dsn, "erased")
     kept = {migrated.city.event_id: ERROR, **{event.event_id: None for event in migrated.rewritten}}
     assert {event_id: row["last_error"] for event_id, row in rows.items()} == kept

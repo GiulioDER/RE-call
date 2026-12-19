@@ -1093,7 +1093,9 @@ class ProvenanceController:
                 request, DecisionCode.CONTRADICTS_OBSERVATION, cards=cards, retried=retried,
                 detail=(
                     f"observation {found.observation_id} ({found.method}) measured "
-                    f"{canonical_json(found.value)} at {found.observed_at.isoformat() if found.observed_at else None}"
+                    f"{'a value erased since' if found.erased else canonical_json(found.value)} "
+                    f"at {found.observed_at.isoformat() if found.observed_at else None}"
+                    + (f"; `recall observations remove {found.observation_id}` takes it back" if found.erased else "")
                 ),
             )
         if not rows:

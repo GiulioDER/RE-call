@@ -105,7 +105,7 @@ escape, and the refusal names the problem when it happens.
 ## The two-role case, which is the one that fails quietly
 
 If `dsn` and `migration_dsn` authenticate as **different roles**, `serving_role` is required and the
-wizard refuses without it. No migration emits a GRANT: the role name is a deployment decision the
+wizard refuses without it. No migration emits a GRANT to a serving role: the role name is a deployment decision the
 packaged SQL cannot know, so the serving role would own no privileges on the tables just created and
 every query would fail with `permission denied` *after* the install reported success.
 

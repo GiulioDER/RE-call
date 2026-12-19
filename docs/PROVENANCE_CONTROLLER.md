@@ -205,7 +205,8 @@ For production least privilege, generate serving grants with
 the controller process. The serving role always receives read-only ledger, card, and outbox
 access, so a raw SQL connection using the serving DSN cannot append a fact event. The controller
 grants also cover migration 0029's `recall_redact_fact_values`, through which `recall_forget`
-erases fact values (below); re-run them after applying 0029. Migration
+erases fact values (below), and migration 0046's `recall_erase_tenant_facts`, through which
+`recall provenance erase` does; re-run them after applying either. Migration
 `0022_provenance_protected_append.sql` removes raw `INSERT` from the
 isolated controller role as well. Its ledger and outbox appends go through owner-controlled
 `SECURITY DEFINER` functions with a tenant-context check, while outbox delivery updates remain
@@ -349,12 +350,16 @@ The tables stay append-only: their triggers refuse every DELETE and every UPDATE
 while the transaction-local `recall.redaction` setting (on a lite file, a row of
 `recall_redaction_session` that exists only inside the redaction transaction) names a redaction,
 changing only what a redaction erases into the marker shape. On PostgreSQL the setting counts only
-for the table's owner, which `current_user` is only inside `recall_redact_fact_values`, so a role
-granted UPDATE on the outbox's delivery columns cannot raise it for itself. Nor does the function take
+for the table's owner, and the only functions that raise it as the owner are `recall_redact_fact_values` and
+`recall_erase_tenant_facts` (migration 0046), which a tenant erase runs and which calls the first, so a role
+granted UPDATE on the outbox's delivery columns cannot raise it for itself. Nor does `recall_redact_fact_values` take
 the controller's plan on trust: it derives which fact and card ids the plan replaces and refuses any
 row that is not exactly what those replacements make of it (an event renamed although its value is
 not erased, a superseded id remapped). It refuses a tenant erase that leaves the tenant a fact value,
-an evidence card or a kept window, or that does not delete the replay receipts (migration 0044). It
+an evidence card or a kept window, or that does not delete the replay receipts (migration 0044). It also
+refuses one that leaves an observation unerased whose value equals a value it erases (migration 0046). That
+check covers equal texts, equal numbers, `true`, `false` and null, and a number against a text only when the
+text is the number's own spelling. Finding lists, objects and other spellings is left to the client's plan. It
 also rebuilds each outbox snapshot from its rewritten ledger
 row, the only change of a snapshot the outbox's trigger takes. A delivery's recorded error may quote
 the value, even when the delivery is another event's, so on PostgreSQL and lite the same transaction
@@ -405,7 +410,8 @@ the erase, then delete that file.
 
 A redaction that fails reports
 `facts_redacted: -1`, and the same forget re-run completes it; a name that matches no chunk still
-does. `recall provenance erase` erases every value of a tenant. A memo forgotten on a lite store or
+does. `recall provenance erase` erases every value of a tenant, and from the
+[observations](#observations) those that measured one. A memo forgotten on a lite store or
 the legacy table and indexed again byte for byte states its facts again, with its chunks: the
 ledger keeps nothing that could recognize it. Production's tombstone keeps such a memo out.
 
@@ -421,12 +427,15 @@ after the forget's retraction: never retracted, its value never erased. On Postg
 session advisory lock on a connection of its own, waiting up to `ERASURE_LOCK_WAIT_S` (300
 seconds); on a lite store it is the file's write lane, so applications there also take turns with
 each other and with index runs. The fresh search an application may make runs outside it.
+On PostgreSQL the append of an [observation](#observations) holds the lock shared too.
 
 ## Observations
 
 An observation records what a check measured for one fact key at one instant. It is kept in
-`recall_fact_observations` (migration 0037), append-only like the ledger, and written only through
-`recall_append_fact_observation`. On PostgreSQL a `context` or `value` holding a number that jsonb
+`recall_fact_observations` (migration 0037), append-only like the ledger. On PostgreSQL rows are added only
+through `recall_append_fact_observation`, and only a tenant erase rewrites them, through
+`recall_erase_tenant_facts` (migration 0046): it replaces a value with the redaction marker, clears an
+output's SHA256, and changes nothing else. On PostgreSQL a `context` or `value` holding a number that jsonb
 would spell otherwise (`1e16`, `-0.0`) is stored as an object of two fields: `value`, the data, and
 `__recall_json`, the original text of the object `{"value": data}`. Only a captured observation
 judges facts, of two provenances: `captured-server`, a probe the serving host ran ([Probes](#probes)), and `captured-local`, a probe
@@ -461,6 +470,28 @@ establishes the fact even when it is answered `DUPLICATE`, for as long as its me
 `recall observations remove <id>` appends a removal row that undoes all of it: the retired
 facts are served again, and a value applied as their successor is contested with them until a
 supersession settles it.
+
+Removing an observation keeps its value in the table. `recall provenance erase --yes` is the only
+command that erases one, and `recall forget` and `recall_withdraw` leave observations alone. The
+erase takes the value and the output's SHA256 out of every observation of the tenant, live, expired
+or removed, whatever its key, that measured a value it erases from the ledger; equal means what it means
+above. It reports them as `observations_redacted`. An observation of another value measured in the
+byte-identical output keeps its value and loses only the output's SHA256, which would give the erased
+value back to anyone who tries the candidates; a different output that merely contains the value keeps
+its hash. The erase touches no other observation of another value, nor one whose list, object or longer
+text only contains an erased value, nor one that measured a value an earlier forget or erase had already taken out of the ledger: nothing is left to compare it with. The
+key of an erased observation (its subject, predicate and context), its instant, its probe and the hash
+of the probe's definition stay. On PostgreSQL an observation is recorded under the tenant's erasure lock, held
+shared: one that finishes measuring during an erase waits for it up to `ERASURE_LOCK_WAIT_S` (300 seconds), and
+past that the call fails and nothing is recorded. On a lite store there is no such wait: the append and the
+erase are one write transaction each, so one comes after the other. In both stores an observation recorded after
+the erase is a new one the erase did not cover.
+
+An erased observation still counts as live, and no claim can be shown to agree with it. So it
+refuses every claim of its key that holds at its instant, the value it measured included, with
+`CONTRADICTS_OBSERVATION`, and a value it had refuted cannot return because of the erase. This lasts until
+it expires or until `recall observations remove <id>` takes it back, as the refusal says. Probing the
+key again does not lift it.
 
 A private study of agents reusing stored lessons measured a gain from checking a lesson against
 the live system before reusing it. That result was measured for observations the system captured

@@ -90,7 +90,12 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
             "values of the memos it forgets: every fact payload and every evidence card are "
             "rewritten in place under fresh ids, so the ledger keeps the shape of its history "
             "(event types, times, memo names) and no value or hash of one, and the replay receipts "
-            "naming them are deleted. Nothing is listed by `recall_current_facts` afterwards. Chunks are not touched; "
+            "naming them are deleted. An observation that measured one of those values loses its value "
+            "and the hash of its output, and keeps refusing every claim of its key that holds at the "
+            "instant it was observed, until it expires or "
+            "`recall observations remove` takes it back; one that measured another value keeps it, and "
+            "loses only the hash of its output when that output is the same as an erased one's. "
+            "Nothing is listed by `recall_current_facts` afterwards. Chunks are not touched; "
             "forget their sources too. IRREVERSIBLE. Without --yes it only previews the counts. "
             "On PostgreSQL it runs through the controller role (RECALL_FACT_WRITE_DSN) and "
             f"{PG_DEAD_ROW_VERSIONS}; WAL, replicas and backups are the operator's to manage. It waits "
@@ -556,6 +561,7 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
             "facts_redacted": report.facts_redacted,
             "events_rewritten": report.events_rewritten,
             "cards_redacted": report.cards_redacted,
+            "observations_redacted": report.observations_redacted,
             # A preview reads neither the receipts nor the queue, and 0 would say that it did.
             **({} if dry_run else {
                 "receipts_deleted": report.receipts_deleted, "deliveries_dropped": report.deliveries_dropped,

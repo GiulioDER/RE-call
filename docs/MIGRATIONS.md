@@ -400,3 +400,46 @@ function `recall_is_redaction_marker`, which states the rule once, and replaces
 The migration rewrites no row and needs no new grants. Apply it before serving a build that ships it.
 A lite file needs no migration: its two redaction triggers, which took `1` for `true`, are replaced when
 a build that ships this change next opens its fact tables.
+
+### Migration 0046: A tenant erase covers the observations
+
+`recall_fact_observations` is append-only, so a value erased by `recall provenance erase --yes` stayed
+readable there when a probe had measured it. Migration `0046_tenant_erase_covers_observations.sql`
+makes four changes:
+
+- The table's trigger admits one UPDATE, made by the table's owner inside a redaction: it replaces the
+  `value` of an observation with the redaction marker and clears its `output_sha256`, or clears the
+  hash alone. Every other UPDATE and every DELETE is refused as before.
+- The new function `recall_erase_tenant_facts` erases the planned observations, clears
+  their `output_sha256` from every other observation of the tenant that holds the same one, and then
+  calls `recall_redact_fact_values`, in one statement. It refuses an observation that is not one of the
+  tenant, is erased already, or is named twice.
+- `recall_redact_fact_values` refuses a tenant erase that leaves an observation whose value equals a
+  value it erases. Nothing is erased then; run the erase again. The check covers equal texts, equal
+  numbers, `true`, `false` and null, and a number against a text only when the text is the number's own
+  spelling. Finding lists, objects and other spellings (`5432` and `"5432.0"`) is left to the client's
+  plan.
+- The new function is given to the owner of `recall_fact_observations`. Where different roles own that
+  table, `recall_redact_fact_values` and `recall_is_redaction_marker`, the owners of the two erase
+  functions are granted exactly what they reach there: EXECUTE on a function or SELECT on the table. If
+  the role that applies the migration may not do this, the migration stops with a permission error and
+  changes nothing, with one exception: when that role holds EXECUTE on `recall_is_redaction_marker`
+  without the grant option, PostgreSQL only warns, the migration is recorded as applied, and the grant
+  is missing. An erase that needs it is then refused and erases nothing. Apply the migration as a
+  superuser, or as the owner of all these objects, to rule this out.
+
+An earlier version of RE-call plans no observation, so its tenant erase can pass that check and leave a
+list, an object or another spelling readable. Upgrade every client that can run
+`recall provenance erase` before the next tenant erase.
+
+A value that an earlier erase, a forget or a withdrawal already took out of the ledger can still be
+readable in an observation. Running the erase again does not remove it, because the ledger no longer
+holds a value to compare the observation with, and no command erases it. `recall observations list`
+prints every stored observation of the tenant with its value, removed and expired ones included.
+
+The migration rewrites no row. Apply it before serving a build that ships it, then run
+`recall schema grants --role <role> --controller` again and apply its output: without EXECUTE on the new
+function, a tenant erase through the controller role fails and erases nothing. A forget is unchanged.
+A lite file needs no migration: the erase replaces its trigger. Nothing refuses an erase by an earlier
+version there, and it leaves the observations as they are. A process started before the upgrade keeps
+running the old code, so stop such processes before you erase.

@@ -85,7 +85,8 @@ class OldFile:
     def erase(self, *names: str, everything: bool = False) -> int:
         with self.store.erasing():
             report = LiteFactRedactor(self.store).redact(
-                erased=lambda name: name in names, everything=everything
+                erased=lambda name: name in names, everything=everything,
+                reason="tenant_erase" if everything else "forget",
             )
         return report.facts_redacted
 

@@ -429,7 +429,10 @@ def _erase(lite: Backend, name: str | None) -> str | None:
     """Forget `name`, or erase the tenant for None; return the failure, or None."""
     try:
         with lite.store.erasing():
-            LiteFactRedactor(lite.store).redact(erased=lambda memo: memo == name, everything=name is None)
+            LiteFactRedactor(lite.store).redact(
+                erased=lambda memo: memo == name, everything=name is None,
+                reason="tenant_erase" if name is None else "forget",
+            )
     except (TypeError, ValueError, sqlite3.Error) as error:
         return repr(error)
     return None

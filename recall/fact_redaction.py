@@ -3,8 +3,8 @@ replay receipts that echo them.
 
 `recall_forget` retracts a fact whose only evidence was the forgotten memo (`recall.fact_ledger.
 plan_retractions`), which hides it; this module then removes the values themselves, in place, from
-the append-only tables. Migration 0029 (PostgreSQL) and the lite file's triggers admit exactly
-these rewrites and nothing else:
+the append-only tables. Migrations 0029 and 0046 (PostgreSQL) and the lite file's triggers admit
+exactly these rewrites and nothing else:
 
 - A CARD is erased when its memo is one this forget erased (or, for `recall provenance erase`,
   always). Every copy of it, in the card table and inside every ledger event, becomes a marker
@@ -41,6 +41,12 @@ these rewrites and nothing else:
   hold as queued is deleted (`LiteFactRedactor._drop_erased_deliveries` states the one exception).
   The error of every delivery of the tenant is cleared, whichever event it belongs to: one event's
   error can quote another's value, and nothing can tell which does (owner decision 2026-12-17).
+- OBSERVATIONS (`recall.fact_observations`) that measured a value a tenant erase erases lose that
+  value and the hash of the output it was read from, whatever key they measured and whether or not
+  they were removed (owner decision 2026-12-16; on PostgreSQL, migration 0046's
+  `recall_erase_tenant_facts`). Every other observation of the tenant that holds the same output
+  hash loses that hash and keeps its value. A forget and a withdrawal touch none. What an erased
+  row refuted stays refused (`Observation.erased`).
 
 What stays is the shape of the history: event types, writers, decision codes, times, the memo
 names, the validity window of each successor a forget erased, and one `recall_fact_redactions` row
@@ -87,6 +93,14 @@ from recall.fact_ledger_records import (
     _stored_marker_window,
     sqlite_holds_queued,
 )
+from recall.fact_observations import (
+    OBSERVATION_TABLE,
+    Observation,
+    erase_sqlite_observations,
+    measured_ids,
+    postgres_observation_rows,
+    sqlite_observation_rows,
+)
 from recall.fact_projection import windowed_successors
 from recall.lite.facts import _json
 from recall.observability import get_logger
@@ -99,7 +113,7 @@ from recall.provenance_controller import (
     fact_identity,
     supersession_ids,
 )
-from recall.schema import FACT_REDACTION_FUNCTION
+from recall.schema import FACT_REDACTION_FUNCTION, TENANT_ERASE_FUNCTION
 from recall.types import AtomicFact, fact_redaction_marker, is_redaction_marker
 
 if TYPE_CHECKING:
@@ -184,6 +198,8 @@ class RedactionPlan:
     #: Strings whose presence in a receipt's result deletes the receipt: every replaced id, and
     #: the names of the erased memos as JSON strings, quotes included (`_name_needles`).
     needles: tuple[str, ...]
+    #: The ids of the observations that measured an erased value; a forget plans none.
+    observations: tuple[str, ...] = ()
 
     @property
     def empty(self) -> bool:
@@ -199,6 +215,7 @@ class RedactionReport:
     cards_redacted: int = 0
     receipts_deleted: int = 0
     deliveries_dropped: int = 0
+    observations_redacted: int = 0
     redaction_id: str | None = None
 
 
@@ -249,6 +266,7 @@ def plan_redaction(
     kept_chunk: Callable[[str], bool] | None = None,
     name_gone: Callable[[str], bool] | None = None,
     sources: Iterable[str] = (),
+    observations: Iterable[Observation] = (),
 ) -> RedactionPlan:
     """The rewrites that erase what `erased` memos supplied (every value, with `everything`).
 
@@ -263,7 +281,8 @@ def plan_redaction(
     20261107T124651Z; owner decision 2026-11-07, "erase"). `sources` are the absolute sources the
     erasure removed, receipt needles under their own name, since a tool's receipt names a memo so
     rather than by its card's root-relative name (CCA BUG-001 of run 20261107T140808Z). `stored_cards` are the
-    card table's rows of this tenant that may need it, as `(card_id, card)`. The module docstring
+    card table's rows of this tenant that may need it, as `(card_id, card)`, and `observations`
+    the tenant's, which only a tenant erase passes. The module docstring
     states the rule. Deterministic for a fixed `token`: maps are built in sorted order.
     """
     token = token or _token  # looked up per call, so a test can fix it
@@ -293,6 +312,7 @@ def plan_redaction(
         cards=cards_out,
         facts=len(ids.fact_map),
         needles=tuple(needles),
+        observations=measured_ids(observations, (fact.object for fact, _ in values.values())),
     )
 
 
@@ -595,7 +615,8 @@ def _clear_delivery_errors(conn: Any, tenant_id: str, mark: str) -> None:
 
 
 class PostgresFactRedactor:
-    """Redaction on PostgreSQL, through migration 0029's protected function.
+    """Redaction on PostgreSQL, through migration 0029's protected function, which a tenant erase
+    reaches through migration 0046's `recall_erase_tenant_facts`.
 
     The ledger and outbox are read, locked and rewritten on `ledger_dsn`, the controller role's
     (`RECALL_FACT_WRITE_DSN`), which `recall_forget`'s retraction already uses; the card table is
@@ -653,7 +674,10 @@ class PostgresFactRedactor:
         stored = self._stored_cards(None)
         with self._connect(self.dsn) as conn:
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
-        return _preview(plan_redaction(self.tenant_id, rows, stored, erased=None, everything=everything))
+            observations = postgres_observation_rows(conn, self.tenant_id) if everything else ()
+        return _preview(plan_redaction(
+            self.tenant_id, rows, stored, erased=None, everything=everything, observations=observations,
+        ))
 
     def redact(
         self,
@@ -681,6 +705,8 @@ class PostgresFactRedactor:
 
         if reason not in REASONS:
             raise ValueError(f"{reason!r} is not a redaction reason")
+        if everything != (reason == "tenant_erase"):
+            raise ValueError("everything must be true exactly when reason is 'tenant_erase'")
         stored = self._stored_cards(None if everything else (names or ()), chunk_ids)
         with self._connect(self.dsn) as conn, conn.transaction():
             rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
@@ -698,21 +724,32 @@ class PostgresFactRedactor:
             plan = plan_redaction(
                 self.tenant_id, rows, stored, erased=erased, everything=everything, token=token,
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
+                observations=postgres_observation_rows(conn, self.tenant_id) if everything else (),
             )
             if plan.empty and not everything:
                 return RedactionReport()
             # The function checks that this plan is a redaction and nothing else, and rebuilds the
             # outbox snapshots from the rows it rewrites (migration 0029).
-            row = conn.execute(
-                f"SELECT public.{REDACTION_FUNCTION}(%s::text, %s::text, %s::text, %s::text, %s::integer, "
-                "%s::jsonb, %s::jsonb, %s::jsonb, %s::boolean)",
-                (
-                    self.tenant_id, plan.redaction_id, reason, writer, plan.facts,
-                    Jsonb([item.payload() for item in plan.events]),
-                    Jsonb([item.payload() for item in plan.cards]),
-                    Jsonb(list(plan.needles)), everything,
-                ),
-            ).fetchone()
+            events = Jsonb([item.payload() for item in plan.events])
+            cards = Jsonb([item.payload() for item in plan.cards])
+            if reason == "tenant_erase":
+                row = conn.execute(
+                    f"SELECT public.{TENANT_ERASE_FUNCTION}(%s::text, %s::text, %s::text, %s::integer, "
+                    "%s::jsonb, %s::jsonb, %s::jsonb)",
+                    (
+                        self.tenant_id, plan.redaction_id, writer, plan.facts, events, cards,
+                        Jsonb(list(plan.observations)),
+                    ),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    f"SELECT public.{REDACTION_FUNCTION}(%s::text, %s::text, %s::text, %s::text, %s::integer, "
+                    "%s::jsonb, %s::jsonb, %s::jsonb, %s::boolean)",
+                    (
+                        self.tenant_id, plan.redaction_id, reason, writer, plan.facts, events, cards,
+                        Jsonb(list(plan.needles)), everything,
+                    ),
+                ).fetchone()
             _rebuild_pg_current_facts(conn, self.tenant_id)
             # Migration 0029's function does not touch them. Last: it locks every delivery until the commit.
             _clear_delivery_errors(conn, self.tenant_id, "%s")
@@ -722,6 +759,7 @@ class PostgresFactRedactor:
             events_rewritten=int(counts.get("events_rewritten", len(plan.events))),
             cards_redacted=int(counts.get("cards_redacted", len(plan.cards))),
             receipts_deleted=int(counts.get("receipts_deleted", 0)),
+            observations_redacted=len(plan.observations),
             redaction_id=plan.redaction_id,
         )
 
@@ -801,7 +839,10 @@ def preview_lite_redaction(
     if FACT_LEDGER_TABLE not in tables:
         return RedactionReport()
     rows, cards = _lite_plan_inputs(conn.execute, tenant_id, has_cards=EVIDENCE_CARD_TABLE in tables)
-    return _preview(plan_redaction(tenant_id, rows, cards, erased=None, everything=True))
+    observations = sqlite_observation_rows(conn.execute, tenant_id) if OBSERVATION_TABLE in tables else ()
+    return _preview(plan_redaction(
+        tenant_id, rows, cards, erased=None, everything=True, observations=observations,
+    ))
 
 
 class LiteFactRedactor:
@@ -833,7 +874,15 @@ class LiteFactRedactor:
         delete, and a tenant erase that rewrites something deletes every receipt of the tenant.
         """
         rows, cards = _lite_plan_inputs(self._store._metadata_values, self.tenant_id)
-        return _preview(plan_redaction(self.tenant_id, rows, cards, erased=None, everything=everything))
+        return _preview(plan_redaction(
+            self.tenant_id, rows, cards, erased=None, everything=everything,
+            observations=self._observations() if everything else (),
+        ))
+
+    def _observations(self) -> tuple[Observation, ...]:
+        if not self._has_table(OBSERVATION_TABLE):
+            return ()
+        return sqlite_observation_rows(self._store._metadata_values, self.tenant_id)
 
     def _has_table(self, name: str) -> bool:
         return bool(self._store._metadata_values(
@@ -917,12 +966,15 @@ class LiteFactRedactor:
         del names, chunk_ids  # one file: the card table is read whole, there is no second connection
         if reason not in REASONS:
             raise ValueError(f"{reason!r} is not a redaction reason")
+        if everything != (reason == "tenant_erase"):
+            raise ValueError("everything must be true exactly when reason is 'tenant_erase'")
         conn = self._store._conn
         with self._store._write():
             rows, cards = _lite_plan_inputs(self._store._metadata_values, self.tenant_id)
             plan = plan_redaction(
                 self.tenant_id, rows, cards, erased=erased, everything=everything, token=token,
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
+                observations=self._observations() if everything else (),
             )
             # After a redaction an event of another ledger looks like one an earlier erase left queued.
             known = None if everything or self._had_redaction(conn) else {row.event_id for row in rows}
@@ -954,6 +1006,8 @@ class LiteFactRedactor:
                 ).rowcount
                 if changed != 1:
                     raise RuntimeError(f"fact redaction target card {card.card_id} is not in this tenant")
+            if plan.observations:
+                erase_sqlite_observations(conn, plan.observations, plan.redaction_id)
             receipts = self._delete_receipts(conn, plan, everything=everything)
             conn.execute(SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL)
             conn.execute(
@@ -972,13 +1026,15 @@ class LiteFactRedactor:
         return RedactionReport(
             facts_redacted=plan.facts, events_rewritten=len(plan.events),
             cards_redacted=len(plan.cards), receipts_deleted=receipts,
+            observations_redacted=len(plan.observations),
             deliveries_dropped=dropped, redaction_id=plan.redaction_id,
         )
 
 
 def _preview(plan: RedactionPlan) -> RedactionReport:
     return RedactionReport(
-        facts_redacted=plan.facts, events_rewritten=len(plan.events), cards_redacted=len(plan.cards)
+        facts_redacted=plan.facts, events_rewritten=len(plan.events), cards_redacted=len(plan.cards),
+        observations_redacted=len(plan.observations),
     )
 
 

@@ -18,12 +18,14 @@ import pytest
 
 from recall import eval_clock, fact_probes
 from recall.lite import LiteStore
+from recall.lite.writer_lock import LiteWriterBusy
 from recall_mcp import provenance
 from recall_mcp.settings import runtime_environment
 from tests.test_lite_calibration import _write_memos
 from tests.test_fact_probes import BACKTRACKS_OUTPUT, searches_here
 from tests.test_lite_mcp import _card_ids, _fact_memo, _serve
 from tests.test_lite_mcp import lite_env  # noqa: F401 (the fixture is used by name)
+from tests.test_lite_writer_lock import _hold_in_thread
 
 TEA = {"namespace": "memory", "subject": "user", "predicate": "drink", "object": "tea"}
 COFFEE = {"namespace": "memory", "subject": "user", "predicate": "drink", "object": "coffee"}
@@ -232,6 +234,28 @@ def test_a_server_probe_defers_to_a_signed_observation_recorded_during_capture(
         assert server["recorded"] is False and "less than 60 s" in server["error"], server
         rows = provenance._fact_backends(server_store)[2].rows()
         assert [row.observation_id for row in rows] == [local.observation_id]
+
+
+def test_an_observation_is_recorded_while_an_index_run_holds_the_write_lane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#observation-lite-append-waits-for-the-write-lane"""
+    reading = tmp_path / "drink.txt"
+    reading.write_text("coffee\n", encoding="utf-8")
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(_registry(tmp_path, reading)))
+    monkeypatch.setenv("RECALL_LITE_WRITE_WAIT", "0.2")
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        release, holder = _hold_in_thread(tmp_path / "memory.db")
+        answer: object
+        try:
+            answer = provenance.observe_fact_memory(store, probe_id="drink", writer="server")["recorded"]
+        except LiteWriterBusy as exc:
+            answer = exc
+        finally:
+            release.set()
+            holder.join()
+        assert answer is True, f"the observation was lost behind the index run: {answer}"
+        assert [row.value for row in provenance._fact_backends(store)[2].rows()] == ["coffee"]
 
 
 def test_a_probe_cooldown_starts_at_admission_after_registry_loading(

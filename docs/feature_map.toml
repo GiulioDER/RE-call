@@ -963,7 +963,7 @@ modules = [
     "recall_mcp/server_facts.py#async def recall_observe_fact",
 ]
 tests = [
-    "tests/test_fact_observations*.py", "tests/test_fact_probes.py", "tests/test_lite_cli_observations.py",
+    "tests/test_fact_observations*.py", "tests/test_fact_observation_erasure.py", "tests/test_fact_probes.py", "tests/test_lite_cli_observations.py",
 ]
 docs = ["docs/API.md"]
 change = ["docs/verify/fact-observations.md", "docs/PROVENANCE_CONTROLLER.md", "recall/migrations/sql/0037_fact_observations.sql"]

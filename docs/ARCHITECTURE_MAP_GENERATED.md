@@ -878,12 +878,12 @@ They are observations, not automatic failures.
 | `recall.fact_events` | 2 | 5 |
 | `recall.fact_ledger` | 10 | 235 |
 | `recall.fact_ledger_local` | 6 | 235 |
-| `recall.fact_ledger_records` | 3 | 235 |
+| `recall.fact_ledger_records` | 4 | 235 |
 | `recall.fact_observations` | 9 | 235 |
 | `recall.fact_probe_pattern` | 0 | 0 |
 | `recall.fact_probes` | 6 | 237 |
 | `recall.fact_projection` | 2 | 6 |
-| `recall.fact_redaction` | 13 | 235 |
+| `recall.fact_redaction` | 14 | 235 |
 | `recall.fact_retraction` | 17 | 235 |
 | `recall.federation` | 4 | 235 |
 | `recall.file_lock` | 0 | 0 |

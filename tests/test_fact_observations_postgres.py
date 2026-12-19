@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from threading import Event
@@ -25,6 +26,7 @@ from recall.types import AtomicFact, FactCardinality
 from recall_mcp import provenance
 from tests.conftest import TEST_DSN, requires_db
 from tests.lite_cli_support import run_cli
+from tests.test_fact_application_lock_cca import _erasure_lock, _held
 from tests.test_fact_current_postgres import role
 from tests.test_fact_observations import (
     CLAIMED_AGAIN,
@@ -305,6 +307,70 @@ def test_a_probe_reserves_before_concurrent_postgres_capture(monkeypatch: pytest
                 finish_first.set()
             assert first.result(timeout=10)["recorded"] is False
         assert PostgresObservationStore(dsn, tenant_id=tenant).rows() == ()
+
+
+def _until_ended_or_waiting(
+    call: Future[dict[str, object]], watcher: psycopg.Connection, holder: psycopg.Connection
+) -> None:
+    """Return once `call` has ended or waits for the advisory lock `holder` has."""
+    deadline = time.monotonic() + 20
+    while not call.done() and not watcher.execute(
+        "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+        "AND %s = ANY(pg_blocking_pids(pid))",
+        (holder.info.backend_pid,),
+    ).fetchone():
+        assert time.monotonic() < deadline, "control: the call neither ended nor waited"
+        time.sleep(0.01)
+
+
+def test_an_observation_waits_for_an_erase_that_holds_the_erasure_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """While a session holds the tenant's erasure lock, as `recall provenance erase` does, an
+    observation is measured and not recorded; once the lock is free it is recorded.
+    red_proofs.toml#observation-append-ignores-the-erasure-lock"""
+    tenant = f"obs-{uuid4().hex}"
+    probe = Probe(id="port", tenant=tenant, namespace="ops", subject="billing service",
+                  predicate="port", kind="file", parser="number", context={"env": "prod"})
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", "test-registry")
+    monkeypatch.setattr(provenance, "load_registry", lambda path: {probe.id: probe})
+    monkeypatch.setattr(provenance, "capture", lambda _probe, **_kwargs: observed(tenant, 5433))
+
+    with role(controller_grants) as dsn, PgVectorStore(TEST_DSN, dim=64, tenant=tenant) as store:
+        monkeypatch.setenv(provenance.FACT_WRITE_DSN_ENV, dsn)
+        table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+        with ThreadPoolExecutor(max_workers=1) as pool, psycopg.connect(TEST_DSN, autocommit=True) as watcher:
+            with _held(_erasure_lock, tenant) as holder:
+                call = pool.submit(provenance.observe_fact_memory, store, probe_id=probe.id, writer="stdio")
+                _until_ended_or_waiting(call, watcher, holder)
+                assert table.rows() == (), "recorded while the erase held the lock"
+            answer = call.result(timeout=20)
+        assert answer["recorded"] is True, answer
+        assert [row.value for row in table.rows()] == [5433]
+
+
+def test_an_observation_that_waited_for_an_erase_still_obeys_the_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The call has reserved its probe and waits for the erasure lock when another observation of
+    the probe is recorded; it is then refused.
+    red_proofs.toml#observation-cooldown-checked-before-the-erasure-lock"""
+    tenant = f"obs-{uuid4().hex}"
+    probe = Probe(id="port", tenant=tenant, namespace="ops", subject="billing service",
+                  predicate="port", kind="file", parser="number", context={"env": "prod"})
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", "test-registry")
+    monkeypatch.setattr(provenance, "load_registry", lambda path: {probe.id: probe})
+    monkeypatch.setattr(provenance, "capture", lambda _probe, **_kwargs: observed(tenant, 5434))
+
+    with role(controller_grants) as dsn, PgVectorStore(TEST_DSN, dim=64, tenant=tenant) as store:
+        monkeypatch.setenv(provenance.FACT_WRITE_DSN_ENV, dsn)
+        table = PostgresObservationStore(TEST_DSN, tenant_id=tenant)
+        with ThreadPoolExecutor(max_workers=1) as pool, psycopg.connect(TEST_DSN, autocommit=True) as watcher:
+            with _held(_erasure_lock, tenant) as holder:
+                call = pool.submit(provenance.observe_fact_memory, store, probe_id=probe.id, writer="stdio")
+                _until_ended_or_waiting(call, watcher, holder)
+                assert not call.done(), "control: the call did not wait for the lock"
+                table.append(observed(tenant, 5433))
+            answer = call.result(timeout=20)
+        assert answer["recorded"] is False, answer
+        assert "less than 60 s" in str(answer["error"]), answer
+        assert [row.value for row in table.rows()] == [5433]
 
 
 def test_a_postgres_probe_uses_application_time_for_observation_history(

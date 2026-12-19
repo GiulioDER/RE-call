@@ -51,6 +51,7 @@ from recall.provenance_controller import (
     ProvenanceController,
     current_fact_listing,
     decision_payload,
+    erasure_lock_for,
     listing_payload,
 )
 from recall.trust_policy import TrustPolicy
@@ -382,17 +383,19 @@ def observe_fact_memory(
     now = eval_clock.now() or datetime.now(UTC)
     cooldown = timedelta(seconds=PROBE_MIN_INTERVAL_S)
     try:
-        observations = _fact_backends(store)[2]
+        ledger, _cards, observations = _fact_backends(store)
         measured = _measured(
             store, observations, probe_id=probe_id, signed=signed, writer=writer, now=now, cooldown=cooldown,
         )
         since = measured.recorded_at - cooldown
-        rows = observations.rows(measured.key)
-        if any(row.observation_id == measured.observation_id for row in rows):
-            raise ProbeError(f"observation {measured.observation_id} is already recorded")
-        if any(row.probe == measured.probe and row.recorded_at > since for row in rows):
-            raise ProbeError(f"probe {measured.probe!r} ran less than {PROBE_MIN_INTERVAL_S} s ago")
-        observation = observations.append(measured)
+        on_postgres = isinstance(observations, PostgresObservationStore)
+        with erasure_lock_for(ledger, shared=True) if on_postgres else nullcontext():
+            rows = observations.rows(measured.key)
+            if any(row.observation_id == measured.observation_id for row in rows):
+                raise ProbeError(f"observation {measured.observation_id} is already recorded")
+            if any(row.probe == measured.probe and row.recorded_at > since for row in rows):
+                raise ProbeError(f"probe {measured.probe!r} ran less than {PROBE_MIN_INTERVAL_S} s ago")
+            observation = observations.append(measured)
     except ProbeError as exc:
         return {"recorded": False, "probe": probe_id or None, "error": str(exc)}
     listing = current_facts_memory(
