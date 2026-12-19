@@ -483,9 +483,8 @@ def test_redaction_marker_constants_match_the_migrations_and_every_writer() -> N
 def test_the_redacted_fact_marker_is_built_in_one_place() -> None:
     """CODE-006: one dict literal in `recall/` has the keys of REDACTED_FACT_KEYS.
 
-    Under mutation testing a file is mutmut's rewrite: each mutant of a function sits beside it as
-    `x_<name>__mutmut_N`, and by version the original body as `x_<name>__mutmut_orig`. Mutants are
-    not builders, and counting them failed the mutation job's clean stats run.
+    Mutmut 3.8.1 leaves a decorated trampoline with the original body beside its
+    `__mutmut_orig` copy. Count the original copy once and ignore the trampoline and numbered mutants.
 
     Red proof: red_proofs.toml#redaction-marker-fact-built-twice
     """
@@ -498,7 +497,15 @@ def test_the_redacted_fact_marker_is_built_in_one_place() -> None:
             id(node)
             for func in ast.walk(tree)
             if isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef)
-            and "__mutmut_" in func.name and not func.name.endswith("__mutmut_orig")
+            and (
+                ("__mutmut_" in func.name and not func.name.endswith("__mutmut_orig"))
+                or any(
+                    isinstance(decorator, ast.Call)
+                    and isinstance(decorator.func, ast.Name)
+                    and decorator.func.id == "_mutmut_mutated"
+                    for decorator in func.decorator_list
+                )
+            )
             for node in ast.walk(func)
         }
         builders += [

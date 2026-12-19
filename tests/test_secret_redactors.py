@@ -160,6 +160,7 @@ NOT_CREDENTIAL: dict[str, str] = {
     "recall.security_policy:SourceSecurityPolicy.redact_with_decision": (
         "applies a policy's rules; the secret rule is registered"
     ),
+    "recall.types:redacted_card_marker": "builds the marker payload for an erased evidence card",
     "recall_mcp.indexing:_scrub_paths": "hides filesystem paths, not credentials",
     "recall_mcp.lifecycle:_scrub_outbox": "erases a forgotten source's pending replay records from the outbox",
     "recall_hooks.knowledge_failure:_redact_emails": "hides mailboxes; credentials are `_redact`'s",
