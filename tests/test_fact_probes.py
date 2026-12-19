@@ -11,14 +11,18 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from recall.fact_events import canonical_json
+from recall.fact_observations import output_digest
 from recall.fact_probes import (
     PATTERN_CHILD,
     PATTERN_CHILD_FLAG,
@@ -216,12 +220,65 @@ def test_each_parser_reads_one_value(
     assert parse(probe, output) == value
 
 
-def read_output(tmp_path: Path, parser: str, pattern: str, output: bytes) -> tuple[object, str | None]:
+def file_refusal(path: Path) -> str:
+    """Why a file probe of `path` is refused, or what it read."""
+    try:
+        return repr(measure(Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x",
+                                  kind="file", path=str(path), parser="exact")))
+    except ProbeError as exc:
+        return str(exc)
+
+
+def test_a_file_probe_that_stalls_is_refused_at_the_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As on a mount that stopped answering, which no signal can interrupt.
+
+    Red proof: red_proofs.toml#probe-file-read-without-a-deadline
+    """
+    reading = tmp_path / "reading"
+    reading.write_bytes(b"5432")
+    answers = threading.Event()
+
+    def stalled(*args: Any) -> Any:
+        answers.wait(3)
+        return open(*args)
+
+    monkeypatch.setattr("recall.fact_probes.open", stalled, raising=False)
+    monkeypatch.setattr("recall.fact_probes.PROBE_TIMEOUT_S", 0.2)
+    refused = file_refusal(reading)
+    answers.set()
+    assert "could not be read in 0.2 s" in refused
+
+
+@pytest.mark.parametrize("kind", [
+    "directory",
+    pytest.param("fifo", marks=pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mkfifo")),
+])
+def test_a_file_probe_reads_a_regular_file_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """Opening a FIFO waits for a writer that may never come.
+
+    Red proof: red_proofs.toml#probe-file-opens-a-fifo
+    """
+    monkeypatch.setattr("recall.fact_probes.PROBE_TIMEOUT_S", 1)
+    reading = tmp_path / "reading"
+    if sys.platform != "win32" and kind == "fifo":
+        os.mkfifo(reading)
+    else:
+        reading.mkdir()
+    assert "is not a regular file" in file_refusal(reading)
+
+
+def read_output(
+    tmp_path: Path, parser: str, pattern: str, output: bytes, encoding: str = "utf-8"
+) -> tuple[object, str | None]:
     """What a probe captures from a file of `output` and its digest, or the refusal and None."""
     reading = tmp_path / "reading"
     reading.write_bytes(output)
     probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x", kind="file",
-                  path=str(reading), parser=parser, pattern=pattern, pointer="/port")
+                  path=str(reading), parser=parser, pattern=pattern, pointer="/port", encoding=encoding)
     try:
         observation = capture(probe, now=NOW, writer="w", session_id="s")
     except ProbeError as exc:
@@ -252,56 +309,74 @@ def test_one_leading_byte_order_mark_is_not_part_of_the_output(
     assert read_output(tmp_path, parser, pattern, raw) == (value, hashlib.sha256(raw).hexdigest())
 
 
-@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
-@pytest.mark.parametrize("text", ["5432", "port 5432\r\n", "42"], ids=["digits", "line", "short"])
-def test_utf_16_without_a_mark_is_refused(tmp_path: Path, encoding: str, text: str) -> None:
-    """It is valid UTF-8 with a NUL beside each character, so `(\\d+)` would read 5 from 5432.
-
-    Red proof: red_proofs.toml#probe-output-utf16-big-endian-read and
-    red_proofs.toml#probe-output-utf16-little-endian-read
-    """
-    refused, _ = read_output(tmp_path, "number", "(\\d+)", text.encode(encoding))
-    assert "UTF-16" in str(refused)
-
-
-@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
-@pytest.mark.parametrize("text", ["42\n", "\n42", "4\n", "\n4"],
-                         ids=["newline-last", "newline-first", "digit-first", "digit-last"])
-def test_utf_16_through_a_windows_text_stream_is_refused(
-    tmp_path: Path, encoding: str, text: str
-) -> None:
-    """Such a stream writes CR LF for each LF byte, so the length is odd.
-
-    Red proof: red_proofs.toml#probe-output-utf16-newline-read,
-    red_proofs.toml#probe-output-utf16-big-endian-newline-read and
-    red_proofs.toml#probe-output-utf16-little-endian-newline-read
-    """
-    output = text.encode(encoding).replace(b"\n", b"\r\n")
-    reading = read_output(tmp_path, "number", r"(\d+)", output)[0]
-    assert "UTF-16" in str(reading)
-
-
-@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
-@pytest.mark.parametrize("text", ["543\u2026", "\u2026543"], ids=["wide-last", "wide-first"])
-def test_utf_16_with_a_wide_character_is_refused(tmp_path: Path, encoding: str, text: str) -> None:
-    """Neither byte of U+2026 is NUL.
-
-    Red proof: red_proofs.toml#probe-output-utf16-big-endian-wide-read and
-    red_proofs.toml#probe-output-utf16-little-endian-wide-read
-    """
-    reading = read_output(tmp_path, "number", r"(\d+)", text.encode(encoding))[0]
-    assert "UTF-16" in str(reading)
+#: U+2103, the degree Celsius sign: neither byte of it is NUL in UTF-16.
+CELSIUS = "10\u2103"
 
 
 @pytest.mark.parametrize(
     "output",
-    [b"/usr/bin/db\0--port\0" b"5432\0", b"a\0b\0port\0" b"5432\0", b"\0port\0" b"5432"],
-    ids=["command-line", "short-fields", "empty-first-field"],
+    [CELSIUS.encode("utf-16-le"), CELSIUS.encode("utf-16-be"), CELSIUS.encode("utf-32-le"),
+     "5432\n".encode("utf-16-le").replace(b"\n", b"\r\n"), b"port\0" b"5432\0"],
+    ids=["utf-16-le", "utf-16-be", "utf-32-le", "windows-text-stream", "nul-separated"],
 )
-def test_a_pattern_reads_a_field_of_nul_separated_output(tmp_path: Path, output: bytes) -> None:
+@pytest.mark.parametrize("parser", ["number", "exact"])
+def test_output_that_holds_a_nul_is_refused_by_default(tmp_path: Path, parser: str, output: bytes) -> None:
+    """Every one is valid UTF-8, and `(\\d+)` read 1 from the ten degrees. The refusal names the
+    setting, which the later refusal of a value that holds a NUL does not.
+
+    Red proof: red_proofs.toml#probe-output-nul-read-by-default
+    """
+    refused, digest = read_output(tmp_path, parser, r"(\d+)", output)
+    assert digest is None, f"captured {refused!r}"
+    assert "set the probe's encoding" in str(refused)
+
+
+@pytest.mark.parametrize("mark", ["", "\ufeff"], ids=["no-mark", "mark"])
+@pytest.mark.parametrize(
+    ("parser", "pattern", "value"), [("number", r"(\d+)", 10), ("exact", "", CELSIUS)], ids=["number", "exact"]
+)
+def test_a_utf_16_probe_reads_its_output_whole(
+    tmp_path: Path, parser: str, pattern: str, value: object, mark: str
+) -> None:
+    """Red proof: red_proofs.toml#probe-output-utf16-setting-ignored and
+    red_proofs.toml#probe-output-utf16-mark-kept
+    """
+    output = (mark + CELSIUS).encode("utf-16-le")
+    assert read_output(tmp_path, parser, pattern, output, "utf-16-le")[0] == value
+
+
+@pytest.mark.parametrize(
+    ("output", "message"),
+    [("10".encode("utf-32-le"), "holds a NUL"), (b"10\0", "is not utf-16-le")], ids=["utf-32", "odd-length"],
+)
+def test_a_utf_16_probe_refuses_other_output(tmp_path: Path, output: bytes, message: str) -> None:
+    """Red proof: red_proofs.toml#probe-output-utf16-nul-read"""
+    assert message in str(read_output(tmp_path, "number", r"(\d+)", output, "utf-16-le")[0])
+
+
+@pytest.mark.parametrize(
+    "output",
+    [b"/usr/bin/db\0--port\0" b"5432\0", b"a\0b\0c\0d\0port\0" b"5432\0", b"\0port\0" b"5432"],
+    ids=["command-line", "one-character-fields", "empty-first-field"],
+)
+def test_a_nul_separated_probe_reads_a_field(tmp_path: Path, output: bytes) -> None:
     """Red proof: red_proofs.toml#probe-output-nul-separated-refused"""
-    assert len(output) % 2 == 0
-    assert read_output(tmp_path, "number", "port\0(\\d+)", output)[0] == 5432
+    assert read_output(tmp_path, "number", "port\0(\\d+)", output, "nul-separated")[0] == 5432
+
+
+def test_the_default_encoding_leaves_a_probes_digest_as_it_was(tmp_path: Path) -> None:
+    """The digest is that of the entry without the setting; another encoding changes it.
+
+    Red proof: red_proofs.toml#probe-digest-holds-the-default-encoding
+    """
+    entry = BASE + 'kind = "file"\npath = "/x"\nparser = "exact"\n'
+    plain, named, wide = (
+        next(iter(load_registry(registry(tmp_path, entry + line)).values()))
+        for line in ("", 'encoding = "utf-8"\n', 'encoding = "utf-16-le"\n')
+    )
+    before = {name: value for name, value in asdict(plain).items() if name != "encoding"}
+    assert plain.definition_sha256 == output_digest(canonical_json(before).encode("utf-8"))
+    assert named.definition_sha256 == plain.definition_sha256 != wide.definition_sha256
 
 
 #: `(a+)+$` tries every split of the a's before it finds no match, far past the time limit on any
@@ -644,6 +719,22 @@ def test_a_malformed_registry_is_refused_whole(tmp_path: Path, extra: str, messa
     """Red proof: red_proofs.toml#probe-ttl-unbounded and red_proofs.toml#probe-registry-nul-accepted"""
     with pytest.raises(ProbeError, match=message):
         load_registry(registry(tmp_path, BASE + extra))
+
+
+@pytest.mark.parametrize(
+    ("encoding", "message"),
+    [('"latin-1"', "encoding must be one of"), ('""', "encoding must be one of"), ("8", "encoding must be a string")],
+    ids=["unknown", "empty", "number"],
+)
+def test_a_registry_with_an_unknown_encoding_is_refused_whole(tmp_path: Path, encoding: str, message: str) -> None:
+    """Red proof: red_proofs.toml#probe-registry-unknown-encoding-accepted"""
+    entry = BASE + f'kind = "file"\npath = "/x"\nparser = "exact"\nencoding = {encoding}\n'
+    refused = ""
+    try:
+        load_registry(registry(tmp_path, entry))
+    except ProbeError as exc:
+        refused = str(exc)
+    assert message in refused
 
 
 def test_a_file_probe_needs_an_absolute_path(tmp_path: Path) -> None:

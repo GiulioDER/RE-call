@@ -689,7 +689,6 @@ replace = "    prefix = \".\""
 tests = ["tests/test_fix.py::test_atomic_write_stages_away_from_a_missing_hidden_output"]
 recorded = "2026-12-13"
 
-
 [[proof]]
 id = "atomic-write-preserves-hard-link-aliases"
 label = "ordinary atomic replacement skips the single-link guard"
@@ -5333,6 +5332,16 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-conflict-reads-a-number-and-its-text-as-two-values"
+label = "a number and the text of that number contest each other"
+target = "recall/provenance_listing.py"
+symbol = "facts_conflict"
+find = "    return facts_compete(left, right) and not values_equal(left.object, right.object)\n"
+replace = "    return facts_compete(left, right)\n"
+tests = ["tests/test_fact_value_spellings.py::test_a_number_and_its_text_are_both_accepted_and_neither_is_contested[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "fact-connection-left-open-when-settings-fail"
 label = "a tenant connection whose settings fail is left open"
 target = "recall/fact_ledger.py"
@@ -8217,6 +8226,26 @@ tests = ["tests/test_fact_listing_episodes_cca.py::test_a_fact_in_force_under_tw
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-listing-without-a-store-cites-a-forgotten-memo"
+label = "a listing read from the ledger alone cites a forgotten memo"
+target = "recall/provenance_listing.py"
+symbol = "listing_from_current_view"
+find = "    return tuple(events), live_cards(history, served, now)\n"
+replace = "    return tuple(events), live_cards(history, None if served is _every_memo else served, now)\n"
+tests = ["tests/test_fact_redaction.py::test_a_listing_without_a_store_cites_no_forgotten_memo[lite]"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-listing-without-a-store-keeps-a-forgotten-fact"
+label = "a listing read from the ledger alone keeps a fact whose memos are all forgotten"
+target = "recall/provenance_listing.py"
+symbol = "listing_from_current_view"
+find = "    history = _current_episode_support(events, history)\n    absent = absent_fact_ids(history, served, now)\n"
+replace = "    history = _current_episode_support(events, history)\n    absent = absent_fact_ids(history, None if served is _every_memo else served, now)\n"
+tests = ["tests/test_fact_redaction.py::test_a_listing_without_a_store_leaves_out_a_fact_whose_memos_are_all_forgotten[lite]"]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "fact-observations-timeout-unchecked"
 label = "the observation store accepts a statement timeout below 1"
 target = "recall/fact_observations.py"
@@ -8842,6 +8871,16 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-supersession-between-two-spellings-dropped"
+label = "a link from a number to the same number as text supersedes nothing"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._superseding_fact_ids"
+find = "            if event.fact is None or not facts_compete(event.fact, fact):\n"
+replace = "            if event.fact is None or not facts_conflict(event.fact, fact):\n"
+tests = ["tests/test_fact_value_spellings.py::test_one_spelling_can_supersede_the_other[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "fact-supersession-enters-an-unindexed-target"
 label = "entering a successor indexes a superseded fact no assertion carries"
 target = "recall/fact_projection.py"
@@ -8850,6 +8889,16 @@ find = "            for fact_id in target_positions[claim]:\n                if 
 replace = "            for fact_id in target_positions[claim]:\n                indexes[fact_id].enter(claim)\n"
 tests = ["tests/test_fact_supersession_unknown_targets.py::test_a_repeated_and_an_unknown_target_leave_the_known_one_hidden"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "fact-supersession-leaves-the-other-spelling"
+label = "superseding a number leaves the same number as text in force"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._superseding_fact_ids"
+find = "            and any(values_equal(event.fact.object, value) for value in linked)\n"
+replace = "            and any(event.fact.object is value for value in linked)\n"
+tests = ["tests/test_fact_value_spellings.py::test_superseding_one_spelling_supersedes_both[lite]"]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "fact-tools-bind-request-settings-before-worker"
@@ -12445,6 +12494,26 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "key-receipt-compares-with-the-first-value-only"
+label = "the key receipt compares each value with the first one, so a number listed first settles two texts that conflict"
+target = "recall/declared_keys.py"
+symbol = "key_receipt"
+find = "if all(values_equal(*pair) for pair in combinations(values, 2)) else"
+replace = "if all(values_equal(values[0], value) for value in values) else"
+tests = ["tests/test_fact_value_spellings.py::test_a_number_between_two_texts_does_not_settle_them[values0]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "key-receipt-contests-a-number-and-its-text"
+label = "the key receipt calls a number and its text two values"
+target = "recall/declared_keys.py"
+symbol = "key_receipt"
+find = "if all(values_equal(*pair) for pair in combinations(values, 2)) else"
+replace = "if all(left == right for left, right in combinations(values, 2)) else"
+tests = ["tests/test_fact_value_spellings.py::test_the_receipt_of_a_key_written_both_ways_is_current[same]"]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "knowledge-failure-auth-header-grammar"
 label = "the knowledge failure redactor reads authorization headers with a scheme list of its own instead of the security policy's grammar, so a Token, ApiKey or Digest credential, or one after a scheme written with a colon, survives"
 target = "recall_hooks/knowledge_failure.py"
@@ -14643,11 +14712,11 @@ recorded = "2026-12-13"
 
 [[proof]]
 id = "observation-probe-registry-read-refusal-is-stable"
-label = "the MCP response exposes local diagnostics for an unreadable probe registry"
+label = "the MCP response calls an unreadable probe registry malformed"
 target = "recall_mcp/provenance.py"
 symbol = "_measured"
-find = "    try:\n        probe = load_registry(path).get(probe_id)\n    except ProbeRegistryReadError as exc:\n        raise ProbeError(\"probe registry cannot be read\") from exc\n"
-replace = "    probe = load_registry(path).get(probe_id)\n"
+find = "    except ProbeRegistryReadError as exc:\n        raise ProbeError(\"probe registry cannot be read\") from exc\n"
+replace = ""
 tests = ["tests/test_fact_observations_lite_mcp.py::test_an_unreadable_probe_registry_has_a_stable_refusal"]
 recorded = "2026-12-13"
 
@@ -14721,6 +14790,26 @@ find = "if _misfits_key_row(event.fact, recorded_at, row)"
 replace = "if _single_valued(event.fact) and _misfits_key_row(event.fact, recorded_at, row)"
 tests = ["tests/test_fact_observations.py::test_refutations_read_a_facts_cardinality_once_not_once_per_pair"]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "observation-registry-refusal-names-another-tenants-probe"
+label = "a malformed probe registry names another tenant's probe to the client"
+target = "recall_mcp/provenance.py"
+symbol = "_measured"
+find = "        raise ProbeError(\"probe registry is malformed; the server's log names the entry\") from exc\n"
+replace = "        raise\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_malformed_entry_of_another_tenant_is_named_in_the_log_only"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "observation-registry-refusal-not-logged"
+label = "the operator cannot see which registry entry is malformed"
+target = "recall_mcp/provenance.py"
+symbol = "_measured"
+find = "        _log.warning(\"probe registry refused: %s\", exc)\n"
+replace = ""
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_malformed_entry_of_another_tenant_is_named_in_the_log_only"]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "observation-remove-writes-nothing"
@@ -14901,6 +14990,16 @@ find = "            lambda: observe_fact_memory(\n                store, probe_i
 replace = "            lambda: observe_fact_memory(\n                state[\"store\"], probe_id"
 tests = ["tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_observe_fact]"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "observe-fact-description-omits-the-expiry"
+label = "recall_observe_fact says an expired observation still refuses a claim"
+target = "recall_mcp/server_facts.py"
+symbol = "_register_recall_observe_fact"
+find = "a live, unexpired observation"
+replace = "a live observation"
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "oidc-config-claim-names-after-tenants"
@@ -15956,6 +16055,31 @@ tests = ["tests/test_fact_probes.py::test_the_deadline_holds_while_a_grandchild_
 recorded = "2026-12-16"
 
 [[proof]]
+id = "probe-digest-holds-the-default-encoding"
+label = "the default encoding changes the digest of every probe registered before it"
+target = "recall/fact_probes.py"
+symbol = "Probe.definition_sha256"
+find = "        if self.encoding == ENCODINGS[0]:\n"
+replace = "        if not self.encoding:\n"
+tests = [
+    "tests/test_fact_probes.py::test_the_default_encoding_leaves_a_probes_digest_as_it_was",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "probe-file-opens-a-fifo"
+label = "a file probe opens whatever its path names"
+target = "recall/fact_probes.py"
+symbol = "_file_output"
+find = "            if not stat.S_ISREG(os.stat(path).st_mode):\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_fact_probes.py::test_a_file_probe_reads_a_regular_file_only[directory]",
+    "tests/test_fact_probes.py::test_a_file_probe_reads_a_regular_file_only[fifo]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
 id = "probe-file-path-relative"
 label = "a file probe with a relative path is registered"
 target = "recall/fact_probes.py"
@@ -15964,6 +16088,16 @@ find = "    if probe.kind == \"file\" and not _absolute(probe.path):\n"
 replace = "    if probe.kind == \"file\" and not probe.path:\n"
 tests = ["tests/test_fact_probes.py::test_a_file_probe_needs_an_absolute_path"]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-file-read-without-a-deadline"
+label = "a file probe waits for a stalled read however long it takes"
+target = "recall/fact_probes.py"
+symbol = "_file_output"
+find = "    reader.join(timeout)\n    if not outcome:\n"
+replace = "    reader.join()\n    if not outcome:\n"
+tests = ["tests/test_fact_probes.py::test_a_file_probe_that_stalls_is_refused_at_the_deadline"]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "probe-json-reader-errors-escape"
@@ -16017,13 +16151,18 @@ recorded = "2026-12-16"
 
 [[proof]]
 id = "probe-output-bom-kept"
-label = "a leading byte order mark is part of the probed text"
+label = "a leading byte order mark stays in the value"
 target = "recall/fact_probes.py"
 symbol = "parse"
-find = "output.decode(\"utf-8-sig\")"
-replace = "output.decode(\"utf-8\")"
-tests = ["tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[exact]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[regex]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[number]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[json_pointer]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[second-mark]"]
-recorded = "2026-12-16"
+find = ".removeprefix(\"\\ufeff\")"
+replace = ""
+tests = [
+    "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[exact]",
+    "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[regex]",
+    "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[number]",
+    "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[json_pointer]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "probe-output-cap-excludes-itself"
@@ -16046,14 +16185,39 @@ tests = ["tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_par
 recorded = "2026-12-16"
 
 [[proof]]
-id = "probe-output-nul-separated-refused"
-label = "any NUL in probe output is taken for UTF-16"
+id = "probe-output-nul-read-by-default"
+label = "text in UTF-16 is read as UTF-8, one digit of its number"
 target = "recall/fact_probes.py"
 symbol = "parse"
-find = "    if parity or re.search(rb\"(?:[^\\0]\\0){3}|(?:\\0[^\\0]){3}\", folded):\n"
-replace = "    if 0 in output:\n"
-tests = ["tests/test_fact_probes.py::test_a_pattern_reads_a_field_of_nul_separated_output[command-line]", "tests/test_fact_probes.py::test_a_pattern_reads_a_field_of_nul_separated_output[short-fields]", "tests/test_fact_probes.py::test_a_pattern_reads_a_field_of_nul_separated_output[empty-first-field]"]
-recorded = "2026-12-16"
+find = "    if \"\\0\" in text and probe.encoding != \"nul-separated\":\n"
+replace = "    if \"\\0\" in text and probe.encoding == \"utf-16-le\":\n"
+tests = [
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[number-utf-16-le]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[number-utf-16-be]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[number-utf-32-le]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[number-windows-text-stream]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[number-nul-separated]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[exact-utf-16-le]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[exact-utf-16-be]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[exact-utf-32-le]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[exact-windows-text-stream]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[exact-nul-separated]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "probe-output-nul-separated-refused"
+label = "a probe that declares NUL separated output is refused it"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    if \"\\0\" in text and probe.encoding != \"nul-separated\":\n"
+replace = "    if \"\\0\" in text:\n"
+tests = [
+    "tests/test_fact_probes.py::test_a_nul_separated_probe_reads_a_field[command-line]",
+    "tests/test_fact_probes.py::test_a_nul_separated_probe_reads_a_field[one-character-fields]",
+    "tests/test_fact_probes.py::test_a_nul_separated_probe_reads_a_field[empty-first-field]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "probe-output-read-whole"
@@ -16066,74 +16230,43 @@ tests = ["tests/test_fact_probes.py::test_an_oversized_command_is_stopped_at_the
 recorded = "2026-12-16"
 
 [[proof]]
-id = "probe-output-utf16-big-endian-newline-read"
-label = "one big-endian UTF-16 character before a CR LF is read as UTF-8"
+id = "probe-output-utf16-mark-kept"
+label = "a UTF-16 byte order mark stays in the value"
 target = "recall/fact_probes.py"
 symbol = "parse"
-find = ".replace(b\"\\0\\r\\n\", b\"\\0\\n\")"
+find = ".removeprefix(\"\\ufeff\")"
 replace = ""
-tests = ["tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[digit-first-utf-16-be]"]
-recorded = "2026-12-16"
+tests = [
+    "tests/test_fact_probes.py::test_a_utf_16_probe_reads_its_output_whole[exact-mark]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
-id = "probe-output-utf16-big-endian-read"
-label = "short big-endian UTF-16 output is read as UTF-8"
+id = "probe-output-utf16-nul-read"
+label = "a UTF-16 probe reads UTF-32 output"
 target = "recall/fact_probes.py"
 symbol = "parse"
-find = "    parity = folded and len(folded) % 2 == 0 and not (any(folded[1::2]) and any(folded[::2]))\n"
-replace = "    parity = folded and len(folded) % 2 == 0 and not any(folded[1::2])\n"
-tests = ["tests/test_fact_probes.py::test_utf_16_without_a_mark_is_refused[short-utf-16-be]"]
-recorded = "2026-12-16"
+find = "    if \"\\0\" in text and probe.encoding != \"nul-separated\":\n"
+replace = "    if \"\\0\" in text and probe.encoding == \"utf-8\":\n"
+tests = [
+    "tests/test_fact_probes.py::test_a_utf_16_probe_refuses_other_output[utf-32]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
-id = "probe-output-utf16-big-endian-wide-read"
-label = "big-endian UTF-16 with a wide character is read as UTF-8"
+id = "probe-output-utf16-setting-ignored"
+label = "a UTF-16 probe decodes its output as UTF-8"
 target = "recall/fact_probes.py"
 symbol = "parse"
-find = "|(?:\\0[^\\0]){3}\""
-replace = "\""
-tests = ["tests/test_fact_probes.py::test_utf_16_with_a_wide_character_is_refused[wide-last-utf-16-be]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf16-little-endian-newline-read"
-label = "one little-endian UTF-16 character after a CR LF is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "parse"
-find = ".replace(b\"\\r\\n\\0\", b\"\\n\\0\")"
-replace = ""
-tests = ["tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[digit-last-utf-16-le]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf16-little-endian-read"
-label = "short little-endian UTF-16 output is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "parse"
-find = "    parity = folded and len(folded) % 2 == 0 and not (any(folded[1::2]) and any(folded[::2]))\n"
-replace = "    parity = folded and len(folded) % 2 == 0 and not any(folded[::2])\n"
-tests = ["tests/test_fact_probes.py::test_utf_16_without_a_mark_is_refused[short-utf-16-le]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf16-little-endian-wide-read"
-label = "little-endian UTF-16 with a wide character is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "parse"
-find = "rb\"(?:[^\\0]\\0){3}|"
-replace = "rb\""
-tests = ["tests/test_fact_probes.py::test_utf_16_with_a_wide_character_is_refused[wide-first-utf-16-le]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf16-newline-read"
-label = "UTF-16 with CR LF for an LF byte is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "parse"
-find = "    folded = output.replace(b\"\\r\\n\\0\", b\"\\n\\0\").replace(b\"\\0\\r\\n\", b\"\\0\\n\")\n"
-replace = "    folded = output\n"
-tests = ["tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[newline-last-utf-16-le]", "tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[newline-first-utf-16-be]"]
-recorded = "2026-12-16"
+find = "\"utf-16-le\" if probe.encoding == \"utf-16-le\" else \"utf-8\""
+replace = "\"utf-8\""
+tests = [
+    "tests/test_fact_probes.py::test_a_utf_16_probe_reads_its_output_whole[number-no-mark]",
+    "tests/test_fact_probes.py::test_a_utf_16_probe_reads_its_output_whole[number-mark]",
+    "tests/test_fact_probes.py::test_a_utf_16_probe_reads_its_output_whole[exact-no-mark]",
+    "tests/test_fact_probes.py::test_a_utf_16_probe_reads_its_output_whole[exact-mark]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "probe-pattern-child-imports-the-server"
@@ -16225,6 +16358,19 @@ replace = "    if False:\n"
 tests = ["tests/test_fact_probes.py::test_a_malformed_registry_is_refused_whole[nul]"]
 expect = "did-not-raise"
 recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-registry-unknown-encoding-accepted"
+label = "a registry entry with an unknown encoding loads"
+target = "recall/fact_probes.py"
+symbol = "_check"
+find = "    if probe.encoding not in ENCODINGS:\n"
+replace = "    if probe.encoding is None:\n"
+tests = [
+    "tests/test_fact_probes.py::test_a_registry_with_an_unknown_encoding_is_refused_whole[unknown]",
+    "tests/test_fact_probes.py::test_a_registry_with_an_unknown_encoding_is_refused_whole[empty]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "probe-registry-validates-before-coercion"
@@ -18902,6 +19048,32 @@ find = "if len(pending) >= MAX_PENDING_HANDSHAKES:"
 replace = "if False:"
 tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_client_beyond_the_pending_limit_is_closed_at_once"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-secret-compared-as-text"
+label = "the relay compares a peer's token or proof as text"
+target = "recall_hooks/relay.py"
+symbol = "_same_secret"
+find = "        str(given).encode(\"utf-8\", \"surrogatepass\"), held.encode(\"utf-8\", \"surrogatepass\")\n"
+replace = "        str(given), held\n"
+tests = [
+    "tests/test_write_time_relay_serve_characterisation.py::test_a_token_that_is_not_ascii_is_refused_as_any_other[accent]",
+    "tests/test_write_time_relay_serve_characterisation.py::test_a_proof_that_is_not_ascii_makes_the_relay_unavailable[accent]",
+]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "relay-secret-refuses-a-surrogate"
+label = "the relay raises for a token or proof that holds a lone surrogate"
+target = "recall_hooks/relay.py"
+symbol = "_same_secret"
+find = "str(given).encode(\"utf-8\", \"surrogatepass\")"
+replace = "str(given).encode(\"utf-8\")"
+tests = [
+    "tests/test_write_time_relay_serve_characterisation.py::test_a_token_that_is_not_ascii_is_refused_as_any_other[surrogate]",
+    "tests/test_write_time_relay_serve_characterisation.py::test_a_proof_that_is_not_ascii_makes_the_relay_unavailable[surrogate]",
+]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "relay-serve-connection-left-open"
@@ -23295,6 +23467,28 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "store-latency-timer-misses-the-query"
+label = "the dense timer closes before the query runs"
+target = "recall/store.py"
+symbol = "PgVectorStore.query_dense"
+find = "        with METRICS.timer(STORE_QUERY_METRIC, leg=LEG_DENSE):\n            return self._query_dense(vector, k, source, scope)\n"
+replace = "        with METRICS.timer(STORE_QUERY_METRIC, leg=LEG_DENSE):\n            pass\n        return self._query_dense(vector, k, source, scope)\n"
+tests = ["tests/test_store_query_latency.py::test_recorded_latency_tracks_injected_delay"]
+db = true
+recorded = "2026-12-18"
+
+[[proof]]
+id = "store-latency-timer-records-a-constant"
+label = "the timer records one value whatever the body took"
+target = "recall/observability.py"
+symbol = "Metrics.timer"
+find = "(time.perf_counter() - start) * 1000.0"
+replace = "3_600_000.0"
+tests = ["tests/test_store_query_latency.py::test_recorded_latency_tracks_injected_delay"]
+db = true
+recorded = "2026-12-18"
+
+[[proof]]
 id = "store-pool-open-surfaces-schema-too-old"
 label = "a per-store pool opens without a plain prepared connection first, so SchemaTooOld from configure becomes a PoolTimeout"
 target = "recall/store_connection.py"
@@ -25904,6 +26098,36 @@ tests = [
     "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "withdraw-assistant-description-states-the-fact-rule"
+label = "the assistant's recall_withdraw says only a fact the memo alone supported is withdrawn"
+target = "recall_mcp/assistant.py"
+symbol = "WITHDRAW_DESCRIPTION"
+find = "Each fact \"\n    \"statement accepted on its evidence alone is"
+replace = "Each fact \"\n    \"it alone supported is"
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "withdraw-description-states-the-fact-rule"
+label = "recall_withdraw says only a fact the memo alone supported is withdrawn"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_withdraw"
+find = "each statement\n        accepted on its evidence alone is withdrawn"
+replace = "each fact\n        it alone supported is withdrawn"
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "withdraw-help-states-the-fact-rule"
+label = "recall withdraw --help says only a fact the memo alone supported is withdrawn"
+target = "recall/cli_commands/erasure.py"
+symbol = "_register_withdraw"
+find = "each statement accepted on their evidence alone \"\n"
+replace = "each fact they alone supported \"\n"
+tests = ["tests/test_cli_parser_golden.py::test_the_index_search_parser_tree_matches_the_golden_file"]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "withdraw-rerun-drops-unseen-names"

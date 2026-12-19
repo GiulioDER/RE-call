@@ -223,7 +223,7 @@ def current_fact_listing(
     left out every memo that restated a fact (2026-10-21 supersession audit). One snapshot serves
     both halves: the materialized current facts and the listed facts' live assertions where the
     ledger has them (`recall.fact_current`), else the history replayed, else what `current`
-    returns. `served` None reads the ledger alone and counts every card. `latest`, when given, is
+    returns. `served` None reads the ledger alone (`listing_from_current_view`). `latest`, when given, is
     filled from the same snapshot with when each listed fact was last asserted (`latest_assertions`).
     """
     view = getattr(ledger, "current_view", None)
@@ -267,12 +267,20 @@ def latest_assertions(
     return latest
 
 
+def _every_memo(names: frozenset[str]) -> frozenset[str]:
+    return names
+
+
 def listing_from_current_view(
     events: Sequence[FactEvent],
     history: Sequence[FactEvent],
     now: datetime,
     served: ServedSources | None,
 ) -> tuple[tuple[FactEvent, ...], dict[str, tuple[EvidenceCard, ...]]]:
+    """The listed events and their live cards. `served` None counts every memo as served, so a card a
+    redaction erased is the only one that neither keeps its fact listed nor is cited."""
+    if served is None:
+        served = _every_memo
     history = _current_episode_support(events, history)
     absent = absent_fact_ids(history, served, now)
     events = tuple(event for event in events if event.fact_id not in absent)
@@ -507,8 +515,17 @@ def predicate_cardinality(fact: AtomicFact) -> PredicateCardinality:
 
 
 def facts_conflict(left: AtomicFact, right: AtomicFact) -> bool:
-    """Whether two facts disagree: one subject, predicate and context, another value, overlapping
-    windows, and not both of one multi-valued cardinality. Two set-valued values (a second email)
+    """Whether two facts disagree: they compete (`facts_compete`) and their values differ as an
+    observation compares them (`values_equal`), so `5432` and `"5432"` agree."""
+    from recall.fact_observations import values_equal  # local: that module imports this one
+
+    return facts_compete(left, right) and not values_equal(left.object, right.object)
+
+
+def facts_compete(left: AtomicFact, right: AtomicFact) -> bool:
+    """Whether one fact may supersede the other: one subject, predicate and context, a value that is
+    not the same JSON, overlapping windows, and not both of one multi-valued cardinality. Two
+    set-valued values (a second email)
     or two events (a second visit) hold at once, so they never contradict each other
     (`predicate_cardinality`). Two that disagree on cardinality do conflict: a fact declaring
     `set` slipped a second value past a single-valued one, both standing and neither contested

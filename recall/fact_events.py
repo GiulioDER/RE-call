@@ -1,6 +1,6 @@
 """The fact ledger's event vocabulary: decision codes, canonical identity and the event row.
 
-Moved verbatim out of `recall.provenance_controller`, which re-exports every moved name, so both
+Moved out of `recall.provenance_controller`, which re-exports every moved name, so both
 import paths give the same objects; `FACT_VALUE_EVENT_TYPES` was added here. It imports nothing
 from the controller or the projections.
 """
@@ -53,7 +53,7 @@ class DecisionCode(StrEnum):
     #: under that id is impossible or would take the server's slot, so neither is written.
     REQUEST_ID_REUSED = "REQUEST_ID_REUSED"
     REQUEST_ID_RESERVED = "REQUEST_ID_RESERVED"
-    #: A claim that contradicts a live captured observation of its key
+    #: A claim that contradicts a live, unexpired captured observation of its key
     #: (`recall.fact_observations.contradiction`). Not recorded: the observation, not the
     #: request, is the record, and the ledger's decision codes stay those its migrations admit.
     CONTRADICTS_OBSERVATION = "CONTRADICTS_OBSERVATION"

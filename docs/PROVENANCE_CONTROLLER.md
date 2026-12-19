@@ -117,7 +117,10 @@ Facts are canonicalized with stable JSON and Unicode NFC normalization. Current 
 assertions by canonical value before comparing groups, so repeated assertions of the same value do
 not create pairwise comparison work. Two facts conflict when
 namespace, subject, predicate, and context match, object values differ, validity intervals
-overlap, and they are not both of one multi-valued cardinality. A fact repeating one already in
+overlap, and they are not both of one multi-valued cardinality. Values differ as an observation
+compares them ([Local probes](#local-probes)): `5432` and `"5432"` are one value, so two memos that
+write it both ways do not contest each other. Each stays a fact of its own in the listing, one may
+supersede the other, and superseding either supersedes both. A fact repeating one already in
 force is a DUPLICATE when it adds nothing; one that names a fact to supersede which the earlier
 assertion did not is recorded anew. A conflicting fact is accepted only when an authored
 supersession link names the prior fact, prior card, prior chunk, or prior source, or when what
@@ -431,7 +434,7 @@ the owner's workstation ran and signed ([Local probes](#local-probes)). Each sto
 definition's SHA256, the raw output's SHA256 and the value a fixed parser read from it. A value
 an agent merely reports does not retire anything. The MCP current-facts listing includes captured
 observations. The ledger-only `recall provenance current` CLI view does not apply observation
-refutations.
+refutations. It asks no store which memos are served, and cites no memo a forget erased.
 
 A fact fits an observation when the observed instant is outside the fact's validity window or the
 two values are equal: the same JSON value, or a number and a text that reads as that number (`5432`
@@ -470,21 +473,27 @@ values an agent reports.
 `[[probe]]` binds one `id` to one `tenant` and one single-valued fact key (`namespace`, `subject`,
 `predicate`, optional `context`), a `kind` (`command` with an `argv` list run without a shell, or
 `file` with a `path`), a `parser` (`exact`, `number`, `regex` with exactly one group, or
-`json_pointer`), and an optional `ttl_seconds`, after which the observation judges no
+`json_pointer`), an optional `encoding`, and an optional `ttl_seconds`, after which the observation judges no
 new claim. `path` and the first item of `argv` must be absolute; a relative one makes the whole registry refused. An entry that
 holds a setting its kind or its parser does not use (`path` on a command, `argv` on a file,
 `pattern` for `exact` or `json_pointer`, `pointer` for any parser but `json_pointer`), also an
 empty one, is refused, and with it the whole registry: a registry that loaded before may now be
-refused as a whole until the setting is removed. A command runs in the
+refused as a whole until the setting is removed. The client is told only that the registry is
+malformed, since the entry may be another tenant's; the server's log names the entry. A command runs in the
 root directory of its executable's path (`/`, or the drive's root on Windows), never in the
-caller's working directory, so name absolute paths in its arguments too. It is stopped after 10
+caller's working directory, so name absolute paths in its arguments too. A `file` probe reads a
+regular file only, so a directory, a FIFO or a device is refused, and one that is not read after 10
+seconds, as on a mount that stopped answering, is refused too. A command is stopped after 10
 seconds, or as soon as its output passes 64 KB, and refused. Every process it started is killed
 when the probe ends, also after a success, and on Windows also when the server dies; on Linux and
-macOS a process that moved to a process group of its own is not. Output is read as UTF-8, less a leading byte order mark. UTF-16
-without a mark is refused when every character is ASCII or three ASCII characters other than NUL
-stand in a row. NUL separated output with one character fields can have the same bytes, and is then
-refused too; a `regex` or `number` pattern can read a field of NUL separated output that is not
-refused. A `regex` or `number` pattern is matched in a child process of the interpreter that runs
+macOS a process that moved to a process group of its own is not. Output is read in the probe's
+`encoding`, an optional setting, less a leading byte order mark: `utf-8` (the default), `utf-16-le`
+(what many Windows tools write to a file or a pipe), or `nul-separated`, UTF-8 fields with a NUL
+between them, as in `/proc/<pid>/environ`. Output that holds a NUL is refused unless the probe is
+`nul-separated`, because UTF-16 or UTF-32 text read as UTF-8 can give a pattern one digit of a
+number: `10℃` in UTF-16 read as `1`. **A probe that reads NUL separated output needs the line
+`encoding = "nul-separated"`**; without it each observation is refused. An unknown `encoding` refuses the
+whole registry. A `regex` or `number` pattern is matched in a child process of the interpreter that runs
 the server (`python -I`, or the frozen Windows installer run with `--probe-pattern`), killed with
 everything it started after 5 seconds, its start included; the probe is then refused and nothing is
 recorded, so a pattern that backtracks cannot stop the server. A server that dies while its

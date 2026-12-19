@@ -192,6 +192,49 @@ def test_an_unauthenticated_request_is_refused_and_not_recorded(
         _stop(path, thread)
 
 
+#: Text `hmac.compare_digest` refuses, and text UTF-8 cannot encode; a peer can send both as JSON.
+_not_ascii = pytest.mark.parametrize("sent", ["wr\u00f6ng", "\ud800"], ids=["accent", "surrogate"])
+
+
+@_not_ascii
+def test_a_token_that_is_not_ascii_is_refused_as_any_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sent: str
+) -> None:
+    """Red proof: red_proofs.toml#relay-secret-compared-as-text and
+    red_proofs.toml#relay-secret-refuses-a-surrogate"""
+    path = _claim(tmp_path, monkeypatch)
+    thread, published = _start(path)
+    try:
+        response = relay._endpoint_request(published, {"op": "query", "token": sent})
+        assert response == {"status": "error", "error": "unauthorized"}
+    finally:
+        _stop(path, thread)
+
+
+@_not_ascii
+def test_a_proof_that_is_not_ascii_makes_the_relay_unavailable(sent: str) -> None:
+    """Red proof: red_proofs.toml#relay-secret-compared-as-text and
+    red_proofs.toml#relay-secret-refuses-a-surrogate"""
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+
+        def impostor() -> None:
+            client, _ = listener.accept()
+            with client:
+                relay._read_line(client)
+                client.sendall((json.dumps({"proof": sent}) + "\n").encode())
+
+        thread = threading.Thread(target=impostor, daemon=True)
+        thread.start()
+        state: Any = {"host": "127.0.0.1", "port": listener.getsockname()[1], "token": _TOKEN}
+        raised = ""
+        try:
+            relay._endpoint_request(state, {"op": "ping", "token": _TOKEN})
+        except Exception as exc:  # noqa: BLE001 (the type raised is what this test checks)
+            raised = type(exc).__name__
+        thread.join(5)
+    assert raised == "RelayUnavailable"
+
+
 class _Connection:
     def __init__(self, closes: list[str]) -> None:
         self._closes = closes

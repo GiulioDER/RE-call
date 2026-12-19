@@ -34,9 +34,10 @@ import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from itertools import groupby
+from itertools import combinations, groupby
 from typing import Any, cast
 
+from recall.fact_observations import values_equal
 from recall.provenance_controller import DEFAULT_PREDICATE_CARDINALITY, canonical_json, predicate_cardinality
 from recall.types import AtomicFact
 
@@ -235,8 +236,8 @@ def key_receipt(
     elif any(not standing for _payload, _sources, standing in statements):
         receipt["state"] = "contested"
     else:
-        values = {canonical_json(payload.get("object")) for payload, _sources, _standing in statements}
-        receipt["state"] = "current" if len(values) == 1 else "contested"
+        values = [payload.get("object") for payload, _sources, _standing in statements]
+        receipt["state"] = "current" if all(values_equal(*pair) for pair in combinations(values, 2)) else "contested"
     for older, newer in successor_pairs(_keyed(statements), incident_to=source):
         receipt["proposals"].append({
             "rule_id": STATED_KEY_SUCCESSOR_RULE, "status": "requires_review", "relation": "supersedes",

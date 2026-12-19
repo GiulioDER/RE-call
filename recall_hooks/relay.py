@@ -242,7 +242,7 @@ def _endpoint_request(
         connection.sendall((json.dumps({"op": "hello", "nonce": nonce}) + "\n").encode())
         hello = _read_line(connection)
         expected = _server_proof(str(state.get("token", "")), nonce)
-        if not isinstance(hello, dict) or not hmac.compare_digest(str(hello.get("proof", "")), expected):
+        if not isinstance(hello, dict) or not _same_secret(hello.get("proof", ""), expected):
             raise RelayUnavailable("the relay helper did not prove it holds the session token")
         connection.sendall((json.dumps(message, separators=(",", ":")) + "\n").encode())
         # One budget for the whole exchange: a hello answered late must not buy the query a
@@ -263,6 +263,14 @@ def _read_line(connection: socket.socket) -> Any:
             raise RelayUnavailable("relay closed the connection")
         buffer += chunk
     return json.loads(buffer.split(b"\n", 1)[0].decode("utf-8"))
+
+
+def _same_secret(given: object, held: str) -> bool:
+    """Whether what a peer sent is `held`, in constant time. Compared as bytes, because
+    `hmac.compare_digest` raises for text that is not ASCII, and JSON can carry a lone surrogate."""
+    return hmac.compare_digest(
+        str(given).encode("utf-8", "surrogatepass"), held.encode("utf-8", "surrogatepass")
+    )
 
 
 def _server_proof(token: str, nonce: str) -> str:
@@ -651,7 +659,7 @@ def _handle_request(
 ) -> tuple[RelayResponse, ConnectionLike | None, float, bool, bool]:
     """Authenticate and dispatch one request, returning updated connection state."""
 
-    authenticated = hmac.compare_digest(str(request.get("token", "")), token)
+    authenticated = _same_secret(request.get("token", ""), token)
     if not authenticated:
         return {"status": "error", "error": "unauthorized"}, connection, next_connect, False, False
     operation = request.get("op")

@@ -240,7 +240,7 @@ def _misfits_key_row(fact: AtomicFact, recorded_at: datetime, observation: Obser
 def contradiction(
     fact: AtomicFact, now: datetime, observations: Iterable[Observation]
 ) -> Observation | None:
-    """The latest live observation a claim recorded at `now` would contradict, if any."""
+    """The latest live observation, unexpired at `now`, that a claim recorded then would contradict."""
     found = [row for row in live(observations) if misfits(fact, now, row)]
     return max(found, key=_observed_order, default=None)
 
