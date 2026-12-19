@@ -314,7 +314,7 @@ recall-install = "recall.desktop.main:install_main"
 recall-uninstall = "recall.desktop.main:uninstall_main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["recall", "recall_hooks", "recall_mcp", "recall_agent"]
+packages = ["recall", "recall_hooks", "recall_mcp", "recall_agent", "recall_rules"]
 
 artifacts = [
     "recall/py.typed",
@@ -377,6 +377,7 @@ only-include = [
   "recall_hooks",
   "recall_mcp",
   "recall_agent",
+  "recall_rules",
   "plugin/skills",
   "codex-plugin/.codex-plugin",
   "codex-plugin/hooks",
@@ -471,6 +472,7 @@ root_packages = [
     "recall_mcp",
     "recall_agent",
     "recall_hooks",
+    "recall_rules",
     "recall_interop",
     "recall_consistency",
 ]
@@ -480,7 +482,7 @@ exclude_type_checking_imports = true
 id = "product-does-not-import-support-packages"
 name = "Product packages do not import repository support packages"
 type = "forbidden"
-source_modules = ["recall", "recall_mcp", "recall_agent", "recall_hooks"]
+source_modules = ["recall", "recall_mcp", "recall_agent", "recall_hooks", "recall_rules"]
 forbidden_modules = ["recall_interop", "recall_consistency"]
 
 [[tool.importlinter.contracts]]
@@ -489,6 +491,14 @@ name = "MCP and agent adapters do not import lifecycle hooks"
 type = "forbidden"
 source_modules = ["recall_mcp", "recall_agent"]
 forbidden_modules = ["recall_hooks"]
+
+# The credential rules are read by the hooks and by the library alike, so they import neither.
+[[tool.importlinter.contracts]]
+id = "shared-rules-import-no-other-package"
+name = "The shared credential rules import no other RE-call package"
+type = "forbidden"
+source_modules = ["recall_rules"]
+forbidden_modules = ["recall", "recall_hooks", "recall_mcp", "recall_agent"]
 
 # The library does not depend on the server built on it. The CLI command modules are surfaces that
 # drive server tools in-process and are the listed exceptions, with one research driver the wheel
@@ -582,7 +592,7 @@ allow_indirect_imports = true
 
 [tool.deptry]
 extend_exclude = ["benchmarks", "docs", "results", "scripts", "examples"]
-known_first_party = ["recall", "recall_mcp", "recall_agent", "recall_hooks"]
+known_first_party = ["recall", "recall_mcp", "recall_agent", "recall_hooks", "recall_rules"]
 optional_dependencies_dev_groups = ["dev", "agent-ab", "analysis", "eval"]
 # These are deliberate boundaries rather than missing declarations. The GUI and LlamaIndex
 # adapters are optional runtime surfaces, evaluation plotting is intentionally development only,

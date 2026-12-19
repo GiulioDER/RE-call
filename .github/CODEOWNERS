@@ -12,6 +12,7 @@
 /recall_mcp/ @GiulioDER
 /recall_agent/ @GiulioDER
 /recall_hooks/ @GiulioDER
+/recall_rules/ @GiulioDER
 /infra/ @GiulioDER
 
 # Contract and operational documentation.

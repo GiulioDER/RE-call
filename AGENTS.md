@@ -20,6 +20,7 @@ database, paid tests, the public tree) that the standard below relies on.
 | `recall/` | The library and the `recall` command line; `recall/cli.py` registers every command. |
 | `recall_mcp/` | The MCP server; one `recall_mcp/server_*.py` module per tool family. |
 | `recall_agent/`, `recall_hooks/` | In process tools for agent SDKs, and the Claude Code and Codex hooks. |
+| `recall_rules/` | The credential token rules the hooks and the library share; standard library only. |
 | `recall/migrations/` | Schema migrations; their roles and operation are in `docs/MIGRATIONS.md`. |
 | `tests/` | The test suite; DB tests need the checkout's own container (see `CLAUDE.md`). |
 | `scripts/`, `tools/` | Repository checks and generators run by CI. |

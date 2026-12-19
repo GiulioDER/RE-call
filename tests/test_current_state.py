@@ -1,8 +1,10 @@
+import contextlib
 from datetime import UTC, datetime
 
 import pytest
 
 from recall.current_state import project_current_state
+from recall.lineage import store_generation_id
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.store import resolve_supersession_candidates
 from recall.types import Chunk
@@ -524,3 +526,37 @@ def test_the_dependency_projection_entry_matches_the_full_projection(known_as_of
     assert full.dependency_projection is not None
     assert full.dependency_projection.invalidations
     assert alone == full.dependency_projection
+
+
+class _UnnamedGenerationStore(Store):
+    """A store whose `generation_id` attribute exists but holds None."""
+
+    generation_id = None
+
+
+class _BoundGenerationStore(Store):
+    """A store whose generation binding names a generation its bare attribute does not."""
+
+    def generation_binding(self):
+        return {"generation_id": "gen-bound"}
+
+
+class _UnnamedSnapshotStore(_BoundGenerationStore):
+    """A bound store whose snapshot yields None, as `LiteStore.snapshot` does."""
+
+    @contextlib.contextmanager
+    def snapshot(self):
+        yield None
+
+
+@pytest.mark.parametrize(("store_class", "expected"), [
+    (_UnnamedGenerationStore, "legacy"),
+    (_BoundGenerationStore, "gen-bound"),
+    (_UnnamedSnapshotStore, "gen-bound"),
+])
+def test_current_state_names_the_generation_as_records_does(store_class, expected) -> None:
+    """red_proofs.toml#current-state-generation-id-rule and
+    red_proofs.toml#current-state-snapshot-generation-id-rule"""
+    store = store_class([Chunk("a", "a.md", "text", {"file": "a.md"})])
+    projection = project_current_state(store, as_of=NOW)
+    assert projection.generation_id == store_generation_id(store) == expected

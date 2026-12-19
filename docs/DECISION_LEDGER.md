@@ -127,7 +127,11 @@ list them. Configure retention before enabling collection.
 
 In review mode the ledger screens the full query before bounding it. It withholds recognized
 credentials and redacts common identifiers including email addresses, URLs, IPv4 addresses,
-phone numbers and home paths. Regex screening can miss sensitive wording. The review queue
+phone numbers and home paths. It applies its own patterns together with the shared rules: the
+source policy's `secret`, `email` and `phone` rules and the hosted upload screen's token rules
+(`recall_rules`). It hides what any of them reads, so a run of digits such as a card number, or a
+date written with its hour, can be redacted as a phone number. Regex screening can miss sensitive
+wording. The review queue
 admits complete queries only. A call under a caller supplied `now` or `known_as_of`, whatever its
 outcome, is recorded as `historical_replay` with its query withheld. The ledger keeps chunk IDs,
 verdicts and scores, and omits hit paths, successor names, corpus text and free-form reason prose.

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 from recall._env import strict_bool
 from recall.scope import Scope, _normalize_path
+from recall_rules import secrets_in
 
 if TYPE_CHECKING:
     from recall.types import Chunk
@@ -259,6 +260,11 @@ def contains_credential(text: str) -> bool:
     return any(start < end for start, end in _secret_spans(text))
 
 
+def contains_token(text: str) -> bool:
+    """Whether `text` holds a bare credential token of `recall_rules.RULES`."""
+    return bool(secrets_in(text))
+
+
 #: A date a phone must not swallow: dash-joined year, month and day, years 1000 to 2999 (owner,
 #: 2026-12-12). A 4-2-4 group such as `0201-12-1234` is no date, so it stays a phone.
 _ISO_DATE = re.compile(r"(?<!\d)[12]\d{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)")
@@ -293,6 +299,12 @@ _REDACTIONS: dict[str, Callable[[str], Iterator[tuple[int, int]]]] = {
     "phone": _phone_spans,
     "secret": _secret_spans,
 }
+
+
+def personal_spans(text: str) -> Iterator[tuple[int, int]]:
+    """The spans the `email` and `phone` redaction rules hide in `text`, in no particular order."""
+    yield from _REDACTIONS["email"](text)
+    yield from _REDACTIONS["phone"](text)
 
 
 def splice_spans(text: str, spans: Iterable[tuple[int, int]], marker: str) -> str:
@@ -615,8 +627,10 @@ __all__ = [
     "SourceSecurityPolicy",
     "access_context_from_environment",
     "contains_credential",
+    "contains_token",
     "credential_value",
     "load_source_policy",
+    "personal_spans",
     "source_policy_configured",
     "splice_spans",
 ]

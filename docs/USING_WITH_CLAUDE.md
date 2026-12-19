@@ -332,6 +332,8 @@ Three properties are deliberate and worth knowing before you edit them:
   in project B out of project A's memory is the failure this boundary exists to stop.
 - **They run out of `recall_hooks`, not `recall`.** Importing the `recall` package costs about a
   second, and a session-start hook pays that on every launch.
+  The hosted upload screen also reads `recall_rules`, a package that imports only the standard
+  library and ships beside `recall_hooks` in the wheel.
 
 The hooks are removable exactly, without disturbing anything else in the file:
 
