@@ -20507,14 +20507,37 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
-id = "review-query-date-leaves-an-address-hidden"
-label = "a date uncovers an IPv4 address that starts at its day"
+id = "review-query-date-is-joined-to-nothing-after"
+label = "a date is kept out of the longer number it starts"
 target = "recall/decision_ledger.py"
 symbol = "_DATE"
-find = '_DATE = _ISO_DATE.pattern + r"(?!(?:'
-replace = '_DATE = _ISO_DATE.pattern + r"(?!(?!)(?:'
+find = ' + r"(?![.()-]+\d)"'
+replace = ''
 tests = [
-    "tests/test_decision_query_review.py::test_review_query_hides_what_stands_beside_a_date[address-at-the-day]",
+    "tests/test_decision_query_review.py::test_review_query_reads_each_side_of_a_date_as_if_no_date_stood_there",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[(]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[)-]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[)]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[--]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[-]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[.]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "review-query-date-is-joined-to-nothing-before"
+label = "a date is kept out of the longer number it ends"
+target = "recall/decision_ledger.py"
+symbol = "_DATE"
+find = 'r"(?<!\d[.()-])(?<!\d[.()-]{2})" + '
+replace = ''
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[(]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[)-]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[)]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[--]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[-]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[.]",
 ]
 recorded = "2026-12-19"
 
@@ -20577,9 +20600,9 @@ find = '_ledger_spans(text), *home, '
 replace = '_ledger_spans(text), '
 tests = [
     "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[root-path-then-phone]",
-    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-datetime]",
     "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-phone]",
     "tests/test_decision_query_review.py::test_review_query_hides_every_character_any_of_its_sources_hides",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_stands_beside_a_date[tilde-path-then-datetime]",
     "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[root]",
     "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-backslash]",
     "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-in-word]",
@@ -20623,8 +20646,13 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[email-after-dots]",
     "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[email-then-non-ascii]",
     "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[email-then-underscore]",
-    "tests/test_decision_query_review.py::test_review_query_hides_what_stands_beside_a_date[address-at-the-day]",
     "tests/test_decision_query_review.py::test_review_query_hides_what_stands_beside_a_date[date-in-a-path]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[(]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[)-]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[)]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[--]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[-]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_longer_number_that_holds_a_date[.]",
     "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[digit-url]",
     "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-email-underscore]",
     "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-url]",
@@ -20642,6 +20670,7 @@ find = '(?:[ .()-]*(?!""" + _DATE + r""")'
 replace = '(?:[ .()-]*(?!(?!)""" + _DATE + r""")'
 tests = [
     "tests/test_decision_query_review.py::test_review_query_hides_what_stands_beside_a_date[phone-then-date]",
+    "tests/test_decision_query_review.py::test_review_query_keeps_a_dated_query_complete[phone-form]",
     "tests/test_decision_query_review.py::test_review_query_reads_each_side_of_a_date_as_if_no_date_stood_there",
 ]
 recorded = "2026-12-19"
@@ -20664,16 +20693,20 @@ id = "review-query-reads-dates"
 label = "query review reads every date as part of a phone, so a dated query leaves the review queue"
 target = "recall/decision_ledger.py"
 symbol = "_DATE"
-find = '_DATE = _ISO_DATE.pattern'
-replace = '_DATE = r"(?!)" + _ISO_DATE.pattern'
+find = '_DATE = r"(?<!'
+replace = '_DATE = r"(?!)" + r"(?<!'
 tests = [
-    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-datetime]",
     "tests/test_decision_query_review.py::test_review_query_hides_what_stands_beside_a_date[date-then-phone]",
     "tests/test_decision_query_review.py::test_review_query_hides_what_stands_beside_a_date[phone-then-date]",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_stands_beside_a_date[tilde-path-then-datetime]",
     "tests/test_decision_query_review.py::test_review_query_keeps_a_dated_query_complete[count]",
     "tests/test_decision_query_review.py::test_review_query_keeps_a_dated_query_complete[hour]",
+    "tests/test_decision_query_review.py::test_review_query_keeps_a_dated_query_complete[interval]",
+    "tests/test_decision_query_review.py::test_review_query_keeps_a_dated_query_complete[offset]",
     "tests/test_decision_query_review.py::test_review_query_keeps_a_dated_query_complete[parenthesis]",
+    "tests/test_decision_query_review.py::test_review_query_keeps_a_dated_query_complete[phone-form]",
     "tests/test_decision_query_review.py::test_review_query_keeps_a_dated_query_complete[seconds]",
+    "tests/test_decision_query_review.py::test_review_query_keeps_a_dated_query_complete[sentence-end]",
     "tests/test_decision_query_review.py::test_review_query_keeps_a_dated_query_complete[two-dates]",
     "tests/test_decision_query_review.py::test_review_query_reads_each_side_of_a_date_as_if_no_date_stood_there",
     "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[dates]",
@@ -20715,8 +20748,8 @@ find = "_HOME_PATH = re.compile(r\"\"\"(?:~[/\\\\]|/root/)[^\\s<>\"']+\"\"\")"
 replace = '_HOME_PATH = re.compile(r"""(?!)""")'
 tests = [
     "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[root-path-then-phone]",
-    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-datetime]",
     "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-phone]",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_stands_beside_a_date[tilde-path-then-datetime]",
     "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[root]",
     "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-backslash]",
     "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-in-word]",

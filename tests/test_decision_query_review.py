@@ -103,8 +103,7 @@ def test_review_query_redacts_a_home_path(query, redacted):
 @pytest.mark.parametrize(("query", "redacted"), [
     ("notes in ~/calls/555 123.4567 today", "notes in [redacted] today"),
     ("see /root/555 123.4567", "see [redacted]"),
-    ("log ~/runs/2026-12-12 10:30 failed", "log [redacted] 10:30 failed"),
-], ids=["tilde-path-then-phone", "root-path-then-phone", "tilde-path-then-datetime"])
+], ids=["tilde-path-then-phone", "root-path-then-phone"])
 def test_review_query_hides_a_phone_that_starts_inside_a_home_path(query, redacted):
     """The phone `_PERSONAL` reads inside the path's run stays hidden with the path:
     red_proofs.toml#review-query-redacts-tilde-and-root-home-paths"""
@@ -118,7 +117,10 @@ def test_review_query_screens_a_long_run_in_linear_time(run):
     """red_proofs.toml#review-query-finds-emails-in-linear-time,
     red_proofs.toml#review-query-finds-urls-in-linear-time,
     red_proofs.toml#review-query-finds-url-credentials-in-linear-time and
-    red_proofs.toml#review-query-finds-signed-tokens-in-linear-time"""
+    red_proofs.toml#review-query-finds-signed-tokens-in-linear-time.
+    The `dates` case goes red only on the status assertion, under
+    red_proofs.toml#review-query-reads-dates; no ledger row shows the time bound catching a slow
+    date scan."""
     start = time.process_time()
     result = review_query(run)
     elapsed = time.process_time() - start
@@ -202,10 +204,17 @@ def test_review_query_hides_every_character_any_of_its_sources_hides():
 @pytest.mark.parametrize("query", [
     "what changed on 2026-12-12 10:30 in the scheduler", "at 2026-12-12 10:00:00 sharp",
     "from 2026-12-12 2026-12-15", "why did 2026-12-12 12 runs fail", "run (2026-12-12 10:30)",
-], ids=["hour", "seconds", "two-dates", "count", "parenthesis"])
+    "at 2026-12-12 10:30:00-05:00", "at 2026-12-12T10:30:00.123Z", "in 2026-12-12/2026-12-15 10:30",
+    "on 2026-12-12. 10 runs", "call +45 2012-12-12",
+], ids=[
+    "hour", "seconds", "two-dates", "count", "parenthesis", "offset", "instant", "interval", "sentence-end",
+    "phone-form",
+])
 def test_review_query_keeps_a_dated_query_complete(query):
     """red_proofs.toml#review-query-reads-dates and
-    red_proofs.toml#review-query-phone-starts-at-no-date"""
+    red_proofs.toml#review-query-phone-starts-at-no-date.
+    The `instant` case is a control, exempt from the ledger: its output is the same on the code
+    before dates were read."""
     result = review_query(query)
     assert (result["query"], result["query_status"]) == (query, "complete")
 
@@ -213,16 +222,36 @@ def test_review_query_keeps_a_dated_query_complete(query):
 @pytest.mark.parametrize(("query", "redacted"), [
     ("call 555 123 4567 2026-12-12T10:00", "call [redacted] 2026-12-12T10:00"),
     ("on 2026-12-12 555 123 4567 rang", "on 2026-12-12 [redacted] rang"),
-    ("at 2026-12-10.0.0.1", "at [redacted]"),
     ("on 2026-13-12 10:30", "on [redacted]:30"),
     ("read /home/a/2026-12-12 now", "read [redacted] now"),
-], ids=["phone-then-date", "date-then-phone", "address-at-the-day", "no-such-month", "date-in-a-path"])
+    ("log ~/runs/2026-12-12 10:30 failed", "log [redacted] 10:30 failed"),
+], ids=["phone-then-date", "date-then-phone", "no-such-month", "date-in-a-path", "tilde-path-then-datetime"])
 def test_review_query_hides_what_stands_beside_a_date(query, redacted):
     """red_proofs.toml#review-query-steps-over-a-date,
-    red_proofs.toml#review-query-phone-ends-before-a-date and
-    red_proofs.toml#review-query-date-leaves-an-address-hidden"""
+    red_proofs.toml#review-query-phone-ends-before-a-date,
+    red_proofs.toml#review-query-reads-dates,
+    red_proofs.toml#review-query-keeps-its-own-spans and
+    red_proofs.toml#review-query-redacts-tilde-and-root-home-paths.
+    The `no-such-month` case is a control, exempt from the ledger: its output is the same on the
+    code before dates were read."""
     result = review_query(query)
     assert (result["query"], result["query_status"]) == (redacted, "redacted")
+
+
+@pytest.mark.parametrize("joiner", ["-", ".", "(", ")", ")-", "--"])
+def test_review_query_redacts_a_longer_number_that_holds_a_date(joiner):
+    """red_proofs.toml#review-query-date-is-joined-to-nothing-after and
+    red_proofs.toml#review-query-date-is-joined-to-nothing-before"""
+    for number in (f"1985-03-12{joiner}1234", f"4567{joiner}1985-03-12"):
+        result = review_query(f"find {number} now")
+        assert (result["query"], result["query_status"]) == ("find [redacted] now", "redacted"), number
+
+
+@pytest.mark.parametrize("separator", ["/", "_", "+", "\u2010", "\u2011", "\u2013", "\u2212"])
+def test_review_query_reads_no_phone_across_a_character_that_joins_none(separator):
+    """A control, exempt from the ledger: these characters never join a phone, with a date or without."""
+    for number in (f"1985-03-12{separator}1234", f"4567{separator}1985-03-12", f"55512{separator}34567"):
+        assert review_query(f"find {number} now")["query_status"] == "complete", number
 
 
 def test_review_query_reads_each_side_of_a_date_as_if_no_date_stood_there():

@@ -212,11 +212,12 @@ _URL_SCHEME = re.compile(r"""(?<![\w+.-])[\w+.-]++://(?=[^\s<>"'])""")
 _URL_START = re.compile(r"(?i)\b[a-z]")
 _URL_STOP = re.compile(r"""[\s<>"']""")
 _EMAIL = re.compile(r"(?i)(?<![\w.+%-])[\w.+%-]++@(?=([\w.-]+\.[a-z]{2,}))")
-#: A date the source policy's phone rule keeps (owner, 2026-12-19), unless an IPv4 address starts at
-#: its day (`2026-12-10.0.0.1`).
-_DATE = _ISO_DATE.pattern + r"(?!(?:\.\d{1,3}){3}\b)"
+#: A date the source policy's phone rule keeps (owner, 2026-12-19), standing alone: no digit is joined
+#: to it by the dots, dashes or parentheses that join a phone (at most two of them before it, since a
+#: lookbehind has a fixed width), so a longer number that holds a date (`1985-03-12-1234`) stays one.
+_DATE = r"(?<!\d[.()-])(?<!\d[.()-]{2})" + _ISO_DATE.pattern + r"(?![.()-]+\d)"
 #: A date is matched so that the scan steps over it whole, and a phone ends before one: the text on
-#: each side of a date is read as if it stood alone.
+#: each side of a date is read as if a word that no phone can hold stood in the date's place.
 _PERSONAL = re.compile(
     r"""(?ix)(?:(?P<date>""" + _DATE + r""")|\b(?:\d{1,3}\.){3}\d{1,3}\b|"""
     r"""(?<!\w)\+?\(?(?!""" + _DATE + r""")\d(?:[ .()-]*(?!""" + _DATE + r""")\d){9,14}(?!\w)|"""
