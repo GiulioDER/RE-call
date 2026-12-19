@@ -89,8 +89,8 @@ and authentication require PostgreSQL. See [the API](API.md) for trust and retri
 
 ### With PostgreSQL
 
-Install the MCP and local embedding extras, connect to PostgreSQL with pgvector, and run the
-wizard for a calibrated generation:
+Install the MCP and local embedding extras and connect to PostgreSQL with pgvector.
+Then run the guided setup wizard for a calibrated generation:
 
 ```bash
 pip install "recall-rag[fastembed,mcp]"
@@ -98,8 +98,11 @@ recall wizard
 ```
 
 The wizard builds, validates, calibrates and promotes the corpus you install. Use `recall setup`
-for the guided legacy indexing and client registration path. It leaves generation calibration
-and promotion to the wizard. For Docker, headless provisioning and manual migrations, see
+for guided legacy indexing and client registration. It does not calibrate: run `recall wizard`
+to publish a calibration for the generation serving your corpus. The schema follows
+an ordered SQL migration path, and pre-tenancy tables are migrated in place.
+
+For Docker, headless provisioning and manual migrations, see
 [PostgreSQL installation](INSTALLATION.md#guided-postgresql-setup) and [the wizard guide](WIZARD.md).
 For shared production HTTP serving, see [production deployment](PRODUCTION.md) and [authentication](AUTH.md).
 

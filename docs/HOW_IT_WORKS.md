@@ -6,8 +6,10 @@ for changes in a published package, or the [README](../README.md) for a quick st
 ## What is RE-call
 
 RE-call gives agents searchable memory in a local SQLite file or a shared PostgreSQL database.
-It attaches a verdict, confidence and source to retrieval hits. Authored validity windows and
-`supersedes` links control when a memo applies and which version should take precedence.
+It attaches a verdict, confidence and source to retrieval hits. Authored validity windows
+control when a memo applies. Declared supersession makes the current memory win when the
+replacement is in scope and clears the trust gate. The newer memo names the earlier one in
+`supersedes`.
 
 A working trust gate can abstain when no eligible hit clears its threshold. In strict mode, a
 missing, stale or mismatched calibration causes a refusal before search retrieves passages.
