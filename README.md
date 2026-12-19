@@ -4,9 +4,33 @@
   <a href="https://re-call.dev/"><img src="docs/assets/re_call_logo.png" alt="RE-call" width="39" height="39" align="absmiddle"> official site</a>
 </h3>
 
-# RE-call gives your agent a real brain.
+# RE-call | Open-source memory for AI coding agents
 
-Persistent memory for AI coding agents. Open source.
+Save a project decision and find it with its source in a fresh Claude Code, Codex, Hermes, or OpenCode session.
+
+[Memory for AI agents](https://re-call.dev/why.html) · [Local SQLite quickstart](#quickstart)
+
+## Quickstart
+
+```bash
+python -m pip install "recall-rag[fastembed,mcp]>=0.18.0"
+recall setup --lite --memory ./notes
+```
+
+- Two commands. One SQLite file.
+- No Docker, no account, no API key.
+- Need more scale? Use your own PostgreSQL with pgvector. LangChain retrievers are included.
+
+Point setup at an existing folder of Markdown notes. It indexes them into `.recall/memory.db`,
+attempts calibration, and reports what it registered for Claude Code and Codex. Check the
+reported calibration and run the printed doctor command. Restart your client. On Codex, review the
+project trust and hook prompts as applicable.
+
+The default embedder runs on your machine after a one-time model download. If the store cannot certify, strict search refuses to serve trusted evidence.
+
+[Try Lite across two sessions](docs/GETTING_STARTED.md#try-lite-across-two-sessions) with an
+existing decision, a correction and a question your notes leave open.
+[Getting started](docs/GETTING_STARTED.md) covers the other integrations.
 
 <p align="center">
   <a href="https://github.com/GiulioDER/RE-call/actions/workflows/ci.yml"><img src="https://github.com/GiulioDER/RE-call/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -31,28 +55,6 @@ Persistent memory for AI coding agents. Open source.
 - **Hands back the one that answers.**
 - **Says so when nothing matches**, instead of guessing.
 - **One memory, every agent:** Claude Code, Codex, OpenCode and Hermes share one store.
-
-## Quickstart
-
-```bash
-python -m pip install "recall-rag[fastembed,mcp]>=0.18.0"
-recall setup --lite --memory ./notes
-```
-
-- Two commands. One SQLite file.
-- No Docker, no account, no API key.
-- Need more scale? Use your own PostgreSQL with pgvector. LangChain retrievers are included.
-
-Point setup at an existing folder of Markdown notes. It indexes them into `.recall/memory.db`,
-attempts calibration, and reports what it registered for Claude Code and Codex. Check the
-reported calibration and run the printed doctor command. Restart your client. On Codex, review the
-project trust and hook prompts as applicable.
-
-The default embedder runs on your machine after a one-time model download. If the store cannot certify, strict search refuses to serve trusted evidence.
-
-[Try Lite across two sessions](docs/GETTING_STARTED.md#try-lite-across-two-sessions) with an
-existing decision, a correction and a question your notes leave open.
-[Getting started](docs/GETTING_STARTED.md) covers the other integrations.
 
 **Guides for your agent.** How its built-in memory works, where it stops, and how to add RE-call:
 
