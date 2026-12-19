@@ -515,8 +515,17 @@ def predicate_cardinality(fact: AtomicFact) -> PredicateCardinality:
 
 
 def facts_conflict(left: AtomicFact, right: AtomicFact) -> bool:
-    """Whether two facts disagree: one subject, predicate and context, another value, overlapping
-    windows, and not both of one multi-valued cardinality. Two set-valued values (a second email)
+    """Whether two facts disagree: they compete (`facts_compete`) and their values differ as an
+    observation compares them (`values_equal`), so `5432` and `"5432"` agree."""
+    from recall.fact_observations import values_equal  # local: that module imports this one
+
+    return facts_compete(left, right) and not values_equal(left.object, right.object)
+
+
+def facts_compete(left: AtomicFact, right: AtomicFact) -> bool:
+    """Whether one fact may supersede the other: one subject, predicate and context, a value that is
+    not the same JSON, overlapping windows, and not both of one multi-valued cardinality. Two
+    set-valued values (a second email)
     or two events (a second visit) hold at once, so they never contradict each other
     (`predicate_cardinality`). Two that disagree on cardinality do conflict: a fact declaring
     `set` slipped a second value past a single-valued one, both standing and neither contested

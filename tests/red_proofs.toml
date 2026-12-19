@@ -5312,6 +5312,16 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-conflict-reads-a-number-and-its-text-as-two-values"
+label = "a number and the text of that number contest each other"
+target = "recall/provenance_listing.py"
+symbol = "facts_conflict"
+find = "    return facts_compete(left, right) and not values_equal(left.object, right.object)\n"
+replace = "    return facts_compete(left, right)\n"
+tests = ["tests/test_fact_value_spellings.py::test_a_number_and_its_text_are_both_accepted_and_neither_is_contested[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "fact-connection-left-open-when-settings-fail"
 label = "a tenant connection whose settings fail is left open"
 target = "recall/fact_ledger.py"
@@ -8841,6 +8851,16 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-supersession-between-two-spellings-dropped"
+label = "a link from a number to the same number as text supersedes nothing"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._superseding_fact_ids"
+find = "            if event.fact is None or not facts_compete(event.fact, fact):\n"
+replace = "            if event.fact is None or not facts_conflict(event.fact, fact):\n"
+tests = ["tests/test_fact_value_spellings.py::test_one_spelling_can_supersede_the_other[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "fact-supersession-enters-an-unindexed-target"
 label = "entering a successor indexes a superseded fact no assertion carries"
 target = "recall/fact_projection.py"
@@ -8849,6 +8869,16 @@ find = "            for fact_id in target_positions[claim]:\n                if 
 replace = "            for fact_id in target_positions[claim]:\n                indexes[fact_id].enter(claim)\n"
 tests = ["tests/test_fact_supersession_unknown_targets.py::test_a_repeated_and_an_unknown_target_leave_the_known_one_hidden"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "fact-supersession-leaves-the-other-spelling"
+label = "superseding a number leaves the same number as text in force"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._superseding_fact_ids"
+find = "            and any(values_equal(event.fact.object, value) for value in linked)\n"
+replace = "            and any(event.fact.object is value for value in linked)\n"
+tests = ["tests/test_fact_value_spellings.py::test_superseding_one_spelling_supersedes_both[lite]"]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "fact-tools-bind-request-settings-before-worker"
@@ -12444,6 +12474,26 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "key-receipt-compares-with-the-first-value-only"
+label = "the key receipt compares each value with the first one, so a number listed first settles two texts that conflict"
+target = "recall/declared_keys.py"
+symbol = "key_receipt"
+find = "if all(values_equal(*pair) for pair in combinations(values, 2)) else"
+replace = "if all(values_equal(values[0], value) for value in values) else"
+tests = ["tests/test_fact_value_spellings.py::test_a_number_between_two_texts_does_not_settle_them[values0]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "key-receipt-contests-a-number-and-its-text"
+label = "the key receipt calls a number and its text two values"
+target = "recall/declared_keys.py"
+symbol = "key_receipt"
+find = "if all(values_equal(*pair) for pair in combinations(values, 2)) else"
+replace = "if all(left == right for left, right in combinations(values, 2)) else"
+tests = ["tests/test_fact_value_spellings.py::test_the_receipt_of_a_key_written_both_ways_is_current[same]"]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "knowledge-failure-auth-header-grammar"
 label = "the knowledge failure redactor reads authorization headers with a scheme list of its own instead of the security policy's grammar, so a Token, ApiKey or Digest credential, or one after a scheme written with a colon, survives"
 target = "recall_hooks/knowledge_failure.py"
@@ -15985,6 +16035,18 @@ tests = ["tests/test_fact_probes.py::test_the_deadline_holds_while_a_grandchild_
 recorded = "2026-12-16"
 
 [[proof]]
+id = "probe-digest-holds-the-default-encoding"
+label = "the default encoding changes the digest of every probe registered before it"
+target = "recall/fact_probes.py"
+symbol = "Probe.definition_sha256"
+find = "        if self.encoding == ENCODINGS[0]:\n"
+replace = "        if not self.encoding:\n"
+tests = [
+    "tests/test_fact_probes.py::test_the_default_encoding_leaves_a_probes_digest_as_it_was",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "probe-file-opens-a-fifo"
 label = "a file probe opens whatever its path names"
 target = "recall/fact_probes.py"
@@ -16069,13 +16131,18 @@ recorded = "2026-12-16"
 
 [[proof]]
 id = "probe-output-bom-kept"
-label = "a leading byte order mark is part of the probed text"
+label = "a leading byte order mark stays in the value"
 target = "recall/fact_probes.py"
 symbol = "parse"
-find = "output.decode(\"utf-8-sig\")"
-replace = "output.decode(\"utf-8\")"
-tests = ["tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[exact]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[regex]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[number]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[json_pointer]", "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[second-mark]"]
-recorded = "2026-12-16"
+find = ".removeprefix(\"\\ufeff\")"
+replace = ""
+tests = [
+    "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[exact]",
+    "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[regex]",
+    "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[number]",
+    "tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_part_of_the_output[json_pointer]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "probe-output-cap-excludes-itself"
@@ -16098,14 +16165,39 @@ tests = ["tests/test_fact_probes.py::test_one_leading_byte_order_mark_is_not_par
 recorded = "2026-12-16"
 
 [[proof]]
-id = "probe-output-nul-separated-refused"
-label = "any NUL in probe output is taken for UTF-16"
+id = "probe-output-nul-read-by-default"
+label = "text in UTF-16 is read as UTF-8, one digit of its number"
 target = "recall/fact_probes.py"
 symbol = "parse"
-find = "    if parity or re.search(rb\"(?:[^\\0]\\0){3}|(?:\\0[^\\0]){3}\", folded):\n"
-replace = "    if 0 in output:\n"
-tests = ["tests/test_fact_probes.py::test_a_pattern_reads_a_field_of_nul_separated_output[command-line]", "tests/test_fact_probes.py::test_a_pattern_reads_a_field_of_nul_separated_output[short-fields]", "tests/test_fact_probes.py::test_a_pattern_reads_a_field_of_nul_separated_output[empty-first-field]"]
-recorded = "2026-12-16"
+find = "    if \"\\0\" in text and probe.encoding != \"nul-separated\":\n"
+replace = "    if \"\\0\" in text and probe.encoding == \"utf-16-le\":\n"
+tests = [
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[number-utf-16-le]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[number-utf-16-be]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[number-utf-32-le]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[number-windows-text-stream]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[number-nul-separated]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[exact-utf-16-le]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[exact-utf-16-be]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[exact-utf-32-le]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[exact-windows-text-stream]",
+    "tests/test_fact_probes.py::test_output_that_holds_a_nul_is_refused_by_default[exact-nul-separated]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "probe-output-nul-separated-refused"
+label = "a probe that declares NUL separated output is refused it"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    if \"\\0\" in text and probe.encoding != \"nul-separated\":\n"
+replace = "    if \"\\0\" in text:\n"
+tests = [
+    "tests/test_fact_probes.py::test_a_nul_separated_probe_reads_a_field[command-line]",
+    "tests/test_fact_probes.py::test_a_nul_separated_probe_reads_a_field[one-character-fields]",
+    "tests/test_fact_probes.py::test_a_nul_separated_probe_reads_a_field[empty-first-field]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "probe-output-read-whole"
@@ -16118,102 +16210,43 @@ tests = ["tests/test_fact_probes.py::test_an_oversized_command_is_stopped_at_the
 recorded = "2026-12-16"
 
 [[proof]]
-id = "probe-output-utf16-big-endian-newline-read"
-label = "one big-endian UTF-16 character before a CR LF is read as UTF-8"
+id = "probe-output-utf16-mark-kept"
+label = "a UTF-16 byte order mark stays in the value"
 target = "recall/fact_probes.py"
 symbol = "parse"
-find = ".replace(b\"\\0\\r\\n\", b\"\\0\\n\")"
+find = ".removeprefix(\"\\ufeff\")"
 replace = ""
-tests = ["tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[digit-first-utf-16-be]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf16-big-endian-read"
-label = "short big-endian UTF-16 output is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "parse"
-find = "    parity = folded and len(folded) % 2 == 0 and not (any(folded[1::2]) and any(folded[::2]))\n"
-replace = "    parity = folded and len(folded) % 2 == 0 and not any(folded[1::2])\n"
-tests = ["tests/test_fact_probes.py::test_utf_16_without_a_mark_is_refused[short-utf-16-be]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf16-big-endian-wide-read"
-label = "big-endian UTF-16 with a wide character is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "parse"
-find = "|(?:\\0[^\\0]){3}\""
-replace = "\""
-tests = ["tests/test_fact_probes.py::test_utf_16_with_a_wide_character_is_refused[wide-last-utf-16-be]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf16-little-endian-newline-read"
-label = "one little-endian UTF-16 character after a CR LF is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "parse"
-find = ".replace(b\"\\r\\n\\0\", b\"\\n\\0\")"
-replace = ""
-tests = ["tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[digit-last-utf-16-le]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf16-little-endian-read"
-label = "short little-endian UTF-16 output is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "parse"
-find = "    parity = folded and len(folded) % 2 == 0 and not (any(folded[1::2]) and any(folded[::2]))\n"
-replace = "    parity = folded and len(folded) % 2 == 0 and not any(folded[::2])\n"
-tests = ["tests/test_fact_probes.py::test_utf_16_without_a_mark_is_refused[short-utf-16-le]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf16-little-endian-wide-read"
-label = "little-endian UTF-16 with a wide character is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "parse"
-find = "rb\"(?:[^\\0]\\0){3}|"
-replace = "rb\""
-tests = ["tests/test_fact_probes.py::test_utf_16_with_a_wide_character_is_refused[wide-first-utf-16-le]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf16-newline-read"
-label = "UTF-16 with CR LF for an LF byte is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "parse"
-find = "    folded = output.replace(b\"\\r\\n\\0\", b\"\\n\\0\").replace(b\"\\0\\r\\n\", b\"\\0\\n\")\n"
-replace = "    folded = output\n"
-tests = ["tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[newline-last-utf-16-le]", "tests/test_fact_probes.py::test_utf_16_through_a_windows_text_stream_is_refused[newline-first-utf-16-be]"]
-recorded = "2026-12-16"
-
-[[proof]]
-id = "probe-output-utf32-big-endian-read"
-label = "big-endian UTF-32 with a wide character is read as UTF-8"
-target = "recall/fact_probes.py"
-symbol = "_reads_as_utf_32"
-find = "(\"utf-32-le\", \"utf-32-be\")"
-replace = "(\"utf-32-le\",)"
 tests = [
-    "tests/test_fact_probes.py::test_utf_32_with_a_wide_character_is_refused[wide-last-utf-32-be]",
-    "tests/test_fact_probes.py::test_utf_32_with_a_wide_character_is_refused[wide-first-utf-32-be]",
-    "tests/test_fact_probes.py::test_utf_32_with_a_wide_character_is_refused[line-utf-32-be]",
+    "tests/test_fact_probes.py::test_a_utf_16_probe_reads_its_output_whole[exact-mark]",
 ]
-recorded = "2026-12-18"
+recorded = "2026-12-19"
 
 [[proof]]
-id = "probe-output-utf32-little-endian-read"
-label = "little-endian UTF-32 with a wide character is read as UTF-8"
+id = "probe-output-utf16-nul-read"
+label = "a UTF-16 probe reads UTF-32 output"
 target = "recall/fact_probes.py"
-symbol = "_reads_as_utf_32"
-find = "(\"utf-32-le\", \"utf-32-be\")"
-replace = "(\"utf-32-be\",)"
+symbol = "parse"
+find = "    if \"\\0\" in text and probe.encoding != \"nul-separated\":\n"
+replace = "    if \"\\0\" in text and probe.encoding == \"utf-8\":\n"
 tests = [
-    "tests/test_fact_probes.py::test_utf_32_with_a_wide_character_is_refused[wide-last-utf-32-le]",
-    "tests/test_fact_probes.py::test_utf_32_with_a_wide_character_is_refused[wide-first-utf-32-le]",
-    "tests/test_fact_probes.py::test_utf_32_with_a_wide_character_is_refused[line-utf-32-le]",
+    "tests/test_fact_probes.py::test_a_utf_16_probe_refuses_other_output[utf-32]",
 ]
-recorded = "2026-12-18"
+recorded = "2026-12-19"
+
+[[proof]]
+id = "probe-output-utf16-setting-ignored"
+label = "a UTF-16 probe decodes its output as UTF-8"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "\"utf-16-le\" if probe.encoding == \"utf-16-le\" else \"utf-8\""
+replace = "\"utf-8\""
+tests = [
+    "tests/test_fact_probes.py::test_a_utf_16_probe_reads_its_output_whole[number-no-mark]",
+    "tests/test_fact_probes.py::test_a_utf_16_probe_reads_its_output_whole[number-mark]",
+    "tests/test_fact_probes.py::test_a_utf_16_probe_reads_its_output_whole[exact-no-mark]",
+    "tests/test_fact_probes.py::test_a_utf_16_probe_reads_its_output_whole[exact-mark]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "probe-pattern-child-imports-the-server"
@@ -16305,6 +16338,19 @@ replace = "    if False:\n"
 tests = ["tests/test_fact_probes.py::test_a_malformed_registry_is_refused_whole[nul]"]
 expect = "did-not-raise"
 recorded = "2026-12-16"
+
+[[proof]]
+id = "probe-registry-unknown-encoding-accepted"
+label = "a registry entry with an unknown encoding loads"
+target = "recall/fact_probes.py"
+symbol = "_check"
+find = "    if probe.encoding not in ENCODINGS:\n"
+replace = "    if probe.encoding is None:\n"
+tests = [
+    "tests/test_fact_probes.py::test_a_malformed_registry_is_refused_whole[encoding]",
+    "tests/test_fact_probes.py::test_a_malformed_registry_is_refused_whole[encoding-empty]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "probe-registry-validates-before-coercion"

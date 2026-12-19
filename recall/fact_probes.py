@@ -34,6 +34,7 @@ command touching them makes forging visible and harder; it is not a security bou
     parser = "number"                  # exact | regex | number | json_pointer
     pattern = "(\\d+)"                 # regex and number only: exactly one capture group
     # pointer = "/port"                # json_pointer only
+    encoding = "utf-8"                 # optional: utf-8 (the default) | utf-16-le | nul-separated
     ttl_seconds = 86400                # optional, at most 1000 years: when an observation stops judging new claims
 
 An entry that holds a setting its kind or its parser does not use is refused, also when the
@@ -101,9 +102,11 @@ PROBE_MAX_TTL_S = 1000 * 365 * 86_400
 PROBE_MAX_DIGITS = 4300
 PARSERS = ("exact", "regex", "number", "json_pointer")
 KINDS = ("command", "file")
+#: How a probe's output is read: text, or UTF-8 fields with a NUL between them.
+ENCODINGS = ("utf-8", "utf-16-le", "nul-separated")
 _FIELDS = {
     "id", "tenant", "namespace", "subject", "predicate", "context", "kind", "argv", "path",
-    "parser", "pattern", "pointer", "ttl_seconds",
+    "parser", "pattern", "pointer", "encoding", "ttl_seconds",
 }
 #: The kinds or the parsers that use each setting; an entry that holds one otherwise is refused.
 _SETTING_USERS: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -141,12 +144,17 @@ class Probe:
     pattern: str = ""
     pointer: str = ""
     ttl_seconds: int | None = None
+    encoding: str = ENCODINGS[0]
 
     @property
     def definition_sha256(self) -> str:
         """The sha256 of the probe as registered: kept on each observation it makes, so an
-        observation shows when the registry entry behind it changed."""
-        return output_digest(canonical_json(asdict(self)).encode("utf-8"))
+        observation shows when the registry entry behind it changed. The default `encoding` is left
+        out, so an entry from before the setting existed keeps its digest."""
+        definition = asdict(self)
+        if self.encoding == ENCODINGS[0]:
+            del definition["encoding"]
+        return output_digest(canonical_json(definition).encode("utf-8"))
 
     @property
     def method(self) -> str:
@@ -193,7 +201,7 @@ def _probe(entry: object) -> Probe:
     argv = entry.get("argv", [])
     if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
         raise ProbeError(f"probe {entry['id']!r}: argv must be a list of strings")
-    for name in ("path", "pattern", "pointer"):
+    for name in ("path", "pattern", "pointer", "encoding"):
         if not isinstance(entry.get(name, ""), str):
             raise ProbeError(f"probe {entry['id']!r}: {name} must be a string")
     probe = Probe(
@@ -201,7 +209,7 @@ def _probe(entry: object) -> Probe:
         subject=entry["subject"], predicate=entry["predicate"], kind=entry["kind"],
         parser=entry["parser"], context=context, argv=tuple(argv), path=entry.get("path", ""),
         pattern=entry.get("pattern", ""), pointer=entry.get("pointer", ""),
-        ttl_seconds=entry.get("ttl_seconds"),
+        ttl_seconds=entry.get("ttl_seconds"), encoding=entry.get("encoding", ENCODINGS[0]),
     )
     _check(probe, entry.keys())
     return probe
@@ -214,6 +222,8 @@ def _check(probe: Probe, held: Collection[str]) -> None:
         raise ProbeError(f"probe {name!r}: kind must be one of {KINDS}")
     if probe.parser not in PARSERS:
         raise ProbeError(f"probe {name!r}: parser must be one of {PARSERS}")
+    if probe.encoding not in ENCODINGS:
+        raise ProbeError(f"probe {name!r}: encoding must be one of {ENCODINGS}")
     for setting, (chooser, users) in _SETTING_USERS.items():
         choice = getattr(probe, chooser)
         if setting in held and choice not in users:
@@ -426,22 +436,19 @@ def _own_tree(process: subprocess.Popen[bytes]) -> Callable[[], None]:
 def parse(probe: Probe, output: bytes) -> Any:
     """The value the probe's parser reads from `output`; a probe that reads none raises.
 
-    `output` is UTF-8, less one leading byte order mark. UTF-16 without a mark can decode here to
-    wrong text; it is refused when every character is ASCII or three ASCII characters other than
-    NUL stand in a row, also after a Windows text stream changed its line ends. NUL separated
-    output with one character fields can have the same bytes, and is then refused too. Output that
-    reads as UTF-32 is refused.
+    `output` is read in the probe's `encoding`, less one leading byte order mark. Any NUL is refused
+    but between the fields a `nul-separated` probe says it has: UTF-16 and UTF-32 text decodes as
+    UTF-8 with a NUL beside each ASCII character, so a pattern would take one digit for the number.
     """
-    folded = output.replace(b"\r\n\0", b"\n\0").replace(b"\0\r\n", b"\0\n")
-    parity = folded and len(folded) % 2 == 0 and not (any(folded[1::2]) and any(folded[::2]))
-    if parity or re.search(rb"(?:[^\0]\0){3}|(?:\0[^\0]){3}", folded):
-        raise ProbeError(f"probe {probe.id!r}: NUL bytes alternate with text, as in UTF-16, not UTF-8")
-    if folded and _reads_as_utf_32(folded):
-        raise ProbeError(f"probe {probe.id!r}: output is UTF-32, not UTF-8")
     try:
-        text = output.decode("utf-8-sig")
+        text = output.decode("utf-16-le" if probe.encoding == "utf-16-le" else "utf-8").removeprefix("\ufeff")
     except UnicodeDecodeError as exc:
-        raise ProbeError(f"probe {probe.id!r}: output is not UTF-8") from exc
+        raise ProbeError(f"probe {probe.id!r}: output is not {probe.encoding}") from exc
+    if "\0" in text and probe.encoding != "nul-separated":
+        raise ProbeError(
+            f"probe {probe.id!r}: output holds a NUL, so it is not {probe.encoding} text;"
+            f" set the probe's encoding, one of {ENCODINGS}"
+        )
     if probe.parser == "exact":
         return text.strip()
     if probe.parser == "json_pointer":
@@ -464,15 +471,6 @@ def parse(probe: Probe, output: bytes) -> Any:
         return int(number)
     as_float = float(number)
     return as_float if Decimal(str(as_float)) == number else str(number)
-
-
-def _reads_as_utf_32(output: bytes) -> bool:
-    """Whether `output` is UTF-32 in either byte order: one byte of every four is NUL at a fixed place."""
-    for encoding in ("utf-32-le", "utf-32-be"):
-        with contextlib.suppress(UnicodeDecodeError):
-            output.decode(encoding)
-            return True
-    return False
 
 
 def _first_group(probe: Probe, text: str) -> str | None:

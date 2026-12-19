@@ -121,11 +121,12 @@ from recall.provenance_listing import (
     PredicateCardinality as PredicateCardinality,
     DEFAULT_PREDICATE_CARDINALITY as DEFAULT_PREDICATE_CARDINALITY,
     predicate_cardinality as predicate_cardinality,
+    facts_compete as facts_compete,
     facts_conflict as facts_conflict,
     project_current as project_current,
 )
 
-from recall.fact_observations import Observation, contradiction, refuted_ids
+from recall.fact_observations import Observation, contradiction, refuted_ids, values_equal
 
 #: The writer and policy version of the events the stated path appends.
 STATED_WRITER = "recall_stated"
@@ -735,12 +736,13 @@ class ProvenanceController:
         current: Sequence[FactEvent],
         support: Mapping[str, Sequence[EvidenceCard]] | None = None,
     ) -> tuple[str, ...]:
-        """The facts in `current` that `fact` contradicts and `cards` link to. A link may name any
+        """The facts in `current` that `fact` competes with and `cards` link to, and those that hold
+        a linked one's value written another way (`5432`, `"5432"`). A link may name any
         card of any live application of the old fact (`support`, `assertion_cards`), not only the
         APPLIED event's: a memo that states the fact through a DUPLICATE is one of its sources."""
         old_ids: list[str] = []
         for event in current:
-            if event.fact is None or not facts_conflict(event.fact, fact):
+            if event.fact is None or not facts_compete(event.fact, fact):
                 continue
             if event.fact_id in old_ids:
                 continue
@@ -759,6 +761,13 @@ class ProvenanceController:
             )
             if allowed and event.fact_id is not None:
                 old_ids.append(event.fact_id)
+        linked = [event.fact.object for event in current if event.fact and event.fact_id in old_ids]
+        old_ids.extend(dict.fromkeys(
+            event.fact_id for event in current
+            if event.fact and event.fact_id and event.fact_id not in old_ids
+            and facts_compete(event.fact, fact)
+            and any(values_equal(event.fact.object, value) for value in linked)
+        ))
         return tuple(old_ids)
 
     def _current(self, instant: datetime) -> tuple[FactEvent, ...]:
@@ -1030,7 +1039,7 @@ class ProvenanceController:
         conflicts = tuple(
             event
             for event in in_force.candidates
-            if event.fact and facts_conflict(event.fact, request.claim) and index.overlaps(event, request.claim)
+            if event.fact and facts_compete(event.fact, request.claim) and index.overlaps(event, request.claim)
         )
         supersedes = self._superseding_fact_ids(
             request.claim, cards, conflicts,
@@ -1048,7 +1057,8 @@ class ProvenanceController:
             if in_force.history is not None
             else tuple(
                 event for event in conflicts
-                if event.fact_id not in supersedes and event.fact_id not in in_force.refuted
+                if event.fact and facts_conflict(event.fact, request.claim)
+                and event.fact_id not in supersedes and event.fact_id not in in_force.refuted
             )
         )
         if unsettled:
