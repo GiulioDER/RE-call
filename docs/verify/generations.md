@@ -12,7 +12,7 @@ Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
 python -m recall.cli generation --help >/dev/null
-python -m pytest -q tests/test_runtime_route.py tests/test_generation_provenance.py tests/test_promotion_manifest.py
+python -m pytest -q tests/test_runtime_route.py tests/test_generation_provenance.py tests/test_promotion_manifest.py tests/test_generation_state_changes.py
 ```
 
 ## Evidence

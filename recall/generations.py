@@ -145,6 +145,9 @@ class GenerationManager(
         #: state (`recall.stated_facts`); 0 when stating is off; -1 when recording failed (the next
         #: activation retries, since nothing was appended for the facts it missed).
         self.last_stated_facts = 0
+        #: How many memos the last promote or rollback added, removed, changed or left alone
+        #: (the `counts` of `recall.generation_state_changes`); None when recording them failed.
+        self.last_state_changes: dict[str, int] | None = {}
         #: Records the last successful promotion committed for memos the outgoing generation held
         #: and the promoted one leaves out (`_record_omitted_supersession`).
         self.last_omitted_records = 0
@@ -700,6 +703,7 @@ class GenerationManager(
         # After the commit, best effort, as `gc` retracts: the activation is what serves the memos,
         # and recording what they state must never undo or fail it.
         self.last_stated_facts = self._record_stated_facts_after_activation(generation_id)
+        self.last_state_changes = self._record_state_changes_after_activation(generation_id, active)
 
     def _record_omitted_supersession(
         self, conn: psycopg.Connection, outgoing: str | None, incoming: str
@@ -800,6 +804,7 @@ class GenerationManager(
         # After the commit, as promote does: the rolled back generation's memos may state facts no
         # event records yet (it was built before stating was on, or under another rule).
         self.last_stated_facts = self._record_stated_facts_after_activation(previous)
+        self.last_state_changes = self._record_state_changes_after_activation(previous, active)
         return previous
 
     def record_stated_facts(
@@ -832,6 +837,25 @@ class GenerationManager(
         except Exception:  # BROAD-CATCH: error-translation  # counted, retried by the next activation
             _log.exception("recording the stated facts of %r failed for %r", generation_id, self.tenant_id)
             return -1
+
+    def _record_state_changes_after_activation(
+        self, generation_id: str, outgoing_id: str | None
+    ) -> dict[str, int] | None:
+        """Append what activating `generation_id` over `outgoing_id` changed; its counts, or None."""
+        from recall.generation_state_changes import STATE_CHANGES_EVENT, state_changes
+
+        try:
+            with self._connect() as conn:
+                incoming = self._require_generation(conn, generation_id)
+                outgoing = self._require_generation(conn, outgoing_id) if outgoing_id else None
+                payload = state_changes(conn, self._dsn, incoming, outgoing)
+                self._audit(conn, STATE_CHANGES_EVENT, generation_id=generation_id, payload=payload)
+        except Exception:  # BROAD-CATCH: error-translation  # the activation already serves
+            _log.exception(
+                "recording the state changes of %r failed for %r", generation_id, self.tenant_id
+            )
+            return None
+        return dict(payload["counts"])
 
     def active_generation_id(self) -> str:
         with self._connect() as conn:

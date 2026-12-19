@@ -86,6 +86,34 @@ Promotion updates active and previous pointers in one transaction. Searches pin 
 for the whole retrieval operation, so a concurrent promotion or rollback cannot mix generations.
 Rollback atomically restores the previous ready generation.
 
+### What an activation changed
+
+After a promotion or a rollback commits, RE-call compares the generation it activated with the one it
+replaced and appends one `generation_state_changes` event to `recall_audit_events`. The command prints
+its counts: memos added, removed, with another state (for example `current` to `superseded`), with the
+same state and other content, and unchanged.
+
+The payload's `changes` list holds up to 1,000 memos; `changes_omitted` counts the rest. Each entry
+has the state before and after, and a content id before and after that stays the same while the
+memo's file does, its dates and links included. It names the memo by `source_id`, a digest of its source
+URI, never by its path, and holds no text. `pipeline_changed` is true when the two generations were
+built by different pipelines, which changes every content id.
+
+The replaced generation is read as of its own activation, so a memo that expired since then is listed
+too. Both generations are read when the event is written, so an erasure or a supersession recorded
+between the two activations counts on both sides and is not listed as a change. A comparison that
+fails is logged and leaves the activation in place. The lite store has no generations and records no
+such event.
+
+To read the last refreshes of a tenant:
+
+```sql
+SELECT created_at, generation_id, payload->'counts'
+FROM recall_audit_events
+WHERE tenant_id = 'acme' AND event_type = 'generation_state_changes'
+ORDER BY created_at DESC LIMIT 20;
+```
+
 Generation-bound calibration artifacts are documented in [CALIBRATION.md](CALIBRATION.md).
 
 The registered multimodal profile is a separate physical specialist. Its generation and calibration

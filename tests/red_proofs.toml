@@ -10538,6 +10538,32 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "generation-cmd-promote-skips-state-changes"
+label = "a promote does not print what it changed"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
+symbol = "_cmd_promote"
+find = "args.tenant, args.generation_id)\n    _report_state_changes(manager.last_state_changes)\n"
+replace = "args.tenant, args.generation_id)\n"
+tests = [
+    "tests/test_generation_cmd_output.py::test_an_activation_prints_what_it_changed[recorded-promote]",
+    "tests/test_generation_cmd_output.py::test_an_activation_prints_what_it_changed[failed-promote]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "generation-cmd-rollback-skips-state-changes"
+label = "a rollback does not print what it changed"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
+symbol = "_cmd_rollback"
+find = "args.tenant, restored)\n    _report_state_changes(manager.last_state_changes)\n"
+replace = "args.tenant, restored)\n"
+tests = [
+    "tests/test_generation_cmd_output.py::test_an_activation_prints_what_it_changed[recorded-rollback]",
+    "tests/test_generation_cmd_output.py::test_an_activation_prints_what_it_changed[failed-rollback]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "generation-cmd-rollback-skips-stated-facts"
 label = "a rollback does not report what recording the stated facts did"
 target = "recall/cli_commands/generation_lifecycle_cmd.py"
@@ -16846,6 +16872,18 @@ db = true
 recorded = "2026-12-01"
 
 [[proof]]
+id = "promote-records-state-changes"
+label = "a promote records nothing of what it changed"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = "        self.last_state_changes = self._record_state_changes_after_activation(generation_id, active)\n"
+replace = ""
+tests = [
+    "tests/test_generation_state_changes.py::test_a_refresh_records_what_it_changed_without_names_or_text",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "promote-serves-without-rescue-artifact"
 label = "a certified promotion serves a generation whose rescue artifact is missing"
 target = "recall/generations.py"
@@ -21257,6 +21295,18 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "rollback-records-state-changes"
+label = "a rollback records nothing of what it changed"
+target = "recall/generations.py"
+symbol = "GenerationManager.rollback"
+find = "        self.last_state_changes = self._record_state_changes_after_activation(previous, active)\n"
+replace = ""
+tests = [
+    "tests/test_generation_state_changes.py::test_a_rollback_records_what_it_changed_back",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "rollback-restores-without-building"
 label = "a rollback restores its target without building the rescue first"
 target = "recall/generation_promotion.py"
@@ -23829,6 +23879,90 @@ find = "    age = now - newest_indexed_at\n    if now.tzinfo is newest_indexed_a
 replace = "    age = now - newest_indexed_at\n"
 tests = ["tests/test_guards.py::test_staleness_uses_elapsed_time_during_clock_change"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "state-changes-content-is-not-what-others-say"
+label = "a superseded memo counts as changed content when its chain of successors grows"
+target = "recall/generation_state_changes.py"
+symbol = "content_id"
+find = "canonical_sha256(record.chunk_ids)"
+replace = "canonical_sha256((record.chunk_ids, record.successor_chain))"
+tests = [
+    "tests/test_generation_state_changes.py::test_a_longer_chain_of_successors_is_no_change_of_content",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "state-changes-failure-keeps-the-activation"
+label = "a failed comparison raises out of a promote that already serves"
+target = "recall/generations.py"
+symbol = "GenerationManager._record_state_changes_after_activation"
+find = "                \"recording the state changes of %r failed for %r\", generation_id, self.tenant_id\n            )\n            return None\n"
+replace = "                \"recording the state changes of %r failed for %r\", generation_id, self.tenant_id\n            )\n            raise\n"
+tests = [
+    "tests/test_generation_state_changes.py::test_a_failed_comparison_leaves_the_activation_standing",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "state-changes-key-memos-by-uri"
+label = "memos are compared by a path that moves with the manifest's common directory"
+target = "recall/generation_state_changes.py"
+symbol = "_records"
+find = "uris = _uri_by_file(conn, generation)"
+replace = "uris: dict[str, str] = {}"
+tests = [
+    "tests/test_generation_state_changes.py::test_a_memo_added_in_a_new_folder_renames_no_other_memo",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "state-changes-list-is-bounded"
+label = "one event lists every changed memo of a tenant"
+target = "recall/generation_state_changes.py"
+symbol = "compare_states"
+find = " and len(changes) < limit"
+replace = ""
+tests = [
+    "tests/test_generation_state_changes.py::test_an_event_lists_a_bounded_number_of_changes_and_counts_them_all",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "state-changes-name-a-new-pipeline"
+label = "an event does not say the two generations had different pipelines"
+target = "recall/generation_state_changes.py"
+symbol = "state_changes"
+find = "outgoing.pipeline_fingerprint != incoming.pipeline_fingerprint"
+replace = "False"
+tests = [
+    "tests/test_generation_state_changes.py::test_another_pipeline_is_named_as_the_cause",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "state-changes-name-no-source"
+label = "an event holds the memo's path"
+target = "recall/generation_state_changes.py"
+symbol = "compare_states"
+find = "\"source_id\": source_id(source)"
+replace = "\"source_id\": source"
+tests = [
+    "tests/test_generation_state_changes.py::test_a_refresh_records_what_it_changed_without_names_or_text",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "state-changes-read-the-outgoing-at-its-activation"
+label = "both generations are read as of now, so a memo that expired between them is not a change"
+target = "recall/generation_state_changes.py"
+symbol = "_records"
+find = "project_current_state(store, as_of=generation.activated_at)"
+replace = "project_current_state(store)"
+tests = [
+    "tests/test_generation_state_changes.py::test_a_memo_that_expired_since_the_last_activation_is_a_state_change",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "stated-fact-return-forgets-a-value-gc-took"

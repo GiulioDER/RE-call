@@ -116,6 +116,16 @@ def _report_stated_facts(count: int, tenant: str, generation_id: str) -> None:
         )
 
 
+def _report_state_changes(counts: dict[str, int] | None) -> None:
+    if counts is None:
+        print("WARNING: recording what this activation changed failed; the log says why")
+    elif counts:
+        print(
+            "state changes: "
+            + ", ".join(f"{count} {name.replace('_', ' ')}" for name, count in counts.items())
+        )
+
+
 def _cmd_list(args: argparse.Namespace, manager: GenerationManager) -> None:
     holds = manager.holds()
     for generation in manager.list_generations():
@@ -161,6 +171,7 @@ def _cmd_rollback(
         print(f"atomic rescue: {built}")
     print(f"active generation: {restored}")
     _report_stated_facts(manager.last_stated_facts, args.tenant, restored)
+    _report_state_changes(manager.last_state_changes)
 
 
 def _cmd_stated_facts(args: argparse.Namespace, manager: GenerationManager) -> None:
@@ -217,6 +228,7 @@ def _cmd_promote(
         print(f"atomic rescue: {built}")
     print(f"active generation: {args.generation_id}")
     _report_stated_facts(manager.last_stated_facts, args.tenant, args.generation_id)
+    _report_state_changes(manager.last_state_changes)
 
 
 def _cmd_abandon(args: argparse.Namespace, manager: GenerationManager) -> None:

@@ -32,6 +32,7 @@ class _Manager:
         self.dsn, self.tenant_id = dsn, tenant
         self.environment = "development"
         self.last_stated_facts = 0
+        self.last_state_changes: dict[str, int] | None = {}
         self.last_gc_facts_retracted = _Manager.retracted
         self.calls: list[str] = []
         _Manager.instances.append(self)
@@ -238,6 +239,34 @@ def test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts(
         ("promote", "gen_new", "embedder:hashing", True),
         ("rollback", "embedder:hashing"),
     ]
+
+
+@pytest.mark.parametrize("command", ["promote", "rollback"])
+@pytest.mark.parametrize(
+    ("counts", "line"),
+    [
+        ({"added": 2, "state_changed": 1}, "state changes: 2 added, 1 state changed"),
+        (None, "WARNING: recording what this activation changed failed; the log says why"),
+    ],
+    ids=["recorded", "failed"],
+)
+def test_an_activation_prints_what_it_changed(command, counts, line, monkeypatch, capsys) -> None:
+    """Red proof: red_proofs.toml#generation-cmd-promote-skips-state-changes and
+    red_proofs.toml#generation-cmd-rollback-skips-state-changes."""
+    import recall.generation_promotion as promotion
+
+    def promote(manager, generation_id, embedder, *, unsafe_development, on_step):  # noqa: ANN001, ANN202 (a double of the promotion module's signature)
+        manager.last_state_changes = counts
+        return None
+
+    def rollback(manager, embedder, *, on_step):  # noqa: ANN001, ANN202 (a double of the promotion module's signature)
+        manager.last_state_changes = counts
+        return "gen_previous", None
+
+    monkeypatch.setattr(promotion, "promote", promote)
+    monkeypatch.setattr(promotion, "rollback", rollback)
+    output = _run(capsys, command, generation_id="gen_new", unsafe_development_promotion=False)
+    assert output.splitlines()[-1] == line
 
 
 @pytest.mark.parametrize("command", ["promote", "rollback"])
