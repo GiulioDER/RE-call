@@ -807,7 +807,7 @@ Check a typed fact against a value a registered probe measured, on the serving h
 - **Kind:** command-and-tool
 - **Entry points:** `recall observations`, `recall observe`, `recall_observe_fact`
 - **Files:** `recall/fact_observations.py`, `recall/fact_probes.py`, `recall/fact_probe_pattern.py`, `recall/cli_commands/observations_cmd.py`, `recall_mcp/server_facts.py#async def recall_observe_fact`
-- **Tests:** `tests/test_fact_observations*.py`, `tests/test_fact_probes.py`, `tests/test_lite_cli_observations.py`
+- **Tests:** `tests/test_fact_observations*.py`, `tests/test_fact_observation_erasure.py`, `tests/test_fact_probes.py`, `tests/test_lite_cli_observations.py`
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/fact-observations.md`](../docs/verify/fact-observations.md)
 - **Change also:** the command-and-tool recipe, and `docs/verify/fact-observations.md`, `docs/PROVENANCE_CONTROLLER.md`, `recall/migrations/sql/0037_fact_observations.sql`

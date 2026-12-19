@@ -52,7 +52,7 @@ def _register_wizard(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         "wizard creates) or dsn (an existing database). Optional: project; project_root, the "
         "project whose MCP client config gets the servers (without it none is registered); and, "
         "with dsn only, migration_dsn (defaults to dsn), serving_role, which is required when dsn "
-        "and migration_dsn authenticate as different roles, because no migration emits a GRANT, "
+        "and migration_dsn authenticate as different roles, because no migration emits a GRANT to a serving role, "
         "and fact_write_dsn.",
     )
     p_wizard.add_argument(

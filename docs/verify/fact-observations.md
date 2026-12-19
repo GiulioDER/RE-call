@@ -16,6 +16,9 @@ before it expires is refused.
 - `successor`: the measured value is applied with no supersession link.
 - `remove`: `recall observations remove <id>` takes an observation back and restores what it
   refuted.
+- `erase`: `recall provenance erase --yes` takes the value and the output hash out of every
+  observation that measured a value it erases, and reports `observations_redacted`. What such an
+  observation refuted is still refused.
 - `local`: `recall observe <id>` runs a probe of `~/.recall/probes.toml` on the workstation and
   prints a signed observation; `recall_observe_fact(signed=...)` records it as `captured-local`
   once the signature verifies, and refuses an edited, stale, replayed or other-tenant text.
@@ -36,7 +39,7 @@ Run from the checkout root; the block exits 0 when the feature works.
 ```verify
 python -m recall.cli observations --help >/dev/null
 python -m recall.cli observe --help >/dev/null
-python -m pytest -q tests/test_fact_observations.py tests/test_fact_probes.py tests/test_fact_observations_lite_mcp.py tests/test_lite_cli_observations.py
+python -m pytest -q tests/test_fact_observations.py tests/test_fact_probes.py tests/test_fact_observations_lite_mcp.py tests/test_lite_cli_observations.py tests/test_fact_observation_erasure.py
 ```
 
 ## Evidence
@@ -50,6 +53,9 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 - The server reserves each probe attempt for one minute. Concurrent calls and retries after a
   failed measurement receive a cooldown refusal during that minute.
 - An expired observation keeps what it refuted, but judges no claim recorded after it expired.
+- After an erase, an erased observation refuses every claim of its key that holds at the
+  instant it was observed, the true value included, until it expires or is removed.
 - A signed observation is accepted within five minutes of its measurement and only once; run
   `recall observe` again rather than resending old text.
-- `tests/test_fact_observations_postgres.py` needs the checkout's own database (`CLAUDE.md`).
+- `tests/test_fact_observations_postgres.py`, and the `pg` cases of
+  `tests/test_fact_observation_erasure.py`, need the checkout's own database (`CLAUDE.md`).

@@ -831,7 +831,7 @@ def test_two_dsns_naming_different_databases_are_refused(tmp_path: Path) -> None
 
 
 def test_a_two_role_config_without_a_serving_role_is_refused(tmp_path: Path) -> None:
-    """No migration emits a GRANT, so the serving role would own nothing it needs.
+    """No migration emits a GRANT to a serving role, so the serving role would own nothing it needs.
 
     This is the deployment the two DSN keys exist for, and it is invisible locally and in CI, where
     both DSNs are the same superuser. The install completed "successfully" and then failed at the

@@ -75,13 +75,18 @@ FACT_CURRENT_TABLES = (
 #: only `FACT_REDACTION_FUNCTION`, running as the owner, appends to it. Not in `GENERATION_TABLES`,
 #: whose validation would then demand it of a database checked at an earlier migration.
 FACT_REDACTION_TABLES = ("recall_fact_redactions",)
+#: The lite table a redaction opens its session in (`recall.fact_ledger_local.SQLITE_REDACTION_SESSION_DDL`).
+#: Here, not beside the ledger's tables, because the ledger and the observations both name it in a trigger.
+REDACTION_SESSION_TABLE = "recall_redaction_session"
 SUPERSESSION_REVISION_TABLES = ("recall_supersession_revisions",)
 #: Observations of a fact key (migration 0037, `recall.fact_observations`): read by every role,
-#: appended only through `FACT_OBSERVATION_APPEND_FUNCTION`, which the controller role executes.
+#: appended only through `FACT_OBSERVATION_APPEND_FUNCTION` and rewritten only by
+#: `TENANT_ERASE_FUNCTION`, both of which the controller role executes.
 FACT_OBSERVATION_TABLES = ("recall_fact_observations",)
 FACT_PROBE_RESERVATION_TABLES = ("recall_fact_probe_reservations",)
 #: What `compact_tables` rewrites besides the legacy table: the tables `recall forget` deletes
-#: from or rewrites (migration 0029's `recall_redact_fact_values`, and the generation erase path).
+#: from or rewrites (migration 0029's `recall_redact_fact_values`, and the generation erase path),
+#: and the observations `recall provenance erase` rewrites (migration 0046).
 COMPACT_TABLES = (
     "recall_chunks_v1",
     *FACT_LEDGER_TABLES,
@@ -89,12 +94,14 @@ COMPACT_TABLES = (
     *FACT_MATERIALIZATION_TABLES,
     *IDEMPOTENCY_RECEIPT_TABLES,
     *FACT_CURRENT_TABLES,
+    *FACT_OBSERVATION_TABLES,
 )
 #: `REPACK` arrived in PostgreSQL 19, as `SHOW server_version_num` reports it.
 REPACK_MIN_SERVER_VERSION_NUM = 190000
 FACT_LEDGER_APPEND_FUNCTION = "recall_append_fact_ledger_event"
 FACT_MATERIALIZATION_APPEND_FUNCTION = "recall_append_fact_materialization"
 FACT_REDACTION_FUNCTION = "recall_redact_fact_values"
+TENANT_ERASE_FUNCTION = "recall_erase_tenant_facts"
 FACT_OBSERVATION_APPEND_FUNCTION = "recall_append_fact_observation"
 FACT_PROBE_RESERVE_FUNCTION = "recall_reserve_fact_probe"
 #: Enterprise control-plane objects, created by `recall/sql/001_enterprise_control_plane.sql`
@@ -248,7 +255,7 @@ def serving_grants(
 ) -> tuple[str, ...]:
     """The GRANT statements a serving role needs, derived from the table constants.
 
-    No migration emits a GRANT, because the role name is a deployment decision the packaged
+    No migration emits a GRANT to a serving role, because the role name is a deployment decision the packaged
     SQL cannot know. That left the privilege list as prose in `docs/MIGRATIONS.md`, and prose
     drifted: it named ten objects and missed the four enterprise control-plane tables the
     serving process reads on every routed request, plus the one sequence in the schema. An
@@ -332,8 +339,9 @@ def controller_grants(role: str) -> tuple[str, ...]:
     controller role is used only by the external authorization process and receives the minimum
     read, protected-append, and delivery privileges needed by :class:`ProvenanceController` and
     its outbox, the materialized current facts its appends maintain (`recall.fact_current`), and
-    the redaction `recall_forget` runs through the same role (`recall.fact_redaction`). Migrations
-    0021, 0022 and 0029 revoke PUBLIC execution on the protected functions.
+    the redaction `recall_forget` and, through migration 0046's `recall_erase_tenant_facts`,
+    `recall provenance erase` run through the same role (`recall.fact_redaction`). The migration
+    that creates each protected function revokes PUBLIC execution on it.
     """
     quoted = _quoted_grantee(role)
     return (
@@ -345,6 +353,7 @@ def controller_grants(role: str) -> tuple[str, ...]:
         f"GRANT EXECUTE ON FUNCTION {FACT_MATERIALIZATION_APPEND_FUNCTION}(text, text, jsonb) TO {quoted};",
         f"GRANT SELECT, INSERT, UPDATE, DELETE ON {', '.join(FACT_CURRENT_TABLES)} TO {quoted};",
         f"GRANT EXECUTE ON FUNCTION {FACT_REDACTION_FUNCTION}(text, text, text, text, integer, jsonb, jsonb, jsonb, boolean) TO {quoted};",
+        f"GRANT EXECUTE ON FUNCTION {TENANT_ERASE_FUNCTION}(text, text, text, integer, jsonb, jsonb, jsonb) TO {quoted};",
         f"GRANT SELECT ON {', '.join(FACT_REDACTION_TABLES)} TO {quoted};",
         f"GRANT SELECT ON {', '.join(FACT_OBSERVATION_TABLES)} TO {quoted};",
         f"REVOKE INSERT, UPDATE, DELETE ON {', '.join(FACT_OBSERVATION_TABLES)} FROM {quoted};",

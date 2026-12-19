@@ -40,7 +40,7 @@ class HeadlessConfig:
     #: chunk as provenance, because for the person installing this they are one idea: "my project".
     project: str = DEFAULT_PROJECT
     #: Optional: the role the SERVING dsn authenticates as, when it differs from the DDL owner.
-    #: No migration emits a GRANT, because the role name is a deployment decision the packaged SQL
+    #: No migration emits a GRANT to a serving role, because the role name is a deployment decision the packaged SQL
     #: cannot know, so a two-role install has to be told the name or it will not work.
     serving_role: str | None = None
     #: Optional isolated controller DSN. When present, preparation installs the strict serving

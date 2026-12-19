@@ -25,7 +25,12 @@ refuted stays refuted after it expires until the fact is claimed again, and that
 refused nor hidden by it. Only a single-valued predicate is checked: one observed email does not
 refute another.
 
-The rows are append-only. A `removed` row names the observation it removes (`target_id`); an
+The rows are append-only, with one exception: `recall provenance erase` takes the value and the
+output hash out of an observation that measured a value it erases (`Observation.erased`), and the
+same hash out of every other observation that holds it, whose value stays. Nothing
+can say any more whether a claim agrees with an erased row, so it contradicts every claim that holds at
+its instant until it expires or an operator removes it: what it refuted does not come back with the
+erasure. A `removed` row names the observation it removes (`target_id`); an
 observation with such a row is not live. Two provenances judge facts (`CAPTURED`):
 `captured-server`, a probe the serving host ran, and `captured-local`, a probe of the owner's
 workstation registry that `recall observe` ran and signed. The `provenance` column also admits
@@ -37,6 +42,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -56,10 +62,13 @@ from recall.schema import (
     FACT_OBSERVATION_TABLES,
     FACT_PROBE_RESERVATION_TABLES,
     FACT_PROBE_RESERVE_FUNCTION,
+    REDACTION_SESSION_TABLE,
 )
-from recall.types import AtomicFact
+from recall.types import AtomicFact, is_redaction_marker
 
 if TYPE_CHECKING:
+    import sqlite3
+
     import psycopg
 
     from recall.fact_events import FactEvent
@@ -121,6 +130,18 @@ class Observation:
         """The conflict key of the facts this observation measures (`fact_conflict_key`)."""
         return fact_conflict_key(
             AtomicFact(self.namespace, self.subject, self.predicate, None, dict(self.context))
+        )
+
+    @property
+    def erased(self) -> bool:
+        """Whether a tenant erase took the value out. `redacted: true` alone does not say so, because
+        a probe may have measured an object that holds it, and the erase of another observation may
+        have cleared that row's hash: the marker an erase writes names its redaction and holds no
+        more."""
+        return (
+            self.output_sha256 is None and is_redaction_marker(self.value)
+            and set(self.value) == {"redacted", "redaction_id"}
+            and re.fullmatch("red_[0-9a-f]{32}", str(self.value.get("redaction_id"))) is not None
         )
 
     def to_payload(self) -> dict[str, Any]:
@@ -200,6 +221,21 @@ def _decimal(value: object) -> Decimal | None:
     return number if number.is_finite() else None
 
 
+def measured_ids(observations: Iterable[Observation], values: Iterable[object]) -> tuple[str, ...]:
+    """The ids of the `observed` rows, removed ones included, whose value equals one of `values`
+    (`values_equal`) and is not erased already."""
+    spelled = {canonical_json(value): value for value in values}
+    # Beyond one spelling, `values_equal` holds only between two values that read as numbers.
+    numbers = [value for value in spelled.values() if _decimal(value) is not None]
+    return tuple(
+        row.observation_id for row in observations
+        if row.row_kind == "observed" and not row.erased and (
+            canonical_json(row.value) in spelled
+            or (_decimal(row.value) is not None and any(values_equal(row.value, value) for value in numbers))
+        )
+    )
+
+
 def judges(observation: Observation, recorded_at: datetime) -> bool:
     """Whether `observation` judges a claim recorded at `recorded_at`: a live captured row that
     had not expired by then."""
@@ -234,7 +270,7 @@ def _misfits_key_row(fact: AtomicFact, recorded_at: datetime, observation: Obser
     assert observation.observed_at is not None
     if not _holds(fact_window(fact), _as_utc(observation.observed_at)):
         return False
-    return not values_equal(fact.object, observation.value)
+    return observation.erased or not values_equal(fact.object, observation.value)
 
 
 def contradiction(
@@ -299,6 +335,21 @@ _COLUMNS = (
 #: Text in the lite file, jsonb (which psycopg decodes) on PostgreSQL.
 _JSON_COLUMNS = ("context", "value")
 
+#: The only UPDATE the table admits is a tenant erase's, inside a redaction session: it clears
+#: `output_sha256`, and puts the marker in `value` or leaves it. An older file has a trigger that refuses every UPDATE, which
+#: the erase replaces (`erase_sqlite_observations`).
+SQLITE_OBSERVATION_NO_UPDATE_DDL = f"""CREATE TRIGGER IF NOT EXISTS {OBSERVATION_TABLE}_no_update
+    BEFORE UPDATE ON {OBSERVATION_TABLE}
+    WHEN NOT (
+        OLD.row_kind IS 'observed' AND NEW.output_sha256 IS NULL
+        AND EXISTS (
+            SELECT 1 FROM {REDACTION_SESSION_TABLE}
+            WHERE NEW.value IS OLD.value
+            OR NEW.value IS json_object('redacted', json('true'), 'redaction_id', redaction_id))
+        AND {' AND '.join(f'NEW.{name} IS OLD.{name}' for name in _COLUMNS if name not in ('value', 'output_sha256'))}
+    )
+    BEGIN SELECT RAISE(ABORT, 'recall fact observations are append-only'); END"""
+
 SQLITE_OBSERVATION_DDL = f"""
 CREATE TABLE IF NOT EXISTS {OBSERVATION_TABLE} (
     observation_id TEXT PRIMARY KEY,
@@ -330,9 +381,8 @@ CREATE INDEX IF NOT EXISTS {OBSERVATION_TABLE}_key_idx
     ON {OBSERVATION_TABLE} (tenant_id, conflict_key);
 CREATE INDEX IF NOT EXISTS {OBSERVATION_TABLE}_probe_cooldown_idx
     ON {OBSERVATION_TABLE} (tenant_id, conflict_key, probe, recorded_at);
-CREATE TRIGGER IF NOT EXISTS {OBSERVATION_TABLE}_no_update
-    BEFORE UPDATE ON {OBSERVATION_TABLE}
-    BEGIN SELECT RAISE(ABORT, 'recall fact observations are append-only'); END;
+CREATE TABLE IF NOT EXISTS {REDACTION_SESSION_TABLE} (redaction_id TEXT NOT NULL);
+{SQLITE_OBSERVATION_NO_UPDATE_DDL};
 CREATE TRIGGER IF NOT EXISTS {OBSERVATION_TABLE}_no_delete
     BEFORE DELETE ON {OBSERVATION_TABLE}
     BEGIN SELECT RAISE(ABORT, 'recall fact observations are append-only'); END;
@@ -421,6 +471,25 @@ def sqlite_observation_rows(
     )
 
 
+def erase_sqlite_observations(conn: sqlite3.Connection, ids: Iterable[str], redaction_id: str) -> None:
+    """Erase the value of each observation in `ids`, and its output hash wherever an observation of
+    its tenant holds it, inside the caller's transaction and redaction session."""
+    ids = tuple(ids)
+    conn.execute(f"DROP TRIGGER IF EXISTS {OBSERVATION_TABLE}_no_update")
+    conn.execute(SQLITE_OBSERVATION_NO_UPDATE_DDL)
+    marker = canonical_json({"redacted": True, "redaction_id": redaction_id})
+    conn.executemany(
+        f"UPDATE {OBSERVATION_TABLE} SET output_sha256 = NULL WHERE row_kind = 'observed' "
+        "AND (tenant_id, output_sha256) IN "
+        f"(SELECT tenant_id, output_sha256 FROM {OBSERVATION_TABLE} WHERE observation_id = ?)",
+        [(observation_id,) for observation_id in ids],
+    )
+    conn.executemany(
+        f"UPDATE {OBSERVATION_TABLE} SET value = ?, output_sha256 = NULL WHERE observation_id = ?",
+        [(marker, observation_id) for observation_id in ids],
+    )
+
+
 class SQLiteObservationStore:
     """The observation table in a lite store's file: written in one `LiteStore._write()`
     transaction, read through the store's own reader, as the lite fact ledger is."""
@@ -461,6 +530,24 @@ class SQLiteObservationStore:
 
     def rows(self, key: str | None = None) -> tuple[Observation, ...]:
         return sqlite_observation_rows(self._store._metadata_values, self.tenant_id, key)
+
+
+def postgres_observation_rows(
+    conn: psycopg.Connection, tenant_id: str, key: str | None = None
+) -> tuple[Observation, ...]:
+    sql = f"SELECT {', '.join(_COLUMNS)} FROM {OBSERVATION_TABLE} WHERE tenant_id = %s"
+    params: list[Any] = [tenant_id]
+    if key is not None:
+        sql += " AND conflict_key = %s"
+        params.append(key)
+    records = conn.execute(sql + " ORDER BY recorded_at", params).fetchall()
+    return tuple(
+        _decode([
+            decode_jsonb_value(value) if column in _JSON_COLUMNS else value
+            for column, value in zip(_COLUMNS, record, strict=True)
+        ])
+        for record in records
+    )
 
 
 class PostgresObservationStore:
@@ -513,22 +600,8 @@ class PostgresObservationStore:
         return observation
 
     def rows(self, key: str | None = None) -> tuple[Observation, ...]:
-        sql = (
-            f"SELECT {', '.join(_COLUMNS)} FROM {OBSERVATION_TABLE} WHERE tenant_id = %s"
-        )
-        params: list[Any] = [self.tenant_id]
-        if key is not None:
-            sql += " AND conflict_key = %s"
-            params.append(key)
         with self._connection() as conn:
-            records = conn.execute(sql + " ORDER BY recorded_at", params).fetchall()
-        return tuple(
-            _decode([
-                decode_jsonb_value(value) if column in _JSON_COLUMNS else value
-                for column, value in zip(_COLUMNS, record, strict=True)
-            ])
-            for record in records
-        )
+            return postgres_observation_rows(conn, self.tenant_id, key)
 
 
 ObservationStore = SQLiteObservationStore | PostgresObservationStore

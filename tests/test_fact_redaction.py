@@ -872,6 +872,27 @@ def _asserted_markers(backend: Backend) -> dict[str, dict[str, Any]]:
     return dict(markers)
 
 
+@pytest.mark.parametrize(
+    "arguments", [{"everything": True}, {"reason": "tenant_erase"}], ids=["everything-as-forget", "tenant-erase-of-some"]
+)
+def test_t33_a_redaction_whose_scope_and_reason_disagree_is_refused(backend: Backend, arguments: dict[str, Any]) -> None:
+    """`everything` and the reason `tenant_erase` state one thing, so either without the other is
+    refused on both stores and writes nothing.
+    red_proofs.toml#fact-redaction-scope-unchecked-lite
+    red_proofs.toml#fact-redaction-scope-unchecked-postgres"""
+    backend.remember("a.md")
+    assert backend.apply(DOOR, "a.md", "r1") == "APPLIED"
+    before = backend.rows()
+
+    try:
+        outcome = str(_redactor(backend).redact(**arguments))
+    except ValueError as error:
+        outcome = str(error)
+
+    assert outcome == "everything must be true exactly when reason is 'tenant_erase'"
+    assert backend.rows() == before, "a refused redaction rewrote rows"
+
+
 def test_t17_a_tenant_erase_keeps_no_window(backend: Backend) -> None:
     """A tenant erase leaves only the bare marker, so no value is left of a windowed fact either
     (`red_proofs.toml#fact-redaction-tenant-erase-keeps-the-window`)."""

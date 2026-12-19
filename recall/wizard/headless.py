@@ -149,7 +149,7 @@ def _prepare(config: HeadlessConfig, wiring: _Services) -> None:
     if two_role and not config.serving_role:
         raise ConfigRefusal(
             "dsn and migration_dsn authenticate as different roles, which is the two-role "
-            "deployment, but serving_role is absent. No migration emits a GRANT, so the serving "
+            "deployment, but serving_role is absent. No migration emits a GRANT to a serving role, so the serving "
             "role would own no privileges on the tables just created and every query would fail "
             "with permission denied. Set serving_role to the role dsn authenticates as, or run "
             "`recall schema grants --role <role>` yourself.",
