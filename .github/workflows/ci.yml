@@ -424,6 +424,9 @@ jobs:
   # survivors in a touched file include gaps that predate the change, and a gate would block a PR
   # for code it did not write. No database: mutmut forks per mutant, which bypasses the
   # per-xdist-worker databases, so DB-only coverage shows as "no tests" rather than "survived".
+  #
+  # Survivors never fail it. A red run here means the change was not measured, and the summary and an
+  # annotation say whether a selected test was red without a mutant or the job itself failed.
   mutation:
     name: Mutation testing of changed code (report only)
     if: github.event_name == 'pull_request'

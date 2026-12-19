@@ -4,7 +4,11 @@ Invariants, for `scripts/mutation_changed.sh` with a mutmut run longer than
 MUTATION_BUDGET_SECONDS:
 - the run is stopped at the budget, the script exits 0 (the job is report-only), and the summary
   says the counts are partial;
-- a mutmut run that fails for any other reason still exits 1;
+- a mutmut run that fails for any other reason still exits 1, and the summary says nothing was
+  measured: it names the selected test that failed with no mutant in place, or else says the job
+  itself failed;
+- a run stopped before any mutant finished exits 1 as not measured;
+- results that cannot be read exit 1 as not measured, with no counts;
 - a run that finishes inside the budget carries no budget note;
 - a run the budget stops before mutation testing began says no mutant was tested, not that its
   counts are partial (CI run 40530796478 was stopped in the type-check filter and reported
@@ -30,10 +34,19 @@ Red proof, 2026-10-02, on a Linux test host, each failing at its assertion, then
 - ``test_a_run_stopped_before_testing_reports_that_no_mutant_ran``, 2026-10-27, against the
   script at origin/master ``970dbeb7b``: the summary said the counts were partial and "No
   survivors.", failing ``assert "no mutant was tested" in summary``.
+- 2026-12-19, for the not measured outcomes, with real failures against one mutation each of the
+  script (a ledger row can only mutate Python): the status of ``mutmut results`` ignored,
+  ``assert 0 == 1`` in ``test_results_that_cannot_be_read_are_not_measured``; the count of finished
+  mutants never zero, the same in ``test_a_run_stopped_before_any_mutant_finished_is_not_measured``;
+  the status of ``git diff`` ignored, the same in
+  ``test_a_base_git_does_not_know_is_not_read_as_nothing_to_mutate``; the branch that names the red
+  test switched off, its absence from the summary in
+  ``test_a_selected_test_that_is_red_without_a_mutant_is_named``.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -43,8 +56,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.mutation_job_helpers import MUTATION_SCRIPTS, add_fake_mutmut_package
+
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ("mutation_changed.sh", "mutmut_type_filter.py", "mutation_code_changes.py")
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32" or not all(shutil.which(tool) for tool in ("bash", "timeout", "nproc", "git")),
@@ -59,12 +73,17 @@ case "$1" in
     # `sleep & wait` lets the trap fire now.
     if [ -z "${FAKE_PREPARING:-}" ]; then echo "Running mutation testing"; fi
     if [ -n "${FAKE_RUN_MESSAGE:-}" ]; then echo "$FAKE_RUN_MESSAGE"; fi
+    if [ -n "${FAKE_RED_TEST:-}" ]; then echo "$FAKE_RED_TEST" >>"$MUTMUT_RED_TESTS_REPORT"; fi
     trap 'echo "Stopping..."; exit 0' INT
     sleep "${FAKE_RUN_SECONDS:-0}" &
     wait $!
     exit "${FAKE_RUN_EXIT:-0}"
     ;;
   results)
+    if [ -n "${FAKE_RESULTS_EXIT:-}" ]; then
+      echo "json.decoder.JSONDecodeError: Unterminated string" >&2
+      exit "$FAKE_RESULTS_EXIT"
+    fi
     echo "    recall.thing.x_value__mutmut_1: ${FAKE_RESULT:-killed}"
     if [ "$2" = "--all" ]; then echo "    recall.thing.x_value__mutmut_2: not checked"; fi
     ;;
@@ -81,7 +100,7 @@ esac
 def _repository(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
-    for name in SCRIPTS:
+    for name in MUTATION_SCRIPTS:
         shutil.copy(ROOT / "scripts" / name, repo / "scripts" / name)
     (repo / "recall").mkdir()
     (repo / "recall" / "thing.py").write_text("def x_value():\n    return 1\n", encoding="utf-8")
@@ -104,6 +123,7 @@ def _repository(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     env = dict(os.environ)
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
     env["PYTHON"] = sys.executable
+    add_fake_mutmut_package(tmp_path / "fake", env)
     env["MUTATE_FILES"] = "recall/thing.py"
     env["GITHUB_STEP_SUMMARY"] = str(tmp_path / "summary.md")
     return repo, env
@@ -131,6 +151,7 @@ def test_a_run_over_budget_is_stopped_and_reported(tmp_path: Path) -> None:
     assert returncode == 0
     assert "Time budget reached" in summary
     assert "not checked 1" in summary
+    assert "No survivors among the 1 mutant(s) that finished." in summary
 
 
 def test_a_failing_run_still_fails_the_script(tmp_path: Path) -> None:
@@ -142,6 +163,8 @@ def test_a_failing_run_still_fails_the_script(tmp_path: Path) -> None:
 
     assert returncode == 1
     assert "Time budget reached" not in summary
+    assert "**Not measured.** mutmut exited 3" in summary
+    assert "This is a failure of the job" in summary
 
 
 def test_a_run_inside_the_budget_has_no_budget_note(tmp_path: Path) -> None:
@@ -163,7 +186,8 @@ def test_a_run_stopped_before_testing_reports_that_no_mutant_ran(tmp_path: Path)
 
     returncode, _elapsed, summary = _run(repo, env)
 
-    assert returncode == 0
+    assert returncode == 1
+    assert "**Not measured.** Time budget reached before mutation testing began" in summary
     assert "no mutant was tested" in summary
     assert "counts are partial" not in summary
     assert "No survivors." not in summary
@@ -203,3 +227,61 @@ def test_mutants_that_no_selected_test_reaches_are_reported_not_failed(tmp_path:
     assert returncode == 0
     assert "No selected test reached any mutant" in summary
     assert "No survivors." not in summary
+
+
+def test_a_run_stopped_before_any_mutant_finished_is_not_measured(tmp_path: Path) -> None:
+    repo, env = _repository(tmp_path)
+    env["MUTATION_BUDGET_SECONDS"] = "1"
+    env["FAKE_RUN_SECONDS"] = "8"
+    env["FAKE_RESULT"] = "not checked"
+
+    returncode, _elapsed, summary = _run(repo, env)
+
+    assert returncode == 1
+    assert "**Not measured.** Time budget reached before any mutant finished" in summary
+    assert "No survivors" not in summary
+
+
+def test_results_that_cannot_be_read_are_not_measured(tmp_path: Path) -> None:
+    repo, env = _repository(tmp_path)
+    env["MUTATION_BUDGET_SECONDS"] = "30"
+    env["FAKE_RESULTS_EXIT"] = "1"
+
+    returncode, _elapsed, summary = _run(repo, env)
+
+    assert returncode == 1
+    assert "**Not measured.** mutmut ran but its results could not be read" in summary
+    assert "Outcome" not in summary
+
+
+@pytest.mark.parametrize(
+    "message", ["failed to collect stats. runner returned 1", "Failed to run clean test"]
+)
+def test_a_selected_test_that_is_red_without_a_mutant_is_named(message: str, tmp_path: Path) -> None:
+    repo, env = _repository(tmp_path)
+    env["MUTATION_BUDGET_SECONDS"] = "30"
+    env["FAKE_PREPARING"] = "1"
+    env["FAKE_RUN_EXIT"] = "1"
+    env["FAKE_RUN_MESSAGE"] = message
+    env["FAKE_RED_TEST"] = json.dumps(
+        {"test": "tests/test_thing.py::test_x", "error": "AssertionError: it is red"}
+    )
+
+    returncode, _elapsed, summary = _run(repo, env)
+
+    assert returncode == 1
+    assert "**Not measured.** A selected test fails with no mutant in place" in summary
+    assert "`tests/test_thing.py::test_x`" in summary
+    assert "AssertionError: it is red" in summary
+    assert "This is a failure of the job" not in summary
+
+
+def test_a_base_git_does_not_know_is_not_read_as_nothing_to_mutate(tmp_path: Path) -> None:
+    repo, env = _repository(tmp_path)
+    del env["MUTATE_FILES"]
+
+    returncode, _elapsed, summary = _run(repo, env)
+
+    assert returncode == 1
+    assert "**Not measured.** git could not list the files changed against origin/master" in summary
+    assert "Nothing to mutate" not in summary
