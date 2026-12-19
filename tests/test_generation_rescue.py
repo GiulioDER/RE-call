@@ -394,6 +394,7 @@ class _CliManager:
     def __init__(self, dsn: str, tenant: str, **_: object) -> None:
         self.dsn, self.tenant_id, self.rescue_env = dsn, tenant, {}
         self.last_stated_facts = 0
+        self.last_state_changes: dict[str, int] | None = {}
 
     def promote(self, generation_id: str, *, unsafe_development: bool = False) -> None:
         _CliManager.calls.append(f"promote {generation_id}")

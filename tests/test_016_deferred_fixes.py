@@ -90,6 +90,7 @@ class _NoPrevious:
 
     def __init__(self, dsn: str, tenant: str, **_: object) -> None:
         self.last_stated_facts = 0
+        self.last_state_changes: dict[str, int] | None = {}
 
     def previous_generation_id(self) -> None:
         return None
@@ -121,6 +122,7 @@ class _Promote:
     def __init__(self, dsn: str, tenant: str, **_: object) -> None:
         self.dsn, self.tenant_id, self.rescue_env = dsn, tenant, {}
         self.last_stated_facts = 0
+        self.last_state_changes: dict[str, int] | None = {}
 
     def promote(self, generation_id: str, **_: object) -> None:
         raise AssertionError("promoted although the rescue could not be built")
