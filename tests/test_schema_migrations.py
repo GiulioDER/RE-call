@@ -71,7 +71,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 47)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 48)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
@@ -108,6 +108,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     assert migrations[43].transactional  # 0044_tenant_erase_covers_tenant
     assert migrations[44].transactional  # 0045_redaction_marker_is_json_true
     assert migrations[45].transactional  # 0046_tenant_erase_covers_observations
+    assert migrations[46].transactional  # 0047_fact_receipt_value_matching
     assert len({m.checksum for m in migrations}) == len(migrations)
 
 
@@ -780,8 +781,8 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
 
     v0.13 shipped migrations 0001 through 0024. Building that exact checkpoint with the package
     loader temporarily limited to those immutable migration objects is safer than duplicating
-    twenty-four SQL files in a test. The current package then applies 0025 to 0035, preserving an
-    existing authored relation while allowing the newly supported ``supersedes`` relation.
+    twenty-four SQL files in a test. The current package then applies the remaining migrations,
+    preserving an existing authored relation and supporting the ``supersedes`` relation.
 
     FIX-004/FIX-005 extend the strict upgrade inventory by 0034/0035 without weakening any row
     preservation assertion. Removing those new files and manifest entries supplies mutation RED.
@@ -827,7 +828,7 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
         assert [migration.version for migration in applied] == [
             "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035",
             "0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045",
-            "0046",
+            "0046", "0047",
         ]
 
         with psycopg.connect(dsn, autocommit=True) as conn:
