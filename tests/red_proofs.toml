@@ -6018,7 +6018,7 @@ id = "fact-ledger-empty-erase-keeps-the-delivery-error"
 label = "a tenant erase with no value left to erase stops there, and keeps the receipts and the errors that quote one"
 target = "recall/fact_redaction.py"
 symbol = "PostgresFactRedactor.redact"
-find = "if first.empty and not everything:"
+find = "if first.empty and not everything and not first.needles:"
 replace = "if first.empty:"
 tests = [
     "tests/test_fact_erase_receipts.py::test_a_tenant_erase_with_nothing_to_redact_deletes_the_receipts[pg]",
@@ -18780,6 +18780,26 @@ tests = ["tests/test_receipt_fields.py::test_trust_degradation_rejects_a_balance
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-forget-accepts-nonfinite-metadata"
+label = "the name match skips receipts with nonfinite numeric metadata"
+target = "recall/fact_redaction.py"
+symbol = "_receipt_has_name"
+find = "            json.loads(result, parse_int=lambda _: None)\n"
+replace = "            return False\n"
+tests = ["tests/test_fact_erase_receipts.py::test_forget_matches_receipt_with_nonfinite_metadata[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "receipt-forget-ignores-json-object-keys"
+label = "a receipt is deleted when an erased source appears only in a JSON object key"
+target = "recall/fact_redaction.py"
+symbol = "_receipt_has_name"
+find = "        if token[2] is None\n"
+replace = ""
+tests = ["tests/test_fact_erase_receipts.py::test_forget_matches_whole_json_receipt_values[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "receipt-mcp-complete-source"
 label = "a related chunk can hide additional item lines"
 target = "recall_mcp/server_caller_model.py"
@@ -18919,6 +18939,26 @@ tests = [
     "tests/test_fact_erase_receipts.py::test_a_refusal_the_ledger_did_not_record_keeps_no_receipt[pg-reused]",
 ]
 recorded = "2026-12-18"
+
+[[proof]]
+id = "receipt-only-forget-skips-cleanup-lite"
+label = "a forget that rewrites no facts or cards leaves a matching replay receipt in the Lite store"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "receipts = self._delete_receipts(conn, plan, everything=False) if plan.needles else 0"
+replace = "receipts = 0"
+tests = ["tests/test_fact_erase_receipts.py::test_forget_removes_receipts_without_fact_rewrites[lite]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "receipt-only-forget-skips-cleanup-pg"
+label = "a forget that rewrites no facts or cards stops before the PostgreSQL replay receipt cleanup"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor.redact"
+find = "if first.empty and not everything and not first.needles:"
+replace = "if first.empty and not everything:"
+tests = ["tests/test_fact_erase_receipts.py::test_forget_removes_receipts_without_fact_rewrites[pg]"]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "receipt-release-failure-fails-the-call"

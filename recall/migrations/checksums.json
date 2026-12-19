@@ -44,5 +44,6 @@
   "0043_redaction_marker_keeps_window.sql": "d8e9ee789101c903ed34d5ffed05ee6b47bd8a9b34e8b48a8ef89504f17c3f3e",
   "0044_tenant_erase_covers_tenant.sql": "11d95c61cb8155ef4466b8f3f779282f574996579f5879e8239de3d67d0fade8",
   "0045_redaction_marker_is_json_true.sql": "2c2efffb352242711f827d10a01859271d932e361507526baf07bc7fb78d3873",
-  "0046_tenant_erase_covers_observations.sql": "aedc2193bfae4477b86bc1de95a2c615d0adbdddfee45af1549e95c17a0303a3"
+  "0046_tenant_erase_covers_observations.sql": "aedc2193bfae4477b86bc1de95a2c615d0adbdddfee45af1549e95c17a0303a3",
+  "0047_fact_receipt_value_matching.sql": "2b3feb024495c24cbcff207ef5444ab71079eb493c363491142bdf075e80b63c"
 }

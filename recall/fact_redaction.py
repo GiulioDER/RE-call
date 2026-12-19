@@ -71,9 +71,10 @@ Ids come from `secrets.token_hex`; `plan_redaction` takes the generator so a tes
 from __future__ import annotations
 
 import json
+import re
 import secrets
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -201,8 +202,8 @@ class RedactionPlan:
     cards: tuple[CardRewrite, ...]
     #: The distinct fact values erased.
     facts: int
-    #: Strings whose presence in a receipt's result deletes the receipt: every replaced id, and
-    #: the names of the erased memos as JSON strings, quotes included (`_name_needles`).
+    #: Receipt selectors in the PostgreSQL function's existing format: bare replaced ids and quoted
+    #: JSON strings for erased memo names and sources (`_name_needles`).
     needles: tuple[str, ...]
     #: The ids of the observations that measured an erased value; a forget plans none.
     observations: tuple[str, ...] = ()
@@ -249,15 +250,30 @@ def _value(row: LedgerRow) -> tuple[AtomicFact, str] | None:
 
 
 def _name_needles(names: Iterable[str]) -> set[str]:
-    """Each erased memo name as the receipts' JSON writes it, quotes included, so it matches only a
-    whole string value: a bare `x.md` would also delete a receipt naming `notes/x.md` or `box.md`
-    (owner decision 2026-11-07). A tool may write non-ASCII escaped or not, so both forms."""
+    """Quoted name selectors, in both spellings understood by earlier PostgreSQL migrations."""
     needles: set[str] = set()
     for name in names:
         if name:
             needles.add(json.dumps(name))  # `\u00e9`: report_use, report_stale, ingest
             needles.add(json.dumps(name, ensure_ascii=False))  # `é`: apply_fact, index, forget
     return needles
+
+
+_RECEIPT_STRING_TOKEN = re.compile(r'("(?:[^"\\]|\\.)*")([ \t\r\n]*:)?')
+
+
+def _receipt_has_name(result: str, names: Collection[str], *, valid_json: bool) -> bool:
+    """Match decoded string values in JSON accepted by idempotency reconcile's Python decoder."""
+    if not valid_json:
+        try:
+            json.loads(result, parse_int=lambda _: None)
+        except (json.JSONDecodeError, RecursionError):
+            return False
+    return any(
+        json.loads(token[1]) in names
+        for token in _RECEIPT_STRING_TOKEN.finditer(result)
+        if token[2] is None
+    )
 
 
 def plan_redaction(
@@ -722,16 +738,19 @@ class PostgresFactRedactor:
             )
             # A tenant erase goes on with an empty plan: the function deletes the receipts, and an
             # erase before 2026-12-15 left the delivery errors beside the markers.
-            if first.empty and not everything:
+            if first.empty and not everything and not first.needles:
                 return RedactionReport()
-            lock_fact_keys(conn, self.tenant_id, conflict_keys(rows, first))
-            rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
-            plan = plan_redaction(
-                self.tenant_id, rows, stored, erased=erased, everything=everything, token=token,
-                erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
-                observations=postgres_observation_rows(conn, self.tenant_id) if everything else (),
-            )
-            if plan.empty and not everything:
+            if everything or not first.empty:
+                lock_fact_keys(conn, self.tenant_id, conflict_keys(rows, first))
+                rows = [_pg_row(row) for row in conn.execute(_LEDGER_ROW_SQL, (self.tenant_id,)).fetchall()]
+                plan = plan_redaction(
+                    self.tenant_id, rows, stored, erased=erased, everything=everything, token=token,
+                    erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
+                    observations=postgres_observation_rows(conn, self.tenant_id) if everything else (),
+                )
+            else:
+                plan = replace(first, redaction_id="red_" + (token or _token)())
+            if plan.empty and not everything and not plan.needles:
                 return RedactionReport()
             # The function checks that this plan is a redaction and nothing else, and rebuilds the
             # outbox snapshots from the rows it rewrites (migration 0029).
@@ -755,10 +774,12 @@ class PostgresFactRedactor:
                         Jsonb(list(plan.needles)), everything,
                     ),
                 ).fetchone()
+            counts = dict(row[0]) if row and isinstance(row[0], Mapping) else {}
+            if plan.empty and not everything:
+                return RedactionReport(receipts_deleted=int(counts.get("receipts_deleted", 0)))
             _rebuild_pg_current_facts(conn, self.tenant_id)
             # Migration 0029's function does not touch them. Last: it locks every delivery until the commit.
             _clear_delivery_errors(conn, self.tenant_id, "%s")
-        counts = dict(row[0]) if row and isinstance(row[0], Mapping) else {}
         return RedactionReport(
             facts_redacted=plan.facts,
             events_rewritten=int(counts.get("events_rewritten", len(plan.events))),
@@ -905,11 +926,22 @@ class LiteFactRedactor:
             return conn.execute(
                 f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ?", (self.tenant_id,)
             ).rowcount
+        if not plan.needles:
+            return 0
+        names = {json.loads(needle) for needle in plan.needles if needle.startswith('"')}
+        identifiers = [needle for needle in plan.needles if needle and not needle.startswith('"')]
+        receipts = conn.execute(
+            f"SELECT rowid, result, json_valid(result) FROM {RECEIPTS_TABLE} WHERE tenant_id = ?",
+            (self.tenant_id,),
+        )
+        matching = [
+            row_id for row_id, result, valid_json in receipts
+            if any(identifier in result for identifier in identifiers)
+            or (names and "\x00" not in result and _receipt_has_name(result, names, valid_json=bool(valid_json)))
+        ]
         return conn.execute(
-            f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ? AND EXISTS ("
-            "SELECT 1 FROM json_each(?) AS needle "
-            "WHERE length(needle.value) > 0 AND instr(result, needle.value) > 0)",
-            (self.tenant_id, json.dumps(list(plan.needles))),
+            f"DELETE FROM {RECEIPTS_TABLE} WHERE tenant_id = ? AND rowid IN (SELECT value FROM json_each(?))",
+            (self.tenant_id, json.dumps(matching)),
         ).rowcount
 
     def _drop_erased_deliveries(
@@ -980,7 +1012,8 @@ class LiteFactRedactor:
             # After a redaction an event of another ledger looks like one an earlier erase left queued.
             known = None if everything or self._had_redaction(conn) else {row.event_id for row in rows}
             if plan.empty and known is not None:
-                return RedactionReport()
+                receipts = self._delete_receipts(conn, plan, everything=False) if plan.needles else 0
+                return RedactionReport(receipts_deleted=receipts)
             conn.execute(f"INSERT INTO {REDACTION_SESSION_TABLE} (redaction_id) VALUES (?)", (plan.redaction_id,))
             if plan.empty:  # an erase by 0.18.0 or earlier left the queued events
                 dropped = self._drop_erased_deliveries(conn, known, clear_errors=everything)

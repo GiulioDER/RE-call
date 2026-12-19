@@ -443,3 +443,16 @@ function, a tenant erase through the controller role fails and erases nothing. A
 A lite file needs no migration: the erase replaces its trigger. Nothing refuses an erase by an earlier
 version there, and it leaves the observations as they are. A process started before the upgrade keeps
 running the old code, so stop such processes before you erase.
+
+### Migration 0047: Replay receipts match whole JSON string values
+
+A forget compares erased memo names and absolute sources with decoded JSON string values in replay
+receipts. It deletes matching receipts even when it rewrites no fact or evidence card. A source
+mentioned only in an object key or inside a longer string leaves its receipt in place. Replaced IDs
+still match anywhere in the stored text, including legacy non-JSON receipts. Nonfinite numeric
+metadata accepted by Python does not prevent matching the source of an otherwise valid receipt.
+A tenant erase deletes all its receipts.
+
+Apply this migration as the owner of the existing `recall_redact_fact_values` function before
+serving the new build. The replacement accepts the same arguments from earlier clients and retains
+the existing grants. Lite uses the same matching rule when it runs the new build.
