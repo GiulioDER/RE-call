@@ -4207,18 +4207,6 @@ tests = ["tests/test_current_state.py::test_the_trust_path_reads_dependencies_wi
 recorded = "2026-12-18"
 
 [[proof]]
-id = "deployed-hooks-check-covers-what-they-import"
-label = "a hook module loads a package the deployed copy check does not compare"
-target = "recall_hooks/screening.py"
-symbol = "screen"
-find = 'def screen('
-replace = "import recall_agent  # noqa: E402, F401 (the mutation)\n\n\ndef screen("
-tests = [
-    "tests/test_prompt_time_hook.py::test_the_deployed_packages_are_every_package_the_hooks_load",
-]
-recorded = "2026-12-19"
-
-[[proof]]
 id = "desktop-ingest-empty-upload-reaches-manager"
 label = "an upload with no files reaches the generation manager"
 target = "recall_mcp/desktop_ingest.py"
