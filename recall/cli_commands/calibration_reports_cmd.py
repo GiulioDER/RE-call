@@ -123,7 +123,7 @@ def cmd_served_gap(
     """Compare served results with exact calibration samples; this is never a gate."""
     import os
 
-    from recall.decision_ledger import LEDGER_ENV
+    from recall.decision_ledger import LEDGER_ENV, REVIEW_TENANTS_ENV
     from recall.generation_store import GenerationStore
     from recall.served_gap import describe
     from recall.trust_policy import TrustPolicy
@@ -144,7 +144,7 @@ def cmd_served_gap(
             "have; the diagnostic measures unconstrained searches only. Unset it to run."
         )
     embedder = make_embedder(args.embedder)
-    env = {**os.environ, LEDGER_ENV: "0"}
+    env = {**os.environ, LEDGER_ENV: "0", REVIEW_TENANTS_ENV: ""}
     policy = TrustPolicy.from_env(env)
     store = GenerationStore(args.dsn, embedder.dim, tenant=args.tenant)
 

@@ -3284,7 +3284,7 @@ recorded = "2026-12-14"
 id = "current-state-names-files-by-the-dependency-rule"
 label = "the records are keyed by a copy of the file rule the dependency nodes are keyed by"
 target = "recall/current_state.py"
-symbol = "_project"
+symbol = "_authored_state"
 find = "_grouped(rows_by_file, source_file)"
 replace = "_grouped(rows_by_file, lambda chunk: chunk.metadata.get(\"file\") or chunk.source)"
 tests = ["tests/test_current_state.py::test_current_state_keys_its_records_by_the_dependency_projections_file_rule"]
@@ -3295,8 +3295,8 @@ id = "current-state-normalises-known-as-of-once"
 label = "known_as_of travels into the projection in the offset its caller gave it"
 target = "recall/current_state.py"
 symbol = "project_current_state"
-find = "    known_instant = None if known_as_of is None else _utc(known_as_of)\n"
-replace = "    known_instant = known_as_of\n"
+find = "    known_instant = None if known_as_of is None else _utc(known_as_of)\n    return _in_snapshot(\n        store,\n        lambda generation_id: _project(\n"
+replace = "    known_instant = known_as_of\n    return _in_snapshot(\n        store,\n        lambda generation_id: _project(\n"
 tests = ["tests/test_current_state.py::test_current_state_hands_the_dependency_build_a_utc_known_as_of"]
 recorded = "2026-12-15"
 
@@ -4159,6 +4159,26 @@ tests = [
     "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[self_reference]",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "dependency-projection-skips-records-store"
+label = "the store's dependency projection builds every served record and keeps only its dependencies"
+target = "recall/store_supersession.py"
+symbol = "SupersessionMixin.dependency_projection"
+find = "        projection = project_dependency_state(self, as_of=as_of, known_as_of=known_as_of)\n"
+replace = "        from recall.current_state import project_current_state\n        projection = project_current_state(self, as_of=as_of, known_as_of=known_as_of).dependency_projection\n"
+tests = ["tests/test_current_state.py::test_the_trust_path_reads_dependencies_without_building_served_records"]
+recorded = "2026-12-18"
+
+[[proof]]
+id = "dependency-projection-skips-records-trust"
+label = "the trust gate's fallback builds every served record and keeps only the dependencies"
+target = "recall/trust.py"
+symbol = "_read_dependency_projection"
+find = "            dependency_projection = project_dependency_state(\n                store, as_of=now, known_as_of=known_as_of\n            )\n"
+replace = "            from recall.current_state import project_current_state\n            dependency_projection = project_current_state(\n                store, as_of=now, known_as_of=known_as_of\n            ).dependency_projection\n"
+tests = ["tests/test_current_state.py::test_the_trust_path_reads_dependencies_without_building_served_records"]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "desktop-ingest-empty-upload-reaches-manager"
@@ -20517,7 +20537,7 @@ recorded = "2026-12-15"
 id = "review-query-redacts-an-email-inside-a-run"
 label = "an email is redacted only where a run of address characters starts"
 target = "recall/decision_ledger.py"
-symbol = "_redact_personal"
+symbol = "_ledger_spans"
 find = 'email.end() - 1 <= done:'
 replace = 'email.start() < done:'
 tests = [
@@ -20526,6 +20546,24 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[phone-email]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-redacts-tilde-and-root-home-paths"
+label = "the home path rule reads neither a tilde path nor a path under /root"
+target = "recall/decision_ledger.py"
+symbol = "_HOME_PATH"
+find = "_HOME_PATH = re.compile(r\"\"\"(?:~[/\\\\]|/root/)[^\\s<>\"']+\"\"\")"
+replace = '_HOME_PATH = re.compile(r"""(?!)""")'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[root-path-then-phone]",
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-datetime]",
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-phone]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[root]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-backslash]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-in-word]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-slash]",
+]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "review-query-uses-policy-credential-detector"
@@ -22562,6 +22600,16 @@ tests = [
     "tests/test_semantic_lint.py::test_semantic_lint_skips_matching_directories",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "served-gap-clears-query-review"
+label = "served-gap turns the decision ledger off but leaves query review on, so its labelled queries are captured"
+target = "recall/cli_commands/calibration_reports_cmd.py"
+symbol = "cmd_served_gap"
+find = 'env = {**os.environ, LEDGER_ENV: "0", REVIEW_TENANTS_ENV: ""}'
+replace = 'env = {**os.environ, LEDGER_ENV: "0"}'
+tests = ["tests/test_calibration_cli_report_only.py::test_c4b_served_gap_records_nothing_on_a_query_review_tenant"]
+recorded = "2026-12-18"
 
 [[proof]]
 id = "serving-grants-accept-a-managed-table"

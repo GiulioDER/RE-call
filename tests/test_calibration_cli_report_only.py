@@ -70,7 +70,7 @@ import pytest
 
 import recall.calibration_v2 as calibration_v2
 import recall.cli_commands.calibration_cmd as calibration_cmd
-from recall.decision_ledger import LEDGER_ENV, DecisionLedger
+from recall.decision_ledger import LEDGER_ENV, REVIEW_TENANTS_ENV, DecisionLedger
 from recall.near_miss import UNAVAILABLE_MESSAGE
 from recall.served_gap import served_gap_report
 
@@ -197,6 +197,21 @@ def test_c4_served_gap_never_turns_the_decision_ledger_on(doubles, monkeypatch) 
     assert len(doubles.envs) == 1
     assert DecisionLedger.from_env(_Store(), env=doubles.envs[0]) is None, (
         "served-gap searched with the decision ledger on"
+    )
+
+
+def test_c4b_served_gap_records_nothing_on_a_query_review_tenant(doubles, monkeypatch) -> None:
+    """Review mode outranks the ledger switch, so served-gap must clear it too.
+
+    red_proofs.toml#served-gap-clears-query-review
+    """
+    monkeypatch.delenv("RECALL_SOURCE_POLICY_FILE", raising=False)
+    monkeypatch.setenv(REVIEW_TENANTS_ENV, "elsewhere, t")
+    calibration_cmd._cmd_calibration(_args("served-gap", k=5, tolerance=None))
+    assert len(doubles.envs) == 1
+    store = SimpleNamespace(tenant="t", dsn=DSN)
+    assert DecisionLedger.from_env(store, env=doubles.envs[0]) is None, (
+        "served-gap recorded its labelled queries as review captures"
     )
 
 

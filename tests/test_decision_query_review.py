@@ -83,6 +83,30 @@ def test_review_query_redacts_an_address_that_starts_inside_a_run(query, redacte
     assert (result["query"], result["query_status"]) == (redacted, "redacted")
 
 
+@pytest.mark.parametrize(("query", "redacted"), [
+    ("open ~/notes/plan.md now", "open [redacted] now"),
+    ("open ~\\notes\\plan.md now", "open [redacted] now"),
+    ("read /root/file.txt now", "read [redacted] now"),
+    ("see a~/b now", "see a[redacted] now"),
+], ids=["tilde-slash", "tilde-backslash", "root", "tilde-in-word"])
+def test_review_query_redacts_a_home_path(query, redacted):
+    """red_proofs.toml#review-query-redacts-tilde-and-root-home-paths"""
+    result = review_query(query)
+    assert (result["query"], result["query_status"]) == (redacted, "redacted")
+
+
+@pytest.mark.parametrize(("query", "redacted"), [
+    ("notes in ~/calls/555 123.4567 today", "notes in [redacted] today"),
+    ("see /root/555 123.4567", "see [redacted]"),
+    ("log ~/runs/2026-12-12 10:30 failed", "log [redacted]:30 failed"),
+], ids=["tilde-path-then-phone", "root-path-then-phone", "tilde-path-then-datetime"])
+def test_review_query_hides_a_phone_that_starts_inside_a_home_path(query, redacted):
+    """The phone `_PERSONAL` reads inside the path's run stays hidden with the path:
+    red_proofs.toml#review-query-redacts-tilde-and-root-home-paths"""
+    result = review_query(query)
+    assert (result["query"], result["query_status"]) == (redacted, "redacted")
+
+
 @pytest.mark.parametrize("run", ["a_" * 16384, "a." * 16384, "eyJ-" * 16384], ids=["word", "dotted", "jwt"])
 def test_review_query_screens_a_long_run_in_linear_time(run):
     """red_proofs.toml#review-query-finds-emails-in-linear-time,
