@@ -224,14 +224,43 @@ def lock_fact_request(conn: psycopg.Connection, tenant_id: str, request_id: str)
     wait_for_xact_lock(conn, fact_request_lock(tenant_id, request_id))
 
 
+# Each statement has its own timeout. Bound the work it replaces from the serial path.
+_FACT_LOCK_BATCH = 64
+_TRY_FACT_LOCK_PREFIX = """
+    WITH RECURSIVE names(lock_names) AS (VALUES (%s::text[])),
+    attempted(key_index, locked) AS (
+        VALUES (0, true)
+        UNION ALL
+        SELECT key_index + 1,
+               pg_try_advisory_xact_lock(hashtextextended(lock_names[key_index + 1], 0))
+        FROM attempted CROSS JOIN names
+        WHERE locked AND key_index < cardinality(lock_names)
+    )
+    SELECT max(key_index) FILTER (WHERE locked) FROM attempted
+"""
+
+
 def lock_fact_keys(conn: psycopg.Connection, tenant_id: str, keys: Sequence[str]) -> None:
     """Take the transaction's advisory lock on each conflict key in `keys`, in sorted order.
 
     One definition for the ledger's writers, forget's retraction and withdrawal, the redactor and
     the current-facts tables: they exclude each other only while they lock the same strings.
+    The nonblocking batch only tries the next lock after the previous one succeeds.
     """
-    for key in sorted(set(keys)):
-        wait_for_xact_lock(conn, fact_key_lock(tenant_id, key))
+    names = [fact_key_lock(tenant_id, key) for key in sorted(set(keys))]
+    for start in range(0, len(names), _FACT_LOCK_BATCH):
+        pending = names[start : start + _FACT_LOCK_BATCH]
+        while pending:
+            if len(pending) == 1:
+                wait_for_xact_lock(conn, pending[0])
+                break
+            row = conn.execute(_TRY_FACT_LOCK_PREFIX, (pending,)).fetchone()
+            assert row is not None
+            acquired = row[0]
+            if acquired == len(pending):
+                break
+            wait_for_xact_lock(conn, pending[acquired])
+            pending = pending[acquired + 1 :]
 
 #: The writer `recall_forget` records on the retractions it appends.
 RETRACTION_WRITER = "recall_forget"

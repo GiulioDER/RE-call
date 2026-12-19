@@ -13,6 +13,7 @@ from recall.fact_ledger import (
     PostgresFactLedger,
     connect_tenant,
     fact_conflict_key,
+    fact_key_lock,
     lock_fact_keys,
     lock_fact_request,
 )
@@ -108,3 +109,48 @@ def test_a_writer_that_waited_works_under_its_own_limits_again() -> None:
 
     _seen, read = _run_while_held(_key_lock, name, limits)
     assert read == (("0", "500ms"), ("0", "500ms"))
+
+
+def test_a_writer_batches_free_keys_and_waits_in_key_order() -> None:
+    """Acquire free keys in one exchange and stop at the first occupied key.
+
+    Red proof: red_proofs.toml#fact-writer-locks-batched.
+    """
+    tenant = _ledger().tenant_id
+    keys = ("a", "m", "z")
+    statements = 0
+
+    class Counted(psycopg.Cursor[Any]):
+        def execute(self, *args: Any, **kwargs: Any) -> Counted:
+            nonlocal statements
+            statements += 1
+            return super().execute(*args, **kwargs)
+
+    def available() -> list[str]:
+        sql = "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))"
+        with psycopg.connect(TEST_DSN) as probe:
+            return [
+                key for key in keys
+                if probe.execute(sql, (fact_key_lock(tenant, key),)).fetchone() == (True,)
+            ]
+
+    def hold_middle(conn: psycopg.Connection, name: str) -> None:
+        lock_fact_keys(conn, name, ("m",))
+
+    def acquire() -> int:
+        with connect_tenant(TEST_DSN, tenant, STATEMENT_TIMEOUT_MS) as conn, conn.transaction():
+            limits_sql = "SELECT current_setting('lock_timeout'), current_setting('statement_timeout')"
+            before = conn.execute(limits_sql).fetchone()
+            conn.cursor_factory = Counted
+            start = statements
+            lock_fact_keys(conn, tenant, ("z", "m", "a", "m"))
+            exchanges = statements - start
+            assert available() == []
+            assert conn.execute(limits_sql).fetchone() == before
+            return exchanges
+
+    exchanges = acquire()
+    assert available() == list(keys)
+    stopped_in_order, _ = _run_while_held(hold_middle, tenant, acquire, lambda: available() == ["z"])
+    assert stopped_in_order
+    assert exchanges == 1, f"three free keys took {exchanges} PostgreSQL exchanges"
