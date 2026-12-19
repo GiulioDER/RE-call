@@ -412,7 +412,9 @@ OPENROUTER_API_KEY=
 # RECALL_STATEMENT_TIMEOUT_MS=15000           # limit on each database statement of the server's
 #                                             # stores, and of the fact ledger, evidence cards and
 #                                             # observations it opens for them; erasing a forgotten
-#                                             # memo's fact values keeps its own 60000
+#                                             # memo's fact values keeps its own, the
+#                                             # `REBUILD_STATEMENT_TIMEOUT_MS` in
+#                                             # `recall/fact_current.py`
 # RECALL_MAX_TENANTS=1000                     # maximum configured authenticated tenants
 # RECALL_READINESS_TENANT_PROBES=3            # representative tenant stores checked by readiness,
 #                                             # not every configured tenant; max 10

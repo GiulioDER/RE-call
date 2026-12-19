@@ -95,6 +95,9 @@ from recall.types import AtomicFact, is_redaction_marker
 CURRENT_TABLE = "recall_fact_current"
 CURRENT_EVENTS_TABLE = "recall_fact_current_events"
 CURRENT_STATE_TABLE = "recall_fact_current_state"
+#: The limit on each statement of a whole-tenant rebuild of the tables: `PostgresCurrentFacts`' and
+#: that of a redaction, which runs the same rebuild (`recall.fact_redaction.PostgresFactRedactor`).
+REBUILD_STATEMENT_TIMEOUT_MS = 60000
 #: Every event type the tables file. A refusal or an abstention changes no interval, but it is
 #: part of its key's history (`ordered_after` reads it), so a key's history from the tables must
 #: hold it, and the ledger's event count is only matched when every event is filed.
@@ -949,7 +952,9 @@ class PostgresCurrentFacts:
 
     materializes = MATERIALIZED_EVENT_TYPES
 
-    def __init__(self, dsn: str, *, tenant_id: str, statement_timeout_ms: int = 60000) -> None:
+    def __init__(
+        self, dsn: str, *, tenant_id: str, statement_timeout_ms: int = REBUILD_STATEMENT_TIMEOUT_MS,
+    ) -> None:
         if not dsn or not tenant_id:
             raise ValueError("dsn and tenant_id must be non-empty")
         if statement_timeout_ms < 1:

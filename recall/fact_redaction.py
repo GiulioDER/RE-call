@@ -71,6 +71,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
+from recall.fact_current import (
+    REBUILD_STATEMENT_TIMEOUT_MS,
+    PostgresTables,
+    SQLiteTables,
+    rebuild_tables,
+)
 from recall.fact_events import FACT_VALUE_EVENT_TYPES, FactEvent, kept_window
 from recall.fact_ledger import (
     FACT_LEDGER_TABLE,
@@ -604,9 +610,8 @@ class PostgresFactRedactor:
 
     def __init__(
         self, ledger_dsn: str, *, tenant_id: str, card_dsn: str | None = None,
-        # The rebuild it runs is `PostgresCurrentFacts.rebuild`'s, so it gets that one's timeout:
-        # a forget whose redaction times out has retracted the fact and erased no value.
-        statement_timeout_ms: int = 60000,
+        # A forget whose redaction times out has retracted the fact and erased no value.
+        statement_timeout_ms: int = REBUILD_STATEMENT_TIMEOUT_MS,
     ) -> None:
         if not ledger_dsn or not tenant_id:
             raise ValueError("dsn and tenant_id must be non-empty")
@@ -734,8 +739,6 @@ def _rebuild_pg_current_facts(conn: Any, tenant_id: str) -> None:
     a re-run completes, rather than leave the old ids behind.
     """
     import psycopg
-
-    from recall.fact_current import PostgresTables, rebuild_tables
 
     try:
         with conn.transaction():  # a savepoint: a missing table must not abort the redaction
@@ -912,8 +915,6 @@ class LiteFactRedactor:
         """`PostgresFactRedactor.redact` on the file, in one write transaction, except that
         `names` and `chunk_ids` are ignored: the whole card table is read, so a card citing a memo
         `erased` answers for is redacted whether or not its name was passed."""
-        from recall.fact_current import SQLiteTables, rebuild_tables
-
         del names, chunk_ids  # one file: the card table is read whole, there is no second connection
         if reason not in REASONS:
             raise ValueError(f"{reason!r} is not a redaction reason")
