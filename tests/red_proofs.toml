@@ -3281,6 +3281,34 @@ tests = ["tests/test_current_state.py::test_current_state_hashes_each_served_rec
 recorded = "2026-12-15"
 
 [[proof]]
+id = "current-state-id-covers-the-served-record"
+label = "a state id leaves out the chunks, window, successors and diagnostics its record serves"
+target = "recall/current_state.py"
+symbol = "_projected_record"
+find = "if f.name != \"state_id\"}"
+replace = "if f.name not in {\"state_id\", \"chunk_ids\", \"valid_from\", \"valid_until\", \"successor_chain\", \"diagnostics\"}}"
+tests = [
+    "tests/test_current_state.py::test_a_state_id_changes_with_the_served_content[one-more-chunk]",
+    "tests/test_current_state.py::test_a_state_id_changes_with_the_served_content[other-chunk]",
+    "tests/test_current_state.py::test_a_state_id_changes_with_the_served_content[valid-from]",
+    "tests/test_current_state.py::test_a_state_id_changes_with_the_served_content[valid-until]",
+    "tests/test_current_state.py::test_a_state_id_changes_with_the_successor_and_the_diagnostics",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "current-state-id-names-its-transaction-time"
+label = "a state id leaves out the transaction time its record was read at"
+target = "recall/current_state.py"
+symbol = "_projected_record"
+find = "\"known_as_of\": known_as_of.isoformat() if known_as_of else None,\n            \"record\""
+replace = "\"record\""
+tests = [
+    "tests/test_current_state.py::test_a_state_id_names_the_transaction_time_it_was_read_at",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "current-state-lite-transaction-time"
 label = "the lite timed reader drops first_indexed_at, so a replay before it reads current"
 target = "recall/lite/store_chunks.py"
@@ -3312,6 +3340,32 @@ find = "    known_instant = None if known_as_of is None else _utc(known_as_of)\n
 replace = "    known_instant = known_as_of\n    return _in_snapshot(\n        store,\n        lambda generation_id: _project(\n"
 tests = ["tests/test_current_state.py::test_current_state_hands_the_dependency_build_a_utc_known_as_of"]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "current-state-open-validity-end-wins"
+label = "a dated validity end of one chunk closes a source another chunk leaves open"
+target = "recall/current_state.py"
+symbol = "_record"
+find = "valid_until = None if None in ends else max"
+replace = "valid_until = max"
+tests = [
+    "tests/test_current_state.py::test_an_open_validity_side_of_one_chunk_leaves_the_source_open[end-dated-first]",
+    "tests/test_current_state.py::test_an_open_validity_side_of_one_chunk_leaves_the_source_open[end-open-first]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "current-state-open-validity-start-wins"
+label = "a dated validity start of one chunk delays a source another chunk leaves open"
+target = "recall/current_state.py"
+symbol = "_record"
+find = "valid_from = None if None in starts else min"
+replace = "valid_from = min"
+tests = [
+    "tests/test_current_state.py::test_an_open_validity_side_of_one_chunk_leaves_the_source_open[start-dated-first]",
+    "tests/test_current_state.py::test_an_open_validity_side_of_one_chunk_leaves_the_source_open[start-open-first]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "current-state-snapshot-generation-id-rule"
@@ -3628,6 +3682,20 @@ find = "if result.decision_state == \"out_of_scope\":"
 replace = "if False and result.decision_state == \"out_of_scope\":"
 tests = ["tests/test_dashboard_outcome_counts.py::test_lite_counts_canonical_outcomes", "tests/test_dashboard_outcome_counts.py::test_postgres_counts_canonical_outcomes"]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "declared-keys-trust-only-an-ok-listing"
+label = "a listing with a missing or an unknown served state counts as checked"
+target = "recall/declared_keys.py"
+symbol = "_checked"
+find = "listing.get(\"served_state\") == \"ok\""
+replace = "listing.get(\"served_state\") not in {\"degraded\", \"unchecked\"}"
+tests = [
+    "tests/test_declared_keys.py::test_only_a_listing_marked_ok_counts_as_checked[missing]",
+    "tests/test_declared_keys.py::test_only_a_listing_marked_ok_counts_as_checked[none]",
+    "tests/test_declared_keys.py::test_only_a_listing_marked_ok_counts_as_checked[unknown]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "deferred-lint-advisory-retains-case-distinct-paths"

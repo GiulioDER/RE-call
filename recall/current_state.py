@@ -7,7 +7,7 @@ changing trust decisions.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
 from typing import Literal, NamedTuple, Protocol, TypeVar
 
@@ -83,7 +83,13 @@ class StateStore(Protocol):
 
 @dataclass(frozen=True)
 class CurrentStateRecord:
-    """One canonical authored source and its fail closed point in time state."""
+    """One canonical authored source and its fail closed point in time state.
+
+    ``state_id`` is a digest of every other field and of the tenant, the generation, ``as_of`` and
+    ``known_as_of`` the record was read at, so records with different content have different ids.
+    ``valid_from`` and ``valid_until`` span the windows of the source's chunks whose dates can be
+    read: a side that any of those leaves open is open, None.
+    """
 
     state_id: str
     source: str
@@ -160,8 +166,8 @@ def _record(
 ) -> _AuthoredState:
     chunk_ids = tuple(sorted(chunk.id for chunk in chunks))
     diagnostics: list[str] = []
-    valid_from: datetime | None = None
-    valid_until: datetime | None = None
+    starts: list[datetime | None] = []
+    ends: list[datetime | None] = []
     chain: tuple[str, ...] = ()
     for chunk in chunks:
         supersedes = chunk.metadata.get("supersedes")
@@ -176,8 +182,10 @@ def _record(
         except ValueError:
             diagnostics.append("malformed_validity_metadata")
             continue
-        valid_from = start if valid_from is None else min(valid_from, start) if start else valid_from
-        valid_until = end if valid_until is None else max(valid_until, end) if end else valid_until
+        starts.append(start)
+        ends.append(end)
+    valid_from = None if None in starts else min(filter(None, starts), default=None)
+    valid_until = None if None in ends else max(filter(None, ends), default=None)
 
     if diagnostics:
         state: CurrentState = "invalid"
@@ -336,7 +344,9 @@ def _project(
     dependency_projection = authored.dependency_projection
     binding = authored.binding
     records = tuple(
-        _projected_record(record, dependency_projection, str(store.tenant), generation_id, as_of)
+        _projected_record(
+            record, dependency_projection, str(store.tenant), generation_id, as_of, known_as_of
+        )
         for record in authored.records
         if selected(record.source, chunks_by_source[record.source])
     )
@@ -486,6 +496,7 @@ def _projected_record(
     tenant_id: str,
     generation_id: str,
     as_of: datetime,
+    known_as_of: datetime | None,
 ) -> CurrentStateRecord:
     """`record` with its dependency authority, dependencies and invalidation folded in."""
     reason = dependency_projection.reason_for(record.source)
@@ -514,24 +525,8 @@ def _projected_record(
         # failed still reports both facts, with the more actionable one as its state.
         if state == "current":
             state = "dependency_invalidated"
-    authority = dependency_projection.authorities.get(record.source, "unknown")
-    dependencies = dependency_projection.dependencies.get(record.source, ())
-    state_id = "state_" + canonical_sha256(
-        {
-            "schema_version": CURRENT_STATE_SCHEMA_VERSION,
-            "tenant_id": tenant_id,
-            "generation_id": generation_id,
-            "source": record.source,
-            "state": state,
-            "base_state": record.state,
-            "authority": authority,
-            "dependencies": dependencies,
-            "invalidation_chain": invalidation_chain,
-            "as_of": as_of.isoformat(),
-        }
-    )[:24]
-    return CurrentStateRecord(
-        state_id=state_id,
+    served = CurrentStateRecord(
+        state_id="",
         source=record.source,
         state=state,
         chunk_ids=record.chunk_ids,
@@ -540,10 +535,26 @@ def _projected_record(
         valid_until=record.valid_until,
         diagnostics=diagnostics,
         base_state=record.state,
-        authority=authority,
-        dependencies=dependencies,
+        authority=dependency_projection.authorities.get(record.source, "unknown"),
+        dependencies=dependency_projection.dependencies.get(record.source, ()),
         invalidation_chain=invalidation_chain,
     )
+    # Read off the dataclass, so a field added to the record enters its id too.
+    content = {f.name: getattr(served, f.name) for f in fields(served) if f.name != "state_id"}
+    digest = canonical_sha256(
+        {
+            "schema_version": CURRENT_STATE_SCHEMA_VERSION,
+            "tenant_id": tenant_id,
+            "generation_id": generation_id,
+            "as_of": as_of.isoformat(),
+            "known_as_of": known_as_of.isoformat() if known_as_of else None,
+            "record": {
+                name: value.isoformat() if isinstance(value, datetime) else value
+                for name, value in content.items()
+            },
+        }
+    )
+    return replace(served, state_id=f"state_{digest[:24]}")
 
 
 __all__ = [

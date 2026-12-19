@@ -634,7 +634,9 @@ in that mode. `shadow` executes a bounded plan without changing
 the served control result; `active` is required before a caller may serve the merged result.
 `recall_current_state`
 defaults to a fail closed maximum of 1000 source records and accepts an explicit `max_records`
-bound; use `source` to project one authored lineage when a tenant is larger.
+bound; use `source` to project one authored lineage when a tenant is larger. A record's `state_id`
+changes when any field the record serves changes, its validity dates and chunk ids included. It also
+covers `as_of`, so compare ids only between calls given the same `as_of`.
 
 `recall_ingest` accepts a JSON object with `files`, `category`, optional `tenant`, and optional
 `idempotency_key` fields. Each `files` entry has `name` and base64 encoded `content_b64` fields.

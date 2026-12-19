@@ -221,7 +221,7 @@ def key_receipt(
     if key is None:
         receipt["state"] = "not_single_valued"
         return receipt
-    if listing.get("served_state") in _UNSERVED:
+    if not _checked(listing):
         receipt["state"] = "unchecked"
         return receipt
     statements = _statements(listing, key)
@@ -258,8 +258,11 @@ def _keyed(statements: list[tuple[dict[str, Any], list[str], bool]]) -> list[Key
     return memos
 
 
-#: The listing states in which a lookup could not read the store; nothing is decided over one.
-_UNSERVED = frozenset({"degraded", "unchecked"})
+def _checked(listing: Mapping[str, Any]) -> bool:
+    """Whether `listing` was checked in full against what the store serves; nothing is decided over
+    one that was not, a listing with a missing or an unknown `served_state` included."""
+    return listing.get("served_state") == "ok"
+
 
 #: The name a memo not yet written goes by in `settle_target`; no stored source can carry it.
 _UNWRITTEN = "\x00unwritten"
@@ -286,7 +289,7 @@ def settle_target(
     reason = settle_precondition(fact, valid_from)
     if reason is not None:
         return None, reason
-    if listing.get("served_state") in _UNSERVED:
+    if not _checked(listing):
         return None, "unchecked"
     start = cast(datetime, fact.valid_from or valid_from)
     key = cast(tuple[str, str, str, str], fact_key(fact))

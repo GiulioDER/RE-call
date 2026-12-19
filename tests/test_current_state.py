@@ -560,3 +560,77 @@ def test_current_state_names_the_generation_as_records_does(store_class, expecte
     store = store_class([Chunk("a", "a.md", "text", {"file": "a.md"})])
     projection = project_current_state(store, as_of=NOW)
     assert projection.generation_id == store_generation_id(store) == expected
+
+
+def _only_record(*chunks, **options):
+    (record,) = project_current_state(Store(list(chunks)), as_of=NOW, **options).records
+    return record
+
+
+def _memo_chunk(name: str, **window) -> Chunk:
+    return Chunk(name, "a.md", name, {"file": "a.md", **window})
+
+
+@pytest.mark.parametrize("changed", [
+    [_memo_chunk("a", valid_until="2028-01-31")],
+    [_memo_chunk("a", valid_until="2027-01-31", valid_from="2026-01-01")],
+    [_memo_chunk("b", valid_until="2027-01-31")],
+    [_memo_chunk("a", valid_until="2027-01-31"), _memo_chunk("b", valid_until="2027-01-31")],
+], ids=["valid-until", "valid-from", "other-chunk", "one-more-chunk"])
+def test_a_state_id_changes_with_the_served_content(changed) -> None:
+    """red_proofs.toml#current-state-id-covers-the-served-record"""
+    record, other = _only_record(_memo_chunk("a", valid_until="2027-01-31")), _only_record(*changed)
+    assert record.state == other.state == "current"
+    assert record.state_id != other.state_id
+    assert other.state_id == _only_record(*changed).state_id, "the same content has one id"
+
+
+def test_a_state_id_changes_with_the_successor_and_the_diagnostics() -> None:
+    """red_proofs.toml#current-state-id-covers-the-served-record"""
+    old = Chunk("a", "a.md", "old", {"file": "a.md"})
+
+    def record(candidates=(), **metadata):
+        chunk = Chunk("a", "a.md", "old", {**old.metadata, **metadata})
+        return project_current_state(Store([chunk], candidates), as_of=NOW).records[0]
+
+    by_b, by_c = record({"a.md": [("b.md", NOW)]}), record({"a.md": [("c.md", NOW)]})
+    assert by_b.state == by_c.state == "superseded"
+    assert by_b.state_id != by_c.state_id
+    bad_edge, bad_window = record(supersedes={"bad": "shape"}), record(valid_until="soon")
+    assert bad_edge.state == bad_window.state == "invalid"
+    assert bad_edge.diagnostics != bad_window.diagnostics
+    assert bad_edge.state_id != bad_window.state_id
+
+
+def test_a_state_id_names_the_transaction_time_it_was_read_at() -> None:
+    """red_proofs.toml#current-state-id-names-its-transaction-time"""
+    class TimedStore(Store):
+        def iter_chunks_with_times(self):
+            return ((chunk, NOW) for chunk in self._chunks)
+
+    store = TimedStore([_memo_chunk("a")])
+    live = project_current_state(store, as_of=NOW).records[0]
+    replayed = project_current_state(store, as_of=NOW, known_as_of=NOW).records[0]
+    assert live.state == replayed.state == "current"
+    assert live.state_id != replayed.state_id
+
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["open-first", "dated-first"])
+@pytest.mark.parametrize("window", [{"valid_until": "2026-06-30"}, {"valid_from": "2027-03-01"}], ids=["end", "start"])
+def test_an_open_validity_side_of_one_chunk_leaves_the_source_open(window, reverse) -> None:
+    """red_proofs.toml#current-state-open-validity-end-wins and
+    red_proofs.toml#current-state-open-validity-start-wins."""
+    chunks = [_memo_chunk("a"), _memo_chunk("b", **window)]
+    record = _only_record(*(reversed(chunks) if reverse else chunks))
+    assert (record.state, record.valid_from, record.valid_until) == ("current", None, None)
+
+
+def test_dated_validity_sides_still_span_the_widest_window() -> None:
+    """A control, exempt from the ledger: two dated chunks read as they did before an open side won."""
+    record = _only_record(
+        _memo_chunk("a", valid_from="2026-01-01", valid_until="2026-06-30"),
+        _memo_chunk("b", valid_from="2026-03-01", valid_until="2026-12-31"),
+    )
+    assert record.state == "current"
+    assert record.valid_from == datetime(2026, 1, 1, tzinfo=UTC)
+    assert record.valid_until is not None and record.valid_until.date() == datetime(2026, 12, 31, tzinfo=UTC).date()

@@ -682,8 +682,12 @@ class CurrentStateRecordModel(BaseModel):
     successor_chain: list[str] = Field(
         default_factory=list, description="Authored successor source identities in order."
     )
-    valid_from: str | None = Field(default=None, description="Earliest authored validity start.")
-    valid_until: str | None = Field(default=None, description="Latest authored validity end.")
+    valid_from: str | None = Field(
+        default=None, description="Earliest authored validity start; null when any chunk has none."
+    )
+    valid_until: str | None = Field(
+        default=None, description="Latest authored validity end; null when any chunk has none."
+    )
     diagnostics: list[str] = Field(
         default_factory=list, description="Stable fail closed diagnostic codes."
     )
