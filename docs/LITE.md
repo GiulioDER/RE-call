@@ -1,14 +1,14 @@
 # RE-call Lite: install and maintain
 
-Lite keeps one project's memory in a local SQLite file. It uses the shared trust layer, local
-embeddings by default (fastembed), automatic memo refresh, and automatic calibration. Choose PostgreSQL when you need
-immutable generations, multi-tenant serving, authentication, or a database shared across machines.
+Lite keeps one project's memory in a local SQLite file. It uses FastEmbed by default, refreshes
+memos and checks calibration on the setup-managed MCP path, and serves strict trust results.
+Choose PostgreSQL when you need immutable generations, authenticated multi-tenant serving
+or a database shared across machines.
 
 ## Install a build that contains Lite
 
-Lite ships in the PyPI wheel from `0.15.0`. Earlier wheels do not contain it, so upgrading an
-older environment is enough only when it ends on `0.15.0` or later. It needs Python, with no
-Docker, Git or PostgreSQL server.
+For the current package, use Python `3.11.5` or newer. The PyPI install runs without Docker,
+Git or a PostgreSQL server. The first FastEmbed run downloads the local model files.
 
 Create a dedicated environment and install the package.
 
@@ -32,8 +32,8 @@ To run unreleased changes instead, install from a clone of the repository with t
 `git clone https://github.com/GiulioDER/RE-call.git re-call`, then
 `python -m pip install "./re-call[fastembed,mcp]"` in the environment above.
 
-Keep this environment at its installed path: setup registers its Python interpreter with the MCP
-client. The first local embedding run downloads model files; subsequent runs reuse the model cache.
+Keep the environment at its installed path so the client's registered interpreter still resolves.
+Subsequent local embedding runs reuse the downloaded model files.
 
 ## Set up your project
 
@@ -50,16 +50,17 @@ the environment above before continuing.
 
 Setup embeds with `RECALL_EMBEDDER` when that variable is set, in the shell or in the project's
 `.env`, and with fastembed otherwise. A hosted embedder (Voyage, OpenAI) sends the text of every
-memo to that provider. To keep embedding local whatever the environment says, name the embedder
-before the command: `recall --embedder fastembed setup --lite --memory ./notes`.
+memo to that provider. To select local embeddings, clear any hosted `RECALL_EMBED_PROFILE`
+from the shell and project settings, then run
+`recall --embedder fastembed setup --lite --memory ./notes`.
 
 A Lite store has one tenant, `default`, and one table, so setup refuses `--tenant` and `--table`
 with any other value. To keep a second memory apart, give it its own file with `--store`.
 
-Setup indexes the chosen folder into `.recall/memory.db`, attempts calibration, and registers
-`recall-memory` with Claude Code for this project. It prints the store path, calibration result,
-registration result, and configured doctor and dashboard commands. Check those results and restart
-Claude Code in the same project. A registration conflict is reported and left for you to resolve.
+Setup indexes the chosen folder into `.recall/memory.db`, attempts calibration, and can
+register `recall-memory` with Claude Code and Codex. It prints the store path, calibration and
+registration results, and configured doctor and dashboard commands. Check the report for any
+registration conflicts before restarting the client in the same project.
 
 Add `.recall/` to the project's `.gitignore`: the database contains memo text and vectors, and its
 SQLite sidecars and refresh state belong outside version control too. Keep your original notes in
@@ -147,12 +148,10 @@ PostgreSQL installer and hooks.
 
 ## Keep memory current
 
-Edit or add memos in the configured folder. With `RECALL_INDEX_ROOT` configured, the MCP server
-refreshes on startup and checks for changes before searches. The Claude plugin's settings cannot
-set `RECALL_INDEX_ROOT`, so unless that variable is already in the environment Claude Code starts
-from, the plugin's server does not refresh by itself: with it, run the refresh below yourself or on
-a schedule, or use the server setup registers. It re-indexes changed content and
-refits calibration when needed. There is no separate scheduler to install for this path.
+Edit or add memos in the configured folder. The setup-managed MCP server starts with
+`RECALL_INDEX_ROOT`, refreshes on startup, and checks for changes before searches. A standalone
+Claude Code plugin registration only gets that root if its launch environment supplies it.
+For a plugin without the root, run an explicit refresh or use the server setup registers.
 
 For an explicit check or refresh, run these from your project with the same environment active:
 
@@ -178,9 +177,15 @@ warning, and the store's calibration then waits for a refit fitted with the new 
 re-embeds only what the run covers (the memo folders for a refresh, the given path for `recall
 index`); sources outside it keep the old vectors. Setup also records `RECALL_EMBED_PROFILE`, which
 outranks the embedder name, and a different one in your shell is refused the same way. The MCP
-server keeps the embedder setup configured until you run setup again with the new one; until then
-it does not refresh a store that records another embedder, profile or model than its own, and its
-answers say so. To change models cleanly, build a separate store, as described under updates below.
+server uses the embedder configured in its registration. If the store records a different model
+or profile, the server reports the mismatch. To change models cleanly, build a separate store
+and update the registration.
+
+On `master`, Lite records the full embedding fingerprint. A runtime identity mismatch can
+refuse strict search even when the embedder name is unchanged. The next writing refresh updates
+vectors for the refreshed memo folders and records the new fingerprint, including for a legacy
+store. Use `--check` to compare files and stored state without loading the embedder.
+See [search outcomes](API.md#search-outcomes).
 
 A memo you forget or withdraw stays out of the store while its file is still in the memo folder:
 `recall lite refresh`, the MCP server's own refresh and `recall index <folder>` leave it out and
@@ -221,9 +226,14 @@ Apply setup's printed environment to CLI searches as well:
 recall search "what did I decide about caching?"
 ```
 
+A strict trust refusal exits `5` and reports a failure code. A working search that abstains exits
+`4` and reports the reason. When a result is marked `UNCONFIRMED`, its citable passages still
+need to support the requested detail. Use `--evidence` to inspect the citation set. See
+[search outcomes](API.md#search-outcomes).
+
 ## Supersession proposals
 
-Automatic proposals are available on a local Lite store without a source policy. When a refresh
+Automatic proposals are enabled by default on a local Lite store without a source policy. When a refresh
 (the MCP server's, `recall_remember`'s or `recall lite refresh`) indexes a memo new to the store,
 RE-call first looks for an eligible older memo that states the same single-valued fact key in
 `recall_graph` frontmatter. A fact's own start takes precedence, with the memo's `valid_from`
@@ -253,7 +263,8 @@ ways.
   This is also the fallback when the client cannot show a form dialog.
 - The review page of `recall dashboard` lists the same queue.
 
-Set `RECALL_SUPERSESSION_PROPOSALS=off` to stop proposing.
+Set `RECALL_SUPERSESSION_PROPOSALS=off` to stop new proposals and notices. Existing proposals
+remain available in the terminal and dashboard review queues.
 
 ## See how memos link
 
@@ -292,8 +303,7 @@ Atomic rescue finds a memo whose answer is one sentence inside a long chunk. Eac
 into overlapping 24 word views (stride 12), the views are embedded, and a search moves at most one
 parent chunk, the one whose best view matches the query most closely outside the dense top five, to
 dense rank six before fusion. Fusion can move it into the final top five. That chunk is scored
-by its own cosine, never the view's, so a rescue changes rank only:
-it cannot turn an abstention into an answer. It ships from 0.16.0; 0.15.0 does not have it.
+by its own chunk cosine. The retrieved candidate still has to clear the calibrated trust gate.
 
 `recall setup --lite` turns it on. It registers two variables for the MCP server,
 `RECALL_ATOMIC_RESCUE_MODE=active` and `RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT`, a folder beside the
@@ -383,17 +393,21 @@ same text or eviction.
 
 ## Update the software
 
-Back up first, stop every MCP client and dashboard using this environment, and activate the same
-environment used for installation:
+Back up the store and memos. Stop all clients, scheduled refreshes and dashboards using the
+store, then activate the environment used for installation:
 
 ```bash
 python -m pip install --upgrade "recall-rag[fastembed,mcp]"
 ```
 
-For a source install, run `git pull --ff-only` in the clean clone and then
-`python -m pip install --upgrade "./re-call[fastembed,mcp]"`; record the installed commit with
-`git rev-parse HEAD` when you need a reproducible deployment. Read [CHANGELOG.md](../CHANGELOG.md)
-before the update.
+For a source install, run `git pull --ff-only` from the clean clone, then install from the same
+directory with `python -m pip install --upgrade ".[fastembed,mcp]"`. Record the installed commit
+with `git rev-parse HEAD` when you need reproducibility. Read the [release notes](../CHANGELOG.md)
+and [production upgrade guide](PRODUCTION.md#upgrading) before switching versions.
+
+A build from `master` after the `0.18.0` release reads each memo folder once to pick up `scope:`.
+Unchanged memos with scope are re-indexed. Keep earlier writers stopped when reopening the store,
+because an earlier refresh can drop the stored scope. See the [scope upgrade notes](../changelog.d/memo-scope-line.upgrade.md).
 
 Return to your project, run setup again with the same `--memory` and `--store` choices, inspect its
 report, and restart clients. Reinstalling the package is necessary because this guide uses a regular

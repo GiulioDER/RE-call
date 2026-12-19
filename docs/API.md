@@ -3,7 +3,10 @@
 This page names the public integration surface. Anything outside these paths may support
 benchmarks, migrations, or experiments, and can change more freely.
 
-Compatibility and upgrade rules for this surface are in [COMPATIBILITY.md](COMPATIBILITY.md).
+This reference follows `master`. For a published release, check the
+[release changelog](../CHANGELOG.md) for its compatibility notes. See
+[compatibility](COMPATIBILITY.md) and [upgrading](PRODUCTION.md#upgrading) for current deployment
+requirements.
 
 ## Python
 
@@ -31,8 +34,10 @@ Compatibility and upgrade rules for this surface are in [COMPATIBILITY.md](COMPA
 | Serving JSON | `recall_mcp.service.serving_json` | The one renderer every serving surface (MCP server, Agent SDK tools) uses, so results are byte-identical across transports. |
 | Errors | `recall.errors.RecallError` | Common base of every deliberate recall/recall_mcp exception. Each family also keeps its historical built-in base (`RuntimeError` or `ValueError`), so existing handlers keep working. |
 
-The expected application pattern is to call `trusted_search`, check `result.abstained`, and answer
-only from returned hits whose verdict and provenance satisfy the caller's policy.
+Call `trusted_search` and handle `TrustRefusal` as a failed trust check carrying a failure code.
+For a returned result, check the trust state and abstention flag. Use the eligible evidence and
+read the passages before making a claim. A diagnostic result from development mode can carry
+hits with degraded trust. See [search outcomes](#search-outcomes).
 
 Offset-aware validity bounds on structured facts and evidence cards are ordered by the instants
 they represent. Their payloads retain each supplied offset. If a custom Python timezone returns
@@ -438,6 +443,14 @@ same JSON the CLI prints. A refused input is a tool error, `invalid_arguments`.
 
 ## MCP
 
+Start the server with `python -m recall_mcp.server`. Local stdio serves a single configured tenant
+through the client's private pipe. HTTP requires bearer authentication. Production HTTP uses
+OIDC, while development HTTP can use a static token file. See [authentication](AUTH.md).
+
+For retrieval, discover the configured tools with `tools/list`. Use `recall_search` to find sources,
+`evidence.citable` for eligible chunk IDs when that field is enabled, and `recall_evidence` to get
+the selected passages and lineage. Check the trust outcome before using either response.
+
 ### Health endpoints
 
 The HTTP deployment exposes `GET /livez`, `GET /readyz`, and `GET /startupz`. `livez` is
@@ -500,13 +513,15 @@ WHERE tenant_id = '<tenant>' AND expires_at <= now();
 
 Without the tenant setting the statement matches no rows and reports nothing.
 
-The MCP server is `python -m recall_mcp.server`. Every registered tool, in `tools/list` order;
-the same drift test diffs this table against the `@mcp.tool` registrations:
+### Tool reference
+
+The table follows registration order. A server exposes the tools enabled by its transport, tool
+profile and feature configuration. The API drift test checks this list against the registrations.
 
 | Tool | Purpose |
 |---|---|
 | `recall_search` | Search trusted memory. On an abstention, consult `reason` for the cause. Each hit's `indexed_via` names the channel its source first entered the index through (`cli_index`, `recall_index`, `recall_ingest`, `recall_remember`, `folder_refresh`), kept across a re-index; null for a source indexed before it was recorded or by a generation build. Each hit's `rule_scope` is its author's statement of where the memory applies; null when the author stated none, which does not mean the memory applies everywhere ([Memo scope](#memo-scope)). On a lite server with `RECALL_INDEX_ROOT`, successful `recall_search` and `recall_evidence` replies can list up to three write-time proposals in `pending_supersessions`. The MCP error payload can also carry `pending_supersessions` when `error` is `trust_refusal`. Retrieval remains refused in that case. Each proposal gives its `claim`, both memo names, and evidence excerpts from the currently indexed versions. Local review is available without a source policy. Use `recall_decide_supersession` if offered, or have the person run `recall lite review list` against the same store. See [SECURITY_MODEL.md](SECURITY_MODEL.md). In the full response, a hit from an image memory can carry `image` (the `object_uri`, `content_digest`, `media_type` and `byte_size` of its original) beside its text. A null `image` means this response supplies no original reference. The optional `image` argument, a base64 data URL of a JPEG, PNG or WebP, searches with that image together with `query`; a search with an image that reaches no tenant holding images is refused ([MULTIMODAL.md](MULTIMODAL.md)). |
-| `recall_evidence` | Return evidence for a query. When query-aware packing is enabled, ordinal neighbour lookups stop once the remaining allowance falls below the minimum needed to pack an item. See [Query-aware evidence packing](PRODUCTION.md#query-aware-evidence-packing). |
+| `recall_evidence` | Return a decision, selected excerpts and their chunk IDs, trust state, calibration and lineage. Cite only the returned `items` that support the claim. When query-aware packing is enabled, ordinal neighbour lookups stop once the remaining allowance falls below the minimum needed to pack an item. See [query-aware evidence packing](PRODUCTION.md#query-aware-evidence-packing). |
 | `recall_current_facts` | Read the current structured fact projection. Each fact names its memos in `sources`; values that disagree with no supersession between their memos are listed under `contested`. `served_state` is `ok`, `degraded` (a check against the served memos failed and `served_lookups_failed` names it: after `admission` or `content` stated facts may be missing, after `presence` or `supersession` a listed fact may be retired or no longer served) or `unchecked` (a store with no such lookup). A lite store records the facts its memos state in `recall_graph` frontmatter whenever it indexes them, from the folders it refreshes, or the prefixes `RECALL_STATED_FACT_SOURCES` names (`none` turns it off). A PostgreSQL tenant records them only where that variable names places (a URI such as `s3://bucket/corpus/memory`, an absolute path, or a path under `RECALL_INDEX_ROOT`, matched against each memo's source), when a generation is promoted or rolled back, when the legacy table is indexed, and on `recall generation stated-facts`. Set the variable in the process that promotes and in the one that serves, since the rule is applied again when facts are read; with it on, a memo it admits that supersedes another memo also retires that memo's applied facts. Uploads never state. With `subject` (and optionally `predicate`) it lists only that subject's facts and contested groups, matched ignoring case and spacing, plus `similar_subjects`: subjects whose names contain or are contained in it, so a writer can reuse an existing key's exact spelling. Each fact and contested value carries `observations`, the latest three live (not removed) observations of its key, expired ones included, each with its `expires_at`; a fact a live captured observation refutes is not served and is listed under `refuted` with `refuted_by`, the observation that retired it. |
 | `recall_apply_fact` | Apply a reviewed structured fact through the provenance controller. Scope `recall:fact_write`, which `recall:write` does not imply. A claim that a live, unexpired captured observation of its key contradicts is refused `CONTRADICTS_OBSERVATION`, and the refusal is not recorded; a refuted value does not conflict with its successor, so the measured value can be applied without a supersession link. |
 | `recall_observe_fact` | Run one operator registered probe (`probe`, its id in the `RECALL_PROBE_REGISTRY` file) and record what it measured as a captured observation of the probe's fact key. The server runs the probe itself, stores the probe definition's and the raw output's SHA256 with the parsed value, and replies with the observation, the facts of the key it `fits`, those it `refuted`, and the key's `contested` values. Instead of `probe`, `signed` records the `captured-local` observation `recall observe` printed on the owner's workstation; it is accepted only if its HMAC verifies under the key `RECALL_LOCAL_PROBE_KEY_FILE` names and it was observed in the last five minutes, and only once. Give exactly one of the two. An invalid probe registry, an unregistered probe or a probe registered to another tenant returns `recorded: false` and an error. The MCP tool returns `probe measurement failed` when a registered probe cannot be measured. The server reserves each probe attempt for one minute, including failed attempts. On PostgreSQL it waits up to 300 seconds for the tenant's erasures before it records the observation; when they outlast it, the call fails and nothing is recorded. Scope `recall:fact_write`. See [PROVENANCE_CONTROLLER.md](PROVENANCE_CONTROLLER.md#observations). |
@@ -653,12 +668,10 @@ The CLI accepts the same additive presentation option, for example:
 recall search "deployment notes" --locale italian
 ```
 
-**There is deliberately no `recall_rewrite_apply`.** Nothing reaches corpus metadata without a
-named human, and the MCP client is the model: letting it supply a reviewer id and an audit note
-would make that gate a formality it satisfies by typing a string, so the gate becomes a field
-rather than a person. This surface proposes; a human declares at `recall rewrite apply`.
-`recall_mcp/` makes no file write call of any kind, and two tests hold that line, one for a write
-call and one for a write import.
+Use `recall_rewrite_plan` to propose a corpus rewrite. A human applies that plan through
+`recall rewrite apply` with a reviewer and audit note. Local Lite supersession review is a
+separate path. `recall_decide_supersession` applies a person's decision from the client dialog
+after checking the memo versions shown. See [Lite review](LITE.md#supersession-proposals).
 
 `recall_rewrite_plan` hands off a **claim key**, not a proposal id. Its proposals come from the
 deterministic rules over the store graph while `recall rewrite apply` resolves ids against the
@@ -820,6 +833,9 @@ mode returns a diagnostic without abstaining, the CLI exits 0 even if the bundle
 
 MCP `recall_search` also reports `evidence.decision` when search evidence is enabled. That field
 describes the citation set. Compact packing can leave it empty even when retrieval found `ok` hits.
+Use `evidence.citable` for a search response and the returned `items` for an evidence bundle.
+An `ok` hit is eligible for evidence selection. Eligibility alone does not establish support for
+what the caller intends to say.
 
 `answer_check` reports which answerability signal applies to the citable passages. The judge gives
 an opinion on this query, while calibration coverage summarizes synthetic probes. Callers must

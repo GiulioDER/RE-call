@@ -18,28 +18,26 @@ with Claude Code, one model and a fixed, bulk-ingested corpus. It observed a tie
 Writing or correcting memory between sessions was outside the harness. A product trial measures
 that workflow, and the coding-task result remains the result of that run.
 
-The experiments below use different releases, corpora and settings. Treat their values as
-measurements of the configurations described in their linked records. For current near-miss
-coverage, see the [calibration guide](CALIBRATION.md#lite-near-miss-coverage).
+Each experiment below measured a particular release, corpus and pipeline. Start with its linked
+record when comparing results or choosing a deployment configuration. For current behavior,
+see [search outcomes](API.md#search-outcomes) and [near-miss coverage](CALIBRATION.md#lite-near-miss-coverage).
 
 ## The problem, precisely
 
-**Most RAG hands back the closest vector match. That's the wrong answer more often than you'd think.**
+A close match can repeat a superseded decision, quote an expired policy, or omit the detail the
+agent needs. RE-call uses request scope and calibrated verdicts alongside authored validity
+and supersession to decide which passages can be cited.
 
-A long-running agent piles up memory — decisions, closed experiments, incident notes — and then it
-**re-litigates settled decisions**, **hallucinates over gaps** the memory can't fill, and **builds on
-facts that are no longer true**. The catch: when you've reversed a decision, the *stale* memory of it
-is often the **highest-cosine hit in the whole result**. Similarity search serves it, confidently.
-
-RE-call scores that ordering differently. A hit is ranked on whether it is still *true* — declared
-supersession, expiry, and a calibrated confidence — not on distance alone, so the corrected memory
-outranks the one it replaced no matter which is closer. When nothing clears the bar, the result is
-an abstention rather than the nearest match.
+A working trust gate can abstain when no eligible passage clears it. Strict search refuses when
+the gate cannot establish trust. The `answer_check` field reports a separate signal about the
+selected evidence. `unconfirmed` can accompany citable passages, so read them for the detail
+they are meant to support. Calibration coverage summarizes synthetic probes. The optional
+answerability judge gives a verdict on the passages it read. See [retrieval eligibility](API.md#retrieval-eligibility-and-answerability).
 
 ## See it in one command
 
 <details>
-<summary>same run, as text</summary>
+<summary>Example transcript from the repository demo</summary>
 
 ```text
 $ python -m recall.cli demo
@@ -53,10 +51,10 @@ $ python -m recall.cli demo
 ```
 </details>
 
-Look at the cosines. The **stale** memory scores **higher (0.806)** than the current one — plain vector
-search returns it, and the agent builds on a limit that no longer exists. RE-call flags it
-`superseded`, points at its successor, and puts the *current* memory on top. When the memory genuinely
-has no answer, it says so. **That ordering decision is the whole thesis.**
+In this run, the stale memo scored higher (0.806) than the current one. RE-call marked it
+`superseded`, pointed at its successor and put the current memo first. The unrelated question
+produced an abstention. For the packaged database demo, see
+[getting started](GETTING_STARTED.md#try-the-postgresql-demo).
 
 ## What is actually verified
 
@@ -161,49 +159,27 @@ headings, on the **same** held-out split throughout. Two corpora, one embedder s
 
 ### So which configuration should you actually run?
 
-RE-call is meant to be configured, not merely installed. Legal constraints, hardware, latency
-budgets, retrieval quality, and per-query cost are first-class deployment choices. The default is
-the conservative one: local, offline, and free at the memory layer. Hosted embedders, rerankers,
-learned sparse retrieval, and stricter calibration gates are opt-in policy choices, not hidden
-defaults.
+Start with the configured local FastEmbed path and hybrid retrieval, then measure on labeled
+questions from your corpus. The first local embedding run downloads the model. Hosted embeddings
+and hosted judges send inputs to their providers. Select them only for a deployment that permits
+that egress. See [operating modes](OPERATING_MODES.md).
 
-Two starting points cover most deployments, and the honest answer is that most people should start
-with the first.
+The BEIR and CQADupStack comparison above used `voyage-3` against `bge-small-en-v1.5`. Use the
+[study's per-corpus results](../results/gap/FINDINGS-embedder-gap.md#6-per-corpus-results) for
+that comparison. A newer embedding profile needs its own evaluation against the corpus you serve.
 
-**Default — free, local, offline, nothing leaves your machine.** No flags. `bge-small` via
-fastembed, hybrid dense+sparse, no reranker. $0 per memory at any scale, and the configuration
-every number in this file was measured on unless stated otherwise.
+For reranking, choose a candidate pool wider than the returned result count if you want to test
+whether reranking can change which passages reach the caller. The LoCoMo study below reports
+the measured quality and CPU cost for its own settings. For deployment limits, see the
+[retrieval SLO study](RETRIEVAL_SLO.md).
 
-**Best measured quality** — when retrieval accuracy is worth an API dependency and ~1 s per query:
+On PostgreSQL, certify the calibration for the generation and retrieval pipeline you plan to
+serve. When carrying a threshold forward, verify it against the new corpus; the certification
+is recomputed. Lite keeps calibration bound to its local store and embedding identity. See
+[calibration operations](CALIBRATION.md).
 
-```bash
-python -m recall.eval.locomo --data locomo10.json \
-    --embedder voyage:voyage-4-large --candidate-k 250 --rerank
-```
-
-| knob | why | measured |
-|---|---|---|
-| `voyage-4-large` | best embedder we have measured | wins **16/17** corpora, median **+0.059** hit@5; **+0.282** on a jargon-heavy corpus; gap **grows with corpus size** (+0.013 under 10k docs → **+0.062** at 17k+) |
-| `--rerank` | largest single retrieval gain in this project | hit@5 **0.671 → 0.777** (n=1,536). Costs ~1,050 ms/query, which is why it is off by default |
-| `--candidate-k` **above** `--k` | **without this the reranker does nothing** | at `candidate_k == k` the pool, the returned set and your context are the same memories, so reranking reorders a list you were going to get anyway. Widening it changed the returned set on **100%** of questions (mean Jaccard 0.372) |
-
-Two things worth knowing before you copy that line:
-
-- **`voyage-3` is legacy.** It is still `VoyageEmbedder`'s default, has no free tier, and is
-  superseded by `voyage-4-large` — which carries a **200M tokens/month free tier**, so for most
-  corpora the cloud embedder costs nothing.
-- **`--candidate-k` tops out near 250.** The HNSW scan is widened to `candidate_k × 4` and pgvector
-  caps `hnsw.ef_search` at 1000. Past that the pool is still honoured, a `RuntimeWarning` says the
-  over-fetch margin was reduced, and retrieval still covers your `k`.
-
-**Calibrate every immutable generation before trusting its abstention gate.** A threshold is valid
-only for the exact tenant, generation, pipeline, corpus, and labelled query set on which its scores
-were measured. Reusing labels on a new generation reruns every retrieval score. A legacy
-`calibration.json` has none of those bindings, so search never selects it automatically. See the
-[calibration operations guide](CALIBRATION.md).
-
-**On this corpus the pipeline was not the cap.** Three other levers were tested one at a time on the
-same questions and none moved it: cross-encoder rerank +0.065 *(n.s., 57× latency)*, chunk size
+**Earlier single-corpus comparison.** Three changes were tested one at a time on the same
+questions: cross-encoder rerank +0.065 *(n.s., 57× latency)*, chunk size
 400/800/1600 **+0.000**, candidate pool 20 → 100 *(n.s.)*. Abstention accuracy held at 0.89–1.00
 throughout — the trust layer was never the bottleneck on either corpus.
 
@@ -215,11 +191,10 @@ throughout — the trust layer was never the bottleneck on either corpus.
 > best embedder effect (§8's +0.059 median across 17 corpora). It lifts every question category,
 > including the multi-hop floor (0.478 → 0.533).
 >
-> It stays **off by default** because it costs ~**1 050 ms/query** on CPU (≈4× wall clock), and it
-> is one flag to turn on. Worth it when a human is waiting for the answer; leave it off for
-> high-volume automated retrieval or constrained hardware. `ms-marco-MiniLM-L-6-v2` is the right
-> model — `bge-reranker-base`, 12× larger and four years newer, is statistically
-> **indistinguishable** at 6.3× the per-query cost.
+> The local reranker took ~**1 050 ms/query** on CPU (≈4× wall clock) in that experiment.
+> The measured quality difference between `ms-marco-MiniLM-L-6-v2` and `bge-reranker-base`
+> was statistically indistinguishable. The larger model was 12× the size, four years newer
+> and cost 6.3× as much per query in that run.
 >
 > Numbers → [`RESULTS.md` §11](../results/RESULTS.md) · meaning →
 > [`FINDINGS.md` §11](../results/FINDINGS.md)
