@@ -73,7 +73,7 @@ def test_each_rule_fires_on_its_own_shape(rule: str) -> None:
 def test_a_long_run_of_signed_token_prefixes_is_screened_in_linear_time() -> None:
     """red_proofs.toml#shared-rules-find-signed-tokens-in-linear-time"""
     start = time.process_time()
-    assert screening.secrets_in("eyJ-" * 25000) == []
+    assert screening.secrets_in("eyJ-" * 40000) == []
     elapsed = time.process_time() - start
     assert elapsed < 1.0, f"{elapsed:.1f} s"
 
