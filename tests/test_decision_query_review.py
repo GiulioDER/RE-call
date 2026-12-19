@@ -184,7 +184,7 @@ _FRAGMENTS = (
 
 def test_review_query_hides_every_character_any_of_its_sources_hides():
     """Over 4000 generated queries: red_proofs.toml#review-query-keeps-its-own-spans,
-    red_proofs.toml#review-query-redacts-tilde-and-root-home-paths and
+    red_proofs.toml#review-query-joins-the-home-path-spans and
     red_proofs.toml#review-query-uses-the-policy-personal-rules"""
     rng = random.Random(20261219)
     for _ in range(4000):

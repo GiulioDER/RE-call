@@ -4207,6 +4207,18 @@ tests = ["tests/test_current_state.py::test_the_trust_path_reads_dependencies_wi
 recorded = "2026-12-18"
 
 [[proof]]
+id = "deployed-hooks-check-covers-what-they-import"
+label = "a hook module loads a package the deployed copy check does not compare"
+target = "recall_hooks/screening.py"
+symbol = "screen"
+find = 'def screen('
+replace = "import recall_agent  # noqa: E402, F401 (the mutation)\n\n\ndef screen("
+tests = [
+    "tests/test_prompt_time_hook.py::test_the_deployed_packages_are_every_package_the_hooks_load",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "desktop-ingest-empty-upload-reaches-manager"
 label = "an upload with no files reaches the generation manager"
 target = "recall_mcp/desktop_ingest.py"
@@ -20385,6 +20397,25 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "review-query-joins-the-home-path-spans"
+label = "query review finds home paths but leaves their spans out of what it hides"
+target = "recall/decision_ledger.py"
+symbol = "_hidden_spans"
+find = '_ledger_spans(text), *home, '
+replace = '_ledger_spans(text), '
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[root-path-then-phone]",
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-datetime]",
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-phone]",
+    "tests/test_decision_query_review.py::test_review_query_hides_every_character_any_of_its_sources_hides",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[root]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-backslash]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-in-word]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-slash]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "review-query-keeps-its-own-credential-pattern"
 label = "query review drops its own credential pattern and reads only the shared rules"
 target = "recall/decision_ledger.py"
@@ -22130,6 +22161,18 @@ tests = [
     "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tool_definitions_are_unchanged",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "secret-redactor-check-reads-the-shared-rules"
+label = "the shared rules package gains a redactor that no corpus case names"
+target = "recall_rules/__init__.py"
+symbol = "normalise"
+find = 'def normalise('
+replace = "def scrub_tokens(text: str) -> str:\n    return text\n\n\ndef normalise("
+tests = [
+    "tests/test_secret_redactors.py::test_every_redactor_is_registered",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "secret-verify-accepts-repeated-expected-names"

@@ -10,6 +10,7 @@ Nothing here needs a database or a network: the whole point of this hook is that
 
 from __future__ import annotations
 
+import ast
 import json
 import time
 from datetime import date, timedelta, timezone
@@ -308,12 +309,16 @@ def test_the_rendered_block_carries_a_readable_path(hook_env):
     assert "Do not re-derive" in text
 
 
-DEPLOYED = Path.home() / ".claude" / "hooks" / "recall_hooks"
-SOURCE = Path(__file__).resolve().parent.parent / "recall_hooks"
+HOOKS_HOME = Path.home() / ".claude" / "hooks"
+DEPLOYED = HOOKS_HOME / "recall_hooks"
+REPO = Path(__file__).resolve().parent.parent
+#: The packages a deployed copy of the hooks needs beside each other to load.
+DEPLOYED_PACKAGES = ("recall_hooks", "recall_rules")
 
 
 def _source_modules() -> list[str]:
-    """Every module in the package, asked for at collection time rather than listed here.
+    """Every module of `DEPLOYED_PACKAGES` as `package/file`, asked for at collection
+    time rather than listed here.
 
     ⛔ **The list used to be four literal names, and that is a guard that cannot fail for anything
     it does not already know about.** Two modules were added to this package and deployed to no
@@ -326,7 +331,22 @@ def _source_modules() -> list[str]:
     module does not raise: the feature is simply absent while every test passes and every session
     starts cleanly.
     """
-    return sorted(path.name for path in SOURCE.glob("*.py"))
+    return sorted(
+        f"{package}/{path.name}" for package in DEPLOYED_PACKAGES for path in (REPO / package).glob("*.py")
+    )
+
+
+def test_the_deployed_packages_are_every_package_the_hooks_load():
+    """A hook module that loads another package of this repository as it is imported needs that
+    package in the deployed copy too. red_proofs.toml#deployed-hooks-check-covers-what-they-import"""
+    loaded = set()
+    for path in (REPO / "recall_hooks").glob("*.py"):
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.Import):
+                loaded.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                loaded.add((node.module or "").split(".")[0])
+    assert {name for name in loaded if (REPO / name / "__init__.py").is_file()} <= set(DEPLOYED_PACKAGES)
 
 
 @pytest.mark.skipif(not DEPLOYED.is_dir(), reason="no deployed copy on this machine")
@@ -340,14 +360,14 @@ def test_the_deployed_copy_matches_the_source(module):
     Skipped where there is no deployed copy, which is every machine but the author's and CI.
     """
 
-    deployed = DEPLOYED / module
+    deployed = HOOKS_HOME / module
     assert deployed.exists(), (
-        f"{module} exists in the source and not in ~/.claude/hooks/recall_hooks; deploy it. "
+        f"{module} exists in the source and not in ~/.claude/hooks; deploy it. "
         "An absent module does not raise: the lazy imports degrade to exit 0, so the feature is "
         "missing while everything looks healthy."
     )
-    assert deployed.read_bytes() == (SOURCE / module).read_bytes(), (
-        f"{module} in ~/.claude/hooks/recall_hooks differs from the source; redeploy it"
+    assert deployed.read_bytes() == (REPO / module).read_bytes(), (
+        f"{module} in ~/.claude/hooks differs from the source; redeploy it"
     )
 
 
@@ -360,9 +380,12 @@ def test_the_deployed_copy_holds_nothing_the_source_lost():
     over never removes anything, so nothing else would catch it.
     """
 
-    extra = sorted(p.name for p in DEPLOYED.glob("*.py"))
+    extra = sorted(
+        f"{package}/{path.name}"
+        for package in DEPLOYED_PACKAGES for path in (HOOKS_HOME / package).glob("*.py")
+    )
     assert set(extra) <= set(_source_modules()), (
-        f"~/.claude/hooks/recall_hooks holds {sorted(set(extra) - set(_source_modules()))}, "
+        f"~/.claude/hooks holds {sorted(set(extra) - set(_source_modules()))}, "
         "which the source no longer has; remove it rather than leaving it importable"
     )
 

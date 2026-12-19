@@ -79,9 +79,9 @@ RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     )),
 )
 
-#: 🔑 A cheap literal test that must fire before any rule can. Every pattern above begins with one
-#: of these, so a text containing none of them cannot match any rule, and the 13 regex scans per
-#: line can be skipped entirely.
+#: 🔑 A cheap literal test that must fire before any rule can. Every match of a pattern above
+#: contains one of these, so a text containing none of them cannot match any rule, and the 13 regex
+#: scans per line can be skipped entirely.
 #:
 #: Measured over the 987-file store on this machine: the literals appear in 71 of 987 files, and
 #: the whole-corpus screen went from 1.77s and 2.82s (two samples) to 0.54s and 0.45s, with
