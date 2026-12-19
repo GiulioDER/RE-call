@@ -24,7 +24,7 @@ from recall_mcp.server_lifespan import _rescue_skip_warning
 from recall_mcp.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
-PRODUCT_PACKAGES = ("recall", "recall_mcp", "recall_agent", "recall_hooks")
+PRODUCT_PACKAGES = ("recall", "recall_mcp", "recall_agent", "recall_hooks", "recall_rules")
 
 #: Each variable, and the one module allowed to read it.
 PARSERS = {

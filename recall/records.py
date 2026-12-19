@@ -44,6 +44,7 @@ from typing import Any, Literal, NamedTuple
 
 from recall.errors import RecallError
 from recall.frontmatter import RECORD_KEY, RECORD_LABEL_KEYS, supersedes_targets, validity_bounds
+from recall.lineage import store_generation_id
 from recall.observability import get_logger
 from recall.scope import Scope
 from recall.security_policy import AccessContext, SourceSecurityPolicy
@@ -466,15 +467,6 @@ def as_utc(now: datetime | None) -> datetime:
     return instant if instant.tzinfo is not None else instant.replace(tzinfo=UTC)
 
 
-def _generation_id(store: object) -> str:
-    reader = getattr(store, "generation_binding", None)
-    if callable(reader):
-        generation = reader().get("generation_id")
-        if generation:
-            return str(generation)
-    return str(getattr(store, "generation_id", None) or "legacy")
-
-
 def _scalar(value: object) -> object:
     """A front matter value as the envelope reports it: None when absent or empty."""
     return None if value in (None, "") else value
@@ -660,7 +652,7 @@ def lookup_records(
     allowed_keys: set[str] | None = None
     successor_files: dict[str, str] = {}
     with snapshot() if snapshot is not None else contextlib.nullcontext():
-        generation_id = _generation_id(store)
+        generation_id = store_generation_id(store)
         chunks = _record_chunks(store, code_files=code_files)
         graph = store_supersession_graph(store)
         if policy is not None:

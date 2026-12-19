@@ -20,10 +20,12 @@ screen that does nothing at all.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
 
+import recall_rules
 from recall_hooks import screening
 
 
@@ -56,7 +58,7 @@ def test_every_rule_has_a_live_fixture() -> None:
 
     Red proof: removed the "an npm access token" fixture; this failed at the set equality.
     """
-    assert set(LIVE) == {rule for rule, _pattern in screening.RULES}
+    assert set(LIVE) == {rule for rule, _pattern in recall_rules.RULES}
 
 
 @pytest.mark.parametrize("rule", sorted(LIVE))
@@ -66,6 +68,21 @@ def test_each_rule_fires_on_its_own_shape(rule: str) -> None:
     findings = screening.secrets_in(f"Some prose.\nkey = {LIVE[rule]}\nMore prose.\n")
     assert [f.rule for f in findings] == [rule]
     assert findings[0].line == 2, "1-based, so it can be pasted after a colon and opened"
+
+
+def test_a_long_run_of_signed_token_prefixes_is_screened_in_linear_time() -> None:
+    """red_proofs.toml#shared-rules-find-signed-tokens-in-linear-time"""
+    start = time.process_time()
+    assert screening.secrets_in("eyJ-" * 40000) == []
+    elapsed = time.process_time() - start
+    assert elapsed < 1.0, f"{elapsed:.1f} s"
+
+
+def test_a_signed_token_after_a_placeholder_in_its_run_fires() -> None:
+    """Only the token is checked for a placeholder, not the run before it:
+    red_proofs.toml#shared-rules-read-only-the-token-for-a-placeholder"""
+    findings = screening.secrets_in(f"example-{LIVE['a signed token (JWT)']}\n")
+    assert [f.rule for f in findings] == ["a signed token (JWT)"]
 
 
 @pytest.mark.parametrize("rule", sorted(LIVE))

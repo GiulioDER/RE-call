@@ -170,7 +170,7 @@ kind = "integration"
 exemplar = true
 verify = "docs/verify/hooks.md"
 scripts = ["recall-hooks", "recall-codex-hooks"]
-modules = ["recall_hooks/*", "recall/memory_index.py", "scripts/write_time_*"]
+modules = ["recall_hooks/*", "recall_rules/*", "recall/memory_index.py", "scripts/write_time_*"]
 tests = [
     "tests/test_hooks*.py", "tests/test_recall_hooks*.py", "tests/test_auditor*.py", "tests/test_hosted*.py",
     "tests/test_prompt_time*.py", "tests/test_write_time*.py", "tests/test_general_knowledge*.py",

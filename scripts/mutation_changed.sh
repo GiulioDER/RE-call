@@ -18,7 +18,8 @@
 #   * mutants that fail mypy are discarded before any test runs (`type_check_command`);
 #   * the mutmut run gets a time budget of its own, MUTATION_BUDGET_SECONDS (default 720), inside
 #     the CI job's timeout. When it runs out the run is stopped, the summary reports the mutants it
-#     finished and marks the rest "not checked", and the script still exits 0.
+#     finished and marks the rest "not checked", and the script still exits 0. A run stopped before
+#     any mutant finished measured nothing, and fails as such.
 #
 # Database tests skip when RECALL_TEST_DSN is unset, as in CI, so a mutant reachable only through
 # them is reported "no tests" rather than "survived". mutmut forks per mutant, which bypasses the
@@ -26,7 +27,8 @@
 #
 # POSIX only (mutmut needs os.fork): CI, WSL or a Linux host, never native Windows. Needs mutmut
 # and mypy on PATH. Writes setup.cfg and mutants/ in the working tree and removes setup.cfg after.
-# Report only: it exits 0 whatever survives, and non-zero only if mutmut itself could not run.
+# Report only: it exits 0 whatever survives. It exits 1 when it could not measure, and the summary
+# then says "Not measured" and whether a selected test was red or the job itself failed.
 set -euo pipefail
 
 BASE="${1:-origin/master}"
@@ -41,13 +43,27 @@ if ! [[ "$MAX_TESTS_PER_FILE" =~ ^[1-9][0-9]*$ ]]; then
 fi
 PYTHON="${PYTHON:-python3}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
-PACKAGES=(recall recall_mcp recall_agent recall_hooks)
+PACKAGES=(recall recall_mcp recall_agent recall_hooks recall_rules)
 
 cd "$(git rev-parse --show-toplevel)"
 if [ -e setup.cfg ]; then
   echo "REFUSED: setup.cfg exists; this script generates its own mutmut configuration there" >&2
   exit 2
 fi
+
+# The run ends without a measurement: say so in the summary and as an annotation on the pull request,
+# then fail, so that it cannot be read as a clean result. $1 is one line of plain text, $2 optional
+# Markdown detail for the summary.
+not_measured() {
+  {
+    echo
+    echo "**Not measured.** $1"
+    if [ -n "${2:-}" ]; then printf '\n%s\n' "$2"; fi
+  } >>"$SUMMARY"
+  echo "::error title=Mutation testing: not measured::$1"
+  exit 1
+}
+JOB_FAILURE="This is a failure of the job, not a finding about the change."
 
 nocode=()
 if [ -n "${MUTATE_FILES:-}" ]; then
@@ -57,16 +73,23 @@ else
   # be expanded by the shell against the working tree instead.
   pathspecs=()
   for package in "${PACKAGES[@]}"; do pathspecs+=("$package/*.py"); done
-  mapfile -t touched < <(git diff --name-only --diff-filter=AM "$BASE"...HEAD -- "${pathspecs[@]}" | sort -u)
+  # Through a variable, here and for the two lists below: a failure inside `< <(...)` is not seen,
+  # and an empty list then reads as "nothing to mutate".
+  touched_list="$(git diff --name-only --diff-filter=AM "$BASE"...HEAD -- "${pathspecs[@]}" | sort -u)" \
+    || not_measured "git could not list the files changed against $BASE. $JOB_FAILURE"
+  touched=()
+  if [ -n "$touched_list" ]; then mapfile -t touched <<<"$touched_list"; fi
   # Mutate only files whose change ADDS executable code, most added code first, so the MAX_FILES
   # cap keeps the files a mutant can actually say something about. A file changed only by deletion
   # or by comment and docstring edits is listed, not mutated: mutmut mutates whole files, and on
   # PR 849 such files filled the cap and ran the job into its 20-minute timeout.
   changed=()
   if [ ${#touched[@]} -gt 0 ]; then
+    code_changes="$("$PYTHON" scripts/mutation_code_changes.py "$BASE" "${touched[@]}")" \
+      || not_measured "scripts/mutation_code_changes.py could not classify the changed files. $JOB_FAILURE"
     while IFS=$'\t' read -r kind _count path; do
       if [ "$kind" = code ]; then changed+=("$path"); else nocode+=("$path"); fi
-    done < <("$PYTHON" scripts/mutation_code_changes.py "$BASE" "${touched[@]}")
+    done <<<"$code_changes"
   fi
 fi
 
@@ -278,8 +301,9 @@ fi
 
 
 MUTMUT_TYPE_FILTER_REPORT="$(mktemp)"
-export MUTMUT_TYPE_FILTER_REPORT
-trap 'rm -f setup.cfg "$MUTMUT_TYPE_FILTER_REPORT"' EXIT
+MUTMUT_RED_TESTS_REPORT="$(mktemp)"
+export MUTMUT_TYPE_FILTER_REPORT MUTMUT_RED_TESTS_REPORT
+trap 'rm -f setup.cfg "$MUTMUT_TYPE_FILTER_REPORT" "$MUTMUT_RED_TESTS_REPORT"' EXIT
 {
   echo "[mutmut]"
   echo "source_paths="
@@ -303,8 +327,7 @@ trap 'rm -f setup.cfg "$MUTMUT_TYPE_FILTER_REPORT"' EXIT
     if [ -d "$entry" ]; then echo "    $entry/"; else echo "    $entry"; fi
   done
   echo "process_isolation=forkserver"
-  # MUTATION_DEBUG=1 shows pytest's own output, which mutmut otherwise swallows; it is the only way
-  # to see why "failed to collect stats" happened.
+  # MUTATION_DEBUG=1 shows pytest's own output, which mutmut otherwise swallows.
   [ -n "${MUTATION_DEBUG:-}" ] && echo "debug=true"
   # The mutated files named explicitly. Without them mypy follows `[tool.mypy] files`, which names
   # packages mutmut did not copy into mutants/, and mutmut then crashes opening the missing path
@@ -324,7 +347,9 @@ trap 'rm -f setup.cfg "$MUTMUT_TYPE_FILTER_REPORT"' EXIT
 # whole-file behaviour.
 patterns=()
 if [ -z "${MUTATE_FILES:-}" ]; then
-  mapfile -t patterns < <("$PYTHON" scripts/mutation_code_changes.py --patterns "$BASE" "${files[@]}")
+  pattern_list="$("$PYTHON" scripts/mutation_code_changes.py --patterns "$BASE" "${files[@]}")" \
+    || not_measured "scripts/mutation_code_changes.py could not name the changed functions. $JOB_FAILURE"
+  if [ -n "$pattern_list" ]; then mapfile -t patterns <<<"$pattern_list"; fi
   if [ ${#patterns[@]} -eq 0 ]; then
     {
       echo
@@ -347,21 +372,18 @@ run_log="$(mktemp)"
 # Into a file, then printed, rather than through `| tee`: a process that outlives mutmut keeps a
 # pipe open and tee waits for it, so the budget would stop mutmut and still hold the step until the
 # job's timeout (reproduced on 2026-10-02 with a backgrounded child, 5 s past a 1 s budget).
+# Through scripts/mutation_run_mutmut.py, which keeps the results file whole when the budget's SIGINT
+# lands inside a write, and records a selected test that fails with no mutant in place.
 set +e
-timeout --signal=INT --kill-after=60 "$BUDGET" mutmut run --max-children "$(nproc)" "${patterns[@]}" >"$run_log" 2>&1
+timeout --signal=INT --kill-after=60 "$BUDGET" "$PYTHON" -P scripts/mutation_run_mutmut.py run --max-children "$(nproc)" "${patterns[@]}" >"$run_log" 2>&1
 status=$?
 set -e
 cat "$run_log"
 budget_reached=0
+rerun="Raise the budget or run \`MUTATE_FILES=\"...\" bash scripts/mutation_changed.sh\` on a Linux host."
 if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
   if ! grep -q "Running mutation testing" "$run_log"; then
-    {
-      echo
-      echo "Mutated: $(printf '`%s` ' "${files[@]}")"
-      echo
-      echo "**Time budget reached before mutation testing began** (MUTATION_BUDGET_SECONDS=$BUDGET): mutmut was still preparing (generating mutants, filtering them with the type checker, or running the stats and clean tests), so no mutant was tested and there are no results. Raise the budget or run \`MUTATE_FILES=\"...\" bash scripts/mutation_changed.sh\` on a Linux host."
-    } >>"$SUMMARY"
-    exit 0
+    not_measured "Time budget reached before mutation testing began (MUTATION_BUDGET_SECONDS=$BUDGET): mutmut was still preparing (generating mutants, filtering them with the type checker, or running the stats and clean tests), so no mutant was tested and there are no results." "$rerun"
   fi
   budget_reached=1
 elif [ "$status" -ne 0 ]; then
@@ -381,8 +403,19 @@ elif [ "$status" -ne 0 ]; then
     } >>"$SUMMARY"
     exit 0
   fi
-  exit 1
+  red_tests="$("$PYTHON" scripts/mutation_run_mutmut.py --summary "$MUTMUT_RED_TESTS_REPORT")"
+  if [ -n "$red_tests" ] && grep -qE "failed to collect stats\. runner returned|Failed to run clean test" "$run_log"; then
+    echo "$red_tests"
+    not_measured "A selected test fails with no mutant in place, and mutmut needs the selected tests green, so no mutant was tested. The cause is that test, not a defect of this job; the summary names it." "$red_tests
+
+Look for the same test in the \`test\` job. If it passes there, it does not survive mutmut's rewriting of the changed modules (a test that reads a module's source, for example)."
+  fi
+  not_measured "mutmut exited $status and no selected test was recorded as failing; its output is in the job log. $JOB_FAILURE"
 fi
+
+# Read once, and checked: an unreadable results file must not become an empty count.
+all_results="$(mutmut results --all true)" \
+  || not_measured "mutmut ran but its results could not be read; the error is in the job log. $JOB_FAILURE"
 
 # Results restricted to the targeted functions, so mutants that were never run do not show up as
 # "not checked" in the counts.
@@ -394,9 +427,15 @@ for line in sys.stdin:
     if not patterns or any(fnmatch.fnmatchcase(name, p) for p in patterns):
         sys.stdout.write(line)' "${patterns[@]}"
 }
-mapfile -t survivors < <(mutmut results 2>/dev/null | targeted | awk -F': ' '$2 == "survived" {gsub(/^ +/, "", $1); print $1}')
-mapfile -t notests < <(mutmut results --all true 2>/dev/null | targeted | awk -F': ' '$2 == "no tests" {gsub(/^ +/, "", $1); print $1}')
-counts="$(mutmut results --all true 2>/dev/null | targeted | awk -F': ' '{n[$2]++} END {for (k in n) printf "%s %d, ", k, n[k]}')"
+results="$(targeted <<<"$all_results")"
+with_status() { awk -F': ' -v status="$1" '$2 == status {gsub(/^ +/, "", $1); print $1}' <<<"$results"; }
+mapfile -t survivors < <(with_status survived)
+mapfile -t notests < <(with_status "no tests")
+counts="$(awk -F': ' 'NF > 1 {n[$2]++} END {for (k in n) printf "%s %d, ", k, n[k]}' <<<"$results")"
+finished="$(awk -F': ' 'NF > 1 && $2 != "not checked" && $2 != "no tests" && $2 != "check was interrupted by user" {n++} END {print n + 0}' <<<"$results")"
+if [ "$budget_reached" -eq 1 ] && [ "$finished" -eq 0 ]; then
+  not_measured "Time budget reached before any mutant finished (MUTATION_BUDGET_SECONDS=$BUDGET), so there are no results." "$rerun"
+fi
 
 {
   echo
@@ -409,7 +448,7 @@ counts="$(mutmut results --all true 2>/dev/null | targeted | awk -F': ' '{n[$2]+
   echo "Against ${#tests[@]} test file(s). Outcome: ${counts%, }."
   if [ "$budget_reached" -eq 1 ]; then
     echo
-    echo "**Time budget reached** (MUTATION_BUDGET_SECONDS=$BUDGET): the run was stopped, so these counts are partial and the mutants shown as \`not checked\` did not run. For the rest, raise the budget or run \`MUTATE_FILES=\"...\" bash scripts/mutation_changed.sh\` on a Linux host."
+    echo "**Time budget reached** (MUTATION_BUDGET_SECONDS=$BUDGET): the run was stopped, so these counts are partial and the mutants shown as \`not checked\` did not run. $rerun"
   fi
   type_filter="$("$PYTHON" scripts/mutmut_type_filter.py --summary "$MUTMUT_TYPE_FILTER_REPORT")"
   if [ -n "$type_filter" ]; then
@@ -430,7 +469,11 @@ counts="$(mutmut results --all true 2>/dev/null | targeted | awk -F': ' '{n[$2]+
   fi
   echo
   if [ ${#survivors[@]} -eq 0 ]; then
-    echo "No survivors."
+    if [ "$budget_reached" -eq 1 ]; then
+      echo "No survivors among the $finished mutant(s) that finished."
+    else
+      echo "No survivors."
+    fi
   else
     echo "### ${#survivors[@]} survivor(s)"
     echo

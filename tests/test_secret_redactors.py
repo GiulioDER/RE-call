@@ -37,7 +37,7 @@ from tests.secret_shapes import SHAPES, Shape, leaked
 
 PACKAGES = (
     "recall", "recall_mcp", "recall_hooks", "recall_agent", "recall_interop",
-    "recall_consistency",
+    "recall_consistency", "recall_rules",
 )
 REPO = Path(__file__).resolve().parents[1]
 NAMES = ("redact", "scrub", "sanitize", "sanitise", "mask")
@@ -208,6 +208,7 @@ def test_overlapping_passwords_from_two_dsns_are_masked_together(reverse: bool) 
 
 
 def test_every_redactor_is_registered() -> None:
+    """Cites red_proofs.toml#secret-redactor-check-reads-the-shared-rules."""
     covered = {name for _call, _kinds, names in REDACTORS.values() for name in names}
     unregistered = sorted(_discovered() - covered - set(NOT_CREDENTIAL))
     assert unregistered == [], (

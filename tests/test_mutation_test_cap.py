@@ -35,8 +35,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.mutation_job_helpers import MUTATION_SCRIPTS, add_fake_mutmut_package
+
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ("mutation_changed.sh", "mutmut_type_filter.py", "mutation_code_changes.py")
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32" or not all(shutil.which(tool) for tool in ("bash", "timeout", "nproc", "git")),
@@ -64,7 +65,7 @@ def _repository(
 ) -> tuple[Path, dict[str, str]]:
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
-    for name in SCRIPTS:
+    for name in MUTATION_SCRIPTS:
         shutil.copy(ROOT / "scripts" / name, repo / "scripts" / name)
     (repo / "recall").mkdir()
     for n, name in enumerate(modules):
@@ -88,6 +89,7 @@ def _repository(
     env = dict(os.environ)
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
     env["PYTHON"] = sys.executable
+    add_fake_mutmut_package(tmp_path / "fake", env)
     env["MUTATE_FILES"] = "recall/thing.py recall/other.py"
     env["MAX_TESTS_PER_FILE"] = "1"
     env["MUTATION_BUDGET_SECONDS"] = "30"

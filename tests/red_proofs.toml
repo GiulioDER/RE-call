@@ -3258,6 +3258,19 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "current-state-generation-id-rule"
+label = "current state names a store's generation by its own rule instead of the records rule"
+target = "recall/current_state.py"
+symbol = "_in_snapshot"
+find = "    return build(store_generation_id(store))\n"
+replace = "    return build(str(getattr(store, \"generation_id\", \"legacy\")))\n"
+tests = [
+    "tests/test_current_state.py::test_current_state_names_the_generation_as_records_does[_BoundGenerationStore-gen-bound]",
+    "tests/test_current_state.py::test_current_state_names_the_generation_as_records_does[_UnnamedGenerationStore-legacy]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "current-state-hashes-each-record-once"
 label = "the authored state of a source is hashed again before its served record is"
 target = "recall/current_state.py"
@@ -3299,6 +3312,18 @@ find = "    known_instant = None if known_as_of is None else _utc(known_as_of)\n
 replace = "    known_instant = known_as_of\n    return _in_snapshot(\n        store,\n        lambda generation_id: _project(\n"
 tests = ["tests/test_current_state.py::test_current_state_hands_the_dependency_build_a_utc_known_as_of"]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "current-state-snapshot-generation-id-rule"
+label = "a snapshot yielding None names the generation by the bare attribute instead of the records rule"
+target = "recall/current_state.py"
+symbol = "_in_snapshot"
+find = "                generation_id = store_generation_id(store)\n"
+replace = "                generation_id = getattr(store, \"generation_id\", \"legacy\")\n"
+tests = [
+    "tests/test_current_state.py::test_current_state_names_the_generation_as_records_does[_UnnamedSnapshotStore-gen-bound]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "current-state-untimed-store-refuses-known-as-of"
@@ -14389,6 +14414,52 @@ tests = [
 recorded = "2026-12-07"
 
 [[proof]]
+id = "mutation-run-drops-collection-errors"
+label = "a selected file that cannot be collected is not recorded"
+target = "scripts/mutation_run_mutmut.py"
+symbol = "RedTestRecorder.pytest_collectreport"
+find = '''    def pytest_collectreport(self, report: Any) -> None:
+        self._record(report)'''
+replace = '''    def pytest_collectreport(self, report: Any) -> None:
+        return'''
+tests = ["tests/test_mutation_run_mutmut.py::test_a_file_that_cannot_be_collected_is_named"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "mutation-run-drops-the-stats-run-failures"
+label = "a test that fails while mutmut collects stats is not recorded"
+target = "scripts/mutation_run_mutmut.py"
+symbol = "UNMUTATED_RUNS"
+find = "UNMUTATED_RUNS = (\"stats\", \"\")"
+replace = "UNMUTATED_RUNS = (\"\",)"
+tests = ["tests/test_mutation_run_mutmut.py::test_a_test_red_without_a_mutant_is_named[stats]"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "mutation-run-records-killed-mutants"
+label = "a test killed by a mutant is recorded as red without one"
+target = "scripts/mutation_run_mutmut.py"
+symbol = "record_red_tests"
+find = "if active_mutant() in UNMUTATED_RUNS:"
+replace = "if True:"
+tests = ["tests/test_mutation_run_mutmut.py::test_a_test_killed_by_a_mutant_is_not_recorded"]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "mutation-run-writes-results-in-place"
+label = "the results file is rewritten in place, so an interrupt cuts it"
+target = "scripts/mutation_run_mutmut.py"
+symbol = "replace_whole"
+find = '''        writer = copy.copy(data)
+        writer.meta_path = partial
+        save(writer)
+        os.replace(partial, data.meta_path)'''
+replace = '''        save(data)
+        partial.unlink(missing_ok=True)'''
+tests = ["tests/test_mutation_run_mutmut.py::test_an_interrupted_write_keeps_the_previous_results"]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "near-miss-embeds-each-probe-alone"
 label = "near miss coverage embeds every probe in its own call"
 target = "recall/near_miss.py"
@@ -17522,10 +17593,10 @@ id = "query-review-drops-credential-text"
 label = "a recognized credential never reaches query review"
 target = "recall/decision_ledger.py"
 symbol = "review_query"
-find = "    if _CREDENTIAL.search(query):"
-replace = "    if False and _CREDENTIAL.search(query):"
+find = "    if contains_token(query) or _CREDENTIAL.search(query):"
+replace = "    if False and (contains_token(query) or _CREDENTIAL.search(query)):"
 tests = ["tests/test_decision_ledger.py::test_query_review_opt_in_records_margin_and_redacts"]
-recorded = "2026-12-05"
+recorded = "2026-12-19"
 
 [[proof]]
 id = "query-review-import-batches-inserts"
@@ -18438,6 +18509,18 @@ find = "if root not in cache:"
 replace = "if True:"
 tests = ["tests/test_cli_check.py::test_multi_file_check_enumerates_a_shared_corpus_once", "tests/test_cli_check.py::test_precommit_check_enumerates_a_shared_corpus_once"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "recall-rules-imports-only-the-standard-library"
+label = "the shared rules package loads the hooks package"
+target = "recall_rules/__init__.py"
+symbol = "LITERALS"
+find = 'LITERALS: tuple[str, ...] = ('
+replace = 'LITERALS: tuple[str, ...] = __import__("recall_hooks") and ('
+tests = [
+    "tests/test_recall_hooks.py::test_the_shared_rules_package_imports_only_the_standard_library",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "receipt-cached-without-the-held-check"
@@ -20761,6 +20844,70 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "review-query-joins-the-home-path-spans"
+label = "query review finds home paths but leaves their spans out of what it hides"
+target = "recall/decision_ledger.py"
+symbol = "_hidden_spans"
+find = '_ledger_spans(text), *home, '
+replace = '_ledger_spans(text), '
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[root-path-then-phone]",
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-datetime]",
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-phone]",
+    "tests/test_decision_query_review.py::test_review_query_hides_every_character_any_of_its_sources_hides",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[root]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-backslash]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-in-word]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-slash]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "review-query-keeps-its-own-credential-pattern"
+label = "query review drops its own credential pattern and reads only the shared rules"
+target = "recall/decision_ledger.py"
+symbol = "review_query"
+find = 'contains_token(query) or _CREDENTIAL.search(query):'
+replace = 'contains_token(query):'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[github-underscore-in-body]",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[uppercase-openai]",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[userinfo-angle]",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[userinfo-quote]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[Bearer abcdefgh]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[ghp_aaaaaaaaaaaaaaaaaaaa]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[github_pat_aaaaaaaaaaaaaaaaaaaa]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[my password is hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[sk-aaaaaaaaaaaaaaaaaaaa]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "review-query-keeps-its-own-spans"
+label = "query review drops its own spans and hides only what the shared rules and the home path rule read"
+target = "recall/decision_ledger.py"
+symbol = "_hidden_spans"
+find = '[*_ledger_spans(text), *home'
+replace = '[*home'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[root-path-then-phone]",
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-datetime]",
+    "tests/test_decision_query_review.py::test_review_query_hides_a_phone_that_starts_inside_a_home_path[tilde-path-then-phone]",
+    "tests/test_decision_query_review.py::test_review_query_hides_every_character_any_of_its_sources_hides",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[date-with-its-hour]",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[dotted-pairs]",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[dotted-phone]",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[email-after-dots]",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[email-then-non-ascii]",
+    "tests/test_decision_query_review.py::test_review_query_hides_what_only_its_own_patterns_read[email-then-underscore]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[digit-url]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-url]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[phone-email]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[plus-url]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "review-query-redacts-a-url-inside-a-run"
 label = "a URL is redacted only where a run of scheme characters starts"
 target = "recall/decision_ledger.py"
@@ -20782,11 +20929,9 @@ symbol = "_ledger_spans"
 find = 'email.end() - 1 <= done:'
 replace = 'email.start() < done:'
 tests = [
-    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-email]",
-    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-plus-email]",
-    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[phone-email]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-email-underscore]",
 ]
-recorded = "2026-12-15"
+recorded = "2026-12-19"
 
 [[proof]]
 id = "review-query-redacts-tilde-and-root-home-paths"
@@ -20804,7 +20949,7 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-in-word]",
     "tests/test_decision_query_review.py::test_review_query_redacts_a_home_path[tilde-slash]",
 ]
-recorded = "2026-12-18"
+recorded = "2026-12-19"
 
 [[proof]]
 id = "review-query-uses-policy-credential-detector"
@@ -20858,6 +21003,38 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[token=password=secret=;x]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-uses-the-policy-personal-rules"
+label = "query review leaves out the source policy's email and phone rules, so a card number is cut short"
+target = "recall/decision_ledger.py"
+symbol = "_hidden_spans"
+find = ', *personal_spans(text)]'
+replace = ']'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_hides_every_character_any_of_its_sources_hides",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_whole_card_number[4111 1111 1111 1111]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_whole_card_number[4111-1111-1111-1111]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_a_whole_card_number[4111111111111111]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "review-query-uses-the-shared-token-rules"
+label = "query review leaves out the upload screen's token rules"
+target = "recall/decision_ledger.py"
+symbol = "review_query"
+find = 'contains_token(query) or _CREDENTIAL.search(query):'
+replace = '_CREDENTIAL.search(query):'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Google API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a PyPI API token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Stripe secret key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a Voyage API key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[a signed token (JWT)]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_token_the_upload_screen_reads[an npm access token]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"
@@ -22433,6 +22610,18 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "secret-redactor-check-reads-the-shared-rules"
+label = "the shared rules package gains a redactor that no corpus case names"
+target = "recall_rules/__init__.py"
+symbol = "normalise"
+find = 'def normalise('
+replace = "def scrub_tokens(text: str) -> str:\n    return text\n\n\ndef normalise("
+tests = [
+    "tests/test_secret_redactors.py::test_every_redactor_is_registered",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "secret-verify-accepts-repeated-expected-names"
 label = "secret verify collapses repeated expectations while parsing"
 target = "recall/cli_commands/secret_cmd.py"
@@ -23206,6 +23395,31 @@ find = "raw = pool.get_stats()"
 replace = "raw = self._pool.get_stats()"
 tests = ["tests/test_store_shared_pool_mode.py::TestAuditRegressions::test_stats_reads_the_pool_once_when_close_races_it"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "shared-rules-find-signed-tokens-in-linear-time"
+label = "the shared signed token scan restarts at every eyJ of a run"
+target = "recall_rules/__init__.py"
+symbol = "RULES"
+find = 'r"(?<![A-Za-z0-9_\-])(?>[A-Za-z0-9_\-]*?(?=\beyJ))"'
+replace = 'r"\b"'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[jwt]",
+    "tests/test_hosted_screening.py::test_a_long_run_of_signed_token_prefixes_is_screened_in_linear_time",
+]
+recorded = "2026-12-19"
+
+[[proof]]
+id = "shared-rules-read-only-the-token-for-a-placeholder"
+label = "the run before a signed token can make it a placeholder"
+target = "recall_rules/__init__.py"
+symbol = "secrets_in"
+find = 'match.group(pattern.groupindex.get("token", 0))'
+replace = 'match.group(0)'
+tests = [
+    "tests/test_hosted_screening.py::test_a_signed_token_after_a_placeholder_in_its_run_fires",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "single-file-project-key-refused"

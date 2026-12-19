@@ -52,7 +52,7 @@ from typing import Any, Protocol
 
 from recall import _env
 from recall.observability import METRICS, get_logger
-from recall.security_policy import contains_credential
+from recall.security_policy import contains_credential, contains_token, personal_spans
 from recall.trust_policy import TrustRefusal
 from recall.types import TrustedResult
 
@@ -194,6 +194,8 @@ def _bounded_query(query: str) -> dict[str, Any]:
     return fields
 
 
+#: The ledger's own patterns. `review_query` applies them beside the shared rules and hides what
+#: either reads, so a pattern here must not be narrowed because a shared rule covers most of it.
 #: In the signed token (`eyJ`) and URL alternatives here, and in `_URL_SCHEME` and `_EMAIL`, a
 #: lookbehind lets a search start only where a run of its characters starts: all starts in a run
 #: share one end, so trying each would be quadratic.
@@ -259,13 +261,11 @@ def _ledger_spans(text: str) -> Iterator[tuple[int, int]]:
 
 
 def _hidden_spans(text: str) -> list[tuple[int, int]]:
-    """The spans of `_ledger_spans` with each `_HOME_PATH` match, overlapping spans joined.
-
-    Spans that only touch stay apart, so text without a home path keeps one marker per match.
-    """
+    """The union of `_ledger_spans`, each `_HOME_PATH` match and the source policy's email and phone
+    rules (`personal_spans`), overlapping spans joined. Spans that only touch stay apart."""
     home = (match.span() for match in _HOME_PATH.finditer(text))
     merged: list[tuple[int, int]] = []
-    for start, end in sorted([*_ledger_spans(text), *home]):
+    for start, end in sorted([*_ledger_spans(text), *home, *personal_spans(text)]):
         if merged and start < merged[-1][1]:
             merged[-1] = (merged[-1][0], max(merged[-1][1], end))
         else:
@@ -293,7 +293,7 @@ def review_query(query: str) -> dict[str, Any]:
     """
     if contains_credential(query):
         return {"query": None, "query_status": "withheld"}
-    if _CREDENTIAL.search(query):
+    if contains_token(query) or _CREDENTIAL.search(query):
         return {"query": None, "query_status": "withheld"}
     text = _redact_personal(query)
     fields = _bounded_query(text)

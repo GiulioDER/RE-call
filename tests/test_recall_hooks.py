@@ -252,3 +252,19 @@ def test_no_hook_submodule_imports_the_recall_package_or_psycopg(module: str) ->
     )
     loaded = [name for name in result.stdout.strip().split(",") if name]
     assert loaded == []
+
+
+def test_the_shared_rules_package_imports_only_the_standard_library() -> None:
+    """`recall_rules` is read by the hooks and by the library, so it may load neither of them, nor
+    any third party module: red_proofs.toml#recall-rules-imports-only-the-standard-library"""
+    probe = (
+        "import sys; before = set(sys.modules); import recall_rules; "
+        "print(','.join(sorted({m.split('.')[0] for m in set(sys.modules) - before} "
+        "- set(sys.stdlib_module_names) - {'recall_rules'})))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=True,
+        cwd=Path(__file__).resolve().parents[1],
+    )
+    loaded = [name for name in result.stdout.strip().split(",") if name]
+    assert loaded == []

@@ -84,7 +84,7 @@ optional-imports:
 	python scripts/check_optional_imports.py --all
 
 dead-code:
-	uv run --extra analysis vulture recall recall_mcp recall_agent recall_hooks --min-confidence 80 --sort-by-size
+	uv run --extra analysis vulture recall recall_mcp recall_agent recall_hooks recall_rules --min-confidence 80 --sort-by-size
 
 deps-audit:
-	uv run --extra analysis deptry recall recall_mcp recall_agent recall_hooks
+	uv run --extra analysis deptry recall recall_mcp recall_agent recall_hooks recall_rules
