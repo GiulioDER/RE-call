@@ -998,7 +998,7 @@ They are observations, not automatic failures.
 | `recall.reasoning_response` | 7 | 236 |
 | `recall.reasoning_result` | 11 | 236 |
 | `recall.receipt_fields` | 1 | 8 |
-| `recall.records` | 8 | 60 |
+| `recall.records` | 9 | 60 |
 | `recall.records_files` | 5 | 63 |
 | `recall.related` | 10 | 236 |
 | `recall.repair_checks` | 1 | 1 |

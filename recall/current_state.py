@@ -18,7 +18,7 @@ from recall.dependency_invalidation import (
     source_file,
 )
 from recall.frontmatter import supersedes_key, validity_bounds
-from recall.lineage import canonical_sha256
+from recall.lineage import canonical_sha256, store_generation_id
 from recall.store_chunks import textless_chunk_rows
 from recall.supersession import (
     EdgeCandidates,
@@ -59,13 +59,12 @@ class StateStore(Protocol):
     - ``snapshot()``: when present, the whole projection is built inside it, with the generation
       id it yields; a yielded None is replaced by the generation id read inside the snapshot.
       When absent, the generation id is read once and nothing pins the rows to one read view.
-    - The ``generation_id`` attribute: when the store has no ``snapshot()``, or its snapshot
-      yields None, the generation id is this attribute, and ``"legacy"`` when the store has none.
-      An id a snapshot yields is used as it is (see ``_in_snapshot``). The generation id enters
-      ``projection_id`` and every ``state_id``.
-    - ``generation_binding()``: supplies ``pipeline_fingerprint`` and ``corpus_fingerprint``,
-      the latter passed to the dependency projection too; without a binding both are None. It
-      does not supply the generation id.
+    - ``generation_binding()`` and the ``generation_id`` attribute: when the store has no
+      ``snapshot()``, or its snapshot yields None, ``recall.lineage.store_generation_id`` reads
+      the generation id from them. An id a snapshot yields is used as it is (see
+      ``_in_snapshot``). The generation id enters ``projection_id`` and every ``state_id``. The
+      binding also supplies ``pipeline_fingerprint`` and ``corpus_fingerprint``, the latter
+      passed to the dependency projection too; without a binding both are None.
     - ``_iter_chunks_with_times``: when present, the rows are read through
       ``recall.store_chunks.textless_chunk_rows``, without their text, each beside the instant
       it was first indexed. It takes precedence over every other row reader.
@@ -297,9 +296,9 @@ def _in_snapshot(store: StateStore, build: Callable[[str], _T]) -> _T:
         with snapshot() as generation_id:
             # `LiteStore.snapshot` pins a read view and yields None: read its identity inside it.
             if generation_id is None:
-                generation_id = getattr(store, "generation_id", "legacy")
+                generation_id = store_generation_id(store)
             return build(str(generation_id))
-    return build(str(getattr(store, "generation_id", "legacy")))
+    return build(store_generation_id(store))
 
 
 class _AuthoredProjection(NamedTuple):

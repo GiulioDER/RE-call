@@ -3259,6 +3259,19 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "current-state-generation-id-rule"
+label = "current state names a store's generation by its own rule instead of the records rule"
+target = "recall/current_state.py"
+symbol = "_in_snapshot"
+find = "    return build(store_generation_id(store))\n"
+replace = "    return build(str(getattr(store, \"generation_id\", \"legacy\")))\n"
+tests = [
+    "tests/test_current_state.py::test_current_state_names_the_generation_as_records_does[_BoundGenerationStore-gen-bound]",
+    "tests/test_current_state.py::test_current_state_names_the_generation_as_records_does[_UnnamedGenerationStore-legacy]",
+]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "current-state-hashes-each-record-once"
 label = "the authored state of a source is hashed again before its served record is"
 target = "recall/current_state.py"
@@ -3300,6 +3313,18 @@ find = "    known_instant = None if known_as_of is None else _utc(known_as_of)\n
 replace = "    known_instant = known_as_of\n    return _in_snapshot(\n        store,\n        lambda generation_id: _project(\n"
 tests = ["tests/test_current_state.py::test_current_state_hands_the_dependency_build_a_utc_known_as_of"]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "current-state-snapshot-generation-id-rule"
+label = "a snapshot yielding None names the generation by the bare attribute instead of the records rule"
+target = "recall/current_state.py"
+symbol = "_in_snapshot"
+find = "                generation_id = store_generation_id(store)\n"
+replace = "                generation_id = getattr(store, \"generation_id\", \"legacy\")\n"
+tests = [
+    "tests/test_current_state.py::test_current_state_names_the_generation_as_records_does[_UnnamedSnapshotStore-gen-bound]",
+]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "current-state-untimed-store-refuses-known-as-of"
