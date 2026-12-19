@@ -1,7 +1,7 @@
 # Getting started
 
-Install RE-call, connect it to your agent, or try the PostgreSQL demo. The short version is in the
-[README](../README.md#quickstart).
+Use Lite for local project memory or PostgreSQL for shared serving. The published package and its
+upgrade notes are listed in the [release changelog](../CHANGELOG.md).
 
 ## Start with Lite
 
@@ -15,10 +15,10 @@ Then run this from your project with an existing folder of notes:
 recall setup --lite --memory ./notes
 ```
 
-Setup indexes the notes, attempts calibration, and reports the Claude Code and Codex integrations
-it can register. Use the printed doctor command, check calibration and restart your client.
-A store that cannot certify refuses trusted searches. See [client registration](LITE.md#connect-another-client)
-for Codex project trust and hook approval, or for manual wiring.
+Setup indexes the notes, attempts calibration, and prints its results and setup commands.
+Check whether calibration certified, then review the client registration report and restart the
+client in this project. A strict search refuses if it cannot establish trust. See
+[client registration](LITE.md#connect-another-client) for Claude Code, Codex and manual wiring.
 
 | Choose | Best fit | Maintenance |
 |---|---|---|
@@ -34,8 +34,9 @@ for Codex project trust and hook approval, or for manual wiring.
 4. Ask a question the notes cannot answer. Check whether the search abstains and whether
    the agent verifies that any returned passage actually supports its answer.
 
-[Calibration](CALIBRATION.md#lite-near-miss-coverage) explains what the trust threshold measures.
-If calibration is unavailable, the refusal is a different result from an abstention on a working store.
+A strict refusal means the gate could not establish trust. An abstention comes from a working gate.
+If the response reports `UNCONFIRMED`, check whether its citable passages state the answer.
+See [search outcomes](API.md#search-outcomes) and [calibration coverage](CALIBRATION.md#lite-near-miss-coverage).
 
 ### Try the PostgreSQL demo
 
@@ -47,9 +48,10 @@ pip install "recall-rag[fastembed]"
 recall quickstart
 ```
 
-The demo starts a throwaway database, indexes a small corpus included in the package, and runs
-three searches. It includes a normal answer, a stale claim that is returned as superseded, and a
-question that is refused. The demo uses development trust and changes no personal files.
+The demo starts a throwaway database and indexes a fictional corpus included in the package.
+It shows an ordinary match, a superseded memo with its replacement, and an out-of-corpus
+question. The queries run in development mode and carry `DEGRADED` diagnostics. To certify your
+own corpus, use the PostgreSQL wizard. See [search outcomes](API.md#search-outcomes).
 
 Remove the demo database when finished:
 
@@ -57,26 +59,19 @@ Remove the demo database when finished:
 recall quickstart --remove
 ```
 
-Already have PostgreSQL with pgvector? Use `recall quickstart --existing-dsn <dsn>` instead. The
-demo is intentionally separate from a real install and is not calibrated for your data.
+To run the demo against an existing PostgreSQL server, use
+`recall quickstart --existing-dsn <dsn>`. This writes the bundled corpus into its dedicated demo
+table and tenant.
 
 ## Install and integrate
 
 ### Local, with no database server and no Docker
 
-Use the [Lite installation](LITE.md#install-a-build-that-contains-lite), then run
-from the project whose notes you want to index:
+After [Lite setup](#start-with-lite), use the printed doctor and dashboard commands and keep
+`.recall/` out of version control. Accepting a dashboard review or saving an edit writes the memo
+file. To use the CLI or wire a client yourself, add `--no-register` to setup.
 
-```bash
-recall setup --lite --memory ./notes
-```
-
-Setup tries to calibrate `.recall/memory.db` and reports the client registrations found above.
-Use the printed doctor and dashboard commands and add `.recall/` to `.gitignore`.
-The dashboard reads the store. Accepting a review or saving an edit writes the memo file.
-For CLI or manual client wiring, add `--no-register`.
-
-The MCP server refreshes changed memos automatically. To check or refresh explicitly:
+The setup-managed MCP server refreshes changed memos. Run an explicit check or refresh with:
 
 ```bash
 recall lite refresh --store .recall/memory.db --memory ./notes --check
@@ -94,33 +89,35 @@ and authentication require PostgreSQL. See [the API](API.md) for trust and retri
 
 ### With PostgreSQL
 
-For your own corpus, provide PostgreSQL with pgvector and run the guided setup wizard after
-installing `recall-rag[fastembed]`:
+Install the MCP and local embedding extras and connect to PostgreSQL with pgvector.
+Then run the guided setup wizard for a calibrated generation:
 
 ```bash
-recall setup
+pip install "recall-rag[fastembed,mcp]"
+recall wizard
 ```
 
-It applies the schema, asks for the embedder and retrieval options, indexes the corpus, and
-registers the selected agent integration. It does not calibrate: run `recall wizard`, which builds,
-calibrates and publishes a generation for the corpus you are installing (see
-[WIZARD.md](WIZARD.md)). Calibration fitted
-to the bundled demo is only an example, not a certification for your data. The schema uses an
-ordered SQL migration path and pre-tenancy tables are migrated in place.
+The wizard builds, validates, calibrates and promotes the corpus you install. Use `recall setup`
+for guided legacy indexing and client registration. It does not calibrate: run `recall wizard`
+to publish a calibration for the generation serving your corpus. The schema follows
+an ordered SQL migration path, and pre-tenancy tables are migrated in place.
 
-For Docker, an existing database, headless provisioning, manual calibration, and troubleshooting,
-see [docs/INSTALLATION.md](INSTALLATION.md) and [docs/WIZARD.md](WIZARD.md).
+For Docker, headless provisioning and manual migrations, see
+[PostgreSQL installation](INSTALLATION.md#guided-postgresql-setup) and [the wizard guide](WIZARD.md).
+For shared production HTTP serving, see [production deployment](PRODUCTION.md) and [authentication](AUTH.md).
 
 ### Choose an integration
 
 | Use case | Install | Next step |
 |---|---|---|
-| Lite CLI or MCP | [Install Lite](LITE.md#install-a-build-that-contains-lite) (in the PyPI wheel from 0.15.0) | Run `recall setup --lite --memory ./notes`; use `--no-register` for CLI or manual client wiring. |
+| Lite CLI or MCP | [Install Lite](LITE.md#install-a-build-that-contains-lite) | Run `recall setup --lite --memory ./notes`. Add `--no-register` for CLI or manual client wiring. |
 | PostgreSQL CLI and Python | `pip install "recall-rag[fastembed]"` | Run `recall setup`, then use `recall search` or the [Python API](API.md). |
-| PostgreSQL MCP clients | `pip install "recall-rag[fastembed,mcp]"` | Run setup and follow [the MCP guide](USING_WITH_CLAUDE.md). Host specific steps are below. |
+| PostgreSQL MCP clients | `pip install "recall-rag[fastembed,mcp]"` | Use the wizard for a calibrated generation and follow [the MCP guide](USING_WITH_CLAUDE.md). |
+| OpenCode | [OpenCode integration](../integrations/opencode/README.md#setup) | Point the plugin at the Lite store and memo folder. |
+| Hermes Agent | [Hermes provider](../integrations/hermes/README.md#install) | Install and select its memory provider, then point it at the Lite store. |
 | Claude Agent SDK | `pip install "recall-rag[agent,fastembed]"` | Use the in process integration in [USING_WITH_AGENT_SDK.md](USING_WITH_AGENT_SDK.md). |
 | LangChain or LlamaIndex | Install the matching extra | Use the adapters described in [API.md](API.md). |
-| Windows desktop UI | `pip install "recall-rag[desktop]"` | Run `recall-install`; the current release does not ship a standalone Windows binary. See [the wizard guide](WIZARD.md). |
+| Windows desktop UI | `pip install "recall-rag[desktop]"` | Run `recall-install` for the graphical PostgreSQL installer. See [the wizard guide](WIZARD.md). |
 
 #### Claude Code
 
@@ -141,12 +138,10 @@ Details are in [plugin/README.md](../plugin/README.md).
 
 #### Codex
 
-For Lite, `recall setup --lite` installs the server, hooks and skills for Codex as well; see
-[Lite client wiring](LITE.md#connect-another-client). For PostgreSQL, run `recall setup` from the project. When Codex is detected,
-setup installs the Codex MCP server,
-plugin bundle, memory and session skills, and hooks into the user configuration. Restart Codex afterward. The
-Codex and Claude Code integrations share the same memo format and trust layer. See
-[docs/CODEX_RECALL_INTEGRATION.md](CODEX_RECALL_INTEGRATION.md).
+Lite setup can register a project server and install hooks and skills for Codex. Review the project
+trust and hook prompts before restarting it. For PostgreSQL, use the client registration
+described in the [Codex integration guide](CODEX_RECALL_INTEGRATION.md). See
+[Lite client wiring](LITE.md#connect-another-client) for the configuration paths.
 
 #### Claude Agent SDK
 

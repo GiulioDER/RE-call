@@ -1,36 +1,43 @@
 # How RE-call works
 
-The architecture, the optional modules, and what ships. The short version is in the
-[README](../README.md).
+This guide describes the architecture on `master`. See the [release notes](../CHANGELOG.md)
+for changes in a published package, or the [README](../README.md) for a quick start.
 
 ## What is RE-call
 
-RE-call is agent memory in a local SQLite file or your own PostgreSQL database. It indexes source
-documents and keeps validity, lineage, confidence, and provenance attached to every result.
+RE-call gives agents searchable memory in a local SQLite file or a shared PostgreSQL database.
+It attaches a verdict, confidence and source to retrieval hits. Authored validity windows
+control when a memo applies. Declared supersession makes the current memory win when the
+replacement is in scope and clears the trust gate. The newer memo names the earlier one in
+`supersedes`.
 
-Vector search returns nearby text. RE-call also checks whether that text is current, supported, and
-trustworthy enough for the query. A superseded claim is marked `superseded`; a result that does not
-clear the calibrated trust gate becomes `ABSTAIN` with a reason. Declared supersession makes the current memory win
-over stale but similar memory. An optional hosted answerability judge, off by default, can in its
-`admit` mode let through hits that only the calibrated threshold refused, when it says they state
-the answer.
+A working trust gate can abstain when no eligible hit clears its threshold. In strict mode, a
+missing, stale or mismatched calibration causes a refusal before search retrieves passages.
+A response can cite passages and still report `answer_check: unconfirmed`. Read the passages to
+verify that they state the requested detail. See [search outcomes](API.md#search-outcomes).
 
-The default path uses local embeddings plus hybrid dense and keyword retrieval. PostgreSQL uses
-its full text search; Lite uses SQLite `FTS5`. It needs no memory-layer LLM call. Additional retrieval,
-reasoning, and structured-fact modules are optional.
+The standard retrieval path combines dense vectors and lexical matches with reciprocal rank fusion.
+PostgreSQL uses full-text search and pgvector. Lite uses SQLite `FTS5` and exact dense search.
+Local embeddings and lexical matching work without a hosted model. Atomic rescue can add a
+candidate when a short passage inside a long chunk matches the query. The candidate still
+passes through the calibrated gate. See [atomic rescue](GENERATIONS.md#atomic-rescue). Hosted embeddings, reranking
+and the answerability judge are deployment options. The judge is off by default. On `master`,
+`annotate` reports its verdict and `gate` can withhold hits on a `not_stated` verdict. The former
+`admit` mode is rejected. See [answerability](API.md#retrieval-eligibility-and-answerability).
 
 The folder-affinity prior is also opt in. When enabled for a scoped search, it computes and caches
 folder centroids using that same request scope, so sources outside the scope cannot affect the
 ordering of its hits.
 
-For the agent reading this, [RE-call for agents](FOR_AGENTS.md) explains the experience loop
-and how to use persistent memory as a trustworthy past rather than an unverified scratchpad.
+For agent use, see [RE-call for agents](FOR_AGENTS.md).
 
 ## How it works
 
-On PostgreSQL, RE-call builds an immutable, calibrated generation and serves queries against that
-pinned generation. Lite binds calibration to its single-file corpus. Every search, including the
-reasoning and fact paths, goes through trusted search and the trust gate.
+On PostgreSQL, an operator builds and validates an immutable generation, publishes its calibration,
+and promotes it. A search pins the active generation for the request. Lite refreshes its local
+index in place and verifies or refits the calibration against that store's corpus and embedding
+identity. Reasoning queries use trusted retrieval. Structured fact projections and exact record
+lookups have their own contracts in the [API reference](API.md).
 
 <p align="center">
   <a href="diagrams/README.md">
@@ -41,9 +48,9 @@ reasoning and fact paths, goes through trusted search and the trust gate.
   </a>
 </p>
 
-Download the [interactive diagrams](diagrams/README.md) and open them in a browser.
-Click a box in the system overview to see the source lines it describes. The sequence diagram
-follows one search through its refusal, abstention and answer paths.
+The [interactive diagrams](diagrams/README.md) are pinned to an earlier revision of the
+PostgreSQL generation path. Open them in a browser and click a box to inspect the source at that
+revision. The text diagram below summarizes the current generation path.
 
 <details>
 <summary>Text version of the diagram, with each box linked to its file</summary>
@@ -74,7 +81,9 @@ subgraph group_serve["Trusted retrieval"]
   node_gen_store["Generation store<br/>pinned generation"]
   node_retriever["Hybrid retriever<br/>dense, full text, RRF"]
   node_reranker["Reranker<br/>opt in"]
-  node_trust_gate{{"Trust gate<br/>verdict or ABSTAIN"}}
+  node_preflight{{"Trust preflight<br/>certification and lineage"}}
+  node_refusal["Refusal<br/>failure code"]
+  node_trust_gate{{"Trust verdicts<br/>eligible hits or abstention"}}
 end
 
 subgraph group_reason["Reasoning"]
@@ -101,7 +110,7 @@ node_generations -->|"reads sources"| node_manifest
 node_generations -->|"parses, chunks"| node_parser
 node_generations -->|"embeds chunks"| node_embedder
 node_generations -->|"builds graph"| node_graph_build
-node_generations -->|"requires certified"| node_calibration
+node_generations -->|"checks on production promotion"| node_calibration
 node_generations -->|"writes generation"| node_postgres
 node_graph_build -->|"writes graph"| node_postgres
 node_cli -->|"calibrate, publish"| node_calibration
@@ -110,11 +119,13 @@ node_cli -->|"search"| node_trusted_search
 node_mcp -->|"search, evidence"| node_trusted_search
 node_trusted_search -->|"pins generation"| node_gen_store
 node_gen_store -->|"reads active"| node_postgres
-node_trusted_search -->|"retrieves"| node_retriever
+node_trusted_search -->|"checks the pinned generation"| node_preflight
+node_preflight -->|"strict check fails"| node_refusal
+node_preflight -->|"eligible for retrieval"| node_retriever
 node_retriever -->|"embeds query"| node_embedder
 node_retriever -->|"dense, full text"| node_gen_store
 node_retriever -.->|"reorders"| node_reranker
-node_trusted_search -->|"evaluates"| node_trust_gate
+node_retriever -->|"candidates"| node_trust_gate
 node_mcp -->|"reasoning query"| node_reasoner
 node_reasoner -->|"retrieves"| node_trusted_search
 node_trusted_search -.->|"expands pre trust"| node_graph_expansion
@@ -138,6 +149,8 @@ click node_trusted_search "https://github.com/GiulioDER/RE-call/blob/master/reca
 click node_gen_store "https://github.com/GiulioDER/RE-call/blob/master/recall/generation_store.py"
 click node_retriever "https://github.com/GiulioDER/RE-call/blob/master/recall/retriever.py"
 click node_reranker "https://github.com/GiulioDER/RE-call/blob/master/recall/rerank.py"
+click node_preflight "https://github.com/GiulioDER/RE-call/blob/master/recall/trust.py"
+click node_refusal "https://github.com/GiulioDER/RE-call/blob/master/recall/trust_policy.py"
 click node_trust_gate "https://github.com/GiulioDER/RE-call/blob/master/recall/trust.py"
 click node_reasoner "https://github.com/GiulioDER/RE-call/blob/master/recall/reasoning.py"
 click node_graph_expansion "https://github.com/GiulioDER/RE-call/blob/master/recall_mcp/graph_expansion.py"
@@ -155,7 +168,8 @@ classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
 classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
 class node_cli,node_mcp,node_sdk,node_caller toneBlue
 class node_manifest,node_generations,node_parser,node_embedder,node_graph_build,node_calibration,node_postgres toneAmber
-class node_trusted_search,node_gen_store,node_retriever,node_reranker,node_trust_gate toneMint
+class node_trusted_search,node_gen_store,node_retriever,node_reranker,node_preflight,node_trust_gate toneMint
+class node_refusal toneRose
 class node_reasoner,node_graph_expansion,node_answer toneRose
 class node_provenance,node_ledger toneIndigo
 ```
@@ -176,7 +190,7 @@ The opt in choices attach to different points in the system:
 | Hosted embedder | Build and query | Remote model calls for embeddings. Query and corpus text may leave the environment. |
 | Learned sparse retrieval, SPLADE | Hybrid retrieval | A learned term weighted retrieval leg in addition to dense vectors and Postgres full text. |
 | Reranker | After candidate fusion | Reorders the fused candidates with a cross encoder. |
-| Vision ordering | After trust and result selection | Optionally reorders admitted image hits in MCP search responses through OpenRouter. |
+| Image memory | Isolated PostgreSQL tenant | An authorized federated route can search a certified image generation. Optional vision ordering sends eligible image hits to OpenRouter. See [multimodal memory](MULTIMODAL.md). |
 | Evidence Graph version one | Explicit reasoning retrieval | Adds bounded, generation-bound structural neighbors to reasoning retrieval. See `graph_expansion` above for controls; graph candidates pass through trust before a cited answer can use them. |
 | Structured fact application | Evidence cards | Lets a reviewed fact pass through the provenance controller into the append only ledger. |
 
@@ -186,10 +200,11 @@ For details, see the [architecture writeup](WRITEUP.md), [provenance controller]
 
 | Area | What ships |
 |---|---|
-| Retrieval and memory | Dense vectors plus Postgres full text with hybrid RRF, validity, calibrated confidence, provenance, trust verdicts, immutable generations, incremental indexing, pruning, and source erasure. |
-| Structured facts | Citable evidence cards, provenance controller, append only fact ledger, current fact projection, and optional materialization outbox. |
+| Retrieval and memory | Hybrid search, validity, calibrated confidence, provenance, incremental indexing, pruning and source erasure. Lite refreshes a local SQLite file. PostgreSQL supports immutable generations and shared serving. |
+| Structured facts | Citable evidence cards, a fact ledger, a current fact projection with contested values and observations, and an optional materialization outbox. |
+| Operator tools | A setup wizard, diagnostics and a local dashboard. Use the dashboard or terminal for review where supported. |
 | Quality | Real pgvector integration tests, type checking, linting, dependency audit, and a claim gate that checks published evidence in CI. |
 
-RE-call is not a hosted memory service, dashboard, or automatic truth extractor. It does not rewrite
-corpus metadata from an agent's inference. Reasoning is opt in, citation constrained, and review
-aware. See [docs/PRODUCTION.md](PRODUCTION.md) for deployment boundaries.
+Run RE-call in your own environment. Authored memo metadata and reviewed corrections govern
+supersession. The optional reasoning path uses trusted evidence and bounded provider calls.
+See [production boundaries](PRODUCTION.md).
