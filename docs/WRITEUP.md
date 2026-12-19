@@ -1,19 +1,9 @@
-# Retrieval-Augmented Self-Recall — an engineering writeup
+# Retrieval-Augmented Self-Recall engineering writeup
 
-> **Status:** historical design and evaluation snapshot. The problem framing and measurements remain
-> useful, but the release labels, tool list, model names, and benchmark values below describe earlier
-> releases. Treat [API.md](API.md), [PRODUCTION.md](PRODUCTION.md), and the root [README](../README.md)
-> as the current product contract.
-
-> A RAG system engineered to be **honest about what it doesn't know**, built for a use case most
-> RAG demos ignore: a long-running agent retrieving over *its own accumulated memory*.
-
-This is the design story behind [**RE-call**](../README.md): the problem it targets, the architecture,
-and — most importantly — the evaluation, including the results that *didn't* go the way a demo would
-want them to. If you are reviewing this as a work sample, the [Evaluation](#3-evaluation) and
-[What this demonstrates](#4-what-this-demonstrates) sections are the ones to read.
-
----
+RE-call gives agents a searchable record of their own decisions, corrections and evidence across
+sessions. The design below describes the current system. The evaluation records early experiments
+on specific releases and corpora. For the supported interfaces and deployment requirements, see
+the [API reference](API.md) and [production guide](PRODUCTION.md).
 
 ## 1. The problem: retrieval for an agent's own memory
 
@@ -42,59 +32,47 @@ is **calibrated abstention**: the system has to know, and say, when it doesn't k
 
 ### 2.1 Retrieval backbone
 
-- **PostgreSQL + pgvector** as the single store — dense vectors and full-text search in one
-  transactional database, no separate vector service to operate. This is the stack many teams
-  already run in production, which is deliberate: it's the boring, defensible choice.
-- **Hybrid retrieval**: dense cosine (`<=>`) *and* sparse lexical (Postgres FTS,
-  `websearch_to_tsquery` + `ts_rank`), fused with **Reciprocal Rank Fusion** (RRF, k=60). Dense
-  catches paraphrase; sparse catches exact identifiers, error codes, and rare tokens that embeddings
-  smear.
-- **Optional cross-encoder rerank** (ms-marco-MiniLM) over the fused candidates, for the cases where
-  the first-stage ranking is weak (see finding 1).
-- **Pluggable embedders** behind one `Embedder` protocol: a dependency-free `HashingEmbedder` (so the
-  whole test suite runs offline), local `FastEmbed` (bge-small, no API key), and cloud `Voyage`.
+- **Two stores.** [Lite](LITE.md) keeps one project's memory in a local SQLite file. PostgreSQL
+  with pgvector provides shared serving, tenant isolation, and immutable index generations.
+  A generation binds the corpus and retrieval pipeline to its calibration.
+- **Hybrid retrieval.** Both stores combine dense vectors and lexical matches with reciprocal
+  rank fusion. Lexical search helps recover exact identifiers and error codes. Dense search
+  helps recover paraphrases. Embedding and optional reranking are configured for the deployment.
+- **Optional expansion.** Atomic rescue uses short views to recover a chunk whose relevant detail
+  is easy to miss in a long passage. The semantic graph links related memos. Multimodal retrieval
+  uses an isolated PostgreSQL tenant and requires a certified generation for the federated route.
+  See [generations](GENERATIONS.md) and [multimodal memory](MULTIMODAL.md).
 
 ### 2.2 The honesty guards
 
-These are the point of the project. Each one converts a silent failure into an explicit signal.
+| Guard | Current behavior |
+|---|---|
+| **Lineage and calibration** | Strict mode checks that a certified calibration matches the serving store and retrieval identity before returning corpus text. When the trust gate cannot establish that match, search refuses with a failure code. Development mode can return degraded diagnostics. |
+| **Verdicts and abstention** | Each hit carries provenance and a verdict. The trust gate checks confidence, supersession, and validity windows. A trusted search can abstain when no eligible passage earns the verdict `ok`. |
+| **Answerability** | `answer_check` says whether the citable passages carry an answerability signal. `unconfirmed` can accompany valid citations. The optional hosted judge evaluates the supplied passages and can be configured to withhold evidence. The agent still checks what each passage supports. |
+| **Writes and corrections** | Authors can state validity and supersession in memo frontmatter. Local Lite proposes possible replacements for human review and checks the memo versions shown in the review. The structured fact projection can show contested values and observations that refute a fact. |
 
-| Guard | Silent failure it prevents | Mechanism |
-|---|---|---|
-| **`gap_warning`** | Confident retrieval on an uncovered topic | If the best dense cosine for a query is below a calibrated threshold, the result is flagged "probable corpus gap — treat as noise" instead of returning nearest-noise as if it were an answer. |
-| **trust verdicts + abstention** (v0.2) | Confidently building on a memory that is no longer true | Every hit returns confidence + provenance + validity: a verdict (`ok / superseded / expired / not_yet_valid / low_confidence / invalid_metadata / not_entailed`), a calibrated confidence, and `indexed_at`. A superseded or out-of-window memory loses to its retrieved successor — or, when no valid hit clears the calibrated threshold, to an explicit abstention with a reason. |
-| **entailment stage** (v0.3, opt-in) | Confident retrieval on a *near-miss* — a high-similarity memory that does not answer the query, which clears any cosine threshold by construction | An optional QNLI cross-encoder judges the verdict-ok hits ("does this sentence answer this question?") and demotes non-answering ones to `not_entailed`. A decision at the judge's own boundary, not another score to threshold — so nothing to recalibrate per embedder. OFF by default; measured cost and limits in [Finding 5](#finding-5-entailment-abstention-a-judged-decision-stacked-on-the-threshold-not-a-replacement). |
-| **`recall lint`** (v0.3) | An author closing a decision without declaring the supersession edge — an orphan memo that looks valid forever | Write-time completeness checks on the supersession graph (dangling/self/cyclic edges, malformed dates, version-sibling and closed-in-prose smells). No DB needed; exit 1 on errors, CI-ready. `--semantic` (opt-in, DB-backed) adds a retrieval-based *missing-edge* check — the write-time mirror of anti-re-litigation — that surfaces a new memo highly similar to a prior closed decision it never references, for a one-keystroke confirm. |
-| **freshness / staleness** | Serving stale memory as current | Every result reports how old the newest indexed content is; a stale index warns instead of silently serving rot. |
-| **anti-re-litigation** | Re-deciding a settled question | The intended call pattern: an agent runs `search()` *before* proposing an idea; a surfaced closed decision (that is **not** itself a `gap_warning`) tells it to back off. Demonstrated end-to-end in [`examples/self_recall_agent.py`](../examples/self_recall_agent.py). |
-
-The trust layer exists because relevance and trustworthiness are different questions. Traditional
-RAG assumes the answer exists and optimizes retrieval quality; an agent's memory has to answer a
-prior question — *should I trust any retrieved memory at all?* A false-positive retrieval is worse
-than a miss, because the agent confidently builds on a reversed decision. So retrieval here returns
-**confidence + provenance + validity, not just relevance**, and a memory that is semantically
-similar but superseded or outside its validity window loses to "I don't know". Validity is declared
-in the memory itself (frontmatter: `supersedes:`, `valid_from:` / `valid_until:`) and enforced as a
-pure post-processing layer over the retriever ([`recall/trust.py`](../recall/trust.py)); the
-threshold it abstains at is not a constant you can hard-code — which the evaluation proved.
+The old QNLI entailment stage in Finding 5 was removed. For the current judge modes and the
+distinction between a citable passage and support for a claim, see
+[retrieval eligibility and answerability](API.md#retrieval-eligibility-and-answerability).
 
 ### 2.3 Exposed as an MCP server
 
-The early release exposed `recall_search`, `recall_evidence`, `recall_index`, `recall_forget`, and
-`recall_stats` over the Model Context Protocol on stdio. The current server has a larger supported
-surface, including generation bound retrieval, structured facts, reasoning, provenance, ingest, and
-calibration tools. Use the [MCP table in API.md](API.md#mcp) as the authoritative list.
-
----
+`recall_search` finds candidates and identifies citable chunks. `recall_evidence` returns the
+selected excerpts with their citations and lineage. The configured MCP surface can also expose
+memo writes, structured facts, reasoning and calibration. Local integrations can use stdio.
+Shared production HTTP serving uses OIDC and restricts calls by tenant and scope. See the
+[MCP tool table](API.md#mcp) and [authentication guide](AUTH.md).
 
 ## 3. Evaluation
 
-A reproducible ablation harness (`recall/eval`, `make eval`) scores every
+The early ablation harness (`recall/eval`, `make eval`) scored each
 `embedder × fusion (dense / hybrid / +rerank)` configuration against a labeled query set — 14
 answerable and 5 deliberately-unanswerable queries — on a synthetic corpus, using precision@k,
 recall@k, MRR, nDCG@10, and a guard-specific **false-confident rate (FCR)**: the fraction of
-unanswerable queries the guard *failed* to flag. Numbers below are reproduced by the harness and by
-`recall.eval.calibrate.calibrate()`; the full tables are in [`FINDINGS.md`](../results/FINDINGS.md)
-and [`RESULTS.md`](../results/RESULTS.md).
+unanswerable queries the guard *failed* to flag. The figures below belong to those experiment
+configurations. See the original tables in [`FINDINGS.md`](../results/FINDINGS.md) and
+[`RESULTS.md`](../results/RESULTS.md).
 
 ### Finding 1 — hybrid + rerank helps *where the embedder isn't already saturated*
 
@@ -176,10 +154,10 @@ cannot see it. Full table + limits: [FINDINGS.md §4](../results/FINDINGS.md).
 
 ### Finding 5 — entailment abstention: a judged decision stacked on the threshold, not a replacement
 
-The calibrated threshold cannot see the **near-miss** class — a high-similarity memory that
+The threshold in this early experiment missed the **near-miss** class — a high-similarity memory that
 does not answer the query (baseline false-confident rate 0.40–1.00 on a held-out 10-query
-challenge set). An optional QNLI judge (v0.3, `recall[entail]`, OFF by default) demotes
-non-answering hits and cuts near-miss FCR to 0.40–0.60 with the *identical judge on every
+challenge set). The optional QNLI judge in v0.3 (`recall[entail]`, off by default at the time) demoted
+non-answering hits and cut near-miss FCR to 0.40–0.60 with the *identical judge on every
 embedder — no recalibration*, the transfer property Finding 2 proved a score threshold lacks.
 The ablation is the honest half: judge-alone *degrades* far-gap detection (0.00→0.40) — the
 threshold and the judge guard different failure classes and must be stacked — and the costs
@@ -191,35 +169,18 @@ by the embedder. Full study:
 
 ## 4. What this demonstrates
 
-For a reviewer, the signal in this repo is less "it retrieves" and more *how the retrieval was
-engineered and judged*:
-
-- **RAG beyond the demo**: hybrid dense + sparse retrieval with RRF, cross-encoder reranking, and a
-  pluggable embedder abstraction — on a production-shaped Postgres + pgvector stack, not a toy
-  in-memory index.
-- **Calibrated abstention as a first-class feature.** The `gap_warning` guard, the trust verdicts,
-  and the calibration study behind them treat "knowing when you don't know" as the actual
-  deliverable — the thing that makes retrieval safe to wire into an autonomous agent's decision
-  loop. The v0.2 evaluation makes the failure concrete: on validity-sensitive queries, plain
-  vector search returns the superseded memory as the answer 83–100% of the time; the trust layer
-  never does (superseded-trust rate 0.00) at zero cost to ordinary retrieval (FINDINGS §4).
-- **Evaluation rigor**: an ablation harness with ranking metrics *and* a guard-specific
-  false-confident rate; per-embedder threshold calibration; a held-out fine-tuning split.
-- **Intellectual honesty.** Two of the five headline findings are outright negatives — a threshold
-  that doesn't transfer, and a fine-tuning run with zero lift — and Finding 5 ships with its own
-  failure modes measured; all reported as findings rather than buried.
-  That is deliberate: in the production system this was extracted from, the expensive mistakes came
-  from *forced* positive results, and the discipline here is to measure honestly and say so.
-- **Production hygiene**: integration tests run against a real pgvector container (no mock DB), the
-  whole diff went through an automated multi-auditor review before commit, and there are no secrets
-  or private data in the tree.
+- **Ranking and validity need separate checks.** Similarity often picked the stale source in the
+  early study. Authored supersession gave the trust gate a relation it could check.
+- **Calibration depends on the serving pipeline.** Changing the embedder changed the score
+  distribution. Re-run the calibration checks when the serving identity or corpus changes.
+- **An abstention policy needs its own evaluation.** Ranking metrics measure placement on
+  answerable queries. Gap, near-miss and temporal cases reveal different errors. The QNLI study
+  measured both refusals on unanswerable questions and lost answers on the held-out set.
 
 ## 5. Reproduce
 
-```bash
-docker compose up -d --wait
-pip install -e ".[fastembed,rerank,eval]"
-make eval        # -> results/RESULTS.md + charts
-```
-
-The Voyage cloud rows appear when `VOYAGE_API_KEY` is set. Everything else runs key-free.
+Use the configuration and artifacts linked from each historical finding to reproduce it. The
+current evaluation entry point is `make eval`. For newer runs, use the commands and artifacts
+linked in the [benchmark results](BENCHMARKS.md). To try current search behavior, follow the
+[Lite walkthrough](GETTING_STARTED.md#try-lite-across-two-sessions) or the
+[PostgreSQL demo](GETTING_STARTED.md#try-the-postgresql-demo).

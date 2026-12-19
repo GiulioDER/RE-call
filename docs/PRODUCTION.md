@@ -1,7 +1,8 @@
 # Production posture, and what this does not do
 
-Itemised status of every property "enterprise-grade" is usually meant to cover, the limits that
-are known and measured, and the upgrade notes that can break a working deployment.
+This guide covers production deployment, trust refusals, and upgrades. It follows `master`.
+For a published package, read the [release notes](../CHANGELOG.md) for the version you are
+installing. The [upgrade section](#upgrading) identifies changes that are still unreleased.
 
 This deployment posture describes PostgreSQL unless a section explicitly names Lite.
 [RE-call Lite](LITE.md) is a local SQLite store for one project on one machine. Its strict trust
@@ -10,12 +11,10 @@ Use the Lite guide for its own update and backup procedure; use PostgreSQL for s
 
 ## Production posture
 
-"Enterprise-grade" is not a single property, so here is the itemised version — verified on a real
-host (PostgreSQL 17, pgvector 0.8.2, Python 3.12, connecting as an **unprivileged** role), not only
-on a laptop. Unless a row says otherwise, every figure here was measured on the default
-configuration: `bge-small` via fastembed, hybrid dense+sparse, no reranker, nothing leaving the
-machine. See
-[which configuration to run](EVIDENCE.md#so-which-configuration-should-you-actually-run).
+The measurements below are historical reference runs. Unless a row names another setup, they used
+PostgreSQL 17, pgvector 0.8.2 and Python 3.12 on a real host with an unprivileged database role,
+local FastEmbed `bge-small`, hybrid retrieval and no reranker. For other deployment profiles and
+what was measured on each, see [configuration evidence](EVIDENCE.md#so-which-configuration-should-you-actually-run).
 
 Configuration is part of the product surface. A deployment can stay fully local for legal or data
 residency reasons, choose a hosted embedder when quality is worth the dependency, enable reranking
@@ -33,24 +32,49 @@ more. Those choices are explicit profiles and startup checks, not silent per-req
 | **Scale characteristics** | ✅ measured at **50,600 chunks**: recall@5 1.00 filtered and unfiltered, search p50/p95/p99 | Templated text; absolute retrieval quality is optimistic |
 | **Real-corpus operation** | ✅ 794 hand-written memos → 6,491 chunks, p50 **78 ms** (pre-fix, see `archive/CHANGELOG_FULL.md` `latency_ms`) | Works at this size; see the retrieval row for how well |
 | **Retrieval quality, real questions** | ✅ **hit@5 0.705** [0.56, 0.82] on a public 746-doc corpus with the free local embedder · ⚠️ **0.348** on an idiosyncratic private one — see [the tables in EVIDENCE](EVIDENCE.md#retrieval-quality-it-depends-on-your-corpus-and-here-is-the-rule) | Measured on 110 hand-labelled questions per corpus, not on headings. The +0.28 and +0.02 cloud-embedder gains are historical corpus results; their vocabulary explanation was withdrawn. The later study found corpus size predicted the measured gap. Measure the target corpus before choosing an embedder; see the restated evidence linked here |
-| **Data erasure** | ✅ `recall forget` / `recall_forget` permanently delete a source's chunks; previews by default, `--yes` to act | The right-to-erasure path — irreversible, so it refuses to act unattended without the flag. It also erases the fact values only the source supplied: such a fact is retracted, then its value and the evidence cards citing the source are rewritten in place under fresh ids, and the replay receipts naming it are deleted (`recall provenance erase` does the same for a whole tenant, and takes the value out of each [observation](PROVENANCE_CONTROLLER.md#observations) that measured one of the erased values; a forget leaves observations alone). A forget keeps the validity window only of an erased successor whose window the projections read, and of a DUPLICATE that can take its place, because that window bounds what it hides; a tenant erase keeps none, and removes the window an earlier forget kept. A value another memo still supports stays current; only the forgotten memo's cards citing it are erased (forget that memo too to erase the value). A value a memo gc removed also supported is retracted but its value is kept: name that memo in the forget too. On a lite store the erase also drops the queued deliveries of the erased events from a `SQLiteMaterializationOutbox` in the store's own file; an outbox in a file of its own cannot be reached, so deliver what it holds before the erase, then delete that file ([PROVENANCE_CONTROLLER.md](PROVENANCE_CONTROLLER.md#forgetting-erases-fact-values)). A lite file's freed bytes are zeroed. A file made before 0.15.0 can still hold, in free pages, text its earlier deletes freed (an edited memo's old chunks), so the first forget on a file made before 0.16.0 also runs VACUUM once, which needs about the file's size again in free disk. Matching vectors are erased from the embedding cache selected by the forgetting process's current settings, with incomplete erasure reported. Alternate cache paths, legacy rows without a recorded digest and checkpoint limits are described in [LITE.md](LITE.md#keep-memory-current). On PostgreSQL 19<!--@ citation-pending: REPACK's first release; REPACK_MIN_SERVER_VERSION_NUM in recall/schema.py --> or later, `recall schema compact` (migration role, nightly after generation gc) rewrites the chunk and fact tables so the dead row versions leave the table files; on older servers they stay until the operator rewrites the tables. Outside RE-call's reach, and the operator's to manage: PostgreSQL's WAL, replicas and backups, a Redis replay copy (about two hours), and caches outside the database (calibration query sets, an enabled decision ledger, the supersession arbiter's answer cache (`RECALL_ARBITER_CACHE`, which holds verbatim memo quotes; delete the file), and the atomic rescue root (`RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT`), which PostgreSQL forget checks via the configured root and roots recorded by the tenant's builds. Lite also checks the default setup root beside the store and every root its builds recorded. A legacy Lite artifact with unknown ownership is reported for review. See [LITE.md](LITE.md#atomic-rescue) and [GENERATIONS.md](GENERATIONS.md#atomic-rescue)) |
+| **Data erasure** | ✅ `recall forget` and `recall_forget` permanently erase a source's indexed data. The CLI previews by default and requires `--yes` to apply. | See [erasure and data retention](#erasure-and-data-retention) for fact, cache and backup boundaries. |
 | **Abuse bounds** | ✅ `recall_index` refuses before embedding anything if a request exceeds `RECALL_INDEX_MAX_FILES` / `RECALL_INDEX_MAX_BYTES` | A client-callable indexer with no cap is an unbounded spend on a cloud embedder |
-| **Authentication** | ✅ bearer tokens on the HTTP transports, six scopes, one tenant per principal — see [docs/AUTH.md](AUTH.md) | Starting an HTTP transport without tokens **refuses to boot** rather than warning. stdio stays unauthenticated by design: it is a private pipe, not a listener |
-| **Schema migrations** | ✅ ordered SQL, committed cryptographic checksums, advisory lock, resumable concurrent indexes, separate migration/serving roles | MCP startup is SELECT-only and refuses pending, drifted, or unknown versions; supported PostgreSQL majors 16<!--@ citation-pending: CI schema matrix in .github/workflows/ci.yml -->, 17<!--@ citation-pending: CI schema matrix in .github/workflows/ci.yml --> and 18<!--@ citation-pending: CI schema matrix in .github/workflows/ci.yml --> are tested |
+| **Authentication** | ✅ HTTP requires bearer authentication. Production uses OIDC. A static token file is available outside production. | Principals are bound to an owning tenant. Federated routes also require explicit authorization. stdio is a private unauthenticated pipe. See [Authentication](AUTH.md). |
+| **Schema migrations** | ✅ ordered SQL, committed cryptographic checksums, advisory lock, resumable concurrent indexes, separate migration/serving roles | MCP startup is SELECT-only and refuses pending, drifted, or unknown versions; supported PostgreSQL majors 16<!--@ citation-pending: CI schema matrix in .github/workflows/ci.yml -->, 17<!--@ citation-pending: CI schema matrix in .github/workflows/ci.yml -->, 18<!--@ citation-pending: CI schema matrix in .github/workflows/ci.yml --> and 19<!--@ citation-pending: CI schema matrix in .github/workflows/ci.yml --> are tested |
 | **Trust policy** | ✅ **fails closed**: an absent, stale, mismatched or uncertified calibration refuses the search rather than answering from the 0.50 <!--@ citation-pending: source constant, not a measurement — `DEFAULT_GAP_THRESHOLD` in recall/guards.py --> default. Seven stable failure codes; development mode must be asked for by name | The refusal is raised *before* retrieval runs, so it cannot carry corpus bytes — asserted with a store whose read methods raise if they are reached at all. See [docs/CALIBRATION.md](CALIBRATION.md) |
-| **Readiness** | ✅ reported per tenant and per process, separately | One tenant's stale calibration cannot fail the process probe and evict a pod that is still serving every other tenant |
+| **Readiness** | ✅ tenant and process readiness are reported separately | One tenant's stale calibration cannot evict a process serving other tenants. After rollout, check service readiness and run an authenticated smoke query for the affected tenant. See [AWS operations](AWS_OPERATIONS.md#secret-rotation). |
 | **Index generations and cutover** | ✅ registered generations, shadow route, dual write behind a durable ordered outbox, transactional route swap with a content-free `NOTIFY`; `cutover` refuses while any event is pending or the shadow is not ready | `parity` now **refuses** two empty generations rather than printing `OK`, because two empty generations cannot disagree and that vacuous pass was indistinguishable from a real one; there is no override flag. A shadow partially filled relative to the active still fails parity on missing sources or differing chunk counts. ⚠️ What nothing catches is a pair that agrees with **each other** while both are short of the corpus on disk, so read the chunk counts `parity` prints against your own measurement; nor does parity detect two generations whose rows all lack a content hash, which compare equal while certifying nothing. `_prune_vanished` keys its candidate set on the active generation, so a source only the shadow holds survives the prune and rides the cutover |
 | **Retrieval cost profiles** | ✅ `fast`, `quality`, and `code` chosen per process, never per request; a request's `k` is clamped down and never raised (one exception, off by default: `RECALL_PAGED_EVIDENCE=on` widens an unset `k` for PDF and PPTX results, see [docs/ENTERPRISE_RETRIEVAL.md](ENTERPRISE_RETRIEVAL.md)); contradictory configuration refuses **startup**, not the first search; over-budget requests are shed at the door, before the query is embedded | ⚠️ Quality now has a supplementary measured SLO and load boundary in [docs/RETRIEVAL_SLO.md](RETRIEVAL_SLO.md); fast and code concurrency remain policy until separately measured. The profile values remain in `recall/profiles.py`. The quality reranker digest pins one provisioned **tree**, path names included, so it identifies a directory rather than the model in general |
-| **Generator-neutral evidence boundary** | ✅ fixed system prompt with no interpolation site, every corpus byte JSON-escaped inside a delimiter whose own `<` and `>` are escaped, citations must resolve to supplied chunk IDs, abstention bypasses the generator entirely | ⚠️ **No generator is chosen, shipped or configured**, so the end-to-end path is exercised against a stub only. Validation is structural: it does not claim a cited passage entails the answer |
-| **Serving latency** | ❌ **PENDING, and PENDING blocks promotion** | No idle reference host exists. `decide` emits `latency_p95_ms=None` unless a certified number is passed, observed timings are recorded as `observed_diagnostic_only` and are not a gate input, and no timing taken on a loaded host is cited for any promotion decision |
+| **Generator-neutral evidence boundary** | ✅ Search and evidence expose the eligible passages and chunk IDs. Evidence prompts keep corpus text in a delimited JSON payload. | The answer validator checks response structure and citation identity. Callers establish support for claims from the passages. The optional answerability judge sends the query and passage text to OpenRouter. See [retrieval eligibility and answerability](API.md#retrieval-eligibility-and-answerability). |
+| **Evaluation promotion latency** | A pending certified latency measurement blocks the evaluation promotion decision | The evaluation gate keeps observed timings as diagnostics. PostgreSQL generation activation checks certification separately. See [serving SLO measurements and limits](RETRIEVAL_SLO.md). |
 | **HA / replication** | ✅ AWS reference stack | ECS tasks in two AZs behind an ALB, Aurora PostgreSQL, RDS Proxy, Valkey, and deployment rollback alarms are in `infra/aws/` |
 
-> **Upgrading to the strict trust policy.** This is a breaking change. Retrieval against a corpus
-> with no published, exactly-bound calibration now raises `TrustRefusal` rather than answering with
-> uncertified confidence numbers. Local and research workflows opt in with
-> `TrustPolicy.development()`, or `RECALL_TRUST_MODE=development` for the CLI, which still
-> retrieves but marks every hit `unverified` and refuses to claim an abstention. See the
-> [CHANGELOG](../CHANGELOG.md).
+Strict trust is the default. Development mode can return degraded diagnostics when a calibration
+is unavailable or unusable. For the separate serving and calibration settings, see
+[operating modes](OPERATING_MODES.md).
+
+### Erasure and data retention
+
+- **Source forget.** `recall forget` deletes indexed chunks, removes citing evidence cards and
+  replay receipts for erased facts, and erases fact values supported only by the forgotten source.
+  A fact with another live source stays current. If generation GC removed one of its supporting
+  sources, forget that source as well to erase the value. The marker of an erased successor or
+  eligible duplicate can retain its validity window so it affects its predecessor only within
+  that window.
+- **Tenant fact erase.** `recall provenance erase` erases the tenant's fact values and clears kept
+  validity windows. On a build with migration `0046` on PostgreSQL, or its corresponding Lite
+  update, it also redacts matching observations and clears their output digests. Source forget
+  leaves observations alone. See [fact erasure](PROVENANCE_CONTROLLER.md#forgetting-erases-fact-values)
+  and [migration `0046`](MIGRATIONS.md#migration-0046-a-tenant-erase-covers-the-observations)<!--@ citation-pending: migration identifier in the preceding link -->.
+- **Local files and delivery queues.** Lite zeroes freed bytes and vacuums a file made before
+  `0.16.0` on its first forget. Budget roughly one extra copy of the file for that vacuum. Lite
+  drops queued deliveries of erased events in the store's own file. For a separate SQLite outbox, deliver its
+  remaining events before the erase and remove the outbox file afterward. See
+  [Lite erasure and cache limits](LITE.md#keep-memory-current).
+- **Caches and PostgreSQL storage.** Forget checks the embedding cache chosen by the process
+  and reports incomplete erasure. It also checks the configured and recorded atomic rescue
+  artifact roots. On PostgreSQL `19` or later, the migration role can use `recall schema compact`
+  to rewrite dead rows out of the chunk and fact table files after generation GC. Older servers
+  need an operator-managed rewrite. See [generation retention and erasure](GENERATIONS.md#retention-and-erasure).
+- **Copies outside the serving store.** Operators manage PostgreSQL WAL, replicas, backups,
+  Redis replay entries, calibration query sets, enabled decision ledger records and exports and the
+  supersession arbiter's answer cache (`RECALL_ARBITER_CACHE`). These copies have their own
+  retention and can outlive an erase.
 
 ## What this does not do
 
@@ -63,12 +87,10 @@ Stated plainly, because the failure mode this library exists to prevent is confi
   configurations. Their rates belong to the [study record](../results/FINDINGS.md#10-longmemeval-the-retrieval-result-and-the-abstention-failure-underneath-it).
   The [calibration guide](CALIBRATION.md#lite-near-miss-coverage) explains the separate near-miss
   diagnostics and when they are available.
-- **Validity is authored, not inferred.** On the reference corpus, **2** of 792 memos declared
-  `supersedes:` while **60** closed a decision only in prose. `recall lint --fix` was built to close
-  that gap and, after review, could safely declare **zero** of them — narrating vs declaring, part
-  vs whole, augmenting vs replacing are invisible to a pattern and obvious to the author. It ships
-  as a reviewing aid; `recall check` moves the question to write time.
-  → [#29](https://github.com/GiulioDER/RE-call/issues/29), closed; the limitation stands
+- **Validity and supersession depend on explicit records.** Memos can declare validity windows
+  and successors. Local Lite can propose a supersession for a person to review, and a decision
+  applies to the memo versions shown. Lint still flags ambiguous prose for review. See
+  [Lite supersession review](LITE.md#supersession-proposals) and the [historical lint case](https://github.com/GiulioDER/RE-call/issues/29).
 - **Gap detection is bounded by the embedder.** With a weak one, no threshold separates answerable
   from unanswerable — measured, not assumed.
 - **Successor and abstention accuracy are unmeasured on generated corpora.** Every synthetic
@@ -90,9 +112,9 @@ Stated plainly, because the failure mode this library exists to prevent is confi
   Note the pathology is a **statistics race**, not graph shape: an unanalyzed table takes a
   `Seq Scan` and reports recall 1.0000 under any `ef_search`.
   → [#57](https://github.com/GiulioDER/RE-call/pull/57), [#98](https://github.com/GiulioDER/RE-call/pull/98)
-- **Static token revocation still needs reload.** Production should use OIDC. The AWS reference
-  stack also supports Secrets Manager versioned runtime configuration and rolling task replacement.
-  Local and stdio keep the static file path for development.
+- **Static token revocation requires reload.** Production HTTP requires OIDC. The AWS reference
+  stack supports Secrets Manager versioned runtime configuration and rolling task replacement.
+  See [authentication](AUTH.md) and [rotation](AWS_OPERATIONS.md#secret-rotation).
 - **Centralized rate limiting is available for fleet deployments.** Redis or Valkey enforces the
   tenant budget atomically across tasks. Writes, forget, and admin fail closed during an outage;
   reads use only a small bounded process fallback and emit limiter metrics.
@@ -110,19 +132,81 @@ Stated plainly, because the failure mode this library exists to prevent is confi
   the previous generation whatever its calibration status, and records that status plus the
   operator's reason in the audit event. The reasoning is under "Decisions on the eleven questions"
   in `docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`. Expect a rollback to be able to downgrade a
-  tenant from certified to provisional, visibly.
+  tenant from certified to provisional, visibly. On `master`, each successful promotion or
+  rollback also attempts to record a `generation_state_changes` audit event with memo IDs,
+  state changes and content IDs. A failure to write that event leaves the activation in place.
+  See [what an activation changed](GENERATIONS.md#what-an-activation-changed).
 
-  Strict refusal at *read* time has also landed: under the default strict policy, a search
-  against an active generation that is not certified refuses before any corpus text is fetched.
-  Only development mode answers, marked `degraded`. This repository does not yet claim the
-  seven-session enterprise target is complete.
+  Under strict policy, search against an uncertified active generation refuses before fetching
+  corpus text. Development mode can return degraded diagnostics. A certified search can still
+  abstain, or return citable passages with `answer_check: unconfirmed`. Verify that those
+  passages support each claim. See [the search contract](API.md#search-outcomes).
 
 ## Upgrading
 
 Recent release detail is in [CHANGELOG.md](../CHANGELOG.md), and the full historical changelog is in
 [archive/CHANGELOG_FULL.md](archive/CHANGELOG_FULL.md). The general compatibility contract and
-operator sequence are in [COMPATIBILITY.md](COMPATIBILITY.md). Only the changes that can make
-something currently working start failing are listed here.
+operator sequence are in [COMPATIBILITY.md](COMPATIBILITY.md#postgresql-schema-and-upgrades).
+For PostgreSQL, take a backup, apply the new build's migrations with the migration role, and
+complete any grants and rebuilds before checking readiness and routing traffic. Test with a
+known allowed source and, where a source policy is configured, a known denied source. For local
+SQLite, follow [the Lite guide](LITE.md#keep-memory-current).
+
+### Upgrade to the 0.18.0 release
+
+- **Search automation.** Update scripts to handle `recall search` exit `4` for an abstention and
+  `5` for a trust refusal. A successful response may still carry `answer_check: unconfirmed`.
+  Integrations that supplied callable hooks to `search_memory` or `evidence_memory` must use
+  the `retrieve` argument. See the [0.18.0 release notes](../CHANGELOG.md#0180-2026-12-06).
+- **Semantic graph.** The release reads validity timestamps with an explicit UTC offset and
+  advances the semantic graph to schema `6`. A PostgreSQL graph built by `0.17.0` or `0.17.1`
+  keeps serving and reports that it needs `recall graph rebuild` for its generation. Lite rebuilds
+  the graph during refresh when graph upkeep runs.
+- **Image memory.** For multimodal deployments, change
+  `RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v1` to `voyage-multimodal-3.5-v2`.
+  Startup refuses the old pin. Rebuild a generation built with the old profile, then validate,
+  certify and promote it before serving federated image search. See [multimodal activation](MULTIMODAL.md#activation).
+- **Lite review.** Write-time supersession proposals are on by default for local stores without
+  a source policy. A person reviews each proposal. Set `RECALL_SUPERSESSION_PROPOSALS=off` to
+  stop generating new proposals. See the [0.18.0 release notes](../CHANGELOG.md#0180-2026-12-06).
+
+When upgrading from before `0.16.0`, check the [0.16.0 upgrade notes](../CHANGELOG.md#0160-2026-11-20)
+for the Python `3.11.5` minimum, changes to accepted CLI flags, and FastEmbed lineage changes
+when the runtime dependencies move. Use the same version to retry a Lite erasure across the
+[`0.16.1` upgrade](../CHANGELOG.md#0161-2026-11-23).
+
+### Upgrade a build from master after 0.18.0
+
+These changes are [unreleased](../changelog.d/README.md).
+
+- **PostgreSQL migrations.** Apply through `0046` before serving this build. Stop old fact
+  writers and outbox workers before applying the erasure migrations. If an outbox delivers
+  events from a ledger in another database, deliver its pending events before migration `0042`.
+  Reapply the controller grants after `0046` and upgrade every client that can run
+  `recall provenance erase` before the next tenant erase. Earlier erasures can leave values in
+  observations. See [migration `0042`](MIGRATIONS.md#migration-0042-queued-events-an-earlier-erase-missed)<!--@ citation-pending: migration identifier in the preceding link -->
+  and [migration `0046`](MIGRATIONS.md#migration-0046-a-tenant-erase-covers-the-observations)<!--@ citation-pending: migration identifier in the preceding link -->.
+- **Current facts.** Once all writers run the new build, use
+  `recall provenance rebuild --check --verify` to find tenants whose current-facts projection
+  differs from the ledger. Rebuild the projection once for each tenant whose tables an older build
+  wrote, including on Lite. See [migration `0041`](MIGRATIONS.md#migration-0041-current-facts-read-by-instant)<!--@ citation-pending: migration identifier in the preceding link -->
+  for role and DSN settings.
+- **Retrieval routes and probes.** Review any `RECALL_RETRIEVAL_PLANS_JSON` before restarting.
+  Invalid or unknown settings now refuse startup. A route without selectors must be named
+  as `default_route` or requested by ID. Registered probes that read NUL-separated output
+  need `encoding = "nul-separated"`. See the [route upgrade notes](../changelog.d/retrieval-plan-config-strict.upgrade.md)
+  and [probe upgrade note](../changelog.d/probe-output-encoding.upgrade.md).
+- **Answerability judge.** Replace any `RECALL_ANSWERABILITY_JUDGE_MODE=admit` setting.
+  Use `annotate` to report the judge's verdict or `gate` to withhold evidence when it
+  reports `not_stated`. A judge verdict cannot promote a low-confidence hit. See
+  [retrieval eligibility and answerability](API.md#retrieval-eligibility-and-answerability).
+- **Memo scope.** Budget for a full first Lite scan and for re-indexing memos with `scope:`.
+  The next PostgreSQL generation build also rebuilds memos declaring `supersedes` or
+  `recall_record`. Keep mixed versions from refreshing the same Lite or legacy PostgreSQL
+  index, because an older writer can drop the stored scope. See the
+  [memo scope upgrade notes](../changelog.d/memo-scope-line.upgrade.md).
+
+### Earlier upgrades
 
 **→ 0.15.0: upgrade a PostgreSQL deployment in the order below.** The full list, with the reason for
 each step, is under "Upgrade notes" in [CHANGELOG.md](../CHANGELOG.md).
@@ -135,9 +219,8 @@ each step, is under "Upgrade notes" in [CHANGELOG.md](../CHANGELOG.md).
   lists, the enterprise control plane needs `RECALL_SOURCE_POLICY_FILE`,
   `RECALL_OIDC_JWKS_REFRESH_SECONDS` may not exceed `3600`, and `RECALL_ENTAILMENT` must be unset or
   false (the QNLI judge is removed).
-* Stop the servers, then run `recall schema apply --with-migrations` with the migration role
-  (migrations `0026` to `0035`). A non-enterprise multi-tenant server no longer migrates on its first
-  request, so this step cannot be skipped.
+* Stop the servers and apply the pending migrations with the migration role. On the current
+  CLI, use `recall schema apply`. The server expects the schema to be current at startup.
 * Re-apply the grants (`recall schema grants --controller` for the controller role and `--strict`
   for the serving role) and run `recall provenance rebuild` per tenant (the note below).
 * Rebuild atomic rescue artifacts made by `0.14.0`: they lack `embedding_fingerprint` and are
@@ -207,6 +290,8 @@ versioned S3 <!--@ citation-pending: storage service identifier --> manifests re
 the migration DSN and run readiness before serving the new package. These changes do not silently
 rewrite existing chunks or calibration artifacts.
 
+### Atomic rescue rollout
+
 Existing deployments keep atomic fact rescue off by default. Eligible fresh Lite and PostgreSQL
 wizard installs enable it and build the initial artifacts, as described in [WIZARD.md](WIZARD.md#atomic-rescue).
 Leave `RECALL_ATOMIC_RESCUE_MODE=off` unless every generation
@@ -273,38 +358,7 @@ therefore immutable by contract: the writer creates it once and never rewrites i
 mapped artifact may be deleted by generation gc while a process still maps it; on Windows a mapped
 file can be neither rewritten nor deleted until every process releases it.
 
-**→ 0.6.0 — your retrieval results will change on the same corpus and the same queries.** The first
-non-additive release since 0.5.1, because three defects each made retrieval return *less* than it
-should have: the lexical leg ANDed every query term (so `hybrid` was in practice dense-only); the
-dense leg was silently capped at 40 candidates by `hnsw.ef_search`, ignoring any larger
-`candidate_k` without error; and a freshly-indexed table did not use its vector index until
-autovacuum caught up. All three make results **better**, and none changes an API — but baselines,
-thresholds calibrated against retrieval scores and golden-output tests will move. That is the point
-of the fixes. Nothing needs reconfiguring. Two of this project's own published claims rested on the
-capped dense leg and were corrected in the same pass
-([FINDINGS §7, §9a](../results/FINDINGS.md)).
-
-**→ 0.5.1 — five changes that can break a working deployment.** `RECALL_ALLOW_INSECURE_DSN` became
-an explicit allowlist, so only `1|true|yes|on` disable the guard and **every other value, including
-`0`, keeps it ON** — the likeliest of these to bite. The `mcp` extra now requires `mcp>=2,<3`;
-1.10-1.27.1 installed cleanly but does not expose the MCPServer API this server uses. `recall index`
-refuses a re-index that would prune ≥50% of a root (`PruneGuardTripped`; re-run with `--allow-prune`), so a
-*missing* corpus stops being indistinguishable from a *deleted* one. The MCP HTTP transports refuse
-to boot without `RECALL_AUTH_TOKENS_FILE` and meter per tenant by default; `stdio` is unchanged.
-Schema DDL gives up after 5 s of lock contention (`RECALL_SCHEMA_LOCK_TIMEOUT_MS`).
-
-**→ 0.5.0 — the chunks table gains `tenant_id` and its primary key becomes `(tenant_id, id)`.**
-`ensure_schema()` migrates in place and assigns existing rows to the `default` tenant, which is also
-the default `tenant=`, so a single-tenant deployment upgrades without noticing (there is a test that
-builds an old-shape table and asserts the row survives). The key had to change: chunk ids derive
-from the file path, so two tenants indexing the same layout produced the *same id* and one tenant's
-re-index silently overwrote the other's row. Two behavioural changes ride along — the abstention
-threshold is now fitted mid-gap rather than on the lowest answerable sample, so it abstains more and
-more accurately (re-run `recall calibrate` and re-check any pinned threshold); and `supersedes:`
-matching accepts `name`, `name.md`, `[name]` and `[[name]]`, so previously-dangling edges may start
-applying and memories served as `ok` can correctly come back `superseded`.
-
-0.5.2 (LOCOMO benchmark) and 0.5.3 (LangChain / LlamaIndex retrievers) are purely additive.
+For older migration and retrieval changes, see the [historical changelog](archive/CHANGELOG_FULL.md).
 
 ## Repair rule shadow selection
 
