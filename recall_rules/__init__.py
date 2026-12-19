@@ -1,0 +1,174 @@
+"""The credential token rules shared by the hook screen and the decision ledger's review mode.
+
+`recall_hooks.screening` refuses a file that holds one of these before it leaves the machine, and
+`recall.security_policy.contains_token` withholds a recorded query that holds one. They live in
+a package of their own so that neither side imports the other: the library must not load the
+hooks, and a hook must not load the library.
+
+**Nothing here imports `recall`, `recall_hooks`, or anything outside the standard library.**
+
+## Screen the text the SERVER will store, not the text on disk
+
+⚠️ `normalise()` exists because an audit found a real bypass: the server strips NUL bytes before
+indexing (`recall/index.py`), so a key with a NUL byte inserted into the middle of its prefix
+passed a screen that read the file verbatim, and was reconstituted into a live key on the far
+side. A gate that inspects a different byte sequence from the one that is stored is not a gate.
+Everything here screens the normalised form, and `hosted.scan` passes it the exact text it hashed.
+
+## Why the rule set is small on purpose
+
+This screens **prose about engineering**, which is the worst possible input for a naive secret
+scanner. A memory corpus legitimately contains example DSNs, host names, redacted tokens and
+whole paragraphs discussing credentials. `CLAUDE.md` in this very repository contains
+`postgresql://user:pw@localhost/recall`. A scanner that flags those is not cautious, it is useless:
+it fires on every sync, the person learns the warning means nothing, and the one real finding
+arrives inside noise they have already been trained to skip.
+
+Every rule here therefore matches a **structurally distinctive live credential**: a vendor prefix
+plus a length, or a PEM header. Those shapes do not occur by accident in prose. Things
+deliberately NOT screened, because the false-positive cost exceeds the benefit:
+
+* bare high-entropy strings (every git sha, uuid and base64 blob in the corpus)
+* database URLs (see the `CLAUDE.md` example above)
+* anything matched only by a nearby word like "password" or "token"
+
+The gap is stated rather than hidden: **a secret with no distinctive shape gets through.** This
+raises the floor; it is not a guarantee, and `docs/SECURITY_MODEL.md` remains the honest statement
+of the model.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+#: `(rule name, pattern)`. The name is what a person is shown, so it says what was found rather
+#: than which regex fired.
+#:
+#: Each pattern is anchored on a vendor's own prefix and its documented length. A prefix is what
+#: makes a match evidence: a four-letter AWS prefix followed by exactly 16 uppercase alphanumerics
+#: is an access key id and is not a word.
+RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    # The STS session prefix is included alongside the long-lived one: it has the identical 4+16
+    # shape and is what a memo recording an `aws sts assume-role`, or a pasted credentials block,
+    # actually contains. The identity-ARN prefixes are deliberately excluded, being identifiers
+    # rather than credentials.
+    ("an AWS access key id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("a GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
+    ("a GitHub fine-grained token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{60,}\b")),
+    ("an Anthropic API key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{24,}")),
+    # ⚠️ The lookahead is not tidiness. Without it an Anthropic key matches this rule too, and
+    # a person is told their memo holds an OpenAI key when it does not. The gate would still
+    # refuse the file, so the mistake is invisible to a test that only asserts "withheld":
+    # it was caught by asserting the exact rule LIST, which is why that test asserts equality
+    # rather than membership.
+    ("an OpenAI API key", re.compile(r"\bsk-(?!ant-)(?:proj-)?[A-Za-z0-9_\-]{32,}")),
+    ("a Voyage API key", re.compile(r"\bpa-[A-Za-z0-9_\-]{32,}\b")),
+    ("a Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}")),
+    ("a Google API key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}(?![0-9A-Za-z_\-])")),
+    ("a Stripe secret key", re.compile(r"\bsk_live_[A-Za-z0-9]{20,}\b")),
+    ("an npm access token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
+    ("a PyPI API token", re.compile(r"\bpypi-AgEI[A-Za-z0-9_\-]{50,}")),
+    ("a private key", re.compile(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----")),
+    # A search goes from the start of a run of token characters to its first `eyJ`: every `eyJ` of a
+    # run shares the run's end, so trying each would be quadratic. `secrets_in` reads the `token`
+    # group, so the run before it cannot make the token a placeholder.
+    ("a signed token (JWT)", re.compile(
+        r"(?<![A-Za-z0-9_\-])(?>[A-Za-z0-9_\-]*?(?=\beyJ))"
+        r"(?P<token>eyJ[A-Za-z0-9_\-]{8,}+\.eyJ[A-Za-z0-9_\-]{8,}\.)"
+    )),
+)
+
+#: 🔑 A cheap literal test that must fire before any rule can. Every pattern above begins with one
+#: of these, so a text containing none of them cannot match any rule, and the 13 regex scans per
+#: line can be skipped entirely.
+#:
+#: Measured over the 987-file store on this machine: the literals appear in 71 of 987 files, and
+#: the whole-corpus screen went from 1.77s and 2.82s (two samples) to 0.54s and 0.45s, with
+#: verdicts identical on every file. Note the tight prefixes matter: a loose set ("gh", "sk-")
+#: hits 665 of 987 and buys almost nothing.
+#:
+#: ⛔ A prefilter is a guard that can silently mask every rule behind it, so a test asserts that
+#: each rule's own fixture still fires through it. Add a literal here whenever you add a rule.
+LITERALS: tuple[str, ...] = (
+    "AKIA", "ASIA", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
+    "sk-", "pa-", "xox", "AIza", "sk_live_", "npm_", "pypi-AgEI", "-----BEGIN", "eyJ",
+)
+
+#: Substrings that mark a match as an EXAMPLE rather than a credential.
+#:
+#: 🔑 Checked against the matched text itself, never against the surrounding line. A line reading
+#: "the key below is not real" sitting above a live key would otherwise disarm the rule, and that
+#: sentence is exactly what someone writes when pasting one.
+PLACEHOLDERS: tuple[str, ...] = (
+    "xxxx",
+    "XXXX",
+    "....",
+    "example",
+    "EXAMPLE",
+    "redacted",
+    "REDACTED",
+    "your-",
+    "YOUR-",
+    "placeholder",
+    "<",
+)
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One reason a file may not leave the machine."""
+
+    line: int
+    """1-based, so it can be pasted after a colon and opened."""
+
+    rule: str
+
+    def __str__(self) -> str:
+        return f"line {self.line}: {self.rule}"
+
+
+def normalise(text: str) -> str:
+    """The text as the SERVER will store it.
+
+    NUL bytes are stripped, because `recall/index.py` strips them before indexing. Screening the
+    unstripped form let a NUL-interrupted key through a gate that the server then turned back
+    into a live key.
+    """
+    return text.replace("\x00", "")
+
+
+def _is_placeholder(matched: str) -> bool:
+    return any(marker in matched for marker in PLACEHOLDERS)
+
+
+def secrets_in(text: str) -> list[Finding]:
+    """Every structurally distinctive credential in `text`, one Finding per match, in line order.
+
+    The matched text is never returned or logged. A scanner that prints what it found copies the
+    secret into a log, a terminal and possibly a bug report, which is the same disclosure it exists
+    to prevent, now in a place nobody is guarding.
+
+    ⛔ **Every match on a line is examined, not just the first.** An audit found that the earlier
+    `pattern.search` version returned NOTHING for a line holding a well-known documentation key
+    followed by a live one: the example, being first, disarmed the rule for everything after it.
+    "Here is the example, here is mine" is ordinary memo prose, so this was a live bypass rather
+    than a crafted one, and it defeated the exact invariant `PLACEHOLDERS` above claims to hold.
+
+    Lines are split on `\\n` alone rather than with `splitlines()`, which also breaks on `\\x0b`,
+    `\\x0c`, `\\x85`, `\\u2028` and `\\u2029`. An editor counts `\\n`, and a line number offered
+    for pasting after a colon has to mean the editor's line.
+    """
+    text = normalise(text)
+    if not any(literal in text for literal in LITERALS):
+        return []
+    findings: list[Finding] = []
+    for number, line in enumerate(text.split("\n"), start=1):
+        for rule, pattern in RULES:
+            for match in pattern.finditer(line):
+                if not _is_placeholder(match.group(pattern.groupindex.get("token", 0))):
+                    findings.append(Finding(line=number, rule=rule))
+    return findings
+
+
+__all__ = ["LITERALS", "PLACEHOLDERS", "RULES", "Finding", "normalise", "secrets_in"]

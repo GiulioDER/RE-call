@@ -5,6 +5,7 @@ files:
   - recall/**/*.py
   - recall_mcp/**/*.py
   - recall_hooks/**/*.py
+  - recall_rules/**/*.py
   - recall_agent/**/*.py
   - recall_interop/**/*.py
   - recall_consistency/**/*.py

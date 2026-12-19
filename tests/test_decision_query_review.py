@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import random
 import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -17,10 +18,12 @@ from recall.decision_ledger import (
     SEARCH_DECISION_EVENT,
     review_query,
 )
+from recall.security_policy import personal_spans
 from recall.store import PgVectorStore
 from recall.trust_policy import TrustFailureCode, TrustRefusal
 from tests.conftest import TEST_DSN, requires_db
 from tests.secret_shapes import SHAPES
+from tests.test_hosted_screening import LIVE
 
 #: The shape kinds the source policy's `secret` rule hides, so review mode withholds them too.
 _POLICY_KINDS = frozenset({"assignment", "header", "url"})
@@ -71,11 +74,12 @@ def test_review_query_withholds_what_the_policy_grammar_once_missed(credential):
 @pytest.mark.parametrize(("query", "redacted"), [
     ("a@b.com-x@y.com", "[redacted][redacted]"),
     ("a@b.com.x+y@z.org", "[redacted][redacted]"),
-    ("call (123) 456-7890-foo@x.com", "call [redacted][redacted]"),
+    ("a@b.com-x@y.com_z", "[redacted][redacted]_z"),
+    ("call (123) 456-7890-foo@x.com", "call [redacted]"),
     ("see +http://x/y now", "see +[redacted] now"),
     ("see 1-http://x/y now", "see 1-[redacted] now"),
     ("a@b.com-http://x/y", "[redacted]-[redacted]"),
-], ids=["email-email", "email-plus-email", "phone-email", "plus-url", "digit-url", "email-url"])
+], ids=["email-email", "email-plus-email", "email-email-underscore", "phone-email", "plus-url", "digit-url", "email-url"])
 def test_review_query_redacts_an_address_that_starts_inside_a_run(query, redacted):
     """red_proofs.toml#review-query-redacts-an-email-inside-a-run and
     red_proofs.toml#review-query-redacts-a-url-inside-a-run"""
@@ -129,6 +133,69 @@ def test_review_query_keeps_an_ordinary_query_complete(query):
         "query": query, "query_chars": len(query), "query_truncated": False,
         "query_status": "complete",
     }
+
+
+@pytest.mark.parametrize("card", ["4111111111111111", "4111-1111-1111-1111", "4111 1111 1111 1111"])
+def test_review_query_redacts_a_whole_card_number(card):
+    """red_proofs.toml#review-query-uses-the-policy-personal-rules"""
+    result = review_query(f"refund card {card} please")
+    assert (result["query"], result["query_status"]) == ("refund card [redacted] please", "redacted")
+
+
+@pytest.mark.parametrize("rule", sorted(LIVE))
+def test_review_query_withholds_every_token_the_upload_screen_reads(rule):
+    """red_proofs.toml#review-query-uses-the-shared-token-rules"""
+    assert review_query(f"why does {LIVE[rule]} fail")["query_status"] == "withheld"
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("mail john@example.com_backup now", "mail [redacted]_backup now"),
+    ("mario@example.it\u00e8", "[redacted]\u00e8"),
+    ("see ..a@b.com", "see [redacted]"),
+    ("call 555.123.4567", "call [redacted]"),
+    ("+33.1.23.45.67.89", "[redacted]"),
+    ("on 2026-12-12 10:30 we met", "on [redacted]:30 we met"),
+    ("see http://us<er:hunter2@host x", None),
+    ("ftp://'u:p?q@h.org", None),
+    ("SK-" + "A" * 40, None),
+    ("ghp_Ov8GZ4fKq1_OKtbgZVaMWUFuXBVjdctBYVhnS", None),
+], ids=[
+    "email-then-underscore", "email-then-non-ascii", "email-after-dots", "dotted-phone",
+    "dotted-pairs", "date-with-its-hour", "userinfo-angle", "userinfo-quote", "uppercase-openai",
+    "github-underscore-in-body",
+])
+def test_review_query_hides_what_only_its_own_patterns_read(query, expected):
+    """The shared rules read less than the ledger's own patterns here; None is a withheld query:
+    red_proofs.toml#review-query-keeps-its-own-credential-pattern and
+    red_proofs.toml#review-query-keeps-its-own-spans"""
+    result = review_query(query)
+    assert (result["query"], result["query_status"]) == (
+        expected, "withheld" if expected is None else "redacted"
+    )
+
+
+#: Pieces of the shapes both pattern sets read, joined at random into short queries.
+_FRAGMENTS = (
+    "http://", "https://x.io/", "u:p@", "a@b.com", "@", ":", "/home/", "C:\\", "~/", "/root/",
+    "1", "23", "456", "7890", "555", "-1234", "+1 ", "10.0.0.1", "192.168.", "2026-12-12",
+    "4111111111111111", ".", "-", " ", "(", ")", "+", "_", "\u00e9", "x", "\n", '"', "<", "%", ".org",
+)
+
+
+def test_review_query_hides_every_character_any_of_its_sources_hides():
+    """Over 4000 generated queries: red_proofs.toml#review-query-keeps-its-own-spans,
+    red_proofs.toml#review-query-redacts-tilde-and-root-home-paths and
+    red_proofs.toml#review-query-uses-the-policy-personal-rules"""
+    rng = random.Random(20261219)
+    for _ in range(4000):
+        text = "".join(rng.choice(_FRAGMENTS) for _ in range(rng.randint(2, 9)))
+        hidden = {at for start, end in decision_ledger._hidden_spans(text) for at in range(start, end)}
+        for source in (
+            decision_ledger._ledger_spans(text),
+            (match.span() for match in decision_ledger._HOME_PATH.finditer(text)),
+            personal_spans(text),
+        ):
+            assert hidden.issuperset(at for start, end in source for at in range(start, end)), text
 
 
 @requires_db

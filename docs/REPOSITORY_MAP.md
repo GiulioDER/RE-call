@@ -31,6 +31,7 @@ Agent SDK.
 | `recall_mcp/` | MCP server and tool implementation. | Supported MCP tools are listed in [API.md](API.md). |
 | `recall_agent/` | In-process tools for the Claude Agent SDK. | See [USING_WITH_AGENT_SDK.md](USING_WITH_AGENT_SDK.md). |
 | `recall_hooks/` | Claude Code session hooks (deliberately import-light; shipped in the wheel). | Supported through the plugin. |
+| `recall_rules/` | Credential token rules shared by the hooks and the library; standard library only, shipped in the wheel. | Internal; not a supported API. |
 | `recall_interop/` | Interop adapters used by benchmark harnesses. | Repository support, not packaged library API. |
 | `recall_consistency/` | Repository consistency checks. | Repository support, not packaged library API. |
 | `plugin/` | The Claude Code plugin: MCP wiring, hooks, and the RE-call skills. | Supported; see [../plugin/README.md](../plugin/README.md). |

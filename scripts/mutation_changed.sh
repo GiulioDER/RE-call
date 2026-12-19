@@ -41,7 +41,7 @@ if ! [[ "$MAX_TESTS_PER_FILE" =~ ^[1-9][0-9]*$ ]]; then
 fi
 PYTHON="${PYTHON:-python3}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
-PACKAGES=(recall recall_mcp recall_agent recall_hooks)
+PACKAGES=(recall recall_mcp recall_agent recall_hooks recall_rules)
 
 cd "$(git rev-parse --show-toplevel)"
 if [ -e setup.cfg ]; then

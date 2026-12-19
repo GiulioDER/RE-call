@@ -41,6 +41,7 @@ PACKAGES = (
     "recall",
     "recall_mcp",
     "recall_hooks",
+    "recall_rules",
     "recall_agent",
     "recall_consistency",
     "recall_interop",

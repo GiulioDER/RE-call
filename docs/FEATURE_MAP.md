@@ -302,7 +302,7 @@ Search memory with the user's prompt and with what the agent is about to write, 
 
 - **Kind:** integration, the example to copy for this kind
 - **Entry points:** `recall-hooks` (script), `recall-codex-hooks` (script)
-- **Files:** `recall_hooks/*`, `recall/memory_index.py`, `scripts/write_time_*`
+- **Files:** `recall_hooks/*`, `recall_rules/*`, `recall/memory_index.py`, `scripts/write_time_*`
 - **Tests:** `tests/test_hooks*.py`, `tests/test_recall_hooks*.py`, `tests/test_auditor*.py`, `tests/test_hosted*.py`, `tests/test_prompt_time*.py`, `tests/test_write_time*.py`, `tests/test_general_knowledge*.py`, `tests/test_memory_refresh.py`, `tests/test_pr530_hook_payload.py`, `tests/test_pr538_relay_safety.py`, `tests/test_pr579_credentials_regression.py`, `tests/test_pr579_repair_regression.py`, `tests/test_pr579_sync_regression.py`
 - **Docs:** `docs/USING_WITH_CLAUDE.md`, `docs/CODEX_RECALL_INTEGRATION.md`
 - **Verify:** [`docs/verify/hooks.md`](../docs/verify/hooks.md)

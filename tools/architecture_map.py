@@ -11,6 +11,7 @@ ROOT_PACKAGES = (
     "recall_mcp",
     "recall_agent",
     "recall_hooks",
+    "recall_rules",
     "recall_interop",
     "recall_consistency",
 )
