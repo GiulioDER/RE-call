@@ -35,6 +35,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
+
 from recall.declared_keys import (
     STATED_KEY_SUCCESSOR_RULE,
     KeyedMemo,
@@ -220,3 +222,15 @@ def test_settle_reads_the_table_whatever_the_predicate_is_spelled() -> None:
         older = AtomicFact("memory", "user", predicate, "1", valid_from=datetime(2026, 1, 1, tzinfo=UTC))
         newer = AtomicFact("memory", "user", predicate, "2", valid_from=datetime(2026, 1, 2, tzinfo=UTC))
         assert settle_target(_listing([_standing(older, "m/1.md")]), newer, None) == (None, "not_single_in_table"), predicate
+
+
+@pytest.mark.parametrize("served", [{}, {"served_state": None}, {"served_state": "partial"}],
+                         ids=["missing", "none", "unknown"])
+def test_only_a_listing_marked_ok_counts_as_checked(served) -> None:
+    """K10. red_proofs.toml#declared-keys-trust-only-an-ok-listing"""
+    tea, coffee = _fact("user", "drink", "tea", 1), _fact("user", "drink", "coffee", 2)
+    listing = _listing([_standing(tea, "m/1.md")])
+    del listing["served_state"]
+    listing.update(served)
+    assert key_receipt(listing, "m/1.md", tea)["state"] == "unchecked"
+    assert settle_target(listing, coffee, None) == (None, "unchecked")
