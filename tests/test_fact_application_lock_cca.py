@@ -28,7 +28,7 @@ from recall.provenance_controller import (
 )
 from recall.store import PgVectorStore
 from recall.types import Chunk
-from recall_mcp import provenance, retrieval
+from recall.application import provenance, trusted_retrieval as retrieval
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
 from tests.test_fact_current import PARIS

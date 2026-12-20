@@ -28,7 +28,7 @@ from typing import Any
 
 import pytest
 
-from recall_mcp.retrieval import _retrieve_trusted
+from recall.application.retrieval import _retrieve_trusted
 from recall_mcp.settings import (
     _validate_runtime_options,
     atomic_rescue_modes_by_tenant,
@@ -153,7 +153,7 @@ def test_the_benchmark_audits_search_in_the_callers_tenant_mode(
     `recall_mcp/reasoning_diagnostics.py`, where each audit used `dict(runtime_environment())`;
     both failed on the mode assert (`'active' == 'off'`).
     """
-    import recall_mcp.reasoning_diagnostics as diagnostics
+    import recall.application.reasoning_diagnostics as diagnostics
 
     def seen(*_args: object, **kwargs: Any) -> None:
         raise _EnvSeen(kwargs["env"])
@@ -197,8 +197,9 @@ def test_the_reasoning_shadow_gate_reads_the_callers_tenant_mode(
     ['shadow']`). Restored before the green run.
     """
     from recall.trust_policy import TrustPolicy
-    from recall_mcp import reasoning_engine, service
-    from recall_mcp import retrieval as retrieval_module
+    from recall.application import reasoning_engine
+    from recall_mcp import service
+    from recall.application import retrieval as retrieval_module
 
     monkeypatch.setenv("RECALL_ATOMIC_RESCUE_MODE", "off")
     monkeypatch.setenv(NAME, "acme:shadow")

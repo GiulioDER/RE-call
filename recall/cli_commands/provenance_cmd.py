@@ -392,7 +392,7 @@ def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
     # any fact left without a readable memo (CCA SEC-001 sibling, PR 977).
     permitted: Callable[[str], bool] | None = None
     if (security_policy := load_source_policy()) is not None:
-        from recall_mcp.provenance import _readable_whole
+        from recall.application.provenance import _readable_whole
 
         context = access_context_from_environment(args.tenant, purpose="retrieval")
         permitted = partial(_readable_whole, security_policy, context)
@@ -629,7 +629,7 @@ def _print_applied(
     access_context: AccessContext | None,
 ) -> None:
     """Apply the claim through the MCP path on `store` and print its decision, for either backend."""
-    from recall_mcp.provenance import apply_fact_memory
+    from recall.application.provenance import apply_fact_memory
 
     print(json.dumps(apply_fact_memory(
         store,

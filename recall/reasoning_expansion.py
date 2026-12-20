@@ -13,11 +13,11 @@ import time
 from typing import Any, Literal, Protocol
 from urllib.parse import urlparse
 
-from recall.answer_provider import CallRateGate, configure_call_rate
+from recall.model_http import CallRateGate, configure_call_rate
 from recall.errors import RecallError
 from recall.provider_metadata import ProviderMetadata
 from recall.reasoning_proposals import ProviderFailure
-from recall.support import QuerySupport, merge_calibration_coverage
+from recall.support_model import QuerySupport, merge_calibration_coverage
 from recall.trust import decision_state_for
 from recall.types import TrustedHit, TrustedResult
 

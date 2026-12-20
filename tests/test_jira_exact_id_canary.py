@@ -8,7 +8,8 @@ from recall.embeddings import embedding_profile
 from recall.lite.calibration import CalibrationStatus, auto_calibrate
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.types import Chunk
-from recall_mcp import retrieval, trusted_retrieval
+from recall.application import trusted_retrieval
+from recall.application import retrieval
 from tests.test_lite_calibration import ContentWordEmbedder, _store
 
 BASE = "https://jira.example.org"

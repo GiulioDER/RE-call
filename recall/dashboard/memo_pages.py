@@ -12,7 +12,8 @@ from urllib.parse import quote, urlencode
 
 from recall.confinement import anchored as _anchored
 from recall.confinement import confined, within
-from recall.dashboard import edit, review
+from recall.application import memo_edit as edit
+from recall.application import memo_review as review
 from recall.dashboard.response import Response, _e
 from recall.document import parse_document
 from recall.frontmatter import supersedes_key

@@ -13,7 +13,7 @@ from collections.abc import Iterable
 
 import pytest
 
-from recall import near_miss
+from recall import calibration_near_miss as near_miss
 from tests.test_unknown_term_boundaries import TinyEmbedder
 
 

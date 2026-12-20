@@ -13,8 +13,8 @@ and therefore exactly what the cache guards.
 
 from __future__ import annotations
 
-from recall_mcp import graph_projection as _s5b_graph_projection
-from recall_mcp import reasoning_engine as _s5b_reasoning_engine
+from recall.application import graph_projection as _s5b_graph_projection
+from recall.application import reasoning_engine as _s5b_reasoning_engine
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor

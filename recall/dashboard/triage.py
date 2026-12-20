@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from recall.dashboard.review import memo_files
+from recall.application.memo_review import memo_files
 from recall.document import parse_document
 from recall.errors import RecallError
 from recall.frontmatter import supersedes_key

@@ -22,15 +22,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from recall.db_constants import TENANT_GUC
-from recall.errors import RecallError
+from recall.errors import DatabaseUnavailable as DatabaseUnavailable
+from recall.stale_reports import MAX_STALE_REPORTS as MAX_STALE_REPORTS
 from recall.stale_reports import STALE_REPORT_EVENT, STALE_REPORT_FIELDS
 
 SEARCH_EVENTS = ("search_decision", "search_refusal")
 STATEMENT_TIMEOUT_MS = 15_000
-
-
-class DatabaseUnavailable(RuntimeError, RecallError):
-    """The dashboard cannot reach the corpus database; the message says what to check."""
 
 
 @dataclass(frozen=True)
@@ -416,12 +413,6 @@ def top_sources(db: DashboardDB, tenant: str, generation: str, limit: int = 40) 
             (tenant, generation, limit),
         ).fetchall()
     return [{"source": s, "chunks": n, "indexed_at": t} for s, n, t in rows]
-
-
-#: The newest rows the review queue reads. One row per claim per tenant per day reaches the table,
-#: and the rows are append-only, so claims already decided stay in it; when the read reaches this
-#: bound the queue says so, because an older pending report is then not shown.
-MAX_STALE_REPORTS = 2000
 
 
 def stale_row(event_id: Any, tenant: Any, payload: Any, created: Any) -> dict[str, Any]:

@@ -27,3 +27,13 @@ Index the demo corpus first, then run:
 `decide(store, embedder, proposal)` returns `{"proceed": bool, "reason": str}`. In a real MCP
 client the same pattern is: call the `recall_search` tool before proposing, and back off
 (citing the memory) unless the result is a `gap_warning`.
+
+## Claude Code to Codex memory handoff
+
+Use one RE-call Lite store to save a decision in Claude Code and retrieve the source in a fresh
+Codex session. [Seed notes and both prompts](claude-codex-handoff/README.md).
+
+## Agentic memory decision replacement
+
+Save a decision, replace it, and check what the evidence can support.
+[Tool calls and observed results](agentic-memory-decision-replacement/README.md).

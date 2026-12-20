@@ -48,7 +48,7 @@ from pathlib import Path
 
 import pytest
 
-from recall.dashboard.edit import EditLedger
+from recall.application.memo_edit import EditLedger
 from recall.dashboard.triage import DismissalLedger, default_dismissal_path
 from recall.lite.store import LiteStore
 from recall.rewrite import RejectionLedger, default_ledger_path

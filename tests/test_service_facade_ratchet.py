@@ -28,7 +28,7 @@ Red proof, 2026-10-27, for the CCA fixes to PR 857, the same way, each mutation 
 * `test_the_facade_defines_no_new_names`, mutation: `_new_feature, _unused = (lambda: 1), None`:
   failed at its assertion, `['_new_feature', '_unused'] not allowed: ...` (it passed before).
 * `test_the_facade_runs_no_new_top_level_code`, mutations: `_re._execute_reasoning_query = print`
-  after `import recall_mcp.reasoning_engine as _re`, and `HASHING_DIM = print('loaded') or 64`:
+  after `import recall.application.reasoning_engine as _re`, and `HASHING_DIM = print('loaded') or 64`:
   each failed at its assertion with the statement listed (both passed before).
 * `test_the_facade_stays_small`, mutation: a 20-line nested helper added inside `search_memory`:
   failed at its assertion, `826 lines, more than MAX_LINES = 806` (nothing failed before).

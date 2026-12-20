@@ -262,7 +262,7 @@ def test_a_file_vanishing_between_the_walk_and_the_read_is_skipped_not_fatal(
     On Windows the commoner trigger is not deletion but a file held open by another process, and
     losing an entire corpus scan to one locked file is not acceptable in an installer.
     """
-    import recall.wizard.inventory as module
+    import recall.corpus_inventory as module
 
     real_entry = module._entry
     seen = {"n": 0}
@@ -285,7 +285,7 @@ def test_a_file_vanishing_between_the_walk_and_the_read_is_skipped_not_fatal(
 
 def test_every_file_vanishing_still_refuses(corpus: Path) -> None:
     """Skipping must not turn a wholly-gone corpus into a silent empty inventory."""
-    import recall.wizard.inventory as module
+    import recall.corpus_inventory as module
 
     def gone(path: Path):
         raise FileNotFoundError(2, "No such file or directory", str(path))
@@ -301,7 +301,7 @@ def test_every_file_vanishing_still_refuses(corpus: Path) -> None:
 
 def test_an_unreadable_file_names_itself_and_the_progress(corpus: Path) -> None:
     """A PermissionError must not surface as a bare errno with no file and no context."""
-    import recall.wizard.inventory as module
+    import recall.corpus_inventory as module
 
     def denied(path: Path):
         raise PermissionError(13, "Permission denied", str(path))
@@ -324,7 +324,7 @@ def test_progress_in_the_error_counts_attempted_files_not_written_ones(corpus: P
     Reporting `len(entries)` meant a run that had already handled two files and skipped one said
     "0 of 3", which is the opposite of the "how far the run got" the message promises.
     """
-    import recall.wizard.inventory as module
+    import recall.corpus_inventory as module
 
     real_entry = module._entry
     order = {"n": 0}
@@ -384,7 +384,7 @@ def test_entry_names_the_walked_path_and_does_not_resolve_it(tmp_path: Path) -> 
     describe the path it was handed. Resolving is what collapsed a link and its target onto one
     URI and made `IndexManifestV1` refuse the manifest for a duplicate.
     """
-    import recall.wizard.inventory as module
+    import recall.corpus_inventory as module
 
     path = _write(tmp_path / "walked" / "a.md", b"payload")
     assert module._entry(path)["uri"] == path.as_uri()

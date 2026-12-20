@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from recall.dashboard import review
+from recall.application import memo_review as review
 from recall.document import parse_document
 from recall.frontmatter import supersedes_targets
 from recall.rewrite import RejectionLedger, RewriteRefused, claim_key, default_ledger_path

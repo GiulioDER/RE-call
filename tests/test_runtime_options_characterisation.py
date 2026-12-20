@@ -8,7 +8,7 @@ checks no other test reached among them. The values were observed on the unsplit
 
 from __future__ import annotations
 
-import recall_mcp.textual_evidence as textual_evidence
+import recall.application.textual_evidence as textual_evidence
 from recall_mcp.settings import _validate_runtime_options
 
 INVALID = {

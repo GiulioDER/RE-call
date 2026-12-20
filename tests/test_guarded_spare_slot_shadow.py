@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from recall_mcp import reasoning_diagnostics as _s5b_reasoning_diagnostics
-from recall_mcp import retrieval as _s5b_retrieval
+from recall.application import reasoning_diagnostics as _s5b_reasoning_diagnostics
+from recall.application import retrieval as _s5b_retrieval
 
 import json
 from types import SimpleNamespace

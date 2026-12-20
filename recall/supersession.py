@@ -18,43 +18,22 @@ from recall.frontmatter import (
 )
 from recall.source_identity import nfc as _nfc
 from recall.source_identity import source_identity
-from recall.supersession_references import (
+from recall.supersession_model import (
     ReferenceIndex,
     reference_path_key as reference_path_key,
     reference_stem_key as reference_stem_key,
-)
-from recall.uploads import in_upload_staging
-
-from .supersession_record_types import (
     FORGOTTEN_RECORD as FORGOTTEN_RECORD,
-)
-from .supersession_record_types import (
     SUPERSESSION_RECORD_TYPES as SUPERSESSION_RECORD_TYPES,
-)
-from .supersession_record_types import (
     WITHDRAWN_RECORD as WITHDRAWN_RECORD,
-)
-from .supersession_record_types import (
     RecordClaim as RecordClaim,
-)
-from .supersession_record_types import (
     SupersessionRecord as SupersessionRecord,
-)
-from .supersession_record_types import (
     SupersessionRow as SupersessionRow,
-)
-from .supersession_record_types import (
     _aware as _aware,
-)
-from .supersession_record_types import (
     _row_parts as _row_parts,
-)
-from .supersession_record_types import (
     latest_records as latest_records,
-)
-from .supersession_record_types import (
     records_from_rows as records_from_rows,
 )
+from recall.uploads import in_upload_staging
 
 
 def chunk_supersedes_targets(metadata: Mapping[str, object]) -> tuple[str, ...]:

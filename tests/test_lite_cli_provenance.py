@@ -38,8 +38,8 @@ from recall.lite.calibration import ensure_calibrated
 from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
 from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import DecisionCode, FactApplicationRequest, ProvenanceController
-from recall_mcp.evidence_cards import register_evidence_cards
-from recall_mcp.retrieval import _retrieve_trusted
+from recall.application.evidence_cards import register_evidence_cards
+from recall.application.retrieval import _retrieve_trusted
 from tests.conftest import TEST_DSN, requires_db
 from tests.test_lite_calibration import DIM, ContentWordEmbedder, _write_memos
 from tests.test_lite_cli import _run
@@ -272,8 +272,8 @@ def test_p8_both_listings_show_what_a_withdrawn_memo_had_superseded(tmp_path: Pa
     on "provenance current did not list what the withdrawn memo had superseded".
     """
     from recall.types import Chunk
-    from recall_mcp.lifecycle import withdraw_memory
-    from recall_mcp.provenance import current_facts_memory
+    from recall.memory_lifecycle import withdraw_memory
+    from recall.application.provenance import current_facts_memory
 
     tenant = "cli-withdrawn"
     lite = LiteStore(tmp_path / "withdrawn.db", dim=64, tenant=tenant)

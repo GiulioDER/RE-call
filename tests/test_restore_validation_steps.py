@@ -12,9 +12,9 @@ from typing import Any
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 
-from recall.ops import restore_drill
+from recall.application import restore_drill
 from recall.ops.restore import CutoverGuard, validate_restored_database
-from recall.ops.restore_drill import _validation_dsn
+from recall.application.restore_drill import _validation_dsn
 from recall.ops.restore_smoke import ApplicationSmokeError
 
 _TENANT_POLICY = "(tenant_id = current_setting('recall.tenant_id'::text, true))"

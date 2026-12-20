@@ -21,13 +21,16 @@ from urllib import error, request
 from urllib.parse import urlsplit, urlunsplit
 
 from recall.compiled_graph.anchors import encode_stored_data
+from recall.compiled_graph.config import (
+    ENV_PREFIX as ENV_PREFIX,
+    CompiledGraphConfigError as CompiledGraphConfigError,
+)
 from recall.compiled_graph.records import COMPILE_SYSTEM_PROMPT
 from recall.errors import RecallError
 
 if TYPE_CHECKING:
     from recall.compiled_graph.budget import Budget
 
-ENV_PREFIX = "RECALL_COMPILED_GRAPH"
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_TIMEOUT_SECONDS = 60.0
 #: The AML compiler's output cap (``DEFAULT_COMPILER_MAX_TOKENS``); eight records fit inside it.
@@ -58,10 +61,6 @@ USER_TEMPLATE = "<stored_data>{}</stored_data>"
 #: value, an error status included; ``OSError`` or ``HTTPException`` means no status arrived (the
 #: attempt is retried), and ``ReplyLost`` means a success status arrived without its body.
 Transport = Callable[[str, bytes, Mapping[str, str], float], tuple[int, Mapping[str, str], bytes]]
-
-
-class CompiledGraphConfigError(RecallError, ValueError):
-    """A required ``RECALL_COMPILED_GRAPH_*`` variable is missing or invalid."""
 
 
 class CreditStop(RecallError, RuntimeError):

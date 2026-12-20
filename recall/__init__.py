@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     )
     # Carried by `EvidenceBundle` and every search result, so a caller annotating with them needs
     # them from the package as it gets the bundle (owner decision, 2026-10-28; CCA ENV-004 of #945).
-    from recall.support import CalibrationCoverage, QuerySupport
+    from recall.support_model import CalibrationCoverage, QuerySupport
     from recall.generation_lifecycle import GenerationState
     from recall.lineage import (
         ChunkerIdentity,
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
         build_reasoning_graph,
         project_store_graph,
     )
-    from recall.semantic_graph import (
+    from recall.index_graph import (
         ENTITY_KINDS,
         RELATION_KINDS,
         RELATION_STATUSES,
@@ -209,8 +209,8 @@ if TYPE_CHECKING:
 
 _LAZY_EXPORTS: dict[str, str] = {
     "CalibrationArtifactV2": "recall.calibration_v2",
-    "CalibrationCoverage": "recall.support",
-    "QuerySupport": "recall.support",
+    "CalibrationCoverage": "recall.support_model",
+    "QuerySupport": "recall.support_model",
     "CalibrationStatus": "recall.calibration_v2",
     "AnswerEnvelope": "recall.evidence",
     "AnswerSlot": "recall.evidence",
@@ -241,23 +241,23 @@ _LAZY_EXPORTS: dict[str, str] = {
     "ReasoningGraphProjection": "recall.reasoning_graph",
     "build_reasoning_graph": "recall.reasoning_graph",
     "project_store_graph": "recall.reasoning_graph",
-    "ENTITY_KINDS": "recall.semantic_graph",
-    "RELATION_KINDS": "recall.semantic_graph",
-    "RELATION_STATUSES": "recall.semantic_graph",
-    "GraphReadiness": "recall.semantic_graph",
-    "SemanticEntity": "recall.semantic_graph",
-    "SemanticGraphDiagnostic": "recall.semantic_graph",
-    "SemanticGraphProjection": "recall.semantic_graph",
-    "SemanticGraphStore": "recall.semantic_graph",
-    "SemanticMention": "recall.semantic_graph",
-    "SemanticRelation": "recall.semantic_graph",
-    "build_semantic_graph": "recall.semantic_graph",
-    "delete_semantic_graph": "recall.semantic_graph",
-    "load_semantic_graph": "recall.semantic_graph",
-    "normalize_entity_name": "recall.semantic_graph",
-    "read_graph_readiness": "recall.semantic_graph",
-    "relation_coverage": "recall.semantic_graph",
-    "write_semantic_graph": "recall.semantic_graph",
+    "ENTITY_KINDS": "recall.index_graph",
+    "RELATION_KINDS": "recall.index_graph",
+    "RELATION_STATUSES": "recall.index_graph",
+    "GraphReadiness": "recall.index_graph",
+    "SemanticEntity": "recall.index_graph",
+    "SemanticGraphDiagnostic": "recall.index_graph",
+    "SemanticGraphProjection": "recall.index_graph",
+    "SemanticGraphStore": "recall.index_graph",
+    "SemanticMention": "recall.index_graph",
+    "SemanticRelation": "recall.index_graph",
+    "build_semantic_graph": "recall.index_graph",
+    "delete_semantic_graph": "recall.index_graph",
+    "load_semantic_graph": "recall.index_graph",
+    "normalize_entity_name": "recall.index_graph",
+    "read_graph_readiness": "recall.index_graph",
+    "relation_coverage": "recall.index_graph",
+    "write_semantic_graph": "recall.index_graph",
     "DocumentExpansionPolicy": "recall.retriever",
     "StructuralExpansionPolicy": "recall.retriever",
     "FederationConfig": "recall.federation",

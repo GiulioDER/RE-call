@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import psycopg
 
-from recall.lineage import canonical_sha256
+from recall.identity_json import canonical_sha256
 from recall.observability import METRICS, get_logger
 from recall.supersession import (
     EdgeCandidates,
@@ -212,7 +212,7 @@ class SupersessionMixin:
         omitted times mean the current instant, and even an explicit historical time cannot make
         a prior readiness marker or a same-generation corpus survive erasure.
         """
-        from recall.current_state import project_dependency_state
+        from recall.authored_projection import project_dependency_state
 
         generation_reader = getattr(self, "_generation_id", None)
         generation_id = (

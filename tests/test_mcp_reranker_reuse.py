@@ -5,7 +5,7 @@ goes through, passes its settings snapshot to the reranker builder as an explici
 builder must still serve the per-process instance for that configuration, and must build it for
 the profile the request was actually routed to.
 
-Failure mode caught: `recall_mcp.factories._build_reranker` treated any explicit `env` as "build an
+Failure mode caught: `recall.model_factories._build_reranker` treated any explicit `env` as "build an
 ad-hoc instance, never the shared one" and called the builder with the environment only. So each
 search re-verified and reloaded the cross-encoder, and under `RECALL_ROUTING_MODE=active` the
 routed profile never reached the builder while diagnostics reported it.
@@ -33,7 +33,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import recall_mcp.factories as factories
+import recall.model_factories as factories
 from recall.trust_policy import TrustPolicy
 from recall_mcp import service
 

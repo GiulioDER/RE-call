@@ -33,7 +33,7 @@ from recall.provenance_controller import (
     evidence_card_from_payload,
 )
 from recall.types import AtomicFact
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.conftest import requires_db
 from tests.fact_fixtures import NOW, evidence_card
 from tests.test_fact_redaction import GEN, Backend, _holds, backend  # noqa: F401  (fixture)
@@ -305,12 +305,12 @@ def test_stakes003_an_application_racing_a_forget_is_retracted_and_erased(
     slow runner could let a regression pass (2026-11-05 deferred pass, CODE-006).
 
     Red proof: against the pre-fix controller, lifecycle and ledgers (snapshot 2026-11-04), and
-    with the erasure lock mutated to `nullcontext()` (2026-11-05: `recall_mcp.lifecycle._erasure_lock`
+    with the erasure lock mutated to `nullcontext()` (2026-11-05: `recall.memory_lifecycle._erasure_lock`
     for PostgreSQL, `LiteFactLedger.erasure_lock` for lite), the forget ran first, the racer and
     APPLIED assertions passed, and `assert _current_objects(backend) == []` failed with
     `['Turin'] == []` (DOC-007).
     """
-    import recall_mcp.lifecycle as lifecycle
+    import recall.memory_lifecycle as lifecycle
 
     backend.remember("a.md")
     card = evidence_card(CITY, tenant=backend.tenant, generation=GEN, chunk="chunk-a.md", source="a.md")
@@ -628,7 +628,7 @@ def test_code005_a_fact_call_for_another_tenant_is_refused_before_any_read(monke
     """
     from types import SimpleNamespace
 
-    import recall_mcp.provenance as provenance
+    import recall.application.provenance as provenance
 
     def ledger_read(_store):
         raise RuntimeError("the ledger was read")
@@ -698,7 +698,7 @@ def test_sec003_a_forget_the_caller_may_not_make_never_takes_the_erasure_lock(
     from contextlib import nullcontext
     from types import SimpleNamespace
 
-    import recall_mcp.lifecycle as lifecycle
+    import recall.memory_lifecycle as lifecycle
     from recall.lite import LiteStore
     from tests.test_stated_facts import DIM
 

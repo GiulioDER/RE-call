@@ -79,7 +79,7 @@ from recall.frontmatter import (
     writable_reference,
 )
 from recall.lineage import canonical_sha256
-from recall.lint import corpus_documents, cycle_refusal
+from recall.memo_graph import corpus_documents, cycle_refusal
 from recall.observability import get_logger
 from recall.promotion import PromotedFact
 from recall.reasoning_proposals.types import InferenceProposal

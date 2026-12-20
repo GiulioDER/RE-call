@@ -29,7 +29,7 @@ from recall.lite import facts as lite_facts
 from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
 from recall.provenance_controller import DecisionCode, FactApplicationRequest, ProvenanceController
 from recall.types import AtomicFact, Chunk, EvidenceCard
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.fact_fixtures import COFFEE, NOW, TEA, evidence_card
 
 def card_for(fact: AtomicFact, *, chunk: str = "c1", source: str = "memo.md") -> EvidenceCard:

@@ -10,7 +10,7 @@ context field `decide()` reads. One caller's view must never be served to anothe
 Red proofs (2026-09-23, base ``c7f2b9bc``):
 
 * ``tests/test_authorized_graph_cache.py::test_one_caller_scope_reuses_its_filtered_graph``
-  failed against the uncached ``recall_mcp.graph_projection._authorized_graph`` with
+  failed against the uncached ``recall.application.graph_projection._authorized_graph`` with
   ``assert first is second``: every call built a new view.
 * ``tests/test_authorized_graph_cache.py::test_two_principals_never_share_a_filtered_graph``,
   against a mutation keying the cache on the policy digest alone, failed
@@ -24,8 +24,9 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-from recall_mcp import graph_projection as _s5b_graph_projection
-from recall_mcp import semantic_graph_cache, server_reasoning, settings
+from recall.application import graph_projection as _s5b_graph_projection
+from recall.application import semantic_graph_cache
+from recall_mcp import server_reasoning, settings
 
 import pytest
 

@@ -214,7 +214,7 @@ def test_calibrate_with_publish_publishes_then_rebuilds_the_rescue(repository, c
 def test_calibration_publication_reuses_the_scoring_embedder(monkeypatch, command) -> None:
     """Red proof: red_proofs.toml#calibration-publish-reuses-scoring-embedder."""
     import recall.drift as drift
-    import recall.generation_rescue as generation_rescue
+    from recall.application import generation_artifacts as generation_rescue
     from recall.cli_commands import _shared
 
     repository = _Repository()

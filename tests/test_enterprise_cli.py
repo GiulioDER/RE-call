@@ -460,7 +460,7 @@ def test_readiness_reports_ready_and_returns_zero(cli, monkeypatch) -> None:
     tested here is that the subcommand resolves the tenant's active generation, opens ITS table,
     and turns the result into an exit code.
     """
-    import recall_mcp.factories as factories
+    import recall.model_factories as factories
 
     from recall.embeddings import EmbeddingProfile
 
@@ -480,7 +480,7 @@ def test_readiness_reports_ready_and_returns_zero(cli, monkeypatch) -> None:
 
 
 def test_readiness_returns_non_zero_when_the_generation_profile_disagrees(cli, monkeypatch):
-    import recall_mcp.factories as factories
+    import recall.model_factories as factories
 
     from recall.embeddings import EmbeddingProfile
 
@@ -503,7 +503,7 @@ def test_readiness_returns_non_zero_when_the_generation_profile_disagrees(cli, m
 def test_readiness_builds_its_embedder_through_the_canonical_factories(cli, monkeypatch):
     """`recall-enterprise readiness` must build the profile embedder that the server builds.
 
-    Invariant: `recall_mcp.factories.make_profile_embedder` is the one profile-embedder factory.
+    Invariant: `recall.model_factories.make_profile_embedder` is the one profile-embedder factory.
     Failure mode caught: `recall/enterprise_cli.py` imported the second, drifted copy in
     `recall_mcp.service`, whose body differs (registry resolver instead of the spelling-derived
     `make_embedder`, no rejected-profile warning), so the operator's readiness check could build a
@@ -512,7 +512,7 @@ def test_readiness_builds_its_embedder_through_the_canonical_factories(cli, monk
     Red proof, 2026-10-01, against origin/master 5a8fcaba (`_cmd_readiness` importing from
     `recall_mcp.service`): failed at the final assertion with `['service'] == ['factories']`.
     """
-    import recall_mcp.factories as factories
+    import recall.model_factories as factories
     import recall_mcp.service as service
 
     from recall.embeddings import EmbeddingProfile

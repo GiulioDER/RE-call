@@ -21,11 +21,11 @@ from recall.runtime_route import RuntimeRoute
 from recall.scope import Scope
 from recall.backends import lite_route_refusal, open_legacy_store
 from recall.store import PgVectorStore
-from recall.support import answer_check
+from recall.support_model import answer_check
 from recall.trust import terminal_safe, trusted_search
 from recall.trust_policy import TrustRefusal
 from recall.types import TrustedResult
-from recall_mcp.translation import provider_from_env, translate_for_display
+from recall.translation import normalize_locale, provider_from_env, translate_for_display
 from recall.security_policy import access_context_from_environment, load_source_policy
 from recall.cli_commands._shared import (
     EXIT_ABSTAINED,
@@ -103,8 +103,6 @@ def _register_search(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
 
 def _print_localized_result(result: TrustedResult, locale: str) -> None:
     """Print optional display translations without changing the canonical CLI result."""
-
-    from recall_mcp.translation import normalize_locale
 
     try:
         normalized = normalize_locale(locale)

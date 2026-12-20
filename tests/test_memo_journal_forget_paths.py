@@ -48,7 +48,7 @@ import pytest
 from recall.lite import LiteStore
 from recall.lite.assistant_memos import MemoFolder
 from recall.types import Chunk
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_assistant_surface import _serve_both, envs  # noqa: F401  # envs: fixture
 from tests.test_lite_calibration import ContentWordEmbedder

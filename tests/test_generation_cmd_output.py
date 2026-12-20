@@ -162,7 +162,7 @@ def test_a_refused_release_and_a_failed_stated_facts_exit_with_their_reason(caps
 
 def test_gc_reports_holds_artifacts_and_retractions(monkeypatch, capsys) -> None:
     """Red proof: red_proofs.toml#generation-cmd-gc-hides-a-failed-retraction"""
-    import recall.generation_rescue as rescue
+    import recall.generation_rescue_store as rescue
     from recall.atomic_rescue import AtomicRescueArtifactError
 
     removals: list[set[str]] = []
@@ -336,7 +336,7 @@ def test_a_build_reads_the_manifest_builds_and_then_reports_drift(
     tmp_path, monkeypatch, capsys, policy
 ) -> None:
     """Red proof: red_proofs.toml#generation-cmd-build-drops-the-security-policy"""
-    import recall.generation_build as generation_build
+    from recall.application import generation_build
     import recall.manifest as manifest_module
     from recall.lineage import IndexManifestV1
 
@@ -390,7 +390,7 @@ def test_a_build_reads_the_manifest_builds_and_then_reports_drift(
 
 def test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader(monkeypatch, capsys) -> None:
     """Red proof: red_proofs.toml#generation-cmd-s3-reader-unwrapped"""
-    import recall.generation_build as generation_build
+    from recall.application import generation_build
     import recall.manifest as manifest_module
     from recall.lineage import IndexManifestV1, ManifestObjectV1
 
@@ -450,7 +450,7 @@ def test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader(monkeypatc
 
 def test_generation_build_validation_hint_preserves_the_selected_tenant(monkeypatch, capsys) -> None:
     """Red proof: red_proofs.toml#generation-build-validation-hint-keeps-tenant"""
-    import recall.generation_build as generation_build
+    from recall.application import generation_build
 
     monkeypatch.setattr(generation_cmd, "_read_manifest", lambda *_: (object(), object()))
     monkeypatch.setattr(generation_cmd, "_make_embedder", lambda _name: object())
@@ -476,7 +476,7 @@ def test_generation_drift_waits_for_validation(monkeypatch, capsys, mode: str) -
     from collections.abc import Callable
 
     import recall.drift as drift
-    import recall.generation_build as generation_build
+    from recall.application import generation_build
 
     events: list[str] = []
     probe_embedders: list[object] = []
@@ -583,7 +583,7 @@ def test_an_s3_build_refuses_invalid_object_lists_before_building(
     """Red proof: red_proofs.toml#generation-s3-manifest-object-preflight"""
     import hashlib
 
-    import recall.generation_build as generation_build
+    from recall.application import generation_build
     from recall.lineage import IndexManifestV1, ManifestObjectV1
     from recall.manifest import S3ObjectReader
 

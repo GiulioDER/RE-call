@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from recall.dashboard import edit
+from recall.application import memo_edit as edit
 from recall.dashboard.activity import recent_activity
 from recall.dashboard.server import DashboardApp
 from recall.rewrite import RejectionLedger, claim_key, default_ledger_path

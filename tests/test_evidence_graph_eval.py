@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from recall.semantic_graph import build_semantic_graph
+from recall.index_graph import build_semantic_graph
 from recall.types import Chunk
 from benchmarks.evidence_graph_eval import (
     EvidenceGraphEvaluationArtifact,

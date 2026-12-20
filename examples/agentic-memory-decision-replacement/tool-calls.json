@@ -1,0 +1,144 @@
+{
+  "calls": [
+    {
+      "tool": "recall_remember",
+      "arguments": {
+        "text": "For the Juniper demo, run make staging-audit before staging. The audit report is artifacts/juniper-staging-audit.json.",
+        "include_receipt": true
+      },
+      "result_fields": {
+        "memo_id": "note-0001",
+        "receipt": {
+          "revision": "4012c03e173ee2730360b072285efbac11953bc61902e773d254545335d86327",
+          "write_state": "written",
+          "index_state": "indexed",
+          "calibration_status": "certified"
+        }
+      }
+    },
+    {
+      "tool": "recall_evidence",
+      "arguments": {
+        "query": "For the Juniper demo, what command runs the staging audit and where is its report?",
+        "max_items": 2
+      },
+      "result_fields": {
+        "decision": "answer",
+        "reason_code": null,
+        "trust_state": "trusted",
+        "query_support": {
+          "status": "not_checked"
+        },
+        "items": [
+          {
+            "chunk_id": "f67da1d7a20070f3991cbddf070834b5",
+            "memo_id": "note-0001",
+            "text": "For the Juniper demo, run make staging-audit before staging. The audit report is artifacts/juniper-staging-audit.json."
+          }
+        ]
+      }
+    },
+    {
+      "tool": "recall_search",
+      "arguments": {
+        "query": "For the Juniper demo, what command runs the staging audit and where is its report?",
+        "k": 3
+      },
+      "result_fields": {
+        "hits": [
+          {
+            "memo_id": "note-0001",
+            "verdict": "ok",
+            "revision": "4012c03e173ee2730360b072285efbac11953bc61902e773d254545335d86327",
+            "superseded_by": null
+          }
+        ]
+      }
+    },
+    {
+      "tool": "recall_remember",
+      "arguments": {
+        "text": "For the Juniper demo, run make staging-verify for the staging audit before deployment. The audit report is artifacts/juniper-staging-verify.json.",
+        "supersedes": "note-0001",
+        "expected_revision": "4012c03e173ee2730360b072285efbac11953bc61902e773d254545335d86327",
+        "include_receipt": true
+      },
+      "result_fields": {
+        "memo_id": "note-0002",
+        "receipt": {
+          "revision": "4fcf00bfec5a6c5dcb1d1262204c03f37770a7c75532a3917e4e8a5599e479b4",
+          "write_state": "written",
+          "index_state": "indexed",
+          "calibration_status": "certified"
+        }
+      }
+    },
+    {
+      "tool": "recall_evidence",
+      "arguments": {
+        "query": "For the Juniper demo, what command runs the staging audit and where is its report?",
+        "max_items": 2
+      },
+      "result_fields": {
+        "decision": "answer",
+        "reason_code": null,
+        "trust_state": "trusted",
+        "query_support": {
+          "status": "not_checked"
+        },
+        "items": [
+          {
+            "chunk_id": "db49a602d44a19eed301e34ba4fb5dbf",
+            "memo_id": "note-0002",
+            "text": "For the Juniper demo, run make staging-verify for the staging audit before deployment. The audit report is artifacts/juniper-staging-verify.json."
+          }
+        ]
+      }
+    },
+    {
+      "tool": "recall_search",
+      "arguments": {
+        "query": "For the Juniper demo, what command runs the staging audit and where is its report?",
+        "k": 3
+      },
+      "result_fields": {
+        "hits": [
+          {
+            "memo_id": "note-0002",
+            "verdict": "ok",
+            "revision": "4fcf00bfec5a6c5dcb1d1262204c03f37770a7c75532a3917e4e8a5599e479b4",
+            "superseded_by": null
+          },
+          {
+            "memo_id": "note-0001",
+            "verdict": "superseded",
+            "revision": "4012c03e173ee2730360b072285efbac11953bc61902e773d254545335d86327",
+            "superseded_by": "handoffs/note-0002.md"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "recall_evidence",
+      "arguments": {
+        "query": "Who approved the staging audit for the Juniper demo?",
+        "max_items": 2
+      },
+      "result_fields": {
+        "decision": "answer",
+        "reason_code": null,
+        "trust_state": "trusted",
+        "query_support": {
+          "status": "not_checked"
+        },
+        "items": [
+          {
+            "chunk_id": "db49a602d44a19eed301e34ba4fb5dbf",
+            "memo_id": "note-0002",
+            "text": "For the Juniper demo, run make staging-verify for the staging audit before deployment. The audit report is artifacts/juniper-staging-verify.json."
+          }
+        ]
+      }
+    }
+  ]
+}

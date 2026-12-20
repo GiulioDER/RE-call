@@ -1,13 +1,8 @@
-"""`GenerationManager`'s retention and erasure: `forget`, `gc`, operator holds, the build roots
-recorded for later erasure, and the fact retraction that follows a collection.
-
-A mixin of `recall.generations.GenerationManager`, split out as a pure move. The retention RULES
-are pure functions in `recall.generation_lifecycle`; this module applies them to the database.
-"""
+"""Generation collection, source erasure, holds, and recorded artifact roots in PostgreSQL."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
@@ -20,7 +15,6 @@ from recall.generation_lifecycle import (
     GenerationState,
     collectable,
 )
-from recall.generation_source_build import lock_generation_publication
 from recall.generation_types import (
     ErasureResult,
     GenerationRecord,
@@ -32,11 +26,9 @@ from recall.lineage import IndexManifestV1
 from recall.observability import get_logger
 from recall.store_sparse import _lock_sparse_writes
 from recall.supersession_records import pg_delete_removals, pg_record_removals
-from recall.types import EvidenceCard
 
 if TYPE_CHECKING:
-    from recall.fact_projection import RetractionPlan
-    from recall.fact_ledger import PostgresFactLedger
+    pass
 
 _log = get_logger("generations")  # the manager's own logger name, which tests filter on
 
@@ -54,7 +46,6 @@ class GenerationRetentionMixin:
     if TYPE_CHECKING:  # what this mixin uses of the manager it is mixed into
         _dsn: str
         tenant_id: str
-        last_gc_facts_retracted: int
 
         def _connect(self) -> AbstractContextManager[psycopg.Connection]: ...
 
@@ -323,7 +314,7 @@ class GenerationRetentionMixin:
             return len(legacy_ids)
         return 0
 
-    def gc(
+    def _collect_generations(
         self,
         *,
         now: datetime | None = None,
@@ -336,10 +327,7 @@ class GenerationRetentionMixin:
         hold (`hold`), and a held one takes no `retain_previous` place. Retired generations are
         kept, newest first, until `retain_previous` are held, and the previous generation counts
         toward that number; failed generations get no such protection. Age is `retired_at`, else
-        `created_at`, against `retention_days`. After the commit it retracts, for good, the facts
-        whose memos no remaining generation holds (`retract_collected_facts`); a failed retraction
-        sets `last_gc_facts_retracted` to -1 and the next gc completes it. Returns the deleted
-        generation ids.
+        `created_at`, against `retention_days`. Returns the deleted generation ids.
         """
         if retention_days < 0 or retain_previous < 0:
             raise ValueError("retention_days and retain_previous cannot be negative")
@@ -383,14 +371,6 @@ class GenerationRetentionMixin:
                 )
                 self._scrub_sparse_rows(conn, [str(row[0]) for row in chunk_rows])
                 self._audit(conn, "generation_gc", payload={"generation_ids": delete})
-        # After the commit: the deletion is what makes a memo unrecoverable, and the retraction is
-        # best effort. Every gc runs it, deleting or not, so one that failed is completed by the
-        # next (it reads the collected generations from the audit trail, not from this call).
-        try:
-            self.last_gc_facts_retracted = self.retract_collected_facts()
-        except Exception:  # BROAD-CATCH: error-translation  # counted, retried by the next gc
-            _log.exception("retracting the facts of collected generations failed for %r", self.tenant_id)
-            self.last_gc_facts_retracted = -1
         return tuple(delete)
 
     def hold(self, generation_id: str, reason: str) -> None:
@@ -489,51 +469,6 @@ class GenerationRetentionMixin:
             for generation_id in (payload or {}).get("generation_ids", ())
         }
 
-    def retract_collected_facts(
-        self, *, env: Mapping[str, str] | None = None, collected: Collection[str] | None = None
-    ) -> int:
-        """Retract, for good, the facts whose memos gc has removed from every generation.
-
-        A memo a promoted generation left out stays recoverable while any generation holds it (a
-        rollback re-activates it), so until then its facts are only hidden at read time
-        (`recall.provenance_controller.absent_fact_ids`). Once gc deletes the last generation
-        holding it, nothing can bring it back, and this appends a permanent `retracted` event
-        (SOURCE_REMOVED, writer `recall_generation_gc`) for every assertion `plan_retractions`
-        selects (`recall.fact_projection`): a card from a collected generation counts as touched, and
-        as gone when it names a memo no remaining generation holds. A card whose name was not known
-        when this started (applied meanwhile) counts as held. Returns how many facts that took off
-        the ledger's listing (`retracted_facts`).
-
-        `collected` defaults to every generation any gc of this tenant deleted, read from the
-        audit trail, which is what lets a later gc finish a retraction an earlier one failed.
-        """
-        from recall.fact_ledger import PostgresFactLedger
-        from recall.fact_retraction import fact_write_dsn_for
-        from recall.provenance_controller import erasure_lock_for
-
-        dsn = fact_write_dsn_for(self._dsn, env)
-        ledger = PostgresFactLedger(dsn, tenant_id=self.tenant_id)
-        known = {
-            card.source
-            for event in ledger.events
-            if event.event_type == "asserted"
-            for card in event.evidence_cards
-        }
-        if not known:
-            return 0
-        with self._connect() as conn:
-            if collected is None:
-                collected = self._collected_ids(conn)
-            if not collected:
-                return 0
-            # GC already committed its deletion. Take the ledger lock before inventory and keep
-            # the publication lock through retraction. Publishers only hold the shared lock for
-            # their chunk write transaction, and do not acquire a ledger lock under it.
-            with erasure_lock_for(ledger, shared=False):
-                lock_generation_publication(conn, self.tenant_id, shared=False)
-                rows = self._surviving_source_rows(conn)
-                return self._retract_unheld_facts(ledger, known, set(collected), rows)
-
     def _surviving_source_rows(self, conn: psycopg.Connection) -> list[tuple[str | None, str | None, str | None]]:
         # A memo's manifest-relative file name can change between generations. Keep its absolute
         # source, file name and bytes so such a move cannot look like absence (CCA STAKES-002).
@@ -543,43 +478,3 @@ class GenerationRetentionMixin:
             (self.tenant_id,),
         ).fetchall()
         return [(uri, file, digest) for uri, file, digest in rows]
-
-    def _retract_unheld_facts(
-        self, ledger: PostgresFactLedger, known: set[str], removed: set[str],
-        rows: list[tuple[str | None, str | None, str | None]],
-    ) -> int:
-        from recall.fact_ledger import GC_RETRACTION_WRITER
-        from recall.fact_projection import retracted_facts
-        from recall.provenance_controller import DecisionCode
-
-        held = {str(value) for row in rows for value in row[:2] if value is not None}
-        held_digests = {str(row[2]) for row in rows if row[2] is not None}
-        held_paths = tuple(sorted(held))
-
-        def still_held(card: EvidenceCard) -> bool:
-            # Conservative on purpose, because a retraction cannot be undone: the same bytes
-            # anywhere, or a remaining name that is the card's name under a longer or a shorter
-            # common directory (one path a suffix of the other), counts as held.
-            if card.source in held or card.source_digest in held_digests:
-                return True
-            suffix = "/" + card.source
-            return any(
-                path.endswith(suffix) or card.source.endswith("/" + path) for path in held_paths
-            )
-
-        def gone(card: EvidenceCard) -> bool:
-            # GC cannot establish the absence of evidence outside the generations it collected
-            # (legacy tables can still hold it), so that evidence conservatively survives.
-            return card.generation_id in removed and card.source in known and not still_held(card)
-
-        def touched(card: EvidenceCard) -> bool:
-            return card.generation_id in removed
-
-        # The exclusive erasure lock keeps the ledger's two reads from seeing different sets of
-        # applications, so retract_forgotten takes the right conflict-key locks (CCA DAT-004).
-        plans: list[RetractionPlan] = []
-        written = ledger.retract_forgotten(
-            tenant_id=self.tenant_id, touched=touched, gone=gone,
-            writer=GC_RETRACTION_WRITER, decision_code=DecisionCode.SOURCE_REMOVED, plans=plans,
-        )
-        return len(retracted_facts(plans[0], written)) if plans else 0

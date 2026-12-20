@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from recall.dashboard import edit
+from recall.application import memo_edit as edit
 from recall.dashboard.server import DashboardApp
 from recall.rewrite import _derived_value
 

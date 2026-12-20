@@ -109,7 +109,7 @@ def test_evidence_cards_are_written_on_the_store_connection(monkeypatch, make_st
     from recall.provenance_cards import PostgresEvidenceCardStore
     from recall.store import PgVectorStore
     from recall.types import EvidenceCard
-    from recall_mcp import evidence_cards
+    from recall.application import evidence_cards
 
     store = make_store(2)
     if shared:

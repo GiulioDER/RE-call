@@ -30,7 +30,7 @@ from recall.reasoning_graph_model import (
     ReasoningGraphProjection,
     _fingerprint_value,
 )
-from recall.semantic_graph import SemanticGraphProjection
+from recall.index_graph import SemanticGraphProjection
 from recall.supersession import (
     EdgeCandidates,
     SupersessionGraph,

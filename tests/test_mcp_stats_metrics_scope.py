@@ -3,7 +3,8 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from recall_mcp import memory_inspection, server_memory_admin
+from recall import memory_inspection
+from recall_mcp import server_memory_admin
 from recall_mcp.server_common import _ToolDeps
 
 

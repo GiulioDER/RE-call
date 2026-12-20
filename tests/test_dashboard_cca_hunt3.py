@@ -19,7 +19,9 @@ from urllib.parse import urlencode
 
 import pytest
 
-from recall.dashboard import corpus, edit, review, triage
+from recall.dashboard import corpus, triage
+from recall.application import memo_edit as edit
+from recall.application import memo_review as review
 from recall.dashboard import db as dbq
 from recall.dashboard.db import DashboardDB
 from recall.dashboard.server import DashboardApp

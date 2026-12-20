@@ -48,13 +48,15 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from recall import _env
 from recall.observability import METRICS, get_logger
 from recall.security_policy import _ISO_DATE, contains_credential, contains_token, personal_spans
-from recall.trust_policy import TrustRefusal
 from recall.types import TrustedResult
+
+if TYPE_CHECKING:
+    from recall.trust_policy import TrustRefusal
 
 _log = get_logger("decision_ledger")
 

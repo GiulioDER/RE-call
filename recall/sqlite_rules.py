@@ -14,7 +14,7 @@ from time import monotonic
 from typing import Literal
 
 from recall.evidence import EvidenceBundle, EvidenceItem, Exclusion
-from recall.support import QuerySupport
+from recall.support_model import QuerySupport
 
 _ISO = "YYYY-MM-DD"
 _COMPACT = "YYMMDD"

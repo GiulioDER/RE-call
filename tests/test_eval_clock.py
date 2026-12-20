@@ -48,7 +48,7 @@ from typing import Any
 import pytest
 
 from recall import eval_clock
-from recall_mcp import retrieval
+from recall.application import retrieval
 from recall_mcp.assistant import AssistantMemos
 from tests import test_assistant_surface as surface
 from tests.test_assistant_surface import TEA, Call, _serve_both

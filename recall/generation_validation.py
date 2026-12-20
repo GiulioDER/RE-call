@@ -28,7 +28,7 @@ from recall.lineage import (
     PipelineIdentity,
 )
 from recall.observability import METRICS
-from recall.semantic_graph import (
+from recall.index_graph import (
     GraphReadiness,
     SemanticGraphProjection,
     build_semantic_graph,

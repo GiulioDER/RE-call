@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 
-from recall_mcp.models import (
+from recall.application.models import (
     EvidenceCardModel,
     EvidenceItemModel,
     EvidenceResult,
@@ -141,7 +141,7 @@ from recall.reasoning_graph import (
     project_store_graph,  # noqa: F401  # legacy patch seam
 )
 from recall.reasoning_planner import ReasoningBudget, _reset_planner_index_cache
-from recall.semantic_graph import (
+from recall.index_graph import (
     RELATION_KINDS,
     SemanticGraphProjection,
     relation_coverage,
@@ -174,21 +174,21 @@ from recall.types import (
     TrustedResult,
     Validity,
 )
-from recall_mcp import factories as _factories
-from recall_mcp import reasoning_api as _reasoning_api
-from recall_mcp import retrieval as _retrieval
+from recall import model_factories as _factories
+from recall.application import reasoning_api as _reasoning_api
+from recall.application import retrieval as _retrieval
 from recall_mcp import graph_first_api as _graph_first_api
 from recall_mcp import query_construction_api as _query_construction_api
 from recall_mcp.compat import serving_json  # noqa: F401  # legacy public import
-from recall_mcp import graph_expansion as _graph_expansion
-from recall_mcp import graph_projection as _graph_projection
+from recall.application import graph_expansion as _graph_expansion
+from recall.application import graph_projection as _graph_projection
 from recall_mcp.settings import runtime_environment
 from recall_mcp.status import (
     JobLedger,  # noqa: F401  # legacy public import
     calibration_status,  # noqa: F401  # legacy public import
     job_status,  # noqa: F401  # legacy public import
 )
-from recall_mcp.lifecycle import (
+from recall.memory_lifecycle import (
     MAX_FORGET_SOURCES,  # noqa: F401  # legacy public import
     current_state_memory,  # noqa: F401  # legacy public import
     forget_memory,  # noqa: F401  # legacy public import
@@ -206,14 +206,14 @@ from recall_mcp.indexing import (
     _set_candidate_files_provider,
     index_memory,  # noqa: F401  # legacy public import
 )
-from recall_mcp.provenance import _fact_write_dsn as _fact_write_dsn
-from recall_mcp.provenance import (
+from recall.application.provenance import _fact_write_dsn as _fact_write_dsn
+from recall.application.provenance import (
     FACT_WRITE_DSN_ENV,  # noqa: F401  # legacy public import
     apply_fact_memory,  # noqa: F401  # legacy public import
     current_facts_memory,  # noqa: F401  # legacy public import
     register_evidence_cards,  # noqa: F401  # legacy public import
 )
-from recall_mcp.graph_projection import (
+from recall.application.graph_projection import (
     _authorization_scope,
     _authorized_graph,  # noqa: F401  # legacy public import
     _combined_graph_policy_fingerprint,  # noqa: F401  # legacy public import
@@ -221,7 +221,7 @@ from recall_mcp.graph_projection import (
     _store_graph_with_readiness,  # noqa: F401  # legacy public import
     reasoning_projection,  # noqa: F401  # legacy public import
 )
-from recall_mcp.reasoning_common import (
+from recall.application.reasoning_common import (
     _query_construction_anchors,
     _query_construction_evidence,
     _query_construction_generation,
@@ -230,13 +230,13 @@ from recall_mcp.reasoning_common import (
     _reasoning_generation,
     _same_generation,
 )
-from recall_mcp.reasoning_admin import (
+from recall.application.reasoning_admin import (
     _stored_extracted_proposals,  # noqa: F401  # legacy public import
     apply_command_for,  # noqa: F401  # legacy public import
     reasoning_proposals,  # noqa: F401  # legacy public import
     rewrite_plan,  # noqa: F401  # legacy public import
 )
-from recall_mcp.retrieval import (
+from recall.application.retrieval import (
     MAX_QUERY_CHARS,  # noqa: F401  # legacy public import
     MAX_SEARCH_K,  # noqa: F401  # legacy public import
     _Retrieval,  # noqa: F401  # legacy public import
@@ -244,7 +244,7 @@ from recall_mcp.retrieval import (
 )
 
 # Compatibility re-exports for the graph implementation moved out in S5 (2026-10).
-from recall_mcp.semantic_graph_cache import (  # noqa: E402,F401  # re-exported
+from recall.application.semantic_graph_cache import (  # noqa: E402,F401  # re-exported
     GRAPH_COSINE_MARGIN,
     GRAPH_DIAGNOSTIC_ONLY_RELATIONS,
     GRAPH_DIRECTIONAL_RELATIONS,
@@ -304,7 +304,7 @@ from recall_mcp.related_api import (  # noqa: E402,F401  # re-exported
 )
 from recall_mcp.stale_reports_api import report_stale  # noqa: E402,F401  # re-exported
 from recall_mcp.use_reports_api import report_use  # noqa: E402,F401  # re-exported
-from recall_mcp.reasoning_diagnostics import (  # noqa: E402,F401  # re-exported
+from recall.application.reasoning_diagnostics import (  # noqa: E402,F401  # re-exported
     BENCHMARK_DOCUMENT_EXPANSION_CHUNKS,
     BENCHMARK_DOCUMENT_EXPANSION_SOURCES,
     BENCHMARK_RETRIEVAL_LEG_DEPTH,
@@ -326,7 +326,7 @@ from recall_mcp.reasoning_diagnostics import (  # noqa: E402,F401  # re-exported
     _source_conditioning_shadow_payload,
     _source_conditioning_shadow_sampled,
 )
-from recall_mcp.reasoning_engine import (  # noqa: E402,F401  # re-exported
+from recall.application.reasoning_engine import (  # noqa: E402,F401  # re-exported
     _execute_reasoning_query,
     _strict_reasoning_refusal,
 )
@@ -364,10 +364,10 @@ MAX_QUERY_CONSTRUCTION_GRAPH_NODES = _query_construction_api.MAX_QUERY_CONSTRUCT
 _set_candidate_files_provider(lambda: candidate_files)
 
 
-# One implementation of each embedder factory, in `recall_mcp.factories`. This module carried a
+# One implementation of each embedder factory, in `recall.model_factories`. This module carried a
 # second, drifted copy of both until 2026-10 (different resolver, exception type and environment
 # source); the names stay importable from here for compatibility.
-from recall_mcp.factories import make_embedder, make_profile_embedder  # noqa: E402,F401
+from recall.model_factories import make_embedder, make_profile_embedder  # noqa: E402,F401
 
 
 #: Cross-encoder reranking, opt-in via `RECALL_RERANK`.
@@ -381,13 +381,13 @@ from recall_mcp.factories import make_embedder, make_profile_embedder  # noqa: E
 #: Worth enabling when a human is waiting on the answer; leave it off for high-volume automated
 #: retrieval or constrained hardware.
 def resolve_reranker(env: dict[str, str] | None = None) -> tuple[str, str | None] | None:
-    """Facade over `recall_mcp.factories.resolve_reranker`: `(model, revision)` or None when off;
+    """Facade over `recall.model_factories.resolve_reranker`: `(model, revision)` or None when off;
     raises ValueError on an invalid setting."""
     return _factories.resolve_reranker(env if env is not None else dict(runtime_environment()))
 
 
 # Compatibility exports share the factory policy used by the actual reranker builder.
-from recall_mcp.factories import (  # noqa: E402
+from recall.model_factories import (  # noqa: E402
     _positive_env,
     _remote_model_code_enabled,
     _require_remote_model_code_enabled,
@@ -413,12 +413,12 @@ def _reset_reranker_cache() -> None:
 def _build_reranker(
     profile: RetrievalProfile | None = None, env: dict[str, str] | None = None
 ) -> "Reranker | None":
-    """Compatibility wrapper for the single reranker owner in ``recall_mcp.factories``."""
+    """Compatibility wrapper for the single reranker owner in ``recall.model_factories``."""
     return _factories._build_reranker(profile=profile, env=env, builder=_new_reranker)
 
 
 def _admission(profile: RetrievalProfile) -> RetrievalAdmission:
-    """Compatibility wrapper for the single admission owner in ``recall_mcp.factories``."""
+    """Compatibility wrapper for the single admission owner in ``recall.model_factories``."""
     return _factories._admission(profile)
 
 

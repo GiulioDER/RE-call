@@ -17,7 +17,7 @@ from recall.cache import EmbeddingCache, cache_key, text_digest
 from recall.embeddings import embedding_profile
 from recall.generations import GenerationManager
 from recall.lineage import GenerationState
-from recall.semantic_graph import build_semantic_graph
+from recall.index_graph import build_semantic_graph
 from tests.test_generations import _Embedder, _manifest, _pipeline, _reader
 
 

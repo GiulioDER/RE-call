@@ -21,7 +21,7 @@ Red proof, recorded 2026-11-26 (production symbols in ``recall.compiled_graph.se
   removed from ``HybridRetriever.search`` fails on ``graph_calls``; it replaces a test that only
   re-checked the dense and post-fusion refusal.
 - ``test_every_skip_reason_is_documented`` (CCA CODE-003): ``unconfigured`` removed from
-  ``recall_mcp.models._COMPILED_GRAPH_DESCRIPTION`` fails on the description's reasons.
+  ``recall.application.models._COMPILED_GRAPH_DESCRIPTION`` fails on the description's reasons.
 - ``test_step_error_keeps_the_exact_order``: the ``except`` in the transform removed fails with
   the raised error.
 - ``test_retriever_applies_the_graph_after_fusion_and_records_the_stage``: the
@@ -225,7 +225,7 @@ def test_the_graph_and_a_dense_rescue_both_apply(tmp_path: Path) -> None:
 
 
 def test_seeds_match_a_stable_full_sort_without_sorting_every_record(monkeypatch: pytest.MonkeyPatch) -> None:
-    from recall.compiled_graph import search as search_module
+    from recall.compiled_graph import serving_search as search_module
 
     rng = np.random.default_rng(7)
     # Rounded to one decimal so many records tie, including at the SEED_K-th place.
@@ -252,10 +252,10 @@ def test_seeds_match_a_stable_full_sort_without_sorting_every_record(monkeypatch
 def test_every_skip_reason_is_documented() -> None:
     import re
 
-    from recall_mcp.models import _COMPILED_GRAPH_DESCRIPTION
+    from recall.application.models import _COMPILED_GRAPH_DESCRIPTION
 
     root = Path(__file__).resolve().parents[1]
-    emitted = set(re.findall(r'"skipped:(\w+)"', (root / "recall/compiled_graph/search.py").read_text(encoding="utf-8")))
+    emitted = set(re.findall(r'"skipped:(\w+)"', (root / "recall/compiled_graph/serving_search.py").read_text(encoding="utf-8")))
     described = re.search(r"skipped: and why \(([^)]*)\)", _COMPILED_GRAPH_DESCRIPTION)
     documented = re.search(r"`skipped:` and why \(([^)]*)\)", (root / "docs/COMPILED_GRAPH.md").read_text(encoding="utf-8"))
     assert described is not None and documented is not None

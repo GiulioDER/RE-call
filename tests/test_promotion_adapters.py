@@ -59,7 +59,7 @@ def test_mtrag_promotion_indexes_dataset_ids_in_separate_domains(mtrag_inputs, m
     import zipfile
 
     import recall.eval.promotion.__main__ as cli
-    import recall_mcp.factories
+    import recall.model_factories
     from recall.embeddings import EmbeddingProfile, HashingEmbedder
     from recall.eval.promotion.manifest import write_manifest
 
@@ -97,7 +97,7 @@ def test_mtrag_promotion_indexes_dataset_ids_in_separate_domains(mtrag_inputs, m
         def embed_query(self, text):
             return super().embed([text])[0]
 
-    monkeypatch.setattr(recall_mcp.factories, "make_embedder", lambda name: PassageSpy(64))
+    monkeypatch.setattr(recall.model_factories, "make_embedder", lambda name: PassageSpy(64))
     args = cli.build_parser().parse_args([
         "run", "--manifest", str(manifest), "--corpus", "mtrag", "--arm", "baseline",
         "--dsn", TEST_DSN, "--corpus-dir", str(root), "--out", str(ledger),

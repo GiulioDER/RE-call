@@ -19,7 +19,7 @@ import recall_agent.memory as memory_mod
 from recall.trust_policy import TrustPolicy
 from recall_agent import RecallAgentMemory
 from recall_agent.memory import resolve_dsn
-from recall_mcp.factories import make_embedder
+from recall.model_factories import make_embedder
 from recall_mcp.service import SearchResult
 
 

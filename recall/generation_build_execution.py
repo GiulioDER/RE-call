@@ -30,12 +30,12 @@ from recall.generation_types import (
     _failure,
 )
 from recall.generation_validation import GenerationValidationMixin
-from recall.images import IMAGE_MEDIA_TYPES, generation_image
-from recall.manifest import ObjectReader
+from recall.image_evidence import IMAGE_MEDIA_TYPES, generation_image
+from recall.object_readers import ObjectReader
 from recall.multimodal import MultimodalError, MultimodalTenantConfig
 from recall.observability import get_logger
 from recall.security_policy import AccessContext, PolicyDecision, SourceSecurityPolicy
-from recall.semantic_graph import semantic_graph_marker as _semantic_graph_marker
+from recall.index_graph import semantic_graph_marker as _semantic_graph_marker
 
 if TYPE_CHECKING:
     from recall.lineage import IndexManifestV1, ManifestObjectV1, PipelineIdentity

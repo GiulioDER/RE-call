@@ -240,7 +240,7 @@ def test_no_offtopic_subject_word_appears_in_recall_s_own_python_sources():
         f"only {len(survivors)} of {len(_OFFTOPIC_SUBJECTS)} off-topic subjects survive against "
         f"recall's own Python sources, giving {capacity} gap questions against the "
         f"{DEFAULT_PER_CLASS} a default run needs. The commonest cause is the pool being pasted "
-        "back into source as literals: keep it in `recall/eval/offtopic_subjects.json`, which no "
+        "back into source as literals: keep it in `recall/offtopic_subjects.json`, which no "
         "code or docs glob matches."
     )
 
@@ -285,7 +285,7 @@ def test_no_distinctive_pool_word_appears_in_recall_source():
     assert not offenders, (
         f"distinctive off-topic pool words found in recall source: {offenders}. Each one silently "
         "disqualifies its subject for every code corpus rooted at this repository. Refer to "
-        "`recall/eval/offtopic_subjects.json` rather than quoting a subject in code or a comment."
+        "`recall/offtopic_subjects.json` rather than quoting a subject in code or a comment."
     )
 
 

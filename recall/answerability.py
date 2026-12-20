@@ -29,7 +29,7 @@ from typing import TypedDict
 from urllib import request
 
 from recall._env import strict_bool
-from recall.answer_provider import (
+from recall.model_http import (
     NO_REDIRECT_OPENER,
     OPENROUTER_BASE_URL,
     CallRateGate,
@@ -38,7 +38,7 @@ from recall.answer_provider import (
 from recall.errors import RecallError
 from recall.evidence import EvidenceBundle, EvidenceItem, EvidencePolicy, build_evidence_bundle
 from recall.observability import get_logger
-from recall.support import QuerySupport
+from recall.support_model import QuerySupport
 from recall.trust_verdicts import NOT_STATED_REASON, decision_state_for
 from recall.types import TrustedHit, TrustedResult
 

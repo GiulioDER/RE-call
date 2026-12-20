@@ -19,7 +19,7 @@ import pytest
 from recall import eval_clock, fact_probes
 from recall.lite import LiteStore
 from recall.lite.writer_lock import LiteWriterBusy
-from recall_mcp import provenance
+from recall.application import provenance
 from recall_mcp.settings import runtime_environment
 from tests.test_lite_calibration import _write_memos
 from tests.test_fact_probes import BACKTRACKS_OUTPUT, searches_here

@@ -327,18 +327,18 @@ def test_perf004_a_reconcile_issues_as_many_statements_for_many_keys_as_for_few(
 
 @requires_db
 def test_perf004_postgres_a_reconcile_issues_as_many_statements_for_many_keys_as_for_few() -> None:
-    """PERF-004 on PostgreSQL, for 3 and 12 keys, counting the same calls on a psycopg cursor except
-    the conflict key locks, which are taken one by one.
+    """PERF-004 on PostgreSQL, for 3 and 12 keys, counting conflict key lock statements separately
+    from the other reconcile calls.
 
     Red proof: red_proofs.toml#fact-current-reconcile-fact-at-a-time,
     red_proofs.toml#fact-current-reconcile-per-key, red_proofs.toml#fact-current-reconcile-history-per-key.
     """
     calls: list[int] = []
-    key_locks: list[int] = []
+    lock_statements: list[int] = []
 
     class Counted(psycopg.Cursor[Any]):
         def execute(self, query: Any, *args: Any, **kwargs: Any) -> Counted:
-            (key_locks if "advisory_xact_lock(" in str(query) else calls)[-1] += 1
+            (lock_statements if "advisory_xact_lock(" in str(query) else calls)[-1] += 1
             return super().execute(query, *args, **kwargs)
 
         def executemany(self, *args: Any, **kwargs: Any) -> None:
@@ -351,14 +351,14 @@ def test_perf004_postgres_a_reconcile_issues_as_many_statements_for_many_keys_as
         unfiled = _append_unfiled(PostgresFactLedger(TEST_DSN, tenant_id=name, materialize=False), name, keys)
         facts = PostgresCurrentFacts(TEST_DSN, tenant_id=name)
         calls.append(0)
-        key_locks.append(0)
+        lock_statements.append(0)
         with facts._connect() as conn, conn.transaction():
             conn.cursor_factory = Counted
             filed = reconcile_tables(PostgresTables(conn, name))
         assert filed == unfiled >= 2 * keys, f"control: {filed} of {unfiled} events were filed on {keys} keys"
         verdict = facts.verify()
         assert verdict.matches, f"{keys} keys: {verdict.to_payload()}"
-    assert key_locks == [3, 12], f"control: key locks taken: {key_locks}"
+    assert lock_statements == [1, 1], f"control: key lock statements for 3 and 12 keys: {lock_statements}"
     assert calls[1] == calls[0], f"calls made for 3 and 12 keys: {calls}"
 
 

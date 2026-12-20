@@ -21,7 +21,7 @@ from recall.lite import LiteStore
 from recall.lite.facts import LiteFactLedger
 from recall.provenance_controller import DecisionCode
 from recall.types import AtomicFact
-from recall_mcp.lifecycle import withdraw_memory
+from recall.memory_lifecycle import withdraw_memory
 from tests.test_absent_memo_facts import manager as manager  # noqa: F401  # the fixture
 from tests.test_fact_current import apply
 from tests.test_lite_calibration import DIM, _write_memos

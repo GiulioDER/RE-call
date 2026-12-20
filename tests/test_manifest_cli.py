@@ -199,7 +199,7 @@ def test_manifest_inventory_refuses_an_empty_result(tmp_path, capsys) -> None:
 
 def test_manifest_inventory_reports_files_that_vanished(tmp_path, monkeypatch, capsys) -> None:
     """A shorter inventory than the corpus must say so: the fingerprint is computed from it."""
-    import recall.wizard.inventory as module
+    import recall.corpus_inventory as module
 
     root = _corpus(tmp_path)
     real_entry = module._entry
@@ -226,7 +226,7 @@ def test_an_exception_with_no_message_still_says_something(tmp_path, monkeypatch
     """
     import pytest
 
-    import recall.wizard.inventory as module
+    import recall.corpus_inventory as module
 
     root = _corpus(tmp_path)
 

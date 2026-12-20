@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from recall_mcp import graph_projection as _s5b_graph_projection
-from recall_mcp import semantic_graph_cache as _s5b_semantic_graph_cache
+from recall.application import graph_projection as _s5b_graph_projection
+from recall.application import semantic_graph_cache as _s5b_semantic_graph_cache
 
 from datetime import datetime, timedelta, timezone
 import json

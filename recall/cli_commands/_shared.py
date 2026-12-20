@@ -258,7 +258,7 @@ def _print_result(result: TrustedResult) -> None:
     print(f"  calibration coverage: {terminal_safe(coverage.status)} "
           f"calibration={terminal_safe(coverage.calibration_id or 'none')}")
     if coverage.report is not None:
-        from recall.near_miss import describe
+        from recall.calibration_near_miss import describe
 
         print("  " + terminal_safe(describe(coverage.report)))
     if unconfirmed:

@@ -344,7 +344,7 @@ class CalibrationRepository:
 
         Extracted because `calibrate`, `carry_forward` and drift monitoring all need exactly this
         and had two byte-identical copies of it between them. The sampling rule is the single one
-        in `recall.eval.calibrate.measure_top_cosines`, so a fit, a re-verification and a drift
+        in `recall.calibration_sampling.measure_top_cosines`, so a fit, a re-verification and a drift
         probe cannot come to different answers about the same generation for the reason that they
         sampled it differently.
 
@@ -352,7 +352,7 @@ class CalibrationRepository:
         whatever is active at the moment the query runs. The embedder must match that generation's
         recorded pipeline identity.
         """
-        from recall.eval.calibrate import measure_top_cosines
+        from recall.calibration_sampling import measure_top_cosines
         from recall.generation_store import GenerationStore
 
         with self._connect() as conn:
@@ -589,7 +589,7 @@ class CalibrationRepository:
         as unmeasured and provisional until the next fit.
         """
         from recall.generation_store import GenerationStore
-        from recall.near_miss import fit_coverage
+        from recall.calibration_near_miss import fit_coverage
         from recall.support import COVERAGE_EVENT
 
         try:
@@ -1083,7 +1083,7 @@ class CalibrationRepository:
         ledger as one event bound to the calibration id: counts, scores and the set's digest,
         never a question's text. Nothing that decides serving reads that event.
         """
-        from recall.near_miss_certificate import EVENT_TYPE, certificate_report
+        from recall.calibration_near_miss_certificate import EVENT_TYPE, certificate_report
 
         artifact = self.get(calibration_id)
         labels, digest = canonical_query_set(queries)
@@ -1111,7 +1111,7 @@ class CalibrationRepository:
         Validated against its own stored scores; raises ValueError for a row that disagrees with
         itself, so a reader can report it unavailable rather than print it.
         """
-        from recall.near_miss_certificate import EVENT_TYPE, validated_certificate
+        from recall.calibration_near_miss_certificate import EVENT_TYPE, validated_certificate
         from recall.support import latest_calibration_event
 
         with self._connect() as conn:

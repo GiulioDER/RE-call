@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from recall.types import Chunk
-from recall_mcp import graph_expansion
+from recall.application import graph_expansion
 
 NOW = datetime(2026, 8, 10, tzinfo=UTC)
 LATER = datetime(2026, 9, 1, tzinfo=UTC)

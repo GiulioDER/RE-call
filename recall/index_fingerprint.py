@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 
 from recall.context import ContextPolicy
-from recall.derived_block import has_legacy_derived_block
+from recall.derived_fences import has_legacy_derived_block
 from recall.document import parse_document
 from recall.embeddings import Embedder, embedding_profile
 from recall.extraction import STRUCTURED_DOCUMENT_VERSION

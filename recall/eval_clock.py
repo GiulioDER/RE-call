@@ -14,7 +14,7 @@ changes; a caller that passes its own time keeps it:
 | the time a lite row is written (indexed_at, audit events) | `recall.lite.store._now` |
 | `now` and `known_as_of` of a trusted search, the fact controller's fresh search included | `recall.trust.trusted_search` |
 | the time a fact is applied and its cards are checked | `recall.provenance_controller.ProvenanceController` |
-| `as_of` of the current facts | `recall_mcp.provenance.current_facts_memory` |
+| `as_of` of the current facts | `recall.application.provenance.current_facts_memory` |
 
 It fails closed: a missing, unreadable or offset-less time raises `EvalClockError` in the call that
 needed it, rather than falling back to the wall clock and answering from the wrong day. It is

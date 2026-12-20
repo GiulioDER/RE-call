@@ -44,7 +44,7 @@ from typing import Any, Literal, NamedTuple
 
 from recall.errors import RecallError
 from recall.frontmatter import RECORD_KEY, RECORD_LABEL_KEYS, supersedes_targets, validity_bounds
-from recall.lineage import store_generation_id
+from recall.generation_binding import store_generation_id
 from recall.observability import get_logger
 from recall.scope import Scope
 from recall.security_policy import AccessContext, SourceSecurityPolicy

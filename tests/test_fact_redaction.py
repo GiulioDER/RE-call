@@ -43,6 +43,8 @@ import itertools
 import json
 import re
 import sqlite3
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -84,7 +86,7 @@ from recall.provenance_controller import (
 )
 from recall.store import PgVectorStore
 from recall.types import AtomicFact, Chunk, is_redaction_marker
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
 
@@ -1515,6 +1517,78 @@ def test_t13_a_card_of_a_forgotten_chunk_is_erased_whatever_name_it_carries(back
 
     assert result.facts_retracted == 1, f"a card of the forgotten chunk left its fact unretracted: {result.message}"
     assert not _holds("4512", " ".join(backend.rows())), "the forgotten chunk's value is still in the fact tables"
+
+
+_TARGETED_LITE_REDACTION_SAMPLE = """
+import json
+import sys
+import tracemalloc
+from pathlib import Path
+
+from recall.fact_redaction import LiteFactRedactor
+from recall.lite import LiteStore
+from recall.lite.facts import LiteEvidenceCardStore
+from recall.types import AtomicFact
+from tests.fact_fixtures import evidence_card
+
+db_path, dim, generation, count, size, target_payload = sys.argv[1:]
+tracemalloc.stop()
+target_fact = AtomicFact.from_payload(json.loads(target_payload))
+unrelated_fact = AtomicFact(namespace="memory", subject="user", predicate="allocation", object="x" * int(size))
+with LiteStore(Path(db_path), dim=int(dim)) as store:
+    cards = LiteEvidenceCardStore(store)
+    target = evidence_card(target_fact, tenant=store.tenant, generation=generation, chunk="target", source="target.md")
+    unrelated = [
+        evidence_card(
+            unrelated_fact, tenant=store.tenant, generation=generation,
+            chunk=f"kept-{index}", source=f"kept-{index}.md",
+        )
+        for index in range(int(count))
+    ]
+    cards.put((target, *unrelated))
+    redactor = LiteFactRedactor(store)
+
+    tracemalloc.start()
+    try:
+        report = redactor.redact(erased=lambda name: name == target.source)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    print(json.dumps((
+        peak,
+        report.cards_redacted,
+        cards.resolve(target.card_id) is None,
+        cards.resolve(unrelated[-1].card_id) == unrelated[-1],
+    )))
+"""
+
+
+def test_targeted_lite_redaction_bounds_card_allocations(tmp_path: Path) -> None:
+    """A targeted redaction keeps temporary card allocations below the unrelated payload size.
+
+    The fresh interpreter isolates the allocation peak from other pytest worker threads.
+    See `red_proofs.toml#fact-ledger-lite-redaction-retains-unrelated-cards`.
+    """
+    card_count = 96
+    payload_bytes = 32 * 1024
+    done = subprocess.run(
+        [
+            sys.executable, "-E", "-c", _TARGETED_LITE_REDACTION_SAMPLE,
+            str(tmp_path / "memory.db"), str(DIM), GEN, str(card_count), str(payload_bytes),
+            json.dumps(CITY.to_payload()),
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert done.returncode == 0, done.stderr or done.stdout
+    peak, cards_redacted, target_removed, unrelated_kept = json.loads(done.stdout.strip().rpartition("\n")[2])
+    assert cards_redacted == 1
+    assert target_removed
+    assert unrelated_kept
+    assert peak < card_count * payload_bytes // 2, (
+        f"targeted redaction held {peak} bytes while erasing one standalone card"
+    )
 
 
 def test_owner_a_name_needle_deletes_only_receipts_naming_that_whole_name(backend: Backend) -> None:

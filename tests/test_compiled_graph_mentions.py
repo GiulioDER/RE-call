@@ -51,7 +51,7 @@ from recall.compiled_graph.mentions import (
     merge_llm_mentions,
 )
 from recall.compiled_graph.service import serving_lineage, tenant_folder
-from recall.semantic_graph import SemanticEntity, SemanticGraphProjection, SemanticMention
+from recall.index_graph import SemanticEntity, SemanticGraphProjection, SemanticMention
 from recall.types import Chunk, ScoredChunk
 
 
@@ -207,7 +207,7 @@ def test_a_scoped_request_admits_mentions_only_on_chunks_its_graph_holds(tmp_pat
 def test_the_cache_tells_a_relation_control_copy_from_its_graph(tmp_path: Path) -> None:
     from dataclasses import replace
 
-    from recall.semantic_graph import SemanticRelation
+    from recall.index_graph import SemanticRelation
 
     _write_served(tmp_path, ("c2", "Alice"))
     relation = SemanticRelation(id="r1", tenant_id="t1", generation_id="g1", subject_id="e-alice",

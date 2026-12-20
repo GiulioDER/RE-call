@@ -169,7 +169,7 @@ def evidence_card_from_payload(payload: Mapping[str, Any]) -> EvidenceCard:
 
     A card a redaction erased (`recall.fact_redaction`) parses as a `RedactedEvidenceCard`.
     """
-    from recall.provenance_json import decode_jsonb
+    from recall.jsonb_values import decode_jsonb
     payload = decode_jsonb(payload)
     if is_redaction_marker(payload):
         return RedactedEvidenceCard.from_marker(payload)

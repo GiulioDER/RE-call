@@ -37,7 +37,7 @@ from recall_mcp.federation_adapter import (
     federation_diagnostics,
     prepare_federated_execution,
 )
-from recall_mcp.retrieval import _Retrieval, search_memory
+from recall.application.retrieval import _Retrieval, search_memory
 from recall_mcp.stores import StoreRegistry
 from recall.profiles import resolve_retrieval_profile
 

@@ -33,9 +33,9 @@ from recall.related import RelatedEvidenceResult
 from recall.retriever import HybridRetriever
 from recall.types import TrustedHit, TrustedResult
 from recall_mcp.federation_adapter import prepare_federated_execution
-from recall_mcp import retrieval
-from recall_mcp.models import SearchResult
-from recall_mcp.retrieval import _Retrieval, evidence_memory, search_memory
+from recall.application import retrieval
+from recall.application.models import SearchResult
+from recall.application.retrieval import _Retrieval, evidence_memory, search_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.fakes import FakeEmbedder, FakeStore
 from tests.test_image_delivery import MIB, _Registry, _hit, _image_metadata, _image_plan, _result, _retrieval
@@ -233,7 +233,7 @@ def test_unavailable_local_image_keeps_caption_and_other_hits(deliveries, tmp_pa
         return resolve_path(path, strict=strict)
 
     monkeypatch.setattr(Path, "resolve", resolve)
-    monkeypatch.setattr("recall_mcp.retrieval.local_path_for", decode)
+    monkeypatch.setattr("recall.application.retrieval.local_path_for", decode)
     response = None
     try:
         response = search_memory(
@@ -326,7 +326,7 @@ from threading import Event
 
 from recall.embeddings import HashingEmbedder
 from recall.multimodal import MULTIMODAL_TENANT
-from recall_mcp import retrieval
+from recall.application import retrieval
 from tests.test_image_delivery import _hit, _image_metadata, _result, _retrieval
 
 started = Event()
@@ -379,7 +379,7 @@ def test_image_delivery_defers_local_path_resolution_to_confinement(tmp_path, mo
             return local_path_for(uri)
         return local_path_for(uri, resolve=False)
 
-    monkeypatch.setattr("recall_mcp.retrieval.local_path_for", decode)
+    monkeypatch.setattr("recall.application.retrieval.local_path_for", decode)
     response = search_memory(
         "store:image", HashingEmbedder(dim=64), "q", k=5, env={"RECALL_MULTIMODAL_OBJECT_ROOT": root},
         retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [photo])),
@@ -457,7 +457,7 @@ def test_delivery_includes_separately_returned_related_captions(surface, monkeyp
     seed = _hit("seed", "the approved plan")
     related = _hit("related", "a plan sketch", _image_metadata("file:///objects", "a" * 64))
     monkeypatch.setattr(
-        "recall_mcp.retrieval.trusted_related",
+        "recall.application.retrieval.trusted_related",
         lambda *_a, **_kw: RelatedEvidenceResult("seed", "source", (related,), 0, "memory-generation"),
     )
     kwargs = {
@@ -602,7 +602,7 @@ def test_mcp_skips_delivery_assembly_when_info_is_disabled(surface, monkeypatch,
     """Red proof: red_proofs.toml#delivery-disabled-mcp-search, red_proofs.toml#delivery-disabled-mcp-evidence."""
     caplog.set_level(logging.WARNING, logger="recall.delivery")
     recorder = Mock()
-    monkeypatch.setattr("recall_mcp.retrieval.record_delivery", recorder)
+    monkeypatch.setattr("recall.application.retrieval.record_delivery", recorder)
     result = _result("memory", [_hit("note", "an approved note")])
 
     surface("store:memory", HashingEmbedder(dim=64), "q", env={}, retrieve=lambda *_a, **_kw: _retrieval(result))

@@ -22,7 +22,7 @@ from recall.fact_ledger import SQLITE_REDACTION_SESSION_DDL, connect_tenant
 from recall.fact_ledger_local import _immediate_transaction, connect_fact_file
 from recall.fact_ledger_records import REDACTION_SESSION_TABLE
 from recall.provenance_controller import EvidenceCardStore, evidence_card_from_payload
-from recall.provenance_json import encode_jsonb
+from recall.jsonb_values import encode_jsonb
 from recall.types import EvidenceCard, RedactedEvidenceCard
 
 

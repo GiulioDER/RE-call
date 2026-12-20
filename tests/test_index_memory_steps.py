@@ -17,12 +17,12 @@ import pytest
 
 import recall.stated_facts
 import recall_mcp.indexing as indexing
-import recall_mcp.lifecycle
+import recall.memory_lifecycle
 from recall.embeddings import HashingEmbedder
 from recall.index import IndexStats
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall_mcp.indexing import IndexPreflightError, _index_memory_unlocked
-from recall_mcp.models import AmbiguousReference
+from recall.application.models import AmbiguousReference
 
 
 class _Store:
@@ -142,7 +142,7 @@ def test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check(
         checked.append(store)
         return []
 
-    monkeypatch.setattr(recall_mcp.lifecycle, "ambiguous_references", record)
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", record)
     policy = SourceSecurityPolicy((SourceRule("notes", purposes=frozenset({"indexing"})),))
     context = AccessContext("reader", "reader", purpose="indexing")
 
@@ -184,7 +184,7 @@ def test_the_receipt_reports_each_count_and_a_failed_ambiguity_check(
     def broken(store: object) -> list[AmbiguousReference]:
         raise RuntimeError("the store went away")
 
-    monkeypatch.setattr(recall_mcp.lifecycle, "ambiguous_references", broken)
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", broken)
     measured: list[tuple[int, int]] = []
 
     result = _index_memory_unlocked(
@@ -213,7 +213,7 @@ def test_the_receipt_counts_ambiguous_references(
 ) -> None:
     """red_proofs.toml#index-memory-step-ambiguous-count"""
     found = [AmbiguousReference(memo="a.md", reference="old"), AmbiguousReference(memo="b.md", reference="old")]
-    monkeypatch.setattr(recall_mcp.lifecycle, "ambiguous_references", lambda store: found)
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store: found)
 
     result = _index_memory_unlocked(
         _store(), HashingEmbedder(dim=8), str(root / "notes"), env={"RECALL_INDEX_ROOT": str(root)},
@@ -250,7 +250,7 @@ def test_a_caller_walk_and_a_whole_shadow_reach_the_indexer(
     root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """red_proofs.toml#index-memory-step-shadow-and-walk"""
-    monkeypatch.setattr(recall_mcp.lifecycle, "ambiguous_references", lambda store: [])
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store: [])
     shadow_store, shadow_embedder = _store(), HashingEmbedder(dim=8)
     control_plane: Any = object()
     asked: list[tuple[Path, ...]] = []

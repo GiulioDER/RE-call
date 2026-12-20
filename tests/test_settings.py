@@ -232,7 +232,7 @@ def test_documented_voyage_timeout_reaches_the_contextual_provider(monkeypatch) 
     import sys
     import types
 
-    from recall_mcp.factories import make_embedder
+    from recall.model_factories import make_embedder
     from tests.test_hosted_embedding_profiles import _StubVoyageClient
 
     monkeypatch.setitem(sys.modules, "voyageai", types.ModuleType("voyageai"))

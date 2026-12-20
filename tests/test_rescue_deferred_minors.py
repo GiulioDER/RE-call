@@ -33,7 +33,8 @@ from typing import Any
 
 import pytest
 
-import recall.atomic_rescue as atomic_rescue
+import recall.atomic_artifact as atomic_rescue
+from recall import generation_repository
 from recall.atomic_rescue import AtomicRescueArtifactError, load_atomic_rescue_artifact
 from tests.test_atomic_rescue_default_on_cca import _Corpus, _publish, corpus  # noqa: F401  # fixture by name
 from tests.test_calibration_carry_forward import _CarryEmbedder
@@ -124,7 +125,7 @@ def test_a_damaged_directory_that_stays_refuses_before_the_scan(corpus: _Corpus,
     after the full scan and assembly, and on Windows the removal fails while another process maps
     its matrix, so the build refused having done all of that work. The removal failing is simulated
     by an `rmtree` that removes nothing. Invariant: it refuses before scanning."""
-    import recall.generation_rescue as rescue
+    import recall.generation_rescue_store as rescue
 
     _publish(tmp_path / "gen_1.cal_1", "cal_1")  # names generation `gen_1.cal_1`, so it serves nothing here
     scanned: list[int] = []
@@ -158,10 +159,9 @@ def test_a_prune_keeps_the_serving_artifact_cached(tmp_path: Path, monkeypatch) 
     """D5 (Minor 4): each prune cleared this process's whole artifact cache, so the next search
     reloaded and re-hashed the matrix still serving. Invariant: only the removed directories leave
     the cache."""
-    import recall.generations as generations
     from recall.generation_rescue import prune_superseded
 
-    monkeypatch.setattr(generations, "GenerationManager", _Manager)
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _Manager)
     _publish(tmp_path / "gen_active.cal_1", "cal_1")
     _publish(tmp_path / "gen_failed.cal_1", "cal_1")
     loads: list[Path] = []
@@ -188,11 +188,10 @@ def test_dat_001_prune_keeps_lock_identity_and_clears_idle_backoff(tmp_path: Pat
     """Red on 31e6841d: prune split lock contention on POSIX or changed the idle file ID on Windows."""
     import os
 
-    import recall.generations as generations
     from recall.generation_rescue import build_lock, prune_superseded
     from recall.file_lock import try_lock
 
-    monkeypatch.setattr(generations, "GenerationManager", _Manager)
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _Manager)
     for generation_id in ("gen_active", "gen_failed"):
         with build_lock(tmp_path, generation_id):
             pass

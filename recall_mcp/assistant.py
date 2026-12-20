@@ -49,7 +49,7 @@ from recall.declared_keys import STATED_KEY_SUCCESSOR_RULE, settle_precondition,
 from recall.lite import LiteStore
 from recall.lite.assistant_memos import ASSISTANT_AUTHOR, MEMO_ID, MemoFolder
 
-from recall_mcp.models import ForgetResult, WithdrawResult
+from recall.application.models import ForgetResult, WithdrawResult
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
@@ -371,7 +371,7 @@ class AssistantMemos(MemoFolder):
         from recall.frontmatter import validity_bounds
         from recall.lite.memo_requests import load_ledger
         from recall.types import AtomicFact
-        from recall_mcp.provenance import current_facts_memory
+        from recall.application.provenance import current_facts_memory
 
         if supersedes is not None:
             return supersedes, {"declined": "writer_named_supersedes"}, False
@@ -452,7 +452,7 @@ class AssistantMemos(MemoFolder):
         """
         from recall.declared_keys import key_receipt
         from recall.types import AtomicFact
-        from recall_mcp.provenance import current_facts_memory
+        from recall.application.provenance import current_facts_memory
 
         path = self.path_of(memo_id)
         if path is None or not isinstance(fact, dict):  # `write` refuses both before a memo exists
@@ -545,7 +545,7 @@ class AssistantMemos(MemoFolder):
 
         Unlike `forget` it does not refresh the folder: `recall_forget` stores its receipt and
         releases the write lane first, then queues the upkeep a refresh would have run
-        (`recall_mcp.lifecycle.defer_lite_erasure_upkeep`), so none of it waits on the provider
+        (`recall.memory_lifecycle.defer_lite_erasure_upkeep`), so none of it waits on the provider
         under the lane (#1617). The server's automatic refresh records the folder later."""
         result = self._erase_memo(
             store, memo_id, withdraw=False, security_policy=security_policy, security_context=security_context,
@@ -581,7 +581,7 @@ class AssistantMemos(MemoFolder):
         security_context: Any,
     ) -> ForgetResult | WithdrawResult | None:
         """The body `forget`, `forget_result` and `withdraw` share: the journal, the rows, the file."""
-        from recall_mcp.lifecycle import forget_memory, withdraw_memory
+        from recall.memory_lifecycle import forget_memory, withdraw_memory
 
         path = self.path_of(memo_id)
         if path is None:

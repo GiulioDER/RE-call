@@ -13,7 +13,7 @@ from pathlib import Path
 import random
 from typing import Any, Literal
 
-from recall.semantic_graph import SemanticGraphProjection, SemanticRelation
+from recall.index_graph import SemanticGraphProjection, SemanticRelation
 
 EvaluationArm = Literal[
     "hybrid_retrieval",

@@ -1,6 +1,6 @@
 """The semantic graph of a lite store: the PostgreSQL projection (migration 0016) in the same file.
 
-`recall.semantic_graph.build_semantic_graph` builds it from the chunks alone: Markdown and wiki
+`recall.index_graph.build_semantic_graph` builds it from the chunks alone: Markdown and wiki
 links, `supersedes`, `depends_on`, `recall_graph` front matter and conservative headings, with no
 model. It is keyed by the lite generation id (`recall.lite.store.generation_id_for`). A lite store
 has one corpus, so the file holds one graph, the one for the corpus as it is now.
@@ -25,7 +25,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from typing import Any
 
-from recall.semantic_graph import (
+from recall.index_graph import (
     SEMANTIC_GRAPH_SCHEMA_VERSION,
     GraphReadiness,
     SemanticEntity,
@@ -37,7 +37,7 @@ from recall.semantic_graph import (
     marker_schema_version,
     semantic_graph_marker,
 )
-from recall.semantic_graph._model import _thaw
+from recall.index_graph._model import _thaw
 from recall.types import Chunk
 
 __all__ = ["GRAPH_SCHEMA", "build_graph", "clear_graph", "graph_of", "load_graph", "read_marker", "readiness", "write_graph"]
@@ -188,7 +188,7 @@ def read_marker(conn: sqlite3.Connection) -> dict[str, Any] | None:
 
 
 def readiness(marker: dict[str, Any] | None, tenant: str, generation_id: str) -> GraphReadiness:
-    """`recall.semantic_graph.read_graph_readiness` for a lite file, from a marker `read_marker`
+    """`recall.index_graph.read_graph_readiness` for a lite file, from a marker `read_marker`
     returned: the caller has read it already, so it is not decoded twice (CCA CODE-003)."""
     if marker is None or marker["generation_id"] != generation_id:
         return GraphReadiness(
@@ -210,7 +210,7 @@ def load_graph(conn: sqlite3.Connection, tenant: str) -> SemanticGraphProjection
     PostgreSQL. Missing members or changed relation times read as no graph. Other stored payload
     fields are outside this fingerprint's coverage.
     """
-    from recall.semantic_graph._store import _load_relation_rows
+    from recall.index_graph._store import _load_relation_rows
 
     marker = read_marker(conn)
     if marker is None:

@@ -23,7 +23,7 @@ from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import FactApplicationRequest, ProvenanceController, decision_payload
 from recall.types import AtomicFact
 from recall_mcp import server_facts
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from recall_mcp.server_common import _record_mutation_result
 from recall_mcp.settings import bootstrap_settings
 from tests.conftest import TEST_DSN, requires_db

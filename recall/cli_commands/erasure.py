@@ -67,7 +67,7 @@ class _Resolution(NamedTuple):
 
 def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
     """`recall forget`, or with `withdraw`, `recall withdraw`: one preview-then-erase flow."""
-    from recall_mcp.lifecycle import ErasureRequestInvalid, refuse_ambiguous_names
+    from recall.memory_lifecycle import ErasureRequestInvalid, refuse_ambiguous_names
 
     command = "withdraw" if withdraw else "forget"
     route = _runtime_route(args)
@@ -185,7 +185,7 @@ def _resolve(
     provenance current` shows (a memo's `file`) is found by both, on every route. On the
     generation route it covers every generation, the manifests and the adopted v0.8 table.
     """
-    from recall_mcp.lifecycle import resolve_erasure_sources
+    from recall.memory_lifecycle import resolve_erasure_sources
 
     resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)
     unseen = [s for s in requested if s not in resolved]
@@ -214,7 +214,7 @@ def _authorize_targets(
     withdraw: bool,
 ) -> None:
     """Refuse the erasure if the policy denies any name a found source is known by."""
-    from recall_mcp.lifecycle import ErasureNotAuthorized, authorize_erasure_sources
+    from recall.memory_lifecycle import ErasureNotAuthorized, authorize_erasure_sources
 
     erasable = sorted({source for name in found.targets for source in found.resolved[name]})
     try:
@@ -264,7 +264,7 @@ def _erase(
     lite_meta: dict[str, str] | None,
 ) -> None:
     """`--yes`: erase the found names and the unseen ones, report it, then vacuum if asked."""
-    from recall_mcp.lifecycle import ErasurePreflightRefused
+    from recall.memory_lifecycle import ErasurePreflightRefused
 
     # One source per call: `delete_sources` commits a separate transaction each,
     # so a failure part way through leaves the earlier ones erased. Reporting from
@@ -277,7 +277,7 @@ def _erase(
     if names:
         # Imported here, not at module top: it pulls in pydantic, which every `recall
         # index` and `recall search` otherwise paid for at startup without using it.
-        from recall_mcp.lifecycle import _restate_after_withdrawal, forget_memory, withdraw_memory
+        from recall.memory_lifecycle import _restate_after_withdrawal, forget_memory, withdraw_memory
 
         control_plane = ControlPlane(args.dsn) if generation_route else None
         withdrew: list[bool] = []
@@ -320,7 +320,7 @@ def _lite_erasure_upkeep(
     """Try to refit a Lite store after its erasure has committed; with `restate`, record the facts
     its memos state whether or not the refit runs (`_after_lite_erasure`)."""
     from recall.lite.refresh import profile_mismatch
-    from recall_mcp.lifecycle import _after_lite_erasure
+    from recall.memory_lifecycle import _after_lite_erasure
 
     restore = profile_mismatch(lite_meta.get("embedder_profile"), os.environ.get("RECALL_EMBED_PROFILE", "").strip())
     if restore is not None:

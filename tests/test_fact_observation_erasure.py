@@ -37,7 +37,7 @@ from recall.provenance_controller import (
 )
 from recall.schema import apply_migrations, controller_grants, load_migrations
 from recall.types import AtomicFact, is_redaction_marker
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401 (the autouse fixture, by name)

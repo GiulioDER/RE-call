@@ -25,6 +25,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from recall import generation_repository
 from recall.atomic_rescue import clear_atomic_rescue_artifact_cache, load_atomic_rescue_artifact
 from recall.lite.atomic import ROOT_ENV
 from tests.test_atomic_rescue_default_on_cca import _Corpus, _publish, corpus  # noqa: F401  # fixture by name
@@ -33,7 +34,7 @@ from tests.test_calibration_carry_forward import _CarryEmbedder
 
 def test_a_recalibration_builds_beside_the_old_artifact(corpus: _Corpus, tmp_path: Path, monkeypatch) -> None:  # noqa: F811
     """K1: the build for a new calibration leaves the old calibration's directory alone."""
-    import recall.generation_rescue as rescue
+    import recall.generation_rescue_store as rescue
 
     embedder = _CarryEmbedder()
     assert rescue.build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path).startswith("built for gen_1")
@@ -104,7 +105,6 @@ def test_prune_keeps_the_active_and_the_rollback_target(tmp_path: Path, monkeypa
     from datetime import UTC, datetime, timedelta
     from types import SimpleNamespace
 
-    import recall.generations as generations
     from recall.generation_rescue import prune_superseded
     from recall.lineage import GenerationState
 
@@ -124,7 +124,7 @@ def test_prune_keeps_the_active_and_the_rollback_target(tmp_path: Path, monkeypa
         def rescue_prune_snapshot(self):  # noqa: ANN202
             return tuple(records), {"gen_active", "gen_prev"}, {"gen_collected"}
 
-    monkeypatch.setattr(generations, "GenerationManager", _Manager)
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _Manager)
     for name in ("gen_active.cal_1", "gen_old.cal_1", "gen_prev", "gen_ready.cal_1", "gen_failed.cal_1",
                  "gen_collected.cal_1", "gen_other_tenant.cal_1"):
         _publish(tmp_path / name, "cal_1")
@@ -146,7 +146,6 @@ def test_prune_removes_the_staging_left_by_a_killed_build(tmp_path: Path, monkey
     """
     from types import SimpleNamespace
 
-    import recall.generations as generations
     from recall.generation_rescue import prune_superseded
     from recall.lineage import GenerationState
 
@@ -161,7 +160,7 @@ def test_prune_removes_the_staging_left_by_a_killed_build(tmp_path: Path, monkey
             )
             return records, {"gen_active"}, set()
 
-    monkeypatch.setattr(generations, "GenerationManager", _Manager)
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _Manager)
     (tmp_path / ".gen_failed.cal_1.0123456789abcdef").mkdir()
     (tmp_path / ".gen_active.cal_1.fedcba9876543210").mkdir()
 
@@ -175,7 +174,6 @@ def test_prune_does_not_remove_staging_while_a_builder_holds_the_lock(tmp_path: 
     """STAKES-001. On 31e6841d, prune_superseded removed staging under a held build lock."""
     from types import SimpleNamespace
 
-    import recall.generations as generations
     from recall.generation_rescue import build_lock, prune_superseded
 
     manager = SimpleNamespace(
@@ -184,7 +182,7 @@ def test_prune_does_not_remove_staging_while_a_builder_holds_the_lock(tmp_path: 
         collected_generation_ids=lambda: {"gen_failed"},
         rescue_prune_snapshot=lambda: ((), set(), {"gen_failed"}),
     )
-    monkeypatch.setattr(generations, "GenerationManager", lambda *a, **k: manager)
+    monkeypatch.setattr(generation_repository, "GenerationRepository", lambda *a, **k: manager)
     stage = tmp_path / ".gen_failed.cal_1.0123456789abcdef"
     stage.mkdir()
     with build_lock(tmp_path, "gen_failed") as held:
@@ -200,7 +198,6 @@ def test_prune_enumerates_the_root_once_for_many_obsolete_generations(tmp_path: 
     import os
     from types import SimpleNamespace
 
-    import recall.generations as generations
     from recall.generation_rescue import prune_superseded
     from recall.lineage import GenerationState
 
@@ -214,7 +211,7 @@ def test_prune_enumerates_the_root_once_for_many_obsolete_generations(tmp_path: 
         SimpleNamespace(generation_id=rollback, state=GenerationState.RETIRED, retired_at=None),
     )
     manager = SimpleNamespace(rescue_prune_snapshot=lambda: (records, {active, rollback}, collected))
-    monkeypatch.setattr(generations, "GenerationManager", lambda *args, **kwargs: manager)
+    monkeypatch.setattr(generation_repository, "GenerationRepository", lambda *args, **kwargs: manager)
     remove = (obsolete, f"{obsolete}.cal_2", f".{obsolete}.0123456789abcdef",
               f".{obsolete}.legacy_cal_3.0123456789abcdef")
     keep = (active, f"{active}.cal_4", f".{active}.cal_4.0123456789abcdef", f"{rollback}.cal_5",
@@ -249,7 +246,6 @@ def test_prune_keeps_live_artifacts_that_also_match_a_collected_id(
     """A calibrated key can also be a different generation's literal legacy key."""
     from types import SimpleNamespace
 
-    import recall.generations as generations
     from recall.generation_rescue import build_artifact, build_lock, prune_superseded
     from recall.lineage import GenerationState
 
@@ -263,7 +259,7 @@ def test_prune_keeps_live_artifacts_that_also_match_a_collected_id(
     manager = SimpleNamespace(
         rescue_prune_snapshot=lambda: ((active,), {"gen_1"}, {"gen_1.cal_1", "gen_obsolete"}),
     )
-    monkeypatch.setattr(generations, "GenerationManager", lambda *args, **kwargs: manager)
+    monkeypatch.setattr(generation_repository, "GenerationRepository", lambda *args, **kwargs: manager)
 
     with build_lock(tmp_path, "gen_1") as held:
         assert held
@@ -279,7 +275,6 @@ def test_prune_preserves_the_rollback_pointer_after_a_clock_step(tmp_path: Path,
     from datetime import UTC, datetime
     from types import SimpleNamespace
 
-    import recall.generations as generations
     from recall.generation_rescue import prune_superseded
     from recall.lineage import GenerationState
 
@@ -299,6 +294,6 @@ def test_prune_preserves_the_rollback_pointer_after_a_clock_step(tmp_path: Path,
         collected_generation_ids=set,
         rescue_prune_snapshot=lambda: (records, {"gen_previous"}, set()),
     )
-    monkeypatch.setattr(generations, "GenerationManager", lambda *a, **k: manager)
+    monkeypatch.setattr(generation_repository, "GenerationRepository", lambda *a, **k: manager)
     prune_superseded("postgresql://x", "t", tmp_path)
     assert previous.is_dir(), "prune removed the actual rollback target"

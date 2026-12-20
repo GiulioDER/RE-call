@@ -10,14 +10,24 @@ from __future__ import annotations
 import json
 import math
 import os
-import re
 from collections.abc import Iterable, Mapping
-from contextvars import ContextVar, Token
+from contextvars import Token
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal, Protocol
-from urllib.parse import unquote, urlsplit
 
+from recall._env import (
+    activate_runtime_environment,
+    reset_runtime_environment,
+    runtime_environment as runtime_environment,
+)
+from recall.application.jira_config import (
+    jira_exact_id_base as jira_exact_id_base,
+    jira_exact_id_source_prefix as jira_exact_id_source_prefix,
+    jira_issue_source as jira_issue_source,
+    jira_link_follow_enabled as jira_link_follow_enabled,
+)
+from recall.evidence_tokenizer import query_aware_evidence_enabled as query_aware_evidence_enabled
 from recall.answer_provider import DEFAULT_ANSWER_CALLS_PER_MIN
 from recall.answerability import DEFAULT_CALLS_PER_MIN as DEFAULT_JUDGE_CALLS_PER_MIN
 from recall.answerability import answerability_mode, resolve_answerability_judge
@@ -43,6 +53,10 @@ from recall.constants import (
 from recall.paged_evidence import paged_evidence_mode
 from recall.federation import FederationConfig
 from recall.reasoning_expansion import DEFAULT_EXPANSION_CALLS_PER_MIN
+from recall.source_conditioning import (
+    DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY as DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY,
+    source_conditioning_shadow_policy as source_conditioning_shadow_policy,
+)
 from recall.trust_policy import TrustPolicy, dependency_mode_from_env
 from recall.vision_rerank import DEFAULT_CALLS_PER_MIN as DEFAULT_VISION_RERANK_CALLS_PER_MIN
 from recall.vision_rerank import vision_reranker_for
@@ -56,7 +70,6 @@ DEFAULT_MAX_TENANTS = 1000
 DEFAULT_READINESS_TENANT_PROBES = 3
 MAX_READINESS_TENANT_PROBES = 10
 DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
-DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY = "alpha008"
 
 #: Transport to serve. `stdio` is a private pipe between one client and this process: there is no
 #: network listener and no remote caller to authenticate, so auth is not required there. The HTTP
@@ -366,12 +379,6 @@ def _number_or_off(source: Mapping[str, str], name: str, default: float) -> None
     _number({name: raw}, name, default, minimum=0.0)
 
 
-def source_conditioning_shadow_policy(source: Mapping[str, str]) -> str:
-    """`RECALL_SOURCE_CONDITIONING_SHADOW_POLICY` stripped and lower cased; unset means alpha008."""
-    name = "RECALL_SOURCE_CONDITIONING_SHADOW_POLICY"
-    return source.get(name, DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY).strip().lower()
-
-
 def unserved_atomic_rescue_tenants(values: Mapping[str, str], served: Iterable[str]) -> list[str]:
     """The tenants `RECALL_ATOMIC_RESCUE_MODE_BY_TENANT` names that `served` does not, sorted.
 
@@ -379,66 +386,6 @@ def unserved_atomic_rescue_tenants(values: Mapping[str, str], served: Iterable[s
     leaves its tenant on the process mode with nothing else to say so.
     """
     return sorted(set(atomic_rescue_modes_by_tenant(values)) - set(served))
-
-
-def jira_exact_id_base(value: str) -> str:
-    """Validate the single configured Jira connector base, without resolving it."""
-    base = value.strip().removesuffix("/")
-    if base and (
-        not re.fullmatch(r"https://[a-z0-9]+(?:[.-][a-z0-9]+)+(?::[0-9]{1,5})?(?:/[A-Za-z0-9_-]+)*", base)
-        or "browse" in base.removeprefix("https://").split("/")[1:]
-    ):
-        raise ValueError("RECALL_JIRA_EXACT_ID_BASE_URL must be a canonical HTTPS Jira connector base")
-    return base
-
-
-def jira_exact_id_source_prefix(value: str) -> str:
-    """Validate the source URI directory used by a generation-backed Jira export."""
-    prefix = value.strip().rstrip("/")
-    if not prefix:
-        return ""
-    parsed = urlsplit(prefix)
-    path = unquote(parsed.path)
-    if (
-        not prefix.startswith(("file:///", "s3://")) or parsed.query or parsed.fragment
-        or (parsed.scheme == "file" and bool(parsed.netloc))
-        or (parsed.scheme == "s3" and not re.fullmatch(r"[a-z0-9.-]+", parsed.netloc))
-        or not path.lstrip("/") or not path.startswith("/")
-        or any(part in {".", ".."} for part in path.split("/"))
-        or any(char.isspace() for char in prefix)
-        or any(char in path for char in ("\\", "\0", "\r", "\n"))
-    ):
-        raise ValueError("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX must be a file or S3 directory URI")
-    return prefix
-
-
-def jira_issue_source(base: str, prefix: str, key: str) -> str:
-    """The stored source of one Jira issue: the export file under `prefix`, else its browse URL."""
-    return f"{prefix}/{key}.md" if prefix else f"{base}/browse/{key}"
-
-
-def jira_link_follow_enabled(value: str | None) -> bool:
-    """Parse `RECALL_JIRA_LINK_FOLLOW`; unset, empty or blank means off, else it must be on or off.
-
-    The one parser: startup validation calls it too, so a value the server starts with can never
-    be refused per request.
-    """
-    selected = (value or "").strip().casefold() or "off"
-    if selected not in {"off", "on"}:
-        raise ValueError("RECALL_JIRA_LINK_FOLLOW must be off or on")
-    return selected == "on"
-
-
-def query_aware_evidence_enabled(source: Mapping[str, str]) -> bool:
-    """Parse `RECALL_QUERY_AWARE_EVIDENCE`; unset, empty or blank means off, else on or off.
-
-    The one parser: startup validation calls it too, so a value the server starts with can never
-    be refused per request.
-    """
-    selected = (source.get("RECALL_QUERY_AWARE_EVIDENCE") or "").strip().casefold() or "off"
-    if selected not in {"off", "on"}:
-        raise ValueError("RECALL_QUERY_AWARE_EVIDENCE must be off or on")
-    return selected == "on"
 
 
 def _validate_feature_options(source: Mapping[str, str]) -> None:
@@ -458,7 +405,7 @@ def _validate_feature_options(source: Mapping[str, str]) -> None:
     resolve_answerability_judge(source)
     answerability_mode(source)
     vision_reranker_for(MULTIMODAL_TENANT, source, None)
-    from recall_mcp.textual_evidence import evidence_encoding, textual_packing_config
+    from recall.application.textual_evidence import evidence_encoding, textual_packing_config
 
     if textual_packing_config(source)[0] != "off":
         evidence_encoding()
@@ -500,7 +447,7 @@ def _validate_feature_options(source: Mapping[str, str]) -> None:
 
 def _validate_source_link_options(source: Mapping[str, str]) -> None:
     """Repair rules, Jira exact ids and links, graph precision and the dense search path."""
-    from recall_mcp.repair_rules import repair_rule_shadow_tenant
+    from recall.application.repair_rules import repair_rule_shadow_tenant
 
     repair_rule_shadow_tenant(source)
     jira_base = jira_exact_id_base(source.get("RECALL_JIRA_EXACT_ID_BASE_URL", ""))
@@ -511,7 +458,7 @@ def _validate_source_link_options(source: Mapping[str, str]) -> None:
         "RECALL_JIRA_NATIVE_LINKS_FILE", ""
     ).strip():
         raise ValueError("RECALL_JIRA_LINK_FOLLOW=on requires RECALL_JIRA_NATIVE_LINKS_FILE")
-    from recall_mcp.semantic_graph_cache import validate_graph_precision_environment
+    from recall.application.semantic_graph_cache import validate_graph_precision_environment
 
     validate_graph_precision_environment(source)
     # Likewise for the generation store's dense path: a bad value used to pass startup and then
@@ -527,7 +474,7 @@ def _validate_atomic_rescue_options(source: Mapping[str, str]) -> None:
     if atomic_mode not in _ATOMIC_RESCUE_MODES:
         raise ValueError("RECALL_ATOMIC_RESCUE_MODE must be off, shadow, or active")
     tenant_modes = atomic_rescue_modes_by_tenant(source)
-    from recall.compiled_graph.service import artifact_root, compiled_graph_mode
+    from recall.compiled_graph.serving import artifact_root, compiled_graph_mode
 
     # The request path's own parsers over the whole per-tenant map and the root, so a bad value
     # stops startup instead of failing every search.
@@ -606,11 +553,6 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
     _validate_source_link_options(source)
     _validate_atomic_rescue_options(source)
     _validate_numeric_limits(source)
-
-
-_RUNTIME_SETTINGS: ContextVar["Settings | None"] = ContextVar(
-    "recall_runtime_settings", default=None
-)
 
 
 class _SecretResolver(Protocol):
@@ -712,20 +654,14 @@ class Settings:
         )
 
 
-def activate_runtime_settings(settings: Settings) -> Token[Settings | None]:
-    """Make one immutable settings snapshot visible to nested MCP request code."""
-    return _RUNTIME_SETTINGS.set(settings)
+def activate_runtime_settings(settings: Settings) -> Token[Mapping[str, str] | None]:
+    """Bind the validated server environment for nested request code."""
+    return activate_runtime_environment(settings.env)
 
 
-def reset_runtime_settings(token: Token[Settings | None]) -> None:
-    """Restore the previous settings context after a server lifespan ends."""
-    _RUNTIME_SETTINGS.reset(token)
-
-
-def runtime_environment() -> Mapping[str, str]:
-    """Return the active server environment, falling back to the process environment for libraries."""
-    settings = _RUNTIME_SETTINGS.get()
-    return settings.env if settings is not None else os.environ
+def reset_runtime_settings(token: Token[Mapping[str, str] | None]) -> None:
+    """Restore the previous environment after a server lifespan ends."""
+    reset_runtime_environment(token)
 
 
 def bootstrap_settings(

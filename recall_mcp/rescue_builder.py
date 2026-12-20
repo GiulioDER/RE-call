@@ -27,7 +27,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from recall.generation_rescue import (
+from recall.generation_rescue_store import (
     artifact_manifest,
     artifact_serves,
     build_artifact,

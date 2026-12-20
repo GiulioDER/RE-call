@@ -128,6 +128,7 @@ def _args(command: str, **extra) -> argparse.Namespace:
 @pytest.fixture
 def doubles(monkeypatch):
     import recall.generation_store as generation_store
+    from recall.application import trusted_retrieval
     import recall_mcp.service as service
 
     repository = _Repository()
@@ -145,7 +146,7 @@ def doubles(monkeypatch):
 
     monkeypatch.setattr(generation_store, "GenerationStore", _Store)
     monkeypatch.setattr(service, "search_memory", search_memory)
-    monkeypatch.setattr(service, "_retrieve_trusted", retrieve_trusted)
+    monkeypatch.setattr(trusted_retrieval, "_retrieve_trusted", retrieve_trusted)
     monkeypatch.setattr(calibration_v2, "CalibrationRepository", lambda *a, **k: repository)
     monkeypatch.setattr(calibration_v2, "load_query_set", lambda _path: ([], "digest"))
     monkeypatch.setattr(calibration_cmd, "_make_embedder", lambda _name: _Embedder())

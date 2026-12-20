@@ -437,7 +437,7 @@ def test_source_projection_reuses_the_graph_lookups_for_one_read_view(
     numbered: LiteStore, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from recall.dashboard import lite_db
-    from recall.semantic_graph import SemanticMention
+    from recall.index_graph import SemanticMention
 
     dsn = "sqlite:///" + numbered.path.as_posix()
     with lite_db.connect(dsn) as conn:

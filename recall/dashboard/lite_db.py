@@ -38,7 +38,7 @@ from recall.stale_reports import STALE_REPORT_EVENT
 
 if TYPE_CHECKING:
     from recall.dashboard.corpus import DetailRelation
-    from recall.semantic_graph import SemanticGraphProjection
+    from recall.index_graph import SemanticGraphProjection
     from recall.supersession import SupersessionGraph
 
 

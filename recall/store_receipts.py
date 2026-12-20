@@ -22,14 +22,14 @@ from recall.chunk_records import (
     latest_chunk_records,
     sources_by_name,
 )
-from recall.fact_events import fact_erasure_lock
+from recall.fact_lock import fact_erasure_lock
 from recall.idempotency_receipts import (
     ANY_OPERATION,
     check_receipt_matches,
     check_result_size,
     receipt_key_hash,
 )
-from recall.lineage import canonical_sha256
+from recall.identity_json import canonical_sha256
 from recall.observability import get_logger
 from recall.types import Chunk
 

@@ -1,7 +1,7 @@
 """Compact semantic graph readiness reads."""
 
 from recall.generation_store import GenerationStore
-from recall.semantic_graph import read_graph_readiness
+from recall.index_graph import read_graph_readiness
 
 
 class _Result:

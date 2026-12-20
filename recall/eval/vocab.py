@@ -16,18 +16,7 @@ import re
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-#: Word pattern for vocabulary statistics. Underscores are kept inside words because identifiers
-#: (`signal_filter`, `close_all`) are exactly the kind of token this study is about.
-_WORD = re.compile(r"\w+", re.UNICODE)
-
-
-def word_tokens(texts: Iterable[str]) -> list[str]:
-    """Every lowercased word occurrence in `texts`, in order.
-
-    Case-folded because the embedders under study are uncased, so `RiskBook` and `riskbook` are
-    one vocabulary item to the model and must be one item here too.
-    """
-    return [m.group(0).lower() for text in texts for m in _WORD.finditer(text)]
+from recall.query_text import word_tokens as word_tokens
 
 
 def word_types(texts: Iterable[str]) -> set[str]:

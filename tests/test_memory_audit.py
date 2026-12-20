@@ -21,12 +21,12 @@ assertion named, then restored and seen green:
   ``audit["context"] == {...}`` equality; replacing ``source_diversity``'s ``else None`` with
   ``else 0.0`` fails ``assert 0.0 is None``.
 * ``test_recall_search_tool_serves_the_memory_audit_only_when_explained``: deleting the
-  ``details={"memory_audit": ...}`` argument from ``recall_mcp.retrieval.search_memory`` fails
+  ``details={"memory_audit": ...}`` argument from ``recall.application.retrieval.search_memory`` fails
   with ``KeyError: 'memory_audit'`` raised by the assertion's own lookup of
   ``explanation["details"]["memory_audit"]`` (details is ``{}``); changing ``if explain:`` there
   to ``if True:`` fails ``assert "explanation" not in plain``.
 * ``test_recall_evidence_tool_audits_the_bundle_selection``: passing ``context_chunk_ids=None``
-  in ``recall_mcp.retrieval.evidence_memory`` fails ``assert None == 1`` on
+  in ``recall.application.retrieval.evidence_memory`` fails ``assert None == 1`` on
   ``context["selected_count"]``; deleting its ``details=`` argument fails with
   ``KeyError: 'memory_audit'`` in the same lookup.
 """

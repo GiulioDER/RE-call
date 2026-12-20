@@ -55,7 +55,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from recall import eval_clock
 from recall.fact_events import canonical_json
 from recall.fact_projection import _as_utc, _holds, fact_conflict_key, fact_window
-from recall.provenance_json import decode_jsonb_value, encode_jsonb_value
+from recall.jsonb_values import decode_jsonb_value, encode_jsonb_value
 from recall.provenance_listing import predicate_cardinality
 from recall.schema import (
     FACT_OBSERVATION_APPEND_FUNCTION,

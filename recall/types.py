@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, get_args
 
-from recall.support import AnswerCheck, CalibrationCoverage, QuerySupport, answer_check
+from recall.support_model import AnswerCheck, CalibrationCoverage, QuerySupport, answer_check
 
 IMAGE_RECORD_TYPE = "image"
 
@@ -226,7 +226,7 @@ class AtomicFact:
     def from_payload(cls, payload: Mapping[str, Any]) -> "AtomicFact":
         if not isinstance(payload, Mapping):
             raise ValueError("structured fact must be an object")
-        from recall.provenance_json import decode_jsonb
+        from recall.jsonb_values import decode_jsonb
         payload = decode_jsonb(payload)
         return cls(
             namespace=payload.get("namespace", "memory"),
@@ -247,7 +247,7 @@ def authored_facts(raw: object) -> tuple[AtomicFact, ...]:
     bytes, such as an escaped lone surrogate, because no card, ledger event or graph node can hold a
     fact without an identity. One malformed fact must not fail the call that returns its chunk.
     """
-    from recall.fact_events import fact_identity
+    from recall.evidence_identity import fact_identity
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray)):
         return ()
     facts: list[AtomicFact] = []
@@ -320,7 +320,7 @@ class EvidenceCard:
         object.__setattr__(self, "indexed_at", indexed_at)
         if _invalid_validity_window(valid_from, valid_until):
             raise ValueError("evidence card validity window is invalid")
-        from recall.provenance_card_hash import card_payload, card_id_for_payload
+        from recall.evidence_identity import card_payload, card_id_for_payload
         expected = card_id_for_payload(card_payload(self))
         if not self.card_id:
             object.__setattr__(self, "card_id", expected)
@@ -328,7 +328,7 @@ class EvidenceCard:
             raise ValueError("evidence card id does not match its canonical content")
 
     def to_payload(self) -> dict[str, Any]:
-        from recall.provenance_card_hash import card_payload
+        from recall.evidence_identity import card_payload
         payload = card_payload(self)
         payload["card_id"] = self.card_id
         for key in ("valid_from", "valid_until", "first_indexed_at", "indexed_at"):

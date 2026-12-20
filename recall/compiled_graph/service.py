@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
 import shutil
 import sqlite3
 import time
@@ -27,14 +26,12 @@ from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Protocol
 
 import numpy as np
 
 from recall.compiled_graph.artifact import (
-    ArtifactUnconfigured,
     ArtifactDamaged,
-    CompiledGraphArtifact,
     CompiledGraphArtifactError,
     artifact_dir,
     artifact_sources,
@@ -54,25 +51,27 @@ from recall.compiled_graph.provider import (
     Transport,
     urllib_transport,
 )
-from recall._env import modes_by_tenant
-from recall.compiled_graph.records import prompt_digest
+from recall.compiled_graph.serving import (
+    MODE_BY_TENANT_ENV as MODE_BY_TENANT_ENV,
+    MODE_ENV as MODE_ENV,
+    MODES as MODES,
+    ROOT_ENV as ROOT_ENV,
+    Mode as Mode,
+    _compile_context,
+    _source_policy,
+    artifact_root as artifact_root,
+    clear_source_policy_cache,
+    compiled_graph_mode as compiled_graph_mode,
+    load_serving_artifact as load_serving_artifact,
+    serving_lineage as serving_lineage,
+    tenant_folder as tenant_folder,
+)
 from recall.embedding_core import Embedder
 from recall.errors import RecallError
-from recall.security_policy import (
-    SOURCE_POLICY_ENV,
-    AccessContext,
-    SourceSecurityPolicy,
-    access_context_from_environment,
-    load_source_policy,
-)
 from recall.types import Chunk
 
 _log = logging.getLogger("recall.compiled_graph")
 
-MODE_ENV = f"{ENV_PREFIX}_MODE"
-MODE_BY_TENANT_ENV = f"{ENV_PREFIX}_MODE_BY_TENANT"
-ROOT_ENV = f"{ENV_PREFIX}_ARTIFACT_ROOT"
-MODES = ("off", "shadow", "active")
 CACHE_NAME = "compile-cache.sqlite"
 BACKOFF_NAME = "credit-backoff"
 EPOCH_NAME = "erasure-epoch"
@@ -93,43 +92,6 @@ class CompiledGraphErasureIncomplete(OSError, RecallError):
     def __init__(self, message: str, unreached: list[str]) -> None:
         super().__init__(message)
         self.unreached = unreached
-
-Mode = Literal["off", "shadow", "active"]
-
-
-def _parse_mode(value: str, variable: str) -> Mode:
-    mode = value.strip().lower() or "off"
-    if mode not in MODES:
-        raise ValueError(f"{variable} must be one of {', '.join(MODES)}, not {value!r}")
-    return mode  # type: ignore[return-value]  # narrowed by the membership check above
-
-
-def compiled_graph_mode(env: Mapping[str, str], tenant: str | None) -> Mode:
-    """The mode for ``tenant``: its entry in the per-tenant map, else the global mode.
-
-    The whole map is parsed, so a malformed entry (``memory=off``) raises instead of leaving that
-    tenant on the global mode, which may be ``active``. The MCP server refuses such a value at
-    startup (``recall_mcp.settings``).
-    """
-    by_tenant = modes_by_tenant(env, MODE_BY_TENANT_ENV, MODES)
-    chosen = by_tenant.get(tenant) if tenant is not None else None
-    return _parse_mode(chosen if chosen is not None else env.get(MODE_ENV, ""), MODE_ENV)
-
-
-def artifact_root(env: Mapping[str, str]) -> Path | None:
-    """The configured root; refuses a relative one, which each process would resolve differently."""
-    value = env.get(ROOT_ENV, "").strip()
-    if not value:
-        return None
-    root = Path(value).expanduser()
-    if not root.is_absolute():
-        raise CompiledGraphConfigError(f"{ROOT_ENV} must be an absolute path, not {value!r}")
-    return root
-
-
-def tenant_folder(root: Path, tenant: str) -> Path:
-    return root / f"tenant-{hashlib.sha256(tenant.encode('utf-8')).hexdigest()[:16]}"
-
 
 def _publish_lock(folder: Path) -> AbstractContextManager[None]:
     """The lock under which a build publishes or caches and a forget erases, per tenant folder.
@@ -224,38 +186,6 @@ def _prune_superseded(folder: Path, owner: str, keep: Path, serving: Mapping[str
             _log.warning("a superseded compiled graph artifact was not removed: %s", exc)
 
 
-def serving_lineage(
-    tenant: str, binding: Mapping[str, str], embedder: Embedder, env: Mapping[str, str]
-) -> dict[str, str] | None:
-    """The lineage a search of this corpus loads; None without a generation or a model.
-
-    With a source policy configured it names the policy's digest, so a policy change builds a new
-    artifact and a search under another policy loads none; an unreadable policy raises
-    ``ArtifactUnconfigured``.
-    """
-    from recall.embeddings import embedding_profile_id
-
-    generation, model = binding.get("generation_id"), env.get(f"{ENV_PREFIX}_MODEL", "").strip()
-    if not generation or not model:
-        return None
-    lineage = {
-        "tenant": tenant,
-        "generation": str(generation),
-        "corpus": str(binding.get("corpus_fingerprint", "")),
-        "embedder": embedding_profile_id(embedder),
-        "model": model,
-        "prompt": prompt_digest(),
-    }
-    policy = _source_policy(env)
-    if policy is not None:
-        context = _compile_context(tenant, env)
-        lineage["policy"] = policy.digest
-        # What else decides `_admitted`, so changing it builds again instead of finding the
-        # artifact of the old decisions in force.
-        lineage["compile_context"] = f"{context.principal}|{context.clearance}|{int(context.egress_allowed)}"
-    return lineage
-
-
 def body_from_chunks(chunks: Iterable[Chunk]) -> str:
     """The source text as its chunk offsets index it: each run of each chunk at its own start
     (`recall.compiled_graph.promotion.placements`).
@@ -282,40 +212,6 @@ def _skipped_without_offsets(count: int) -> str:
     if not count:
         return ""
     return f", {count} source(s) skipped because no chunk carries usable character offsets"
-
-
-#: The last policy file read, keyed on its path, mtime and size: a search reads the lineage on
-#: every query, and the policy is part of it.
-_POLICY_MEMO: dict[tuple[str, int, int], SourceSecurityPolicy] = {}
-
-
-def _source_policy(env: Mapping[str, str]) -> SourceSecurityPolicy | None:
-    """The configured source policy, None without one; an unreadable one is ``ArtifactUnconfigured``,
-    which a build reports and a search skips the graph on."""
-    path = env.get(SOURCE_POLICY_ENV, "").strip()
-    if not path:
-        return None
-    try:
-        stat = os.stat(path)
-        key = (path, stat.st_mtime_ns, stat.st_size)
-        policy = _POLICY_MEMO.get(key)
-        if policy is None:
-            policy = load_source_policy(dict(env))
-            assert policy is not None
-            _POLICY_MEMO.clear()
-            _POLICY_MEMO[key] = policy
-    except (OSError, ValueError) as exc:
-        raise ArtifactUnconfigured(f"the source policy could not be read: {exc}") from exc
-    return policy
-
-
-def _compile_context(tenant: str, env: Mapping[str, str]) -> AccessContext:
-    """The operator context a source is admitted for compile under; an invalid one is
-    ``ArtifactUnconfigured``, as an unreadable policy is."""
-    try:
-        return access_context_from_environment(tenant, dict(env), purpose="compile")
-    except ValueError as exc:
-        raise ArtifactUnconfigured(f"the compile access context is invalid: {exc}") from exc
 
 
 def _admitted(chunks: Iterable[Chunk], tenant: str, env: Mapping[str, str]) -> tuple[list[Chunk], int]:
@@ -386,7 +282,7 @@ def ensure_compiled_graph(
             return f"compiled graph not built: {ROOT_ENV} is not set"
         # A build decides what leaves the host, so it reads the policy file itself: the memo keys
         # on mtime and size, which a same-size rewrite within one mtime tick leaves unchanged.
-        _POLICY_MEMO.clear()
+        clear_source_policy_cache()
         lineage = serving_lineage(tenant, binding, embedder, env)
         if lineage is None:
             return f"compiled graph not built: {ENV_PREFIX}_MODEL and a generation are required"
@@ -539,19 +435,6 @@ def _erase_folder(folder: Path, wanted: set[str], failures: list[str]) -> int:
     return removed
 
 
-def load_serving_artifact(
-    tenant: str, binding: Mapping[str, str], embedder: Embedder, env: Mapping[str, str]
-) -> CompiledGraphArtifact:
-    """The artifact a search of this corpus serves; raises a ``CompiledGraphArtifactError``."""
-    lineage = serving_lineage(tenant, binding, embedder, env)
-    root = artifact_root(env)
-    if lineage is None or root is None:
-        raise ArtifactUnconfigured(
-            f"a search needs a generation, {ENV_PREFIX}_MODEL and {ROOT_ENV} to load the graph"
-        )
-    return load_artifact(tenant_folder(root, tenant), lineage)
-
-
 class ServingStore(Protocol):
     """What ``LiteStore`` and ``GenerationStore`` both offer a build."""
 
@@ -631,7 +514,7 @@ def estimate_compile(
     root = artifact_root(env)
     if root is None:
         return f"compiled graph: {ROOT_ENV} is not set"
-    _POLICY_MEMO.clear()
+    clear_source_policy_cache()
     config = ProviderConfig.from_env(env)
     budget = Budget.from_env(env)
     cache = CompileCache(tenant_folder(root, tenant) / CACHE_NAME)

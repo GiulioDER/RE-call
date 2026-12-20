@@ -43,7 +43,7 @@ from recall.provenance_controller import (
     ProvenanceController,
 )
 from recall.types import AtomicFact
-from recall_mcp.provenance import current_facts_memory
+from recall.application.provenance import current_facts_memory
 from tests.fact_fixtures import COFFEE, NOW, TEA, evidence_card
 from tests.test_lite_calibration import DIM, ContentWordEmbedder, _write_memos
 

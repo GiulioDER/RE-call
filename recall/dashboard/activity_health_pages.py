@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlencode
 
 from recall.dashboard import db as dbq
-from recall.dashboard import edit, triage
+from recall.dashboard import triage
+from recall.application import memo_edit as edit
 from recall.dashboard.db import DashboardDB
 from recall.dashboard.response import Response, _e, highlight
 

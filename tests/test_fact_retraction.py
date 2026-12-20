@@ -39,7 +39,7 @@ from recall.provenance_controller import (
     ProvenanceController,
 )
 from recall.types import AtomicFact, Chunk
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.fact_fixtures import COFFEE, NOW, TEA, evidence_card
 
 DIM = 8

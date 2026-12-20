@@ -23,7 +23,7 @@ from recall.index import Chunker, Indexer, IndexStats, ShadowIndexTarget, candid
 from recall.observability import get_logger
 from recall.runtime_route import RouteConfigurationError, resolve_runtime_route
 from recall.security_policy import AccessContext, SourceSecurityPolicy
-from recall_mcp.models import IndexResult
+from recall.application.models import IndexResult
 from recall_mcp.settings import runtime_environment
 
 if TYPE_CHECKING:
@@ -442,7 +442,7 @@ def _index_receipt(
         )
     elif upkeep is not None and upkeep.atomic is not None:
         message += f" Atomic rescue: {upkeep.atomic.reason}."
-    from recall_mcp.lifecycle import ambiguous_references
+    from recall.memory_lifecycle import ambiguous_references
 
     # What search will resolve to no memo, said while the writer is still here to fix it. Advisory:
     # the index has committed by now, so a failure to check must not report the write as failed.

@@ -26,7 +26,7 @@ def test_no_reranker_unless_asked():
 @pytest.mark.parametrize("ambient", [None, "ambient-key"])
 def test_voyage_reranker_uses_the_settings_snapshot_key(monkeypatch, ambient):
     """ENV-001: baseline 61b428432 either raises or retains the ambient key."""
-    from recall_mcp import factories
+    from recall import model_factories as factories
 
     if ambient is None:
         monkeypatch.delenv("VOYAGE_API_KEY", raising=False)
@@ -169,7 +169,7 @@ def test_code_profile_defaults_empty_legacy_settings(monkeypatch, settings, entr
     """
     from types import SimpleNamespace
 
-    from recall_mcp.retrieval import startup_retrieval_profile
+    from recall.application.retrieval import startup_retrieval_profile
 
     monkeypatch.setattr("recall.rerank.QwenYesNoReranker", lambda **kwargs: SimpleNamespace(**kwargs))
     env = {"RECALL_RETRIEVAL_PROFILE": "code", "RECALL_ACCEPT_REMOTE_MODEL_CODE": "1"}

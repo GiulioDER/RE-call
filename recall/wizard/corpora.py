@@ -56,7 +56,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, get_args
 
-from recall.generation_build import BuildRequest
+from recall.application.generation_build import BuildRequest
 from recall.index import ChunkerKind
 from recall.lint import DEFAULT_GLOB
 from recall.trust_policy import TrustMode

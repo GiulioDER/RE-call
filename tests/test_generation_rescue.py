@@ -42,7 +42,7 @@ def test_the_rescue_is_built_after_publish_and_before_promote(tmp_path: Path, mo
 
     Red proof: red_proofs.toml#promotion-promotes-without-building
     """
-    import recall.generation_rescue as generation_rescue
+    from recall.application import generation_artifacts as generation_rescue
     from recall.wizard.corpora import docs_corpus
     from recall.wizard.pipeline import run_corpus
 
@@ -71,7 +71,7 @@ def test_a_failed_rescue_build_refuses_the_promotion_and_reclaims(tmp_path: Path
 
     Red proof: red_proofs.toml#promotion-refuses-nothing-without-building
     """
-    import recall.generation_rescue as generation_rescue
+    from recall.application import generation_artifacts as generation_rescue
     from recall.wizard.corpora import docs_corpus
     from recall.wizard.pipeline import run_corpus
 
@@ -98,7 +98,7 @@ def test_a_failed_rescue_build_refuses_the_promotion_and_reclaims(tmp_path: Path
 
 def test_an_uncertified_generation_builds_no_rescue(tmp_path: Path, monkeypatch) -> None:
     """Nothing serves it, and the builder refuses a generation without a certified calibration."""
-    import recall.generation_rescue as generation_rescue
+    from recall.application import generation_artifacts as generation_rescue
     from recall.wizard.corpora import docs_corpus
     from recall.wizard.pipeline import run_corpus
 
@@ -273,7 +273,7 @@ def test_wizard_writes_the_shared_rescue_policy_default(monkeypatch: pytest.Monk
     """The wizard registers the same default it uses for activation.
     red_proofs.toml#wizard-shares-the-rescue-policy-default.
     """
-    from recall import atomic_rescue
+    from recall import atomic_artifact as atomic_rescue
     from recall.lite.atomic import MODE_ENV, WHEN_MISSING_ENV
     from recall.wizard.headless import _with_rescue
     from recall.wizard.pipeline import CorpusOutcome
@@ -439,7 +439,7 @@ def test_the_cli_builds_before_it_serves_and_refuses_when_it_cannot(
     Red proof: red_proofs.toml#promotion-refuses-nothing-without-building
     Red proof: red_proofs.toml#rollback-restores-without-building
     """
-    import recall.generation_rescue as rescue
+    from recall.application import generation_artifacts as rescue
     import recall.generations as generations
     from recall.cli_commands.generation_cmd import _cmd_generation
 
@@ -469,7 +469,7 @@ def test_publishing_a_calibration_rebuilds_the_rescue(monkeypatch) -> None:
     """
     import recall.calibration_v2 as calibration
     import recall.drift as drift
-    import recall.generation_rescue as rescue
+    from recall.application import generation_artifacts as rescue
     from recall.cli_commands.calibration_cmd import _cmd_calibration
 
     monkeypatch.setattr(calibration, "CalibrationRepository", lambda dsn, tenant: object())
@@ -490,7 +490,7 @@ def test_publishing_a_calibration_rebuilds_the_rescue(monkeypatch) -> None:
 def test_a_rebuild_after_publish_that_fails_is_reported_not_raised(monkeypatch) -> None:
     """The publication has happened; the operator is told how to retry rather than handed a traceback
     that reads as a failed publish. RP-18: narrowing the `except` in `after_publish` to `KeyError` made this fail: the error escaped."""
-    import recall.generation_rescue as rescue
+    from recall.application import generation_artifacts as rescue
 
     def ensure(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
         raise AtomicRescueArtifactError("the root is full")
@@ -506,7 +506,7 @@ def test_a_rebuild_after_publish_that_fails_is_reported_not_raised(monkeypatch) 
 ])
 def test_calibration_rebuild_warning_matches_the_missing_rescue_policy(monkeypatch, policy: str, consequence: str) -> None:
     """DOC-001. A desktop host previously printed the refusal warning under skip."""
-    from recall import generation_rescue
+    from recall.application import generation_artifacts as generation_rescue
 
     def fail(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
         raise AtomicRescueArtifactError("the root is full")
@@ -950,12 +950,12 @@ def test_a_certified_rollback_to_a_generation_without_its_artifact_is_refused(re
 @requires_db
 def test_a_postgres_forget_erases_what_the_rescue_keeps(rescue_tenant, tmp_path: Path, monkeypatch) -> None:
     """RP-13 (CI): deleting the `GenerationStore` branch of the rescue erasure in
-    `recall_mcp.lifecycle._forget_memory_unlocked` made this fail: the artifact naming the
+    `recall.memory_lifecycle._forget_memory_unlocked` made this fail: the artifact naming the
     forgotten memo, and its view vectors, stayed under the root."""
     from recall.atomic_view_store import AtomicViewStore
     from recall.generation_rescue import build_artifact
     from recall.generation_store import GenerationStore
-    from recall_mcp.lifecycle import forget_memory
+    from recall.memory_lifecycle import forget_memory
     from tests.test_calibration_carry_forward import _CarryEmbedder
 
     tenant, manager = rescue_tenant
@@ -980,7 +980,7 @@ def test_a_postgres_forget_erases_what_the_rescue_keeps(rescue_tenant, tmp_path:
 def test_a_desktop_upload_whose_rescue_cannot_be_built_is_not_activated(tmp_path: Path, monkeypatch) -> None:
     """RP-14 (CI): deleting the `ensure_for_promotion` call in `generation_ingest` made this fail:
     the upload returned normally, its generation built without an artifact."""
-    import recall.generation_rescue as rescue
+    from recall.application import generation_artifacts as rescue
     import recall_mcp.desktop_ingest as desktop
     from recall.embeddings import HOSTED_UNVERIFIED_DIGEST, EmbeddingProfile
     from recall.store import PgVectorStore
@@ -1088,7 +1088,7 @@ def test_a_rollback_whose_target_moved_during_its_build_is_refused(rescue_tenant
     Red against 6fa3c8306 (the pre-fix rollback): the rollback activated the second generation,
     whose artifact was never built.
     """
-    import recall.generation_rescue as rescue
+    from recall.application import generation_artifacts as rescue
     from recall.cli_commands.generation_cmd import _cmd_generation
     from tests.test_calibration_carry_forward import _CarryEmbedder
 
@@ -1180,7 +1180,7 @@ def test_collection_after_forget_does_not_leave_reinserted_rescue_views(
     from recall.generation_rescue import build_artifact
     from recall.generation_store import GenerationStore
     from recall.generation_types import NoActiveGeneration
-    from recall_mcp.lifecycle import forget_memory
+    from recall.memory_lifecycle import forget_memory
     from tests.test_calibration_carry_forward import _CarryEmbedder
 
     tenant, manager = rescue_tenant

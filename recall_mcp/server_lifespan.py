@@ -24,7 +24,7 @@ from recall.proof_provider import resolve_proof_provider
 from recall.evidence import AnswerProfile
 from recall.control_plane import ControlPlane
 from recall.embeddings import Embedder, embedding_profile_id
-from recall.readiness import check_enterprise_readiness
+from recall.application.readiness import check_enterprise_readiness
 from recall._env import refuse_removed_entailment, truthy
 from recall.runtime_route import RuntimeRoute, resolve_runtime_route
 from recall.retrieval_plan import RetrievalPlanResolver
@@ -33,7 +33,7 @@ from recall.security_policy import SourceSecurityPolicy, load_source_policy
 from recall.backends import is_lite_dsn, lite_route_refusal, open_legacy_store
 from recall.lite.refresh import refresh_access_context
 from recall_mcp.lite_refresh import LiteAutoRefresher
-from recall_mcp.repair_rules import repair_rule_shadow_warnings
+from recall.application.repair_rules import repair_rule_shadow_warnings
 from recall_mcp.rescue_builder import RescueBuilder
 from recall.store import DEFAULT_TABLE, PgVectorStore, redacted_dsn
 from recall_mcp.limits import AsyncRateLimiter, async_limiter_from_env
@@ -45,9 +45,9 @@ from recall_mcp.settings import (
     reset_runtime_settings,
     unserved_atomic_rescue_tenants,
 )
-from recall_mcp.textual_evidence import textual_packing_warnings
-from recall_mcp.factories import make_embedder
-from recall_mcp.retrieval import startup_retrieval_profile
+from recall.application.textual_evidence import textual_packing_warnings
+from recall.model_factories import make_embedder
+from recall.application.retrieval import startup_retrieval_profile
 from recall.profiles import RetrievalProfile
 from recall_mcp.stores import StoreRegistry
 from recall_mcp.translation import provider_from_env

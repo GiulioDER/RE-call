@@ -13,8 +13,9 @@ from typing import Any
 from recall.observability import PerformanceTrace
 from recall.trust_policy import TrustPolicy
 from recall.types import RetrievalDiagnostics, StalenessReport, TrustedResult
-from recall_mcp import reasoning_diagnostics, reasoning_engine, service
-from recall_mcp import retrieval as retrieval_module
+from recall.application import reasoning_diagnostics, reasoning_engine
+from recall_mcp import service
+from recall.application import retrieval as retrieval_module
 from recall_mcp.settings import ENVIRONMENT_SCHEMA, render_env_example
 
 NOW = datetime(2026, 12, 9, tzinfo=UTC)

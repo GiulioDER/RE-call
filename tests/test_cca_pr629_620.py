@@ -25,14 +25,14 @@ from recall.query_class import (
     MULTI_HOP_GRAPH_BUDGET,
     TEMPORAL_GRAPH_BUDGET,
 )
-from recall.semantic_graph import SemanticEntity, SemanticGraphProjection, SemanticRelation
+from recall.index_graph import SemanticEntity, SemanticGraphProjection, SemanticRelation
 from recall.trust_policy import TrustPolicy
 from recall.types import Chunk, RetrievalResult, ScoredChunk, StalenessReport
-from recall_mcp import reasoning_engine
-from recall_mcp import retrieval as retrieval_module
-from recall_mcp import semantic_graph_cache
+from recall.application import reasoning_engine
+from recall.application import retrieval as retrieval_module
+from recall.application import semantic_graph_cache
 from recall_mcp import service
-from recall_mcp.graph_expansion import GRAPH_FIRST_SEED_K
+from recall.application.graph_expansion import GRAPH_FIRST_SEED_K
 from tests.server_modules import setattr_on_server
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,7 +112,7 @@ def test_perf002_adjacency_cache_hit_does_not_walk_every_relation() -> None:
     """PERF-002. Invariant: a repeat request for one loaded graph reuses its adjacency in O(1).
 
     Defect caught: the cache key embedded a tuple of every relation, built and hashed per request.
-    Production line: the key in `recall_mcp.semantic_graph_cache._semantic_graph_indexes`.
+    Production line: the key in `recall.application.semantic_graph_cache._semantic_graph_indexes`.
     """
 
     class CountingRelations(tuple):
@@ -267,7 +267,7 @@ def test_stakes001_source_scoped_reasoning_admits_no_cross_source_neighbour(monk
     Defect caught: graph first expansion ran over the whole store's semantic graph with no source
     filter, so a cross source neighbour entered the trusted context of a source scoped query.
     Production line: the candidate filter in `graph_first_transform`,
-    `recall_mcp.reasoning_engine._execute_reasoning_query`.
+    `recall.application.reasoning_engine._execute_reasoning_query`.
     """
 
     @dataclass(frozen=True)

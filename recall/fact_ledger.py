@@ -21,7 +21,7 @@ from uuid import uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
-from recall.fact_events import fact_erasure_lock as fact_erasure_lock
+from recall.fact_lock import fact_erasure_lock as fact_erasure_lock
 from recall.fact_ledger_local import (
     SQLITE_FACT_LEDGER_DDL as SQLITE_FACT_LEDGER_DDL,
     SQLITE_FACT_LEDGER_TRIGGERS as SQLITE_FACT_LEDGER_TRIGGERS,
@@ -77,7 +77,7 @@ from recall.provenance_controller import (
     fact_identity,
 )
 from recall.schema import FACT_LEDGER_APPEND_FUNCTION, FACT_MATERIALIZATION_APPEND_FUNCTION
-from recall.provenance_json import encode_jsonb
+from recall.jsonb_values import encode_jsonb
 from recall.provenance_ledger import check_claim_limit
 from recall.types import AtomicFact, EvidenceCard
 
@@ -224,14 +224,43 @@ def lock_fact_request(conn: psycopg.Connection, tenant_id: str, request_id: str)
     wait_for_xact_lock(conn, fact_request_lock(tenant_id, request_id))
 
 
+# Each statement has its own timeout. Bound the work it replaces from the serial path.
+_FACT_LOCK_BATCH = 64
+_TRY_FACT_LOCK_PREFIX = """
+    WITH RECURSIVE names(lock_names) AS (VALUES (%s::text[])),
+    attempted(key_index, locked) AS (
+        VALUES (0, true)
+        UNION ALL
+        SELECT key_index + 1,
+               pg_try_advisory_xact_lock(hashtextextended(lock_names[key_index + 1], 0))
+        FROM attempted CROSS JOIN names
+        WHERE locked AND key_index < cardinality(lock_names)
+    )
+    SELECT max(key_index) FILTER (WHERE locked) FROM attempted
+"""
+
+
 def lock_fact_keys(conn: psycopg.Connection, tenant_id: str, keys: Sequence[str]) -> None:
     """Take the transaction's advisory lock on each conflict key in `keys`, in sorted order.
 
     One definition for the ledger's writers, forget's retraction and withdrawal, the redactor and
     the current-facts tables: they exclude each other only while they lock the same strings.
+    The nonblocking batch only tries the next lock after the previous one succeeds.
     """
-    for key in sorted(set(keys)):
-        wait_for_xact_lock(conn, fact_key_lock(tenant_id, key))
+    names = [fact_key_lock(tenant_id, key) for key in sorted(set(keys))]
+    for start in range(0, len(names), _FACT_LOCK_BATCH):
+        pending = names[start : start + _FACT_LOCK_BATCH]
+        while pending:
+            if len(pending) == 1:
+                wait_for_xact_lock(conn, pending[0])
+                break
+            row = conn.execute(_TRY_FACT_LOCK_PREFIX, (pending,)).fetchone()
+            assert row is not None
+            acquired = row[0]
+            if acquired == len(pending):
+                break
+            wait_for_xact_lock(conn, pending[acquired])
+            pending = pending[acquired + 1 :]
 
 #: The writer `recall_forget` records on the retractions it appends.
 RETRACTION_WRITER = "recall_forget"
@@ -327,7 +356,7 @@ class PostgresFactLedger:
 
         An application (`ProvenanceController.apply_fact`, and the stated reconcile in
         `recall.stated_facts`; `apply_stated` itself takes none, because its caller holds it)
-        holds it shared from its card checks to its append; a forget or withdraw (`recall_mcp.lifecycle`) holds it
+        holds it shared from its card checks to its append; a forget or withdraw (`recall.memory_lifecycle`) holds it
         exclusively from its plan to its redaction. So a forget either sees an assertion in its
         plan or runs first, and the application then finds the memo gone. Without it an
         assertion checked before a forget deleted its memo was appended after the forget's

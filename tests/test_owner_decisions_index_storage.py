@@ -19,8 +19,8 @@ import pytest
 
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
-from recall.semantic_graph import SemanticRelation, build_semantic_graph
-from recall.semantic_graph._store import write_semantic_graph
+from recall.index_graph import SemanticRelation, build_semantic_graph
+from recall.index_graph._store import write_semantic_graph
 from recall.types import Chunk
 
 

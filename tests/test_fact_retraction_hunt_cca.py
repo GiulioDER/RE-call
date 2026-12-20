@@ -28,7 +28,7 @@ from recall.provenance_controller import (
     ProvenanceController,
 )
 from recall.types import Chunk
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.fact_fixtures import NOW, evidence_card
 from tests.test_fact_retraction import DIM, DOOR, current
 
@@ -50,7 +50,7 @@ def test_fact_write_siblings_bind_controller_database(
 ) -> None:
     """red_proofs.toml#provenance-erase-binds-controller-database"""
     from recall import fact_ledger, fact_redaction, fact_retraction, store as store_module
-    from recall.generation_retention import GenerationRetentionMixin
+    from recall.application.generation_facts import GenerationFactReconciliation
 
     serving = "postgresql://serving@localhost:5432/selected"
     other_target = "postgresql://controller@localhost:5432/elsewhere"
@@ -63,10 +63,6 @@ def test_fact_write_siblings_bind_controller_database(
     class StoreStub:
         dsn = serving
         tenant = "tenant-a"
-
-    class RetentionStub(GenerationRetentionMixin):
-        _dsn = serving
-        tenant_id = "tenant-a"
 
     def build_stub(dsn: str, *, tenant_id: str, card_dsn: str | None = None) -> SimpleNamespace:
         constructed.append((dsn, tenant_id, card_dsn))
@@ -83,7 +79,7 @@ def test_fact_write_siblings_bind_controller_database(
         elif entry_point == "ledger":
             fact_retraction.fact_ledger_for(StoreStub(), env)
         else:
-            assert RetentionStub().retract_collected_facts(env=env) == 0
+            assert GenerationFactReconciliation(serving, "tenant-a").retract_collected_facts(env=env) == 0
 
     with pytest.raises(ValueError, match="RECALL_FACT_WRITE_DSN"):
         invoke(other_target)
@@ -623,13 +619,15 @@ def test_controller_requires_public_fact_relations(monkeypatch):
 def test_prune_validates_controller_before_erasing_request_journal(tmp_path, monkeypatch):
     """red_proofs.toml#prune-validates-controller-before-journal"""
     from recall import fact_retraction, store as store_module
-    from recall.index_pruning import _IndexPruning
+    from recall.application.index_pruning import _IndexPruning
     from recall.lite import assistant_memos
 
     class StoreStub:
         pass
 
     pruner = _IndexPruning()
+    pruner._allow_prune = False
+    pruner._max_prune_fraction = 0.5
     pruner._store = StoreStub()
     pruner._env = {}
     journal_writes = []

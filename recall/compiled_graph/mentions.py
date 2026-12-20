@@ -6,7 +6,7 @@ linked chunk whose own text holds it, but only onto an entity the authored graph
 (matched by normalized name, never an ambiguous one): a new entity would have no relation to walk.
 Mentions are merged at load time, so the stored graph and its validation never change. They only
 add the chunks a neighbor reaches: seeds, hub counts and the candidate budget's order stay authored
-(``recall_mcp.graph_expansion._admit_relations``). Every chunk that expansion reaches only through
+(``recall.application.graph_expansion._admit_relations``). Every chunk that expansion reaches only through
 such a mention is labelled ``llm_compiled`` on its hit.
 """
 
@@ -21,7 +21,7 @@ from dataclasses import replace
 from typing import TypeVar
 
 from recall.compiled_graph.artifact import CompiledGraphArtifact, CompiledGraphArtifactError, artifact_dir
-from recall.compiled_graph.service import (
+from recall.compiled_graph.serving import (
     artifact_root,
     compiled_graph_mode,
     load_serving_artifact,
@@ -29,7 +29,7 @@ from recall.compiled_graph.service import (
     tenant_folder,
 )
 from recall.embedding_core import Embedder
-from recall.semantic_graph import (
+from recall.index_graph import (
     SemanticGraphProjection,
     SemanticMention,
     normalize_entity_name,

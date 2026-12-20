@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from recall.dashboard.edit import history
-from recall.dashboard.review import memo_files
+from recall.application.memo_edit import history
+from recall.application.memo_review import memo_files
 from recall.rewrite import default_ledger_path
 from recall.stale_reports import default_queue_path
 

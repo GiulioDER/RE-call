@@ -23,7 +23,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-import recall_mcp.provenance as provenance
+import recall.application.provenance as provenance
 from recall.fact_retraction import _settled
 from recall.generation_store import GenerationStore
 

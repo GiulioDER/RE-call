@@ -525,18 +525,18 @@ def test_scopes_follows_the_runtime_route_not_the_environment_name(
 
 
 # ----------------------------------------------------------------------------------------------
-# PERF-002: the most common commands do not load the MCP lifecycle module at startup
+# PERF-002: the most common commands do not load the memory lifecycle module at startup
 # ----------------------------------------------------------------------------------------------
 
 
 def test_loading_the_index_and_search_commands_does_not_load_the_mcp_lifecycle_module() -> None:
     """PERF-002. Invariant: importing `recall.cli_commands.index_search` (what `recall index` and
-    `recall search` load) does not import `recall_mcp.lifecycle`, which only forget and withdraw
+    `recall search` load) does not import `recall.memory_lifecycle`, which only forget and withdraw
     use and which drags in pydantic. Failure caught: a module-level import charged every index and
     search about half a second. Target: `index_search` module imports."""
     probe = (
         "import sys, recall.cli_commands.index_cmd, recall.cli_commands.search_cmd; "
-        "print('recall_mcp.lifecycle' in sys.modules)"
+        "print('recall.memory_lifecycle' in sys.modules)"
     )
     out = subprocess.run(
         [sys.executable, "-c", probe], capture_output=True, text=True, check=True, timeout=120

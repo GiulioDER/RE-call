@@ -22,7 +22,7 @@ def _offline(monkeypatch: pytest.MonkeyPatch) -> None:
 def without_lite_calibration(output: str) -> str:
     """`output` without the calibration a lite forget or withdraw reports after its erasure.
 
-    Only a lite store refits after an erasure (`recall_mcp.lifecycle._after_lite_erasure`), so a
+    Only a lite store refits after an erasure (`recall.memory_lifecycle._after_lite_erasure`), so a
     comparison of the erasure report on PostgreSQL and lite leaves that one sentence out.
     """
     return re.sub(r" Calibration: [^\n]*", "", output)

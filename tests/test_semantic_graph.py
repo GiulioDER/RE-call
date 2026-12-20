@@ -1,5 +1,5 @@
-from recall_mcp import graph_projection as _s5b_graph_projection
-from recall_mcp import retrieval as _s5b_retrieval
+from recall.application import graph_projection as _s5b_graph_projection
+from recall.application import retrieval as _s5b_retrieval
 import hashlib
 from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, datetime, timedelta
@@ -8,7 +8,7 @@ import pytest
 
 from recall.calibration import Calibration
 from recall.evidence import EvidencePolicy
-from recall.semantic_graph import (
+from recall.index_graph import (
     SemanticRelation,
     build_semantic_graph,
     normalize_entity_name,
@@ -1264,7 +1264,7 @@ def test_temporal_and_supersession_neighbors_are_filtered_before_budget():
     assert dict(result.admission_rejections)["temporal_expired"] >= 1
     # `.get`, so a filter that never fires fails HERE as an assertion (red, 2026-10-21: on master
     # `67ffcce59` with the file-keyed fixture below, and with the pre-budget `superseded_ids`
-    # check removed from `recall_mcp.graph_expansion._materialize_candidates`).
+    # check removed from `recall.application.graph_expansion._materialize_candidates`).
     assert dict(result.admission_rejections).get("superseded", 0) >= 1
     assert dict(result.admission_rejections).get("budget", 0) == 0
 

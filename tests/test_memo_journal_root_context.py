@@ -13,7 +13,7 @@ from recall.lite import memo_requests
 from recall.lite.assistant_memos import MemoFolder
 from recall.lite.memo_requests import load_ledger
 from recall.types import Chunk
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.test_lite_calibration import ContentWordEmbedder
 
 

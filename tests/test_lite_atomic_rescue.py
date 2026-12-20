@@ -464,7 +464,7 @@ def test_a_calibration_run_builds_the_artifact_its_fit_names(tmp_path: Path, mon
 def test_the_rebuild_is_not_blocked_by_this_process_own_cached_mapping(tmp_path: Path, monkeypatch) -> None:
     import shutil
 
-    import recall.atomic_rescue as rescue
+    import recall.atomic_artifact as rescue
 
     root = tmp_path / "atomic"
     store, embedder = _certified(tmp_path)
@@ -532,7 +532,7 @@ def test_rebuilding_a_damaged_artifact_keeps_another_one_cached(tmp_path: Path, 
     built_second = ensure_rescue_artifact(second, embedder, env=env)
     assert built_first is not None and built_first.manifest is not None, built_first
     assert built_second is not None and built_second.manifest is not None, built_second
-    import recall.atomic_rescue as rescue
+    import recall.atomic_artifact as rescue
 
     loads: list[Path] = []
     real = rescue._load_atomic_rescue_artifact
@@ -680,7 +680,7 @@ def test_a_refit_removes_the_artifact_it_copied_despite_this_process_mapping(tmp
     import shutil
     import weakref
 
-    import recall.atomic_rescue as rescue
+    import recall.atomic_artifact as rescue
     from recall.lite.calibration import auto_calibrate
 
     root = tmp_path / "atomic"

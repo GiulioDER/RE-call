@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from recall import atomic_rescue
+from recall import atomic_artifact as atomic_rescue
 from recall.atomic_rescue import (
     AtomicRescueArtifactError,
     clear_atomic_rescue_artifact_cache,

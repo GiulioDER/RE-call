@@ -452,7 +452,7 @@ def test_every_reader_agrees_on_one_corpus(tmp_path: Path, at: datetime) -> None
     trust gate (the served path) on WHICH documents are hidden and BY WHAT:
 
     - `project_current_state` (``superseded`` / ``ambiguous`` exactly where the gate says so);
-    - graph expansion's filter (`recall_mcp.graph_expansion._chunk_is_superseded`);
+    - graph expansion's filter (`recall.application.graph_expansion._chunk_is_superseded`);
     - the reasoning planner's lineage (`recall.reasoning_planner._lineage`) on the reasoning
       graph built from the same chunks;
     - the dashboard's state (`recall.dashboard.corpus._state`);
@@ -467,8 +467,8 @@ def test_every_reader_agrees_on_one_corpus(tmp_path: Path, at: datetime) -> None
     from recall.reasoning_graph import build_reasoning_graph
     from recall.reasoning_planner import _lineage
     from recall.related import trusted_related
-    from recall.semantic_graph import build_semantic_graph
-    from recall_mcp.graph_expansion import _chunk_is_superseded
+    from recall.index_graph import build_semantic_graph
+    from recall.application.graph_expansion import _chunk_is_superseded
 
     from datetime import timedelta
 
