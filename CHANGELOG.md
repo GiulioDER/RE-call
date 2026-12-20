@@ -13,6 +13,1539 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 Each change not yet released is a file in [changelog.d/](changelog.d/README.md).
 
+## [0.19.0] (2026-12-20)
+
+RE-call 0.19.0 adds fact observations that can retire a contradicted current fact. Search can
+return the scope an author wrote in a memo, and generation promotion and rollback report which
+memos changed. This release also improves forget and tenant erase on Lite and PostgreSQL. Read
+the upgrade notes before replacing a process that writes facts or delivers fact events. If you
+configured answerability judge mode `admit`, change the configuration before starting the new
+build.
+
+### Upgrade notes
+
+* PostgreSQL upgrades from 0.18.0 need migrations 0037 through 0047. Stop old processes that
+  write facts or queue or deliver fact events before upgrading. Run `recall schema apply`
+  before starting the new build. Apply migration 0047 as the owner of the existing
+  `recall_redact_fact_values` function.
+* After migrating, generate and apply `recall schema grants --role <fact writer> --controller`
+  for the login that writes facts. This also covers a single login that serves and writes facts.
+  Migrations 0039 and 0040 need the updated grants for fact probes, and migration 0046 needs them
+  for tenant erasure. See the [PostgreSQL migration guide](docs/MIGRATIONS.md).
+
+* Migration 0041 adds an index for reading the current facts at an instant. Run
+  `recall schema apply` before serving this version; a server whose database has not reached 0041
+  refuses to start.
+* Rebuild the current facts once per tenant if an older build wrote them. Rows it misfiled keep
+  hiding a value that is current again: one superseded by a fact whose value was later erased and
+  which was withdrawn, where the withdrawal is stamped before the assertion it names. After the
+  migration, and after every writer runs this version, run
+  `recall --serving-dsn <dsn> --tenant <tenant> provenance rebuild` for each tenant, with
+  `RECALL_FACT_WRITE_DSN` set on an install with a separate controller role. For a lite store, pass
+  `--serving-dsn sqlite:///<path>`. An older build that rebuilds later misfiles the rows again. To
+  find the affected tenants, add `--check --verify`, which exits 1 on a difference. `--check` alone
+  compares only counts and does not see them, and `--reconcile` does not repair them, because their
+  events are already filed.
+
+* Migration 0037 adds the append-only `recall_fact_observations` table and its append function.
+  Run `recall schema apply` before serving this version; a server whose database has not reached 0037
+  refuses to start.
+
+* On Lite, the first refresh after the upgrade reads each memo folder once in full, to pick up the
+  new `scope:` line. Files that did not change are not embedded again, except memos that already
+  have a `scope:` line, which are indexed again. The next `recall index` of a PostgreSQL store
+  indexes the same memos again.
+* The next `recall generation build` rebuilds once every memo that declares `scope`, `supersedes` or
+  `recall_record`. The last two are included because two earlier changes to how they are stored
+  never reached memos indexed before those changes. Vectors come from the embedding cache where it
+  is on and still holds the text for the same model. A contextualized embedder, which encodes a
+  document's chunks together, does not use that cache, so it embeds the rebuilt memos again, with
+  any memo that shares their context group.
+* A rollback, or two versions working on one store, costs extra indexing. On a generation store,
+  once this version has built a generation, a build by an earlier version cannot reuse that
+  generation's chunks. It derives every source again, except one it can still reuse from an older
+  generation, and embeds again any text that is not in the embedding cache.
+* Do not run this version and an earlier one against one store on Lite or with `recall index`. After
+  one has indexed a memo that has a `scope:` line, the other indexes it again, and the earlier
+  version stores it without its scope. With `recall index` this happens every time they alternate.
+  On Lite it happens after the earlier version refreshes a folder that changed, and the next refresh
+  by this version also reads the whole folder again.
+
+* Migration 0042 repairs the PostgreSQL delivery queue after an erase. Run `recall schema apply` before
+  serving this version; a server whose database has not reached 0042 refuses to start. Stop every
+  process of 0.18.0 or earlier that queues or delivers events first: it can queue or send an erased
+  event again. The migration deletes, in each tenant that had an erase, the queued events its ledger no
+  longer holds. Then repeat any `recall forget` or `recall provenance erase` that failed. An error that
+  0.18.0 or earlier left on a correctly erased event stays: `docs/MIGRATIONS.md` says how to clear it.
+
+* A probe that reads NUL separated output, such as `/proc/<pid>/environ`, now needs one more line in its
+  `[[probe]]` entry: `encoding = "nul-separated"`. Without it each of its observations is refused and
+  nothing is recorded. Other entries need no change, and keep their definition digest.
+
+* Migration 0045 makes PostgreSQL recognise an erased value by `redacted: true` alone. Run
+  `recall schema apply` before serving this version; a server whose database has not reached 0045
+  refuses to start. It rewrites no row and needs no new grants. A lite file needs no migration.
+
+* Migration 0043 lets a redaction marker keep the erased fact's validity window on PostgreSQL. Run
+  `recall schema apply` before serving this version; a server whose database has not reached 0043
+  refuses to start. The migration rewrites no row. A lite file is upgraded when its fact tables are
+  next opened. Stop every process of an earlier version that writes the database or the lite file
+  before the first forget by this version: it ignores the kept window, so its forgets and fact
+  applications file current facts under the old rule, and its `recall provenance erase` leaves the
+  window in place. Nothing stops it from opening an upgraded lite file. If one wrote afterwards,
+  then once every writer runs this version, run
+  `recall --serving-dsn <dsn> --tenant <tenant> provenance rebuild` once per tenant. The rebuild
+  cannot restore the window of a fact the earlier version forgot. Repeating a tenant erase the older
+  process made removes the windows it left, but permanently erases every fact value the tenant holds,
+  including facts applied since.
+
+* `RECALL_RETRIEVAL_PLANS_JSON` is now checked strictly at startup, so a configuration that used
+  to load may stop the server with `RetrievalPlanConfigurationError`. Refused now: an unknown or
+  misspelled key (at the top level or in a route), a duplicated key, an empty `scopes`,
+  `modalities`, `source_prefixes` or `query_any` list, a route id of `single-tenant-compat-v1` or
+  `data-gated-tenant-v1`, a `primary_tenant` missing from `allowed_tenants`, and a `rescue_tenant`
+  equal to `primary_tenant`. Each of these used to start cleanly and then route wrongly or fail
+  on every request that selected the route. An object or list inside `allowed_tenants` is refused
+  with the same error instead of a bare `TypeError`. A `query_any` token with repeated inner
+  spaces now matches the query as written, and tokens that are equal once case and inner spaces
+  are normalised count as one query signal when routes are ranked.
+* A route with no `scopes`, `modalities`, `source_prefixes` or `query_any` no longer matches
+  every request. It is used only as `default_route` or when a request names its id, so a
+  configuration that relied on such a route as an unnamed catch-all should name it as
+  `default_route`.
+
+* Migration 0046 lets a tenant erase rewrite an observation and adds `recall_erase_tenant_facts`. Run
+  `recall schema apply` before serving this version; a server whose database has not reached 0046
+  refuses to start. Then generate the controller role's grants again
+  (`recall schema grants --role <role> --controller`) and apply them: without the new grant,
+  `recall provenance erase --yes` through that role fails and erases nothing. The migration rewrites no
+  row. A lite file needs no migration.
+* Upgrade every client that can run `recall provenance erase` before the next tenant erase: an earlier
+  version does not erase observations, and PostgreSQL refuses its erase only in part of the cases. For
+  a lite file nothing refuses it, and a process started before the upgrade keeps running the old code,
+  so stop such processes before you erase.
+* A value that an earlier erase, a forget or a withdrawal already took out of the ledger can still be
+  readable in an observation. Running the erase again does not remove it, because the ledger no longer
+  holds a value to compare the observation with, and no command erases it. `recall observations list`
+  prints every stored observation of the tenant with its value, removed and expired ones included, so
+  you can check what is left.
+
+* Migration 0044 makes PostgreSQL check that a tenant erase covers the whole tenant. Run
+  `recall schema apply` before serving this version; a server whose database has not reached 0044
+  refuses to start. It rewrites no row and needs no new grants. A lite file needs no migration.
+
+### Added
+
+* Add the [decision replacement example](examples/agentic-memory-decision-replacement/README.md)
+  with the tested MCP calls and the evidence returned before and after the correction.
+
+* Add a [Claude Code to Codex handoff example](examples/claude-codex-handoff/README.md)
+  with the tested seed notes and both prompts.
+
+* Add fact observations. `recall_observe_fact` runs a probe the operator registered in the
+  `RECALL_PROBE_REGISTRY` file and records what it measured; while that observation is live a
+  served fact it contradicts is retired and listed under `refuted`, a claim it contradicts is
+  refused `CONTRADICTS_OBSERVATION`, and the measured value can be applied without a supersession
+  link. `recall observations list|remove` shows and undoes them. For commands that run on the
+  owner's workstation, `recall observe <id>` runs a probe of `~/.recall/probes.toml` and signs the
+  observation, which `recall_observe_fact(signed=...)` records once it verifies under
+  `RECALL_LOCAL_PROBE_KEY_FILE`. Only values a probe measured judge facts; a value an agent
+  reports does not. See [the provenance controller](docs/PROVENANCE_CONTROLLER.md#observations).
+
+* `recall generation promote` and `rollback` record what the activation changed: which memos were
+  added, removed, changed state (for example `current` to `superseded`, or expired since the last
+  activation) or changed content. The counts are printed, and one `generation_state_changes` event
+  goes to the audit table, with ids and states but no memo name or text. See `docs/GENERATIONS.md`.
+
+* Automatic federation in `recall_search` omits the image tenant (`re-call-multimodal`) for text
+  questions that ask when something happened. A direct image tenant search returns
+  `decision_state: out_of_scope` with no hits. The CLI labels it `OUT OF SCOPE` and exits with status 6.
+  The decision ledger and dashboard track this outcome separately. A search that sends an image remains eligible. See [the multimodal guide](docs/MULTIMODAL.md#temporal-questions).
+
+* Add optional vision ordering for trusted image hits in MCP search responses. It sends query
+  text and authorized candidate originals to OpenRouter and preserves the existing trust decision
+  and result membership. See the [multimodal guide](docs/MULTIMODAL.md#searching-image-memories).
+
+* A memo can say where its rule applies: add one `scope:` line to its front matter. The text is
+  stored on every chunk of the memo and returned with every search hit from it, whichever chunk
+  matched, so a rule arrives with the limit its author stated. It is `rule_scope` in the
+  `recall_search` answer (null when absent, left out of the compact assistant answer), a line under
+  the hit in `recall search` and in the OpenCode and Hermes plugins, and metadata in the LangChain
+  and LlamaIndex adapters. It changes no ranking, verdict, confidence, chunk text or vector. A bad
+  line is left out with a warning that names the file and the reason, and the memo is still indexed.
+  See [Memo scope](docs/API.md#memo-scope).
+
+* Add a Python extractor for source-bound receipt fields and an opt-in MCP tool for whole-receipt item sums. The calculator requires a single chunk and falls back when the quantity or footer layout is ambiguous or a recognized tax, service, tip, delivery or fee row precedes the total.
+
+* An agent can say where a fact's rule applies when it saves one: `recall_remember` takes an optional
+  `scope`, at most 500 characters on one line (counted after trimming), and writes it as the memo's
+  [`scope:` line](docs/API.md#memo-scope), so later searches return it with the memo as `rule_scope`. A
+  scope with a line break or a control character, or one that exceeds the limit after trimming, is
+  refused with the reason and nothing is written. A call without one writes the same memo as before. The Hermes and
+  OpenCode plugins offer the parameter, and Hermes's write approval shows it.
+
+* A memo can now declare whether it is an observation of one episode or a rule, in
+  `recall_graph.claim`, and `recall.lessons.task_lessons` serves a rule as a rule only once enough
+  distinct episodes support it and no later observation contradicts it. An observation reaches a
+  task only when they share an instance key, and a memo without a valid claim is never served as a
+  rule. An agent memory study (DejaVuBench, arXiv 2612.10884) found that task-specific notes and
+  wrongly generalised rules were the memories that most often misled later tasks; this keeps the
+  two apart. `remember` takes the claim as an optional argument ([API](docs/API.md)).
+
+* The write-time hook shows where a memo's rule applies. When a memo it injects before a write
+  states a [scope](docs/API.md#memo-scope), the hook prints it as a `Scope:` line above the memo's
+  text. The line is printed whole and does not count toward the limit on the text, so a rule cut
+  short still arrives with the limit its author stated. A memo without a scope is printed as before.
+
+### Changed
+
+* The CLI, dashboard and MCP share application workflows for graph retrieval, memory lifecycle
+  and memo review. Storage and indexing use lower-layer records and interfaces, and serving
+  reads compiled graph artifacts without loading the graph compiler.
+  CI checks the numbered layers and prevents the reviewed imports from returning.
+
+* The auditor brief renderer takes `whole_files`, the number of whole files a scope names. For a
+  whole-file scope it shows every matching bug, with a character budget of 4000 per scoped file,
+  where a fixed cap of five bugs had dropped the rest without a word. Lessons keep their cap of
+  three, and the hook and a diff scope (`whole_files` 0) are unchanged.
+* When a whole-file brief still runs out of room, it keeps the most severe bugs first (P1, then P2,
+  then P3, then a bug with no severity), and the newest within a severity, rather than the first by
+  id.
+
+* Verify ECS secret rollout versions from batched task descriptions, avoiding a separate tag
+  request for every task.
+* Semantic lint reuses cached passage embeddings without storing new ones and skips temporary
+  indexing when the corpus has no eligible closed decision.
+* Clarify when setup saves its answers and how the generated memory starter's type field is used.
+
+* Find the Claude Code setup guide and restart checklist together in the README.
+
+* Link the [Codex integration docs](docs/CODEX_RECALL_INTEGRATION.md) to the tested fresh-session
+  memory comparison.
+
+* Refresh the architecture, setup, Lite, API and evidence guides for current RE-call behavior.
+  Clarify strict trust, answerability, client registration, Lite upgrades and which embedding
+  models the historical retrieval studies measured.
+
+* Dense and learned sparse searches over a shared connection pool apply their planner settings in
+  the pool's tenant transaction instead of a nested savepoint, saving two database round trips per
+  query.
+
+* The help and the closing preview line of `recall forget` and `recall withdraw` no longer use a dash
+  as punctuation: the preview now ends `nothing deleted: re-run with --yes to actually delete.`
+
+* `recall provenance rebuild` writes the current facts of all conflict keys in bulk instead of key
+  by key, and an index serves reads of the current facts at an instant. A lite file gets the index
+  when its fact ledger is next opened, or at its next `recall provenance rebuild`. A command that
+  only reads the file, such as `recall provenance current`, does not add it.
+
+* Filing a batch of fact events, as `recall provenance rebuild --reconcile` does, reads the events
+  and the facts they name, and writes the current facts of all the conflict keys it changes, in bulk
+  instead of key by key. A read of restated facts no longer costs one query per key.
+
+* Near miss coverage, measured at calibration, now embeds every probe the vocabulary check lets
+  through in one call where the embedder can batch queries: on the standard Voyage embedder
+  (`voyage:`) that is one request per batch instead of one request per probe. Other embedders,
+  `voyage-context:` included, embed each probe as before, so their vectors do not change.
+  `recall.embeddings.embed_queries` is the batched counterpart of `embed_query`.
+
+* Two facts of one key whose values are a number and the text of that number (`5432` and `"5432"`) no
+  longer conflict: neither is refused or listed as `contested`, as an observation already compared
+  them. A `supersedes:` link between the two still works, and superseding one supersedes both. A text
+  with leading zeros agrees with its number too, so `"007"` and `7` no longer show as a conflict; two texts
+  that differ, `"007"` and `"7"`, still do.
+
+* PostgreSQL fact erasure and other fact writers acquire free conflict keys in batches ordered by
+  key. A contested key still waits under the existing lock limits before any later key is attempted.
+
+* The PostgreSQL images RE-call sets up now carry pgvector 1.0.0 and stay on Debian bookworm. The
+  plain `pg18` tag moved to trixie, whose C library may sort some text differently, so an existing
+  database opened on it logs a collation mismatch and asks for its text indexes to be rebuilt. A
+  database first created between 2026-12-08 and this release may be on trixie and log the mismatch
+  once it moves to bookworm: [the dependency guide](docs/DEPENDENCIES.md) has the two statements to
+  run.
+
+* A probe registry entry that holds a setting its kind or its parser does not use (`path` on a
+  command probe, `argv` on a file probe, `pattern` for `exact` or `json_pointer`, `pointer` for any
+  parser but `json_pointer`) is refused, also when the setting is empty, and the error names the
+  entry, the setting and the kind or parser. Before, the setting was ignored, so the probe measured
+  something other than its author meant. One such entry refuses the whole registry, so a registry
+  that loaded before may now be refused: remove the setting the error names, or change the kind or
+  parser to the one that uses it.
+
+* The [production guide](docs/PRODUCTION.md) covers the 0.18.0 upgrade and labels the
+  additional migration, compatibility and rollout steps for builds from master. The
+  [engineering writeup](docs/WRITEUP.md) and [agent guide](docs/FOR_AGENTS.md) describe
+  current storage, trust checks, and how to read and write memory.
+
+* The README links the memory guides for Claude Code, Codex, OpenCode and Hermes on re-call.dev, so
+  a reader can go straight to how their agent's built-in memory works and how to add RE-call.
+
+* Lead the README with persistent memory for AI coding agents, link the practical guide, and
+  put the existing quickstart near the top.
+
+* The README opens with why an agent needs memory and how to install it, in short points, and its
+  new Proof section adds RE-call's ATM-Bench board result (Recall@10 94.05) and its LegalBench-RAG
+  mini result through the AMB harness (character recall@5 89.50, AMB's default file names), with the
+  AMB submission that is still open, beside the AML Cycle 2 placings.
+
+* The credential token rules of the hosted upload screen moved out of `recall_hooks.screening` into
+  a new package, `recall_rules`, that imports only the standard library and ships in the wheel and
+  the sdist. The screen finds the same tokens as before, and now reads a long run of signed token
+  prefixes in linear time. `recall_hooks` needs an install that includes `recall_rules`.
+
+* A red proof ledger row's `symbol` can name a module or class level assignment, such as a compiled
+  pattern or a table of redaction rules, as well as a function or a `Class.method`. A proof that
+  mutates a constant was refused as outside its symbol before, so it had to stay prose in the test
+  docstring. CI's changed rows selection re-runs such a row when its own assignment changes, and
+  not for an edit elsewhere in the file.
+
+* `recall schema migrate` now reports a held migration lock as "a RE-call schema migrator or compaction is already running", as `recall schema compact` already did, because a compaction holds the same lock. Both commands now share one lock protocol, so `schema compact` also restores the connection's `statement_timeout` and `lock_timeout` before releasing the lock, as migration always did.
+
+* The `keep-memory-current` and `re-call` skills, in the Claude and Codex plugins, now tell an agent
+  when to add a [`scope:` line](docs/API.md#memo-scope) to a memo it writes: when the main rule or
+  finding holds only in some place, naming where it applies and the nearest place it might wrongly be
+  applied, on one line, and not for a side detail or for status. Whether the extra parameter changes how small models
+  write memos has not been measured.
+
+* `scripts/encode_sparse.py` records the SHA-256 of each encoded text as `text_sha256` in its
+  artifact. An artifact without it, which is every one saved by an earlier version, is refused by
+  `scripts/load_sparse.py` and by `--resume`: encode the passages again. A load also exits with
+  status 1 when a chunk's text has changed since it was encoded.
+* `PgVectorStore.upsert_sparse` takes `(text_sha256, weights)` for each chunk id instead of the
+  weights alone. `recall.types.source_content_digest` computes the digest of the encoded text.
+
+* `scripts/load_sparse.py` exits with status 1 when a vector in the artifact has no chunk in the
+  table for the tenant, says so on stderr, and does not write that vector. Index the corpus before
+  loading: a load that ran first used to keep its vectors for the chunks indexed later, and now has
+  to be run again after indexing. A load into the wrong tenant used to exit 0 and look complete
+  although no search could return its vectors. The `done` event reports `written` and `skipped`
+  beside `sent` and `rows_in_table`.
+
+* A trusted search in dependency `enforce` mode no longer builds the whole current state
+  projection to read its dependency graph. The new `recall.current_state.project_dependency_state`
+  reads the same rows and graph and returns the same dependency projection. It still builds each
+  source's authored state, which the dependency projection is built from, but skips each source's
+  served record and the projection id the trust gate discarded. Over 2000 in-memory sources the read fell
+  from 362 to 941 ms to 226 to 306 ms per search.
+
+### Removed
+
+* `recall.query_anchor_admission` is removed. No code path imported it since the spare slot
+  evaluation it served, and its query anchor policy was referenced nowhere.
+
+### Fixed
+
+* The supersession arbiter now discards model proposals with nonfinite confidence scores, so an
+  infinite score cannot become a certain recommendation.
+
+* Validate structured fact and evidence card validity bounds chronologically across daylight
+  saving time transitions while preserving their original offsets in serialized payloads.
+  Bounds whose custom timezone supplies no UTC offset retain Python's native comparison rules.
+
+* Use the same accepted atomic rescue modes for global and per-tenant settings.
+
+* Atomic memo edits refuse files with multiple hard links so every alias retains the same contents.
+
+* Atomic writes use a bounded temporary name so long destination names fit the filesystem's filename
+  limit.
+
+* Fix Aurora point-in-time restore requests while retaining the configured KMS key. Require the restore drill tag before deleting a temporary cluster or writer, interpret restore timestamps without offsets as UTC, and send checksums with S3 backup receipts.
+
+* Bound outstanding federation work across requests while preserving each request's latency budget.
+
+* Clarify the durable idempotency required for retrying writes and identify the candidate limits used by configured MCP federation routes.
+
+* Backup creation verifies encryption before requesting a snapshot and before reporting success or uploading a receipt. Backup help distinguishes receipts from snapshot metadata verification.
+
+* Aurora backup restore refuses a missing confirmation before opening the backup manager.
+
+* The BM25 baseline's `search` now orders tied chunks by id, as its index does, so two runs give
+  the same ranking. It sorted by score alone, so chunks with equal scores kept the order the store
+  returned the rows in, and the evaluation harness's BM25 arm could report a different second
+  result for the same question between runs. A store that yields one chunk id twice is now refused,
+  since a ranking that breaks ties by id needs the ids to be unique.
+
+* Bulk forget indexes saved card aliases once for the pruned sources it removes.
+
+* The CLI command inventory includes the top-level calibrate command.
+
+* `CalibrationArtifactV2` converts overflow in external carry forward numbers into a named
+  validation refusal and rejects cumulative deltas smaller than their current step. Generation
+  garbage collection removes labelled query sets only after their last calibration reference is
+  gone.
+* BREAKING: answerability judge mode `admit` is rejected. A judge can annotate support or, in
+  `gate` mode, withhold confident hits on a `not_stated` verdict; it cannot promote a
+  `low_confidence` hit to `ok`.
+
+* Check the embedder against the generation pipeline before scoring a calibration drift probe.
+
+* Calibration drift rejects an explicit glob unless a directory path is selected.
+
+* Screen-only drift help explains the recommendation and the strict exit status.
+
+* Report invalid drift screen fractions as a usage error before reading the corpus.
+
+* Keep an existing calibration bundle intact if a replacement export fails before publication.
+
+* Calibration commands reuse the scoring embedder for publication upkeep, and automatic calibration skips loading a model when no scoring is needed.
+
+* Calibration carry-forward and auto rebuild serving rescue artifacts after publication even if command output cannot be written.
+
+* Calibration registers served-gap through its shared parser helper.
+
+* Bind restore validation to the restored writer and check the configured checksum format before
+  provisioning a drill. Use the same source name for drill targets and their IAM resource patterns.
+* Verify secret rotation against explicit version expectations and label tasks with the versions
+  loaded at bootstrap. Preserve SDK binary secret values and reject ambiguous destination mappings.
+* Make setup preserve literal dotenv values, conceal interactive credentials, pin the selected
+  reranker, and validate calibration labels and the database used for schema preparation.
+* Make semantic lint ignore directory matches and ambiguous reference stems while allowing enough
+  retrieval candidates for long memos.
+
+* Keep control characters out of memo prompts and omit pasteable suggestions that would change the candidate identifier.
+
+* Keep global CLI option abbreviations working with lazy command registration and display a safe
+  diagnostic for database driver errors.
+* Reject invalid Aurora restore timestamps and empty receipt destinations before starting a cloud
+  operation.
+* Validate object lists consistently in manifest verification and generation builds, and reuse the
+  build embedder for the drift advisory.
+* Reap dashboard-owned SSH processes after startup failures and shutdown.
+* Open Lite erasure with the stored vector width and defer embedder construction until any
+  required calibration upkeep after deletion.
+
+* Report invalid runtime route settings as CLI errors and validate audit record anchors even when
+  the Lite database is absent.
+* Report unusable routed generations in enterprise status and read the registry once.
+* Check migration credentials and Docker Compose before schema inference or quickstart
+  provisioning, and reject repeated secret names before ECS verification.
+
+* Receipt reconciliation now refuses scratch tables and reports a concurrent receipt conflict with a clear CLI error. Manifest creation publishes complete bytes and prints pins for that publication. Verification refuses empty manifests from both local and S3 sources. Lite fact erasure reports the committed operation even if explicit compaction fails. Graph compile estimates no longer initialize an embedder. Lite graph compile validates the selected store before a build or estimate. Forced Lite refreshes, prune overrides, and binding changes wait for their own write turn. Lite refresh refuses if its embedder binding changes while it waits. Lite review checks its tenant and table before acting, and Lite commands stop on a broken dotenv file before selecting a store. Lite rebuild checks and erase previews leave the schema untouched. PostgreSQL provenance validates the selected controller connection.
+
+* Clarified CLI help for lint, manifests, and JPEG images. Shared the provenance decision response and the query review retention rule across their callers. Receipt reconciliation bounds result file reads and checks the replay limit before parsing JSON. Applying reviewed lint edges reuses the corpus graph while checking each write in order.
+
+* Schema commands validate the connection they use and explain how to generate grants for separate
+  serving and controller roles. Quickstart serializes provisioning and removal for the same Compose
+  file and explains where to find plugin connection settings. Verified fix selection accepts a
+  legacy PostgreSQL read snapshot. Enterprise retirement warns that it affects the whole database
+  and refuses when the named tenant still has pending migration events for the generation.
+* Enterprise status reads the registry, migration ledger, route and pending event count from one
+  snapshot so concurrent routing changes cannot mix versions in the report.
+* Quickstart uses a unique Compose project for each stack and pins its operations to a local
+  Docker engine. It records the project and engine before provisioning. Earlier or unreadable
+  Compose files stay in place for manual recovery.
+
+* The calibration, generation, extraction, and rewrite CLI command families now live in focused
+  modules. `recall extract run --recheck` without `--cache` refuses before reading the corpus, and
+  dashboard startup reaps the SSH process when its tunnel times out.
+
+* The CLI no longer runs the PostgreSQL credential check on a lite store's `sqlite:///` address.
+  The check reads a DSN with libpq's parser, and it let a lite address through only because
+  psycopg rejected it with one particular exception class. In a process where psycopg had been
+  imported twice (a test run under coverage measuring a `recall.lite` module was one), the
+  rejection arrived as another class and every lite command stopped with
+  `OperationalError: missing "=" after "sqlite:///..."`. A lite store carries no credentials, so
+  there is nothing for the check to judge; PostgreSQL DSNs are checked as before.
+
+* The CLI command package describes the Lite parser’s deferred dependency on the main CLI.
+
+* Correct the internal documentation for on-demand CLI runtime route resolution.
+
+* Lite index rechecks the embedder binding under the write lock and finishes upkeep after an output failure.
+* Lite refresh check avoids redundant corpus inspection. Review exits 1 when a decision requires reconciliation.
+* PostgreSQL erase and writable rebuild verify the controller database and fact relations, and use pinned operation sessions when a separate controller DSN is configured.
+* Prune and reconcile help describe the configured limits and repair behavior. Search help documents the out-of-scope exit code.
+
+* The configuration report (`recall_mcp.config_report`) scans a long run of URL scheme characters
+  once. A 16 KB setting value such as `a.a.a.` took over a second, four times as long for each
+  doubling. What the report withholds is unchanged.
+
+* Heading context now advances through each document’s headings as chunks move forward, avoiding repeated scans for documents with many headings and chunks.
+
+* **Current facts no longer list a restated fact whose memo is not served.** When a fact had been
+  superseded and then stated again from another memo, a read from the current-facts tables also
+  counted the memo of the retired statement, so the fact stayed listed after the store stopped
+  serving the memo that states it now. The read now gives the same answer as replaying the ledger.
+
+* Current facts respect the MCP server's configured stating rule when it differs from the process
+  environment.
+
+* `project_current_state` now reports the same generation id as `recall records` for the same store.
+
+* A current state record's `state_id` now covers everything the record holds. Two records that
+  differed only in validity dates, chunk ids, successors or diagnostics shared one id, so a client
+  comparing ids at one `as_of` could miss the change. Ids from `project_current_state`, and from
+  `recall_current_state` without a source policy, change once with this release.
+* When one chunk of a source has no validity end and another has one, current state now reads the
+  source as open ended. It took the dated end, and could report the source `expired`. A missing
+  start is read the same way.
+
+* A supersession cycle's graph diagnostic now has the same id, edge order and message however the
+  graph walk reaches it. The diagnostic was built from the cycle as the depth first walk entered
+  it, so adding an unrelated file that sorted earlier and led the walk into another member of the
+  cycle changed the diagnostic's id, the order of its edges and the member list in its message,
+  and the id was hashed from a different member than the diagnostic's own reference. It is now
+  built entirely from the cycle's canonical rotation.
+
+* If its port is busy, the dashboard asks the operator to choose an available port.
+
+* Dashboard startup refuses to use the current directory when dotenv loading failed and no root was selected.
+
+* Dashboard help describes its optional database and SSH connections.
+
+* The dashboard reports invalid UTF-8 in the DSN file without displaying its contents.
+
+* The dashboard honors an explicit SQLite serving store when no DSN file is supplied.
+
+* Dashboard tunnel startup reports an SSH launch error and exits with usage status.
+
+* Report malformed dashboard tunnel ports as a usage error.
+
+* A decision ledger refusal record now stores `valid_time`, the caller's `now`, as a decision record
+  already did. Before, a refused search under `now` without `known_as_of` did not say which instant
+  it was judged against, and query review mode recorded it as a `serving_call` with its screened
+  query, where the same search answered is a `historical_replay` with the query withheld.
+
+* Erasing a tenant's data now scrubs the sparse vectors of exactly the chunks its DELETE removed.
+  A chunk written while the erasure ran was deleted with the rest, but its sparse term weights
+  stayed behind, so the erasure was incomplete.
+
+* A filtered dense search now returns its rows in ascending distance order, ties broken by
+  root-relative file, then ordinal, then id, as lexical search breaks them.
+  Under the default `hnsw.iterative_scan = relaxed_order` the HNSW walk may return rows slightly
+  out of order, and fusion ranks by position, so a misordered row got the wrong weight. The walk
+  now runs in a materialized subquery and its rows are sorted by distance outside it, as pgvector
+  recommends; recall is unchanged.
+
+* A dependency invalidation chain names each hop once. When the failing prerequisite lay two or
+  more hops below a document, the chain that `recall_current_state` shows, and that a withheld
+  search hit carries, repeated its first hops: `c.md`, `b.md`, `c.md`, `b.md`, `a.md`,
+  `missing.md` instead of `c.md`, `b.md`, `a.md`, `missing.md`. A chain cut at the depth limit
+  also repeated its last node. Which documents are invalidated, and why, is unchanged.
+
+* Document the evidence card fields and canonical SHA-256 format used to derive immutable card IDs,
+  so maintainers can assess identity changes before making them.
+
+* Keep the production trust warning when doctor receives an explicit development override. Skip scanning watched folders after a successful lite refresh.
+
+* `recall doctor --table` with the name of a table RE-call manages itself, such as
+  `recall_chunks_v1`, now says to point `--table` at a chunk table. Before, it advised
+  `recall schema apply`, which refuses that name, or upgrading or downgrading RE-call, which
+  cannot help.
+
+* Make `recall doctor` inspect the selected PostgreSQL serving route, preserve connection options, and reuse its bounded session for migration and calibration reads. Report malformed configuration and missing embedder capabilities without aborting the report, and keep tenant identifiers outside copyable commands when they require shell-specific quoting. The dashboard also skips malformed MCP entries while listing valid registrations.
+
+* Keep the first spelling of a case-insensitive environment variable in Windows dotenv files. Roll back earlier additions if the platform rejects a later assignment.
+
+* Error messages scrubbed of a URI DSN's password now find that password as libpq reads it: a query `password=` ends at the next `&`, a percent-encoded key such as `pass%77ord` counts as `password`, the userinfo ends at the first `@`, a `#` stays part of the password, and a host that Python's URL parser refuses no longer hides the userinfo password. Each of these used to leave the password visible in the error text the doctor, the installer and the desktop app show.
+
+* Connection diagnostics recognize TLS private-key passphrases in PostgreSQL URI DSNs.
+
+* `recall-enterprise cutover --allow-divergent-corpus` no longer promotes a shadow generation whose
+  index is invalid or whose row level security is not forced. The flag waives the corpus comparison
+  only; before, it skipped these catalog checks too and could promote a generation the serving
+  store refuses to open. A refusal caused by those checks no longer suggests the flag, and it
+  names the generation that fails (active, shadow or both).
+* Generation parity (`recall-enterprise parity` and the cutover check) now compares chunk counts
+  per source, so a chunking change whose per-source differences cancel in the total is refused.
+* The [enterprise runbook](docs/ENTERPRISE_RETRIEVAL.md) now says that the content hash control in
+  `benchmarks/check_generation_parity.py` ships only in a repository checkout, and gives the
+  command to run it with the DDL credential.
+
+* Read one outbox payload at a time during enterprise replay so a large queue does not accumulate in client memory.
+
+* `recall-enterprise status` now reports the outbox depth as `pending_event_count` without loading or returning pending event summaries, keeping corpus text and vectors out of status output.
+
+* An erasure no longer leaves a replay receipt that names an erased fact. `recall_apply_fact` wrote
+  its receipt after committing the fact, so a forget or a tenant erase in between missed it, and the
+  receipt kept ids that hash the erased value. It now stores the receipt only while those ids are
+  still held and, on PostgreSQL, no erasure is running; otherwise the caller gets its answer and can
+  send the same `request_id` again. A refusal the fact ledger did not record (`REQUEST_ID_REUSED`,
+  `REQUEST_ID_RESERVED`) keeps no receipt either: a retry is judged again.
+* `recall provenance erase --yes` deletes the tenant's replay receipts also when there is no fact
+  value left to erase, and in a lite file that holds receipts and no fact table. Before, it reported
+  success and left them. On PostgreSQL every tenant erase now appends its row to
+  `recall_fact_redactions`. The preview no longer prints `receipts_deleted: 0`, which it never counted.
+
+* `recall_forget` and `recall_withdraw` that give up waiting for the tenant's fact applications or
+  another erasure now answer `erasure_lock_busy` and release the idempotency key, so the same call
+  can be sent again. They answered a bare tool error and kept the key, although nothing was deleted.
+* `recall provenance erase --yes` on PostgreSQL waits for running fact applications, as a forget
+  does. A fact applied during the erase could keep its value.
+* A command that PostgreSQL stops at a lock or statement time limit says so and suggests a retry,
+  where it told the user to check the database configuration.
+* The help of `recall provenance rebuild` says that a rebuild can correct wrong answers, when an
+  older build filed a row wrongly.
+
+* `RECALL_EVAL_CLOCK` is now listed in `docs/ENVIRONMENT.md`, `.env.example` and the runtime
+  environment schema. It was read at server startup but documented only in `docs/API.md`.
+
+* `recall_evidence` keeps the cosine and confidence of a trusted ranked hit that the related
+  expansion, or a query-aware neighbour read, also returns. Such a hit used to be marked as related,
+  so its scores were reported as `None`. An item the expansion alone added still reports `None`, and
+  so does a ranked hit the trust gate demoted that a neighbour read admits. With
+  `RECALL_QUERY_AWARE_EVIDENCE` on, the neighbour reads of one evidence bundle also share one store
+  snapshot instead of opening one per anchor.
+
+* An exact dense search no longer fails outright when one chunk in scope carries an all-digit
+  `segment` of 20 or more digits (for example from document frontmatter). Its tie-break cast that
+  value to `bigint`, which raised "out of range" for the whole query; it now ranks the segment as
+  a number, through the same cast the chunk ordinal tie-break uses.
+
+* On PostgreSQL, a fact application or a stated facts reconcile that arrives during a long
+  `recall provenance rebuild` waits up to 300 seconds for it. It was refused as
+  `LEDGER_UNAVAILABLE` when the ledger's statement timeout ran out, and still can be when the
+  rebuild outlasts that wait. During the wait it does not hold the lock a forget needs. An
+  application that waits for a rebuild or a forget is no longer refused because PostgreSQL closed
+  its idle evidence card connection.
+
+* A fact dated at the edge of the calendar with a time zone offset, such as a `valid_until` of
+  `9999-12-31T23:59:59-05:00`, no longer stops a lite store from rebuilding its current facts. Such
+  a fact also rolled back the erasure of unrelated forgotten values. A read at an instant outside
+  the years 1 to 9999 in UTC now replays the ledger, where a lite store raised an error and
+  PostgreSQL could leave out facts that have no end date. On PostgreSQL,
+  `recall provenance rebuild --check --verify` now reports a row an older build stored with such a
+  bound, where it ended in a database error, and a rebuild replaces it.
+
+* A value superseded by a memo that was forgotten and then withdrawn is listed as current again,
+  whatever order the ledger holds the two events in. When the withdrawal sorted before the assertion
+  it names (a clock that stepped back, or two writers whose clocks differ), a rebuild of the
+  materialized tables, which erasing a forgotten value also runs, could file it under no key and
+  keep the older value hidden, while a replay of the ledger listed it.
+  Tables written by an older build keep their rows: once every writer runs this version, run
+  `recall provenance rebuild` once per tenant, as the upgrade notes describe.
+
+* The error for events missing from the fact ledger gives their number. It listed their ids, and an
+  id from before an erasure is a hash of the erased value.
+* `ControlPlane` refuses a `statement_timeout_ms` below 1. PostgreSQL reads 0 as no timeout.
+
+* On PostgreSQL, forgetting or withdrawing a memo that no fact rests on, and a `generation gc` that
+  retracts nothing, now read the tenant's fact history once instead of twice in that step. They hold
+  the lock every fact application waits for, so on a long history the second read delayed those too.
+
+* A SQLite evidence card, or an event queued in a `SQLiteMaterializationOutbox`, can no longer be
+  rewritten by an `INSERT OR REPLACE`: the statement is skipped and the stored row stays. A file of an
+  older release gains this with the next card stored or event queued.
+* Forgetting a memo on a lite store whose outbox holds many events no longer decodes each of them
+  while it keeps other writers out: checking 20,000 queued events took about a third of the time.
+  An event queued with a key the ledger's event does not have is dropped, where that key and its value
+  used to stay. `recall provenance erase --yes` reports the events it dropped as `deliveries_dropped`.
+* `recall provenance current --sqlite-path` refuses a path that does not exist, or a file without a
+  fact ledger. It used to create the file, or the tables, and list no fact.
+* An outbox claim or a recovery pass with `limit=True` is refused, where it read as 1, and
+  `InMemoryFactLedger` refuses a card of another tenant or generation, as the SQL ledgers do.
+* Closing a `SQLiteEvidenceCardStore` from another thread waits for the write in progress, which
+  used to fail. A write of the current-facts tables of a SQLite file whose last step fails is rolled
+  back, where it kept the file locked for other writers. A PostgreSQL fact connection whose settings
+  fail is closed at once.
+
+* Two fact applications or refusals sent at once under one request id are now answered as if one had
+  followed the other. On PostgreSQL both could miss the other's event, and the second failed with
+  `LEDGER_UNAVAILABLE`, which invites a retry, instead of `REQUEST_ID_REUSED` or the recorded event.
+  Nothing wrong was stored.
+
+* `RECALL_STATEMENT_TIMEOUT_MS` now also limits the fact ledger, the evidence cards and the
+  observations the server opens on PostgreSQL. They always used 15 seconds, so a larger limit did not
+  help a slow fact call and a smaller one did not bound it.
+
+* Current fact listings exclude evidence from retired assertion episodes and hide reasserted facts
+  when their current episode has no served evidence.
+
+* Current facts list a fact that two memos state independently whichever of the two is served. The
+  fact was dropped when only the memo that stated it last was served. A listing that replays the
+  ledger no longer cites a memo whose statement was withdrawn.
+
+* `recall.declared_keys` now trusts a fact listing only when its `served_state` is `ok`. A caller that
+  passed a listing with a missing or an unknown state got a `current` receipt or a memo to supersede,
+  as if the listing had been checked. The MCP write path always sets one of the known states, so its
+  answers do not change.
+
+* Facts and evidence cards refuse a mapping key that JSON stores under another spelling (`True`,
+  `False`, `None` and non finite numbers) and two keys that become the same string, such as `1` and
+  `"1"`. Such a fact could be accepted under an id its stored form does not reproduce, after which
+  reads of the tenant's ledger failed, and colliding keys gave different values one fact id.
+  Claims read from JSON have string keys and are not affected. `recall_observe_fact` now answers
+  `recorded: false` for a probe whose parsed value cannot be stored: a non finite number or invalid
+  Unicode raised an error before, and a value with two keys of one canonical spelling was stored
+  with one of the two left out.
+
+* The PostgreSQL materialization outbox now refuses an event id that another tenant's queued event
+  holds, as the SQLite one did and the guide says, and one that a concurrent writer of the same
+  tenant has just used for a different event. It reported the event as queued and dropped it, so it
+  was never delivered. `enqueue` raises the same `ValueError` as for a changed event under a stored
+  id, without naming the other tenant, and a fact application whose event cannot be queued is
+  refused with `LEDGER_UNAVAILABLE` and asserts nothing. The ledger's own event ids hash the tenant
+  and the application, so this concerns ids given by a caller.
+
+* Fact deliveries that keep failing no longer block newer ones. Every `MaterializationRecovery` pass
+  claimed the oldest undelivered events, so once as many events as the pass limit failed for good,
+  nothing queued after them was ever delivered. All three materialization outboxes now claim the
+  least attempted events first, and the oldest first among equals.
+
+* A finished fact delivery stays finished. The in memory and PostgreSQL materialization outboxes kept
+  the lease token after a delivery was marked, so the same worker could turn `applied` back into
+  `failed` and the event was delivered again. Marking a delivery now ends its lease, as it already did
+  on SQLite, and a second mark with that token is refused as a lost lease.
+
+* `MaterializationRecovery.reconcile` works on a database whose time zone is not UTC. The outboxes
+  compared the text of an event's `created_at`, so an event read back in another zone was refused as
+  a "materialization event collision". They now store the instant in UTC and compare instants, so
+  events queued before this release match too.
+
+* A fact probe refuses, as a probe error, output that JSON parsing cannot read (an integer of more
+  than 4,300 digits, very deep nesting), and a value or a registry entry that holds a NUL character,
+  which PostgreSQL cannot store. A pointer token such as `²` names nothing; it raised an error.
+* A probe registry refuses a `ttl_seconds` above 1,000 years. Such a probe was accepted and then
+  failed on every measurement.
+
+* Forget now matches erased memo names and absolute sources against whole JSON string values in replay
+  receipts. A source used only as a metadata key or within a longer string leaves its receipt in place.
+
+* On PostgreSQL, when a value is erased while `recall provenance rebuild --reconcile` is starting to
+  file events that name it, the reconcile reads those events again once it holds its locks. It could
+  store a reason that named the erased value's old fact id, and leave the tenant's reads replaying
+  the ledger until a rebuild. The transactions that write the fact ledger and its
+  current facts now use READ COMMITTED whatever the server's default isolation is.
+
+* Forgetting a memo, and generation garbage collection, now treat a value that another value has
+  replaced as replaced. A memo that had only repeated the value before it was replaced no longer
+  keeps a later statement of it listed by `recall provenance current` once that statement's memo is
+  forgotten, unless that statement is on the same evidence card as the one the memo repeated.
+  A replaced value is retracted too once every memo it was accepted from is forgotten or collected, so
+  withdrawing the memo that replaced it no longer lists it again in `recall provenance current`. The
+  number of retracted facts both report (`facts_retracted` for a forget) now counts only the facts
+  that left the ledger's listing for every date, not a value that had already been replaced. A memo
+  that states a replaced value and returns after `recall generation gc` removed it no longer makes that
+  value current again beside its replacement; withdrawing the replacement with `recall withdraw` or
+  `recall_withdraw` lists the value again at once, and when recording it failed or was interrupted,
+  running the same withdrawal again records it (a `recall_withdraw` sent again with the same
+  `idempotency_key` returns its stored receipt instead: a new key, or the next stated reconcile,
+  records it).
+
+* `PostgresCurrentFacts`, `PostgresFactRedactor` and `PostgresObservationStore` refuse a
+  `statement_timeout_ms` below 1, as the fact ledger does. PostgreSQL reads 0 as no timeout.
+
+* Withdrawing a memo now gives back what its fact replaced in two cases where it did not. When two
+  memos stated one fact and each was withdrawn in a call of its own, the value the fact had
+  replaced stayed retired, although one call for both gave it back. When a memo stated a value
+  again after another value had replaced it, the older replaced memo counted as still stating the
+  value, so the withdrawal changed nothing. One case remains: when the memo withdrawn first is the
+  only one that recorded the replacement and another memo still states the fact, the replaced value
+  can stay retired. Naming every memo that states the fact in one call undoes the replacement, as
+  does withdrawing the first again after the others. `facts_withdrawn` counts the facts taken back
+  that no remaining memo lists for any date.
+
+* A PostgreSQL fact writer waits up to 300 seconds for the writer ahead of it. The statement timeout used
+  to end that wait. So a forget that met a rebuild of the current facts longer than 60 seconds deleted the
+  memo, kept its fact values and reported `facts_redacted: -1`; a forget's retraction, an application or an
+  outbox enqueue gave up after 15 seconds. `RECALL_STATEMENT_TIMEOUT_MS` still limits each statement's own
+  work.
+
+* `recall index <file>` on a memo you forgot clears its forgotten mark only once the file is
+  indexed. An index that failed (an unreadable file, an embedder error) used to clear it anyway,
+  so the next refresh of the folder brought the forgotten memo back.
+
+* Preserve the best-ranked secondary result and its lineage when multiple federation legs return the same chunk.
+
+* A file lock call that cannot work at all (for example EBADF, ENOLCK or EOPNOTSUPP) now raises its real error instead of being reported as a busy lock after a 30 second wait; only the platform contention errors still mean the lock is held elsewhere.
+
+* A contended file-lock wait stops retrying when its deadline expires. A zero wait still makes one
+  immediate attempt.
+
+* A process waiting for a contended lite writer mutex, the `recall fix` supersession lock or the view erase lock now backs off from 2 ms to at most 50 ms between attempts, instead of polling every 2 ms (about 15,000 lock calls in a 30 s wait); it still gives up at the same deadline.
+
+* Stores that read a fixed PostgreSQL generation recheck its state at the start of a new read.
+
+* Forget now deletes matching replay receipts when the erased source has no facts or evidence cards to rewrite.
+
+* A frontmatter `title:` written as a YAML block scalar (`title: >` or `title: |`) is now read
+  from its indented lines, with its quotes kept as written, and an empty `title:` falls back to
+  the first H1 and then the file name. The block indicator (a lone `>` or `|`) or an empty
+  string used to become the title.
+
+* The frontmatter title regression test now checks the heading fallback on long indented lines.
+
+* In auto mode, attempt to bind calibration to a validated generation even when drift is stable.
+
+* Generation validation now runs drift checks only after the new generation can be scored. The CLI checks that the scoring embedder matches the recorded build pipeline.
+
+* `recall forget` and `recall withdraw` on the generation route now find a memo by the
+  root-relative name that a search hit and `recall provenance current` show. The preview matched
+  the stored URI only, so it called such a name "not present", and `--yes` erased the memo and then
+  printed that it was "NOT erased". The preview now asks the same resolution and source policy
+  check as the erasure, so it also refuses a name two memos share, and a memo whose identity the
+  policy cannot verify, instead of leaving `--yes` to refuse them.
+
+* Generation erasure includes exact manifest sources when checking for ambiguous names.
+
+* Generation cleanup now checks surviving memo evidence while source publication is blocked for the same tenant. A build that already restored a supporting memo keeps the fact current.
+
+* Report malformed build and verification manifests as CLI errors for both local and S3 inputs.
+
+* Generation promotion and rollback state the original tenant and generation when advising a retry for failed stated-facts recording.
+
+* Generation build tells operators which tenant and generation to use when validating against the same database.
+
+* Graph first query construction now decides which entity a query names by the entity resolver's
+  rules, so a label two entities share no longer nominates both, and the query is normalized once
+  rather than once per label of every entity.
+
+* PostgreSQL graph requests pick up completed graph rebuilds without restarting the server.
+
+* An in memory materialization outbox returns `None` for an event it does not hold,
+  matching its typed contract and durable implementations.
+
+* `RECALL_INDEX_ALLOW_CONCURRENT` now turns off the single-writer index lock only for 1, true, yes or on. Before this, any non-empty value turned it off, `0` and `false` included, so an operator who wrote `=0` to keep the guard on let two indexers run against one corpus.
+
+* When a second indexer is refused, the message names the run actually holding the lock. It
+  could name a backend in another database on the same server that held the same lock key, and
+  on a machine with a non-ASCII hostname it lost the pid: PostgreSQL stores each non-ASCII byte
+  of `application_name` as a four character `\xNN` escape and then clips it to 63, so the host
+  filled the budget. The name is now built and clipped in the form the server stores.
+
+* The warning and startup refusal for the built-in `recall:recall` credentials against a remote host no longer tell you to set the password via `RECALL_DSN`. The connection string being judged often comes from `RECALL_SERVING_DSN`, a migration or controller DSN, or `--existing-dsn`, so the message now points at the connection string itself.
+
+* `recall provenance current`, which reads the fact ledger alone, no longer cites a forgotten memo
+  as the source of a fact another memo still states, and no longer lists a fact whose memos are all
+  forgotten when the erase of its value has not finished.
+
+* Forgetting a source now also erases the learned sparse vectors of its adopted v0.8 chunks.
+  `GenerationManager.forget(source, legacy_table=...)`, which `recall forget` uses on an install
+  that serves generations, deleted the chunks from the legacy table but left their term weights in
+  `recall_sparse_v1`. It affected only tables encoded for learned sparse search. The weights now go
+  in the same transaction as the chunks, under every sparse profile, and the forget and a concurrent
+  `upsert_sparse` on that table wait for each other. The forget runs in READ COMMITTED whatever the
+  session's default isolation. Vectors left by an earlier forget are not removed by this change.
+
+* Lesson rule evaluation preserves fractional timestamp ordering when deciding
+  whether an observation contradicts a rule.
+
+* Refuse new lesson claims whose scope or instance aliases disagree after trimming. Exact
+  completed writes can still replay. Indexed observations with conflicting instance values
+  can still contest rules through valid outcomes or values and provide no support or cases.
+
+* Writing a lesson claim returns a refusal when its value would change or fail to encode as JSON.
+
+* Lesson selection skips outdated search excerpts when a memo changes and can still use a current
+  excerpt of the same memo.
+
+* Lesson rule evaluation checks observations that followed the rule and failed
+  or share its key.
+
+* The lesson parser and memo writer refuse Python claims with non-string field names.
+
+* Lesson selection skips corpus reads when a search has no trusted hits.
+
+* Lesson selection enters the store snapshot once, so custom stores can provide a snapshot that
+  only permits one active read context.
+
+* Lesson selection reads claims and memo status in one store snapshot, so a generation promotion
+  cannot pair a claim with the preceding generation's status.
+
+* `recall.lessons` now tells apart two memos that hold the same relative path under two indexed
+  folders. Such a path read as not current, so a live rule was reported `retired` and never served,
+  and the second folder's claim was dropped. Each copy now keeps its own claim and state, and is
+  named by its absolute source, as the current state projection names it; a path only one folder
+  holds keeps its relative name.
+
+* Use resolved memo identities for supersession advisories and warn about succession only when the parsed version increases.
+
+* The Lite schema compaction refusal explains that optional vacuuming compacts the file as part of
+  an intentional erasure. Lite erasure already zeroes freed bytes. If another reader blocks the
+  closing checkpoint, the erasure receipt explains that the write-ahead log may retain bytes until a
+  checkpoint can truncate it.
+
+* A transaction time replay (`known_as_of`) of the current state projection on the lite edition
+  now dates each record by its chunks' `first_indexed_at`, the instant the supersession edges are
+  already dated by. Before, every lite chunk was read as undated, so a document indexed after
+  `known_as_of` was reported `current` rather than `not_yet_known`, and a dependent of it stayed
+  current under dependency enforcement. A store that cannot date its chunks now refuses a
+  `known_as_of` projection instead of answering it as if every chunk were known; the trust gate
+  turns that refusal into `DEPENDENCY_UNAVAILABLE`.
+
+* Lite refresh now rebuilds memo vectors when the embedding fingerprint changes, even when the files are unchanged. Strict search refuses a runtime embedder that differs from the profile recorded with the Lite calibration. A legacy store records the new identity on its next refresh.
+
+* An empty embedder option no longer authorizes a model switch during Lite index or refresh.
+
+* Print the receipt for a committed Lite forget or withdraw when optional upkeep is interrupted.
+
+* Lite metadata commands refuse SQLite files without a valid store identity and core corpus schema before opening the store.
+
+* Lite redaction streams standalone evidence cards and sorts only rewrite candidates, so forgetting
+  one memo no longer holds the tenant's complete card payloads in memory.
+
+* PostgreSQL setup now identifies a Lite migration DSN before starting the wizard or opening either
+  database.
+
+* The supersession reader now refuses malformed stored claims instead of treating them as empty,
+  so a damaged record cannot make a retired memo appear current again.
+
+* Reuse the refusal for an oversized scoped graph while the corpus is unchanged, and apply the
+  active MCP server's graph precision settings.
+* Skip source inventory reads for use reports that name no memories, and give accurate advice when
+  search or evidence abstains after an answerability veto.
+
+* Report active federation prefix and rescue counts for the delivered hits.
+* Return cached federation embedders promptly during a cold build of another profile.
+
+* Keep late federation work from overriding the primary deadline decision.
+* Count trusted graph additions in the final query construction response.
+* Report the actual corpus generation in Lite reasoning graph projections.
+* Keep undefined graph cosine scores from displacing finite evidence.
+* Reuse the matching retrieval vector when scoring query construction graph candidates.
+* Return a structured refusal when the fact probe registry has invalid field types or encoding.
+* Skip graph candidate metadata reads when no evidence slot can be filled.
+* Make MCP fact workers use the server settings and validate the PostgreSQL controller target.
+* Keep trusted graph additions bound to the seed retrieval's calibration.
+* Return a stable MCP error when a registered probe cannot be measured.
+* Reserve fact probe cooldowns before capture so concurrent requests and failed measurements
+  respect the same one-minute interval.
+
+* Preserve abstention in shadow federation and report lineage only for delivered hits. Count failed graph retrieval attempts, honor the validated graph settings, and apply graph candidate exclusions and tail replacement within the evidence budget. Reuse candidate metadata during graph expansion. Reject OIDC issuer URLs without a host or with a query or fragment during configuration. Count graph candidate rejections separately from relation refusals and reuse normalized metadata mappings. Apply source visibility to reference and graph diagnostic responses, withhold scoped reference write advice, and verify that evidence cards still match served chunks before persisting them.
+
+* Apply stored source authorization before building MCP reasoning graph projections and deterministic proposals.
+
+* Deduplicate memo candidates in first-reference order without repeatedly scanning the candidates already found.
+
+* On POSIX, RE-call waits for the memo reservation directory to sync before publishing a memo with a
+  request ID. A failed sync leaves the request ready to retry.
+
+* Keep one-line memo scopes followed by a front matter comment. Reject multiline scopes whole
+  even when a continuation follows a comment or a closing bracket sits at the left margin.
+  The next Lite refresh, file index, or generation build reprocesses memos that declare a scope
+  so existing indexes pick up the corrected metadata.
+
+* On a lite store, a memo whose `recall_graph` metadata holds an escaped lone surrogate (`"\ud800"`) no
+  longer fails every search and evidence call that returns it. Such a fact is skipped like any other
+  malformed fact, and a link that holds one leaves only that memo without an evidence card. PostgreSQL
+  refuses such a memo when it is indexed.
+
+* Migration DSN help reflects which schema commands and PostgreSQL setup use the migration connection.
+
+* Near-miss coverage documentation now distinguishes corpus-derived in-vocabulary probes from
+  unknown-entity probes based on answerable calibration queries with synthetic codes.
+
+* Treat undefined dense similarity scores as missing when determining whether a search has a relevant candidate.
+
+* **A fact claimed again after the observation that refuted it expired is current again.** The claim
+  was accepted as a `DUPLICATE` and the fact stayed under `refuted`, because it was judged by the time
+  of its first assertion. A fact is now judged by its latest assertion whose memo is still served, in
+  `recall_current_facts` and in the check that decides whether a new value needs a supersession link.
+  Judging many facts against many observations of one key is also faster.
+
+* **A probe whose `context` holds a TOML date-time is answered.** `recall_observe_fact` recorded the
+  observation and then raised an error instead of answering, and `recall observe` failed too. The
+  date-time is now read as its ISO 8601 text. The fact key and the probe's digest do not change.
+
+* **An observation on PostgreSQL keeps its numbers as they were measured.** jsonb rewrites a float of
+  `1e16` or more as an integer and drops the sign of `-0.0`. An observation with such a number in its
+  context refuted nothing, and one with it inside a list or object refuted a fact stating the
+  measured value. The original text is now stored beside such data, as the fact ledger does. An
+  observation stored before this release keeps the altered number: run its probe again.
+
+* **A fact with a long number is no longer refuted by the float measured for it.** A `json_pointer`
+  probe reads a JSON number with a fraction or an exponent as a float, which drops digits past about
+  the seventeenth, so a fact stating `0.123456789012345678901` was refused and listed as refuted by
+  an output with that same number. A number, or a text that reads as one, now also equals the float
+  it rounds to. A number other than zero never equals `0.0`. A JSON number with neither a
+  fraction nor an exponent is read exactly, as before.
+
+* **Listing current facts no longer slows with facts times observations.** Each listed fact was
+  compared with every live observation of the tenant, so 200 facts beside 200 observations took
+  about three seconds. A fact is now compared only with the observations of its own key. What is
+  listed, and in which order, is unchanged.
+
+* **The lite store refuses a misshapen observation, as PostgreSQL does.** Its table accepted an
+  `observed` row with no `observed_at`, and such a row made `recall_current_facts` fail without
+  saying which row was at fault. No probe or signed observation writes one. The lite table now has
+  PostgreSQL's check, and a row an older file already holds is refused by an error that names it.
+
+* `recall_observe_fact` answers `recorded: false` with the reason when `signed` holds a character that
+  is not ASCII, such as an ellipsis left by a shortened copy. The call used to raise an error instead.
+
+* **An observation of a text value reads back as that text on PostgreSQL.** The stored value was
+  parsed as JSON a second time when it was read. One observed text such as `active` or `2.4.1` made
+  `recall_current_facts` and `recall observations list` and `remove` fail for the whole tenant, and
+  `3.10` read back as the number 3.1. Stored observations were correct and need no repair.
+
+* The OpenAI extraction client now rejects non-finite timeouts, so `inf` and `nan` cannot disable
+  the request bound.
+
+* Order enterprise dual writes, replay, erasure, and cutover with a shared tenant lock. Refuse ambiguous replay from older ledgers, enforce replay store tenant binding, and scrub legacy source identifiers consistently.
+
+* A source policy's `email` redaction scans a long run of address characters once. A 20 KB run such
+  as `a.a.a.` with no address in it took over two seconds, four times as long for each doubling.
+  What the rule redacts is unchanged, so stored text does not need a new index run.
+
+* A source policy's `phone` redaction no longer erases dates and datetimes such as `2026-12-12`, `2026-12-12T10:00` or `1850-03-14` (any year from 1000 to 2999) from stored text, a phone beside a date stops before it, and an international number is redacted with its leading `+`. A dash-joined group whose year is outside that range, such as `0201-12-12`, is still read as a phone.
+
+* A store opened with `pool_size` against a database without RE-call's schema now raises
+  `SchemaTooOld` telling the operator to run `recall schema apply`, instead of a generic pool
+  timeout after the pool silently retried the failing connection setup.
+
+* Batch PostgreSQL evidence-card registrations to reduce database round trips while preserving
+  duplicate identity checks.
+
+* A command probe now holds its 10 second limit when the command leaves another process holding
+  its output: the command and what it started are killed when the probe ends. Its output is read
+  only up to the 64 KB cap, so a command that writes without end no longer fills the server's
+  memory before it is refused.
+
+* A `file` probe that cannot be read within 10 seconds, as on a mount that stopped answering, is
+  refused instead of holding its request. It reads a regular file only: a directory, a FIFO or a
+  device is refused.
+
+* A probe no longer records a wrong value from output in a common Windows encoding. A leading byte
+  order mark is dropped, where `exact` and `regex` used to keep it in the value and `json_pointer`
+  refused the file. Output that holds a NUL, as UTF-16 and UTF-32 text does, is refused unless the
+  probe's new optional `encoding` setting says how to read it: `utf-8` (the default), `utf-16-le` or
+  `nul-separated`. `number` used to read 5 from 5432, and 1 from `10℃`. An unknown `encoding` refuses
+  the registry.
+
+* `recall forget` and `recall provenance erase` no longer tell a PostgreSQL operator to VACUUM the
+  fact tables, which only marks the space of the erased values reusable. Their help and their
+  `--vacuum` refusals now say that the dead row versions stay in the table files until the tables
+  are rewritten, which `recall schema compact` does on PostgreSQL 19 or later (on older servers the
+  operator rewrites them), as `docs/PRODUCTION.md` states.
+
+* Keep legacy PostgreSQL record lookups consistent during concurrent writes and avoid repeated
+  comparisons when listing current facts with equal values.
+
+* Resolve folder-qualified supersession targets in corpus repairs and preserve other namesake edges when one qualified edge is withdrawn in the dashboard.
+
+* `recall_query_construction_challenge` keeps to the caller's `source`. With `source` set and
+  `graph_expansion` `one_hop`, the graph hop ran over the whole store, so trusted neighbours from
+  other files came back in a source scoped answer.
+* An expanded retrieval judged under a different trust state than the initial one is no longer
+  merged into it. The merged answer reports the initial retrieval's trust state, so evidence from a
+  degraded retrieval was served as trusted. `recall_query_construction_challenge` and the
+  service's `graph_first_retrieval` now drop such a candidate, counted under
+  `provider_failures`; `recall_reasoning_query` expansions share the same check.
+* `recall_query_construction_challenge` and the service's `graph_first_retrieval` read one
+  generation for the whole call. A promotion between the first read and a retrieval surfaced as a
+  generic tool error, or silently dropped every expanded retrieval.
+* `recall_query_construction_challenge` reports the same graph diagnostic keys on every round:
+  a round with no new trusted seed omitted the three `relation_*` counts.
+* `recall_reasoning_proposals` and `recall reasoning proposals --include-extracted` say that
+  `include_extracted` always refuses. They described the refusal as happening only when nothing was
+  recorded, and the error told the caller to run `recall extract run`, which cannot change it.
+
+* Relative date extraction now skips ranges that fall outside Python's supported calendar, while keeping any valid absolute dates in the query.
+
+* A query such as "what failed in 2024 3 runs" is now read as the year 2024. A date written with
+  a space between year and month (`2024 3`) was taken for March 2024, which hid the year from entity
+  and date resolution. Dates separated by `-`, `/` or `.` read as before.
+
+* Query entity resolution parses each dated graph label once per loaded graph instead of once per
+  search whose query holds a date, and the parser and the label prefilter read one list of date
+  forms, so a form added to one can no longer silently stop dated labels resolving. Which entities a
+  query resolves to is unchanged.
+
+* `recall query-review` now selects review rows by the event names and the review version the
+  decision ledger writes, read from the ledger itself. Before, the command kept its own copy of
+  both, so renaming an event or bumping the version would have hidden every new review row from
+  `sample` and made `record` refuse it as ineligible.
+
+* Query review mode now screens a query in time proportional to its length. Before, a long run
+  such as `a.a.a.` made the credential, URL and email patterns rescan the rest of the run from
+  each character, so one 32,768 character query, the longest `query-review import` accepts, could
+  take about ten seconds. The faster scan withholds and redacts the same text.
+
+* Query review mode now withholds a query holding a credential the source policy's `secret`
+  rule recognizes: a prefixed name such as `DB_PASSWORD=...`, `AWS_SECRET_ACCESS_KEY=...` or
+  `client_secret: ...`, `PGPASSWORD=...`, a JSON password field, an authorization header with a
+  known scheme or a token shaped credential, a URL query credential and URL userinfo. Before, the
+  ledger kept its own credential pattern, which missed a name with a prefix, so such a query was
+  recorded as complete and `query-review sample --include-query` printed it.
+
+* The `coreb-code` reranker (`QwenYesNoReranker`) now cuts a long document to fit its
+  `max_length`, never the prompt template. It truncated the whole prompt on the right, so for a
+  long document the closing assistant turn was cut and the yes or no score was read from inside
+  the document.
+
+* Readiness discards an older database probe result after a newer probe completes or the runtime restarts.
+
+* `recall_reasoning_audit` reads its projection, its proposals and its query from one generation.
+  A promotion during the audit could report one generation's id beside another's trust state.
+* `recall_reasoning_query`, `recall_query_construction_challenge` and the service's
+  `graph_first_retrieval` refuse an invalid argument before they read the store; pinning one
+  generation for the call had moved that read ahead of the argument checks.
+* `recall_apply_fact` reads each cited card's chunk once, not twice, each time it checks the card,
+  and resolves all its cited cards over one database connection instead of one connection per card.
+* A reasoning query on a store bound through its generation binding reports that generation on
+  its primary retrieval, rather than `legacy`.
+* With the benchmark pin on, the atomic rescue shadow no longer deep copies the result of a query
+  it does not sample, so `atomic_rescue_shadow_ms` no longer counts that copy.
+* The `round_index` error of `recall_query_construction_challenge` states the range from the
+  configured round limit instead of a fixed "0 or 1".
+
+* The red proof ledger check refuses a row that names a parametrized test without its parameter id. `scripts/check` refuses one marked with `parametrize`, and `check --collect` refuses any test that collects only as parametrized nodes and lists the node ids to choose from. Such a row passed both checks before and was marked inconclusive only after the ledger run in CI, because the JUnit report holds only the parametrized names.
+
+* A stored fact or evidence card now counts as erased only when its `redacted` is the JSON boolean
+  true, on PostgreSQL and in a lite file. PostgreSQL took any `redacted` key for it, so an erase could
+  refuse or skip a value holding `redacted: false`, and a lite file's triggers took `1` for `true`. No
+  version of RE-call writes such a value; one put there by hand or by another tool is now erased.
+
+* Forgetting a fact that superseded another only inside a bounded validity window no longer hides
+  the older fact at every instant. The erased fact's marker now keeps its `valid_from` and
+  `valid_until`, so the older fact stays hidden inside that window and current outside it, as
+  before the forget. A forget keeps the window only on the marker of an erased successor whose
+  window the projections read, because that window bounds what it hides, and on those of its
+  DUPLICATEs, one of which takes its place if it is withdrawn later: not on a successor already
+  withdrawn when it is erased, a refusal or a fact that supersedes nothing. `recall provenance
+  erase` keeps none, and it removes the window an earlier forget kept. A fact erased by an earlier
+  version kept no window. The window cannot be recovered, and the fact still hides what it
+  superseded at every instant.
+
+* `recall_related` now reports the trust state of its answer, as `recall_search` does. Under a
+  non-strict trust policy with no usable calibration it returned no items and a `rejected_count` of
+  every candidate, which read as a gate that ran and rejected them all; the gate had not run. It now
+  returns `trust_state: "degraded"` with the `failure_code` (for example `CALIBRATION_MISSING`) and
+  counts no candidate it never judged as rejected. Items kept under a calibration that is not
+  certified for the generation now carry `degraded` too. A strict server still refuses. The same
+  two fields are on `recall.related.RelatedEvidenceResult`.
+
+* `recall_related` with `relation="supersession"` no longer reads the text of every chunk in the
+  tenant to find a document's lineage. It matches the lineage on rows read without text and fetches
+  only the matching chunks, as `caused_by` already did. The items it returns are unchanged.
+
+* The write time relay answers `unauthorized` to a token that is not ASCII, and reports the helper as
+  unavailable when its proof is not ASCII. Both raised an error inside the comparison.
+
+* Hermes and OpenCode refuse scoped memo writes when the server does not support `scope`,
+  so an older server cannot silently discard the limit.
+
+* Refuse control characters and line separators anywhere in a `recall_remember` scope, including
+  the surrounding whitespace, so a malformed scope cannot be saved as a shorter or unscoped memo.
+
+* A repeat PostgreSQL tenant erase can keep the current-facts projection after verifying it
+  against the ledger. It still repairs stale projection rows and clears remaining receipts.
+
+* Re-indexing a changed file of a declared project from a different root (another machine, or a
+  moved checkout) no longer resets its chunks' first write to now. The old rows are matched by
+  their root-relative file and ordinal, so supersession dates and as-of replays keep the date the
+  memory was first indexed. The lite store follows the same rule.
+
+* Replay setup now selects distinct pending generation ids directly, so its memory use does not grow with the number of outbox events.
+
+* The CrossEncoder, Voyage, Qwen and late-interaction reranker implementations now live in focused modules. Existing imports from `recall.rerank` remain available.
+
+* Preserve the rollback target when an operator repeats a confirmed cutover to the active restored cluster.
+
+* Restore validation now fails its row level security check when a restored tenant table carries any extra permissive policy, whatever role it names. It used to ignore a policy granted only to a role the checking session was not a member of, so a restored database could pass validation that the serving gate refuses.
+
+* Keep restore smoke readiness polling within the configured budget and reject readiness
+  responses that arrive after the deadline.
+
+* Require the expected tenant policy on restored tables and validate the applicable policy set before a restore drill reports database readiness.
+
+* Restore validation accepts the representative chunk when its vector ties for the nearest match, so duplicate embeddings no longer fail an otherwise healthy drill.
+
+* `RECALL_RETRIEVAL_PLANS_JSON` now stops the server at startup when `version` is `true` or
+  `1.0`, or when a route without a rescue tenant sets `rescue_limit` to `false`. Each compared
+  equal to the integer it stood in for, so the configuration was accepted against what
+  [the environment reference](docs/ENVIRONMENT.md) says.
+
+* Query review mode now redacts a home path written as `~/...` or `~\...` and a path under
+  `/root/`. Before, a query such as `open ~/notes/plan.md` was captured unchanged with status
+  `complete`, though review mode promises to redact home paths.
+
+* Review mode of the decision ledger no longer reads the date and hour of `what changed on
+  2026-12-12 10:30` as a phone number. That query is now recorded whole with status `complete`, so it
+  reaches the review queue; before, its date and hour were redacted and the queue left it out.
+  `1985-03-12-1234` is still redacted, as one longer number. `+45 2012-12-12` is now kept, although
+  it can be a phone number. Other digit runs, such as a dotted date with its hour, can still be
+  redacted, as before.
+
+* Review mode of the decision ledger now applies the source policy's `email` and `phone` rules and
+  the hosted upload screen's token rules beside its own patterns, and hides what any of them reads.
+  A 16 digit card number, plain or separated by blanks or dashes, is redacted whole, and a Google
+  API key, a Stripe secret key or an npm token on its own is withheld. Nothing review mode hid
+  before is kept now.
+
+* Registering rewrite commands no longer changes the helpers used by the rewrite handlers.
+
+* The serving schema check (`check_schema`, `recall schema status`, `recall schema apply`) now refuses a table whose tenant isolation policy is restrictive, or that carries any other permissive policy, whatever roles it is granted to. PostgreSQL combines permissive policies with OR, so such a table no longer isolated tenants (or returned no rows) while the check reported it compatible; refusing it whatever its roles keeps `recall schema status`, run as the migration role, from reporting compatible a table the serving role's check refuses.
+
+* docs/ENVIRONMENT.md now says that RECALL_SCHEMA_LOCK_TIMEOUT_MS bounds the lock wait of `recall schema apply` (recall.schema.apply_migrations, which the setup, quickstart and headless wizards and the ensure_schema and migrate_schema store wrappers also run) and of `recall schema compact`. It does not apply to the enterprise control plane's migrations (`recall-enterprise migrate`). A timeout is not retried: the command fails and the operator re-runs it. The old text said a store open retried the DDL, but no store open runs DDL any more.
+
+* The serving schema check now refuses a database whose `recall_chunks_v1` has lost its primary key or its one chunk per position unique index (or has one left invalid). Before, it reported compatible and the chunk writers stored duplicate chunks without error.
+
+* The serving schema check now refuses a database where a trigger that protects a permanent record
+  is missing, disabled or fires only on a replica: the fact ledger, evidence cards, deletion from
+  the fact materialization outbox, published calibrations and calibration query sets. Before, such
+  a database reported compatible although those records could be rewritten or deleted.
+
+* The serving schema check now refuses a database where `recall_sparse_v1` is missing, has lost its tenant isolation policy, or has `NO FORCE ROW LEVEL SECURITY`. Before, such a database still reported compatible, even though the serving role can read and write that table.
+
+* The serving schema check now refuses a database whose fact materialization outbox has lost the
+  trigger that keeps event snapshots immutable, or has it disabled. It also refuses that trigger,
+  and the other fact and supersession triggers it checks, when they fire only on a replica. Before,
+  such a database reported compatible although a role with UPDATE could rewrite a snapshot.
+
+* The folder prior now moves a full-affinity hit the whole `weight * (pool - 1)` places its
+  documentation promises. For some pool sizes the float sum fell one rounding step short of a tie,
+  so the hit climbed one place fewer. Scores are unchanged, and the prior stays off by default.
+
+* Keep process-wide telemetry on the local statistics path while tenant-routed statistics report the authorized store's size and freshness.
+
+* The optional folder prior now computes and caches centroids within each request's scope, so excluded folders cannot influence the order of scoped hits.
+
+* `recall_search` and `recall_evidence` no longer serve related items from another generation
+  than their ranked hits. The related expansion reads in its own snapshot, so a generation
+  promoted between the two reads used to put items from the next generation beside hits from the
+  previous one. The related items are now dropped and `related_diagnostics` reports
+  `related_generation_mismatch`, as the query-aware neighbours of `recall_evidence` already did.
+
+* Skip provenance-card construction for search citations and the answerability judge.
+  The evidence tool continues to build and return those cards.
+
+* `recall calibration served-gap` no longer records its labelled calibration searches as query
+  review captures on a tenant listed in `RECALL_QUERY_REVIEW_TENANTS`. It already turned the
+  decision ledger off, but review mode applies even when the ledger is off, so the diagnostic's
+  queries were captured as if a user had asked them.
+
+* The serving schema check now refuses a migration whose ledger checksum differs from the package's even when that migration is recorded as failed or running, reporting the same checksum mismatch as `recall schema status` and `recall schema apply` instead of telling the operator to run apply.
+
+* Clarify that setup warns and skips schema preparation when the database is unreachable.
+
+* The MCP server no longer fails after a quiet period on a PostgreSQL whose
+  `idle_session_timeout` is set. The server closed the pooled connections while they were idle, and
+  the next search or read was handed a dead one and raised. The shared pool now turns that timeout
+  off on its own connections, which adds no round trip to a search.
+
+* `SharedPool.stats()` no longer raises `AttributeError` when `close()` runs on another thread while the stats are being read; it reads the pool once and reports the telemetry of the pool it saw.
+
+* Deterministic extraction and reasoning proposals now share the direct supersession cue
+  vocabulary, including the accepted `supercedes` spelling.
+
+* `recall index <file> --project P` now refuses a single file. Its stored name was the bare
+  basename, and within a declared project that name is the file's identity, so indexing
+  `/b/notes.md` deleted every row of `/a/notes.md` (or of the project's own `notes.md`), or was
+  skipped as already indexed when the contents matched. Index the folder that holds the file,
+  with `--glob` to narrow it, or omit `--project`.
+
+* A learned sparse upsert no longer writes term weights for a chunk id that an erasure has removed.
+  An encoder that read chunks before an erasure used to write their weights after it, and nothing
+  removed them. `upsert_sparse` now writes a vector only while its chunk exists, and returns the
+  number of vectors written. `PgVectorStore.upsert_sparse` and the `PgVectorStore` operations that remove chunks
+  (`delete_tenant_data`, `delete_sources`, `delete_sources_across` and `replace_sources`) wait for
+  each other through one advisory lock per table and tenant. All of them run in a READ COMMITTED
+  transaction whatever the session's default isolation, so that each sees what the other committed
+  while it waited.
+* `backfill_learned_sparse` commits each batch on its own. On a direct connection it used to write
+  inside the transaction of its chunk scan, where the new lock would have made an erasure wait for
+  the whole backfill. A failed backfill now keeps the batches written before the failure, and a
+  chunk erased during the backfill is not encoded if its batch has not been read yet.
+
+* A learned sparse vector is written only while its chunk still holds the text it was encoded from.
+  A chunk id is a hash of path and ordinal, so a file edited, or erased, and indexed again puts new
+  text under an old id. Weights encoded from the old text used to be written there, by a running
+  encoder or by `scripts/load_sparse.py` from an artifact saved earlier, which left terms of
+  replaced or erased text in the index and ranked the new chunk by them.
+
+* Preserve the original SQLite card write error when a failed transaction has already rolled back,
+  so callers receive the cause of the failed write.
+
+* `SQLiteFactLedger`, `SQLiteMaterializationOutbox` and `SQLiteEvidenceCardStore` now wait 30 seconds for
+  another writer of their file, as the lite store does, before they fail with `database is locked`. They
+  waited 5, so a long index or erase of the same file made a fact write fail. The lease of a claim from
+  `SQLiteMaterializationOutbox`, one made by `ProvenanceController` included, now starts when the claim
+  gets the file, not before its wait, unless the caller passes its own time.
+
+* An interrupted write to a SQLite fact ledger, materialization outbox or evidence card store is
+  undone. Ctrl+C inside the transaction left it open: a ledger served events its file did not hold, the
+  next write on that handle failed, and every other connection was locked out until it closed. Any
+  exception now rolls back.
+
+* `SQLiteFactLedger.current` and `events` no longer show one thread an event that another thread has not
+  committed yet. If that write then failed, the reader had been given a fact the ledger never held. A
+  read now waits for a write in progress on the same ledger, which can itself wait up to SQLite's
+  busy timeout (30 seconds) for another connection.
+
+* Avoid reloading the full SQLite fact ledger on every local write while still refreshing after
+  another connection commits new events.
+
+* A `SQLiteFactLedger` that shares its file with a `SQLiteMaterializationOutbox` or another table no
+  longer decodes the tenant's whole fact history on every write. Each delivery the outbox recorded
+  made the next write do so, and the cost grew with the history. After its first write, a ledger
+  now decodes it again only after another connection added events of its tenant, or after any redaction
+  in the file.
+
+* A SQLite fact ledger handle no longer refuses a correction because another handle wrote the fact it
+  replaces. `SQLiteFactLedger` computed what a claim supersedes from the events it had loaded, so a
+  memo that linked the old one was refused with `CONTRADICTION_WITHOUT_SUPERSESSION`, recorded for
+  that request id. The new `SQLiteFactLedger.conflict_history` reads the file as it is now.
+
+* Refuse to enqueue a different event snapshot under an event ID already stored in the SQLite
+  materialization outbox.
+
+* The SQLite materialization outbox delivers events in time order. `SQLiteMaterializationOutbox` sorted
+  the stored text of `created_at`, so an event written at 14:00+02:00 was delivered after one written
+  at 13:00+00:00, an hour later. It now compares the instants, for rows already queued too.
+
+* Two processes can now share one SQLite materialization outbox. `SQLiteMaterializationOutbox` kept
+  its own copy of the queue in memory, so a process that had opened the file before another one
+  queued or claimed an event got an error when it marked the delivery, and could reset the recorded
+  attempts. The table is now the only state.
+
+* Normalize MCP stale report task text before writing it so the local queue and audit ledger
+  store the same task.
+
+* Calculate index age from elapsed time for aware timestamps across clock changes.
+
+* Preserve saved search evidence cards when their sources were only pruned by the indexer.
+
+* `PgVectorStore` and the enterprise control plane now refuse a tenant that is only whitespace, as `for_tenant` and the shared pool already did. Such a tenant used to be accepted and scoped every read and write to an id no caller could address.
+
+* Successor expansion keeps the caller's scope. A `trusted_search` scoped to a folder or a facet,
+  with `successor_expansion` enabled, fetched a superseded hit's successor by its source alone, so
+  a successor outside the named folder or facet entered the pool and could be served as an `ok`
+  hit. The successor is now searched inside the same folder, facet and prefix scope; a successor
+  outside it is not fetched. Searches under a source security policy were not affected, since they
+  never run the expansion.
+* The served query embedder keeps its fingerprint. The timing wrapper the MCP server puts around
+  the query embedder did not pass on the loaded model's observed artifact, so a profile-less
+  embedder that names one (a local or pinned `st:` model) fingerprinted differently through the
+  wrapper. With atomic rescue active, the rescue lineage check then failed: every search was
+  refused under the default `refuse` policy, or ran without rescue under `skip`.
+
+* When `recall index` upgrades a PostgreSQL store from versions 0.15.0 to 0.18.0, it reads
+  unchanged memos again if the old parser dropped one of their `supersedes` references. That
+  includes `[a/notes.md, b/notes.md]` and `[a/notes.markdown.md, b/notes.markdown]`. The repaired
+  references take effect as soon as the index is updated. A store already updated with the
+  earlier basename check may read some unaffected memos again once as their fingerprints
+  return to normal. Lite refresh already reindexes every memo on its first run after upgrade.
+
+* Lite refresh now ranks new memo subjects in bounded batches instead of rescanning the full embedding matrix for each memo.
+
+* Restrict supersession repair discovery and writes to files admitted by the selected corpus root.
+
+* Ignore supersession cues in fenced examples and serialize concurrent corpus repairs through graph validation and publication.
+
+* On PostgreSQL, the function that applies `recall provenance erase --yes` now checks that the erase
+  covers the whole tenant. It refuses one that leaves a fact value, an evidence card, or a validity
+  window kept on an erased fact, or that does not delete the replay receipts. Before, it took the
+  caller's word. When it refuses, nothing is erased: run the erase again.
+
+* Correct the tenant erase documentation to say that `recall provenance erase --yes` deletes all
+  tenant receipts even when there are no ledger or card rewrites. The preview leaves the receipt
+  count at zero because it skips receipt reads.
+
+* Every search on the PostgreSQL store reads the tenant's newest `indexed_at` to judge staleness,
+  and in a table several tenants share that read walked other tenants' rows or every row of the
+  tenant. Migration 0038 adds a `(tenant_id, indexed_at DESC)` index to the default `chunks`
+  table so the read is one index probe; other legacy tables do not get it. Apply it with
+  `recall schema apply` before serving the new version.
+
+* `touch_files` now advances the tenant's supersession revision in the same transaction whenever it
+  rewrites a row's dates. Other processes validate their cached supersession graph on the
+  newest `indexed_at`, the row count and that revision; a touch that clamped one row's future first
+  write while another row's future `indexed_at` stayed the maximum changed none of them, so those
+  processes kept serving the unrepaired date. The touch and the upsert now share one revision
+  statement.
+
+* A vision re-rank that the call-rate ceiling would refuse now keeps the incoming order before it
+  reads any original. Before, every eligible image in the pool was read, verified and re-encoded
+  first, and that cost was paid for a search that then made no call.
+
+* `recall withdraw --help` and the `recall_withdraw` tool description state the rule for facts: each
+  statement accepted on the withdrawn evidence alone is withdrawn, and a fact another memo still
+  states stays current and can keep retiring the value it replaced. `recall_observe_fact` now says
+  that only an unexpired observation refuses a claim.
+
+### Security
+
+* The `secret` redaction rule reads `Authorization: Bearer: <credential>` and
+  `Authorization: Bearer:<credential>` (a registered scheme written with a colon) as that scheme,
+  so the credential is redacted whatever it looks like, a glued parameter list such as
+  `Digest:username="alice", response="..."` included. Before, a credential that was not token
+  shaped, such as a plain word, was stored as written.
+* The failure signatures the Claude Code knowledge hook stores read an authorization header with
+  the `secret` rule's own grammar. The hook kept a scheme list of its own that knew only `Bearer`
+  and `Basic`, so a `Token`, `ApiKey` or `Digest` credential, or one after a scheme written with a
+  colon, kept its value in the signature.
+
+* The configuration report (`recall_mcp.config_report`, also shown by the dashboard) and the failure
+  signatures the Claude Code knowledge hook stores now hide a credential value that starts with `;`
+  (`password=;x`, `?token=;x`, `--access-token=;x`) or follows an empty assignment
+  (`token=secret=;x`), and the hook also one that starts with `,`. They read where such a value
+  starts from the source policy's `secret` rule instead of each ending it at the delimiter. An
+  empty field before the next one (`password=;dbname=recall`) stays readable.
+* The install report shows a variable whose name ends in `_PASSWD` as set, never by value.
+
+* orjson is no longer installed with RE-call. It came in only through langsmith (with the
+  `langchain` extra), which works without it, and every orjson release up to 3.13.0 carries
+  PYSEC-2026-4403, PYSEC-2026-4405 and PYSEC-2026-4406. A `pip install "recall-rag[langchain]"`
+  still pulls it, because langsmith declares it; the uv lock and the audited dependency set do not.
+
+* A forget that erases something now clears every delivery error of the tenant in
+  `recall_fact_materialization_outbox`, on PostgreSQL and SQLite. It cleared only the errors of the
+  events it rewrote, so an error recorded for one event that quoted another event's value kept that
+  value. The events stay queued, and their next failure is recorded again. On SQLite, as on PostgreSQL,
+  a delivery that fails after an erase made while it ran leaves a fixed note instead of its error. No
+  migration is needed; restart the delivery workers, because one of an earlier version overwrites the note.
+
+* Erasing facts (`recall provenance erase`, `recall_forget`, `recall_withdraw`) now also erases a
+  value held by a `superseded` event. `recall provenance apply --sqlite-path` used to write the new
+  value into that event as well, and an erase reported success while the event kept it in plain
+  text. New events hold no value, as on the other ledgers. In a lite store, a value an
+  earlier erase left behind goes with the next erase of facts in that store. Run
+  `recall provenance erase --yes` again only for a tenant you already erased as a whole: it
+  irreversibly erases every fact value of the tenant. No command erases a standalone
+  `--sqlite-path` file that is not a lite store: to remove a value from one, delete the file yourself.
+
+* On PostgreSQL, erasing facts (`recall_forget`, `recall_withdraw`, `recall provenance erase`) now also
+  clears the error text of a failed delivery in `recall_fact_materialization_outbox`. That text may
+  quote the fact value, and an erase reported success while it stayed. An error an earlier erase
+  left is cleared by the tenant's next forget that erases something, or by
+  `recall provenance erase --yes`, which also erases every fact value of the tenant for good. To remove
+  it at once and keep the facts, set `last_error` to NULL in the tenant's outbox rows. Run
+  `SELECT set_config('recall.tenant_id', '<tenant>', false);` in the same session first:
+  the table forces row level security, so without the tenant setting the UPDATE matches no rows and
+  reports nothing.
+
+* Managed Lite and PostgreSQL provenance apply now enforce the configured source policy for the
+  CLI caller, so evidence from an unreadable source cannot authorize a fact write.
+
+* `recall schema grants` and `recall.schema.serving_grants` refuse a `--table` that names a relation
+  RE-call manages itself, in any letter case. Before, `--table recall_schema_migrations` printed a
+  grant of `INSERT`, `UPDATE` and `DELETE` on the migration ledger to the serving role, and the
+  read-only control-plane tables and the fact ledger could be opened the same way. `recall schema`
+  `status`, `plan`, `apply` and `compact`, and the serving schema check, refuse the same names. If
+  you applied such grants, see [the role split](docs/MIGRATIONS.md#role-split) for the revoke.
+
+* **An observation now judges a fact that declares itself `set` or `event`.** On a key an observation
+  measures, a claim could declare its own `cardinality` and escape the check, so a value the live
+  measurement contradicts was applied and listed as current. The key's predicate now decides: such a
+  claim is refused `CONTRADICTS_OBSERVATION`, and one already recorded is listed under `refuted`.
+
+* `recall_observe_fact` answers `local probe key cannot be used` when the server's copy of the
+  local probe key is missing, unreadable or under 32 bytes. The answer used to name the key file's
+  path on the server.
+
+* **A measured text no longer fits a different text that reads as the same number.** A fact that
+  said version `3.1` was served as current beside a measurement of `3.10`, as was `0042` beside `42`
+  and `1e5` beside `100000`, and a new claim of the old value was accepted. Two texts now fit only
+  when they are the same text: the stale fact is listed under `refuted` and the claim is refused
+  `CONTRADICTS_OBSERVATION`. A number still fits its text, such as `5432` and `"5432"`.
+
+* A delivery pass (`MaterializationRecovery`) no longer sends an evidence card that was erased after the
+  pass claimed its event. When two memos support a fact and one is forgotten, the event stays and only
+  that memo's card is erased, but the pass still delivered the copy it had claimed, with every fact that
+  memo stated. Each event is now read from the outbox again just before it is delivered, and one whose
+  lease the pass no longer holds is skipped. The event being delivered at the moment of the erase may
+  still arrive as it was. **An outbox of your own must add `leased_event(event_id, lease_token)`**,
+  which returns the event as stored now, or None when that token holds no lease on it, and must give
+  each claimed event a `lease_token`; `MaterializationRecovery` refuses one that does not: see [the
+  guide](docs/PROVENANCE_CONTROLLER.md).
+
+* On PostgreSQL, a queued event that still held evidence from before an earlier erase no longer makes
+  a later forget of that event, or the erase of the whole tenant, fail with `recall materialization
+  event snapshot is immutable`. The erase now brings the queued event up to date. Migration 0042 also
+  removes the erased values such events still held, so that no later delivery sends them.
+
+* A release that widens a source policy redaction rule now re-indexes the files the policy governs, in
+  `recall index`, a generation build and a lite refresh, so text stored under the older rule is
+  redacted again. The redaction rules version was folded only into a digest no reuse check read, so
+  every path skipped or reused such a file unchanged and its chunks kept whatever credential or
+  phone number the older rule missed. Upgrading re-indexes every file under a source policy once;
+  served chunks stay readable until then.
+
+* A source policy's `secret` redaction now hides the credential of an `Authorization` header of any scheme (`Basic`, `Digest`, `Negotiate` and others, not only `Bearer`), quoted or not, and the userinfo of a URI (`postgresql://app:password@db/x`, `https://token@host`). Both used to reach the stored chunk text. Prose after an `Authorization:` label, and the JSON or CSV fields after a URI, stay readable. The policy now carries a redaction rules version, which every reuse check compares (see the entry on the rules version re-indexing), so the next index run re-redacts files indexed under the old rules; served chunks stay readable until then.
+
+* A source policy's `secret` redaction now hides three credential assignments it used to store as
+  written: `passwd=...` (`DB_PASSWD` and other prefixed names included), a value that starts with
+  `,` or `;` (`password=,x`, `token=;x`), and a value that is itself an empty assignment
+  (`token=secret=`). An empty field before the next one (`Password=;Server=db`), a comment after an
+  empty setting, and the paths `/etc/passwd:` and `/usr/bin/passwd:` stay readable. Query review
+  mode now relies on this rule alone, without a pattern of its own for these shapes. The redaction
+  rules version is now 3, so the next index run re-indexes every file under a source policy once and
+  redacts again what it stored; served chunks keep their old text until then.
+
+* On PostgreSQL, `recall_fact_materialization_outbox` now refuses an event read before facts were erased
+  (`recall_forget`, `recall_withdraw`, `recall provenance erase`) with a `ValueError`. Such an event, for
+  example one passed to `MaterializationRecovery.reconcile`, put the erased value back in the outbox and
+  it was delivered. Read `ledger.events` again and repeat the call.
+
+* On PostgreSQL, a delivery that fails after an erase no longer writes the erased text back. When two
+  memos support a fact and one is forgotten while the event is being delivered, the materializer still
+  holds that memo's evidence card, and an error quoting it was recorded in `last_error` of
+  `recall_fact_materialization_outbox` after the erase had cleared that column. The erase now leaves a
+  fixed note there for an event a worker has claimed, and a failed delivery keeps the note in place of
+  its error. The next attempt records its own error as usual. No migration is needed; restart the
+  delivery workers, because one of an earlier version overwrites the note. An error recorded this way
+  before stays until the tenant's next erase: to remove it, stop the delivery workers and set
+  `last_error` to NULL in the tenant's rows, in a session with `recall.tenant_id` set.
+
+* The `number` parser of a probe refuses a number of more than 4300 digits before the decimal
+  point; digits after the point are not limited by this. Output as short as
+  `1e200000` used to be written out as an integer, which held the server for seconds and four times
+  longer for every doubling of the exponent.
+
+* A probe's `regex` or `number` pattern is matched in a child process that is killed after
+  5 seconds, the start of the process included, and the observation is then refused with nothing
+  recorded. Before, the pattern ran inside the server, where one that backtracks held the
+  interpreter lock and stopped the whole server for as long as it ran. Each such observation now
+  costs the start of that process, about 0.1 s. A server that dies while a pattern matches no
+  longer leaves the match running, and on Windows a command probe's processes now die with the
+  server too.
+
+* When the probe registry is malformed, `recall_observe_fact` says only that. Its answer named the
+  bad entry, which can be another tenant's. The server's log now names it, and `recall observe`
+  still prints it on the owner's workstation.
+
+* The directory `recall observe` or the server is started in no longer chooses what a probe
+  measures. A file probe must name an absolute `path`: a registry that holds a relative one is now
+  refused as a whole, as for any malformed entry. A command probe runs in the root directory of its
+  executable's path, so a command that relied on the working directory must name absolute paths in
+  its arguments, for example `git -C /srv/app rev-parse HEAD`.
+
+* Serialize tokenizer cache loads so concurrent calls cannot restore the offline guard out of order.
+
+* `recall_related` under a source policy now refuses a seed outside the caller's scope exactly as it refuses
+  a seed that does not exist (`seed chunk not found`). It raised a distinct `PermissionError`
+  before, and since chunk ids are digests of a path and an index, a restricted caller could test
+  whether a guessed source outside its scope exists.
+
+* Semantic lint now refuses before scanning, applying edits, or initializing an embedder when a source policy is configured. The command cannot apply a source policy to all its embedding inputs.
+
+* A fact ledger in a SQLite file, a lite store's included, now refuses an event that carries an evidence
+  card of another tenant or generation, as PostgreSQL already did. Code that called the ledger directly
+  could store such an event, and an append-only ledger cannot correct it afterwards. A memo
+  whose stored event already holds such a card can still be forgotten.
+
+* A fact ledger in a SQLite file, a lite store's included, now refuses an `INSERT OR REPLACE` that would
+  overwrite a stored event, and a lite store does the same for its fact observations and its redaction
+  records. Their triggers refused every `DELETE`, but SQLite fires no delete trigger for
+  a row that `REPLACE` removes, so such a statement rewrote the history without an error. The one
+  exception is a row at `rowid` -1, which only a file edited outside RE-call can hold. A file made
+  before this release gains each table's trigger when RE-call next adds a row to that table, and accepts
+  such a statement until then.
+
+* On a lite store, erasing facts (`recall_forget`, `recall_withdraw`, `recall provenance erase`) now
+  also drops the queued deliveries of the erased events from a `SQLiteMaterializationOutbox` kept in
+  the store's own file, and that outbox refuses an event read before the erase. It kept the fact
+  values and the evidence text, and the next delivery sent them, after an erase reported success.
+  Call `MaterializationRecovery.reconcile(ledger.events)` to queue the redacted events. On a store
+  erased by 0.18.0 or earlier, repeat any earlier forget to drop what it left queued. Do not run the
+  tenant erase only for this, because it erases every fact value of the tenant for good. Once a
+  redaction of the tenant was recorded, or on a tenant erase, a queued event that belongs to a ledger in another
+  file is dropped too. An outbox in a file of its own is not reached. A delivery pass that meets an
+  event erased since it began now skips it, on PostgreSQL too, where it used to stop: see [the
+  guide](docs/PROVENANCE_CONTROLLER.md#forgetting-erases-fact-values).
+
+* `recall provenance erase --yes` now also erases the observations that measured a value it erases, on
+  PostgreSQL and on a lite store. Before, such a value stayed readable in `recall_fact_observations`,
+  which no command could rewrite. The observation's value and the hash of the probe's output are
+  removed, and the report and its preview count them as `observations_redacted`. An erased observation
+  keeps refusing every claim of its key that holds at the instant it was observed, the true value
+  included, until it expires or `recall observations remove` takes it back, so a value it had refuted
+  does not return. `recall forget` and `recall_withdraw` leave observations alone. A value that an
+  earlier erase, a forget or a withdrawal already took out of the ledger can stay in an observation,
+  and repeating the erase does not remove it: see the upgrade notes.
+
 ## [0.18.0] (2026-12-06)
 
 RE-call 0.18.0 adds image memory, carries 0.17.1's validity instants, and repairs supersession.

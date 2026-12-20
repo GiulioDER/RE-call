@@ -1,1 +1,0 @@
-* Lite refresh now rebuilds memo vectors when the embedding fingerprint changes, even when the files are unchanged. Strict search refuses a runtime embedder that differs from the profile recorded with the Lite calibration. A legacy store records the new identity on its next refresh.

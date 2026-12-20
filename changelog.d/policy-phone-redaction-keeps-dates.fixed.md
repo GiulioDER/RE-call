@@ -1,1 +1,0 @@
-* A source policy's `phone` redaction no longer erases dates and datetimes such as `2026-12-12`, `2026-12-12T10:00` or `1850-03-14` (any year from 1000 to 2999) from stored text, a phone beside a date stops before it, and an international number is redacted with its leading `+`. A dash-joined group whose year is outside that range, such as `0201-12-12`, is still read as a phone.

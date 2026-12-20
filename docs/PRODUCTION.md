@@ -175,11 +175,12 @@ for the Python `3.11.5` minimum, changes to accepted CLI flags, and FastEmbed li
 when the runtime dependencies move. Use the same version to retry a Lite erasure across the
 [`0.16.1` upgrade](../CHANGELOG.md#0161-2026-11-23).
 
-### Upgrade a build from master after 0.18.0
+### Upgrade to 0.19.0
 
-These changes are [unreleased](../changelog.d/README.md).
+See the [0.19.0 upgrade notes](../CHANGELOG.md).
 
-- **PostgreSQL migrations.** Apply through `0046` before serving this build. Stop old fact
+- **PostgreSQL migrations.** Apply through `0047` before serving this build. Run migration
+  `0047` as the owner of the existing `recall_redact_fact_values` function. Stop old fact
   writers and outbox workers before applying the erasure migrations. If an outbox delivers
   events from a ledger in another database, deliver its pending events before migration `0042`.
   Reapply the controller grants after `0046` and upgrade every client that can run
@@ -194,8 +195,7 @@ These changes are [unreleased](../changelog.d/README.md).
 - **Retrieval routes and probes.** Review any `RECALL_RETRIEVAL_PLANS_JSON` before restarting.
   Invalid or unknown settings now refuse startup. A route without selectors must be named
   as `default_route` or requested by ID. Registered probes that read NUL-separated output
-  need `encoding = "nul-separated"`. See the [route upgrade notes](../changelog.d/retrieval-plan-config-strict.upgrade.md)
-  and [probe upgrade note](../changelog.d/probe-output-encoding.upgrade.md).
+  need `encoding = "nul-separated"`. See the [0.19.0 upgrade notes](../CHANGELOG.md).
 - **Answerability judge.** Replace any `RECALL_ANSWERABILITY_JUDGE_MODE=admit` setting.
   Use `annotate` to report the judge's verdict or `gate` to withhold evidence when it
   reports `not_stated`. A judge verdict cannot promote a low-confidence hit. See
@@ -204,7 +204,7 @@ These changes are [unreleased](../changelog.d/README.md).
   The next PostgreSQL generation build also rebuilds memos declaring `supersedes` or
   `recall_record`. Keep mixed versions from refreshing the same Lite or legacy PostgreSQL
   index, because an older writer can drop the stored scope. See the
-  [memo scope upgrade notes](../changelog.d/memo-scope-line.upgrade.md).
+  [0.19.0 upgrade notes](../CHANGELOG.md).
 
 ### Earlier upgrades
 
