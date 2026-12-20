@@ -19,7 +19,8 @@ import pytest
 from recall.frontmatter import parse_frontmatter
 from recall.lessons import claim_records, parse_claim, rule_statuses, task_lessons
 from recall.lite import LiteStore
-from recall.lite.assistant_memos import MemoFolder
+from recall.lite.assistant_memos import ASSISTANT_AUTHOR, MemoFolder
+from recall.lite.memo_requests import write_memo
 from recall.lite.refresh import Outcome, refresh
 from recall.types import Chunk
 from tests.test_lite_calibration import DIM, ContentWordEmbedder
@@ -398,6 +399,100 @@ def test_memo_write_replays_a_published_legacy_json_claim(tmp_path: Path) -> Non
     assert list(folder.folder.glob("*.md")) == [memo]
     assert memo.read_bytes() == memo_bytes
     assert folder.ledger_path.read_bytes() == ledger_bytes
+
+
+def test_conflicting_dimensions_refuse_new_claims_but_allow_matching_replay(tmp_path: Path) -> None:
+    """red_proofs.toml#lessons-normalized-dimension-values-agree"""
+    aliases = {" merchant ": "Acme", "merchant": "Other"}
+    conflicting = {
+        "scope": _rule("2026-12-03", ["o1"], scope=aliases),
+        "instance": _obs("ep-1", "2026-12-01", instance=aliases),
+    }
+    refusals = {}
+    folder = MemoFolder(tmp_path / "assistant", index_root=tmp_path)
+    for dimension, claim in conflicting.items():
+        try:
+            parse_claim(claim)
+        except ValueError as exc:
+            refusals[dimension] = str(exc)
+    assert refusals == {
+        "scope": "claim.scope has conflicting values for 'merchant'",
+        "instance": "claim.instance has conflicting values for 'merchant'",
+    }
+    for dimension, claim in conflicting.items():
+        for request_id in (None, "fresh"):
+            assert folder.write("Fees.", claim=claim, request_id=request_id) == {
+                "refused": f"claim is not a valid claim: {refusals[dimension]}",
+            }
+    assert not folder.folder.exists()
+
+    agreeing = {" merchant ": " Acme ", "merchant": "Acme"}
+    assert parse_claim(_rule("2026-12-03", ["o1"], scope=agreeing)).scope == (("merchant", "Acme"),)
+    assert parse_claim(_obs("ep-1", "2026-12-01", instance=agreeing)).instance == (("merchant", "Acme"),)
+
+    claim = conflicting["instance"]
+    text = "Observation about fees."
+    graph = json.dumps({"claim": claim}, ensure_ascii=False)
+    body = "---\n" + f"recall_graph: {graph}\n" + f"---\n{text}\n"
+    original = write_memo(
+        folder.folder, folder.ledger_path, body, kind="note", author=ASSISTANT_AUTHOR,
+        supersedes=None, request_id="first", expected_revision=None, include_receipt=True,
+    )
+    memo = folder.folder / f"{original['memo_id']}.md"
+    memo_bytes = memo.read_bytes()
+    ledger_bytes = folder.ledger_path.read_bytes()
+    assert folder.write(text, claim=claim, request_id="first") == {
+        "memo_id": original["memo_id"],
+        "receipt": {**original["receipt"], "replayed": True},
+    }
+    assert folder.write(text + " Changed.", claim=claim, request_id="first").get(
+        "conflict"
+    ) == "request_mismatch"
+    assert list(folder.folder.glob("*.md")) == [memo]
+    assert memo.read_bytes() == memo_bytes
+    assert folder.ledger_path.read_bytes() == ledger_bytes
+
+
+def test_indexed_ambiguous_instances_preserve_only_contradictions() -> None:
+    """red_proofs.toml#lessons-stored-instance-conflicts-contest-only"""
+    aliases = {" merchant ": "Acme", "merchant": "Other"}
+    store = Store({
+        "o1": _obs("ep-1", "2026-12-01"),
+        "o2": _obs("ep-2", "2026-12-02"),
+        "followed": _rule("2026-12-03", ["o1", "o2"]),
+        "keyed": _rule("2026-12-03", ["o1", "o2"], rule_key="fees", value="sum"),
+        "needs_support": _rule("2026-12-03", ["o1", "ambiguous_pass"]),
+        "clean": _rule("2026-12-03", ["o1", "o2"]),
+        "legacy_scope": _rule("2026-12-03", ["o1", "o2"], scope={" merchant ": "*", "merchant": "Acme"}),
+        "ambiguous_fail": _obs("ep-3", "2026-12-04", instance=aliases, outcome="fail", follows=["followed"]),
+        "ambiguous_value": _obs("ep-4", "2026-12-04", instance=aliases, rule_key="fees", value="average"),
+        "ambiguous_pass": _obs("ep-5", "2026-12-02", instance=aliases, outcome="pass"),
+        "malformed": _obs("ep-6", "2026-12-04", instance=aliases, outcome="fail", follows=["clean", ""]),
+    })
+
+    assert rule_statuses(claim_records(store, NOW), k=2) == {
+        "m/followed.md": ("contested", 2),
+        "m/keyed.md": ("contested", 2),
+        "m/needs_support.md": ("candidate", 1),
+        "m/clean.md": ("established", 2),
+        "m/legacy_scope.md": ("established", 2),
+    }
+    lessons = task_lessons(
+        store, store.result(
+            "followed", "keyed", "needs_support", "clean",
+            "ambiguous_fail", "ambiguous_value", "ambiguous_pass", "malformed",
+        ),
+        scope={}, instance={"merchant": "Acme"}, include_candidates=True, as_of=NOW,
+    )
+    assert [lesson.source for lesson in lessons.rules] == ["m/clean.md"]
+    assert [lesson.source for lesson in lessons.candidates] == ["m/needs_support.md"]
+    assert lessons.cases == ()
+
+    result = store.result("legacy_scope")
+    acme = task_lessons(store, result, scope={"merchant": "Acme"}, instance={}, as_of=NOW)
+    other = task_lessons(store, result, scope={"merchant": "Other"}, instance={}, as_of=NOW)
+    assert [lesson.source for lesson in acme.rules] == ["m/legacy_scope.md"]
+    assert other.rules == ()
 
 
 def test_a_written_claim_reaches_the_store_and_a_bad_one_is_refused(tmp_path: Path) -> None:

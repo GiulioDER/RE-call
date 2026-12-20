@@ -183,9 +183,14 @@ def _claim_for_storage(claim: object) -> object:
 
 
 def _prepare_memo_claim(claim: object, *, may_replay: bool) -> tuple[object, str | None]:
-    from recall.lessons import parse_claim
+    from recall.lessons import _DimensionConflictError, parse_claim
 
-    parse_claim(claim)
+    try:
+        parse_claim(claim)
+    except _DimensionConflictError as exc:
+        if may_replay:
+            return claim, f"claim is not a valid claim: {exc}"
+        raise
     try:
         return _claim_for_storage(claim), None
     except ValueError as exc:
