@@ -26,20 +26,25 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+from recall.application import provenance
 from recall.fact_retraction import served_sources
 from recall.lite import LiteStore
 from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
+from recall.memory_lifecycle import forget_memory
 from recall.provenance_controller import (
     ControllerDecision,
     DecisionCode,
     FactApplicationRequest,
     ProvenanceController,
 )
+from recall.stated_facts import reconcile_stated_facts
 from recall.types import AtomicFact, Chunk
-from recall.memory_lifecycle import forget_memory
+from recall_mcp.provenance import apply_fact_memory, current_facts_memory
+from recall_mcp.settings import Settings, activate_runtime_settings, reset_runtime_settings
 from tests.fact_fixtures import COFFEE, NOW, TEA, evidence_card
 
 DIM = 8
@@ -255,6 +260,65 @@ def test_r7_a_ledger_made_before_retraction_accepts_one(tmp_path: Path) -> None:
     assert "r1" in request_ids and any(rid.startswith("redacted:") for rid in request_ids), request_ids
     with pytest.raises(sqlite3.IntegrityError, match="append-only"):
         store._conn.execute("DELETE FROM recall_fact_ledger_events")
+
+
+def test_current_facts_uses_active_server_settings(
+    store: LiteStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The listing uses the active request's configuration.
+
+    red_proofs.toml#fact-current-serving-environment
+    """
+    monkeypatch.setenv("RECALL_STATED_FACT_SOURCES", "none")
+    env = {"RECALL_STATED_FACT_SOURCES": "memos"}
+    chunk = Chunk(
+        "drink", (tmp_path / "memos" / "drink.md").as_posix(), "Tea is my usual drink.",
+        {"file": "memos/drink.md", "content_hash": "a" * 64, "recall_graph": {"facts": [TEA.to_payload()]}},
+    )
+    store.upsert([chunk], [[1.0] + [0.0] * (DIM - 1)])
+    report = reconcile_stated_facts(store, env=env)
+    assert report.facts_stated == 1, report.to_dict()
+
+    def listed() -> object:
+        return current_facts_memory(store)["facts"]  # type: ignore[arg-type] the listing supports lite stores
+
+    assert listed() == []
+    token = activate_runtime_settings(Settings.from_env(env))
+    try:
+        facts = listed()
+    finally:
+        reset_runtime_settings(token)
+
+    assert isinstance(facts, list)
+    assert [item["fact"]["object"] for item in facts] == ["tea"]
+    assert listed() == []
+
+
+def test_apply_fact_forwards_active_settings_to_the_strict_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The strict serving lookup receives the active request settings.
+
+    red_proofs.toml#apply-fact-strict-serving-environment
+    """
+    class StopAfterLookup(Exception):
+        pass
+
+    store = Mock(tenant="test-tenant", generation_id="test-generation")
+    lookup = Mock(side_effect=StopAfterLookup)
+    monkeypatch.setattr(provenance, "_fact_backends", Mock(return_value=(None, None, None)))
+    monkeypatch.setattr(provenance, "served_sources", lookup)
+
+    settings = Settings.from_env({"RECALL_STATED_FACT_SOURCES": "memos"})
+    token = activate_runtime_settings(settings)
+    try:
+        with pytest.raises(StopAfterLookup):
+            apply_fact_memory(
+                store, Mock(), claim=TEA.to_payload(), evidence_card_ids=["synthetic-card"],
+                request_id="synthetic-request", writer="settings-test",
+            )
+    finally:
+        reset_runtime_settings(token)
+
+    lookup.assert_called_once_with(store, strict=True, env=settings.env)
 
 
 @pytest.mark.parametrize("collided", [False, True], ids=["single-source", "collided-source"])

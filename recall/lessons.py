@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, cast, get_args
 
-from recall.current_state import StateStore, project_current_state
+from recall.current_state import CurrentStateProjection, StateStore, _in_snapshot, _project, _utc
 from recall.frontmatter import GRAPH_KEY, reference_path_key
 from recall.frontmatter_validity import parse_bound
 from recall.types import Chunk, TrustedResult
@@ -142,13 +142,22 @@ def parse_claim(raw: object) -> Claim:
                  rule_key=rule_key, value=raw.get("value"))
 
 
+def _claim_declaration(chunk: Chunk) -> object:
+    graph = chunk.metadata.get(GRAPH_KEY)
+    return graph.get(CLAIM_KEY) if isinstance(graph, Mapping) else None
+
+
+def _chunk_version(chunk: Chunk) -> tuple[str, object, object, object]:
+    return chunk.text, chunk.metadata.get("file"), chunk.metadata.get("content_hash"), _claim_declaration(chunk)
+
+
 def claim_of(chunk: Chunk) -> Claim | None:
     """A chunk's claim, or None when its memo declares none or a malformed one."""
-    graph = chunk.metadata.get(GRAPH_KEY)
-    if not isinstance(graph, Mapping) or CLAIM_KEY not in graph:
+    raw = _claim_declaration(chunk)
+    if raw is None:
         return None
     try:
-        return parse_claim(graph[CLAIM_KEY])
+        return parse_claim(raw)
     except ValueError:
         return None
 
@@ -158,21 +167,32 @@ def _stem(source: str) -> str:
 
 
 def _named_claims(
-    store: StateStore, as_of: datetime | None
-) -> tuple[dict[str, ClaimRecord], Callable[[Chunk], str]]:
-    """The claims of `claim_records`, and the projection's rule that names a chunk's memo."""
-    projection = project_current_state(store, as_of=as_of or datetime.now(UTC))
-    assert projection.dependency_projection is not None
-    key_for = projection.dependency_projection.key_for
-    states = {record.source: record.state for record in projection.records}
-    records: dict[str, ClaimRecord] = {}
-    for chunk in store.iter_chunks():
-        source = key_for(chunk)
-        claim = claim_of(chunk)
-        if claim is None or source in records:
-            continue
-        records[source] = ClaimRecord(source, claim, states.get(source) == "current")
-    return records, key_for
+    store: StateStore, as_of: datetime | None, hit_ids: frozenset[str] = frozenset(),
+) -> tuple[dict[str, ClaimRecord], Callable[[Chunk], str], dict[tuple[str, str], Chunk]]:
+    """Read claims, their memo naming rule, and matching indexed chunks in one snapshot."""
+
+    def read(
+        projection: CurrentStateProjection,
+    ) -> tuple[dict[str, ClaimRecord], Callable[[Chunk], str], dict[tuple[str, str], Chunk]]:
+        assert projection.dependency_projection is not None
+        key_for = projection.dependency_projection.key_for
+        states = {record.source: record.state for record in projection.records}
+        records: dict[str, ClaimRecord] = {}
+        chunks: dict[tuple[str, str], Chunk] = {}
+        for chunk in store.iter_chunks():
+            if chunk.id in hit_ids:
+                chunks[chunk.source, chunk.id] = chunk
+            source = key_for(chunk)
+            claim = claim_of(chunk)
+            if claim is None or source in records:
+                continue
+            records[source] = ClaimRecord(source, claim, states.get(source) == "current")
+        return records, key_for, chunks
+
+    instant = _utc(as_of or datetime.now(UTC))
+    return _in_snapshot(
+        store, lambda generation_id: read(_project(store, instant, generation_id)),
+    )
 
 
 def claim_records(store: StateStore, as_of: datetime | None = None) -> dict[str, ClaimRecord]:
@@ -258,10 +278,11 @@ def task_lessons(
 ) -> Lessons:
     """The rules, candidates and cases a new task may be shown, in `result`'s ranked order.
 
-    Only hits with verdict `ok` are read, so the trust gate decides first and an abstention
-    yields three empty blocks. Each memo appears at most once, by its best ranked chunk.
+    A hit is eligible if its verdict is `ok` and it still matches the indexed chunk. Each memo
+    appears at most once, by its best ranked eligible chunk.
     """
-    records, key_for = _named_claims(store, as_of)
+    hit_ids = frozenset(hit.chunk.id for hit in result.hits)
+    records, key_for, chunks = _named_claims(store, as_of, hit_ids)
     statuses = rule_statuses(records, k)
     blocks: dict[str, list[Lesson]] = {"rules": [], "candidates": [], "cases": []}
     seen: set[str] = set()
@@ -269,6 +290,9 @@ def task_lessons(
         source = key_for(hit.chunk)
         record = records.get(source)
         if hit.verdict != "ok" or record is None or source in seen:
+            continue
+        indexed = chunks.get((hit.chunk.source, hit.chunk.id))
+        if indexed is None or _chunk_version(indexed) != _chunk_version(hit.chunk):
             continue
         seen.add(source)
         claim = record.claim

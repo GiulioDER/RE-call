@@ -298,7 +298,7 @@ def apply_fact_memory(
             writer=writer,
             # Strict: a stated fact whose content cannot be checked must refuse the write, not
             # drop out of the conflict set (`served_sources`).
-            served_sources=served_sources(store, strict=True),
+            served_sources=served_sources(store, strict=True, env=runtime_environment()),
             card_permitted=card_permitted,
             observations=lambda fact: observations.rows(fact_conflict_key(fact)),
         )
@@ -335,7 +335,7 @@ def current_facts_memory(
     instant = as_of or eval_clock.now() or datetime.now(UTC)
     failures: list[str] = []
     with _read_generation(store) as generation_id:
-        served = served_sources(store, failures=failures)
+        served = served_sources(store, failures=failures, env=runtime_environment())
         ledger, _cards, observation_rows = _fact_backends(store)
         latest: dict[str, datetime] = {}
         events, evidence = current_fact_listing(ledger, store.tenant, instant, served, latest)

@@ -20,6 +20,7 @@ Red proof, 2026-10-28, on this workstation (no database), CCA deferred run 20261
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
@@ -67,7 +68,7 @@ def test_s3_current_facts_name_the_generation_their_checks_read(monkeypatch) -> 
     store.active_generation_id = lambda: active[0]  # type: ignore[method-assign]
     checked: list[str] = []
 
-    def served_sources(target: Any, *, failures: list[str]) -> object:
+    def served_sources(target: Any, *, failures: list[str], env: Mapping[str, str]) -> object:
         checked.append(target.generation_id)
         active[0] = "gen_v2"  # a promotion lands while the read is in progress
         return object()

@@ -414,6 +414,16 @@ tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_revalidat
 recorded = "2026-12-10"
 
 [[proof]]
+id = "apply-fact-strict-serving-environment"
+label = "the strict serving lookup loses the active request configuration"
+target = "recall/application/provenance.py"
+symbol = "apply_fact_memory"
+find = "served_sources=served_sources(store, strict=True, env=runtime_environment()),"
+replace = "served_sources=served_sources(store, strict=True),"
+tests = ["tests/test_fact_retraction.py::test_apply_fact_forwards_active_settings_to_the_strict_lookup"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "apply-fact-unpoliced-call-filters-cards"
 label = "a fact call with no source policy hands the controller a card filter"
 target = "recall/application/provenance.py"
@@ -5775,6 +5785,18 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-current-serving-environment"
+label = "the current fact listing honors the server stating rule"
+target = "recall/application/provenance.py"
+symbol = "current_facts_memory"
+find = "        served = served_sources(store, failures=failures, env=runtime_environment())\n"
+replace = "        served = served_sources(store, failures=failures)\n"
+tests = [
+    "tests/test_fact_retraction.py::test_current_facts_uses_active_server_settings",
+]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "fact-current-status-own-rule"
 label = "the reported status decides whether reads use the tables with a copy of the rule of its own"
 target = "recall/fact_current.py"
@@ -8595,7 +8617,7 @@ recorded = "2026-12-18"
 id = "fact-redaction-lite-card-sources-takes-one-for-true"
 label = "a lite card whose redacted flag is the number 1 is skipped as a redaction marker, which is_redaction_marker says it is not"
 target = "recall/fact_redaction.py"
-symbol = "LiteFactRedactor.card_sources"
+symbol = "LiteFactRedactor.card_references"
 find = "json_type(card, '$.redacted') IS NOT 'true'"
 replace = "json_extract(card, '$.redacted') IS NOT 1"
 tests = ["tests/test_fact_redaction.py::test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads[lite-one]"]
@@ -8645,7 +8667,7 @@ recorded = "2026-12-18"
 id = "fact-redaction-pg-card-sources-takes-any-flag-for-true"
 label = "a PostgreSQL card with any redacted key, false included, is skipped as a redaction marker by card_sources"
 target = "recall/fact_redaction.py"
-symbol = "PostgresFactRedactor.card_sources"
+symbol = "PostgresFactRedactor.card_references"
 find = "\"WHERE tenant_id = %s AND card->'redacted' IS DISTINCT FROM 'true'::jsonb\","
 replace = "\"WHERE tenant_id = %s AND NOT (card ? 'redacted')\","
 tests = [
@@ -8736,6 +8758,16 @@ tests = [
     "tests/test_fact_redaction.py::test_t22_a_duplicate_standing_in_for_a_withdrawn_successor_keeps_the_window[pg]",
 ]
 recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-standalone-prune-preservation"
+label = "a pruned standalone evidence card is omitted from the preservation rule"
+target = "recall/fact_retraction.py"
+symbol = "_card_references"
+find = "references.update(redactor.card_references())"
+replace = "references.update((name, '') for name in redactor.card_sources())"
+tests = ["tests/test_fact_redaction.py::test_pruned_standalone_reference_is_passed_to_the_redaction_preserve_rule"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "fact-redaction-successor-of-nothing-keeps-the-window"
@@ -12828,6 +12860,16 @@ tests = ["tests/test_lessons.py::test_a_contradiction_before_the_rule_is_history
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lessons-hit-matches-indexed-version"
+label = "a stale hit still qualifies when the store reuses the memo's chunk id"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "        indexed = chunks.get((hit.chunk.source, hit.chunk.id))\n        if indexed is None or _chunk_version(indexed) != _chunk_version(hit.chunk):\n            continue\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_task_lessons_skips_stale_hits_before_picking_the_best_current_chunk"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "lessons-later-failure-contests"
 label = "a later failed episode that followed a rule contests it"
 target = "recall/lessons.py"
@@ -12888,6 +12930,16 @@ tests = ["tests/test_lessons.py::test_a_rule_without_evidence_is_refused", "test
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lessons-snapshot-enters-once"
+label = "lesson claim reads enter a store snapshot once"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "    return _in_snapshot(\n        store, lambda generation_id: read(_project(store, instant, generation_id)),\n    )"
+replace = "    return _in_snapshot(\n        store,\n        lambda _generation: _in_snapshot(\n            store, lambda generation_id: read(_project(store, instant, generation_id)),\n        ),\n    )"
+tests = ["tests/test_lessons.py::test_claim_records_enters_the_store_snapshot_once"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "lessons-superseded-retired"
 label = "a rule the store no longer holds current is retired"
 target = "recall/lessons.py"
@@ -12926,6 +12978,16 @@ find = "if hit.verdict != \"ok\" or record is None or source in seen:"
 replace = "if record is None or source in seen:"
 tests = ["tests/test_lessons.py::test_an_untrusted_hit_is_dropped"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-use-one-store-snapshot"
+label = "a memo's claim and status come from the same generation across a promotion"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "    return _in_snapshot(\n        store, lambda generation_id: read(_project(store, instant, generation_id)),\n    )"
+replace = "    from recall.current_state import project_current_state\n\n    return read(project_current_state(store, as_of=instant))"
+tests = ["tests/test_lessons.py::test_claim_and_status_stay_on_the_same_generation_during_promotion"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "lifecycle-abandon-allows-any-state"

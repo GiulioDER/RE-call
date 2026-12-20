@@ -443,7 +443,7 @@ class _Lite(LiteStore):
 
 def _rule(monkeypatch: pytest.MonkeyPatch) -> None:
     rule = SimpleNamespace(admits=lambda name, source: not name.startswith("z"))
-    monkeypatch.setattr(stated_facts, "stating_rule", lambda store: rule)
+    monkeypatch.setattr(stated_facts, "stating_rule", lambda store, *, env=None: rule)
 
 
 def test_every_lookup_failure_is_named_once_and_fails_open_or_closed(monkeypatch: pytest.MonkeyPatch) -> None:

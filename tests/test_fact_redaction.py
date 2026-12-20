@@ -1657,6 +1657,48 @@ def test_an_older_lite_file_refuses_a_replaced_redaction_record_once_written(bac
     assert refused == ("recall fact redactions are append-only", True)
 
 
+def test_pruned_standalone_reference_is_passed_to_the_redaction_preserve_rule() -> None:
+    """An independently indexed card participates in prune preservation.
+
+    red_proofs.toml#fact-redaction-standalone-prune-preservation
+    """
+    from types import SimpleNamespace
+
+    from recall.chunk_records import PRUNE_SOURCE_CHUNKS, ChunkRecord
+    from recall.fact_redaction import RedactionReport
+    from recall.fact_retraction import prepare_fact_erasure
+
+    class Store:
+        def sources_for_identifiers(self, names: list[str]) -> dict[str, list[str]]:
+            return {}
+
+        def chunk_ids_for_sources(self, sources: list[str]) -> dict[str, list[str]]:
+            return {}
+
+        def latest_chunk_records(self, ids: list[str]) -> dict[str, ChunkRecord]:
+            return {
+                chunk_id: ChunkRecord(PRUNE_SOURCE_CHUNKS, "/notes/topic.md")
+                for chunk_id in ids if chunk_id == "pruned"
+            }
+
+    kept: dict[str, bool] = {}
+
+    def record_preservation(*, kept_chunk: Callable[[str], bool], **_: Any) -> RedactionReport:
+        kept.update({chunk_id: kept_chunk(chunk_id) for chunk_id in ("pruned", "ordinary")})
+        return RedactionReport()
+
+    redactor = SimpleNamespace(
+        card_sources=lambda: {"topic.md"},
+        card_references=lambda: {("topic.md", "pruned"), ("topic.md", "ordinary")},
+        redact=record_preservation,
+    )
+    prepare_fact_erasure(
+        SimpleNamespace(events=()), Store(), None, named=["other.md"], erased=[], redactor=redactor,
+    ).redact()
+
+    assert kept == {"pruned": True, "ordinary": False}
+
+
 @pytest.mark.parametrize("flag", [False, 1, "true"], ids=["false", "one", "string"])
 def test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads(backend: Backend, flag: object) -> None:
     """The card table's reads skip exactly the cards `is_redaction_marker` names

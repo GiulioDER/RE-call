@@ -564,6 +564,8 @@ class FactRedactor(Protocol):
 
     def card_sources(self) -> set[str]: ...
 
+    def card_references(self) -> set[tuple[str, str]]: ...
+
     def preview(self, *, everything: bool = True) -> RedactionReport: ...
 
     def redact(
@@ -663,14 +665,17 @@ class PostgresFactRedactor:
         return connect_tenant(dsn, self.tenant_id, self.statement_timeout_ms)
 
     def card_sources(self) -> set[str]:
-        """The memo names the card table's unredacted cards of this tenant cite."""
+        return {name for name, _ in self.card_references()}
+
+    def card_references(self) -> set[tuple[str, str]]:
+        """The memo names and chunk IDs of this tenant's unredacted standalone cards."""
         with self._connect(self.card_dsn) as conn:
             rows = conn.execute(
-                f"SELECT DISTINCT card->>'source' FROM {EVIDENCE_CARD_TABLE} "
+                f"SELECT DISTINCT card->>'source', card->>'chunk_id' FROM {EVIDENCE_CARD_TABLE} "
                 "WHERE tenant_id = %s AND card->'redacted' IS DISTINCT FROM 'true'::jsonb",
                 (self.tenant_id,),
             ).fetchall()
-        return {str(name) for (name,) in rows if name}
+        return {(str(name), str(chunk_id or "")) for name, chunk_id in rows if name}
 
     def _stored_cards(
         self, names: Collection[str] | None, chunk_ids: Collection[str] = ()
@@ -884,12 +889,16 @@ class LiteFactRedactor:
         ensure_fact_tables(store)
 
     def card_sources(self) -> set[str]:
+        return {name for name, _ in self.card_references()}
+
+    def card_references(self) -> set[tuple[str, str]]:
         rows = self._store._metadata_values(
-            f"SELECT DISTINCT json_extract(card, '$.source') FROM {EVIDENCE_CARD_TABLE} "
+            "SELECT DISTINCT json_extract(card, '$.source'), json_extract(card, '$.chunk_id') "
+            f"FROM {EVIDENCE_CARD_TABLE} "
             "WHERE tenant_id = ? AND json_type(card, '$.redacted') IS NOT 'true'",
             (self.tenant_id,),
         )
-        return {str(name) for (name,) in rows if name}
+        return {(str(name), str(chunk_id or "")) for name, chunk_id in rows if name}
 
     def preview(self, *, everything: bool = True) -> RedactionReport:
         """What `redact(everything=...)` would rewrite, writing nothing.

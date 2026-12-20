@@ -6,7 +6,9 @@ Each behaviour test cites its row in `tests/red_proofs.toml`.
 from __future__ import annotations
 
 import json
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -129,6 +131,64 @@ def test_a_superseded_rule_is_retired() -> None:
     assert _status(store, "r2") == "established"
 
 
+def test_claim_and_status_stay_on_the_same_generation_during_promotion() -> None:
+    """red_proofs.toml#lessons-use-one-store-snapshot"""
+    before = Store({"memo": _obs("before", "2026-12-01")})
+    after = Store(
+        {"memo": _obs("after", "2026-12-02"), "replacement": None},
+        superseded={"memo": "replacement"},
+    )
+
+    class PromotingStore:
+        tenant = before.tenant
+        generation_id = "before"
+        _pinned = False
+
+        @contextmanager
+        def snapshot(self) -> Iterator[str]:
+            if self._pinned:
+                yield self.generation_id
+                return
+            self._pinned = True
+            try:
+                yield self.generation_id
+            finally:
+                self._pinned = False
+                self.generation_id = "after"
+
+        def iter_chunks(self, batch_size: int = 1000) -> Iterator[Chunk]:
+            store = before if self.generation_id == "before" else after
+            return store.iter_chunks(batch_size)
+
+        def supersession_all(self) -> Any:
+            store = before if self.generation_id == "before" else after
+            return store.supersession_all()
+
+    store = PromotingStore()
+    first = claim_records(store, NOW)["m/memo.md"]
+    assert (first.claim.episode, first.current) == ("before", True)
+    second = claim_records(store, NOW)["m/memo.md"]
+    assert (second.claim.episode, second.current) == ("after", False)
+
+
+def test_claim_records_enters_the_store_snapshot_once() -> None:
+    """red_proofs.toml#lessons-snapshot-enters-once"""
+
+    class CountingStore(Store):
+        snapshot_entries = 0
+
+        @contextmanager
+        def snapshot(self) -> Iterator[str]:
+            self.snapshot_entries += 1
+            yield self.generation_id
+
+    store = CountingStore({"memo": _obs("ep-1", "2026-12-01")})
+    record = claim_records(store, NOW)["m/memo.md"]
+
+    assert (record.claim.episode, record.current) == ("ep-1", True)
+    assert store.snapshot_entries == 1
+
+
 def test_an_observation_from_another_instance_is_in_no_block() -> None:
     """red_proofs.toml#lessons-cases-need-shared-instance"""
     store = Store({
@@ -242,6 +302,32 @@ def _indexed(tmp_path: Path, memos: list[Chunk]) -> LiteStore:
 
 def _hits(*memos: Chunk) -> Any:
     return SimpleNamespace(hits=[SimpleNamespace(chunk=memo, verdict="ok") for memo in memos])
+
+
+def test_task_lessons_skips_stale_hits_before_picking_the_best_current_chunk() -> None:
+    """red_proofs.toml#lessons-hit-matches-indexed-version"""
+    store = Store({
+        "rule": _rule("2026-12-03", ["support"]),
+        "support": _obs("ep-1", "2026-12-01"),
+    })
+    head = store._chunks[0]
+    head = replace(head, metadata={**head.metadata, "content_hash": "current"})
+    tail = replace(head, id="c-rule-tail", text="Current continuation", metadata={**head.metadata, "ord": 1})
+    store._chunks[:1] = [head, tail]
+    annotated_tail = replace(tail, metadata={**tail.metadata, "graph_link": "llm_compiled"})
+    stale_hits = (
+        replace(head, text="Older excerpt with the same chunk id"),
+        replace(head, metadata={**head.metadata, "recall_graph": {"claim": _obs("old-ep", "2026-12-02")}}),
+        replace(head, metadata={**head.metadata, "content_hash": "previous"}),
+    )
+    shown = [
+        [(lesson.chunk_id, lesson.text) for lesson in task_lessons(
+            store, _hits(stale, annotated_tail, head), scope={}, instance={}, k=1, as_of=NOW,
+        ).rules]
+        for stale in stale_hits
+    ]
+
+    assert shown == [[(tail.id, tail.text)]] * len(stale_hits)
 
 
 def _rule_under_two_roots() -> list[Chunk]:

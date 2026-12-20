@@ -113,7 +113,8 @@ def project_current_state(
     return _in_snapshot(
         store,
         lambda generation_id: _project(
-            store, instant, known_instant, source, generation_id, max_records, source_allowed
+            store, instant, generation_id, known_as_of=known_instant, source=source,
+            max_records=max_records, source_allowed=source_allowed,
         ),
     )
 
@@ -121,11 +122,12 @@ def project_current_state(
 def _project(
     store: StateStore,
     as_of: datetime,
-    known_as_of: datetime | None,
-    source: str | None,
     generation_id: str,
-    max_records: int | None,
-    source_allowed: Callable[[str], bool] | None,
+    *,
+    known_as_of: datetime | None = None,
+    source: str | None = None,
+    max_records: int | None = None,
+    source_allowed: Callable[[str], bool] | None = None,
 ) -> CurrentStateProjection:
     def selected(key: str, chunks: list[Chunk]) -> bool:
         return _selected(key, chunks, source, source_allowed)
