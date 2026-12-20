@@ -222,7 +222,7 @@ class LiteAutoRefresher:
                     current.fingerprint == self._refreshed and self._failure is None
                 ):
                     return
-        except Exception as exc:  # BROAD-CATCH: for development only; strict reads refuse below
+        except Exception as exc:  # BROAD-CATCH: fail-closed in strict mode. Development keeps the existing index.
             _log.warning("lite auto refresh check failed: %s", exc)
         if require_current:
             raise TrustRefusal(
