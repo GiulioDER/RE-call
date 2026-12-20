@@ -1,0 +1,462 @@
+{
+  "run": {
+    "provider": "memorysync-control",
+    "started_utc": "20261220T181109753357Z",
+    "query": "For the Juniper demo, what command runs the staging audit and where is its report?",
+    "related_query": "Who approved the staging audit for the Juniper demo?",
+    "source_fixture": "examples/agentic-memory-decision-replacement/tool-calls.json",
+    "evaluation_http_status": 201,
+    "expires_at": "2026-12-27T18:11:11.305063+00:00",
+    "limits": {
+      "add_requests": 200,
+      "retrieval_requests": 500,
+      "storage_bytes": 10485760
+    },
+    "scope": "disposable evaluation project",
+    "mcp_url": "https://mcp.memorysync.io/mcp",
+    "mcp_http_statuses": [
+      {
+        "method": "initialize",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "notifications/initialized",
+        "status": 202,
+        "content_type": null
+      },
+      {
+        "method": "tools/list",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "tools/call",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "tools/call",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "tools/call",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "tools/call",
+        "status": 200,
+        "content_type": "application/json"
+      }
+    ],
+    "negotiated_protocol_version": "2025-06-18",
+    "input_schemas": {
+      "add_memory": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The fact or preference to remember."
+          },
+          "source": {
+            "type": "string",
+            "description": "Where this came from, for example 'chat' or 'cursor'.",
+            "default": "mcp"
+          },
+          "metadata": {
+            "type": "object",
+            "description": "Optional key/value labels to store alongside the memory.",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "get_event_status": {
+        "type": "object",
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "description": "The memory id returned by add_memory."
+          }
+        },
+        "required": [
+          "memory_id"
+        ],
+        "additionalProperties": false
+      },
+      "get_related_memories": {
+        "type": "object",
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "description": "The memory to start from, for example 'm_123'."
+          },
+          "relationship_types": {
+            "type": "array",
+            "description": "Restrict to these edge types, for example ['contradiction']. Omit for all types.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "direction": {
+            "type": "string",
+            "description": "Follow edges out of, into, or both ways from the memory.",
+            "enum": [
+              "outgoing",
+              "incoming",
+              "both"
+            ],
+            "default": "both"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum related memories to return (1-50).",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10
+          }
+        },
+        "required": [
+          "memory_id"
+        ],
+        "additionalProperties": false
+      },
+      "list_memories": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum memories to return (1-100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "include_summaries": {
+            "type": "boolean",
+            "description": "Also list the topic summaries built from several facts (is_summary true). By default the list holds facts only.",
+            "default": false
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based offset for paging. Use next_offset from the previous result.",
+            "minimum": 0,
+            "default": 0
+          },
+          "source": {
+            "type": "string",
+            "description": "Only memories with this exact origin label."
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Only memories with this exact event_type."
+          },
+          "tier": {
+            "type": "string",
+            "description": "Only memories in this storage tier.",
+            "enum": [
+              "hot",
+              "warm",
+              "cold"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "description": "Only memories carrying ALL of these tags.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          },
+          "created_after": {
+            "type": "string",
+            "description": "Only memories created after this ISO 8601 timestamp.",
+            "format": "date-time"
+          },
+          "created_before": {
+            "type": "string",
+            "description": "Only memories created before this ISO 8601 timestamp.",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "search_memory": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What to look for, in natural language."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum memories to return (1-50).",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 5
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Results to skip, for paging. Pass the next_offset from a previous response.",
+            "minimum": 0,
+            "maximum": 500,
+            "default": 0
+          },
+          "source": {
+            "type": "string",
+            "description": "Only memories with this exact origin label."
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Only memories with this exact event_type."
+          },
+          "tier": {
+            "type": "string",
+            "description": "Only memories in this storage tier.",
+            "enum": [
+              "hot",
+              "warm",
+              "cold"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "description": "Only memories carrying ALL of these tags.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          },
+          "created_after": {
+            "type": "string",
+            "description": "Only memories created after this ISO 8601 timestamp.",
+            "format": "date-time"
+          },
+          "created_before": {
+            "type": "string",
+            "description": "Only memories created before this ISO 8601 timestamp.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "update_memory": {
+        "type": "object",
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "description": "The memory id, for example 'm_123'."
+          },
+          "tags": {
+            "type": "array",
+            "description": "Replace the tag list. Pass [] to clear all tags.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "importance": {
+            "type": "number",
+            "description": "Manual importance override between 0.0 and 1.0.",
+            "minimum": 0.0,
+            "maximum": 1.0
+          },
+          "metadata": {
+            "type": "object",
+            "description": "Replace the metadata bag. Reserved system keys are ignored.",
+            "additionalProperties": true
+          },
+          "source": {
+            "type": "string",
+            "description": "Update the origin label."
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Update the event_type label."
+          }
+        },
+        "required": [
+          "memory_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "status": "completed"
+  },
+  "calls": [
+    {
+      "phase": "documented positive control",
+      "tool": "add_memory",
+      "arguments": {
+        "text": "The user prefers concise answers and dark mode."
+      },
+      "mcp_result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"status\": \"created\",\n  \"memory_ids\": [\n    \"m_67808\",\n    \"m_67809\"\n  ],\n  \"candidates_extracted\": 2,\n  \"candidates_stored\": 2,\n  \"candidates_deduped\": 0,\n  \"candidates_updated\": 0\n}"
+          }
+        ],
+        "structuredContent": {
+          "status": "created",
+          "memory_ids": [
+            "m_67808",
+            "m_67809"
+          ],
+          "candidates_extracted": 2,
+          "candidates_stored": 2,
+          "candidates_deduped": 0,
+          "candidates_updated": 0
+        }
+      }
+    },
+    {
+      "phase": "control ingestion",
+      "tool": "get_event_status",
+      "arguments": {
+        "memory_id": "m_67808"
+      },
+      "mcp_result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"memory_id\": \"m_67808\",\n  \"processing_status\": \"completed\",\n  \"processing_attempts\": 1,\n  \"processing_error\": null,\n  \"searchable\": true,\n  \"created_at\": \"2026-12-20T18:11:15.055748+00:00\",\n  \"processing_completed_at\": \"2026-12-20T18:11:15.535031+00:00\"\n}"
+          }
+        ],
+        "structuredContent": {
+          "memory_id": "m_67808",
+          "processing_status": "completed",
+          "processing_attempts": 1,
+          "processing_error": null,
+          "searchable": true,
+          "created_at": "2026-12-20T18:11:15.055748+00:00",
+          "processing_completed_at": "2026-12-20T18:11:15.535031+00:00"
+        }
+      }
+    },
+    {
+      "phase": "control ingestion",
+      "tool": "get_event_status",
+      "arguments": {
+        "memory_id": "m_67809"
+      },
+      "mcp_result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"memory_id\": \"m_67809\",\n  \"processing_status\": \"completed\",\n  \"processing_attempts\": 1,\n  \"processing_error\": null,\n  \"searchable\": true,\n  \"created_at\": \"2026-12-20T18:11:15.330913+00:00\",\n  \"processing_completed_at\": \"2026-12-20T18:11:15.928493+00:00\"\n}"
+          }
+        ],
+        "structuredContent": {
+          "memory_id": "m_67809",
+          "processing_status": "completed",
+          "processing_attempts": 1,
+          "processing_error": null,
+          "searchable": true,
+          "created_at": "2026-12-20T18:11:15.330913+00:00",
+          "processing_completed_at": "2026-12-20T18:11:15.928493+00:00"
+        }
+      }
+    },
+    {
+      "phase": "documented positive control lookup",
+      "tool": "search_memory",
+      "arguments": {
+        "query": "What response style and editor theme does the user prefer?",
+        "limit": 4
+      },
+      "mcp_result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"memories\": [\n    {\n      \"memory_id\": \"m_67809\",\n      \"text\": \"Prefers dark UI theme\",\n      \"summary\": null,\n      \"source\": \"mcp\",\n      \"importance\": 0.92,\n      \"score\": 0.4837794960047469,\n      \"metadata\": {\n        \"tags\": null,\n        \"source\": \"mcp\",\n        \"metadata\": null,\n        \"event_type\": null,\n        \"extraction\": {\n          \"key\": \"ui_theme\",\n          \"type\": \"preference\",\n          \"value\": \"dark\",\n          \"action\": \"create\",\n          \"confidence\": 0.9,\n          \"input_hash\": \"b7be1f8c13a8dd84becaac8365b6fcfcecc020aec881f6107fb9d2513456454c\",\n          \"input_kind\": \"text\",\n          \"request_id\": \"a587016b8efc42bfadca3ba3b275a587\",\n          \"canonical_text\": \"Prefers dark UI theme\",\n          \"llm_latency_ms\": 1643.1,\n          \"schema_version\": \"v2\",\n          \"canonical_fallback_reason\": null\n        },\n        \"token_count\": 4,\n        \"ttl_minutes\": null,\n        \"semantic_rejection\": \"Extracted fact: stored as its canonical sentence\",\n        \"semantic_processing\": false,\n        \"preprocessing_timestamp\": \"2026-12-20T18:11:15.709541+00:00\"\n      },\n      \"created_at\": \"2026-12-20T18:11:15.330913+00:00\",\n      \"is_summary\": false\n    },\n    {\n      \"memory_id\": \"m_67808\",\n      \"text\": \"Prefers concise answers\",\n      \"summary\": null,\n      \"source\": \"mcp\",\n      \"importance\": 0.92,\n      \"score\": 0.294918873459976,\n      \"metadata\": {\n        \"tags\": null,\n        \"source\": \"mcp\",\n        \"metadata\": null,\n        \"event_type\": null,\n        \"extraction\": {\n          \"key\": \"answer_length\",\n          \"type\": \"preference\",\n          \"value\": \"concise\",\n          \"action\": \"create\",\n          \"confidence\": 0.9,\n          \"input_hash\": \"b7be1f8c13a8dd84becaac8365b6fcfcecc020aec881f6107fb9d2513456454c\",\n          \"input_kind\": \"text\",\n          \"request_id\": \"a587016b8efc42bfadca3ba3b275a587\",\n          \"canonical_text\": \"Prefers concise answers\",\n          \"llm_latency_ms\": 1643.1,\n          \"schema_version\": \"v2\",\n          \"canonical_fallback_reason\": null\n        },\n        \"token_count\": 3,\n        \"ttl_minutes\": null,\n        \"semantic_rejection\": \"Extracted fact: stored as its canonical sentence\",\n        \"semantic_processing\": false,\n        \"preprocessing_timestamp\": \"2026-12-20T18:11:15.199534+00:00\"\n      },\n      \"created_at\": \"2026-12-20T18:11:15.055748+00:00\",\n      \"is_summary\": false\n    }\n  ],\n  \"count\": 2,\n  \"offset\": 0,\n  \"limit\": 4,\n  \"has_more\": false\n}"
+          }
+        ],
+        "structuredContent": {
+          "memories": [
+            {
+              "memory_id": "m_67809",
+              "text": "Prefers dark UI theme",
+              "summary": null,
+              "source": "mcp",
+              "importance": 0.92,
+              "score": 0.4837794960047469,
+              "metadata": {
+                "tags": null,
+                "source": "mcp",
+                "metadata": null,
+                "event_type": null,
+                "extraction": {
+                  "key": "ui_theme",
+                  "type": "preference",
+                  "value": "dark",
+                  "action": "create",
+                  "confidence": 0.9,
+                  "input_hash": "b7be1f8c13a8dd84becaac8365b6fcfcecc020aec881f6107fb9d2513456454c",
+                  "input_kind": "text",
+                  "request_id": "a587016b8efc42bfadca3ba3b275a587",
+                  "canonical_text": "Prefers dark UI theme",
+                  "llm_latency_ms": 1643.1,
+                  "schema_version": "v2",
+                  "canonical_fallback_reason": null
+                },
+                "token_count": 4,
+                "ttl_minutes": null,
+                "semantic_rejection": "Extracted fact: stored as its canonical sentence",
+                "semantic_processing": false,
+                "preprocessing_timestamp": "2026-12-20T18:11:15.709541+00:00"
+              },
+              "created_at": "2026-12-20T18:11:15.330913+00:00",
+              "is_summary": false
+            },
+            {
+              "memory_id": "m_67808",
+              "text": "Prefers concise answers",
+              "summary": null,
+              "source": "mcp",
+              "importance": 0.92,
+              "score": 0.294918873459976,
+              "metadata": {
+                "tags": null,
+                "source": "mcp",
+                "metadata": null,
+                "event_type": null,
+                "extraction": {
+                  "key": "answer_length",
+                  "type": "preference",
+                  "value": "concise",
+                  "action": "create",
+                  "confidence": 0.9,
+                  "input_hash": "b7be1f8c13a8dd84becaac8365b6fcfcecc020aec881f6107fb9d2513456454c",
+                  "input_kind": "text",
+                  "request_id": "a587016b8efc42bfadca3ba3b275a587",
+                  "canonical_text": "Prefers concise answers",
+                  "llm_latency_ms": 1643.1,
+                  "schema_version": "v2",
+                  "canonical_fallback_reason": null
+                },
+                "token_count": 3,
+                "ttl_minutes": null,
+                "semantic_rejection": "Extracted fact: stored as its canonical sentence",
+                "semantic_processing": false,
+                "preprocessing_timestamp": "2026-12-20T18:11:15.199534+00:00"
+              },
+              "created_at": "2026-12-20T18:11:15.055748+00:00",
+              "is_summary": false
+            }
+          ],
+          "count": 2,
+          "offset": 0,
+          "limit": 4,
+          "has_more": false
+        }
+      }
+    }
+  ]
+}

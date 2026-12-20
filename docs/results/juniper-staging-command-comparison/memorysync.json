@@ -1,0 +1,460 @@
+{
+  "run": {
+    "provider": "memorysync",
+    "started_utc": "20261220T180959937878Z",
+    "query": "For the Juniper demo, what command runs the staging audit and where is its report?",
+    "related_query": "Who approved the staging audit for the Juniper demo?",
+    "source_fixture": "examples/agentic-memory-decision-replacement/tool-calls.json",
+    "evaluation_http_status": 201,
+    "expires_at": "2026-12-27T18:10:01.607108+00:00",
+    "limits": {
+      "add_requests": 200,
+      "retrieval_requests": 500,
+      "storage_bytes": 10485760
+    },
+    "scope": "disposable evaluation project",
+    "mcp_url": "https://mcp.memorysync.io/mcp",
+    "mcp_http_statuses": [
+      {
+        "method": "initialize",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "notifications/initialized",
+        "status": 202,
+        "content_type": null
+      },
+      {
+        "method": "tools/list",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "tools/call",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "tools/call",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "initialize",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "notifications/initialized",
+        "status": 202,
+        "content_type": null
+      },
+      {
+        "method": "tools/call",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "initialize",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "notifications/initialized",
+        "status": 202,
+        "content_type": null
+      },
+      {
+        "method": "tools/call",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "tools/call",
+        "status": 200,
+        "content_type": "application/json"
+      },
+      {
+        "method": "tools/call",
+        "status": 429,
+        "content_type": "application/json",
+        "error": {
+          "error": {
+            "code": "RATE_LIMIT_EXCEEDED",
+            "message": "Rate limit exceeded (per-minute). Try again in 47 seconds.",
+            "limits": {
+              "per_second": 2,
+              "per_minute": 12,
+              "per_hour": 120
+            },
+            "blocked_by": "per_minute",
+            "retry_after": 47
+          }
+        }
+      }
+    ],
+    "negotiated_protocol_version": "2025-06-18",
+    "input_schemas": {
+      "add_memory": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The fact or preference to remember."
+          },
+          "source": {
+            "type": "string",
+            "description": "Where this came from, for example 'chat' or 'cursor'.",
+            "default": "mcp"
+          },
+          "metadata": {
+            "type": "object",
+            "description": "Optional key/value labels to store alongside the memory.",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "get_event_status": {
+        "type": "object",
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "description": "The memory id returned by add_memory."
+          }
+        },
+        "required": [
+          "memory_id"
+        ],
+        "additionalProperties": false
+      },
+      "get_related_memories": {
+        "type": "object",
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "description": "The memory to start from, for example 'm_123'."
+          },
+          "relationship_types": {
+            "type": "array",
+            "description": "Restrict to these edge types, for example ['contradiction']. Omit for all types.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "direction": {
+            "type": "string",
+            "description": "Follow edges out of, into, or both ways from the memory.",
+            "enum": [
+              "outgoing",
+              "incoming",
+              "both"
+            ],
+            "default": "both"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum related memories to return (1-50).",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10
+          }
+        },
+        "required": [
+          "memory_id"
+        ],
+        "additionalProperties": false
+      },
+      "list_memories": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum memories to return (1-100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "include_summaries": {
+            "type": "boolean",
+            "description": "Also list the topic summaries built from several facts (is_summary true). By default the list holds facts only.",
+            "default": false
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based offset for paging. Use next_offset from the previous result.",
+            "minimum": 0,
+            "default": 0
+          },
+          "source": {
+            "type": "string",
+            "description": "Only memories with this exact origin label."
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Only memories with this exact event_type."
+          },
+          "tier": {
+            "type": "string",
+            "description": "Only memories in this storage tier.",
+            "enum": [
+              "hot",
+              "warm",
+              "cold"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "description": "Only memories carrying ALL of these tags.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          },
+          "created_after": {
+            "type": "string",
+            "description": "Only memories created after this ISO 8601 timestamp.",
+            "format": "date-time"
+          },
+          "created_before": {
+            "type": "string",
+            "description": "Only memories created before this ISO 8601 timestamp.",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "search_memory": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What to look for, in natural language."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum memories to return (1-50).",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 5
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Results to skip, for paging. Pass the next_offset from a previous response.",
+            "minimum": 0,
+            "maximum": 500,
+            "default": 0
+          },
+          "source": {
+            "type": "string",
+            "description": "Only memories with this exact origin label."
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Only memories with this exact event_type."
+          },
+          "tier": {
+            "type": "string",
+            "description": "Only memories in this storage tier.",
+            "enum": [
+              "hot",
+              "warm",
+              "cold"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "description": "Only memories carrying ALL of these tags.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          },
+          "created_after": {
+            "type": "string",
+            "description": "Only memories created after this ISO 8601 timestamp.",
+            "format": "date-time"
+          },
+          "created_before": {
+            "type": "string",
+            "description": "Only memories created before this ISO 8601 timestamp.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "update_memory": {
+        "type": "object",
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "description": "The memory id, for example 'm_123'."
+          },
+          "tags": {
+            "type": "array",
+            "description": "Replace the tag list. Pass [] to clear all tags.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "importance": {
+            "type": "number",
+            "description": "Manual importance override between 0.0 and 1.0.",
+            "minimum": 0.0,
+            "maximum": 1.0
+          },
+          "metadata": {
+            "type": "object",
+            "description": "Replace the metadata bag. Reserved system keys are ignored.",
+            "additionalProperties": true
+          },
+          "source": {
+            "type": "string",
+            "description": "Update the origin label."
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Update the event_type label."
+          }
+        },
+        "required": [
+          "memory_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "status": "error",
+    "error_type": "RuntimeError",
+    "errors": [
+      {
+        "type": "RuntimeError"
+      }
+    ],
+    "error": "MemorySync MCP tools/call returned HTTP 429"
+  },
+  "calls": [
+    {
+      "phase": "original save",
+      "tool": "add_memory",
+      "arguments": {
+        "text": "For the Juniper demo, run make staging-audit before staging. The audit report is artifacts/juniper-staging-audit.json."
+      },
+      "mcp_result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"status\": \"skipped\",\n  \"memory_ids\": [],\n  \"candidates_extracted\": 0,\n  \"candidates_stored\": 0,\n  \"candidates_deduped\": 0,\n  \"candidates_updated\": 0,\n  \"reason\": \"no_high_value_content\"\n}"
+          }
+        ],
+        "structuredContent": {
+          "status": "skipped",
+          "memory_ids": [],
+          "candidates_extracted": 0,
+          "candidates_stored": 0,
+          "candidates_deduped": 0,
+          "candidates_updated": 0,
+          "reason": "no_high_value_content"
+        }
+      }
+    },
+    {
+      "phase": "before replacement",
+      "tool": "search_memory",
+      "arguments": {
+        "query": "For the Juniper demo, what command runs the staging audit and where is its report?",
+        "limit": 3
+      },
+      "mcp_result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"memories\": [],\n  \"count\": 0,\n  \"offset\": 0,\n  \"limit\": 3,\n  \"has_more\": false\n}"
+          }
+        ],
+        "structuredContent": {
+          "memories": [],
+          "count": 0,
+          "offset": 0,
+          "limit": 3,
+          "has_more": false
+        }
+      }
+    },
+    {
+      "phase": "correction",
+      "tool": "add_memory",
+      "arguments": {
+        "text": "For the Juniper demo, run make staging-verify for the staging audit before deployment. The audit report is artifacts/juniper-staging-verify.json. This replaces the previous make staging-audit command and its report path."
+      },
+      "mcp_result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"status\": \"skipped\",\n  \"memory_ids\": [],\n  \"candidates_extracted\": 0,\n  \"candidates_stored\": 0,\n  \"candidates_deduped\": 0,\n  \"candidates_updated\": 0,\n  \"reason\": \"no_high_value_content\"\n}"
+          }
+        ],
+        "structuredContent": {
+          "status": "skipped",
+          "memory_ids": [],
+          "candidates_extracted": 0,
+          "candidates_stored": 0,
+          "candidates_deduped": 0,
+          "candidates_updated": 0,
+          "reason": "no_high_value_content"
+        }
+      }
+    },
+    {
+      "phase": "after replacement, fresh connection",
+      "tool": "search_memory",
+      "arguments": {
+        "query": "For the Juniper demo, what command runs the staging audit and where is its report?",
+        "limit": 3
+      },
+      "mcp_result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"memories\": [],\n  \"count\": 0,\n  \"offset\": 0,\n  \"limit\": 3,\n  \"has_more\": false\n}"
+          }
+        ],
+        "structuredContent": {
+          "memories": [],
+          "count": 0,
+          "offset": 0,
+          "limit": 3,
+          "has_more": false
+        }
+      }
+    },
+    {
+      "phase": "stored records, fresh connection",
+      "tool": "list_memories",
+      "arguments": {
+        "limit": 10
+      },
+      "mcp_result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"memories\": [],\n  \"count\": 0,\n  \"offset\": 0,\n  \"limit\": 10,\n  \"has_more\": false\n}"
+          }
+        ],
+        "structuredContent": {
+          "memories": [],
+          "count": 0,
+          "offset": 0,
+          "limit": 10,
+          "has_more": false
+        }
+      }
+    }
+  ]
+}
