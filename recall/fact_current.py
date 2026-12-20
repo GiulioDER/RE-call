@@ -377,11 +377,19 @@ def materialize_events(tables: Tables, event_ids: Sequence[str]) -> None:
         tables.set_replay(reasons[0])
 
 
-def rebuild_tables(tables: Tables) -> None:
-    """Replace the tenant's rows with ones derived from its whole ledger, under its exclusive lock."""
+def rebuild_tables(tables: Tables, *, check_freshness: bool = False) -> None:
+    """Rebuild from the whole ledger, or verify its erased projection, under the exclusive tenant lock."""
     tables.lock_tenant(exclusive=True)
+    derived = None
+    if check_freshness:
+        filed, intervals, mode = tables.stored()
+        if not intervals and mode is None:
+            derived = derive_tables(tables.events(None))
+            if not derived.reasons and not derived.intervals() and filed == set(derived.filed().values()):
+                return
     tables.clear()
-    derived = derive_tables(tables.events(None))
+    if derived is None:
+        derived = derive_tables(tables.events(None))
     tables.file(tuple(derived.filed().values()))
     tables.add_intervals(derived.projections)
     if derived.reasons:
@@ -819,7 +827,10 @@ class PostgresTables:
                 {"earliest": _EARLIEST, "latest": _LATEST, "tenant": self.tenant_id},
             ).fetchall()
         }
-        return filed, intervals, self.counts()[2]
+        state = self._conn.execute(
+            f"SELECT mode FROM {CURRENT_STATE_TABLE} WHERE tenant_id = %s", (self.tenant_id,),
+        ).fetchone()
+        return filed, intervals, state[0] if state is not None else None
 
     def clear(self) -> None:
         for table in (CURRENT_TABLE, CURRENT_EVENTS_TABLE, CURRENT_STATE_TABLE):

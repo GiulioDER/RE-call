@@ -49,6 +49,11 @@ SQLITE_OUTBOX_TRIGGERS = (
 )
 
 
+def _decode_live_fact(payload: Mapping[str, Any]) -> tuple[AtomicFact, str]:
+    fact = AtomicFact.from_payload(payload)
+    return fact, fact_identity(fact)
+
+
 def _decode_fact(payload: object) -> tuple[AtomicFact | None, str | None, str | None]:
     """`(fact, fact_id, redaction_id)` for a stored fact payload.
 
@@ -60,9 +65,10 @@ def _decode_fact(payload: object) -> tuple[AtomicFact | None, str | None, str | 
     if isinstance(payload, Mapping):
         if is_redaction_marker(payload):
             return None, str(payload["fact_id"]), str(payload["redaction_id"])
-        fact = AtomicFact.from_payload(payload) if payload else None
-        return fact, (fact_identity(fact) if fact else None), None
-    if payload:
+        if payload:
+            fact, fact_id = _decode_live_fact(payload)
+            return fact, fact_id, None
+    elif payload:
         raise ValueError("a ledger fact payload must be a JSON object")
     return None, None, None
 

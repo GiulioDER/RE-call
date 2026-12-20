@@ -7015,13 +7015,19 @@ label = "an erase locks every delivery of the tenant before it rebuilds the curr
 target = "recall/fact_redaction.py"
 symbol = "PostgresFactRedactor.redact"
 find = '''
-            _rebuild_pg_current_facts(conn, self.tenant_id)
+            if everything and plan.empty:
+                _rebuild_pg_current_facts(conn, self.tenant_id, check_freshness=True)
+            else:
+                _rebuild_pg_current_facts(conn, self.tenant_id)
             # Migration 0029's function does not touch them. Last: it locks every delivery until the commit.
             _clear_delivery_errors(conn, self.tenant_id, "%s")
 '''
 replace = '''
             _clear_delivery_errors(conn, self.tenant_id, "%s")
-            _rebuild_pg_current_facts(conn, self.tenant_id)
+            if everything and plan.empty:
+                _rebuild_pg_current_facts(conn, self.tenant_id, check_freshness=True)
+            else:
+                _rebuild_pg_current_facts(conn, self.tenant_id)
 '''
 tests = [
     "tests/test_fact_outbox_erasure.py::test_a_delivery_ends_while_an_erase_rebuilds_the_current_facts",
@@ -7167,6 +7173,35 @@ tests = [
     "tests/test_fact_statement_timeout.py::test_a_store_with_its_timeout_disabled_keeps_the_backend_default",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "fact-ledger-repeat-tenant-erase-rebuilds-fresh-projection"
+label = "an empty tenant erase rewrites a projection that matches the ledger"
+target = "recall/fact_redaction.py"
+symbol = "PostgresFactRedactor.redact"
+find = '''
+            if everything and plan.empty:
+                _rebuild_pg_current_facts(conn, self.tenant_id, check_freshness=True)
+            else:
+                _rebuild_pg_current_facts(conn, self.tenant_id)
+'''
+replace = '''
+            _rebuild_pg_current_facts(conn, self.tenant_id)
+'''
+tests = ["tests/test_fact_redaction.py::test_repeat_postgres_tenant_erase_preserves_only_a_fresh_projection[pg]"]
+db = true
+recorded = "2026-12-19"
+
+[[proof]]
+id = "fact-ledger-repeat-tenant-erase-reuses-stale-projection"
+label = "an empty tenant erase keeps stale filed event rows with the expected row count"
+target = "recall/fact_current.py"
+symbol = "rebuild_tables"
+find = " and filed == set(derived.filed().values())"
+replace = " and len(filed) == len(derived.filed())"
+tests = ["tests/test_fact_redaction.py::test_repeat_postgres_tenant_erase_preserves_only_a_fresh_projection[pg]"]
+db = true
+recorded = "2026-12-19"
 
 [[proof]]
 id = "fact-ledger-sqlite-another-tenants-append-decodes"
@@ -8711,9 +8746,9 @@ recorded = "2026-12-18"
 id = "fact-redaction-scope-unchecked-lite"
 label = "the lite redaction accepts a scope its reason contradicts"
 target = "recall/fact_redaction.py"
-symbol = "LiteFactRedactor.redact"
-find = "        if everything != (reason == \"tenant_erase\"):\n            raise ValueError(\"everything must be true exactly when reason is 'tenant_erase'\")\n        conn = "
-replace = "        conn = "
+symbol = "_validate_redaction"
+find = "    if everything != (reason == \"tenant_erase\"):\n        raise ValueError(\"everything must be true exactly when reason is 'tenant_erase'\")\n"
+replace = ""
 tests = [
     "tests/test_fact_redaction.py::test_t33_a_redaction_whose_scope_and_reason_disagree_is_refused[lite-everything-as-forget]",
     "tests/test_fact_redaction.py::test_t33_a_redaction_whose_scope_and_reason_disagree_is_refused[lite-tenant-erase-of-some]",
@@ -8724,9 +8759,9 @@ recorded = "2026-12-19"
 id = "fact-redaction-scope-unchecked-postgres"
 label = "the PostgreSQL redaction accepts a scope its reason contradicts"
 target = "recall/fact_redaction.py"
-symbol = "PostgresFactRedactor.redact"
-find = "        if everything != (reason == \"tenant_erase\"):\n            raise ValueError(\"everything must be true exactly when reason is 'tenant_erase'\")\n        stored = "
-replace = "        stored = "
+symbol = "_validate_redaction"
+find = "    if everything != (reason == \"tenant_erase\"):\n        raise ValueError(\"everything must be true exactly when reason is 'tenant_erase'\")\n"
+replace = ""
 tests = [
     "tests/test_fact_redaction.py::test_t33_a_redaction_whose_scope_and_reason_disagree_is_refused[pg-everything-as-forget]",
     "tests/test_fact_redaction.py::test_t33_a_redaction_whose_scope_and_reason_disagree_is_refused[pg-tenant-erase-of-some]",
@@ -18885,6 +18920,16 @@ find = "        or bundle.trust_state != \"trusted\"\n"
 replace = ""
 tests = ["tests/test_receipt_fields.py::test_trust_degradation_rejects_a_balanced_receipt", "tests/test_receipt_fields.py::test_whole_receipt_sum_preserves_the_evidence_trust_gate"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-forget-accepts-equivalent-json-spellings"
+label = "a forget keeps a receipt that uses an equivalent JSON string spelling"
+target = "recall/fact_redaction.py"
+symbol = "_receipt_has_name"
+find = "        json.loads(token[1]) in names\n"
+replace = "        token[1] in _name_needles(names)\n"
+tests = ["tests/test_fact_erase_receipts.py::test_forget_matches_whole_json_receipt_values[lite]"]
+recorded = "2026-12-19"
 
 [[proof]]
 id = "receipt-forget-accepts-nonfinite-metadata"
