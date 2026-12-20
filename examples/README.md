@@ -32,3 +32,8 @@ client the same pattern is: call the `recall_search` tool before proposing, and 
 
 Use one RE-call Lite store to save a decision in Claude Code and retrieve the source in a fresh
 Codex session. [Seed notes and both prompts](claude-codex-handoff/README.md).
+
+## Agentic memory decision replacement
+
+Save a decision, replace it, and check what the evidence can support.
+[Tool calls and observed results](agentic-memory-decision-replacement/README.md).
