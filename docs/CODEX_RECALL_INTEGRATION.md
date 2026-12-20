@@ -2,6 +2,10 @@
 
 Codex uses the same RE-call memory corpus and memo format as Claude Code.
 
+The [tested Codex memory comparison](https://re-call.dev/integrations/codex.html#fresh-session)
+shows what built-in memories supplied to a fresh session and which source memo RE-call returned
+for the same question.
+
 For a local SQLite store, `recall setup --lite` installs the Codex server in the project's
 `.codex/config.toml`, the hooks and the skills; see
 [Lite client wiring](LITE.md#connect-another-client). `recall wizard` does the same with its
