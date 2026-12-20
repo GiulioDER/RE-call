@@ -6,9 +6,9 @@ project data. I called the tools directly and captured their response objects.
 
 | Capture | Environment |
 | --- | --- |
-| [RE-call Lite](re-call-lite.json) | [0.18.0 source](https://github.com/GiulioDER/RE-call/tree/de35a5f553d22b7a53724dcc9f269f71d52702c1), local SQLite, FastEmbed, strict trust, 40 fictional seed notes |
-| [MemorySync](memorysync.json) | Fresh free evaluation project, hosted MCP server |
-| [MemorySync positive control](memorysync-positive-control.json) | Separate free evaluation project and the provider’s documented preference example |
+| [RE-call Lite](../../../docs/results/juniper-staging-command-comparison/re-call-lite.json) | [0.18.0 source](https://github.com/GiulioDER/RE-call/tree/de35a5f553d22b7a53724dcc9f269f71d52702c1), local SQLite, FastEmbed, strict trust, 40 fictional seed notes |
+| [MemorySync](../../../docs/results/juniper-staging-command-comparison/memorysync.json) | Fresh free evaluation project, hosted MCP server |
+| [MemorySync positive control](../../../docs/results/juniper-staging-command-comparison/memorysync-positive-control.json) | Separate free evaluation project and the provider’s documented preference example |
 
 Each capture includes the tool name, arguments, and the MCP result object. The MemorySync capture
 also records the HTTP status of each request. The test used local embeddings and two free evaluation
@@ -29,7 +29,7 @@ Ask the identical question before and after the correction on each server.
    evaluation key in the `Authorization` bearer header. The captured run also sent the evaluation
    response’s project ID and default user ID as `X-Project-ID` and `X-End-User-ID`.
    Keep the key and scope local to the client configuration.
-3. Replay the `tool` and `arguments` fields in [memorysync.json](memorysync.json). First save and
+3. Replay the `tool` and `arguments` fields in the [MemorySync capture](../../../docs/results/juniper-staging-command-comparison/memorysync.json). First save and
    search for the original decision. Connect again for the correction. The MemorySync `add_memory`
    schema has no predecessor argument, so the correction text names the command it replaces.
    Open a third connection to the same project and search again, then list the stored records.
@@ -38,7 +38,8 @@ Ask the identical question before and after the correction on each server.
 
 ## Reproduce the MemorySync control
 
-Use a separate evaluation project and replay the [control capture](memorysync-positive-control.json).
+Use a separate evaluation project and replay the
+[control capture](../../../docs/results/juniper-staging-command-comparison/memorysync-positive-control.json).
 The input is the sentence in [MemorySync’s add-memory example](https://docs.memorysync.io/how-it-works/add-memory).
 It states a preference for concise answers and dark mode. Check the returned IDs with
 `get_event_status`, then use the search arguments in the capture.
