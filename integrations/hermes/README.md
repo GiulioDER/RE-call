@@ -50,11 +50,14 @@ memory gives it whole, as `Scope: <the author's text>`.
 
 ## Install
 
-1. Install RE-call 0.15.0 or later in its **own** environment (not Hermes's):
+1. Install the [current RE-call release](https://github.com/GiulioDER/RE-call/releases/latest) in
+   its **own** environment. The Hermes provider supports RE-call 0.15.0 and later.
 
    ```bash
-   pipx install "recall-rag[fastembed,mcp]>=0.15.0"
+   pipx install "recall-rag[fastembed,mcp]"
    ```
+
+   If you already installed it with `pipx`, use `pipx upgrade recall-rag` to update that environment.
 
 2. Create the shared store, once per user (with `XDG_CONFIG_HOME` set, use it in place of `~/.config`):
 
