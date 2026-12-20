@@ -31,6 +31,7 @@ from operator import itemgetter
 from typing import Any, Literal, cast, get_args
 
 from recall.current_state import CurrentStateProjection, StateStore, _in_snapshot, _project, _utc
+from recall.errors import RecallError
 from recall.frontmatter import GRAPH_KEY, reference_path_key
 from recall.frontmatter_validity import _parse_bound_with_fraction
 from recall.types import Chunk, TrustedResult
@@ -48,7 +49,7 @@ _FIELDS: dict[str, frozenset[str]] = {
 }
 
 
-class _DimensionConflictError(ValueError):
+class _DimensionConflictError(ValueError, RecallError):
     """Two names in a claim dimension normalize to one key with different values."""
 
 
