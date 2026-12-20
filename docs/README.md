@@ -8,7 +8,8 @@ Start with [Lite](LITE.md) for one project's local SQLite file, or `recall setup
 Lite ships in the PyPI wheel from `0.15.0`; earlier wheels do not contain it.
 `recall quickstart` is a separate PostgreSQL demo that needs Docker or an existing database.
 [INSTALLATION.md](INSTALLATION.md) covers both installation paths. See the [latest release](https://github.com/GiulioDER/RE-call/releases/latest)
-for changes and upgrade instructions.
+for changes and upgrade instructions. For 0.19.1, see the [production upgrade
+notes](PRODUCTION.md#upgrade-to-0191).
 [WIZARD.md](WIZARD.md) documents the scriptable `recall wizard --headless` PostgreSQL install, and
 [FIRST_CALIBRATION.md](FIRST_CALIBRATION.md) is its manual calibration walkthrough.
 

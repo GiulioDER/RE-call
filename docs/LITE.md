@@ -408,9 +408,10 @@ directory with `python -m pip install --upgrade ".[fastembed,mcp]"`. Record the 
 with `git rev-parse HEAD` when you need reproducibility. Read the [release notes](../CHANGELOG.md)
 and [production upgrade guide](PRODUCTION.md#upgrading) before switching versions.
 
-On the first refresh after upgrading to 0.19.0, Lite reads each memo folder once to pick up `scope:`.
+The first refresh after upgrading through 0.19.0, including a direct upgrade to 0.19.1, reads each
+memo folder once to pick up `scope:`.
 Unchanged memos with scope are re-indexed. Keep earlier writers stopped when reopening the store,
-because an earlier refresh can drop the stored scope. See the [0.19.0 upgrade notes](../CHANGELOG.md).
+because an earlier refresh can drop the stored scope. See the [0.19.0 upgrade notes](../CHANGELOG.md#0190-2026-12-20).
 
 Return to your project, run setup again with the same `--memory` and `--store` choices, inspect its
 report, and restart clients. Reinstalling the package is necessary because this guide uses a regular

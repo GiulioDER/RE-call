@@ -10,6 +10,10 @@ Save a project decision and find it with its source in a fresh Claude Code, Code
 
 [Memory for AI agents](https://re-call.dev/why.html) · [Local SQLite quickstart](#quickstart) · [Latest release](https://github.com/GiulioDER/RE-call/releases/latest)
 
+RE-call 0.19.1 lets erasure operators check whether an exact source is remembered, erased, or unknown.
+Strict Lite MCP searches also wait for a current index before serving evidence. See the [release
+notes](CHANGELOG.md#0191-2026-12-20).
+
 ## Quickstart
 
 ```bash
