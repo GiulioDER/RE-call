@@ -13,6 +13,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 Each change not yet released is a file in [changelog.d/](changelog.d/README.md).
 
+## [0.19.1] (2026-12-20)
+
+RE-call 0.19.1 adds `recall_source_status`, an exact-source lookup that requires `recall:forget`.
+It returns only `remembered`, `erased` or `unknown`. New Lite and PostgreSQL generation tests
+check all three states and verify that erased values and evidence stay unavailable.
+
+Strict Lite MCP retrieval now waits for startup refresh to establish freshness and returns
+`LITE_REFRESH_NOT_READY` if it cannot confirm the index is current.
+
+### Added
+
+* Add `recall_source_status` for callers with erasure permission. It distinguishes remembered,
+  erased and unknown sources on Lite and PostgreSQL generation stores. The response carries
+  only the status.
+
+### Fixed
+
+* Strict Lite MCP retrieval now waits for a verified current index and returns `LITE_REFRESH_NOT_READY` when startup or automatic refresh leaves the memo folder unconfirmed. This keeps superseded memos out of current evidence during refresh.
+
+### Evaluation and limits
+
+* Add raw MCP results and replay steps for the Juniper staging command comparison and the separate
+  MemorySync preference control.
+
 ## [0.19.0] (2026-12-20)
 
 RE-call 0.19.0 adds fact observations that can retire a contradicted current fact. Search can
