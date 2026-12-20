@@ -14,12 +14,14 @@ from typing import Any
 
 from recall.evidence_identity import (
     _as_utc as _as_utc,
-    _canonical_fact as _canonical,
+    _canonical_fact,
     canonical_json as canonical_json,
     fact_identity as fact_identity,
 )
 from recall.fact_lock import fact_erasure_lock as fact_erasure_lock
 from recall.types import AtomicFact, EvidenceCard, parse_iso_time
+
+_canonical = _canonical_fact
 
 
 class DecisionCode(StrEnum):
