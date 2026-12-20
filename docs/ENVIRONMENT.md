@@ -23,8 +23,8 @@ read the MCP registration, so apply those settings when running CLI searches or 
 | `RECALL_ENV` | Setup writes `development` | Local operating mode, separate from strict trust. |
 | `RECALL_INDEX_MODE` | Setup writes `legacy` | Lite uses its single-file corpus, not PostgreSQL generations. |
 | `RECALL_LITE_AUTO_REFRESH` | On | Refresh at MCP startup and before retrieval when memos changed; `0` disables both triggers. |
-| `RECALL_LITE_REFRESH_INTERVAL` | `30` seconds | Minimum interval between checks before retrieval. |
-| `RECALL_LITE_REFRESH_WAIT` | `3` seconds | How long a retrieval waits for a detected refresh. |
+| `RECALL_LITE_REFRESH_INTERVAL` | `30` seconds | Minimum interval between folder checks in development trust mode. |
+| `RECALL_LITE_REFRESH_WAIT` | `3` seconds | How long a retrieval waits for refresh. Strict retrieval refuses if the index is still unverified. |
 | `RECALL_LITE_WRITE_WAIT` | `300` seconds | Maximum wait in the local writer queue. |
 | `RECALL_LITE_REFIT_WAIT` | `120` seconds | Maximum wait in the separate calibration queue. |
 | `RECALL_ASSISTANT_MEMOS` | Unset (off) | A folder inside `RECALL_INDEX_ROOT` where the assistant tools write memo files. On PostgreSQL a memo is indexed by the next build of the corpus, so `RECALL_INDEX_ROOT` must be the folder the manifest is built from, and `RECALL_STATED_FACT_SOURCES` must name the memo folder for its facts to be recorded. |

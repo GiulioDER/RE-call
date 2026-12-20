@@ -30,7 +30,7 @@ from recall.scope import coerce_scope
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.store import PgVectorStore
 from recall.temporal_scope import is_out_of_scope
-from recall.trust_policy import TrustRefusal
+from recall.trust_policy import TrustMode, TrustRefusal
 from recall_mcp.access_log import caller_identity, record_access
 from recall_mcp.auth import SCOPE_FEDERATE, SCOPE_READ
 from recall_mcp.compat import serving_json as _serving_json
@@ -265,10 +265,7 @@ def _execute_retrieval(
 ) -> tuple[_RetrievalResultT, dict[str, object] | None]:
     refresher = state.get("lite_refresher")
     if refresher is not None:
-        # At most once per RECALL_LITE_REFRESH_INTERVAL, a changed memo folder is
-        # refreshed first, waiting up to RECALL_LITE_REFRESH_WAIT; past that the
-        # search answers from the corpus as it is.
-        refresher.before_retrieval()
+        refresher.before_retrieval(require_current=_trust_policy_for(state).mode is TrustMode.STRICT)
     execution = prepare_federated_execution(
         retrieval_plan,
         config=config,

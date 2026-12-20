@@ -60,6 +60,8 @@ class TrustFailureCode(StrEnum):
 
     #: No active generation, or its physical index is not usable.
     INDEX_NOT_READY = "INDEX_NOT_READY"
+    #: The auto-refreshed Lite index could not be verified against its memo folder.
+    LITE_REFRESH_NOT_READY = "LITE_REFRESH_NOT_READY"
     #: The runtime embedder (model, dimension or profile) is not the one the active generation
     #: was built with, or the server's text search stemmer is not the one that stemmed its `tsv`.
     #: A fingerprint that drifted from the artifact is `CALIBRATION_STALE`.
@@ -130,6 +132,11 @@ _ADVICE: dict[TrustFailureCode, str] = {
     TrustFailureCode.INDEX_NOT_READY: (
         "No trustworthy decision was possible: this tenant has no active, usable generation, so "
         "the trust gate never ran. Build and promote a generation, then retry."
+    ),
+    TrustFailureCode.LITE_REFRESH_NOT_READY: (
+        "No trustworthy decision was possible: the Lite index is not confirmed current with "
+        "its memo folder. Retry after automatic refresh completes. If it keeps failing, run "
+        "`recall lite refresh --check` for details."
     ),
     TrustFailureCode.LINEAGE_MISMATCH: (
         "No trustworthy decision was possible: the runtime embedder (model, dimension or "

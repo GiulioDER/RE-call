@@ -803,3 +803,54 @@ def test_the_search_warning_tells_only_the_exception_s_type(
     warning = refresher.warning() or ""
     assert "RuntimeError" in warning, f"no warning for the failing refresh: {warning!r}"
     assert _CANARY not in warning, f"the search warning carried the exception's text: {warning}"
+
+@pytest.mark.parametrize("tool", ["recall_search", "recall_evidence"])
+def test_strict_retrieval_refuses_while_startup_refresh_is_pending(
+    lite_env: dict[str, str],  # noqa: F811  # pytest fixture
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+) -> None:
+    """red_proofs.toml#lite-strict-startup-refresh-gate"""
+    from tests.test_lite_mcp import QUESTION
+
+    root = Path(lite_env["RECALL_INDEX_ROOT"])
+    _write_memos(root, 48)
+    old = root / "memo-007.md"
+    original = old.read_text(encoding="utf-8")
+    new = root / "replacement.md"
+
+    async def seed(state: dict[str, Any], call: Any) -> None:
+        await call("recall_index", path=str(root))
+        control = json.loads(await call("recall_evidence", query=QUESTION))
+        assert any(item["source"] == old.name for item in control["items"]), control
+
+    _serve(lite_env, seed)
+    new.write_text(f"---\nsupersedes: {old.name}\n---\n{original}", encoding="utf-8")
+    old.write_text(original + "\nArchived checklist.\n", encoding="utf-8")
+    ready, release = threading.Event(), threading.Event()
+    real_refresh = auto.refresh
+
+    def held_refresh(*args: Any, **kwargs: Any) -> RefreshReport:
+        ready.set()
+        assert release.wait(10), "test never released the startup refresh"
+        return real_refresh(*args, **kwargs)
+
+    monkeypatch.setattr(auto, "refresh", held_refresh)
+    env = {**lite_env, "RECALL_LITE_AUTO_REFRESH": "1", "RECALL_LITE_REFRESH_WAIT": "0"}
+
+    async def body(state: dict[str, Any], call: Any) -> None:
+        assert ready.wait(5), "the startup refresh never started"
+        try:
+            result = await call(tool, query=QUESTION)
+            assert result.startswith("RAISED ToolError:"), f"{tool} served the pre-refresh index"
+            refusal = json.loads(result.removeprefix("RAISED ToolError: "))
+            assert refusal["code"] == "LITE_REFRESH_NOT_READY", refusal
+            assert not {"hits", "items", "evidence"} & refusal.keys(), refusal
+        finally:
+            release.set()
+        state["lite_refresher"]._thread.join(10)
+        evidence = json.loads(await call("recall_evidence", query=QUESTION))
+        sources = {item["source"] for item in evidence["items"]}
+        assert new.name in sources and old.name not in sources, evidence
+
+    _serve(env, body)

@@ -9,13 +9,14 @@ private.
 Two triggers:
 
 1. **start**: one catch-up refresh in a daemon thread, for whatever was written while no client ran;
-2. **before each retrieval**, at most once per `RECALL_LITE_REFRESH_INTERVAL` seconds (30): a stat
-   walk of the folder. When it differs from the last snapshot this server saw refreshed, or, with
+2. **before retrieval**: a stat walk of the folder, debounced in development mode by
+   `RECALL_LITE_REFRESH_INTERVAL` (30 seconds). When it differs from the last snapshot this server saw refreshed, or, with
    the atomic rescue on, no artifact is in force for the memory as it is now (a forget, or a
    person's `recall index`, changed it without its folder; a store that is not certified asks only
    once its memory has changed since this server's last refresh), a refresh starts (one thread per
-   server) and the retrieval waits for it up to `RECALL_LITE_REFRESH_WAIT` seconds (3), then
-   answers from the corpus as it is.
+   server). Strict retrieval waits up to `RECALL_LITE_REFRESH_WAIT` seconds (3) for the worker,
+   then refuses unless the checked folder matches a successful refresh. Development retrieval
+   only waits for a worker it started and can use the existing index.
 
 Several servers on one file take turns through the store's write lane, which coalesces: N servers
 seeing one change cause one refresh. `RECALL_LITE_AUTO_REFRESH=0` turns both triggers off.
@@ -47,6 +48,7 @@ from recall.lite.refresh import (
     refresh,
     snapshot,
 )
+from recall.trust_policy import TrustFailureCode, TrustRefusal
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
@@ -209,49 +211,66 @@ class LiteAutoRefresher:
         """The catch-up refresh. Returns at once; the refresh runs in a daemon thread."""
         self._kick()
 
-    def before_retrieval(self) -> None:
-        """Refresh first if the folder changed, or the rescue has no artifact in force for the
-        memory as it is now, waiting a bounded time. Never raises; call off the event loop."""
+    def before_retrieval(self, *, require_current: bool = False) -> None:
+        """Check automatic refresh off the event loop, and refuse an unverified strict read."""
         try:
+            current = self._check_before_retrieval(require_current)
+            if not require_current:
+                return
             with self._lock:
-                now = self._clock()
-                if now - self._last_check < self._interval_s:
+                if current is not None and not current.missing and (
+                    current.fingerprint == self._refreshed and self._failure is None
+                ):
                     return
-                self._last_check = now
-            current = snapshot(self._roots)
-            fingerprint = current.fingerprint
-            if fingerprint == self._refreshed:
-                # A switch made while no memo changed starts no refresh, so it is asked here, a
-                # meta read (CCA ENV-002).
-                refusal = embedder_refusal(self._store, self._embedder, self._env)
-                # The memory changed without its folder (a forget, or a person's `recall index`)
-                # and no artifact was built for it, so every unscoped search refuses until a
-                # refresh builds one. While that refresh is failing, its failure is kept.
-                needs_refresh = refusal is None and (
-                    self._rescue_stale() or proposal_upgrade_ready(read_state(self._store.path))
-                )
-                with self._lock:
-                    if not needs_refresh:
-                        self._failure = refusal
-                        return
-                    if now < self._retry_at:
-                        return
-                    self._pending = current
-            else:
-                if fingerprint == self._failed and self._refreshed_elsewhere(fingerprint):
-                    return
-                with self._lock:
-                    if fingerprint == self._failed and now < self._retry_at:
-                        return
-                    self._pending = current  # the refresh this check starts reuses the walk (CCA PERF-004)
-            thread, started = self._kick()
-            if thread is not None and started:
-                # Only a refresh this check started is waited for. One already running (queued
-                # behind another writer, or a long first embed) would otherwise stall a search
-                # every interval for as long as it runs (CCA PERF-001).
-                thread.join(self._wait_s)
-        except Exception as exc:  # BROAD-CATCH: fail-open  # a refresh problem must never fail a search
+        except Exception as exc:  # BROAD-CATCH: for development only; strict reads refuse below
             _log.warning("lite auto refresh check failed: %s", exc)
+        if require_current:
+            raise TrustRefusal(
+                code=TrustFailureCode.LITE_REFRESH_NOT_READY,
+                calibration_status="not_checked",
+                tenant_id=self._store.tenant,
+                generation_id=None,
+            )
+
+    def _check_before_retrieval(self, require_current: bool) -> Snapshot | None:
+        with self._lock:
+            now = self._clock()
+            if not require_current and now - self._last_check < self._interval_s:
+                return None
+            self._last_check = now
+        current = snapshot(self._roots)
+        fingerprint = current.fingerprint
+        if fingerprint == self._refreshed:
+            # A switch made while no memo changed starts no refresh, so it is asked here, a
+            # meta read (CCA ENV-002).
+            refusal = embedder_refusal(self._store, self._embedder, self._env)
+            # The memory changed without its folder (a forget, or a person's `recall index`)
+            # and no artifact was built for it, so every unscoped search refuses until a
+            # refresh builds one. While that refresh is failing, its failure is kept.
+            needs_refresh = refusal is None and (
+                self._rescue_stale() or proposal_upgrade_ready(read_state(self._store.path))
+            )
+            with self._lock:
+                if not needs_refresh:
+                    self._failure = refusal
+                    return current
+                if now < self._retry_at:
+                    return current
+                self._pending = current
+        else:
+            if fingerprint == self._failed and self._refreshed_elsewhere(fingerprint):
+                return current
+            with self._lock:
+                if fingerprint == self._failed and now < self._retry_at:
+                    return current
+                self._pending = current
+        thread, started = self._kick()
+        if thread is not None and (started or require_current):
+            thread.join(self._wait_s)
+            if require_current and not thread.is_alive():
+                # A writer may have changed the folder while the refresh held the write lane.
+                return snapshot(self._roots)
+        return current
 
     def _rescue_stale(self) -> bool:
         """With the atomic rescue on, whether no artifact is in force for the memory as it is now.

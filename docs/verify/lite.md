@@ -33,6 +33,13 @@ python -m pytest -q tests/test_lite_cli.py tests/test_lite_rank_positions.py
 
 The walk's report lists each block it ran with its exit code, and prints a failing block's command and the tail of its output. Keep that report, or the output of the block run by hand, with the claim. For a drive through `control_recall.py`, name the run id and its `evidence/` files.
 
+The [raw Obsidian vault capture](../results/lite-startup-refresh-obsidian/mcp-raw.json)
+records a separate strict stdio regression check from December 20, 2026. A synthetic
+replacement memo declared `supersedes` and the retired memo had the newer file timestamp.
+Both MCP tools refused while the startup worker waited for the writer lane. After the lane
+was released, automatic refresh completed, current evidence cited the replacement, and the
+retired memo appeared as a historical candidate. The same server handled both phases.
+
 ## Gotchas
 
 - `--check` exits 1 for "not current" with a full JSON report; that exit is the answer, not a

@@ -149,7 +149,10 @@ PostgreSQL installer and hooks.
 ## Keep memory current
 
 Edit or add memos in the configured folder. The setup-managed MCP server starts with
-`RECALL_INDEX_ROOT`, refreshes on startup, and checks for changes before searches. A standalone
+`RECALL_INDEX_ROOT`, refreshes on startup, and checks the memo folder before each strict
+search or evidence request. A request waits up to `RECALL_LITE_REFRESH_WAIT` for a pending
+refresh. If the index still cannot be confirmed current, it returns `LITE_REFRESH_NOT_READY`
+without evidence. Retry after automatic refresh completes. A standalone
 Claude Code plugin registration only gets that root if its launch environment supplies it.
 For a plugin without the root, run an explicit refresh or use the server setup registers.
 

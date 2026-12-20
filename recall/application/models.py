@@ -200,7 +200,7 @@ class SearchResult(BaseModel):
     failure_code: str | None = Field(
         default=None,
         description="Stable machine-readable reason the gate could not certify this answer: "
-        "INDEX_NOT_READY | LINEAGE_MISMATCH | CALIBRATION_MISSING | CALIBRATION_UNCERTIFIED | "
+        "INDEX_NOT_READY | LITE_REFRESH_NOT_READY | LINEAGE_MISMATCH | CALIBRATION_MISSING | CALIBRATION_UNCERTIFIED | "
         "CALIBRATION_STALE | DEPENDENCY_UNAVAILABLE | DEPENDENCY_GRAPH_NOT_READY. Null when trusted.",
     )
     tenant_id: str | None = None
