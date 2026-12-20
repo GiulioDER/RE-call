@@ -12860,11 +12860,51 @@ tests = ["tests/test_lessons.py::test_an_observation_from_another_instance_is_in
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lessons-claim-keys-must-be-strings"
+label = "memo writes refuse claims with non-string field names"
+target = "recall/lessons.py"
+symbol = "_parse_claim"
+find = "    if any(not isinstance(key, str) for key in raw):\n        raise ValueError(\"claim keys must be strings\")\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_memo_write_refuses_a_non_string_claim_key"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-claim-write-replays-published-legacy-json"
+label = "a writer recovers an exact published legacy claim retry without allowing publication"
+target = "recall/lite/assistant_memos.py"
+symbol = "_prepare_memo_claim"
+find = "        if not may_replay:\n            raise\n"
+replace = "        raise\n"
+tests = ["tests/test_lessons.py::test_memo_write_replays_a_published_legacy_json_claim"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-claim-write-requires-json-round-trip"
+label = "a lesson claim that cannot round-trip as UTF-8 JSON is refused without writing"
+target = "recall/lite/assistant_memos.py"
+symbol = "_prepare_memo_claim"
+find = "        return _claim_for_storage(claim), None\n"
+replace = "        return claim, None\n"
+tests = ["tests/test_lessons.py::test_memo_write_refuses_claims_that_cannot_round_trip_as_json"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-contradiction-time-exact"
+label = "contradiction ordering retains fractional UTC precision"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "    if not _is_later(observation, rule):\n        return False\n"
+replace = "    if observation.at <= rule.at:\n        return False\n"
+tests = ["tests/test_lessons.py::test_rule_contradiction_uses_full_timestamp_precision"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "lessons-contradiction-time-ordered"
 label = "only an observation after a rule can contradict it"
 target = "recall/lessons.py"
 symbol = "_contradicts"
-find = "    if observation.at <= rule.at:\n        return False\n"
+find = "    if not _is_later(observation, rule):\n        return False\n"
 replace = ""
 tests = ["tests/test_lessons.py::test_a_contradiction_before_the_rule_is_history"]
 recorded = "2026-12-10"
@@ -12930,6 +12970,16 @@ tests = ["tests/test_lessons.py::test_task_lessons_skips_store_reads_without_tru
 recorded = "2026-12-20"
 
 [[proof]]
+id = "lessons-normalized-dimension-values-agree"
+label = "claim authoring refuses aliases that normalize to conflicting dimension values"
+target = "recall/lessons.py"
+symbol = "_has_dimension_conflict"
+find = "    if conflict is not None and not indexed:\n        raise _DimensionConflictError(f\"claim.{field} has conflicting values for {conflict!r}\")\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_conflicting_dimensions_refuse_new_claims_but_allow_matching_replay"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "lessons-one-root-keeps-its-path"
 label = "a claim is named by its absolute source even when one root alone holds its path"
 target = "recall/lessons.py"
@@ -12953,7 +13003,7 @@ recorded = "2026-12-10"
 id = "lessons-rule-needs-evidence"
 label = "a rule that cites no observation is refused"
 target = "recall/lessons.py"
-symbol = "parse_claim"
+symbol = "_parse_claim"
 find = "        if not evidence:\n            raise ValueError(\"a rule must cite the observations it rests on in claim.evidence\")\n"
 replace = ""
 tests = ["tests/test_lessons.py::test_a_rule_without_evidence_is_refused", "tests/test_lessons.py::test_a_written_claim_reaches_the_store_and_a_bad_one_is_refused", "tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
@@ -12980,6 +13030,16 @@ tests = ["tests/test_lessons.py::test_claim_records_enters_the_store_snapshot_on
 recorded = "2026-12-20"
 
 [[proof]]
+id = "lessons-stored-instance-conflicts-contest-only"
+label = "indexed observations with conflicting instance aliases cannot support a rule"
+target = "recall/lessons.py"
+symbol = "_supports"
+find = "    if observation.outcome == \"fail\" or observation._ambiguous_instance:\n"
+replace = "    if observation.outcome == \"fail\":\n"
+tests = ["tests/test_lessons.py::test_indexed_ambiguous_instances_preserve_only_contradictions"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "lessons-superseded-retired"
 label = "a rule the store no longer holds current is retired"
 target = "recall/lessons.py"
@@ -13003,7 +13063,7 @@ recorded = "2026-12-10"
 id = "lessons-unclassed-is-not-a-rule"
 label = "a memo with a malformed claim is in no block"
 target = "recall/lessons.py"
-symbol = "claim_of"
+symbol = "_claim_of"
 find = "    except ValueError:\n        return None\n"
 replace = "    except ValueError:\n        return Claim(\"rule\", datetime.min.replace(tzinfo=UTC))\n"
 tests = ["tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
