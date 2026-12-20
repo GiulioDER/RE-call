@@ -2,13 +2,13 @@
 
 This page contains the longer installation path that does not belong in the root README. Use it
 when you are installing RE-call for your own corpus, provisioning it without prompts, or debugging
-an existing setup.
+an existing setup. The [latest release](https://github.com/GiulioDER/RE-call/releases/latest) has the upgrade notes.
 
 ## Choose a path
 
 | Goal | Command or guide |
 |---|---|
-| Keep one project's memory in a local file | [Install Lite](LITE.md) (0.16.0 or later), then `recall setup --lite --memory ./notes` |
+| Keep one project's memory in a local file | [Install Lite](LITE.md), then `recall setup --lite --memory ./notes` |
 | See the PostgreSQL demo | `pip install "recall-rag[fastembed]"` then `recall quickstart` |
 | Install your own PostgreSQL corpus | `pip install "recall-rag[fastembed]"` then `recall setup` |
 | Provision from a reviewed JSON file | `recall wizard --headless --config wizard.json` |

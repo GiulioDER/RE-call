@@ -8,7 +8,7 @@
 
 Save a project decision and find it with its source in a fresh Claude Code, Codex, Hermes, or OpenCode session.
 
-[Memory for AI agents](https://re-call.dev/why.html) · [Local SQLite quickstart](#quickstart)
+[Memory for AI agents](https://re-call.dev/why.html) · [Local SQLite quickstart](#quickstart) · [Latest release](https://github.com/GiulioDER/RE-call/releases/latest)
 
 ## Quickstart
 
