@@ -63,7 +63,7 @@ from recall.lite import LiteStore
 from recall.lite.refresh import Outcome, RefreshReport
 from recall_mcp.lite_refresh import LiteAutoRefresher
 from tests.test_lite_calibration import DIM, ContentWordEmbedder, _write_memos
-from tests.test_lite_mcp import _serve, lite_env  # noqa: F401  # the fixture is used by name
+from tests.test_lite_mcp import COFFEE, TEA, _fact_memo, _serve, lite_env  # noqa: F401  # the fixture is used by name
 
 
 class Clock:
@@ -852,5 +852,56 @@ def test_strict_retrieval_refuses_while_startup_refresh_is_pending(
         evidence = json.loads(await call("recall_evidence", query=QUESTION))
         sources = {item["source"] for item in evidence["items"]}
         assert new.name in sources and old.name not in sources, evidence
+
+    _serve(env, body)
+
+
+@pytest.mark.parametrize("surface", ["plain", "assistant"])
+def test_strict_current_facts_refuses_while_startup_refresh_is_pending(
+    lite_env: dict[str, str],  # noqa: F811  # pytest fixture
+    monkeypatch: pytest.MonkeyPatch,
+    surface: str,
+) -> None:
+    """red_proofs.toml#lite-strict-current-facts-refresh-gate"""
+    root = Path(lite_env["RECALL_INDEX_ROOT"])
+    memo = root / "decision.md"
+    _fact_memo(memo, TEA)
+    env = {**lite_env, "RECALL_STATED_FACT_SOURCES": memo.name, "RECALL_TRUST_MODE": "strict"}
+    monkeypatch.setenv("RECALL_STATED_FACT_SOURCES", memo.name)
+    if surface == "assistant":
+        env["RECALL_ASSISTANT_MEMOS"] = str(root / "assistant")
+
+    async def seed(state: dict[str, Any], call: Any) -> None:
+        await call("recall_index", path=str(root))
+        current = json.loads(await call("recall_current_facts", subject="user"))
+        assert [row["fact"]["object"] for row in current["facts"]] == ["tea"], current
+
+    _serve(env, seed)
+    _fact_memo(memo, COFFEE)
+    ready, release = threading.Event(), threading.Event()
+    real_refresh = auto.refresh
+
+    def held_refresh(*args: Any, **kwargs: Any) -> RefreshReport:
+        ready.set()
+        assert release.wait(10), "test never released the startup refresh"
+        return real_refresh(*args, **kwargs)
+
+    monkeypatch.setattr(auto, "refresh", held_refresh)
+    env.update(RECALL_LITE_AUTO_REFRESH="1", RECALL_LITE_REFRESH_WAIT="0")
+
+    async def body(state: dict[str, Any], call: Any) -> None:
+        assert ready.wait(5), "the startup refresh never started"
+        try:
+            result = await call("recall_current_facts", subject="user")
+            assert result.startswith("RAISED ToolError:"), f"{surface} served the pre-refresh facts: {result}"
+            refusal = json.loads(result.removeprefix("RAISED ToolError: "))
+            assert refusal["code"] == "LITE_REFRESH_NOT_READY", refusal
+            assert not {"facts", "contested", "sources"} & refusal.keys(), refusal
+        finally:
+            release.set()
+        state["lite_refresher"]._thread.join(10)
+        current = json.loads(await call("recall_current_facts", subject="user"))
+        assert current["served_state"] == "ok", current
+        assert [row["fact"]["object"] for row in current["facts"]] == ["coffee"], current
 
     _serve(env, body)

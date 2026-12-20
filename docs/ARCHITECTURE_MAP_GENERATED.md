@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 598
-Cross package edges: 427
+Cross package edges: 426
 
 ## Highest fan in modules
 
@@ -332,8 +332,6 @@ They are observations, not automatic failures.
 | `recall_mcp.server` | `recall.security_policy` |
 | `recall_mcp.server` | `recall.store` |
 | `recall_mcp.server` | `recall.version` |
-| `recall_mcp.server_assistant` | `recall.application.provenance` |
-| `recall_mcp.server_assistant` | `recall.declared_keys` |
 | `recall_mcp.server_assistant` | `recall.lite` |
 | `recall_mcp.server_assistant` | `recall.lite.refresh` |
 | `recall_mcp.server_assistant` | `recall.observability` |
@@ -361,6 +359,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_facts` | `recall.application.provenance` |
 | `recall_mcp.server_facts` | `recall.declared_keys` |
 | `recall_mcp.server_facts` | `recall.provenance_controller` |
+| `recall_mcp.server_facts` | `recall.trust_policy` |
 | `recall_mcp.server_ingest` | `recall.application.models` |
 | `recall_mcp.server_ingest` | `recall.desktop.uploads` |
 | `recall_mcp.server_ingest` | `recall.embeddings` |
@@ -1115,12 +1114,12 @@ They are observations, not automatic failures.
 | `recall_mcp.retrieval` | 1 | 261 |
 | `recall_mcp.semantic_graph_cache` | 1 | 248 |
 | `recall_mcp.server` | 28 | 346 |
-| `recall_mcp.server_assistant` | 11 | 288 |
+| `recall_mcp.server_assistant` | 10 | 289 |
 | `recall_mcp.server_auth` | 5 | 264 |
 | `recall_mcp.server_calibration` | 6 | 301 |
 | `recall_mcp.server_caller_model` | 18 | 303 |
 | `recall_mcp.server_common` | 11 | 285 |
-| `recall_mcp.server_facts` | 6 | 288 |
+| `recall_mcp.server_facts` | 7 | 288 |
 | `recall_mcp.server_ingest` | 21 | 317 |
 | `recall_mcp.server_lifespan` | 34 | 302 |
 | `recall_mcp.server_memory_admin` | 19 | 289 |
