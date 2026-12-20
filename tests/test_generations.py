@@ -40,6 +40,7 @@ from recall.lineage import (
 )
 from recall.manifest import ManifestVerificationError, S3Allowlist, S3ObjectReader
 from recall.memory_lifecycle import forget_memory
+from recall.source_status import source_status
 from tests.conftest import TEST_DSN, db_unreachable_reason, requires_db, _db_available
 
 
@@ -1016,6 +1017,7 @@ def test_generation_forget_distinguishes_erased_from_never_known(manager: Genera
         assert receipt.sources_not_found == [unknown]
         assert store.sources_present(sources) == {remembered}
         assert manager.tombstoned_sources(sources) == {erased}
+        assert [source_status(store, source) for source in sources] == ["remembered", "erased", "unknown"]
         assert store.scored_chunk_for_query(erased_chunk.id, query) is None
         assert [hit.chunk.text for hit in store.query_dense(query, 2)] == [remembered_text.decode()]
 

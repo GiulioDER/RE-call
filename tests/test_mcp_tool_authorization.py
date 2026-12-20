@@ -139,6 +139,7 @@ TOOLS: dict[str, tuple[str, str, dict]] = {
     # because it produces a draft and changes nothing served.
     "recall_calibration_publish": (SCOPE_ADMIN, "admin", {"calibration_id": "cal-1"}),
     "recall_forget": (SCOPE_FORGET, "forget", {"sources": ["f.md"]}),
+    "recall_source_status": (SCOPE_FORGET, "read", {"source": "f.md"}),
     # FORGET, as recall_forget: it erases the memo first, and only then differs in what it gives back.
     "recall_withdraw": (SCOPE_FORGET, "forget", {"sources": ["f.md"]}),
 }
@@ -184,7 +185,7 @@ def _service_entry_points() -> tuple[str, ...]:
     becoming an entry point while allowing retrieval and generation administration to leave the
     service hub incrementally.
     """
-    from recall import memory_inspection, memory_lifecycle
+    from recall import memory_inspection, memory_lifecycle, source_status
     from recall.application import (
         graph_projection,
         provenance,
@@ -214,6 +215,7 @@ def _service_entry_points() -> tuple[str, ...]:
         related_api.__name__,
         retrieval.__name__,
         stale_reports_api.__name__,
+        source_status.__name__,
         status.__name__,
         use_reports_api.__name__,
     }
@@ -493,19 +495,15 @@ def _scope_advertised_by(tool) -> str:
         base = SCOPE_READ
     else:
         base = SCOPE_WRITE
-    # A tool may ESCALATE above write via published _meta (the hints cannot express admin).
-    # The claim still has to be public — a client reads it in tools/list — and it may only
-    # escalate: a tool advertising itself read-only or destructive while claiming admin is a
-    # contradiction, and a meta scope outside the known set is a typo, not a policy.
     meta = getattr(tool, "meta", None) or {}
     claimed = meta.get(server_module._META_REQUIRED_SCOPE)
     if claimed is not None:
         assert claimed in _ALL_SCOPES, (
             f"{tool.name} advertises unknown required scope {claimed!r} in _meta"
         )
-        assert base == SCOPE_WRITE, (
+        assert base == SCOPE_WRITE or (base == SCOPE_READ and claimed == SCOPE_FORGET), (
             f"{tool.name} advertises {claimed!r} in _meta but its hints imply {base!r}; "
-            f"_meta may only escalate a write-shaped tool"
+            "only a write-shaped tool or an erasure status read may use this scope override"
         )
         return str(claimed)
     return base
@@ -593,6 +591,20 @@ def test_a_tool_debits_its_own_budget_for_the_callers_own_tenant(name, monkeypat
     assert limiter.debits == expected, (
         f"{name} debited {limiter.debits!r}; expected exactly {expected!r}"
     )
+
+
+def test_read_scope_alone_cannot_disclose_source_status(monkeypatch) -> None:
+    """Red proof: `red_proofs.toml#source-status-requires-forget`."""
+    registry, limiter = _Registry(), _Limiter()
+    token = _Token([SCOPE_READ], {"tenant": _CALLER})
+    setattr_on_server(monkeypatch, "source_status", lambda *_args, **_kwargs: "erased")
+    denied = False
+    try:
+        _invoke("recall_source_status", _state(registry, limiter), token, monkeypatch)
+    except PermissionError as exc:
+        denied = SCOPE_FORGET in str(exc)
+    assert denied, "read-only permission disclosed an erasure status"
+    assert registry.requested == limiter.debits == []
 
 
 @pytest.mark.parametrize("name", CASES)
