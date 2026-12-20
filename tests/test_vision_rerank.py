@@ -230,7 +230,7 @@ def test_trusted_retrieval_keeps_the_baseline_reranker(root: Path, monkeypatch: 
 
     Red proof: red_proofs.toml#vision-rerank-not-wired.
     """
-    from recall_mcp.retrieval import _retrieve_trusted
+    from recall.application.retrieval import _retrieve_trusted
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     env = {"RECALL_VISION_RERANK": "m", "RECALL_MULTIMODAL_OBJECT_ROOT": root.as_uri(), "OPENROUTER_API_KEY": "k"}
@@ -426,7 +426,7 @@ def test_nonregular_original_is_skipped(root: Path, monkeypatch: pytest.MonkeyPa
     """Red proof: red_proofs.toml#vision-rerank-nonregular-descriptor-admitted."""
     from types import SimpleNamespace
 
-    import recall.images as images
+    import recall.image_evidence as images
 
     hits = [_image_hit(root, i, 0.9) for i in range(2)]
     fake = _Fake('{"ranking": [2, 1]}')

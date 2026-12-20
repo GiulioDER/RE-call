@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from recall_mcp import reasoning_diagnostics as _s5b_reasoning_diagnostics
+from recall.application import reasoning_diagnostics as _s5b_reasoning_diagnostics
 
 import json
 

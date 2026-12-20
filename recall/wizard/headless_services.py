@@ -388,7 +388,7 @@ class _RealServices:
     def _rescue_builder(self, tenant: str) -> Callable[[str], str | None]:
         """Rebuild a reused generation's atomic rescue, and its compiled graph when that is on for
         the tenant, under the settings its server gets; a promotion builds them itself."""
-        from recall.generation_rescue import ensure_for_promotion
+        from recall.application.generation_artifacts import ensure_for_promotion
 
         return lambda generation_id: ensure_for_promotion(
             self.config.resolved_dsn, tenant, generation_id, self.embedder, env=_rescue_env(self.atomic_env)

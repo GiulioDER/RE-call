@@ -48,7 +48,7 @@ def test_a_file_that_vanishes_during_the_inventory_refuses_the_build(
     `vanished` count, so a generation was built, calibrated and promoted over fewer files than the
     corpus holds, with nothing saying so. Target: `recall.wizard.pipeline.run_corpus` (its
     manifest step, which now reads `build_inventory_report`)."""
-    import recall.wizard.inventory as inventory
+    import recall.corpus_inventory as inventory
     import recall.wizard.pipeline as pipeline
 
     spec = docs_corpus(_markdown_corpus(tmp_path / "docs", files=3))

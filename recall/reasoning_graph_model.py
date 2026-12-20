@@ -9,8 +9,8 @@ from functools import cached_property
 from typing import Any, Literal
 
 from recall._frozen import freeze_value as _freeze_projection_value
-from recall.lineage import canonical_sha256
-from recall.semantic_graph import SemanticGraphProjection
+from recall.identity_json import canonical_sha256
+from recall.index_graph import SemanticGraphProjection
 from recall.types import AtomicFact
 
 GRAPH_SCHEMA_VERSION = 2

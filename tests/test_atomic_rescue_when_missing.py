@@ -129,7 +129,7 @@ def test_configuration_errors_still_raise_under_skip(tmp_path: Path, monkeypatch
 def test_recall_search_reports_a_skipped_rescue(lite_env: dict[str, str], tmp_path: Path, monkeypatch) -> None:  # noqa: F811
     """W6: the reason reaches the client, in `recall_search`'s response, not only the result.
 
-    Red proof: with `atomic_rescue_skipped=` dropped from `recall_mcp.retrieval`'s search payload,
+    Red proof: with `atomic_rescue_skipped=` dropped from `recall.application.retrieval`'s search payload,
     the field reads "" and the assertion fails.
     """
     import shutil

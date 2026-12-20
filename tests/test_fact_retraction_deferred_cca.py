@@ -25,7 +25,7 @@ from recall.lite import LiteStore
 from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
 from recall.provenance_controller import DecisionCode, FactApplicationRequest, ProvenanceController
 from recall.types import Chunk
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.fact_fixtures import NOW, evidence_card
 from tests.test_fact_retraction import DIM, DOOR, current
 

@@ -413,7 +413,7 @@ def test_a_refusal_under_now_is_reviewed_as_a_historical_replay(monkeypatch):
 
 def test_the_mcp_ledger_records_the_valid_time_of_a_refusal(monkeypatch):
     """red_proofs.toml#refusal-valid-time-reaches-the-mcp-ledger"""
-    from recall_mcp.trusted_retrieval import _ServedDepthLedger
+    from recall.application.trusted_retrieval import _ServedDepthLedger
 
     store = _RecordingStore()
     _refused_under_now(

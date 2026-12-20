@@ -22,8 +22,8 @@ from recall.security_policy import (
 from recall.store import PgVectorStore
 from recall.trust_policy import TrustPolicy
 
-from recall_mcp.models import EvidenceItemModel
-from recall_mcp.response_shaping import _trusted_evidence_item_model
+from recall.application.models import EvidenceItemModel
+from recall.application.response_shaping import _trusted_evidence_item_model
 
 
 class RelatedResult(BaseModel):

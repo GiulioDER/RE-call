@@ -38,7 +38,7 @@ from recall.security_policy import (
 from recall.store import PgVectorStore
 
 from recall_mcp.indexing import IndexPreflightError
-from recall_mcp.models import IndexResult
+from recall.application.models import IndexResult
 from recall_mcp.settings import runtime_environment
 import hashlib
 import mimetypes
@@ -59,7 +59,7 @@ _AUTO_CALIBRATION_MAX_CHUNKS = 100_000
 
 
 def _local_path(uri: str) -> Path | None:
-    from recall.manifest import ObjectNotAllowed, local_path_for
+    from recall.object_access import ObjectNotAllowed, local_path_for
 
     try:
         return local_path_for(uri)
@@ -339,7 +339,7 @@ def generation_ingest(
 
         _stage_job_files(active_objects, job_files, category)
 
-        from recall.generation_build import BuildRequest, pipeline_for
+        from recall.application.generation_build import BuildRequest, pipeline_for
 
         artifact_digest = embedder_artifact_digest(embedder)
         chunker, pipeline = pipeline_for(
@@ -522,7 +522,7 @@ def publish_calibration(
     )
     result = artifact.to_dict()
     if embedder is not None:
-        from recall.generation_rescue import after_publish
+        from recall.application.generation_artifacts import after_publish
 
         rescue = after_publish(
             store._dsn, store.tenant, artifact.generation_id, lambda: embedder,

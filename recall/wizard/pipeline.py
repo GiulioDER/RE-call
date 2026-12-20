@@ -49,7 +49,7 @@ from typing import Any
 
 from recall.calibration_v2 import CalibrationRepository, CalibrationUncertified
 from recall.embeddings import Embedder
-from recall.generation_build import BuildRequest, build_generation, chunker_for
+from recall.application.generation_build import BuildRequest, build_generation, chunker_for
 from recall.generations import (
     GenerationManager,
     InvalidGenerationTransition,
@@ -59,7 +59,7 @@ from recall.lineage import MANIFEST_SCHEMA_VERSION, IndexManifestV1
 from recall.manifest import LocalObjectReader, ObjectReader
 from recall.wizard.corpora import CorpusSpec
 from recall.wizard.identity import artifact_identity_for
-from recall.wizard.inventory import build_inventory_report
+from recall.corpus_inventory import build_inventory_report
 from recall.wizard.queryset import (
     DEFAULT_PER_CLASS,
     MIN_PER_CLASS,

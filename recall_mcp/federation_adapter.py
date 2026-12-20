@@ -31,8 +31,8 @@ from recall.support import merge_calibration_coverage
 from recall.trust import decision_state_for
 from recall.types import TrustedResult
 from recall.security_policy import AccessContext
-from recall_mcp.factories import make_profile_embedder
-from recall_mcp.retrieval import _Retrieval, _retrieve_trusted
+from recall.model_factories import make_profile_embedder
+from recall.application.retrieval import _Retrieval, _retrieve_trusted
 from recall_mcp.stores import StoreRegistry
 
 

@@ -89,7 +89,7 @@ def _cmd_rescue(
     make_embedder: Callable[[str], Embedder],
 ) -> None:
     from recall.atomic_rescue import AtomicRescueArtifactError
-    from recall.generation_rescue import build_artifact
+    from recall.generation_rescue_store import build_artifact
     from recall.rescue_build import ROOT_ENV, artifact_root
 
     root = artifact_root()
@@ -191,7 +191,7 @@ def _cmd_gc(args: argparse.Namespace, manager: GenerationManager) -> None:
     for generation_id, reason in sorted(manager.holds().items()):
         print(f"held, not collected: {generation_id} ({reason})")
     from recall.atomic_rescue import AtomicRescueArtifactError
-    from recall.generation_rescue import remove_artifacts
+    from recall.generation_rescue_store import remove_artifacts
 
     try:
         removed = remove_artifacts(set(collected) | manager.collected_generation_ids())

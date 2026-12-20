@@ -6,24 +6,20 @@ from the controller or the projections.
 """
 from __future__ import annotations
 
-import hashlib
-import json
-import math
-import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from recall.provenance_card_hash import canonical_mapping
+from recall.evidence_identity import (
+    _as_utc as _as_utc,
+    _canonical_fact as _canonical,
+    canonical_json as canonical_json,
+    fact_identity as fact_identity,
+)
+from recall.fact_lock import fact_erasure_lock as fact_erasure_lock
 from recall.types import AtomicFact, EvidenceCard, parse_iso_time
-
-
-def fact_erasure_lock(tenant_id: str) -> str:
-    """The advisory lock string that orders a tenant's fact applications against its erasures
-    (`PostgresFactLedger.erasure_lock`)."""
-    return f"fact-erasure\x1f{tenant_id}"
 
 
 class DecisionCode(StrEnum):
@@ -57,39 +53,6 @@ class DecisionCode(StrEnum):
     #: (`recall.fact_observations.contradiction`). Not recorded: the observation, not the
     #: request, is the record, and the ledger's decision codes stay those its migrations admit.
     CONTRADICTS_OBSERVATION = "CONTRADICTS_OBSERVATION"
-
-
-def _canonical(value: object) -> object:
-    """Return JSON-compatible data with deterministic Unicode and mapping order."""
-    if isinstance(value, str):
-        return unicodedata.normalize("NFC", value)
-    if isinstance(value, datetime):
-        instant = _as_utc(value)
-        return instant.isoformat().replace("+00:00", "Z")
-    if isinstance(value, Mapping):
-        return canonical_mapping(value, _canonical)
-    if isinstance(value, (list, tuple)):
-        return [_canonical(item) for item in value]
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            raise ValueError("non-finite numbers are not valid provenance data")
-        return value
-    if isinstance(value, (str, int, bool)) or value is None:
-        return value
-    raise TypeError(f"unsupported value in canonical provenance data: {type(value).__name__}")
-
-
-def canonical_json(value: object) -> str:
-    return json.dumps(_canonical(value), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-
-
-def fact_identity(fact: AtomicFact) -> str:
-    digest = hashlib.sha256(canonical_json(fact.to_payload()).encode("utf-8")).hexdigest()
-    return f"fact_{digest[:32]}"
-
-
-def _as_utc(value: datetime) -> datetime:
-    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 #: The event types whose fact value a redaction erases, leaving its marker in the value's place: an

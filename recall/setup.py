@@ -154,11 +154,11 @@ def _retrieval_profile_warning(
     exported = environ.get("RECALL_RETRIEVAL_PROFILE", "").strip()
     if not exported or settings.get("RECALL_RERANK") != "1":
         return None
+    from recall.model_factories import validate_retrieval_startup
     from recall.profiles import resolve_retrieval_profile
-    from recall_mcp.retrieval import startup_retrieval_profile
 
     try:
-        startup_retrieval_profile(dict({**environ, **settings}))
+        validate_retrieval_startup({**environ, **settings})
     except ValueError as exc:
         return (
             f"Warning: this shell exports RECALL_RETRIEVAL_PROFILE={exported}. If the client that "

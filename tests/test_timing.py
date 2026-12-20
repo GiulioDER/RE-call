@@ -3,7 +3,7 @@ import time
 from recall.embedding_core import embedding_profile
 from recall.timing import TimedEmbedder, TimedReranker, TimingStats, timed_call
 from recall.types import Chunk, ScoredChunk
-from recall_mcp.reasoning_diagnostics import _PinnedBenchmarkQueryEmbedder
+from recall.application.reasoning_diagnostics import _PinnedBenchmarkQueryEmbedder
 
 
 def test_timed_call_records_elapsed_and_call_count():

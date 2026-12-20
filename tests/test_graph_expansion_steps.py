@@ -1,4 +1,4 @@
-"""Characterization of ``recall_mcp.graph_expansion.expand_semantic_graph``, one case per branch.
+"""Characterization of ``recall.application.graph_expansion.expand_semantic_graph``, one case per branch.
 
 Invariant: every exit of the expansion (the readiness, seed and selective gates, a graph that is
 missing, from another tenant, generation, pipeline or corpus, or unavailable under the security
@@ -31,9 +31,10 @@ from recall.observability import PerformanceTrace
 from recall.reasoning import GenerationSelection, ReasoningPolicy, ReasoningProviderPorts, ReasoningRequest
 from recall.reasoning_planner import ReasoningBudget
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
-from recall.semantic_graph import SemanticGraphProjection
+from recall.index_graph import SemanticGraphProjection
 from recall.types import Chunk, RetrievalResult, ScoredChunk, TrustedHit, TrustedResult
-from recall_mcp import graph_expansion, semantic_graph_cache, service
+from recall.application import graph_expansion, semantic_graph_cache
+from recall_mcp import service
 from tests.test_graph_lazy_loading import (
     CORPUS,
     GENERATION,
@@ -230,7 +231,7 @@ def _default_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         "RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN",
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr("recall_mcp.settings.runtime_environment", lambda: {})
+    monkeypatch.setattr("recall.application.semantic_graph_cache.runtime_environment", lambda: {})
     yield
     service._reset_graph_projection_cache()
 
@@ -725,7 +726,7 @@ def test_existing_direct_hit_does_not_consume_a_graph_slot() -> None:
 def test_full_post_trust_window_can_replace_one_tail(monkeypatch: pytest.MonkeyPatch) -> None:
     """Red proof: red_proofs.toml#graph-expansion-budgets-tail-replacement."""
     monkeypatch.setattr(
-        "recall_mcp.settings.runtime_environment", lambda: {"RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN": "0.05"}
+        "recall.application.semantic_graph_cache.runtime_environment", lambda: {"RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN": "0.05"}
     )
     retrieval, _ = _retrieval()
     tail = replace(_trusted("tail"), cosine=0.1)
@@ -768,7 +769,7 @@ def test_neighbor_membership_is_read_once_for_multiple_relations(monkeypatch: py
 def test_tail_replacement_preserves_an_oversized_direct_result(monkeypatch: pytest.MonkeyPatch) -> None:
     """Red proof: red_proofs.toml#graph-expansion-keeps-oversized-direct-result."""
     monkeypatch.setattr(
-        "recall_mcp.settings.runtime_environment", lambda: {"RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN": "0.05"}
+        "recall.application.semantic_graph_cache.runtime_environment", lambda: {"RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN": "0.05"}
     )
     retrieval, _ = _retrieval()
     tail = replace(_trusted("tail"), cosine=0.1)

@@ -433,7 +433,7 @@ def _current_request_ids(events: Sequence[Any], stated: Collection[str]) -> tupl
     window (`recall.fact_projection.statements_in_force`): that one was not lost, and recorded again
     it would date from after its replacement and be in force beside it. It counts as known until the
     replacement is withdrawn; the withdrawal then records it
-    (`recall_mcp.lifecycle.withdraw_memory`: the lite upkeep or `_restate_after_withdrawal`, which
+    (`recall.memory_lifecycle.withdraw_memory`: the lite upkeep or `_restate_after_withdrawal`, which
     `recall withdraw` on a lite store runs itself), and when that fails, withdrawing the same memos
     again (under a new key, for a keyed `recall_withdraw`, whose same key replays its receipt) or
     the next reconcile does. A request already recorded again is judged by its derived id.

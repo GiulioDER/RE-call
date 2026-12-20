@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
-from recall_mcp.graph_expansion import ExpansionStats, _admit_relations
+from recall.application.graph_expansion import ExpansionStats, _admit_relations
 
 AS_OF = datetime(2026, 6, 1, tzinfo=UTC)
 LATER = AS_OF + timedelta(days=1)

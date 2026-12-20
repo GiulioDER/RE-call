@@ -260,7 +260,7 @@ def test_a_linked_authorship_ledger_refuses_before_erasure(
     from types import SimpleNamespace
 
     from recall.lite import LiteStore
-    from recall_mcp import lifecycle
+    from recall import memory_lifecycle as lifecycle
     from recall_mcp.assistant import AssistantMemos
 
     memos = AssistantMemos(tmp_path / "memos", index_root=tmp_path)

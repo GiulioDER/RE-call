@@ -23,7 +23,7 @@ from recall import trust
 from recall.atomic_rescue import AtomicRescueArtifactError
 from recall.calibration import Calibration
 from recall.calibration_v2 import CalibrationStatus
-from recall.compiled_graph import search as graph_search
+from recall.compiled_graph import serving_search as graph_search
 from recall.compiled_graph.search import GraphOutcome
 from recall.retriever import (
     DocumentExpansionPolicy,

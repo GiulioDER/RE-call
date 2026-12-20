@@ -25,7 +25,7 @@ import pytest
 
 import recall.fact_redaction as fact_redaction
 import recall.generation_store as generation_store
-import recall_mcp.lifecycle as lifecycle
+import recall.memory_lifecycle as lifecycle
 from recall.cli_commands import erasure, provenance_cmd
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_cli import _MEMOS, _dsn, _memos

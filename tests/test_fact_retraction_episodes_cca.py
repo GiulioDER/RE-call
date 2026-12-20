@@ -16,7 +16,7 @@ import pytest
 
 from recall.provenance_controller import DecisionCode, FactEvent, fact_identity
 from recall.types import AtomicFact
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.fact_fixtures import NOW, evidence_card
 from tests.test_fact_withdrawal import GEN, PARIS, ROME, Ledgered, _listed, _state
 from tests.test_fact_withdrawal import ledgered as ledgered  # noqa: F401  # the fixture

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from recall.semantic_graph._build import _discover_entities
+from recall.index_graph._build import _discover_entities
 from recall.types import Chunk
 
 

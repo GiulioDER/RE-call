@@ -34,10 +34,10 @@ from recall.trust_policy import TrustRefusal
 from recall_mcp.access_log import caller_identity, record_access
 from recall_mcp.auth import SCOPE_FEDERATE, SCOPE_READ
 from recall_mcp.compat import serving_json as _serving_json
-from recall_mcp.evidence_cards import EvidenceRegistrationBusy
+from recall.application.evidence_cards import EvidenceRegistrationBusy
 from recall_mcp.lite_refresh import pending_supersessions, proposal_review_root
-from recall_mcp.models import EvidenceResult, SearchResult
-from recall_mcp.retrieval import evidence_memory, search_memory
+from recall.application.models import EvidenceResult, SearchResult
+from recall.application.retrieval import evidence_memory, search_memory
 from recall_mcp.federation_adapter import (
     IMAGE_TENANT_SELECTION_REASON,
     ImageQueryUnserved,

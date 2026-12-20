@@ -127,7 +127,7 @@ def cmd_served_gap(
     from recall.generation_store import GenerationStore
     from recall.served_gap import describe
     from recall.trust_policy import TrustPolicy
-    from recall_mcp.service import _retrieve_trusted
+    from recall.application.trusted_retrieval import _retrieve_trusted
 
     active = get_active_generation(args)
     calibration_id = get_serving_calibration_id(args, repository, active)
@@ -169,7 +169,7 @@ def cmd_served_gap(
         return
     print(f"calibration: {calibration_id}")
     print(f"generation: {generation_id}")
-    print(f"labelled queries: {report['n']} (searched at k={args.k} through the MCP service path)")
+    print(f"labelled queries: {report['n']} (searched at k={args.k} through the shared retrieval path)")
     print(describe(report))
     for flip in report["flips"]:
         kind = "answerable" if flip["answerable"] else "unanswerable"
@@ -185,7 +185,7 @@ def cmd_near_miss(
 ) -> None:
     """Measure or print the near-miss certificate; this is never a gate."""
     from recall.calibration_v2 import load_query_set
-    from recall.near_miss_certificate import CERTIFICATE_POPULATION, describe
+    from recall.calibration_near_miss_certificate import CERTIFICATE_POPULATION, describe
 
     calibration_id = get_serving_calibration_id(args, repository)
     if args.query_file is None:

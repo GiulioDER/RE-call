@@ -17,7 +17,7 @@ def test_a_concurrent_build_cannot_publish_between_the_early_inspection_and_remo
     corpus, tmp_path: Path, monkeypatch  # noqa: F811
 ) -> None:
     """BUG-002. The original candidate removed a valid artifact published after the early check."""
-    from recall import generation_rescue
+    from recall import generation_rescue_store as generation_rescue
     from recall.atomic_rescue import AtomicRescueArtifactError
 
     serves = generation_rescue.artifact_serves
@@ -79,7 +79,8 @@ def test_collection_during_publication_removes_this_builds_artifact(corpus, tmp_
 @pytest.mark.parametrize("background", [False, True], ids=["foreground", "host"])
 def test_dat_001_forget_preserves_a_live_stage(corpus, tmp_path: Path, monkeypatch, background: bool) -> None:  # noqa: F811
     """Red on 31e6841d plus prior local fixes: erase_forgotten did not report the live stage."""
-    from recall import atomic_rescue, generation_rescue
+    from recall import atomic_artifact as atomic_rescue
+    from recall import generation_rescue_store as generation_rescue
     from recall.lite.atomic import ROOT_ENV
 
     write = atomic_rescue._write_durable
@@ -114,7 +115,8 @@ def test_dat_001_forget_preserves_a_live_stage(corpus, tmp_path: Path, monkeypat
 
 def test_dat_001_forget_reports_a_writer_before_its_stage_is_visible(corpus, tmp_path: Path, monkeypatch) -> None:  # noqa: F811
     """Red on 31e6841d: erase_forgotten reported success while publication was starting."""
-    from recall import atomic_rescue, generation_rescue
+    from recall import atomic_artifact as atomic_rescue
+    from recall import generation_rescue_store as generation_rescue
     from recall.lite.atomic import ROOT_ENV
 
     publish = rescue_build.write_atomic_rescue_artifact
@@ -157,7 +159,8 @@ def test_dat_001_contended_publication_erases_obsolete_cached_views(corpus, tmp_
 @pytest.mark.parametrize("reuse", [False, True], ids=["assembled", "recalibrated"])
 def test_dat_001_writer_rechecks_corpus_after_forget_before_lock(corpus, tmp_path: Path, monkeypatch, reuse: bool) -> None:  # noqa: F811
     """Red with the pre-write _refuse_if_corpus_moved call removed: the writer tried to stage stale data."""
-    from recall import atomic_rescue, generation_rescue
+    from recall import atomic_artifact as atomic_rescue
+    from recall import generation_rescue_store as generation_rescue
     from recall.lite.atomic import ROOT_ENV
 
     embedder = _CarryEmbedder()

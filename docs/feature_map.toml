@@ -190,8 +190,8 @@ verify = "docs/verify/indexing.md"
 cli = ["index"]
 mcp = ["recall_index", "recall_ingest", "recall_job_status"]
 modules = [
-    "recall/index.py", "recall/chunking.py", "recall/index_discovery.py", "recall/index_fingerprint.py", "recall/index_budget.py", "recall/index_lock.py", "recall/document.py",
-    "recall/index_pruning.py",
+    "recall/index.py", "recall/chunking.py", "recall/index_discovery.py", "recall/corpus_inventory.py", "recall/index_fingerprint.py", "recall/index_budget.py", "recall/index_lock.py", "recall/document.py",
+    "recall/index_pruning.py", "recall/application/index_pruning.py",
     "recall/frontmatter.py", "recall/frontmatter_validity.py", "recall/rule_scope.py", "recall/extraction.py", "recall/extracted_document.py",
     "recall/context.py", "recall/chunk_records.py",
     "recall/uploads.py", "recall/cli_commands/index_cmd.py#def _cmd_index",
@@ -217,7 +217,7 @@ verify = "docs/verify/embeddings.md"
 modules = [
     "recall/embeddings.py", "recall/embedding_core.py", "recall/embedding_prompts.py",
     "recall/embedding_providers/*", "recall/embedding_registry.py", "recall/_voyage_http.py",
-    "recall/sparse.py", "recall/cache.py", "recall_mcp/factories.py",
+    "recall/sparse.py", "recall/cache.py", "recall/model_factories.py", "recall_mcp/factories.py",
     "scripts/encode_sparse.py", "scripts/load_sparse.py",
 ]
 tests = [
@@ -238,7 +238,7 @@ summary = "Images in memory: bounded provenance and the isolated Voyage multimod
 kind = "library"
 verify = "docs/verify/multimodal.md"
 cli = ["image"]
-modules = ["recall/multimodal.py", "recall/multimodal_media.py", "recall/images.py", "recall/temporal_scope.py", "recall/cli_commands/image_cmd.py"]
+modules = ["recall/multimodal.py", "recall/multimodal_media.py", "recall/images.py", "recall/image_evidence.py", "recall/temporal_scope.py", "recall/cli_commands/image_cmd.py"]
 tests = [
     "tests/test_multimodal*.py",
     "tests/test_image_memory.py",
@@ -261,12 +261,12 @@ verify = "docs/verify/generations.md"
 scripts = ["recall-enterprise"]
 cli = ["generation"]
 modules = [
-    "recall/generations.py", "recall/generation_build.py", "recall/generation_build_execution.py",
+    "recall/generations.py", "recall/generation_build.py", "recall/application/generation_build.py", "recall/generation_build_execution.py",
     "recall/generation_lifecycle.py",
     "recall/generation_retention.py", "recall/generation_source_build.py", "recall/generation_validation.py",
     "recall/generation_store.py", "recall/generation_queries.py",
-    "recall/generation_types.py", "recall/control_plane.py", "recall/lineage.py", "recall/migration.py",
-    "recall/promotion.py", "recall/generation_promotion.py", "recall/generation_state_changes.py", "recall/build_progress.py", "recall/runtime_route.py",
+    "recall/generation_types.py", "recall/generation_repository.py", "recall/application/generation_facts.py", "recall/control_plane.py", "recall/lineage.py", "recall/generation_binding.py", "recall/migration.py",
+    "recall/promotion.py", "recall/generation_promotion.py", "recall/application/generation_promotion.py", "recall/generation_state_changes.py", "recall/build_progress.py", "recall/runtime_route.py",
     "recall/enterprise_cli.py", "recall/source_conditioning.py",
     "recall/cli_commands/generation_cmd.py", "recall/cli_commands/generation_lifecycle_cmd.py",
     "recall_mcp/generation_admin.py",
@@ -288,7 +288,7 @@ summary = "Canonical, immutable corpus manifests and allowlisted S3 object retri
 kind = "command"
 verify = "docs/verify/manifests.md"
 cli = ["manifest"]
-modules = ["recall/manifest.py", "recall/cli_commands/manifest_cmd.py"]
+modules = ["recall/manifest.py", "recall/manifest_types.py", "recall/object_readers.py", "recall/manifest_readers.py", "recall/object_access.py", "recall/cli_commands/manifest_cmd.py"]
 tests = ["tests/test_manifest*.py", "tests/test_reader_for_manifest.py", "tests/test_local_object_reader.py"]
 docs = ["docs/ENTERPRISE_RETRIEVAL.md"]
 change = ["docs/ENTERPRISE_RETRIEVAL.md", "docs/verify/manifests.md"]
@@ -307,14 +307,16 @@ modules = [
     "recall/rerank_voyage.py", "recall/rerank_qwen.py", "recall/rerank_late_interaction.py",
     "recall/vision_rerank.py", "recall/guards.py", "recall/trust.py",
     "recall/trust_gate.py", "recall/trust_policy.py", "recall/trust_verdicts.py", "recall/evidence.py", "recall/evidence_contract.py", "recall/delivery.py",
-    "recall/paged_evidence.py", "recall/explanations.py", "recall/support.py", "recall/answerability.py", "recall/unknown_terms.py",
-    "recall/scope.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
+    "recall/paged_evidence.py", "recall/explanations.py", "recall/support.py", "recall/support_model.py", "recall/answerability.py", "recall/unknown_terms.py", "recall/term_presence.py",
+    "recall/scope.py", "recall/source_scope.py", "recall/scope_predicates.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
     "recall/profiles.py", "recall/retrieval_slo.py",
-    "recall/federation.py", "recall/cli_commands/search_cmd.py#def _cmd_search",
+    "recall/application/__init__.py", "recall/application/trusted_retrieval.py", "recall/application/jira_native.py",
+    "recall/application/jira_config.py", "recall/application/repair_rules.py",
+    "recall/federation.py", "recall/translation.py", "recall/evidence_tokenizer.py", "recall/cli_commands/search_cmd.py#def _cmd_search",
     "recall/cli_commands/scopes_cmd.py", "recall/cli_commands/demo_code.py", "recall/cli_commands/policy.py",
-    "recall_mcp/retrieval.py", "recall_mcp/trusted_retrieval.py",
+    "recall_mcp/retrieval.py", "recall/application/retrieval.py", "recall_mcp/trusted_retrieval.py",
     "recall_mcp/server_search.py", "recall_mcp/federation_adapter.py",
-    "recall_mcp/jira_native.py", "recall_mcp/textual_evidence.py", "recall_mcp/response_shaping.py",
+    "recall_mcp/jira_native.py", "recall_mcp/textual_evidence.py", "recall/application/textual_evidence.py", "recall_mcp/response_shaping.py", "recall/application/response_shaping.py",
 ]
 tests = [
     "tests/test_trust*.py", "tests/test_retrieval*.py", "tests/test_evidence*.py", "tests/test_query*.py",
@@ -356,11 +358,12 @@ verify = "docs/verify/calibration.md"
 cli = ["calibrate", "calibration"]
 mcp = ["recall_calibration_status", "recall_calibration_run", "recall_calibration_publish"]
 modules = [
-    "recall/calibration.py", "recall/calibration_admin.py", "recall/calibration_v2.py",
+    "recall/calibration.py", "recall/calibration_sampling.py", "recall/calibration_rates.py",
+    "recall/application/calibration_files.py", "recall/calibration_admin.py", "recall/calibration_v2.py",
     "recall/calibration_v2_bundle.py",
     "recall/calibration_v2_artifact.py",
-    "recall/calibration_v2_bounds.py", "recall/drift.py", "recall/near_miss.py",
-    "recall/near_miss_certificate.py", "recall/served_gap.py",
+    "recall/calibration_v2_bounds.py", "recall/drift.py", "recall/near_miss.py", "recall/calibration_near_miss.py", "recall/query_text.py", "recall/offtopic_queries.py", "recall/offtopic_subjects.json",
+    "recall/near_miss_certificate.py", "recall/calibration_near_miss_certificate.py", "recall/served_gap.py",
     "recall/cli_commands/calibration_cmd.py", "recall/cli_commands/calibration_admin_cmd.py",
     "recall/cli_commands/calibration_reports_cmd.py", "recall/cli_commands/query_review.py",
     "recall_mcp/server_calibration.py",
@@ -381,10 +384,10 @@ summary = "Small word-window views built per generation, so a fact buried in a l
 kind = "library"
 verify = "docs/verify/atomic-rescue.md"
 modules = [
-    "recall/atomic_rescue.py", "recall/atomic_rescue_ranking.py", "recall/atomic_rescue_types.py",
+    "recall/atomic_rescue.py", "recall/atomic_artifact.py", "recall/atomic_rescue_ranking.py", "recall/atomic_rescue_types.py",
     "recall/atomic_view_store.py", "recall/atomizer.py",
     "recall/trust_rescue.py",
-    "recall/generation_rescue.py", "recall/rescue_build.py", "recall_mcp/rescue_builder.py",
+    "recall/generation_rescue.py", "recall/generation_rescue_store.py", "recall/application/generation_artifacts.py", "recall/rescue_build.py", "recall_mcp/rescue_builder.py",
     "scripts/build_atomic_micro_artifact.py",
 ]
 tests = ["tests/test_atomic*.py", "tests/test_atomizer.py", "tests/test_rescue*.py", "tests/test_016_deferred_fixes.py"]
@@ -401,12 +404,12 @@ verify = "docs/verify/graph.md"
 cli = ["graph"]
 mcp = ["recall_related"]
 modules = [
-    "recall/semantic_graph/*", "recall/compiled_graph/*", "recall/graph_first.py",
+    "recall/semantic_graph/*", "recall/index_graph/*", "recall/compiled_graph/*", "recall/graph_first.py",
     "recall/query_entity_resolution.py",
     "recall/related.py", "recall/cli_commands/graph_cmd.py",
-    "recall_mcp/graph_expansion.py", "recall_mcp/graph_first_api.py", "recall_mcp/graph_projection.py",
-    "recall_mcp/graph_ranking.py",
-    "recall_mcp/semantic_graph_cache.py", "recall_mcp/related_api.py",
+    "recall_mcp/graph_expansion.py", "recall/application/graph_expansion.py", "recall_mcp/graph_first_api.py", "recall_mcp/graph_projection.py", "recall/application/graph_projection.py",
+    "recall_mcp/graph_ranking.py", "recall/application/graph_ranking.py",
+    "recall_mcp/semantic_graph_cache.py", "recall/application/semantic_graph_cache.py", "recall_mcp/related_api.py",
 ]
 tests = ["tests/test_graph*.py", "tests/test_related*.py", "tests/test_compiled_graph*.py", "tests/test_semantic_graph*.py", "tests/test_pr499_490_regressions.py", "tests/test_admit_relations_characterisation.py"]
 docs = ["docs/REASONING_GRAPH.md", "docs/COMPILED_GRAPH.md"]
@@ -429,9 +432,9 @@ modules = [
     "recall/reasoning_graph.py", "recall/reasoning_graph_model.py", "recall/reasoning_graph_service.py", "recall/reasoning_planner.py",
     "recall/reasoning_planner_cache.py", "recall/reasoning_planner_indexes.py",
     "recall/reasoning_response.py", "recall/reasoning_proposals/*", "recall/proof_obligations.py",
-    "recall/proof_provider.py", "recall/query_construction.py", "recall/answer_provider.py",
+    "recall/proof_provider.py", "recall/query_construction.py", "recall/answer_provider.py", "recall/model_http.py",
     "recall/provider_metadata.py", "recall/_chat_content.py", "recall/cli_commands/reasoning_cmd.py",
-    "recall_mcp/reasoning_*.py", "recall_mcp/query_construction_api.py", "recall_mcp/server_reasoning.py",
+    "recall_mcp/reasoning_*.py", "recall/application/reasoning_*.py", "recall_mcp/query_construction_api.py", "recall_mcp/server_reasoning.py",
 ]
 tests = ["tests/test_reasoning*.py", "tests/test_answer_*.py", "tests/test_proof_*.py", "tests/test_proposal_metrics.py"]
 docs = [
@@ -450,10 +453,10 @@ verify = "docs/verify/supersession.md"
 cli = ["lint", "check"]
 mcp = ["recall_current_state"]
 modules = [
-    "recall/supersession.py", "recall/supersession_references.py", "recall/supersession_record_types.py", "recall/supersession_arbiter.py", "recall/supersession_cues.py",
-    "recall/supersession_records.py", "recall/store_supersession.py", "recall/lint.py",
-    "recall/semantic_lint.py", "recall/check.py", "recall/fix.py", "recall/derived_block.py",
-    "recall/dependency_invalidation.py", "recall/current_state.py", "recall/cli_commands/lint_check.py",
+    "recall/supersession.py", "recall/supersession_model.py", "recall/supersession_references.py", "recall/supersession_record_types.py", "recall/supersession_arbiter.py", "recall/supersession_cues.py",
+    "recall/supersession_records.py", "recall/store_supersession.py", "recall/lint.py", "recall/memo_graph.py",
+    "recall/semantic_lint.py", "recall/check.py", "recall/fix.py", "recall/derived_block.py", "recall/derived_fences.py",
+    "recall/dependency_invalidation.py", "recall/current_state.py", "recall/authored_projection.py", "recall/cli_commands/lint_check.py",
 ]
 tests = [
     "tests/test_supersession*.py", "tests/test_lint*.py", "tests/test_check.py", "tests/test_fix.py", "tests/test_fix_confinement.py", "tests/test_fix_maintenance.py", "tests/test_deferred_corpus_references.py",
@@ -475,12 +478,13 @@ verify = "docs/verify/facts.md"
 cli = ["provenance"]
 mcp = ["recall_current_facts", "recall_apply_fact"]
 modules = [
-    "recall/fact_current.py", "recall/fact_current_replay.py", "recall/fact_events.py", "recall/fact_ledger.py",
+    "recall/fact_current.py", "recall/fact_current_replay.py", "recall/fact_events.py", "recall/fact_lock.py", "recall/fact_ledger.py",
     "recall/fact_ledger_local.py", "recall/fact_ledger_records.py", "recall/fact_projection.py",
     "recall/stated_facts.py", "recall/declared_keys.py", "recall/provenance_controller.py",
     "recall/provenance_listing.py",
-    "recall/provenance_cards.py", "recall/provenance_card_hash.py", "recall/provenance_json.py",
+    "recall/provenance_cards.py", "recall/provenance_card_hash.py", "recall/evidence_identity.py", "recall/provenance_json.py", "recall/jsonb_values.py",
     "recall/provenance_ledger.py", "recall/cli_commands/provenance_cmd.py",
+    "recall/application/provenance.py", "recall/application/evidence_cards.py",
     "recall_mcp/provenance.py", "recall_mcp/evidence_cards.py", "recall_mcp/server_facts.py#def _register_fact_tools",
     "scripts/fact_identity_normalisation_check.py",
 ]
@@ -529,7 +533,7 @@ kind = "command-and-tool"
 verify = "docs/verify/audit-records.md"
 cli = ["records"]
 mcp = ["recall_records"]
-modules = ["recall/records.py", "recall/records_files.py", "recall/anchors.py", "recall/fix_selection.py", "recall/cli_commands/records_cmd.py"]
+modules = ["recall/records.py", "recall/records_files.py", "recall/anchors.py", "recall/fix_selection.py", "recall/bm25.py", "recall/cli_commands/records_cmd.py"]
 tests = ["tests/test_records*.py", "tests/test_anchors*.py", "tests/test_fix_selection.py", "tests/test_recall_record_schema.py", "tests/test_memo_delta_cca_984.py", "tests/test_memo_root_cca_984.py"]
 docs = ["docs/AUDIT_MEMORY_DESIGN.md", "docs/AUDIT_MEMORY_PLAN.md"]
 change = ["docs/AUDIT_MEMORY_DESIGN.md", "docs/verify/audit-records.md"]
@@ -573,8 +577,9 @@ mcp = ["recall_stats", "recall_tenants", "recall_inventory", "recall_resolve_ref
 modules = [
     "recall_mcp/__init__.py", "recall_mcp/server.py", "recall_mcp/server_common.py",
     "recall_mcp/server_lifespan.py", "recall_mcp/server_memory_admin.py#async def recall_stats", "recall_mcp/settings.py",
-    "recall_mcp/stores.py", "recall_mcp/threads.py", "recall_mcp/tool_surface.py", "recall_mcp/models.py",
-    "recall_mcp/compat.py", "recall_mcp/status.py", "recall_mcp/lifecycle.py", "recall_mcp/memory_inspection.py", "recall_mcp/limits.py",
+    "recall_mcp/stores.py", "recall_mcp/threads.py", "recall_mcp/tool_surface.py", "recall_mcp/models.py", "recall/application/models.py",
+    "recall_mcp/compat.py", "recall_mcp/status.py", "recall_mcp/lifecycle.py", "recall_mcp/memory_inspection.py",
+    "recall/memory_lifecycle.py", "recall/memory_inspection.py", "recall/memory_lifecycle_results.py", "recall_mcp/limits.py",
     "recall_mcp/config_report.py", "recall_mcp/translation.py", "recall_mcp/codex_server.py",
     "recall_mcp/service.py", "recall_mcp/access_log.py",
     ".mcp.json.example", "recall_mcp/py.typed", "scripts/mcp_headers_helper.py",
@@ -686,7 +691,7 @@ modules = [
     "recall/store_chunks.py", "recall/store_sources.py", "recall/store_sql.py",
     "recall/store_connection.py", "recall/store_scope.py",
     "recall/idempotency_receipts.py",
-    "recall/pool.py", "recall/db_constants.py", "recall/sql_identifiers.py", "recall/types.py",
+    "recall/pool.py", "recall/db_constants.py", "recall/schema_target.py", "recall/sql_identifiers.py", "recall/types.py",
     "recall/schema.py", "recall/schema_migration_files.py", "recall/migrations/*", "recall/cli_commands/schema_cmd.py",
     "recall/cli_commands/idempotency_cmd.py", "scripts/check_hnsw_recall.py",
     "recall/sql/*", ".squawk.toml", "scripts/lint_migrations.sh",
@@ -709,7 +714,7 @@ kind = "command"
 verify = "docs/verify/operations.md"
 cli = ["backup", "secret"]
 modules = [
-    "recall/ops/*", "recall/readiness.py", "recall/cli_commands/backup_cmd.py",
+    "recall/ops/*", "recall/application/restore_drill.py", "recall/readiness.py", "recall/application/readiness.py", "recall/cli_commands/backup_cmd.py",
     "recall/cli_commands/secret_cmd.py",
     "infra/aws/*",
 ]
@@ -724,7 +729,7 @@ name = "Observability and the decision ledger"
 summary = "Logging, metrics, timing, and the append-only witness of what the trust layer decided and why."
 kind = "library"
 verify = "docs/verify/observability.md"
-modules = ["recall/observability.py", "recall/timing.py", "recall/decision_ledger.py"]
+modules = ["recall/observability.py", "recall/timing.py", "recall/timing_stats.py", "recall/decision_ledger.py"]
 tests = ["tests/test_observability*.py", "tests/test_decision*.py", "tests/test_timing.py", "tests/test_mcp_stats_metrics_scope.py"]
 docs = ["docs/MEMORY_OBSERVABILITY.md", "docs/DECISION_LEDGER.md"]
 change = ["docs/MEMORY_OBSERVABILITY.md", "docs/verify/observability.md"]
@@ -821,7 +826,7 @@ kind = "library"
 verify = "docs/verify/foundation.md"
 modules = [
     "recall/__init__.py", "recall/_env.py", "recall/_frozen.py", "recall/errors.py", "recall/constants.py",
-    "recall/version.py", "recall/atomic_write.py", "recall/confinement.py", "recall/digests.py", "recall/source_identity.py",
+    "recall/version.py", "recall/atomic_write.py", "recall/confinement.py", "recall/digests.py", "recall/identity_json.py", "recall/source_identity.py",
     "recall/state_dir.py", "recall/schemas/*",
     "pyproject.toml", "uv.lock", ".env.example", "recall/py.typed",
 ]
@@ -931,7 +936,8 @@ summary = "A lite refresh that indexes a new memo proposes the older memo it lik
 kind = "tool"
 verify = "docs/verify/supersession-proposals.md"
 mcp = ["recall_decide_supersession"]
-modules = ["recall/supersession_proposals.py"]
+modules = ["recall/supersession_proposals.py", "recall/application/supersession_proposals.py",
+    "recall/application/memo_review.py", "recall/application/memo_edit.py", "recall/memo_folder.py"]
 tests = ["tests/test_supersession_proposals.py"]
 docs = ["docs/API.md"]
 change = ["docs/verify/supersession-proposals.md", "docs/LITE.md"]

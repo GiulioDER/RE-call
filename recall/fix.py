@@ -73,7 +73,7 @@ from recall.observability import get_logger
 from recall.errors import RecallError
 from recall.state_dir import STATE_DIR, make_parent
 from recall.supersession_cues import _window, unasserted
-from recall.supersession_references import ReferenceIndex, reference_path_key
+from recall.supersession_model import ReferenceIndex, reference_path_key
 
 _log = get_logger("fix")
 

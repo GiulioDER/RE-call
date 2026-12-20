@@ -21,7 +21,7 @@ from recall.lineage import (
     ManifestObjectV1, PipelineIdentity,
 )
 from recall.manifest import LocalObjectReader
-from recall_mcp.factories import make_embedder
+from recall.model_factories import make_embedder
 from tests.conftest import TEST_DSN, requires_db
 
 

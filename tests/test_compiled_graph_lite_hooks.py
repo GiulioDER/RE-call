@@ -8,7 +8,7 @@ forgotten source and its cache rows, and says so. The provider is a fake transpo
 Red proof, recorded 2026-11-26: with the ``ensure_for_store`` call removed from
 ``ensure_rescue_artifact``, ``test_a_lite_write_builds_the_compiled_graph`` fails at "no artifact
 was built"; with the ``erase_forgotten_sources`` block removed from
-``recall_mcp.lifecycle._forget_memory_unlocked``, ``test_forget_removes_the_compiled_graph`` fails
+``recall.memory_lifecycle._forget_memory_unlocked``, ``test_forget_removes_the_compiled_graph`` fails
 at "an artifact quoting the forgotten memo is left". CLI (``recall.cli_commands.graph_cmd``): the
 off check made ``if False`` fails ``test_cli_compile_refuses_when_off``; the Lite dry-run branch
 removed fails ``test_cli_dry_run_sends_nothing``; the ``compile`` dispatch removed fails
@@ -29,7 +29,7 @@ import pytest
 from recall.compiled_graph import service
 from recall.lite import LiteStore
 from recall.lite.atomic import ensure_rescue_artifact
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.test_lite_atomic_rescue import _certified
 
 

@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from recall.atomic_rescue_types import RESCUE_PROTECTED_TOP as RESCUE_PROTECTED_TOP
 from recall.atomic_rescue_types import AtomicRescueArtifactError, AtomicRescueView
 from recall.errors import RecallError
 from recall.types import ScoredChunk
@@ -80,7 +81,6 @@ def _view_scores(artifact: _RankingArtifact, query: Any) -> Any:
             return artifact.matrix @ query
 
 
-RESCUE_PROTECTED_TOP = 5
 
 
 def _protected_parent_ids(dense: Sequence[ScoredChunk]) -> list[str]:

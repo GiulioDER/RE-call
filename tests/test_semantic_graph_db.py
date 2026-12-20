@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from benchmarks.evidence_graph_eval import relation_control
 from recall.generations import _semantic_graph_marker
-from recall.semantic_graph import (
+from recall.index_graph import (
     build_semantic_graph,
     delete_semantic_graph,
     load_semantic_graph,
@@ -164,7 +164,7 @@ def test_deleting_a_graph_retires_its_readiness_marker(graph_rows):
 
     Red proof (2026-09-23, VPS3, base ``c7f2b9bc``), node
     ``tests/test_semantic_graph_db.py::test_deleting_a_graph_retires_its_readiness_marker``:
-    against the unchanged ``recall.semantic_graph.delete_semantic_graph`` it fails
+    against the unchanged ``recall.index_graph.delete_semantic_graph`` it fails
     ``assert not readiness.ready`` (ready stayed True).
     """
     tenant, generation = graph_rows

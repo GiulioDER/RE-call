@@ -12,7 +12,8 @@ import pytest
 from recall.cache import EMBEDDING_TEXT_DIGEST_KEY, EmbeddingCache, text_digest
 from recall.generation_store import GenerationStore
 from recall.generations import ErasureResult, GenerationManager
-from recall_mcp import lifecycle
+from recall import memory_lifecycle as lifecycle
+from recall.generation_repository import GenerationRepository
 
 
 @pytest.mark.parametrize("contextual", [False, True])
@@ -36,10 +37,10 @@ def test_forget_purges_text_committed_after_its_initial_read(tmp_path, monkeypat
     monkeypatch.setattr(lifecycle, "_forget_retractions", lambda *args: None)
     monkeypatch.setattr(lifecycle, "_erasure_lock", lambda _: nullcontext())
     rescue_texts = []
-    monkeypatch.setattr(GenerationManager, "list_generations", lambda _: [])
-    monkeypatch.setattr(GenerationManager, "collected_generation_ids", lambda _: set())
-    monkeypatch.setattr("recall.generation_rescue.forget_roots", lambda *args, **kwargs: ([tmp_path / "rescue"], [], False))
-    monkeypatch.setattr("recall.generation_rescue.erase_forgotten",
+    monkeypatch.setattr(GenerationRepository, "list_generations", lambda _: [])
+    monkeypatch.setattr(GenerationRepository, "collected_generation_ids", lambda _: set())
+    monkeypatch.setattr("recall.generation_rescue_store.forget_roots", lambda *args, **kwargs: ([tmp_path / "rescue"], [], False))
+    monkeypatch.setattr("recall.generation_rescue_store.erase_forgotten",
                         lambda _, texts, *args, **kwargs: (rescue_texts.extend(texts) or 0, 0))
 
     def forget(_manager, uri, *, erased_texts=None, **kwargs):
@@ -48,7 +49,7 @@ def test_forget_purges_text_committed_after_its_initial_read(tmp_path, monkeypat
             erased_texts.append((late, metadata))
         return ErasureResult(uri, ("generation",), 1, "event")
 
-    monkeypatch.setattr(GenerationManager, "forget", forget)
+    monkeypatch.setattr(GenerationRepository, "forget", forget)
     result = lifecycle.forget_memory(store, [source], erase_memo_requests=False)
     with EmbeddingCache(path) as cache:
         retained = cache.get_many(["old-key", "late-key"])
@@ -129,11 +130,11 @@ def test_later_source_failure_cleans_already_committed_erasure(tmp_path, monkeyp
     monkeypatch.setattr(store, "texts_for_sources", lambda _: [("old first source", {}), (untouched, {})])
     monkeypatch.setattr(lifecycle, "_forget_retractions", lambda *args: None)
     monkeypatch.setattr(lifecycle, "_erasure_lock", lambda _: nullcontext())
-    monkeypatch.setattr(GenerationManager, "list_generations", lambda _: [])
-    monkeypatch.setattr(GenerationManager, "collected_generation_ids", lambda _: set())
+    monkeypatch.setattr(GenerationRepository, "list_generations", lambda _: [])
+    monkeypatch.setattr(GenerationRepository, "collected_generation_ids", lambda _: set())
     rescued, committed = [], []
-    monkeypatch.setattr("recall.generation_rescue.forget_roots", lambda *args, **kwargs: ([tmp_path / "rescue"], [], False))
-    monkeypatch.setattr("recall.generation_rescue.erase_forgotten",
+    monkeypatch.setattr("recall.generation_rescue_store.forget_roots", lambda *args, **kwargs: ([tmp_path / "rescue"], [], False))
+    monkeypatch.setattr("recall.generation_rescue_store.erase_forgotten",
                         lambda _, texts, *args, **kwargs: (rescued.extend(texts) or 0, 0))
 
     def forget(_manager, uri, *, erased_texts=None, **kwargs):
@@ -143,7 +144,7 @@ def test_later_source_failure_cleans_already_committed_erasure(tmp_path, monkeyp
         erased_texts.append((late, {}))
         return ErasureResult(uri, ("generation",), 1, "event")
 
-    monkeypatch.setattr(GenerationManager, "forget", forget)
+    monkeypatch.setattr(GenerationRepository, "forget", forget)
     with pytest.raises(RuntimeError, match="synthetic later deletion failure"):
         lifecycle.forget_memory(store, ["a.md", "b.md"], erase_memo_requests=False)
     assert committed == ["a.md"], "negative control: the first deletion did not commit"

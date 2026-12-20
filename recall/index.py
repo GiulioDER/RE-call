@@ -58,11 +58,11 @@ from recall.index_fingerprint import (
     _index_fingerprint,
 )
 from recall.index_lock import single_writer
+from recall.application.index_pruning import _IndexPruning
 from recall.index_pruning import (
     DEFAULT_MAX_PRUNE_FRACTION as DEFAULT_MAX_PRUNE_FRACTION,
     PRUNE_GUARD_MIN_SOURCES as PRUNE_GUARD_MIN_SOURCES,
     PruneGuardTripped as PruneGuardTripped,
-    _IndexPruning,
     _prune_fraction_from_env,
 )
 from recall.observability import get_logger

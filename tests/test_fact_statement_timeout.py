@@ -12,7 +12,7 @@ from recall.fact_redaction import fact_redactor_for
 from recall.fact_retraction import fact_ledger_for
 from recall.stated_facts import _fact_stores
 from recall.store import PgVectorStore
-from recall_mcp import provenance
+from recall.application import provenance
 
 Opener = Callable[[PgVectorStore], Any]
 

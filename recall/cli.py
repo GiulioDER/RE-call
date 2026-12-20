@@ -399,7 +399,7 @@ def _main(argv: list[str] | None = None) -> None:
 
     if opens_db:
         if args.cmd == "schema":
-            from recall.cli_commands.schema_cmd import schema_cli_dsn
+            from recall.schema_target import schema_cli_dsn
 
             schema_dsn = schema_cli_dsn(args)
             if schema_dsn is not None:

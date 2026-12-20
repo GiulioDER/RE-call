@@ -17,7 +17,7 @@ from typing import Literal, cast, get_args
 
 from recall.errors import RecallError
 from recall.evidence import EvidenceBundle, EvidenceItem
-from recall.support import QuerySupport, merge_calibration_coverage
+from recall.support_model import QuerySupport, merge_calibration_coverage
 
 
 PROOF_SCHEMA_VERSION = 1

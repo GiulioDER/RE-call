@@ -29,7 +29,7 @@ from benchmarks.evidence_graph_eval import (
     EvaluationArm,
     relation_control,
 )
-from recall.semantic_graph import SemanticGraphProjection, build_semantic_graph
+from recall.index_graph import SemanticGraphProjection, build_semantic_graph
 from recall.types import Chunk
 
 TENANT_ID = "pilot-tenant"

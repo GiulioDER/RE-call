@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from recall_mcp import reasoning_diagnostics as _s5b_reasoning_diagnostics
-from recall_mcp import retrieval as _s5b_retrieval
+from recall.application import reasoning_diagnostics as _s5b_reasoning_diagnostics
+from recall.application import retrieval as _s5b_retrieval
 
 import gc
 
@@ -17,8 +17,9 @@ import weakref
 import numpy as np
 import pytest
 
-from recall import atomic_rescue
+from recall import atomic_artifact as atomic_rescue
 from recall.atomic_rescue import (
+    AtomicRescueSelectionError,
     AtomicRescueArtifactError,
     AtomicRescueLineageError,
     AtomicRescueSelection,
@@ -255,7 +256,7 @@ def test_active_insertion_moves_winner_to_rank_six_and_deduplicates(tmp_path) ->
         "dense-8",
     ]
     assert result[5].chunk.text == "rescued"
-    with pytest.raises(atomic_rescue.AtomicRescueSelectionError, match="unavailable"):
+    with pytest.raises(AtomicRescueSelectionError, match="unavailable"):
         insert_atomic_rescue_dense(artifact, [1.0, 0.0], dense, lambda _id, _score: None)
 
 

@@ -49,7 +49,7 @@ from recall.types import (
     Validity,
 )
 from recall_mcp.federation_adapter import prepare_federated_execution
-from recall_mcp.retrieval import _Retrieval
+from recall.application.retrieval import _Retrieval
 from tests.server_modules import server_source
 
 ROOT = Path(__file__).resolve().parents[1]

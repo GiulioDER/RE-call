@@ -15,7 +15,8 @@ from pathlib import Path
 from recall._env import _unquote, refuse_removed_entailment
 from recall.calibration import Calibration, from_samples, save
 from recall.embeddings import resolve_embedder
-from recall.eval.calibrate import CalibrationReport, load_labeled_queries
+from recall.application.calibration_files import CalibrationReport
+from recall.calibration_sampling import load_labeled_queries
 from recall.memory_index import DEFAULT_MEMORY_DIR
 
 SETUP_BEGIN = "# recall setup begin"
@@ -278,7 +279,7 @@ def calibrate_from_files(
             "queries file needs at least one answerable AND one unanswerable entry"
         )
     embedder = resolve_embedder(embedder_name, env=env)
-    from recall.eval.calibrate import calibrate as run_calibration
+    from recall.application.calibration_files import calibrate as run_calibration
 
     measured = run_calibration(
         dsn,

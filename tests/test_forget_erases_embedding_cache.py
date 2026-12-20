@@ -39,7 +39,7 @@ from recall.embedding_core import HashingEmbedder
 from recall.embeddings import embedding_profile
 from recall.index import Indexer
 from recall.lite import LiteStore
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 
 
 def _memos(folder: Path) -> tuple[str, str]:

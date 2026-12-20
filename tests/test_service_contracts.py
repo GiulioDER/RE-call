@@ -1,4 +1,4 @@
-from recall_mcp.models import EvidenceResult, SearchResult
+from recall.application.models import EvidenceResult, SearchResult
 from recall_mcp.service import EvidenceResult as ServiceEvidenceResult
 from recall_mcp.service import SearchResult as ServiceSearchResult
 

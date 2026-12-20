@@ -12,7 +12,7 @@ lives, which lock guards it, and whether an overtaken build is reported or raise
 
 `erase` is the forget's half: under every root a store's rescue reaches, the views of the
 forgotten texts are erased by digest and the target removes the artifacts that keep them. A store
-offers both through `atomic_rescue_roots` and `erase_atomic_rescue`, which `recall_mcp.lifecycle`
+offers both through `atomic_rescue_roots` and `erase_atomic_rescue`, which `recall.memory_lifecycle`
 calls without knowing the store's type.
 
 The rescue's settings are read here as well, so neither backend reads them from the other.
@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, TypedDict, runtime_checkable
 
-from recall.atomic_rescue import (
+from recall.atomic_artifact import (
     ARTIFACT_FILES,
     AtomicRescueArtifact,
     AtomicRescueArtifactError,

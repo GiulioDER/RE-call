@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from recall.eval.bm25 import BM25Index, tokenize
+from recall.bm25 import BM25Index, tokenize
 from recall.frontmatter import validity_bounds
 from recall.records import MAX_RECORDS
 

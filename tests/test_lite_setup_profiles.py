@@ -89,8 +89,8 @@ def test_dotenv_profile_reaches_registered_server(tmp_path, monkeypatch):
     import recall.embeddings as embeddings
     import recall.embedding_registry as registry
     import recall.wizard.wiring as wiring
-    import recall_mcp.factories as factories
-    from recall_mcp.factories import make_embedder
+    import recall.model_factories as factories
+    from recall.model_factories import make_embedder
 
     for key in (
         "RECALL_EMBED_PROFILE",
@@ -424,7 +424,7 @@ def test_legacy_hosted_dotenv_alias_refuses_before_writes(tmp_path, monkeypatch,
     """
     import recall.embeddings as embeddings
     import recall.wizard.wiring as wiring
-    from recall_mcp.factories import make_embedder
+    from recall.model_factories import make_embedder
 
     class OfflineCompat(HashingEmbedder):
         built = []

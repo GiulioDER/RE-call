@@ -1,6 +1,6 @@
 """One `recall_apply_fact` call reads one generation, even when a promotion lands during it.
 
-Invariant: `recall_mcp.provenance.apply_fact_memory` on a `GenerationStore` runs inside the
+Invariant: `recall.application.provenance.apply_fact_memory` on a `GenerationStore` runs inside the
 store's own `snapshot()`, so the controller's generation, the fresh search's generation, the
 card revalidation reads and the served-sources lookup all see the one active pointer read at the
 start of the call.
@@ -30,8 +30,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-import recall_mcp.provenance as provenance
-import recall_mcp.retrieval as retrieval
+import recall.application.provenance as provenance
+import recall.application.trusted_retrieval as retrieval
 from recall.generation_store import GenerationStore
 from recall.lite import LiteStore
 from recall.provenance_controller import EvidenceCardStore, InMemoryFactLedger, source_digest
@@ -165,7 +165,7 @@ def test_a_lite_store_is_not_wrapped_in_its_read_transaction() -> None:
     lock and rolled back on exit; entering it would wrap the fact ledger's writes on the same
     connection, and it yields None, so the controller would bind to the generation `"None"`.
 
-    Red proof, 2026-10-28, mutating `recall_mcp.provenance._applied_generation` from
+    Red proof, 2026-10-28, mutating `recall.application.provenance._applied_generation` from
     `isinstance(store, GenerationStore)` to `callable(getattr(store, "snapshot", None))`:
     `tests/test_apply_fact_generation_pin.py::test_a_lite_store_is_not_wrapped_in_its_read_transaction`
     failed at its first assertion, `'None' == 'lite-generation'`.

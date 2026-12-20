@@ -39,7 +39,7 @@ from recall.provenance_controller import (
 from recall.schema import controller_grants
 from recall.store import PgVectorStore
 from recall.types import AtomicFact
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
 from tests.test_fact_redaction import CITY, DIM, DOOR, GEN, PET, PLATE, REFUSED, Backend, _holds

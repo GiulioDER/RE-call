@@ -44,7 +44,7 @@ from recall_mcp.assistant import AssistantMemos
 from recall.lite.refresh import Outcome, refresh
 from recall.store import PgVectorStore
 from recall.trust_gate import evaluate
-from recall_mcp.graph_expansion import temporal_bounds
+from recall.application.graph_expansion import temporal_bounds
 from tests.conftest import requires_db
 from tests.fact_fixtures import TEA, evidence_card
 from tests.test_lite_calibration import DIM, ContentWordEmbedder, _write_memos

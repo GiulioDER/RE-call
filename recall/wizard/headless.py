@@ -535,7 +535,7 @@ def _with_rescue(
     on all of them, so a forget through any server erases what the rescue keeps. Pin the missing
     policy even outside the desktop stack so the launcher cannot inherit a different setting.
     """
-    from recall.atomic_rescue import atomic_rescue_when_missing
+    from recall.atomic_artifact import atomic_rescue_when_missing
     from recall.rescue_build import MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
 
     built = {outcome.tenant for outcome in outcomes if outcome.atomic}
@@ -675,7 +675,7 @@ def _build_calibrated(
                         # only: a psycopg error can quote the password, and progress is printed.
                         atomic = ""
                         if progress:
-                            from recall.atomic_rescue import atomic_rescue_when_missing
+                            from recall.atomic_artifact import atomic_rescue_when_missing
 
                             skip = atomic_rescue_when_missing(wiring.atomic_env) == "skip"
                             consequence = (

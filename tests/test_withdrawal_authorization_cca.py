@@ -6,7 +6,7 @@ import pytest
 from recall.lite import LiteStore
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.types import Chunk
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 
 
 def test_allowed_source_cannot_withdraw_a_denied_retained_record(tmp_path: Path) -> None:

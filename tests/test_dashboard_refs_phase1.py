@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from recall.dashboard import graph as graph_mod
-from recall.dashboard import review
+from recall.application import memo_review as review
 from recall.dashboard.server import DashboardApp
 from recall.rewrite import RewriteRefused
 from recall.stale_reports import StaleReportQueue, default_queue_path

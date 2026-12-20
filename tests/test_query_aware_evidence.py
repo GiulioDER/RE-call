@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from recall.evidence import build_query_aware_evidence_bundle
 from recall.related import RelatedEvidenceResult
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity, Verdict
-from recall_mcp import retrieval
+from recall.application import retrieval
 
 
 class _BodyWords:
@@ -207,7 +207,7 @@ def test_cold_tokenizer_cache_refuses_startup_without_a_request(monkeypatch, tmp
 
 def test_offline_tokenizer_guard_survives_concurrent_loads() -> None:
     """red_proofs.toml#query-aware-tokenizer-guard-is-thread-safe"""
-    from recall_mcp.retrieval import _tiktoken_cache_only
+    from recall.application.retrieval import _tiktoken_cache_only
 
     reads: list[str] = []
 

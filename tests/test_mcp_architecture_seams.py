@@ -7,19 +7,19 @@ import pytest
 import recall_mcp.compat as compat
 import recall_mcp.generation_admin as generation_admin
 import recall_mcp.graph_first_api as graph_first_api
-import recall_mcp.graph_projection as graph_projection
+import recall.application.graph_projection as graph_projection
 import recall_mcp.indexing as indexing
-import recall_mcp.lifecycle as lifecycle
-import recall_mcp.models as models
-import recall_mcp.provenance as provenance
+import recall.memory_lifecycle as lifecycle
+import recall.application.models as models
+import recall.application.provenance as provenance
 import recall_mcp.query_construction_api as query_construction_api
-import recall_mcp.reasoning_admin as reasoning_admin
-import recall_mcp.reasoning_api as reasoning_api
-import recall_mcp.reasoning_common as reasoning_common
-import recall_mcp.retrieval as retrieval
+import recall.application.reasoning_admin as reasoning_admin
+import recall.application.reasoning_api as reasoning_api
+import recall.application.reasoning_common as reasoning_common
+import recall.application.retrieval as retrieval
 import recall_mcp.service as service
 import recall_mcp.status as status
-import recall_mcp.trusted_retrieval as trusted_retrieval
+import recall.application.trusted_retrieval as trusted_retrieval
 from recall_mcp import desktop_ingest as _desktop_ingest
 from recall_mcp.settings import Settings, activate_runtime_settings, reset_runtime_settings
 
@@ -133,8 +133,8 @@ def test_service_result_models_are_compatibility_aliases() -> None:
 
 
 def test_reasoning_response_apis_are_owned_by_reasoning_api() -> None:
-    assert reasoning_api.reasoning_query.__module__ == "recall_mcp.reasoning_api"
-    assert reasoning_api.reasoning_audit.__module__ == "recall_mcp.reasoning_api"
+    assert reasoning_api.reasoning_query.__module__ == "recall.application.reasoning_api"
+    assert reasoning_api.reasoning_audit.__module__ == "recall.application.reasoning_api"
     assert service.reasoning_query is reasoning_api.reasoning_query
     assert service.reasoning_audit is reasoning_api.reasoning_audit
 
@@ -203,15 +203,15 @@ def test_retrieval_execution_is_owned_by_trusted_retrieval() -> None:
     assert service.MAX_QUERY_CHARS == retrieval.MAX_QUERY_CHARS
     assert service.MAX_SEARCH_K == retrieval.MAX_SEARCH_K
     assert retrieval._retrieve_trusted is trusted_retrieval._retrieve_trusted
-    assert retrieval._retrieve_trusted.__module__ == "recall_mcp.trusted_retrieval"
+    assert retrieval._retrieve_trusted.__module__ == "recall.application.trusted_retrieval"
     assert service._cost_surface is retrieval._cost_surface
     assert service._search_hit_model is retrieval._search_hit_model
     assert service._evidence_item_model is retrieval._evidence_item_model
     assert service._search_advice is retrieval._search_advice
     assert service._evidence_advice is retrieval._evidence_advice
-    assert retrieval.search_memory.__module__ == "recall_mcp.retrieval"
-    assert retrieval.evidence_memory.__module__ == "recall_mcp.retrieval"
-    assert retrieval._run_pipeline.__module__ == "recall_mcp.retrieval"
+    assert retrieval.search_memory.__module__ == "recall.application.retrieval"
+    assert retrieval.evidence_memory.__module__ == "recall.application.retrieval"
+    assert retrieval._run_pipeline.__module__ == "recall.application.retrieval"
 
 
 def test_status_operations_are_owned_by_status_module() -> None:
@@ -280,7 +280,7 @@ def test_trusted_retrieval_reads_the_reranker_and_admission_from_factories(monke
 
     import pytest
 
-    import recall_mcp.factories as factories
+    import recall.model_factories as factories
 
     consulted: list[str] = []
 

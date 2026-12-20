@@ -31,8 +31,8 @@ from recall.reasoning import (
 from recall.reasoning_expansion import ExpansionProposal, ExpansionReport
 from recall.reasoning_planner import ReasoningBudget
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
-from recall.semantic_graph import build_semantic_graph
-from recall.semantic_graph._model import SemanticGraphStore, _parse_temporal_value
+from recall.index_graph import build_semantic_graph
+from recall.index_graph._model import SemanticGraphStore, _parse_temporal_value
 from recall.supersession import SupersessionGraph
 from recall.trust_policy import TrustPolicy
 from recall.types import (
@@ -46,10 +46,11 @@ from recall.types import (
     TrustedResult,
     Validity,
 )
-from recall_mcp import graph_expansion, reasoning_engine, semantic_graph_cache, service
-from recall_mcp import reasoning_diagnostics
-from recall_mcp.graph_expansion import GRAPH_FIRST_CONTEXT_K
-from recall_mcp import retrieval as retrieval_module
+from recall.application import graph_expansion, reasoning_engine, semantic_graph_cache
+from recall_mcp import service
+from recall.application import reasoning_diagnostics
+from recall.application.graph_expansion import GRAPH_FIRST_CONTEXT_K
+from recall.application import retrieval as retrieval_module
 from recall_mcp.settings import (
     Settings,
     _validate_runtime_options,
@@ -107,7 +108,7 @@ def _chunk(cid: str, file: str, text: str = "text") -> Chunk:
 def test_sec001_denied_neighbour_leaves_no_byte_or_label_trace_in_the_counters() -> None:
     """SEC-001 (P1): counters about a policy-denied graph neighbour reached the client.
 
-    `recall_mcp.graph_expansion._fetch_candidate_chunks` added `candidate_fetched_count` and
+    `recall.application.graph_expansion._fetch_candidate_chunks` added `candidate_fetched_count` and
     `candidate_payload_bytes` over the whole fetched batch, then rejected denied chunks as
     `security_policy`, and the store counted their bytes into the request's trace. Red on the
     pre-fix tree: `candidate_fetched_count` was 2 (the denied chunk counted).

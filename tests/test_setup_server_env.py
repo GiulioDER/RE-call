@@ -143,7 +143,7 @@ def test_the_reranker_and_reasoning_arm_reach_the_registered_server(
 ) -> None:
     from recall.reasoning_expansion import resolve_expansion_provider
     from recall.rerank import DEFAULT_RERANKER_MODEL
-    from recall_mcp.factories import resolve_reranker
+    from recall.model_factories import resolve_reranker
 
     env, _ = _registered_env(
         tmp_path, monkeypatch,
@@ -170,7 +170,7 @@ def test_a_setup_reranker_runs_one_search_at_a_time_in_the_server(
     written): both cases failed at `assert 4 == 1`.
     """
     from recall.profiles import resolve_retrieval_profile
-    from recall_mcp.factories import resolve_reranker
+    from recall.model_factories import resolve_reranker
 
     env, _ = _registered_env(
         tmp_path, monkeypatch,
@@ -266,7 +266,7 @@ def test_the_profile_warning_names_only_what_will_happen(
     if expected is None:
         assert "RECALL_RETRIEVAL_PROFILE" not in output, output
         if exported == "code":
-            from recall_mcp.retrieval import startup_retrieval_profile
+            from recall.application.retrieval import startup_retrieval_profile
 
             assert startup_retrieval_profile(
                 {"RECALL_RETRIEVAL_PROFILE": exported, **extra, **env}
@@ -303,7 +303,7 @@ def test_declined_choices_reach_the_registered_server_as_off(
 ) -> None:
     """Negative control: a declined reranker and reasoning arm must not switch either on."""
     from recall.reasoning_expansion import resolve_expansion_provider
-    from recall_mcp.factories import resolve_reranker
+    from recall.model_factories import resolve_reranker
 
     env, _ = _registered_env(
         tmp_path, monkeypatch,
@@ -417,14 +417,14 @@ def test_the_bge_reranker_reaches_the_registered_server_pinned(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The server refuses a reranker model without a pinned revision
-    (`recall_mcp.factories.resolve_reranker`), so setup must write the pin with the model: the
+    (`recall.model_factories.resolve_reranker`), so setup must write the pin with the model: the
     revision the LoCoMo arms were measured with (`scripts/run_locomo_arms.sh`).
 
     Red proof, 2026-11-19, on the test host: against `63b7c3ea2` it failed on the `spec ==`
     assertion (`None`, nothing reached the server); with the fix but the revision dropped from
     the bge choice in `recall.setup_choices.reranker_choices` it failed on `pytest.fail`, the server
     refusing the unpinned model. Restored, it passes."""
-    from recall_mcp.factories import resolve_reranker
+    from recall.model_factories import resolve_reranker
 
     env, _ = _registered_env(
         tmp_path, monkeypatch,
@@ -466,7 +466,7 @@ def test_the_reranker_and_reasoning_arm_reach_the_codex_server(
     from recall.profiles import resolve_retrieval_profile
     from recall.rerank import DEFAULT_RERANKER_MODEL
     from recall.reasoning_expansion import resolve_expansion_provider
-    from recall_mcp.factories import resolve_reranker
+    from recall.model_factories import resolve_reranker
 
     for key in ("RECALL_RERANK", "RECALL_REASONING_EXPANSION", "RECALL_SEARCH_CONCURRENCY"):
         monkeypatch.delenv(key, raising=False)

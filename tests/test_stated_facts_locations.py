@@ -2,7 +2,7 @@
 
 On PostgreSQL a `RECALL_STATED_FACT_SOURCES` prefix names a place and is matched against each
 memo's source (`StatingRule.by_source`), so the comparison must read a `file://` URI exactly as
-the reader does (`recall.manifest.local_path_for`) and must not let a path's spelling move it
+the reader does (`recall.object_access.local_path_for`) and must not let a path's spelling move it
 under a prefix. Review of PR 935, finding 4 (2026-10-18). Each test's red proof is in its docstring.
 """
 
@@ -60,27 +60,27 @@ def test_l3_on_windows_a_path_prefix_admits_the_file_uri_of_its_memo(tmp_path: P
     assert rule.admits("door.md", str(memo.resolve()))
 
 
-def test_l4_a_file_uri_is_decoded_by_the_manifest_reader(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Node tests/test_stated_facts_locations.py::test_l4_a_file_uri_is_decoded_by_the_manifest_reader.
+def test_l4_a_file_uri_uses_the_shared_object_decoder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Node tests/test_stated_facts_locations.py::test_l4_a_file_uri_uses_the_shared_object_decoder.
 
     test_l3 proves the drive-letter case on win32 only, and CI runs Linux, so nothing there would
     notice `_location` decoding file URIs itself again. A spy stands in for
-    `recall.manifest.local_path_for` and answers a path no other decoder could produce, so this
+    `recall.object_access.local_path_for` and answers a path no other decoder could produce, so this
     holds on every platform. Review of PR 946, finding 4. Red, mutation of `_location`'s file
-    branch (recall/stated_facts.py) back to `return _fold(unquote(parts.path))`: fails on "a file
-    URI was not decoded by recall.manifest.local_path_for".
+    branch (recall/uploads.py) back to `return _fold(unquote(parts.path))`: fails on "a file
+    URI was not decoded by recall.object_access.local_path_for".
     """
-    import recall.manifest
+    from recall import object_access
 
     seen: list[str] = []
 
     def spy(uri: str) -> PurePosixPath:
         seen.append(uri)
-        return PurePosixPath("/decoded/by/manifest/door.md")
+        return PurePosixPath("/decoded/by/object-access/door.md")
 
-    monkeypatch.setattr(recall.manifest, "local_path_for", spy)
-    rule = StatingRule(prefixes=("/decoded/by/manifest",), tenant="t", by_source=True)
-    assert rule.admits("door.md", "file:///elsewhere/door.md"), "a file URI was not decoded by recall.manifest.local_path_for"
+    monkeypatch.setattr(object_access, "local_path_for", spy)
+    rule = StatingRule(prefixes=("/decoded/by/object-access",), tenant="t", by_source=True)
+    assert rule.admits("door.md", "file:///elsewhere/door.md"), "a file URI was not decoded by recall.object_access.local_path_for"
     assert seen == ["file:///elsewhere/door.md"]
 
 

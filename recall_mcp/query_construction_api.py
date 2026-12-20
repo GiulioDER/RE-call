@@ -32,11 +32,11 @@ from recall.reasoning import (
 from recall.reasoning_expansion import merge_trusted_results, validate_expansion_binding
 from recall.reasoning_planner import ReasoningBudget
 from recall.security_policy import AccessContext, SourceSecurityPolicy
-from recall.semantic_graph import RELATION_KINDS
+from recall.index_graph import RELATION_KINDS
 from recall.trust import is_trusted
 from recall.trust_policy import TrustPolicy
 from recall.types import TrustedResult
-from recall_mcp.reasoning_common import (
+from recall.application.reasoning_common import (
     _one_snapshot,
     _query_construction_anchors,
     _query_construction_evidence,
@@ -46,7 +46,7 @@ from recall_mcp.reasoning_common import (
     _same_generation,
     _with_store_identity,
 )
-from recall_mcp.retrieval import _Retrieval, _retrieve_trusted
+from recall.application.retrieval import _Retrieval, _retrieve_trusted
 
 
 def _expand_semantic_graph(
@@ -62,7 +62,7 @@ def _expand_semantic_graph(
     source: str | None = None,
 ) -> SemanticGraphExpansionResult:
     """Resolve graph expansion through `semantic_graph_cache`, read when called rather than imported."""
-    from recall_mcp import semantic_graph_cache
+    from recall.application import semantic_graph_cache
 
     return semantic_graph_cache._expand_semantic_graph(
         store,

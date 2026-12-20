@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from contextvars import ContextVar, Token
 from pathlib import Path
 
 
@@ -288,3 +289,23 @@ def tenant_retrieval_environment(values: Mapping[str, str], tenant: str | None) 
     if override is not None:
         resolved["RECALL_ATOMIC_RESCUE_MODE"] = override
     return resolved
+
+_RUNTIME_ENVIRONMENT: ContextVar[Mapping[str, str] | None] = ContextVar(
+    "recall_runtime_environment", default=None
+)
+
+
+def activate_runtime_environment(env: Mapping[str, str]) -> Token[Mapping[str, str] | None]:
+    """Bind the adapter's validated environment to the current execution context."""
+    return _RUNTIME_ENVIRONMENT.set(env)
+
+
+def reset_runtime_environment(token: Token[Mapping[str, str] | None]) -> None:
+    """Restore the environment previously bound to this execution context."""
+    _RUNTIME_ENVIRONMENT.reset(token)
+
+
+def runtime_environment() -> Mapping[str, str]:
+    """Return the bound environment or the process environment outside an adapter."""
+    env = _RUNTIME_ENVIRONMENT.get()
+    return os.environ if env is None else env

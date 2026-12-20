@@ -15,7 +15,7 @@ from mcp.types import ToolAnnotations
 from recall.declared_keys import subject_view
 from recall.provenance_controller import decision_ids
 from recall_mcp.auth import SCOPE_FACT_WRITE, SCOPE_READ
-from recall_mcp.provenance import apply_fact_memory, current_facts_memory, observe_fact_memory
+from recall.application.provenance import apply_fact_memory, current_facts_memory, observe_fact_memory
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import (
     _META_REQUIRED_SCOPE,

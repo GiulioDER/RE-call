@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from recall.graph_first import build_graph_first_candidates
 from recall.query_entity_resolution import resolve_query_entities
-from recall.semantic_graph import build_semantic_graph
+from recall.index_graph import build_semantic_graph
 from recall.types import Chunk
 
 

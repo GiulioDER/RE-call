@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 
 from recall.generation_store import GenerationStore
-from recall.semantic_graph import GraphReadiness
+from recall.index_graph import GraphReadiness
 
 
 class _Result:

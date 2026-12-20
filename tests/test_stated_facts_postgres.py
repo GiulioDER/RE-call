@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 
 from recall.store import PgVectorStore
-from recall_mcp.provenance import current_facts_memory
+from recall.application.provenance import current_facts_memory
 from tests.test_absent_memo_facts import _corpus
 from tests.test_lite_calibration import ContentWordEmbedder, _write_memos
 
@@ -537,7 +537,7 @@ def test_p16b_a_promote_after_the_first_lookup_keeps_the_supersession_of_the_rea
     `old.md`; corpus-v2, promoted right after the first name lookup of a read that began on v1,
     drops that edge. The read must answer v1's supersession: `old.md`'s value stays retired.
     `served_sources` is called directly, as a caller without `current_facts_memory`'s own outer
-    snapshot (`recall_mcp.provenance._read_generation`) would, so the pin under test is the one
+    snapshot (`recall.application.provenance._read_generation`) would, so the pin under test is the one
     inside `supersession()` and no outer pin masks it.
     Red by mutation of `served_sources` (recall/fact_retraction.py): `supersession()` without its
     `with pinned():` reads v2's graph and fails on "a promote mid-read brought a retired value
@@ -550,7 +550,7 @@ def test_p16b_a_promote_after_the_first_lookup_keeps_the_supersession_of_the_rea
     from recall.fact_retraction import served_sources
     from recall.generation_store import GenerationStore
     from recall.provenance_controller import current_fact_listing, listing_payload
-    from recall_mcp.provenance import _fact_backends
+    from recall.application.provenance import _fact_backends
 
     monkeypatch.setenv("RECALL_STATED_FACT_SOURCES", uri(manager, "memory"))
     v1 = {"memory/old.md": body([DOOR]), "memory/new.md": body(text="The door code changed.", supersedes="old.md")}

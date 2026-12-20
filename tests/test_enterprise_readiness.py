@@ -24,7 +24,7 @@ import pytest
 from recall.calibration import Calibration
 from recall.control_plane import ControlPlaneLedgerState, IndexGeneration, TenantRoute
 from recall.embeddings import EmbeddingProfile
-from recall.readiness import check_enterprise_readiness
+from recall.application.readiness import check_enterprise_readiness
 
 DIM = 8
 PROFILE_ID = "bge-small-asymmetric-v1"
@@ -439,7 +439,7 @@ def test_the_failure_assertions_here_can_actually_fail() -> None:
     that drops everything, which is what "the check silently stopped checking" looks like, and
     requires that a representative failure assertion notices.
     """
-    import recall.readiness as readiness
+    from recall.application import readiness
 
     real = readiness.check_enterprise_readiness
 
@@ -462,7 +462,7 @@ def test_the_failure_assertions_here_can_actually_fail() -> None:
 
 def check_enterprise_readiness_indirect(**kwargs):
     """Resolve through the module so the monkeypatch above is visible to the call."""
-    import recall.readiness as readiness
+    from recall.application import readiness
 
     return readiness.check_enterprise_readiness(
         kwargs.pop("store", _Store()),

@@ -2,7 +2,7 @@
 
 Each test names the finding it pins. No database: the PostgreSQL store and calibration repository
 are the fakes of `tests.test_atomic_rescue_default_on_cca`, and the forget tests drive
-`recall_mcp.lifecycle._forget_memory_unlocked` with a `GenerationStore` double. Red proof, against
+`recall.memory_lifecycle._forget_memory_unlocked` with a `GenerationStore` double. Red proof, against
 the pre-fix files at 307938837 (`cca_checks tautology verify`), is in the pull request.
 """
 
@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from recall import generation_repository
 from recall.atomic_rescue import (
     AtomicRescueArtifactError,
     clear_atomic_rescue_artifact_cache,
@@ -152,7 +153,7 @@ def _generation_store(read: list[list[str]]):  # noqa: ANN202
 @pytest.fixture
 def forget_without_a_root(monkeypatch):  # noqa: ANN001, ANN201
     """`_forget_memory_unlocked` on a `GenerationStore`, in a shell with no rescue settings."""
-    import recall_mcp.lifecycle as lifecycle
+    import recall.memory_lifecycle as lifecycle
 
     for name in (MODE_ENV, MODE_BY_TENANT_ENV, ROOT_ENV):
         monkeypatch.delenv(name, raising=False)
@@ -185,10 +186,9 @@ def test_a_build_records_the_root_it_builds_under(corpus: _Corpus, tmp_path: Pat
     writes anything under it (the view store first, review BUG-001), and a build that finds its
     artifact in force records it too, since one built before the record existed has none (BUG-004).
     """
-    import recall.generations as generations
     from recall.generation_rescue import build_artifact
 
-    real = generations.GenerationManager
+    real = generation_repository.GenerationRepository
     stores_at_record: list[bool] = []
 
     class _Spy(real):  # type: ignore[misc, valid-type]
@@ -196,7 +196,7 @@ def test_a_build_records_the_root_it_builds_under(corpus: _Corpus, tmp_path: Pat
             stores_at_record.append((Path(root) / "micro-views.sqlite").exists())
             super().record_rescue_root(generation_id, root)
 
-    monkeypatch.setattr(generations, "GenerationManager", _Spy)
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _Spy)
     embedder = _CarryEmbedder()
 
     assert build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path).startswith("built for gen_1")
@@ -213,10 +213,9 @@ def test_a_postgres_forget_of_a_tenant_with_no_rescue_says_and_reads_nothing_of_
     rescue, yet every forget appended a note about one. Invariant: no note, no read of the
     forgotten texts beyond the embedding cache's, and no listing of the generations.
     """
-    import recall.generations as generations
 
     listed: list[str] = []
-    monkeypatch.setattr(generations, "GenerationManager", _manager(set(), listed))
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _manager(set(), listed))
     read: list[list[str]] = []
 
     result = forget_without_a_root._forget_memory_unlocked(
@@ -236,7 +235,6 @@ def test_a_postgres_forget_without_the_root_erases_under_the_recorded_one(
     writes it to the project `.env` and the server blocks only) left the forgotten text's views
     and the artifact naming its source. Invariant: both are erased under the root a build recorded.
     """
-    import recall.generations as generations
     from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
 
     root = tmp_path / "atomic"
@@ -244,7 +242,7 @@ def test_a_postgres_forget_without_the_root_erases_under_the_recorded_one(
     with AtomicViewStore(root / "micro-views.sqlite") as views:
         views.put("profile", chunk_view_digest("the forgotten memo's text"), [[1.0, 0.0, 0.0, 0.0]])
         views.commit()
-    monkeypatch.setattr(generations, "GenerationManager", _manager({str(root)}, []))
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _manager({str(root)}, []))
 
     result = forget_without_a_root._forget_memory_unlocked(
         _generation_store([]), ["a.md"], erase_memo_requests=False
@@ -261,10 +259,9 @@ def test_a_postgres_forget_names_a_recorded_root_it_cannot_reach(forget_without_
     container), nothing there is erased and a re-run finds no rows. Invariant: the note names it.
     See red_proofs.toml#forget-loses-the-recorded-root-notice.
     """
-    import recall.generations as generations
 
     elsewhere = str(tmp_path / "on-another-host")
-    monkeypatch.setattr(generations, "GenerationManager", _manager({elsewhere}, []))
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _manager({elsewhere}, []))
 
     result = forget_without_a_root._forget_memory_unlocked(
         _generation_store([]), ["memo.md"], erase_memo_requests=False
@@ -279,7 +276,7 @@ def test_a_wizard_rerun_builds_under_the_mode_it_registers(tmp_path: Path, monke
     holds the previous run's RECALL_ATOMIC_RESCUE_MODE_BY_TENANT from `.env`; `t:shadow` there made
     an active run build nothing. Invariant: the builder resolves the mode this run registers.
     """
-    import recall.generation_rescue as rescue
+    from recall.application import generation_artifacts as rescue
     from recall.lite.atomic import rescue_active
     from recall.wizard.headless import _RealServices
 
@@ -361,7 +358,6 @@ def test_forget_roots_never_probes_a_network_root_from_the_record(tmp_path: Path
     Windows a UNC root opens a connection to the host it names. Invariant: UNC and device roots
     are reported unreachable without any filesystem call on them.
     """
-    import recall.generations as generations
     from recall.generation_rescue import forget_roots
 
     forged = {"//attacker/share", "\\\\attacker\\share", "\\\\?\\C:\\atomic"}
@@ -374,7 +370,7 @@ def test_forget_roots_never_probes_a_network_root_from_the_record(tmp_path: Path
             return _real(self, *args, **kwargs)
 
         monkeypatch.setattr(Path, name, spy)
-    monkeypatch.setattr(generations, "GenerationManager", _manager(forged, []))
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _manager(forged, []))
 
     usable, unreachable, unread = forget_roots("postgresql://x", "t", env={})
 
@@ -407,7 +403,6 @@ def test_an_unreadable_record_still_erases_under_the_configured_root(tmp_path: P
     so a forget that always erased under RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT erased nothing.
     Invariant: the configured root is returned, with the record flagged unread.
     """
-    import recall.generations as generations
     from recall.generation_rescue import forget_roots
 
     def unreadable(*args: object, **kwargs: object) -> SimpleNamespace:
@@ -416,7 +411,7 @@ def test_an_unreadable_record_still_erases_under_the_configured_root(tmp_path: P
 
         return SimpleNamespace(rescue_roots=fail)
 
-    monkeypatch.setattr(generations, "GenerationManager", unreadable)
+    monkeypatch.setattr(generation_repository, "GenerationRepository", unreadable)
 
     assert forget_roots("postgresql://x", "t", env={ROOT_ENV: str(tmp_path)}) == ([tmp_path], [], True)
 
@@ -426,11 +421,10 @@ def test_a_recorded_root_left_empty_here_is_not_reported(forget_without_a_root, 
     reported unreachable on every later forget, and an audit row cannot be retired. Invariant: a
     recorded root that is a directory here without the view store holds nothing and is not named.
     """
-    import recall.generations as generations
 
     emptied = tmp_path / "atomic"
     emptied.mkdir()
-    monkeypatch.setattr(generations, "GenerationManager", _manager({str(emptied)}, []))
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _manager({str(emptied)}, []))
 
     result = forget_without_a_root._forget_memory_unlocked(
         _generation_store([]), ["memo.md"], erase_memo_requests=False
@@ -444,8 +438,7 @@ def test_a_root_whose_erasure_fails_does_not_stop_the_others(forget_without_a_ro
     the counts with a warning that named only the variable. Invariant: the other roots are erased
     and the failing one is named.
     """
-    import recall.generation_rescue as rescue
-    import recall.generations as generations
+    import recall.generation_rescue_store as rescue
     from recall.atomic_view_store import AtomicViewStore
 
     roots = [tmp_path / "a-fails", tmp_path / "b-erased"]
@@ -461,7 +454,7 @@ def test_a_root_whose_erasure_fails_does_not_stop_the_others(forget_without_a_ro
         return real(generation_ids, texts, sources, env=env)
 
     monkeypatch.setattr(rescue, "erase_forgotten", erase)
-    monkeypatch.setattr(generations, "GenerationManager", _manager({str(root) for root in roots}, []))
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _manager({str(root) for root in roots}, []))
 
     result = forget_without_a_root._forget_memory_unlocked(
         _generation_store([]), ["a.md"], erase_memo_requests=False
@@ -500,8 +493,7 @@ def test_dat_001_forget_reports_failed_stage_removal_and_continues(
     forget_without_a_root, monkeypatch, tmp_path: Path,
 ) -> None:
     """Red on 31e6841d plus prior local fixes: public forget omitted the failed-root warning."""
-    import recall.atomic_rescue as atomic
-    import recall.generations as generations
+    import recall.atomic_artifact as atomic
 
     failing_root, other_root = tmp_path / "a-fails", tmp_path / "b-erased"
     stage_name = ".gen_1.cal_1.0123456789abcdef"
@@ -515,7 +507,7 @@ def test_dat_001_forget_reports_failed_stage_removal_and_continues(
             remove(path, *args, **kwargs)
 
     monkeypatch.setattr(atomic.shutil, "rmtree", remove_unless_blocked)
-    monkeypatch.setattr(generations, "GenerationManager", _manager({str(failing_root), str(other_root)}, []))
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _manager({str(failing_root), str(other_root)}, []))
     result = forget_without_a_root._forget_memory_unlocked(
         _generation_store([]), ["a.md"], erase_memo_requests=False,
     )
@@ -530,7 +522,6 @@ def test_dat_001_forget_refreshes_roots_after_committed_deletion(
     forget_without_a_root, monkeypatch, tmp_path: Path, partial: bool,
 ) -> None:
     """Red on 31e6841d: only the root list read before deletion was used for stage cleanup."""
-    import recall.generations as generations
 
     recorded: set[str] = set()
     stage = tmp_path / "writer-root" / ".gen_1.cal_1.0123456789abcdef"
@@ -545,7 +536,7 @@ def test_dat_001_forget_refreshes_roots_after_committed_deletion(
             raise RuntimeError("synthetic failure after committed deletion")
         return count
 
-    monkeypatch.setattr(generations, "GenerationManager", _manager(recorded, []))
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _manager(recorded, []))
     monkeypatch.setattr(store, "delete_sources", delete_with_new_root)
     if partial:
         with pytest.raises(RuntimeError, match="after committed deletion"):
@@ -566,7 +557,7 @@ def test_a_postgres_forget_without_the_root_finds_it_in_the_audit_trail(rescue_t
     """
     from recall.generation_rescue import build_artifact
     from recall.generation_store import GenerationStore
-    from recall_mcp.lifecycle import forget_memory
+    from recall.memory_lifecycle import forget_memory
     from tests.test_generation_rescue import _certified_ready
 
     tenant, manager = rescue_tenant
@@ -587,7 +578,6 @@ def test_a_root_the_forget_may_not_read_is_reported_not_raised(tmp_path: Path, m
     reads the roots before it deletes anything, so one unreadable root refused every forget of the
     tenant. Invariant: such a root, recorded or configured, is reported unreachable.
     """
-    import recall.generations as generations
     from recall.generation_rescue import forget_roots
 
     locked_recorded, locked_configured = tmp_path / "recorded", tmp_path / "configured"
@@ -599,7 +589,7 @@ def test_a_root_the_forget_may_not_read_is_reported_not_raised(tmp_path: Path, m
         return real(self)
 
     monkeypatch.setattr(Path, "is_dir", is_dir)
-    monkeypatch.setattr(generations, "GenerationManager", _manager({str(locked_recorded)}, []))
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _manager({str(locked_recorded)}, []))
 
     usable, unreachable, unread = forget_roots("postgresql://x", "t", env={ROOT_ENV: str(locked_configured)})
 
@@ -613,11 +603,10 @@ def test_a_recorded_root_without_its_view_store_still_has_its_artifacts_erased(
     generation folders still held the forgotten chunks' vectors. Invariant: the artifact naming the
     forgotten source is removed there.
     """
-    import recall.generations as generations
 
     root = tmp_path / "atomic"
     _publish(root / "gen_1", "cal_1")  # names a.md; no micro-views.sqlite
-    monkeypatch.setattr(generations, "GenerationManager", _manager({str(root)}, []))
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _manager({str(root)}, []))
 
     result = forget_without_a_root._forget_memory_unlocked(
         _generation_store([]), ["a.md"], erase_memo_requests=False

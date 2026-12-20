@@ -22,7 +22,7 @@ from urllib.parse import urlencode
 import pytest
 
 from recall.dashboard import db as dbq
-from recall.dashboard import edit
+from recall.application import memo_edit as edit
 from recall.dashboard.activity import recent_activity
 from recall.dashboard.db import DashboardDB
 from recall.dashboard.server import DashboardApp

@@ -8,7 +8,7 @@ from recall.lineage import store_generation_id
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.store import resolve_supersession_candidates
 from recall.types import Chunk
-from recall_mcp.lifecycle import current_state_memory
+from recall.memory_lifecycle import current_state_memory
 
 
 NOW = datetime(2026, 8, 24, tzinfo=UTC)
@@ -395,16 +395,16 @@ def test_current_state_hands_the_dependency_build_a_utc_known_as_of(monkeypatch)
     """
     from datetime import timedelta, timezone
 
-    import recall.current_state as current_state
+    from recall import authored_projection
 
     received = []
-    build = current_state.build_dependency_projection
+    build = authored_projection.build_dependency_projection
 
     def recorded(*args, **kwargs):
         received.append(kwargs["known_as_of"])
         return build(*args, **kwargs)
 
-    monkeypatch.setattr(current_state, "build_dependency_projection", recorded)
+    monkeypatch.setattr(authored_projection, "build_dependency_projection", recorded)
     store = Store([])
     store.iter_chunks_with_times = lambda: iter([(Chunk("a", "a.md", "text", {"file": "a.md"}), NOW)])
     known = NOW.astimezone(timezone(timedelta(hours=2)))
@@ -423,6 +423,7 @@ def test_current_state_keys_its_records_by_the_dependency_projections_file_rule(
     """
     import recall.current_state as current_state
     import recall.dependency_invalidation as dependency_invalidation
+    from recall import authored_projection
 
     owner_rule = dependency_invalidation.source_file
 
@@ -430,7 +431,8 @@ def test_current_state_keys_its_records_by_the_dependency_projections_file_rule(
         return "corpus/" + owner_rule(chunk)
 
     monkeypatch.setattr(dependency_invalidation, "source_file", prefixed)
-    monkeypatch.setattr(current_state, "source_file", prefixed, raising=False)
+    monkeypatch.setattr(current_state, "source_file", prefixed)
+    monkeypatch.setattr(authored_projection, "source_file", prefixed)
     prerequisite = {"file": "prereq.md", "valid_until": "2026-08-01"}
     dependent = {"file": "dependent.md", "recall_graph": {"depends_on": ["corpus/prereq.md"]}}
     store = Store(

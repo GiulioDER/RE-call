@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from recall import supersession_proposals
+from recall.application import supersession_proposals
 from recall.lite import LiteStore
 from recall.security_policy import SOURCE_POLICY_ENV
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # pytest registers the autouse fixture by import

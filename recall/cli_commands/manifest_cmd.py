@@ -7,7 +7,7 @@ import hashlib
 import os
 from pathlib import Path
 
-from recall.lint import DEFAULT_GLOB
+from recall.index_discovery import DEFAULT_MEMO_GLOB as DEFAULT_GLOB
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -53,7 +53,7 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
     if args.manifest_cmd == "inventory":
         # Handled before anything tenant- or reader-shaped is built. An inventory describes a
         # directory and belongs to no tenant yet; `create` is where a tenant is attached.
-        from recall.wizard.inventory import write_inventory
+        from recall.corpus_inventory import write_inventory
 
         try:
             report = write_inventory(args.path, args.output, args.glob)

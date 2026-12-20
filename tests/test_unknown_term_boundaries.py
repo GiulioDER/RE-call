@@ -21,9 +21,10 @@ from recall.scope import Scope
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.trust_policy import TrustPolicy
 from recall.types import Chunk
-from recall_mcp import reasoning_diagnostics, retrieval, service
-from recall_mcp.models import EvidenceResult, SearchResult
-from recall_mcp.retrieval import evidence_memory, search_memory
+from recall.application import reasoning_diagnostics, retrieval
+from recall_mcp import service
+from recall.application.models import EvidenceResult, SearchResult
+from recall.application.retrieval import evidence_memory, search_memory
 from recall_mcp.settings import ENVIRONMENT_SCHEMA
 from tests.conftest import dev_search
 from tests.test_source_conditioning import _artifact, _item, _trusted_result

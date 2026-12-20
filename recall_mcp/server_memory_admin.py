@@ -28,7 +28,7 @@ from recall.observability import METRICS
 from recall.store import PgVectorStore
 from recall_mcp.assistant import WITHDRAW_DESCRIPTION, AssistantMemos, memo_ref
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ
-from recall_mcp.lifecycle import (
+from recall.memory_lifecycle import (
     defer_lite_erasure_upkeep,
     ErasureLockBusy,
     ErasurePreflightRefused,
@@ -38,7 +38,7 @@ from recall_mcp.lifecycle import (
     memory_stats,
     resolve_served_reference,
 )
-from recall_mcp.models import ForgetResult, WithdrawResult
+from recall.application.models import ForgetResult, WithdrawResult
 from recall_mcp.stores import StoreRegistry
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar

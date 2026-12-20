@@ -172,7 +172,7 @@ def test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake(tmp_path: 
     a state, not a decision. Withdrawing `x.md`, which now names /B/x.md alone, must not read /A's
     old forget record as this erasure's evidence, so GATE stays current.
     """
-    from recall_mcp.lifecycle import forget_memory, withdraw_memory
+    from recall.memory_lifecycle import forget_memory, withdraw_memory
     from tests.test_fact_retraction import DIM, current
     from tests.test_fact_retraction_hunt_cca import _apply as apply_door
     from tests.test_fact_retraction_hunt_cca import _prune, _two_roots

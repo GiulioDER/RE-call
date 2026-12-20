@@ -31,7 +31,7 @@ the `secure_delete = ON` of `recall.atomic_view_store.AtomicViewStore.erase_dige
 survive"; the `rmtree` loop of `recall.lite.atomic.erase_forgotten` removed fails the turned-off
 case at "an artifact built with the memo is left" and the parametrized cases at their no-WARNING
 assertion, since the left-behind check then raises; `rescue_views_erased = -1` in the `except` of
-`recall_mcp.lifecycle._forget_memory_unlocked` replaced by `pass` fails the reporting test.
+`recall.memory_lifecycle._forget_memory_unlocked` replaced by `pass` fails the reporting test.
 `::test_a_build_overtaken_by_a_forget_does_not_keep_the_forgotten_views` was added after the rest
 (from an automated review): with the `erase_digests(stale)` block of
 `recall.lite.atomic.ensure_rescue_artifact` removed it fails at "the forgotten memo's views are
@@ -68,7 +68,7 @@ from recall.atomic_rescue import clear_atomic_rescue_artifact_cache
 from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
 from recall.lite import LiteStore
 from recall.lite.atomic import VIEW_STORE_NAME, ensure_rescue_artifact
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.test_lite_atomic_rescue import _certified, _env
 
 ROOT_ENV = "RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT"
@@ -218,7 +218,7 @@ def test_a_rescue_erasure_error_reaches_the_client_as_its_type_only(
     since #1379; the log keeps the text.
 
     Red proof (2026-11-18, test host): against the pre-fix `rescue_failure = str(exc)` in
-    `recall_mcp.lifecycle._forget_memory_unlocked` it failed with "the client was told the rescue
+    `recall.memory_lifecycle._forget_memory_unlocked` it failed with "the client was told the rescue
     error's text".
     """
     store, root, source, _texts = _built(tmp_path)

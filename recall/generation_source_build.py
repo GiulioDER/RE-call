@@ -21,7 +21,7 @@ from recall.cache import (
     text_digest,
 )
 from recall.document import parse_document
-from recall.derived_block import has_legacy_derived_block
+from recall.derived_fences import has_legacy_derived_block
 from recall.records import admit_record
 from recall.rule_scope import RULE_SCOPE_KEY, SCOPE_KEY, admit_rule_scope
 from recall.embedding_registry import CONTEXT_POLICY_VERSION, context_version_for
@@ -58,7 +58,8 @@ from recall.lineage import (
     canonical_json,
     canonical_sha256,
 )
-from recall.manifest import ManifestObjectV1, ObjectReader, VerifiedObject
+from recall.manifest_types import ManifestObjectV1
+from recall.object_readers import ObjectReader, VerifiedObject
 from recall.observability import get_logger
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.types import Chunk
@@ -271,7 +272,7 @@ def manifest_relative_paths(
     """Name manifest sources relative to a fixed local root or the manifest's common directory."""
     if local_root is not None:
         from recall.confinement import within
-        from recall.manifest import local_path_for
+        from recall.object_access import local_path_for
 
         root = local_root.resolve()
         paths: dict[str, str] = {}

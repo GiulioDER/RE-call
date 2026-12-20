@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from recall import db_constants
 from recall.dashboard import db as dbq
-from recall.dashboard import review
+from recall.application import memo_review as review
 from recall.frontmatter import encodable_name
 from recall.dashboard.activity_health_pages import ActivityHealthPagesMixin
 from recall.dashboard.activity_health_pages import MAX_ISSUES_LISTED  # noqa: F401  # re-exported: public names of this module

@@ -20,7 +20,7 @@ from unittest.mock import Mock
 import pytest
 from PIL import Image
 
-from recall import images
+from recall import image_evidence, images
 from recall.cli_commands import image_cmd
 from recall.embeddings import HashingEmbedder
 from recall.images import ImageMemory, remember_images
@@ -160,10 +160,10 @@ def test_an_object_root_that_is_not_a_local_directory_is_refused(
 
     Red proof: red_proofs.toml#image-root-scheme-unchecked.
     """
-    admit = Mock(wraps=images._admit)
-    monkeypatch.setattr(images, "_admit", admit)
+    admit = Mock(wraps=image_evidence._admit)
+    monkeypatch.setattr(image_evidence, "_admit", admit)
     attempted: list[object] = []
-    monkeypatch.setattr("recall.images._write_original", lambda *a: attempted.append(a))
+    monkeypatch.setattr("recall.image_evidence._write_original", lambda *a: attempted.append(a))
     store = _Store()
     memory = ImageMemory(payload=_png(), media_type="image/png", source="a.png")
 
@@ -400,7 +400,7 @@ def test_image_admission_checks_file_and_batch_budgets(tmp_path: Path, monkeypat
     assert isinstance(error.value, MediaBudgetExceeded)
 
     payload = _png()
-    monkeypatch.setattr(images, "MAX_IMAGE_BATCH_BYTES", len(payload) * 2 - 1, raising=False)
+    monkeypatch.setattr(image_evidence, "MAX_IMAGE_BATCH_BYTES", len(payload) * 2 - 1)
     with pytest.raises(MediaBudgetExceeded, match="batch"):
         remember_images(store, embedder, [
             ImageMemory(payload, "image/png", "a.png"), ImageMemory(payload, "image/png", "b.png"),
@@ -421,7 +421,7 @@ def test_file_uri_authority_is_preserved_in_object_root_conversion(
         conversions.append(uri)
         return converted_root
 
-    monkeypatch.setattr(images, "local_path_for", convert, raising=False)
+    monkeypatch.setattr(image_evidence, "local_path_for", convert)
     store, payload = _Store(), _png()
     remember_images(store, _Embedder(), [ImageMemory(payload, "image/png", "photo.png")], object_root=root)
 

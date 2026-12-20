@@ -37,7 +37,7 @@ import pytest
 from recall.generation_types import NoActiveGeneration
 from recall.observability import METRICS
 from recall.security_policy import AccessContext, SourceSecurityPolicy
-from recall_mcp.retrieval import _retrieve_trusted
+from recall.application.retrieval import _retrieve_trusted
 
 
 class _PromotingStore:

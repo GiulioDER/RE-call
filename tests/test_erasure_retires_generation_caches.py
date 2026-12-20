@@ -29,7 +29,7 @@ The end-to-end form against a real database is
 
 from __future__ import annotations
 
-from recall_mcp import graph_projection as _s5b_graph_projection
+from recall.application import graph_projection as _s5b_graph_projection
 
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -39,7 +39,7 @@ import pytest
 import recall_mcp.service as service
 from recall.generation_store import GenerationStore
 from recall.reasoning_graph import build_reasoning_graph
-from recall.semantic_graph import GraphReadiness, SemanticGraphProjection
+from recall.index_graph import GraphReadiness, SemanticGraphProjection
 from recall_mcp.service import reasoning_projection
 
 

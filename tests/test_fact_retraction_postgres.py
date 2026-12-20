@@ -29,7 +29,7 @@ from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import DecisionCode, FactApplicationRequest, ProvenanceController
 from recall.store import PgVectorStore
 from recall.types import AtomicFact, Chunk
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
 

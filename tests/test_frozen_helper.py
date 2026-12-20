@@ -13,7 +13,7 @@ from types import MappingProxyType
 from recall._frozen import freeze_value
 from recall.reasoning_graph_model import _freeze_projection_value
 from recall.reasoning_proposals.types import _freeze_value
-from recall.semantic_graph import _freeze
+from recall.index_graph import _freeze
 
 
 def test_all_three_import_paths_are_the_same_function_object() -> None:

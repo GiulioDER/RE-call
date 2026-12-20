@@ -23,6 +23,7 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
 from recall.lite import LiteStore, LiteStoreError, is_lite_dsn
+from recall.schema_target import schema_cli_dsn
 from recall.store import DEFAULT_TABLE, DEFAULT_TENANT, PgVectorStore
 
 if TYPE_CHECKING:
@@ -94,8 +95,6 @@ def lite_command_refusal(args: Namespace) -> str | None:
         dsn = getattr(args, "existing_dsn", None)
         source = "--existing-dsn names"
     elif command == "schema":
-        from recall.cli_commands.schema_cmd import schema_cli_dsn
-
         dsn = schema_cli_dsn(args)
         if dsn is None and getattr(args, "schema_cmd", None) == "compact":
             dsn = getattr(args, "dsn", None)

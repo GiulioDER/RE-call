@@ -25,7 +25,7 @@ restored and green:
 - M2 (V1) `LiteStore.indexed_via_for` returning {}: the same assertion.
 - M3 (V3) `recall_mcp.indexing._index_memory_unlocked` passing `recall_index` for an ingest: the
   upload's hit asserted `recall_ingest`.
-- M4 (V3) `recall_mcp.retrieval._search_hit_model` dropping the field: the memo's hit asserted
+- M4 (V3) `recall.application.retrieval._search_hit_model` dropping the field: the memo's hit asserted
   `recall_index`.
 - M5 (V4) `recall.dashboard.lite_db.corpus_graph` without the ninth column: nodes read None.
 - M6 (V2) `_stamp_indexed_via` stamping a default when the run has no channel: plain.md read

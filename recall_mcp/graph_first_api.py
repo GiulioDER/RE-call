@@ -14,16 +14,16 @@ from recall.graph_first import (
     build_graph_first_candidates,
 )
 from recall.reasoning_expansion import merge_trusted_results, validate_expansion_binding
-from recall.semantic_graph import SemanticGraphProjection
+from recall.index_graph import SemanticGraphProjection
 from recall.trust import is_trusted
 from recall.trust_policy import TrustPolicy
 from recall.types import TrustedResult
-from recall_mcp.graph_projection import (
+from recall.application.graph_projection import (
     _combined_graph_policy_fingerprint,
     _store_graph,
     _validate_security_context,
 )
-from recall_mcp.reasoning_common import (
+from recall.application.reasoning_common import (
     _one_snapshot,
     _query_construction_generation,
     _query_construction_retrieval,
@@ -31,7 +31,7 @@ from recall_mcp.reasoning_common import (
     _same_generation,
     _with_store_identity,
 )
-from recall_mcp.retrieval import _Retrieval, _retrieve_trusted
+from recall.application.retrieval import _Retrieval, _retrieve_trusted
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
@@ -48,7 +48,7 @@ def _cached_semantic_graph(
     policy_fingerprint: str | None,
 ) -> SemanticGraphProjection | None:
     """Resolve the semantic graph cache lazily, keeping module loading acyclic."""
-    from recall_mcp import semantic_graph_cache
+    from recall.application import semantic_graph_cache
 
     return semantic_graph_cache._cached_semantic_graph(store, generation_id, readiness, policy_fingerprint)
 

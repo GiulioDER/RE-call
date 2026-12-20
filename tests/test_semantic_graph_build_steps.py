@@ -13,8 +13,8 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
-from recall.semantic_graph import SEMANTIC_GRAPH_SCHEMA_VERSION, build_semantic_graph
-from recall.semantic_graph._model import SemanticGraphProjection
+from recall.index_graph import SEMANTIC_GRAPH_SCHEMA_VERSION, build_semantic_graph
+from recall.index_graph._model import SemanticGraphProjection
 from recall.types import Chunk
 
 _DEP_FRONTMATTER = {

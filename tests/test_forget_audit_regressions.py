@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlite3
 from recall.lite import LiteStore
 from recall.lite.facts import LiteFactLedger
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.test_fact_retraction import remember, apply, current, DOOR
 from tests.fact_fixtures import NOW
 
@@ -29,7 +29,7 @@ def test_dat001_two_prepared_forgets_retract_the_last_support(make_store):
     """
     from uuid import uuid4
     from recall.fact_ledger import PostgresFactLedger
-    from recall_mcp.lifecycle import _forget_retractions
+    from recall.memory_lifecycle import _forget_retractions
     from recall.provenance_cards import PostgresEvidenceCardStore
     from tests.conftest import TEST_DSN
     from tests.test_fact_retraction_postgres import _pg, _remember, _apply

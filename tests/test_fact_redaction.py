@@ -84,7 +84,7 @@ from recall.provenance_controller import (
 )
 from recall.store import PgVectorStore
 from recall.types import AtomicFact, Chunk, is_redaction_marker
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
 

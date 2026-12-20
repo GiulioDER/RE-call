@@ -14,7 +14,7 @@ import pytest
 
 import recall_agent.memory as memory_mod
 from recall_agent import RecallAgentMemory
-from recall_mcp.factories import make_embedder
+from recall.model_factories import make_embedder
 from recall_mcp.indexing import IndexPreflightError
 from tests.conftest import requires_db
 

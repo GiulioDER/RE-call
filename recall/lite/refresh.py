@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from recall.lite.store import LiteStore
     from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
-    from recall.supersession_proposals import SupersessionProposal
+    from recall.application.supersession_proposals import SupersessionProposal
 
 __all__ = [
     "CheckReport",
@@ -408,7 +408,7 @@ class RefreshReport:
         if self.stated:
             lines.append(self.stated)
         if self._proposals:
-            from recall.supersession_proposals import render
+            from recall.application.supersession_proposals import render
 
             lines.append(
                 f"supersedes?  {len(self._proposals)} new memo(s) may replace an older one; "
@@ -1019,7 +1019,7 @@ def _upgrade_proposal_sidecars(roots: set[Path], report: RefreshReport) -> list[
 
 def _propose(store: LiteStore, report: RefreshReport, added: set[str], root: Path) -> None:
     """Queue proposals for the sources committed by this refresh, before optional upkeep."""
-    from recall.supersession_proposals import propose
+    from recall.application.supersession_proposals import propose
 
     if not added:
         return

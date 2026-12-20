@@ -219,7 +219,7 @@ class _Embedder:
 
 
 def _retrieve(pool: list[ScoredChunk], *, env: dict[str, str], k: int, paged: bool):
-    from recall_mcp.retrieval import _retrieve_trusted
+    from recall.application.retrieval import _retrieve_trusted
 
     fake = _FakeSearch(pool)
     retrieval = _retrieve_trusted(
@@ -328,7 +328,7 @@ def test_the_decision_is_in_the_explanation(service_pool) -> None:
 
 def test_a_caller_supplied_retriever_sees_the_old_call_while_the_switch_is_off() -> None:
     """The keyword is passed only when paged depth applies, so existing doubles keep working."""
-    from recall_mcp.retrieval import evidence_memory
+    from recall.application.retrieval import evidence_memory
 
     calls: list[tuple[tuple, dict]] = []
 
@@ -420,7 +420,7 @@ def test_the_ledger_records_the_depth_served(kinds, served) -> None:
     Red proof: never wrapping the ledger (`if ledger is not None and widened and False`) records
     the retrieval depth; fails the memo row at `== served` with 20.
     """
-    from recall_mcp.retrieval import _retrieve_trusted
+    from recall.application.retrieval import _retrieve_trusted
 
     store = _AuditStore()
     fake = _LedgerSearch(_pool(kinds))
@@ -443,7 +443,7 @@ def test_an_unreadable_served_depth_never_fails_the_witness() -> None:
     Red proof: `_ServedDepthLedger._k` returning `self._served_k()` without its try; the error
     escapes and fails at the outcome equality.
     """
-    from recall_mcp.retrieval import _ServedDepthLedger
+    from recall.application.retrieval import _ServedDepthLedger
 
     def unreadable() -> int:
         raise RuntimeError("depth unavailable")
@@ -467,7 +467,7 @@ def test_a_refusal_before_the_decision_records_the_standard_depth() -> None:
     handed); fails at `== 5` with 20.
     """
     from recall.trust_policy import TrustFailureCode, TrustRefusal
-    from recall_mcp.retrieval import _retrieve_trusted
+    from recall.application.retrieval import _retrieve_trusted
 
     seen_k: list[int] = []
 
@@ -552,15 +552,15 @@ def test_the_mcp_tool_forwards_an_unset_k_as_none(monkeypatch) -> None:
 
 
 def test_the_switch_reaches_the_retrieval_module_path() -> None:
-    """The path the MCP server and the Agent SDK call: `recall_mcp.retrieval.evidence_memory`
-    over the real `recall_mcp.retrieval._retrieve_trusted`, with only `trusted_search` faked.
+    """The path the MCP server and the Agent SDK call: `recall.application.retrieval.evidence_memory`
+    over the real `recall.application.retrieval._retrieve_trusted`, with only `trusted_search` faked.
 
-    Red proof: `paged = False` in `recall_mcp.retrieval.evidence_memory`; fails at the first
+    Red proof: `paged = False` in `recall.application.retrieval.evidence_memory`; fails at the first
     `== 20` with 5.
     """
     import functools
 
-    from recall_mcp import retrieval
+    from recall.application import retrieval
 
     def run(kinds: list[str], **kwargs):  # type: ignore[no-untyped-def]
         retrieve = functools.partial(
@@ -604,7 +604,7 @@ def test_the_paged_depth_is_bounded_by_the_search_maximum(monkeypatch) -> None:
     Red proof: `wide_k = max(standard_k, profile.paged_k)` without the `MAX_SEARCH_K` bound;
     fails at `fake.ks == [50]` with [60].
     """
-    from recall_mcp import trusted_retrieval
+    from recall.application import trusted_retrieval
 
     wide = RetrievalProfile("legacy", 100, 5, False, 100, paged_returned_k=60)
     monkeypatch.setattr(trusted_retrieval, "resolve_retrieval_profile", lambda _env: wide)
@@ -704,7 +704,8 @@ def test_sdk_paged_depth_uses_its_captured_environment(
     import json
 
     from recall_agent import memory as agent
-    from recall_mcp import retrieval, trusted_retrieval
+    from recall.application import trusted_retrieval
+    from recall.application import retrieval
 
     ambient = {"RECALL_PAGED_EVIDENCE": ambient_mode}
     monkeypatch.setattr(retrieval, "runtime_environment", lambda: ambient)

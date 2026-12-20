@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from recall.generations import NoActiveGeneration, UnsafePromotion
-import recall.generation_build as generation_build
+from recall.application import generation_build
 import recall_mcp.desktop_ingest as ingest
 
 

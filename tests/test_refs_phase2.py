@@ -18,7 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from recall.dashboard import edit, review
+from recall.application import memo_edit as edit
+from recall.application import memo_review as review
 from recall.fix import apply_proposal, propose_fixes
 from recall.frontmatter import add_supersedes_target
 from recall.lint import lint_corpus

@@ -105,7 +105,7 @@ class TestLocalObjectReader:
         entry = ManifestObjectV1(uri, digest, "text/markdown", size, digest)
         manifest = IndexManifestV1("tenant", "version", (entry,))
         monkeypatch.setattr(
-            "recall.manifest.extract_document",
+            "recall.manifest_readers.extract_document",
             lambda *args, **kwargs: pytest.fail("manifest verification must not parse documents"),
         )
 
@@ -308,14 +308,15 @@ class TestPercentEncodingRoundTrip:
         of the two exception types this reader declares, so it would propagate untyped through
         `verify()` and `generation build`, past every caller written to handle manifest problems.
         """
-        import recall.manifest as manifest_module
         from recall.manifest import LocalObjectReader, ObjectNotAllowed
 
         # `_unc_supported`, NOT `os.name`. Patching `os.name` directly makes `pathlib` pick
         # `PosixPath` on a Windows host and every subsequent path operation raises
         # `UnsupportedOperation`, including the reader's own `roots` resolution — the test then
         # fails for a reason unrelated to what it is testing.
-        monkeypatch.setattr(manifest_module, "_unc_supported", lambda: False)
+        from recall import object_access
+
+        monkeypatch.setattr(object_access, "_unc_supported", lambda: False)
         entry = ManifestObjectV1(
             uri="file://nas1/share/docs/alpha.md",
             version_id="a" * 64,

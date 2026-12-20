@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-from recall_mcp import graph_projection as _s5b_graph_projection
-from recall_mcp import reasoning_engine as _s5b_reasoning_engine
-from recall_mcp import retrieval as _s5b_retrieval
+from recall.application import graph_projection as _s5b_graph_projection
+from recall.application import reasoning_engine as _s5b_reasoning_engine
+from recall.application import retrieval as _s5b_retrieval
 
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from recall.graph_first import MAX_GRAPH_FIRST_CANDIDATES
-from recall.semantic_graph import build_semantic_graph
+from recall.index_graph import build_semantic_graph
 from recall.reasoning_graph import build_reasoning_graph
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.trust_policy import TrustPolicy

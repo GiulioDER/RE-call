@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from recall_mcp import factories as _s5b_factories
-from recall_mcp import reasoning_diagnostics as _s5b_reasoning_diagnostics
+from recall import model_factories as _s5b_factories
+from recall.application import reasoning_diagnostics as _s5b_reasoning_diagnostics
 
 from datetime import UTC, datetime, timedelta
 

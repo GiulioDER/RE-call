@@ -13,7 +13,7 @@ from recall.profiles import resolve_retrieval_profile
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.timing import TimedEmbedder
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
-from recall_mcp import retrieval, textual_evidence
+from recall.application import retrieval, textual_evidence
 
 
 def _exercise(

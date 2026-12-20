@@ -8,8 +8,9 @@ import time
 from types import SimpleNamespace
 
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
-from recall_mcp import retrieval, trusted_retrieval
-from recall_mcp.repair_rules import repair_rule_shadow_warnings, select_repair_rule
+from recall.application import trusted_retrieval
+from recall.application import retrieval
+from recall.application.repair_rules import repair_rule_shadow_warnings, select_repair_rule
 
 
 _QUERY = "Fix export manifest ordering"

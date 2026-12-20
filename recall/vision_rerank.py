@@ -21,11 +21,11 @@ from pathlib import Path
 from typing import TypeVar
 from urllib import request
 
-from recall.answer_provider import NO_REDIRECT_OPENER, OPENROUTER_BASE_URL, CallRateGate, configure_call_rate
+from recall.model_http import NO_REDIRECT_OPENER, OPENROUTER_BASE_URL, CallRateGate, configure_call_rate
 from recall.confinement import resolved_within
 from recall.errors import RecallError
-from recall.images import image_ref, read_verified_image_original
-from recall.manifest import ObjectNotAllowed, local_path_for
+from recall.image_evidence import image_ref, read_verified_image_original
+from recall.object_access import ObjectNotAllowed, local_path_for
 from recall.multimodal import (
     MULTIMODAL_TENANT,
     OBJECT_ROOT_VARIABLE,

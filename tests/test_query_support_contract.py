@@ -47,9 +47,9 @@ import pytest
 from recall.cli_commands._shared import _print_result
 from recall.evidence import AnswerSlot, EvidencePolicy, build_evidence_bundle
 from recall.lite.calibration import auto_calibrate
-from recall_mcp import retrieval
+from recall.application import retrieval
 from recall_mcp.assistant import AssistantMemos
-from recall_mcp.models import EvidenceResult, SearchResult
+from recall.application.models import EvidenceResult, SearchResult
 from recall_agent._descriptions import RECALL_EVIDENCE_DESCRIPTION, RECALL_SEARCH_DESCRIPTION
 from tests.test_lite_calibration import ContentWordEmbedder, _store, _strict
 

@@ -33,7 +33,7 @@ from urllib.parse import urlencode
 import pytest
 
 from recall.dashboard import db as dbq
-from recall.dashboard import review
+from recall.application import memo_review as review
 from recall.dashboard.db import DashboardDB
 from recall.dashboard.server import DashboardApp
 from recall.stale_reports import StaleReportQueue, default_queue_path

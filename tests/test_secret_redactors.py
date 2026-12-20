@@ -154,14 +154,14 @@ NOT_CREDENTIAL: dict[str, str] = {
     "recall.fact_redaction:LiteFactRedactor.redact": "erases forgotten memo values from the fact ledger",
     "recall.fact_redaction:PostgresFactRedactor.redact": "erases forgotten memo values from the fact ledger",
     "recall.fact_retraction:_PreparedErasure.redact": "runs a fact redactor over the memo values an erasure removed",
-    "recall.generations:GenerationManager._scrub_sparse_rows": "deletes sparse rows of erased chunks",
+    "recall.generation_repository:GenerationRepository._scrub_sparse_rows": "deletes sparse rows of erased chunks",
     "recall.store_sparse:SparseSearchMixin._scrub_sparse_rows": "deletes sparse rows of erased chunks",
     "recall.security_policy:SourceSecurityPolicy.redact": "applies a policy's rules; the secret rule is registered",
     "recall.security_policy:SourceSecurityPolicy.redact_with_decision": (
         "applies a policy's rules; the secret rule is registered"
     ),
     "recall_mcp.indexing:_scrub_paths": "hides filesystem paths, not credentials",
-    "recall_mcp.lifecycle:_scrub_outbox": "erases a forgotten source's pending replay records from the outbox",
+    "recall.memory_lifecycle:_scrub_outbox": "erases a forgotten source's pending replay records from the outbox",
     "recall_hooks.knowledge_failure:_redact_emails": "hides mailboxes; credentials are `_redact`'s",
 }
 

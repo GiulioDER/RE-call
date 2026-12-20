@@ -115,7 +115,7 @@ def proposal_review_root(store: object, env: Mapping[str, str], policy: object) 
 
 def pending_supersessions(store: object, root: Path) -> list[dict[str, str]]:
     """Project currently indexed local proposals independently of automatic refresh."""
-    from recall.supersession_proposals import pending
+    from recall.application.supersession_proposals import pending
 
     if not isinstance(store, LiteStore):
         return []

@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from recall.query_entity_resolution import ambiguous_entity_ids, entities_named_in
-from recall.reasoning_graph import ReasoningGraphProjection
-from recall.semantic_graph import SemanticGraphProjection, normalize_entity_name
+from recall.reasoning_graph_model import ReasoningGraphProjection
+from recall.index_graph import SemanticGraphProjection, normalize_entity_name
 
 GraphFirstMode = Literal["entity", "relation", "hybrid"]
 GRAPH_FIRST_RELATIONS = frozenset({"supports", "references", "depends_on", "caused"})

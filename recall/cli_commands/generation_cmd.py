@@ -21,7 +21,7 @@ from recall.cli_commands import generation_lifecycle_cmd as _lifecycle
 from recall.security_policy import access_context_from_environment, load_source_policy
 
 if TYPE_CHECKING:
-    from recall.generation_build import BuildRequest
+    from recall.application.generation_build import BuildRequest
     from recall.generations import GenerationManager
     from recall.lineage import IndexManifestV1
     from recall.manifest import ObjectReader
@@ -268,7 +268,7 @@ def _cmd_validate(args: argparse.Namespace, manager: GenerationManager) -> None:
 
 def _cmd_build(args: argparse.Namespace, manager: GenerationManager) -> None:
     """`recall generation build`: read the manifest and build the generation."""
-    from recall.generation_build import build_generation
+    from recall.application.generation_build import build_generation
 
     manifest, reader = _read_manifest(args, manager.environment)
     embedder = _make_embedder(args.embedder)
@@ -367,7 +367,7 @@ def _read_manifest(
 
 def _build_request(args: argparse.Namespace) -> BuildRequest:
     """The chunking, embedder identity and provenance a build records, from its flags."""
-    from recall.generation_build import BuildRequest
+    from recall.application.generation_build import BuildRequest
 
     # The assembly itself lives in `recall.generation_build`, because the installation wizard
     # builds generations too and a second copy of it would mean two provenance vocabularies

@@ -89,7 +89,7 @@ def _cmd_demo(args: argparse.Namespace) -> None:
                 "do we inject retrieved context into the prompt?",
                 "how many requests per second can a client make?",
                 # A deliberately unanswerable demo query. Its subject is chosen NOT to appear
-                # in `recall/eval/offtopic_subjects.json`: a distinctive word from that pool,
+                # in `recall/offtopic_subjects.json`: a distinctive word from that pool,
                 # written anywhere under `recall/`, disqualifies its subject for every code
                 # corpus rooted at this repository. `tests/test_eval_synthetic.py` asserts it.
                 "how do we handle llamas on mars?",

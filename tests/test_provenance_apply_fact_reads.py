@@ -1,6 +1,6 @@
 """One `recall_apply_fact` call reads each cited card's chunk once.
 
-Invariant: `recall_mcp.provenance.apply_fact_memory` hands the controller a card revalidator and a
+Invariant: `recall.application.provenance.apply_fact_memory` hands the controller a card revalidator and a
 digest check that both need the card's chunk; inside one call they share one read of it.
 
 Failure mode caught: each built its own `store.chunk_by_id(card.chunk_id)`, so every cited card
@@ -16,8 +16,8 @@ from unittest.mock import Mock, call
 
 import pytest
 
-import recall_mcp.provenance as provenance
-import recall_mcp.retrieval as retrieval
+import recall.application.provenance as provenance
+import recall.application.trusted_retrieval as retrieval
 from recall import dsn_security, fact_ledger, fact_observations, fact_retraction
 from recall.provenance_controller import EvidenceCardStore, InMemoryFactLedger, source_digest
 from recall.store import PgVectorStore

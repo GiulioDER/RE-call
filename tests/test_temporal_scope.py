@@ -25,7 +25,7 @@ from recall.temporal_scope import (
 )
 from recall.timing import TimedEmbedder
 from recall.trust import trusted_search
-from recall_mcp.retrieval import OUT_OF_SCOPE_ADVICE, _evidence_advice, _search_advice
+from recall.application.retrieval import OUT_OF_SCOPE_ADVICE, _evidence_advice, _search_advice
 
 #: SHA256 of the rule measured in recall-lab M5h to M5h4; a changed rule needs a new measurement.
 FROZEN_RULE_DIGEST = "1b415e25f8e592e5c19cb761d682cc9ff8d71509839e228d18f6344958298cdf"

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
-from recall.dashboard import review
+from recall.application import memo_review as review
 from recall.dashboard.response import Response, _e, excerpt, highlight
 
 #: Display caps, each used both to cut a list and to say that it was cut.

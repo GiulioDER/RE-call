@@ -26,8 +26,8 @@ from recall.reasoning_planner import ReasoningBudget
 from recall.security_policy import AccessContext
 from recall.trust_policy import TrustFailureCode, TrustPolicy, TrustRefusal
 from recall.types import RetrievalDiagnostics, StalenessReport, TrustedResult
-from recall_mcp import reasoning_diagnostics, reasoning_engine
-from recall_mcp import retrieval as retrieval_module
+from recall.application import reasoning_diagnostics, reasoning_engine
+from recall.application import retrieval as retrieval_module
 
 NOW = datetime(2026, 12, 10, tzinfo=UTC)
 

@@ -28,7 +28,7 @@ from pathlib import Path
 from recall.current_state import project_current_state
 from recall.lite.store import LiteStore
 from recall.types import Chunk
-from recall_mcp.retrieval import _retrieve_trusted
+from recall.application.retrieval import _retrieve_trusted
 
 NOW = datetime(2026, 10, 28, tzinfo=UTC)
 
