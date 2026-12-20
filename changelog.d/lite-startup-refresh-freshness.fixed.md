@@ -1,1 +1,0 @@
-* Strict Lite MCP retrieval now waits for a verified current index and returns `LITE_REFRESH_NOT_READY` when startup or automatic refresh leaves the memo folder unconfirmed. This keeps superseded memos out of current evidence during refresh.

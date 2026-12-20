@@ -406,7 +406,7 @@ if not TYPE_CHECKING:
         return sorted(set(globals()) | set(_LAZY_EXPORTS))
 
 
-__version__ = "0.19.0"
+__version__ = "0.19.1"
 
 __all__ = sorted([
     "AnswerEnvelope",
