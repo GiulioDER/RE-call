@@ -39,6 +39,7 @@ from recall.lineage import (
     UnverifiedPipelineError,
 )
 from recall.manifest import ManifestVerificationError, S3Allowlist, S3ObjectReader
+from recall.memory_lifecycle import forget_memory
 from tests.conftest import TEST_DSN, db_unreachable_reason, requires_db, _db_available
 
 
@@ -974,6 +975,49 @@ def test_forget_survives_rollback_and_tombstone_survives_gc(manager) -> None:
         ).fetchone()
     assert remaining == 0
     assert tombstone == (erased.event_id,)
+
+
+@requires_db
+def test_generation_forget_distinguishes_erased_from_never_known(manager: GenerationManager) -> None:
+    """Keep only an erasure marker. See `red_proofs.toml#generation-forget-omits-source-tombstone`."""
+    remembered_text = b"Current decision uses the green fixture."
+    erased_text = b"Private evidence for the discarded violet fixture."
+    first = _manifest(manager.tenant_id, remembered_text)
+    remembered = first.objects[0].uri
+    prefix = remembered.removesuffix("memo.md")
+    erased, unknown = prefix + "erased.md", prefix + "never-indexed.md"
+    removed = replace(
+        _manifest(manager.tenant_id, erased_text).objects[0],
+        uri=erased,
+    )
+    manifest = replace(first, objects=(first.objects[0], removed))
+    reader = S3ObjectReader(
+        _S3({
+            ("approved", f"corpora/{manager.tenant_id}/memo.md", "object-v1"): remembered_text,
+            ("approved", f"corpora/{manager.tenant_id}/erased.md", "object-v1"): erased_text,
+        }),
+        S3Allowlist.parse("approved/corpora/"),
+    )
+    generation = _ready(manager, manifest, _pipeline("model-a"), reader, _Embedder(1))
+    manager.promote(generation, unsafe_development=True)
+    sources = [remembered, erased, unknown]
+    query = [1.0] * 64
+
+    with GenerationStore(TEST_DSN, 64, tenant=manager.tenant_id) as store:
+        assert store.sources_present(sources) == {remembered, erased}
+        assert manager.tombstoned_sources(sources) == set()
+        indexed = {hit.chunk.source: hit.chunk for hit in store.query_dense(query, 2)}
+        erased_chunk = indexed[erased]
+        assert erased_chunk.text == erased_text.decode()
+
+        receipt = forget_memory(store, [erased, unknown])
+
+        assert receipt.sources_removed == [erased]
+        assert receipt.sources_not_found == [unknown]
+        assert store.sources_present(sources) == {remembered}
+        assert manager.tombstoned_sources(sources) == {erased}
+        assert store.scored_chunk_for_query(erased_chunk.id, query) is None
+        assert [hit.chunk.text for hit in store.query_dense(query, 2)] == [remembered_text.decode()]
 
 
 @requires_db

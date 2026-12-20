@@ -10133,7 +10133,10 @@ target = "recall/memory_lifecycle.py"
 symbol = "_delete_chunks"
 find = "withdraw=withdraw, mark_forgotten=True)"
 replace = "withdraw=withdraw)"
-tests = ["tests/test_forget_erasure_steps.py::test_a_lite_forget_marks_the_file_forgotten_and_erases_its_rescue"]
+tests = [
+    "tests/test_fact_redaction.py::test_lite_forget_distinguishes_erased_from_never_known[lite]",
+    "tests/test_forget_erasure_steps.py::test_a_lite_forget_marks_the_file_forgotten_and_erases_its_rescue",
+]
 recorded = "2026-12-08"
 
 [[proof]]
@@ -10769,6 +10772,16 @@ tests = [
     "tests/test_erasure_generation_names.py::test_g3_the_policy_refuses_a_relative_name_with_no_verified_identity[preview]",
 ]
 recorded = "2026-12-18"
+
+[[proof]]
+id = "generation-forget-omits-source-tombstone"
+label = "a generation forget erases the source but leaves no tombstone to distinguish it from an unknown source"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._tombstone_source"
+find = "VALUES (%s, %s, %s, clock_timestamp()) "
+replace = "SELECT %s, %s, %s, clock_timestamp() WHERE false "
+tests = ["tests/test_generations.py::test_generation_forget_distinguishes_erased_from_never_known"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "generation-gc-prunes-orphaned-query-sets"

@@ -268,6 +268,46 @@ def test_t1_values_are_gone_after_forget(backend: Backend) -> None:
         assert not _holds(value, backend.file_bytes()), f"{value} is still in the lite file's bytes"
 
 
+@pytest.mark.parametrize("backend", ["lite"], indirect=True)
+def test_lite_forget_distinguishes_erased_from_never_known(backend: Backend) -> None:
+    """Keep only an erasure mark. See `red_proofs.toml#forget-lite-delete-does-not-mark-forgotten`."""
+    remembered, erased, unknown = "/notes/kept.md", "/notes/erased.md", "/notes/never-indexed.md"
+    sources = [remembered, erased, unknown]
+    removed_fact = _fact("project_decision", "discarded-project-value")
+    old_evidence = "Private evidence for the discarded project decision."
+    backend.remember("kept.md", "Current city is Turin.")
+    backend.remember("erased.md", old_evidence)
+    assert backend.apply(CITY, "kept.md", "kept") == "APPLIED"
+    assert backend.apply(removed_fact, "erased.md", "erased") == "APPLIED"
+    assert backend.store.sources_present(sources) == {remembered, erased}
+    assert backend.store.forgotten_sources(sources) == set()
+    before, evidence = current_fact_listing(backend.ledger(), backend.tenant, NOW, None)
+    erased_fact = next(event for event in before if event.fact == removed_fact)
+    (erased_card,) = evidence[erased_fact.fact_id]
+    assert backend.cards.resolve(erased_card.card_id) == erased_card
+    assert backend.store.scored_chunk_by_id(erased_card.chunk_id, 1.0).chunk.text == old_evidence
+
+    receipt = forget_memory(backend.store, [erased, unknown])
+
+    assert receipt.sources_removed == [erased]
+    assert receipt.sources_not_found == [unknown]
+    assert receipt.facts_redacted == 1
+    assert backend.store.sources_present(sources) == {remembered}
+    assert backend.store.forgotten_sources(sources) == {erased}
+    assert backend.store._metadata_values(
+        "SELECT source_uri, payload FROM audit_events WHERE event_type = 'memo_forgotten'"
+    ) == [(erased, "{}")]
+    after, evidence = current_fact_listing(backend.ledger(), backend.tenant, NOW, None)
+    assert [event.fact for event in after] == [CITY]
+    assert {card.source for cards in evidence.values() for card in cards} == {"kept.md"}
+    assert backend.cards.resolve(erased_card.card_id) is None
+    assert backend.store.scored_chunk_by_id(erased_card.chunk_id, 1.0) is None
+    retained = "\n".join(backend.rows())
+    assert removed_fact.object not in retained
+    assert erased_card.card_id not in retained
+    assert old_evidence not in retained
+
+
 def test_t2_low_entropy_values_are_not_recoverable_from_ids(backend: Backend) -> None:
     """Node tests/test_fact_redaction.py::test_t2_low_entropy_values_are_not_recoverable_from_ids[lite|pg].
 
