@@ -58,7 +58,7 @@ existing decision, a correction and a question your notes leave open.
 
 **Guides for your agent.** How its built-in memory works, where it stops, and how to add RE-call:
 
-- [Claude Code: the MEMORY.md limit and how to fix it](https://re-call.dev/claude-code-memory-limit.html)
+- [Claude Code setup](https://re-call.dev/integrations/claude-code.html) · [Restart checklist](https://re-call.dev/integrations/claude-code.html#restart-troubleshooting) · [MEMORY.md limit and how to fix it](https://re-call.dev/claude-code-memory-limit.html)
 - [Codex memory](https://re-call.dev/integrations/codex.html)
 - [OpenCode memory](https://re-call.dev/integrations/opencode.html)
 - [Hermes Agent memory](https://re-call.dev/integrations/hermes.html)
