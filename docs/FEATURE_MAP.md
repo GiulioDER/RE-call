@@ -135,6 +135,7 @@ flowchart LR
     f_supersession_proposals["Write-time supersession proposals"]
     f_lessons["Rules apart from observations"]
     f_fact_observations["Fact observations and probes"]
+    f_source_status["Exact source status"]
   end
   subgraph a_5["Surfaces"]
     f_mcp_server["MCP server"]
@@ -204,6 +205,7 @@ flowchart LR
   s_cli --> f_fact_observations
   s_mcp --> f_fact_observations
   s_mcp --> f_receipt_fields
+  s_mcp --> f_source_status
 ```
 
 ## Index
@@ -255,6 +257,7 @@ flowchart LR
 | [Rules apart from observations](#lessons) | library | Memory truth | library only |
 | [Fact observations and probes](#fact-observations) | command-and-tool | Memory truth | `recall observations`, `recall observe`, `recall_observe_fact` |
 | [Receipt evidence fields](#receipt-fields) | tool | Read path | `recall_sum_receipt_items` |
+| [Exact source status](#source-status) | tool | Memory truth | `recall_source_status` |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -824,3 +827,16 @@ Extract item names, quantities and reconciled integer amounts from one trusted r
 - **Docs:** `docs/API.md`, `docs/ENVIRONMENT.md`
 - **Verify:** [`docs/verify/receipt-fields.md`](../docs/verify/receipt-fields.md)
 - **Change also:** the tool recipe, and `docs/API.md`, `docs/verify/receipt-fields.md`
+
+<a id="source-status"></a>
+## Exact source status
+
+Check whether one exact source is remembered, erased or unknown without returning its content or evidence.
+
+- **Kind:** tool
+- **Entry points:** `recall_source_status`
+- **Files:** `recall/source_status.py`, `recall_mcp/server_memory_admin.py#async def recall_source_status`
+- **Tests:** `tests/test_erasure_source_status.py`, `tests/test_mcp_tool_authorization.py`
+- **Docs:** `docs/API.md`
+- **Verify:** [`docs/verify/source-status.md`](../docs/verify/source-status.md)
+- **Change also:** the tool recipe, and `docs/verify/source-status.md`

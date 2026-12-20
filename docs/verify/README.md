@@ -77,3 +77,4 @@ One file per feature id. The seven marked *walked* are also driven step by step 
 - [lessons](lessons.md): Rules apart from observations.
 - [fact-observations](fact-observations.md): Fact observations and probes.
 - [Receipt evidence fields](receipt-fields.md)
+- [Exact source status](source-status.md)

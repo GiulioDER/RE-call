@@ -566,6 +566,46 @@
       }
     },
     {
+      "_meta": {
+        "recall/requiredScope": "recall:forget"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Check an exact source's erasure status"
+      },
+      "description": "Check one exact stored source identifier in the caller's tenant.\n\nReturns only a status: remembered, erased, or unknown. Unknown means the store holds\nneither live chunks nor an erasure mark for this identifier. Requires recall:forget.\nAvailable on Lite and PostgreSQL generation stores without a source security policy.",
+      "inputSchema": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "recall_source_statusArguments",
+        "type": "object"
+      },
+      "name": "recall_source_status",
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "recall_source_statusOutput",
+        "type": "object"
+      }
+    },
+    {
       "annotations": {
         "destructiveHint": false,
         "idempotentHint": true,
@@ -774,6 +814,46 @@
           "result"
         ],
         "title": "recall_withdrawOutput",
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "recall/requiredScope": "recall:forget"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Check an exact source's erasure status"
+      },
+      "description": "Check one exact stored source identifier in the caller's tenant.\n\nReturns only a status: remembered, erased, or unknown. Unknown means the store holds\nneither live chunks nor an erasure mark for this identifier. Requires recall:forget.\nAvailable on Lite and PostgreSQL generation stores without a source security policy.",
+      "inputSchema": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "recall_source_statusArguments",
+        "type": "object"
+      },
+      "name": "recall_source_status",
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "recall_source_statusOutput",
         "type": "object"
       }
     },

@@ -192,6 +192,8 @@ class _Require(Protocol):
         idempotency_key: str | None = None,
         idempotency_operation: str | None = None,
         idempotency_fingerprint: str | None = None,
+        *,
+        read_only: bool = False,
     ) -> PgVectorStore: ...
 
 

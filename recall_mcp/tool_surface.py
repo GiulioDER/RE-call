@@ -70,6 +70,7 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset(
         "recall_forget",
         # Erases as recall_forget does, then gives back what the memo superseded; same scope.
         "recall_withdraw",
+        "recall_source_status",
         "recall_inventory",
         "recall_resolve_reference",
         "recall_stats",
