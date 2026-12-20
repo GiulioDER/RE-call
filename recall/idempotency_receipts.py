@@ -1,10 +1,8 @@
-"""The idempotency receipt rules every store applies, in one place.
+"""Shared helpers for PostgreSQL and lite idempotency receipts.
 
-`PgVectorStore` and the lite store keep receipts in different databases, but a client must not be
-able to tell them apart: the same key hashes to the same identity, the same reuse of a key for
-another operation or other arguments is refused, and the same response size is the replay limit.
-Both stores call these helpers, so the rules cannot drift between the backends (CCA CODE-006 on
-PR 912, where the lite store reached into a private `PgVectorStore` method and repeated the rest).
+Both stores use these helpers to derive the receipt key identity, apply operation and
+request fingerprint checks when applicable, and enforce the replay response size limit.
+A store can adapt its stored receipt format before calling the shared matcher.
 """
 
 from __future__ import annotations
@@ -44,7 +42,7 @@ def check_receipt_matches(
     operation: str,
     request_fingerprint: str | None,
 ) -> None:
-    """Refuse a stored receipt that answers another operation or other arguments."""
+    """Refuse a stored receipt when an applicable operation or request fingerprint differs."""
     if operation != ANY_OPERATION and stored_operation != operation:
         raise IdempotencyConflict()
     if request_fingerprint is not None and stored_fingerprint != request_fingerprint:

@@ -6,7 +6,7 @@ Each behaviour test cites its row in `tests/red_proofs.toml`.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -119,6 +119,60 @@ def test_a_contradiction_before_the_rule_is_history() -> None:
         "o9": _obs("ep-9", "2026-12-05", rule_key="fee_aggregation", value="average"),
     })
     assert _status(store_after, "r") == "contested"
+
+
+def test_rule_statuses_only_compares_possible_contradictions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#lessons-index-contradiction-candidates"""
+    import recall.lessons as lessons
+
+    store = Store({
+        "o1": _obs("ep-1", "2026-12-05", rule_key="fees", value=["sum"]),
+        "o2": _obs("ep-2", "2026-12-05", rule_key="weights", value=["sum"]),
+        "o3": _obs("ep-3", "2026-12-03", outcome="fail", follows=["another-rule"]),
+        "o4": _obs("ep-4", "2026-12-03", outcome="fail", follows=["r", "r"], rule_key="fees", value=["sum"]),
+        "r": _rule("2026-12-04", ["o1"], rule_key="fees", value=["sum"]),
+    })
+    records = claim_records(store, NOW)
+    compared: list[lessons.Claim] = []
+    contradicts = lessons._contradicts
+
+    def track_comparison(observation: lessons.Claim, *arguments: Any) -> bool:
+        compared.append(observation)
+        return contradicts(observation, *arguments)
+
+    monkeypatch.setattr(lessons, "_contradicts", track_comparison)
+    assert rule_statuses(records, k=1) == {"m/r.md": ("established", 1)}
+    assert compared == [records["m/o1.md"].claim, records["m/o4.md"].claim]
+
+
+def test_rule_statuses_short_circuits_dense_candidate_buckets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#lessons-short-circuit-dense-candidates"""
+    import recall.lessons as lessons
+
+    claims = {
+        f"o{index}": _obs(f"ep-{index}", "2026-12-05", rule_key="fees", value="average")
+        for index in range(64)
+    }
+    claims.update({
+        "r1": _rule("2026-12-04", ["o0"], rule_key="fees", value="sum"),
+        "r2": _rule("2026-12-04", ["o0"], rule_key="fees", value="sum"),
+    })
+    records = claim_records(Store(claims), NOW)
+    sorted_positions = 0
+
+    def track_sort(positions: Iterable[Any], **kwargs: Any) -> list[Any]:
+        nonlocal sorted_positions
+        ordered = sorted(positions, **kwargs)
+        sorted_positions += len(ordered)
+        return ordered
+
+    monkeypatch.setattr(lessons, "sorted", track_sort, raising=False)
+
+    assert rule_statuses(records, k=1) == {
+        "m/r1.md": ("contested", 0),
+        "m/r2.md": ("contested", 0),
+    }
+    assert sorted_positions <= 2
 
 
 def test_a_superseded_rule_is_retired() -> None:
@@ -235,6 +289,26 @@ def test_an_untrusted_hit_is_dropped() -> None:
                    "r": _rule("2026-12-03", ["o1", "o2"])})
     lessons = task_lessons(store, store.result("r", verdict="low_confidence"), scope={}, instance={}, as_of=NOW)
     assert lessons.rules == ()
+
+
+def test_task_lessons_skips_store_reads_without_trusted_hits() -> None:
+    """red_proofs.toml#lessons-no-scan-without-trusted-hits"""
+
+    class CountingStore(Store):
+        scans = 0
+
+        def iter_chunks(self, batch_size: int = 1000) -> Iterator[Chunk]:
+            self.scans += 1
+            return super().iter_chunks(batch_size)
+
+    store = CountingStore({"memo": _obs("ep-1", "2026-12-01")})
+    for result in (store.result(), store.result("memo", verdict="low_confidence")):
+        lessons = task_lessons(store, result, scope={}, instance={}, as_of=NOW)
+        assert lessons.rules == lessons.candidates == lessons.cases == ()
+        with pytest.raises(ValueError, match="k must be a positive int"):
+            task_lessons(store, result, scope={}, instance={}, k=0, as_of=NOW)
+
+    assert store.scans == 0
 
 
 def test_a_written_claim_reaches_the_store_and_a_bad_one_is_refused(tmp_path: Path) -> None:

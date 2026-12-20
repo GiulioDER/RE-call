@@ -25,6 +25,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from heapq import merge
+from itertools import groupby
+from operator import itemgetter
 from typing import Any, Literal, cast, get_args
 
 from recall.current_state import CurrentStateProjection, StateStore, _in_snapshot, _project, _utc
@@ -210,19 +213,21 @@ def _by_stem(records: Iterable[ClaimRecord]) -> dict[str, ClaimRecord]:
     return {stem: record for stem, record in found.items() if record is not None}
 
 
-def _contradicts(observation: Claim, rule_stem: str, rule: Claim) -> bool:
+def _contradicts(observation: Claim, rule: Claim, failed_follower: bool) -> bool:
     if observation.at <= rule.at:
         return False
-    if observation.outcome == "fail" and rule_stem in observation.follows:
-        return True
-    return (rule.rule_key is not None and observation.rule_key == rule.rule_key
-            and observation.value != rule.value)
+    return failed_follower or observation.value != rule.value
 
 
 def _supports(observation: Claim, rule: Claim) -> bool:
     if observation.outcome == "fail":
         return False
     return rule.rule_key is None or observation.rule_key != rule.rule_key or observation.value == rule.value
+
+
+def _validate_support_threshold(k: int) -> None:
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise ValueError("k must be a positive int")
 
 
 def rule_statuses(records: Mapping[str, ClaimRecord], k: int) -> dict[str, tuple[RuleStatus, int]]:
@@ -232,10 +237,18 @@ def rule_statuses(records: Mapping[str, ClaimRecord], k: int) -> dict[str, tuple
     once. A cited name that resolves to no observation, or to a failed or disagreeing one, adds
     nothing. A later contradiction outranks any amount of support: the rule is `contested`.
     """
-    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
-        raise ValueError("k must be a positive int")
+    _validate_support_threshold(k)
     stems = _by_stem(records.values())
     observations = [record.claim for record in records.values() if record.claim.claim_class == "observation"]
+    followed: dict[str, list[tuple[int, bool]]] = {}
+    keyed: dict[str, list[tuple[int, bool]]] = {}
+    for index, observation in enumerate(observations):
+        if observation.outcome == "fail":
+            for followed_stem in dict.fromkeys(observation.follows):
+                followed.setdefault(followed_stem, []).append((index, True))
+        if observation.rule_key is not None:
+            keyed.setdefault(observation.rule_key, []).append((index, False))
+
     statuses: dict[str, tuple[RuleStatus, int]] = {}
     for source, record in records.items():
         rule = record.claim
@@ -249,7 +262,15 @@ def rule_statuses(records: Mapping[str, ClaimRecord], k: int) -> dict[str, tuple
         support = len(episodes)
         if not record.current:
             statuses[source] = ("retired", support)
-        elif any(_contradicts(observation, _stem(source), rule) for observation in observations):
+            continue
+        failures = followed.get(_stem(source), ())
+        same_key = keyed.get(rule.rule_key, ()) if rule.rule_key is not None else ()
+        # Merge in observation order. On overlap the failed-follower entry comes first.
+        candidates = merge(failures, same_key, key=itemgetter(0))
+        if any(
+            _contradicts(observations[index], rule, next(group)[1])
+            for index, group in groupby(candidates, key=itemgetter(0))
+        ):
             statuses[source] = ("contested", support)
         else:
             statuses[source] = ("established" if support >= k else "candidate", support)
@@ -281,15 +302,19 @@ def task_lessons(
     A hit is eligible if its verdict is `ok` and it still matches the indexed chunk. Each memo
     appears at most once, by its best ranked eligible chunk.
     """
-    hit_ids = frozenset(hit.chunk.id for hit in result.hits)
+    hits = tuple(hit for hit in result.hits if hit.verdict == "ok")
+    if not hits:
+        _validate_support_threshold(k)
+        return Lessons((), (), ())
+    hit_ids = frozenset(hit.chunk.id for hit in hits)
     records, key_for, chunks = _named_claims(store, as_of, hit_ids)
     statuses = rule_statuses(records, k)
     blocks: dict[str, list[Lesson]] = {"rules": [], "candidates": [], "cases": []}
     seen: set[str] = set()
-    for hit in result.hits:
+    for hit in hits:
         source = key_for(hit.chunk)
         record = records.get(source)
-        if hit.verdict != "ok" or record is None or source in seen:
+        if record is None or source in seen:
             continue
         indexed = chunks.get((hit.chunk.source, hit.chunk.id))
         if indexed is None or _chunk_version(indexed) != _chunk_version(hit.chunk):

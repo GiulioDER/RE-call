@@ -8710,6 +8710,16 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "fact-redaction-pruned-aliases-indexed-once"
+label = "each selected pruned source triggers a separate pass over all card references"
+target = "recall/fact_retraction.py"
+symbol = "_record_decided"
+find = "sorted({name for chunk_id in chunk_ids for name in aliases_by_chunk[chunk_id]})"
+replace = "sorted({name for name, chunk_id in references if chunk_id in chunk_ids})"
+tests = ["tests/test_fact_redaction.py::test_pruned_source_aliases_do_not_rescan_references"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "fact-redaction-scans-successors-for-nothing"
 label = "a forget that erases no value still searches the whole ledger for successors"
 target = "recall/fact_redaction.py"
@@ -12870,12 +12880,22 @@ tests = ["tests/test_lessons.py::test_task_lessons_skips_stale_hits_before_picki
 recorded = "2026-12-20"
 
 [[proof]]
+id = "lessons-index-contradiction-candidates"
+label = "rule evaluation compares observations that could contradict the rule"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "same_key = keyed.get(rule.rule_key, ()) if rule.rule_key is not None else ()"
+replace = "same_key = ((index, False) for index in range(len(observations)))"
+tests = ["tests/test_lessons.py::test_rule_statuses_only_compares_possible_contradictions"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "lessons-later-failure-contests"
 label = "a later failed episode that followed a rule contests it"
 target = "recall/lessons.py"
 symbol = "_contradicts"
-find = "    if observation.outcome == \"fail\" and rule_stem in observation.follows:\n        return True\n"
-replace = ""
+find = "return failed_follower or observation.value != rule.value"
+replace = "return observation.value != rule.value"
 tests = ["tests/test_lessons.py::test_a_later_failure_that_followed_the_rule_contests_it", "tests/test_lessons.py::test_only_established_rules_in_scope_are_rules_and_candidates_only_on_request"]
 recorded = "2026-12-10"
 
@@ -12898,6 +12918,16 @@ find = "source = key_for(hit.chunk)"
 replace = "source = str(hit.chunk.metadata.get(\"file\") or hit.chunk.source)"
 tests = ["tests/test_lessons.py::test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule", "tests/test_lessons.py::test_a_hit_finds_its_own_roots_claim"]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "lessons-no-scan-without-trusted-hits"
+label = "lesson selection does not read chunks when there are no trusted hits"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "    if not hits:\n        _validate_support_threshold(k)\n        return Lessons((), (), ())\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_task_lessons_skips_store_reads_without_trusted_hits"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "lessons-one-root-keeps-its-path"
@@ -12928,6 +12958,16 @@ find = "        if not evidence:\n            raise ValueError(\"a rule must cit
 replace = ""
 tests = ["tests/test_lessons.py::test_a_rule_without_evidence_is_refused", "tests/test_lessons.py::test_a_written_claim_reaches_the_store_and_a_bad_one_is_refused", "tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-short-circuit-dense-candidates"
+label = "the first live contradiction short-circuits dense candidate buckets"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "groupby(candidates, key=itemgetter(0))"
+replace = "groupby(sorted(candidates, key=itemgetter(0)), key=itemgetter(0))"
+tests = ["tests/test_lessons.py::test_rule_statuses_short_circuits_dense_candidate_buckets"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "lessons-snapshot-enters-once"
@@ -12974,8 +13014,8 @@ id = "lessons-untrusted-hit-dropped"
 label = "a hit without verdict ok is never a lesson"
 target = "recall/lessons.py"
 symbol = "task_lessons"
-find = "if hit.verdict != \"ok\" or record is None or source in seen:"
-replace = "if record is None or source in seen:"
+find = "hits = tuple(hit for hit in result.hits if hit.verdict == \"ok\")"
+replace = "hits = tuple(result.hits)"
 tests = ["tests/test_lessons.py::test_an_untrusted_hit_is_dropped"]
 recorded = "2026-12-10"
 

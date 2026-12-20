@@ -91,8 +91,8 @@ def card_id_for_payload(payload: Mapping[str, object]) -> str:
     tuples both encode as lists. Strings, numbers, booleans, and ``None`` retain their
     values. Unsupported values raise ``TypeError``. The compact, sorted JSON text is encoded as
     UTF-8 and hashed with SHA-256. The identifier is ``card_`` followed by the first 32 lowercase
-    hexadecimal characters of that digest. Changing a payload field or its canonical form changes
-    the identifier.
+    hexadecimal characters of that digest. Equivalent representations that serialize to the same
+    canonical JSON produce the same identifier.
     """
     encoded = json.dumps(_canonical(payload), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     return "card_" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:32]

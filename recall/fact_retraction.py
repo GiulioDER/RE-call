@@ -102,7 +102,12 @@ def _public_fact_dsn(dsn: str) -> str:
 def fact_write_targets(
     serving_dsn: str, env: Mapping[str, str] | None = None, *, operation: FactOperation = "ledger",
 ) -> tuple[str, str]:
-    """Return the controller and serving DSNs bound to a verified managed fact schema."""
+    """Select the controller and serving DSNs.
+
+    The serving DSN is the default for both targets. With a separately configured writer,
+    verify that both connections resolve the managed fact schema in the same PostgreSQL
+    database and bind both DSNs to that schema.
+    """
     import os
 
     from psycopg import Error, OperationalError, ProgrammingError
@@ -388,8 +393,18 @@ def _record_decided(
     fails and a bare name stays ambiguous once it stood for it (CCA STAKES-001 of run
     20261107T124651Z, DOC-001).
     """
+    if not decided:
+        return
+    aliases_by_chunk: dict[str, set[str]] = {
+        chunk_id: set() for chunk_ids in decided.values() for chunk_id in chunk_ids
+    }
+    for name, chunk_id in references:
+        chunk_aliases = aliases_by_chunk.get(chunk_id)
+        if chunk_aliases is not None:
+            chunk_aliases.add(name)
     for source, chunk_ids in sorted(decided.items()):
-        _record_aliases(store, append, source, sorted({name for name, chunk_id in references if chunk_id in chunk_ids}))
+        aliases = sorted({name for chunk_id in chunk_ids for name in aliases_by_chunk[chunk_id]})
+        _record_aliases(store, append, source, aliases)
         if callable(append):
             append(FORGET_SOURCE_CHUNKS, {"chunk_ids": sorted(chunk_ids)}, source_uri=source)
         erased_chunks.update(chunk_ids)
