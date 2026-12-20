@@ -434,6 +434,36 @@ tests = ["tests/test_supersession_arbiter.py::test_a_confident_claim_needs_two_g
 recorded = "2026-12-12"
 
 [[proof]]
+id = "architecture-layers-refuse-reviewed-imports"
+label = "the layer check drops the original reviewed imports"
+target = "tools/architecture_map.py"
+symbol = "layer_problems"
+find = "(source, target) in policy.reviewed_imports:"
+replace = "(source, target) in ():"
+tests = ["tests/test_architecture_layers.py::test_all_reviewed_imports_stay_forbidden_after_layer_changes"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "architecture-layers-refuse-unclassified-modules"
+label = "the layer check looks for known modules instead of unclassified modules"
+target = "tools/architecture_map.py"
+symbol = "layer_problems"
+find = "modules - policy.ranks.keys()"
+replace = "modules & policy.ranks.keys()"
+tests = ["tests/test_architecture_layers.py::test_new_modules_need_a_layer_outside_lite"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "architecture-layers-refuse-upward-imports"
+label = "the layer check reverses the order of permitted imports"
+target = "tools/architecture_map.py"
+symbol = "layer_problems"
+find = "source_rank < target_rank:"
+replace = "source_rank > target_rank:"
+tests = ["tests/test_architecture_layers.py::test_a_new_upward_import_is_rejected"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
 label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"

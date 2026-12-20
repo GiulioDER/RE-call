@@ -670,7 +670,7 @@ change = ["docs/INSTALLATION.md", "docs/verify/desktop.md"]
 id = "integrations"
 area = "Surfaces"
 name = "Agent SDK and framework integrations"
-summary = "RE-call as in-process memory for Claude Agent SDK apps, LangChain and LlamaIndex retrievers, and a façade for other benchmark harnesses."
+summary = "RE-call as in-process memory for Claude Agent SDK apps, LangChain and LlamaIndex retrievers, and a faÃ§ade for other benchmark harnesses."
 kind = "integration"
 verify = "docs/verify/integrations.md"
 modules = ["recall_agent/*", "recall/integrations/*", "recall_interop/*", "integrations/*", "examples/*"]
@@ -794,13 +794,15 @@ tests = [
     "tests/test_dependabot_ignores_match_pins.py", "tests/test_license_metadata.py", "tests/test_sdist_allowlist.py",
     "tests/test_wheel_import_closure.py", "tests/test_compatibility_policy.py", "tests/test_results_artifact_*.py",
     "tests/test_red_proof_*.py", "tests/test_mutation_*.py", "tests/test_mutmut_*.py", "tests/test_prior_art_*.py",
-    "tests/test_feature_map.py", "tests/test_architecture_map.py", "tests/test_verify_recall.py",
+    "tests/test_feature_map.py", "tests/test_architecture_map.py", "tests/test_architecture_layers.py",
+    "tests/test_verify_recall.py",
     "tests/test_recall_skill_contract.py", "tests/test_requires_db_coverage.py", "tests/test_paid_api_guard.py",
     "tests/test_provider_stub_teardown.py", "tests/test_openrouter_security_scan.py", "tests/test_bounded_command.py",
     "tests/test_release_script.py", "tests/test_release_tag_workflow.py", "tests/test_verify_release_tag.py",
 ]
 docs = [
     "docs/REPOSITORY_MAP.md", "docs/ARCHITECTURE_MAP_GENERATED.md", "docs/FEATURE_MAP.md",
+    "docs/architecture_layers.toml",
     "docs/RED_PROOF_LEDGER_DESIGN.md", "docs/RED_PROOF_LEDGER_PLAN.md", "docs/PRIOR_ART.md",
 ]
 change = ["docs/REPOSITORY_MAP.md", "docs/verify/repo-gates.md"]

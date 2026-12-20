@@ -3,8 +3,17 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import sys
+import tomllib
+from collections.abc import Iterable, Set
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from grimp import ImportGraph
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 ROOT_PACKAGES = (
     "recall",
@@ -21,6 +30,69 @@ def package_root(module: str) -> str:
     return module.split(".", 1)[0]
 
 
+def _build_graph(packages: tuple[str, ...], *, runtime_only: bool = False) -> ImportGraph:
+    if str(REPOSITORY_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPOSITORY_ROOT))
+
+    import grimp
+
+    # A persistent Grimp cache can retain modules removed from a checkout.
+    return grimp.build_graph(*packages, cache_dir=None, exclude_type_checking_imports=runtime_only)
+
+
+@dataclass(frozen=True)
+class LayerPolicy:
+    ranks: dict[str, float]
+    reviewed_imports: frozenset[tuple[str, str]]
+    unrestricted_importers: frozenset[str]
+    unlayered_packages: tuple[str, ...]
+
+
+def load_layer_policy(path: Path) -> LayerPolicy:
+    with path.open("rb") as handle:
+        raw = tomllib.load(handle)
+    ranks: dict[str, float] = {}
+    for level, modules in raw["layers"].items():
+        for module in modules:
+            if module in ranks:
+                raise ValueError(f"{module} is assigned to more than one architecture layer")
+            ranks[module] = float(level)
+    return LayerPolicy(
+        ranks=ranks,
+        reviewed_imports=frozenset(
+            (source, target)
+            for source, target in (edge.split(" -> ") for edge in raw["reviewed_imports"])
+        ),
+        unrestricted_importers=frozenset(raw["unrestricted_importers"]),
+        unlayered_packages=tuple(raw["unlayered_packages"]),
+    )
+
+
+def layer_problems(
+    modules: Set[str], edges: Iterable[tuple[str, str]], policy: LayerPolicy,
+) -> list[str]:
+    """Report unknown layers and imports that cross a checked boundary."""
+    problems = [
+        f"{module} has no architecture layer; fix: classify it in docs/architecture_layers.toml"
+        for module in sorted(modules - policy.ranks.keys())
+        if not any(
+            module == prefix or module.startswith(prefix + ".")
+            for prefix in policy.unlayered_packages
+        )
+    ]
+    for source, target in sorted(edges):
+        if (source, target) in policy.reviewed_imports:
+            problems.append(f"Reviewed upward import restored: {source} -> {target}")
+            continue
+        if source in policy.unrestricted_importers:
+            continue
+        source_rank = policy.ranks.get(source)
+        target_rank = policy.ranks.get(target)
+        if source_rank is not None and target_rank is not None and source_rank < target_rank:
+            problems.append(f"Upward import: {source} (L{source_rank:g}) -> {target} (L{target_rank:g})")
+    return problems
+
+
 def build_map(packages: tuple[str, ...] = ROOT_PACKAGES) -> str:
     """Render the import map of ``packages``.
 
@@ -28,15 +100,7 @@ def build_map(packages: tuple[str, ...] = ROOT_PACKAGES) -> str:
     to be rendered here, which made every code change stale the committed map and made any two
     open code PRs conflict on that one line. Only a change to the graph should need a regenerate.
     """
-    repository_root = Path(__file__).resolve().parents[1]
-    if str(repository_root) not in sys.path:
-        sys.path.insert(0, str(repository_root))
-
-    import grimp
-
-    # A persistent Grimp cache can retain modules removed from a checkout.
-    # The map is a CI contract, so build it from the current source tree.
-    graph = grimp.build_graph(*packages, cache_dir=None)
+    graph = _build_graph(packages)
     modules = sorted(graph.modules)
 
     fan_in = sorted(
@@ -149,6 +213,17 @@ def main() -> int:
         help="Output Markdown path.",
     )
     args = parser.parse_args()
+    runtime = _build_graph(ROOT_PACKAGES, runtime_only=True)
+    edges = (
+        (source, target)
+        for source in runtime.modules
+        for target in runtime.find_modules_directly_imported_by(source)
+    )
+    policy = load_layer_policy(REPOSITORY_ROOT / "docs" / "architecture_layers.toml")
+    problems = layer_problems(runtime.modules, edges, policy)
+    if problems:
+        print("\n".join(problems))
+        return 1
     rendered = build_map()
     if args.check:
         try:
