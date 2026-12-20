@@ -321,9 +321,8 @@ artifacts = [
     "recall_mcp/py.typed",
     "recall_agent/py.typed",
 ]
-# recall/eval ships only its load-bearing slice: calibrate/metrics (the wizard's calibration),
-# labelled and its deps (a documented CLI), synthetic/vocab (query generation), and the sample
-# corpus + labels the README points the wizard at. The one-off benchmark drivers and session
+# The wheel retains the documented evaluation entry points and the sample corpus and labels.
+# Product calibration and query generation import shared library modules. The one-off benchmark drivers and session
 # scripts below are repo-only, like recall_interop — they never worked from a wheel (several
 # index relative clone paths) and 671K of research artifacts does not belong in an install.
 # recall/wizard/llm.py is a preregistered experiment arm imported by nothing but its own test
@@ -500,29 +499,82 @@ type = "forbidden"
 source_modules = ["recall_rules"]
 forbidden_modules = ["recall", "recall_hooks", "recall_mcp", "recall_agent"]
 
-# The library does not depend on the server built on it. The CLI command modules are surfaces that
-# drive server tools in-process and are the listed exceptions, with one research driver the wheel
-# excludes; anything else that needs MCP code is a sign the code belongs in `recall`. Remove an
-# exception when its import goes away.
 [[tool.importlinter.contracts]]
 id = "library-does-not-import-the-mcp-server"
-name = "The recall library does not import the MCP server package, except CLI surfaces"
+name = "The recall library does not import the MCP server package"
 type = "forbidden"
 source_modules = ["recall"]
 forbidden_modules = ["recall_mcp"]
-ignore_imports = [
-    "recall.cli_commands.erasure -> recall_mcp.lifecycle",
-    "recall.cli_commands.search_cmd -> recall_mcp.translation",
-    "recall.cli_commands.calibration_reports_cmd -> recall_mcp.service",
-    "recall.cli_commands.provenance_cmd -> recall_mcp.provenance",
-    "recall.cli_commands.reasoning_cmd -> recall_mcp.graph_projection",
-    "recall.cli_commands.reasoning_cmd -> recall_mcp.reasoning_admin",
-    "recall.cli_commands.reasoning_cmd -> recall_mcp.reasoning_api",
-    "recall.enterprise_cli -> recall_mcp.factories",
-    "recall.eval.promotion.__main__ -> recall_mcp.factories",
-    # `recall setup` warns with the registered server's own startup check (CCA DEPLOY-003); a
-    # copy of that check in `recall` would drift from the server it predicts.
-    "recall.setup -> recall_mcp.retrieval",
+
+[[tool.importlinter.contracts]]
+id = "product-does-not-import-evaluation"
+name = "Product modules do not import evaluation"
+type = "forbidden"
+source_modules = ["recall.*", "recall_mcp", "recall_agent", "recall_hooks", "recall_rules"]
+forbidden_modules = ["recall.eval"]
+
+[[tool.importlinter.contracts]]
+id = "review-workflow-does-not-import-dashboard"
+name = "Shared application and memo review modules do not import the dashboard"
+type = "forbidden"
+source_modules = ["recall.application", "recall.memo_folder", "recall.supersession_proposals"]
+forbidden_modules = ["recall.dashboard"]
+
+# Keep the code that reads or plans a change independent of workflows that apply it.
+[[tool.importlinter.contracts]]
+id = "generation-storage-does-not-import-application-workflows"
+name = "Generation data and graph projection do not import application workflows"
+type = "forbidden"
+source_modules = [
+    "recall.index_graph", "recall.generation_repository", "recall.generation_store",
+    "recall.generation_build_execution", "recall.generation_validation", "recall.atomic_artifact",
+]
+forbidden_modules = [
+    "recall.application", "recall.atomic_rescue", "recall.compiled_graph.service",
+    "recall.fact_retraction", "recall.lite", "recall.provenance_controller", "recall.semantic_graph",
+]
+
+[[tool.importlinter.contracts]]
+id = "source-prune-planning-does-not-import-erasure-workflows"
+name = "Source prune planning does not import erasure or the store"
+type = "forbidden"
+source_modules = ["recall.index_pruning"]
+forbidden_modules = ["recall.application", "recall.fact_retraction", "recall.provenance_controller", "recall.store"]
+
+[[tool.importlinter.contracts]]
+id = "compiled-graph-retrieval-does-not-import-compilation"
+name = "Trusted retrieval and compiled artifact readers do not import graph compilation"
+type = "forbidden"
+source_modules = [
+    "recall.trust", "recall.compiled_graph.serving", "recall.compiled_graph.serving_search",
+    "recall.compiled_graph.mentions",
+]
+forbidden_modules = ["recall.compiled_graph.build", "recall.compiled_graph.provider", "recall.compiled_graph.service"]
+
+[[tool.importlinter.contracts]]
+id = "manifest-primitives-do-not-import-extraction"
+name = "Object access and manifest records do not import extraction workflows"
+type = "forbidden"
+source_modules = ["recall.manifest_types", "recall.object_access", "recall.object_readers"]
+forbidden_modules = ["recall.extraction", "recall.generation_build", "recall.manifest", "recall.manifest_readers"]
+
+[[tool.importlinter.contracts]]
+id = "corpus-helpers-do-not-import-lint-or-wizard"
+name = "Drift, inventory and memo relationship helpers do not import lint or the wizard"
+type = "forbidden"
+source_modules = ["recall.corpus_inventory", "recall.drift", "recall.memo_graph", "recall.rewrite"]
+forbidden_modules = ["recall.lint", "recall.wizard"]
+
+[[tool.importlinter.contracts]]
+id = "shared-records-do-not-import-persistence"
+name = "Shared evidence and support records do not import ledger or audit readers"
+type = "forbidden"
+source_modules = [
+    "recall.types", "recall.evidence_identity", "recall.jsonb_values",
+    "recall.fact_lock", "recall.support_model",
+]
+forbidden_modules = [
+    "recall.fact_events", "recall.provenance_card_hash", "recall.provenance_controller", "recall.support",
 ]
 
 # recall_mcp/service.py is a compatibility facade over the modules that own its names (S5, #857;
@@ -717,6 +769,7 @@ extend-immutable-calls = [
 "recall/generation_store.py" = ["S608"]
 "recall/generation_queries.py" = ["S608"] # Fixed SQL fragments; query input is bound.
 "recall/generations.py" = ["S608"]
+"recall/generation_repository.py" = ["S608"] # Fixed generation columns and locking clause.
 "recall/generation_retention.py" = ["S608"]
 "recall/generation_source_build.py" = ["S608"]
 "recall/generation_validation.py" = ["S608"]

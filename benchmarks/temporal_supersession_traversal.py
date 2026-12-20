@@ -15,7 +15,7 @@ from typing import Any
 
 from recall.reasoning import GenerationSelection, ReasoningPolicy, ReasoningProviderPorts, ReasoningRequest
 from recall.reasoning_planner import ReasoningBudget
-from recall.semantic_graph import build_semantic_graph
+from recall.index_graph import build_semantic_graph
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
 from recall_mcp.service import _expand_semantic_graph
 

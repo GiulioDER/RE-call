@@ -2986,7 +2986,7 @@ def test_a_reused_non_markdown_source_is_verified_but_never_extracted(manager, m
     against the unchanged build the reusing rebuild extracts again, failing
     ``assert extractions == ["memo.txt"]``.
     """
-    import recall.manifest as manifest_module
+    import recall.manifest_readers as manifest_module
     from recall.manifest import ExtractingS3ObjectReader
     from recall.lineage import IndexManifestV1, ManifestObjectV1
 

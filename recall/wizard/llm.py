@@ -36,8 +36,8 @@ from dataclasses import dataclass
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from recall.eval.synthetic import _OFFTOPIC_TEMPLATES
-from recall.eval.vocab import word_tokens
+from recall.offtopic_queries import _OFFTOPIC_TEMPLATES
+from recall.query_text import word_tokens
 from recall.observability import get_logger
 from recall.setup import (
     LOCAL_BASE_URL_DEFAULT,

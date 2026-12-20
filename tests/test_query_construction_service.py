@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from recall_mcp import reasoning_engine as _s5b_reasoning_engine
+from recall.application import reasoning_engine as _s5b_reasoning_engine
 
 from contextlib import contextmanager
 from dataclasses import replace

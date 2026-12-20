@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from recall_mcp.retrieval import MAX_QUERY_CHARS
+from recall.application.retrieval import MAX_QUERY_CHARS
 
 
 SECRET_ARN = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:serving-ABC123"

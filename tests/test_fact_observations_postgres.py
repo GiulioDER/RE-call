@@ -23,7 +23,7 @@ from recall.provenance_controller import DecisionCode
 from recall.schema import controller_grants, serving_grants
 from recall.store import PgVectorStore
 from recall.types import AtomicFact, FactCardinality
-from recall_mcp import provenance
+from recall.application import provenance
 from tests.conftest import TEST_DSN, requires_db
 from tests.lite_cli_support import run_cli
 from tests.test_fact_application_lock_cca import _erasure_lock, _held

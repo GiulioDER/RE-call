@@ -28,7 +28,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from recall.federation import FederationConfig
 from recall.observability import METRICS
-from recall_mcp.evidence_cards import EvidenceRegistrationStale, _register_postgres_cards_locked
+from recall.application.evidence_cards import EvidenceRegistrationStale, _register_postgres_cards_locked
 from recall_mcp.server import build_server
 from recall_mcp.settings import Settings
 from tests.server_modules import setattr_on_server

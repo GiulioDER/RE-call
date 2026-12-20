@@ -48,7 +48,7 @@ def _rescue_after_publish(
     An artifact names its calibration, so without this every unscoped search on a serving
     generation refuses after a recalibration (`recall.generation_rescue.after_publish`).
     """
-    from recall.generation_rescue import after_publish
+    from recall.application.generation_artifacts import after_publish
 
     # The publication has committed, so a failed construction is reported with the retry command.
     if make_embedder is None:
@@ -323,7 +323,7 @@ def _cmd_calibration_calibrate(args: argparse.Namespace, repository: Calibration
     print(f"pipeline: {artifact.pipeline_fingerprint}")
     print(f"corpus: {artifact.corpus_fingerprint}")
     print(f"queries: {artifact.query_set_digest}")
-    from recall.near_miss import coverage_summary
+    from recall.calibration_near_miss import coverage_summary
 
     # Fail-open: the fit is saved; an unreadable optional report must not fail the command.
     print(coverage_summary(repository.near_miss_coverage, artifact.calibration_id)[1])

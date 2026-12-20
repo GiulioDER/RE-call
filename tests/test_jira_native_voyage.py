@@ -10,9 +10,9 @@ import pytest
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.trust_gate import evaluate
 from recall.types import Chunk, RetrievalResult, ScoredChunk, StalenessReport
-from recall_mcp import jira_native
-from recall_mcp import retrieval
-from recall_mcp.retrieval import _retrieve_trusted, evidence_memory, search_memory
+from recall.application import jira_native
+from recall.application import retrieval
+from recall.application.retrieval import _retrieve_trusted, evidence_memory, search_memory
 
 BASE = "https://jira.example.org"
 

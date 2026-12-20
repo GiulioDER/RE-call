@@ -81,10 +81,11 @@ class PostgresCalibrationAdmin:
         return CalibrationExport(self._repository.export_bundle(calibration_id, path))
 
     def status(self) -> dict[str, object]:
-        from recall.generations import GenerationManager, NoActiveGeneration
+        from recall.generation_repository import GenerationRepository
+        from recall.generation_types import NoActiveGeneration
 
         repository = self._repository
-        manager = GenerationManager(self._dsn, self._tenant, actor=self._actor)
+        manager = GenerationRepository(self._dsn, self._tenant, actor=self._actor)
         try:
             generation_id = manager.active_generation_id()
         except NoActiveGeneration:
@@ -101,7 +102,7 @@ class PostgresCalibrationAdmin:
         message = str(record.get("certification_reason", ""))
         coverage: dict[str, object] = {}
         if record:
-            from recall.near_miss import coverage_summary
+            from recall.calibration_near_miss import coverage_summary
 
             # The same report, key and message as lite status (`recall.lite.calibration.status_report`);
             # a calibration measured at no fit (a carried one) reads as unavailable and provisional.
@@ -125,7 +126,7 @@ def _near_miss_status(repository: CalibrationRepository, calibration_id: str) ->
     `resolution` above is computed before this runs and nothing here can change it: the
     certificate is a report about the threshold, never a gate on it (`recall.near_miss_certificate`).
     """
-    from recall.near_miss_certificate import CERTIFICATE_POPULATION, describe
+    from recall.calibration_near_miss_certificate import CERTIFICATE_POPULATION, describe
 
     try:
         report = repository.near_miss_report(calibration_id)

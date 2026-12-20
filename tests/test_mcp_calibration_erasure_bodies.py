@@ -24,7 +24,7 @@ import pytest
 from mcp.server.mcpserver import MCPServer
 
 from recall_mcp import server_calibration
-from recall_mcp.models import ForgetResult
+from recall.application.models import ForgetResult
 from recall_mcp.server_calibration import _register_calibration_tools
 from recall_mcp.server_common import _ToolDeps
 from recall_mcp.server_memory_admin import _erase

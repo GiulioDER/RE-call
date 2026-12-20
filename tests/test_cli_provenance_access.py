@@ -10,9 +10,9 @@ from recall.embeddings import resolve_embedder
 from recall.evidence import EvidenceCard, cards_from_trusted_result
 from recall.fact_ledger import PostgresFactLedger
 from recall.lite.facts import LiteFactLedger
-from recall_mcp import provenance
-from recall_mcp.evidence_cards import register_evidence_cards
-from recall_mcp.retrieval import _retrieve_trusted
+from recall.application import provenance
+from recall.application.evidence_cards import register_evidence_cards
+from recall.application.retrieval import _retrieve_trusted
 from tests.conftest import requires_db
 from tests.test_lite_calibration import ContentWordEmbedder
 from tests.test_lite_cli import _run

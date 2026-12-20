@@ -424,7 +424,7 @@ def test_keyed_assistant_erasure_replays_without_repeating_the_effect(
     method: str,
     result_field: str,
 ) -> None:
-    from recall_mcp.models import ForgetResult, WithdrawResult
+    from recall.application.models import ForgetResult, WithdrawResult
 
     effects: list[str] = []
     model = ForgetResult if method == "forget_result" else WithdrawResult
@@ -449,7 +449,7 @@ def test_concurrent_keyed_lite_erasure_admits_one_effect(
     envs: tuple[dict[str, str], dict[str, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from recall_mcp import server_memory_admin
-    from recall_mcp.models import ForgetResult
+    from recall.application.models import ForgetResult
 
     effects: list[list[str]] = []
 
@@ -488,7 +488,7 @@ def test_concurrent_keyed_lite_erasure_admits_one_effect(
 def test_keyed_assistant_erasure_receipt_is_bound_to_its_folder(
     envs: tuple[dict[str, str], dict[str, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from recall_mcp.models import ForgetResult
+    from recall.application.models import ForgetResult
 
     effects: list[Path] = []
 
@@ -513,7 +513,7 @@ def test_oversized_keyed_assistant_result_is_replay_safe(
     envs: tuple[dict[str, str], dict[str, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from recall.constants import MAX_IDEMPOTENCY_RESULT_BYTES
-    from recall_mcp.models import ForgetResult
+    from recall.application.models import ForgetResult
 
     effects: list[str] = []
 
@@ -539,7 +539,7 @@ def test_keyed_assistant_relative_aliases_bind_the_index_root(
     envs: tuple[dict[str, str], dict[str, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from recall_mcp import server_memory_admin
-    from recall_mcp.models import ForgetResult
+    from recall.application.models import ForgetResult
 
     effects: list[str] = []
 
@@ -572,7 +572,7 @@ def test_keyed_assistant_relative_aliases_bind_the_index_root(
 def test_keyed_assistant_replay_skips_filesystem_alias_resolution(
     envs: tuple[dict[str, str], dict[str, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from recall_mcp.models import ForgetResult
+    from recall.application.models import ForgetResult
 
     def fake_erasure(_assistant, _store, memo, **_policy):
         return ForgetResult(chunks_removed=1, sources_removed=[memo], message="fixture result")
@@ -612,7 +612,7 @@ def test_keyed_ordinary_erasure_receipt_replays_without_assistant(
 ) -> None:
     from recall.lite import LiteStore
     from recall_mcp import server_memory_admin
-    from recall_mcp.models import ForgetResult
+    from recall.application.models import ForgetResult
 
     effects: list[list[str]] = []
 

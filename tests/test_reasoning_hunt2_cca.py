@@ -28,8 +28,8 @@ from recall.reasoning import (
     reasoning_response_from_dict,
 )
 from recall.reasoning_graph import build_reasoning_graph
-from recall.semantic_graph import build_semantic_graph
-from recall.semantic_graph._model import (
+from recall.index_graph import build_semantic_graph
+from recall.index_graph._model import (
     ENTITY_KINDS,
     RELATION_KINDS,
     RELATION_STATUSES,
@@ -48,7 +48,8 @@ from recall.types import (
     TrustedResult,
     Validity,
 )
-from recall_mcp import graph_expansion, reasoning_engine, semantic_graph_cache, service
+from recall.application import graph_expansion, reasoning_engine, semantic_graph_cache
+from recall_mcp import service
 
 NOW = datetime(2026, 8, 10, tzinfo=UTC)
 
@@ -355,7 +356,7 @@ def test_perf002_a_source_scoped_query_leaves_the_proposal_cache_alone(monkeypat
             )
         )
 
-    monkeypatch.setattr("recall_mcp.retrieval._retrieve_trusted", fake_retrieve)
+    monkeypatch.setattr("recall.application.retrieval._retrieve_trusted", fake_retrieve)
 
     def ask(source: str | None) -> None:
         service.reasoning_query(

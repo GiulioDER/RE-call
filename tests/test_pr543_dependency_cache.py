@@ -56,16 +56,16 @@ def test_implicit_now_projection_recomputes_after_prerequisite_expiry(manager, m
     dependent healthy after its authoritative prerequisite expires. The clock is injected at the
     project_dependency_state boundary; real generation rows, temporal parsing and closure execute.
     """
-    import recall.current_state as current_state
+    from recall import authored_projection
 
     gid, _ = _active_dependency_generation(manager)
     clock = [datetime(2030, 1, 1, tzinfo=UTC)]
-    real_project = current_state.project_dependency_state
+    real_project = authored_projection.project_dependency_state
 
     def project_at_clock(store, *, as_of=None, **kwargs):
         return real_project(store, as_of=as_of or clock[0], **kwargs)
 
-    monkeypatch.setattr(current_state, "project_dependency_state", project_at_clock)
+    monkeypatch.setattr(authored_projection, "project_dependency_state", project_at_clock)
     with GenerationStore(TEST_DSN, 64, tenant=manager.tenant_id, dependency_mode="enforce") as store:
         first = store.dependency_projection()
         assert first is not None, "fixture must have a ready persisted projection"

@@ -21,7 +21,7 @@ from uuid import uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
-from recall.fact_events import fact_erasure_lock as fact_erasure_lock
+from recall.fact_lock import fact_erasure_lock as fact_erasure_lock
 from recall.fact_ledger_local import (
     SQLITE_FACT_LEDGER_DDL as SQLITE_FACT_LEDGER_DDL,
     SQLITE_FACT_LEDGER_TRIGGERS as SQLITE_FACT_LEDGER_TRIGGERS,
@@ -77,7 +77,7 @@ from recall.provenance_controller import (
     fact_identity,
 )
 from recall.schema import FACT_LEDGER_APPEND_FUNCTION, FACT_MATERIALIZATION_APPEND_FUNCTION
-from recall.provenance_json import encode_jsonb
+from recall.jsonb_values import encode_jsonb
 from recall.provenance_ledger import check_claim_limit
 from recall.types import AtomicFact, EvidenceCard
 
@@ -327,7 +327,7 @@ class PostgresFactLedger:
 
         An application (`ProvenanceController.apply_fact`, and the stated reconcile in
         `recall.stated_facts`; `apply_stated` itself takes none, because its caller holds it)
-        holds it shared from its card checks to its append; a forget or withdraw (`recall_mcp.lifecycle`) holds it
+        holds it shared from its card checks to its append; a forget or withdraw (`recall.memory_lifecycle`) holds it
         exclusively from its plan to its redaction. So a forget either sees an assertion in its
         plan or runs first, and the application then finds the memo gone. Without it an
         assertion checked before a forget deleted its memo was appended after the forget's

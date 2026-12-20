@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from recall.ops import restore_drill
+from recall.application import restore_drill
 from recall.ops.backup import BackupManager
 from recall.ops.restore import RestoreValidation
 

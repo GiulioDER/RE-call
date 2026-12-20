@@ -40,7 +40,7 @@ jobs:
           cache: pip
       - name: Install analysis tools
         run: pip install -e ".[analysis]"
-      - name: Verify generated architecture map
+      - name: Verify layer policy and generated architecture map
         run: python tools/architecture_map.py --check
       # grimp is in `analysis` only, so the complete suite skips this file; it runs here instead.
       - name: Test the architecture map generator
@@ -468,13 +468,12 @@ jobs:
       # The locked set, as in `test` (it carries the pinned mypy), plus mutmut. mutmut is pinned by
       # version only, not hashed: it shares dependencies with the locked set, so a separate hashed
       # file would drift from uv.lock and could downgrade them, and this job is report-only.
-      # 3.8.1, not 3.8.0: 3.8.0's stats collector reads `item._nodeid`, which pytest 9.2.0 removed,
-      # so every run whose selected tests reached a mutated function died at "failed to collect
-      # stats" (boxed/mutmut#615, fixed in 3.8.1 by #616).
+      # The architecture refactor hit the report budget during type filtering. Version 3.10.0
+      # maps mypy errors to mutant ranges instead of reparsing generated files (boxed/mutmut#660).
       - name: Install
         run: |
           bash .github/scripts/locked_install.sh dev documents desktop
-          pip install mutmut==3.8.1
+          pip install mutmut==3.10.0
 
       - name: Mutate the changed shipped code
         env:

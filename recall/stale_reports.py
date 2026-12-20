@@ -45,6 +45,12 @@ from recall.frontmatter import encodable_name
 from recall.rewrite import RejectionLedger, RewriteRefused, claim_keys, default_ledger_path, shared_stems
 from recall.state_dir import make_parent
 
+#: The newest rows the review queue reads. One row per claim per tenant per day reaches the table,
+#: and the rows are append-only, so claims already decided stay in it; when the read reaches this
+#: bound the queue says so, because an older pending report is then not shown.
+MAX_STALE_REPORTS = 2000
+
+
 MIN_QUOTE_CHARS = 20
 #: A quote is a sentence or two of evidence, not a copy of the memo.
 MAX_QUOTE_CHARS = 1000

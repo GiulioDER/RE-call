@@ -9,7 +9,7 @@ from recall.query_entity_resolution import (
     extract_query_dates,
     resolve_query_entities,
 )
-from recall.semantic_graph import build_semantic_graph
+from recall.index_graph import build_semantic_graph
 from recall.types import Chunk
 
 

@@ -35,10 +35,10 @@ from recall.observability import get_logger
 from recall.store import DEFAULT_TABLE, DEFAULT_TENANT, PgVectorStore
 from recall.trust_policy import TrustPolicy, TrustRefusal
 from recall_agent.rendering import render_refusal, render_result, render_tool_error
-from recall_mcp.factories import make_embedder
-from recall_mcp.retrieval import evidence_memory, search_memory
+from recall.model_factories import make_embedder
+from recall.application.retrieval import evidence_memory, search_memory
 from recall_mcp.indexing import index_memory
-from recall_mcp.lifecycle import forget_memory, memory_stats
+from recall.memory_lifecycle import forget_memory, memory_stats
 
 if TYPE_CHECKING:  # pragma: no cover - typing only; the SDK is an optional extra
     from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, McpSdkServerConfig

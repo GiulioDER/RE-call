@@ -40,7 +40,7 @@ from recall.generation_store import GenerationStore
 from recall.lite import LiteStore
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.types import Chunk
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_generations import (  # noqa: F401  # manager: fixture

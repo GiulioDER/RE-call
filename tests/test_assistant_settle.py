@@ -50,7 +50,7 @@ import pytest
 
 from recall.declared_keys import STATED_KEY_SUCCESSOR_RULE
 from recall.lite.assistant_memos import LEDGER_NAME, MemoFolder
-import recall_mcp.provenance
+import recall.application.provenance
 from recall.types import AtomicFact
 from recall_mcp.assistant import SETTLE_ENV, AssistantMemos
 from tests.test_assistant_surface import TEA, Call, _serve_both
@@ -249,13 +249,13 @@ def test_a_settle_the_listing_cannot_change_does_not_read_it(
     """
 
     reads: list[object] = []
-    real = recall_mcp.provenance.current_facts_memory
+    real = recall.application.provenance.current_facts_memory
 
     def counted(*args: Any, **kwargs: Any) -> Any:
         reads.append(kwargs)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(recall_mcp.provenance, "current_facts_memory", counted)
+    monkeypatch.setattr(recall.application.provenance, "current_facts_memory", counted)
 
     async def body(a: Call, p: Call, state: dict[str, Any]) -> None:
         answer = json.loads(await a(
@@ -286,7 +286,7 @@ def test_settle_is_declined_where_a_source_policy_filters_the_listing(
         reads.append(kwargs)
         return {"facts": [], "contested": [], "served_state": "ok", "served_lookups_failed": []}
 
-    monkeypatch.setattr(recall_mcp.provenance, "current_facts_memory", empty)
+    monkeypatch.setattr(recall.application.provenance, "current_facts_memory", empty)
     memos = AssistantMemos(tmp_path / "memos", index_root=tmp_path)
     (tmp_path / "memos").mkdir()
     answer = memos._settle(

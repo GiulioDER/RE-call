@@ -18,7 +18,7 @@ from recall.lite import is_lite_dsn, lite_dsn_path
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
 
-    from recall.semantic_graph import GraphReadiness
+    from recall.index_graph import GraphReadiness
     from recall.types import Chunk
 
 

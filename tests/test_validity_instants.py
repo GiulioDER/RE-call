@@ -30,10 +30,10 @@ from recall.lite.graph import load_graph
 from recall.lite.memo_requests import write_memo
 from recall.reasoning_graph import build_reasoning_graph
 from recall.reasoning_planner import _lineage
-from recall.semantic_graph._model import _relation_temporal_fields
+from recall.index_graph._model import _relation_temporal_fields
 from recall.supersession import store_supersession_graph
 from recall.types import Chunk
-from recall_mcp.graph_expansion import temporal_bounds
+from recall.application.graph_expansion import temporal_bounds
 from tests.conftest import dev_search
 
 DIM = 64

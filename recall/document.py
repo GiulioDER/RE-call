@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from recall.derived_block import split_derived_block
+from recall.derived_fences import split_derived_block
 from recall.frontmatter import parse_frontmatter
 
 

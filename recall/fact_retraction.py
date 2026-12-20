@@ -52,7 +52,7 @@ _log = get_logger("fact_retraction")
 _P = ParamSpec("_P")
 _V = TypeVar("_V")
 
-#: The variable naming the controller role's DSN; `recall_mcp.provenance` reads the same one.
+#: The variable naming the controller role's DSN; `recall.application.provenance` reads the same one.
 FACT_WRITE_DSN_ENV = "RECALL_FACT_WRITE_DSN"
 
 
@@ -154,7 +154,7 @@ def fact_ledger_for(store: object, env: Mapping[str, str] | None = None) -> Any 
 
     A lite store's ledger is in its own file. A PostgreSQL store's is written through the
     controller role (`RECALL_FACT_WRITE_DSN` in `env`), else the store's own DSN, as
-    `recall_mcp.provenance` resolves it when `env` is the MCP runtime environment. With no `env`
+    `recall.application.provenance` resolves it when `env` is the MCP runtime environment. With no `env`
     it reads the process environment, which lacks a DSN the server resolved from a secret, so
     an MCP caller passes its runtime environment.
     """

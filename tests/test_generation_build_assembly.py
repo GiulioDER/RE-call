@@ -369,7 +369,7 @@ def test_provenance_carries_the_project_and_the_commit_unless_they_are_withheld(
         roots.append(root)
         return "c0ffee1"
 
-    monkeypatch.setattr("recall.generation_build.head_commit", stub)
+    monkeypatch.setattr("recall.application.generation_build.head_commit", stub)
 
     default = _run_build(tmp_path, monkeypatch)["provenance"]
     assert "project" not in default, "an unset --project must not be stamped as None"
@@ -528,7 +528,7 @@ def test_s3_manifest_generation_uses_the_extracting_reader(
         return BuildStats("gen_assembly", 1, 1, 0, 0, 0, 0)
 
     monkeypatch.setattr(S3ObjectReader, "from_environment", classmethod(lambda cls: base_reader))
-    monkeypatch.setattr("recall.generation_build.build_generation", fake_build)
+    monkeypatch.setattr("recall.application.generation_build.build_generation", fake_build)
 
     cli_main(
         [
@@ -570,7 +570,7 @@ def test_generation_build_refuses_empty_s3_manifest_before_provider_or_writer(
     monkeypatch.setattr(S3ObjectReader, "from_environment", classmethod(lambda cls: reader))
     monkeypatch.setattr("recall.cli_commands.generation_cmd._make_embedder", provider)
     monkeypatch.setattr("recall.cli_commands.generation_cmd.load_source_policy", lambda: None)
-    monkeypatch.setattr("recall.generation_build.build_generation", writer)
+    monkeypatch.setattr("recall.application.generation_build.build_generation", writer)
     monkeypatch.setenv("RECALL_AUTO_CALIBRATE", "off")
 
     refusal = None

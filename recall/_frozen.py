@@ -2,7 +2,7 @@
 
 The frozen output of :func:`freeze_value` feeds ``canonical_sha256`` content hashes:
 graph, node, edge, entity, mention, relation and proposal identities are all computed
-over values this function has normalized. The importing modules (``recall.semantic_graph``,
+over values this function has normalized. The importing modules (``recall.index_graph``,
 ``recall.reasoning_graph``, ``recall.reasoning_proposals.types``) alias it under their
 historical private names, and it must never diverge between those call sites: any change
 here changes every identity at once, which is an explicit migration, never a refactor.

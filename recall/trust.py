@@ -42,7 +42,7 @@ from recall.trust_verdicts import (  # noqa: F401  # re-exported: public names o
 )
 
 if TYPE_CHECKING:
-    from recall.compiled_graph.search import GraphOutcome
+    from recall.compiled_graph.serving_search import GraphOutcome
     from recall.decision_ledger import DecisionLedger
 
 from recall.calibration import Calibration
@@ -457,7 +457,7 @@ def _read_dependency_projection(
         if callable(projection_reader):
             dependency_projection = projection_reader(as_of=now, known_as_of=known_as_of)
         else:
-            from recall.current_state import project_dependency_state
+            from recall.authored_projection import project_dependency_state
 
             dependency_projection = project_dependency_state(
                 store, as_of=now, known_as_of=known_as_of
@@ -685,7 +685,7 @@ def _build_retriever(
             placement=atomic_placement,
             when_missing=when_missing,
         )
-    from recall.compiled_graph.search import compiled_graph_step
+    from recall.compiled_graph.serving_search import compiled_graph_step
 
     graph_transform, graph_outcome = compiled_graph_step(
         store, embedder, environment_source, scope_is_empty=atomic_scope_is_empty

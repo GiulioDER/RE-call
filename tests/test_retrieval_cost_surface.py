@@ -251,7 +251,7 @@ def test_a_concurrent_first_request_storm_builds_exactly_one_reranker(monkeypatc
     together is an out-of-memory event at exactly the moment the process is busiest.
     """
     import recall_mcp.service as service
-    import recall_mcp.factories as factories
+    import recall.model_factories as factories
 
     built = []
     lock = threading.Lock()
@@ -263,7 +263,7 @@ def test_a_concurrent_first_request_storm_builds_exactly_one_reranker(monkeypatc
             built.append(instance)
         return instance
 
-    # Patched on recall_mcp.factories, where _build_reranker resolves it since the split;
+    # Patched on recall.model_factories, where _build_reranker resolves it since the split;
     # patching the service re-export would be inert.
     monkeypatch.setattr(factories, "_new_reranker", slow_factory)
     service._reset_reranker_cache()
@@ -400,7 +400,9 @@ def test_the_budget_verdict_is_charged_once_not_twice(make_store, monkeypatch):
     from contextlib import contextmanager
     from types import SimpleNamespace
 
-    from recall_mcp import retrieval, service, trusted_retrieval
+    from recall.application import trusted_retrieval
+    from recall.application import retrieval
+    from recall_mcp import service
     from tests.test_limits import FakeClock
 
     monkeypatch.setenv("RECALL_RETRIEVAL_PROFILE", "fast")

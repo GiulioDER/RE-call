@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 from dataclasses import dataclass
 
-from recall.answer_provider import OPENROUTER_BASE_URL
+from recall.model_http import OPENROUTER_BASE_URL
 from recall.embeddings import OPENAI_DIRECT_BASE_URL as OPENAI_BASE_URL
 from recall.rerank import DEFAULT_RERANKER_MODEL, DEFAULT_RERANKER_REVISION
 

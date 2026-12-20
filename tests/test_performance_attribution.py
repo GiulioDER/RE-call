@@ -8,7 +8,7 @@ import time
 
 import recall_mcp.service as service
 from recall.observability import PerformanceTrace, performance_trace_scope
-from recall.semantic_graph import SemanticGraphProjection
+from recall.index_graph import SemanticGraphProjection
 
 
 def _empty_semantic_graph() -> SemanticGraphProjection:

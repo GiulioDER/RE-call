@@ -1,4 +1,4 @@
-"""The steps `recall_mcp.lifecycle._forget_memory_unlocked` takes, and the result it reports.
+"""The steps `recall.memory_lifecycle._forget_memory_unlocked` takes, and the result it reports.
 
 Every collaborator past the resolution is replaced by a recorder, so each test pins the whole
 call sequence (what runs, in what order, with what), the rows a store keeps, and the full
@@ -19,8 +19,8 @@ from recall.cache import EMBEDDING_TEXT_DIGEST_KEY, text_digest
 from recall.generation_store import GenerationStore
 from recall.lite import LiteStore
 from recall.rescue_build import RescueRoots
-from recall_mcp import lifecycle
-from recall_mcp.lifecycle import ErasureNotAuthorized, ErasureRequestInvalid, _forget_memory_unlocked
+from recall import memory_lifecycle as lifecycle
+from recall.memory_lifecycle import ErasureNotAuthorized, ErasureRequestInvalid, _forget_memory_unlocked
 
 Text = tuple[str, dict[str, Any]]
 

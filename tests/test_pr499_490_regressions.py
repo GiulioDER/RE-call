@@ -14,7 +14,7 @@ from benchmarks.evidence_graph_pilot import run_deepseek_answers, run_pilot
 from recall.calibration import Calibration
 from recall.desktop.sources import scan_files
 from recall.related import trusted_related
-from recall.semantic_graph import build_semantic_graph
+from recall.index_graph import build_semantic_graph
 from recall.types import Chunk
 
 

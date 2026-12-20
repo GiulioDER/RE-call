@@ -5,8 +5,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 from types import SimpleNamespace
 
-from recall_mcp import graph_projection, reasoning_admin, reasoning_engine
-from recall_mcp.reasoning_api import reasoning_audit, reasoning_query
+from recall.application import graph_projection, reasoning_admin, reasoning_engine
+from recall.application.reasoning_api import reasoning_audit, reasoning_query
 
 
 class _PromotingStore:

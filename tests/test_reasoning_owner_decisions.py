@@ -15,10 +15,10 @@ from typing import Any
 import psycopg
 import pytest
 
-import recall.semantic_graph._build as graph_build
-import recall.semantic_graph._model as graph_model
+import recall.index_graph._build as graph_build
+import recall.index_graph._model as graph_model
 from recall.generations import GenerationState, _semantic_graph_marker
-from recall.semantic_graph import (
+from recall.index_graph import (
     SEMANTIC_GRAPH_SCHEMA_VERSION,
     SemanticRelation,
     build_semantic_graph,
@@ -26,7 +26,7 @@ from recall.semantic_graph import (
     read_graph_readiness,
 )
 from recall.types import Chunk
-from recall_mcp import graph_expansion
+from recall.application import graph_expansion
 from tests.conftest import TEST_DSN, requires_db
 from tests.test_generations import _Embedder, _manifest, _pipeline, _reader, manager  # noqa: F401
 

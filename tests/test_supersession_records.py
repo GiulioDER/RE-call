@@ -38,7 +38,7 @@ import pytest
 
 from recall.lite import LiteStore
 from recall.types import Chunk
-from recall_mcp.lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory
 from tests.conftest import TEST_DSN, _db_available, db_unreachable_reason
 
 DIM = 64

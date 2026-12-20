@@ -37,6 +37,7 @@ STRICT_SPARE_SLOT_POLICY = "extractive_strict_v1"
 STRICT_SPARE_SLOT_SPARSE_MAX_RANK = 2
 STRICT_SPARE_SLOT_SOURCE_MARGIN_FLOOR = 0.0
 STRICT_SPARE_SLOT_CROSS_LEG_FLOOR = 0.5
+DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY = "alpha008"
 SOURCE_CONDITIONING_SHADOW_POLICIES = frozenset({"alpha008", "guarded_spare_slot"})
 #: The lanes a spare-slot receipt names; the shadow payload counts receipts per lane.
 SOURCE_CONDITIONING_LANES = ("dual_leg", "lexical_dominant")
@@ -632,3 +633,9 @@ __all__ = [
     "source_support",
     "strict_source_candidate_eligible",
 ]
+
+
+def source_conditioning_shadow_policy(source: Mapping[str, str]) -> str:
+    """`RECALL_SOURCE_CONDITIONING_SHADOW_POLICY` stripped and lower cased; unset means alpha008."""
+    name = "RECALL_SOURCE_CONDITIONING_SHADOW_POLICY"
+    return source.get(name, DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY).strip().lower()

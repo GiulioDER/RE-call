@@ -12,6 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from recall.lessons import claim_records, parse_claim, rule_statuses, task_lessons
 from recall.lite import LiteStore
 from recall.lite.assistant_memos import MemoFolder
@@ -191,16 +193,16 @@ def test_a_written_claim_reaches_the_store_and_a_bad_one_is_refused(tmp_path: Pa
     assert [(record.claim.episode, record.current) for record in records.values()] == [("ep-1", True)]
 
 
-def _prefix_the_file_rule(monkeypatch, *modules) -> None:
-    import recall.dependency_invalidation as dependency_invalidation
+def _prefix_the_file_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    from recall import authored_projection, current_state, dependency_invalidation
 
     owner_rule = dependency_invalidation.source_file
 
     def prefixed(chunk: Chunk) -> str:
         return "corpus/" + owner_rule(chunk)
 
-    for module in (dependency_invalidation, *modules):
-        monkeypatch.setattr(module, "source_file", prefixed, raising=False)
+    for module in (dependency_invalidation, authored_projection, current_state):
+        monkeypatch.setattr(module, "source_file", prefixed)
 
 
 def test_claims_are_named_by_the_current_state_projections_file_rule(monkeypatch) -> None:
@@ -208,10 +210,7 @@ def test_claims_are_named_by_the_current_state_projections_file_rule(monkeypatch
 
     red_proofs.toml#lessons-names-files-by-the-dependency-rule
     """
-    import recall.current_state as current_state
-    import recall.lessons as lessons
-
-    _prefix_the_file_rule(monkeypatch, current_state, lessons)
+    _prefix_the_file_rule(monkeypatch)
     records = claim_records(Store({"o1": _obs("ep-1", "2026-12-01")}), NOW)
 
     assert [(record.claim.episode, record.current) for record in records.values()] == [("ep-1", True)]
@@ -222,10 +221,7 @@ def test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule(monkey
 
     red_proofs.toml#lessons-names-hits-by-the-dependency-rule
     """
-    import recall.current_state as current_state
-    import recall.lessons as lessons
-
-    _prefix_the_file_rule(monkeypatch, current_state, lessons)
+    _prefix_the_file_rule(monkeypatch)
     store = Store({"o1": _obs("ep-1", "2026-12-01", instance={"merchant": "Acme"})})
     served = task_lessons(store, store.result("o1"), scope={}, instance={"merchant": "Acme"}, as_of=NOW)
 

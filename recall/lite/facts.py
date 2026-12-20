@@ -249,7 +249,7 @@ class LiteFactLedger:
 
     def erasure_lock(self, *, shared: bool) -> AbstractContextManager[Any]:
         """`PostgresFactLedger.erasure_lock` on the file: its write lane, which a forget already
-        holds for its whole erase (`recall_mcp.lifecycle`), so an application waits for one and a
+        holds for its whole erase (`recall.memory_lifecycle`), so an application waits for one and a
         forget for it. The lane has no shared mode, so applications also take turns with each
         other and with an index run (`recall.lite.writer_lock`; reentrant in one thread, so an
         index's own stated-fact reconcile does not wait for itself)."""

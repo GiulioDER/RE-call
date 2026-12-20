@@ -16,10 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from recall import generation_rescue
+from recall.application import generation_artifacts as generation_rescue
 from recall.embeddings import Embedder
-from recall_mcp import reasoning_diagnostics
-from recall_mcp.retrieval import startup_retrieval_profile
+from recall.application import reasoning_diagnostics
+from recall.application.retrieval import startup_retrieval_profile
 from recall_mcp.server_lifespan import _rescue_skip_warning
 from recall_mcp.settings import Settings
 
@@ -30,7 +30,7 @@ PRODUCT_PACKAGES = ("recall", "recall_mcp", "recall_agent", "recall_hooks", "rec
 PARSERS = {
     "RECALL_ROUTING_MODE": "recall/query_class.py",
     "RECALL_SOURCE_CONDITIONING_MODE": "recall/source_conditioning.py",
-    "RECALL_ATOMIC_RESCUE_WHEN_MISSING": "recall/atomic_rescue.py",
+    "RECALL_ATOMIC_RESCUE_WHEN_MISSING": "recall/atomic_artifact.py",
 }
 
 #: Reads that compare the raw value without reading its meaning, as (path, read expression as

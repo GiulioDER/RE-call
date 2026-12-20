@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from recall.related import RelatedEvidenceResult
-from recall_mcp import retrieval
+from recall.application import retrieval
 from tests.test_query_aware_evidence import _hit, _patch_evidence_calls, _result
 
 

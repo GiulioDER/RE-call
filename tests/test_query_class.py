@@ -1,4 +1,4 @@
-from recall_mcp import reasoning_engine as _s5b_reasoning_engine
+from recall.application import reasoning_engine as _s5b_reasoning_engine
 import pytest
 
 from benchmarks.evidence_tokens import prompt_token_cost

@@ -5,7 +5,7 @@ one inside `snapshot()` or `pin_generation`, else the fixed one, else the active
 
 Failure mode caught: `PgVectorStore.__init__` defaults `generation_id="legacy"` and
 `GenerationStore.__init__` never passes one, so the inherited property answered `"legacy"` on
-every production store. `recall_mcp.provenance.apply_fact_memory` builds its
+every production store. `recall.application.provenance.apply_fact_memory` builds its
 `ProvenanceController` from that property, while the evidence cards it checks carry the real
 generation, so `recall_apply_fact` refused every card with `GENERATION_MISMATCH`
 (`recall/provenance_controller.py`, `card.generation_id != self.generation_id`).
@@ -30,7 +30,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import recall_mcp.provenance as provenance
+import recall.application.provenance as provenance
 from recall.generation_store import GenerationStore
 
 

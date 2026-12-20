@@ -15,7 +15,7 @@ from pgvector.psycopg import register_vector
 from psycopg.types.json import Jsonb
 
 from recall.generation_store import GenerationStore
-from recall.semantic_graph import build_semantic_graph, delete_semantic_graph, load_semantic_graph, write_semantic_graph
+from recall.index_graph import build_semantic_graph, delete_semantic_graph, load_semantic_graph, write_semantic_graph
 from recall.types import Chunk
 from tests.conftest import TEST_DSN, requires_db
 from tests.test_semantic_graph_db import graph_rows as graph_rows

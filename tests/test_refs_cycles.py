@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from recall.dashboard import edit
+from recall.application import memo_edit as edit
 from recall.lint import lint_corpus
 
 

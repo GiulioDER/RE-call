@@ -184,17 +184,18 @@ def _service_entry_points() -> tuple[str, ...]:
     becoming an entry point while allowing retrieval and generation administration to leave the
     service hub incrementally.
     """
-    from recall_mcp import (
-        generation_admin,
+    from recall import memory_inspection, memory_lifecycle
+    from recall.application import (
         graph_projection,
-        indexing,
-        lifecycle,
-        memory_inspection,
         provenance,
         reasoning_admin,
         reasoning_api,
-        related_api,
         retrieval,
+    )
+    from recall_mcp import (
+        generation_admin,
+        indexing,
+        related_api,
         stale_reports_api,
         status,
         use_reports_api,
@@ -205,7 +206,7 @@ def _service_entry_points() -> tuple[str, ...]:
         generation_admin.__name__,
         graph_projection.__name__,
         indexing.__name__,
-        lifecycle.__name__,
+        memory_lifecycle.__name__,
         memory_inspection.__name__,
         provenance.__name__,
         reasoning_admin.__name__,

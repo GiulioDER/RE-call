@@ -114,7 +114,7 @@ import psycopg
 import pytest
 
 from recall.dashboard import db as dbq
-from recall.dashboard import review
+from recall.application import memo_review as review
 from recall.dashboard.server import DashboardApp
 from recall.document import parse_document
 from recall.frontmatter import supersedes_targets

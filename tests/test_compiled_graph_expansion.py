@@ -6,7 +6,7 @@ Neighbor, expansion reaches ``llm-chunk`` and labels its hit ``graph_link: llm_c
 ``off`` or ``shadow`` it reaches nothing. The authored-only relation rule is unchanged.
 
 Red proof, recorded 2026-11-26: with the ``admit_llm_mentions`` call removed from
-``recall_mcp.graph_expansion.expand_semantic_graph``, ``test_active_follows_the_llm_mention`` fails
+``recall.application.graph_expansion.expand_semantic_graph``, ``test_active_follows_the_llm_mention`` fails
 on the candidate ids; with the ``label_hits`` call removed from its ``finish``, it fails on the
 label.
 
@@ -68,7 +68,7 @@ def _env(root: Path, mode: str) -> dict[str, str]:
 
 
 def _expand(store: _BoundStore, monkeypatch: pytest.MonkeyPatch, env: dict[str, str], retrieval=None):  # type: ignore[no-untyped-def]  # returns the expansion result
-    monkeypatch.setattr("recall_mcp.settings.runtime_environment", lambda: env)
+    monkeypatch.setattr("recall._env.runtime_environment", lambda: env)
     service._reset_graph_projection_cache()
     if retrieval is None:
         retrieval, _ = _retrieval()
@@ -132,14 +132,14 @@ def test_a_hit_retrieval_returned_is_never_labelled(store_with_artifact: _BoundS
 
 
 def _entity(entity_id: str, name: str):  # type: ignore[no-untyped-def]  # returns a SemanticEntity
-    from recall.semantic_graph import SemanticEntity
+    from recall.index_graph import SemanticEntity
 
     return SemanticEntity(id=entity_id, tenant_id="tenant-a", generation_id=GENERATION,
                           canonical_name=name, normalized_name=name.casefold(), kind="service")
 
 
 def _relation(relation_id: str, subject: str, obj: str):  # type: ignore[no-untyped-def]  # returns a SemanticRelation
-    from recall.semantic_graph import SemanticRelation
+    from recall.index_graph import SemanticRelation
 
     return SemanticRelation(id=relation_id, tenant_id="tenant-a", generation_id=GENERATION,
                             subject_id=subject, object_id=obj, relation="supports",
@@ -155,7 +155,7 @@ def test_an_llm_mention_on_the_seed_chunk_starts_no_relation(tmp_path: Path,
                                                              monkeypatch: pytest.MonkeyPatch) -> None:
     from dataclasses import replace
 
-    from recall.semantic_graph import SemanticMention
+    from recall.index_graph import SemanticMention
 
     base = _semantic_graph(0)
     # Other -> Target is authored, with evidence in the seed chunk; only an LLM mention says the

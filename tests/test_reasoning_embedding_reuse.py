@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from recall_mcp import retrieval as _s5b_retrieval
+from recall.application import retrieval as _s5b_retrieval
 
 from datetime import timedelta
 from types import SimpleNamespace
@@ -9,7 +9,7 @@ import pytest
 
 from recall.calibration import Calibration
 from recall.reasoning_graph import build_reasoning_graph
-from recall.semantic_graph import build_semantic_graph
+from recall.index_graph import build_semantic_graph
 from recall.timing import TimedEmbedder
 from recall.trust_policy import TrustPolicy
 from recall.types import (

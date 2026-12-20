@@ -1,7 +1,7 @@
 from examples.self_recall_agent import decide
 import pytest
 
-from recall_mcp.models import SearchHit, SearchResult
+from recall.application.models import SearchHit, SearchResult
 from recall.types import Chunk
 
 from recall.calibration import Calibration

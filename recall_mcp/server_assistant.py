@@ -30,7 +30,7 @@ from recall_mcp.assistant import (
 from recall.store import PgVectorStore
 from recall.declared_keys import subject_view
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE, authorize
-from recall_mcp.provenance import current_facts_memory
+from recall.application.provenance import current_facts_memory
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import _ToolDeps, _parse_as_of, _runtime_env_for

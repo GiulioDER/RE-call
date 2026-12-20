@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from recall.dashboard import edit
+from recall.application import memo_edit as edit
 
 NOW = datetime(2026, 10, 27, 12, tzinfo=UTC)
 ORIGINAL = b"\xef\xbb\xbf# Memo\r\nA person's unchanged prose.\r\n"
@@ -276,7 +276,7 @@ def test_another_process_cannot_recover_a_live_edit(
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-from recall.dashboard import edit
+from recall.application import memo_edit as edit
 root, ready, completed = map(Path, sys.argv[2:])
 ready.write_text('ready', encoding='utf-8')
 edit.history(root, 'memo.md')

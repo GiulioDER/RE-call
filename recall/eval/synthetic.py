@@ -32,10 +32,11 @@ import random
 import shutil
 from dataclasses import dataclass
 from datetime import date, timedelta
-from importlib import resources
 from pathlib import Path
 
 from recall.index import DEFAULT_MAX_CHARS
+from recall.offtopic_queries import _OFFTOPIC_DATA as _OFFTOPIC_DATA
+from recall.offtopic_queries import _OFFTOPIC_SUBJECTS, _OFFTOPIC_TEMPLATES
 
 #: Subject tokens are built from these so every document has a distinctive, unambiguous anchor.
 #: Disjoint from _FILLER_NOUNS: filler must never look like an answer to a generated query.
@@ -100,12 +101,6 @@ _ASPECTS = [
 #: under `recall/`; and no subject overlaps the generated corpus's own vocabulary. Demanding that
 #: NO subject word appear was tried and is the wrong shape, because `tuning`, `timing`, `patterns`
 #: and `methods` are words any codebase contains.
-_OFFTOPIC_DATA = json.loads(
-    (resources.files("recall.eval") / "offtopic_subjects.json").read_text(encoding="utf-8")
-)
-_OFFTOPIC_SUBJECTS: list[str] = list(_OFFTOPIC_DATA["subjects"])
-_OFFTOPIC_TEMPLATES: list[str] = list(_OFFTOPIC_DATA["templates"])
-
 _INCIDENTS = [
     "the checkout timeout incident", "the stale-quote incident", "the failover drill",
     "the capacity review", "the load-shedding postmortem",

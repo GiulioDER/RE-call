@@ -30,7 +30,7 @@ from recall.types import (
     Validity,
 )
 from recall_mcp.federation_adapter import prepare_federated_execution
-from recall_mcp.retrieval import _Retrieval, search_memory
+from recall.application.retrieval import _Retrieval, search_memory
 
 NOW = datetime.now(timezone.utc)
 MIB = 1024 * 1024
@@ -302,7 +302,7 @@ def test_vision_orders_only_admitted_images_in_search_response(
 
     from threading import BoundedSemaphore
 
-    import recall_mcp.retrieval as retrieval
+    import recall.application.retrieval as retrieval
 
     busy = BoundedSemaphore(1)
     assert busy.acquire(blocking=False)

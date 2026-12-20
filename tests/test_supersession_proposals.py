@@ -31,7 +31,7 @@ from recall.cli import main as cli_main
 from recall.lite import LiteStore
 from recall.lite.refresh import RefreshReport, refresh
 from recall.supersession import store_supersession_graph
-from recall.supersession_proposals import CLIENT, decide, pending
+from recall.application.supersession_proposals import CLIENT, decide, pending
 from recall.types import AtomicFact
 from recall_hooks.prompt_time import PROPOSAL_CLIENT, pending_proposals
 from tests.test_lite_calibration import DIM, ContentWordEmbedder
@@ -208,7 +208,7 @@ def test_lite_review_reports_decision_exit(
     decision: str, action: str, expected_exit: int,
 ) -> None:
     """The process status reports completion (red_proofs.toml#lite-review-reconciliation-exits-nonzero)."""
-    from recall import supersession_proposals
+    from recall.application import supersession_proposals
 
     monkeypatch.delenv("RECALL_SOURCE_POLICY_FILE", raising=False)
     memo = memory / "raised.md"
@@ -395,7 +395,7 @@ def test_policy_refresh_skips_local_proposal_generation(
     store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """red_proofs.toml#supersession-policy-refresh-runs-local-proposals"""
-    from recall import supersession_proposals
+    from recall.application import supersession_proposals
     from recall.lite.refresh import Outcome, refresh_access_context
     from recall.security_policy import SourceRule, SourceSecurityPolicy
 
@@ -421,7 +421,7 @@ def test_policy_search_skips_local_proposal_projection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """red_proofs.toml#supersession-policy-search-reads-local-proposals"""
-    from recall import supersession_proposals
+    from recall.application import supersession_proposals
 
     seen: list[object] = []
 
@@ -453,7 +453,7 @@ def test_dialog_refuses_a_memo_edited_while_reviewing(
     """red_proofs.toml#supersession-dialog-uses-fresh-digests-after-approval"""
     from mcp.server.mcpserver.exceptions import ToolError
 
-    from recall.supersession_proposals import prepare
+    from recall.application.supersession_proposals import prepare
     from recall_mcp.server_reasoning import SupersessionDecision
 
     (memory / "raised.md").write_text(RAISED, encoding="utf-8")
@@ -482,7 +482,7 @@ def test_dialog_refuses_a_memo_edited_while_reviewing(
 def test_proposal_render_uses_the_terminal_filter(monkeypatch: pytest.MonkeyPatch) -> None:
     """red_proofs.toml#supersession-render-skips-terminal-filter"""
     from recall import trust_verdicts
-    from recall.supersession_proposals import SupersessionProposal, render
+    from recall.application.supersession_proposals import SupersessionProposal, render
 
     monkeypatch.setattr(trust_verdicts, "terminal_safe", lambda value: f"[{value}]")
     proposal = SupersessionProposal("claim", "older.md", "newer.md", "Older text", "Newer text", "same_subject")
@@ -737,7 +737,7 @@ def test_review_hides_a_recorded_rejection_even_if_the_queue_did_not_close(
     import sqlite3
 
     from recall.stale_reports import StaleReportQueue
-    from recall.supersession_proposals import prepare
+    from recall.application.supersession_proposals import prepare
 
     (memory / "raised.md").write_text(RAISED, encoding="utf-8")
     (proposal,) = _refresh(store, memory).proposals
@@ -789,7 +789,7 @@ def test_pending_proposal_iterator_releases_reader_before_yielding(memory: Path)
 def test_pending_checks_index_before_resolving_quotes(
     store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from recall import supersession_proposals
+    from recall.application import supersession_proposals
 
     memo = memory / "raised.md"
     memo.write_text(RAISED, encoding="utf-8")
@@ -806,7 +806,7 @@ def test_pending_checks_index_before_resolving_quotes(
 def test_refresh_reads_proposal_inventory_only_for_a_changed_root(
     memory: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from recall import supersession_proposals
+    from recall.application import supersession_proposals
 
     second = memory.parent / "second"
     second.mkdir()
@@ -846,7 +846,7 @@ def test_unrelated_rejection_does_not_scan_memo_names(
 ) -> None:
     from datetime import UTC, datetime
 
-    from recall import supersession_proposals
+    from recall.application import supersession_proposals
     from recall.rewrite import RejectionLedger, default_ledger_path
 
     (memory / "raised.md").write_text(RAISED, encoding="utf-8")
@@ -930,7 +930,7 @@ def test_proposal_decision_leaves_lite_lane_free_during_sidecar_work(
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
-    from recall.dashboard import review
+    from recall.application import memo_review as review
     from recall.lite.writer_lock import lite_lane
     from recall.stale_reports import StaleReportQueue
 
@@ -1004,7 +1004,7 @@ def test_refresh_renders_the_original_proposal_records(
     store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """red_proofs.toml#supersession-refresh-rebuilds-typed-proposals"""
-    from recall import supersession_proposals as feature
+    from recall.application import supersession_proposals as feature
 
     generated: list[feature.SupersessionProposal] = []
     rendered: list[feature.SupersessionProposal] = []
@@ -1054,7 +1054,7 @@ def test_a_proposal_batch_scores_all_new_memos_in_one_matrix_pass(
     store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """red_proofs.toml#supersession-proposals-rank-new-memos-in-one-batch"""
-    from recall.supersession_proposals import propose
+    from recall.application.supersession_proposals import propose
     from recall.scope import Scope
 
     monkeypatch.setenv("RECALL_SUPERSESSION_PROPOSALS", "off")

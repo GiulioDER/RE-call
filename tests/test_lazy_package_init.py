@@ -21,7 +21,7 @@ Red proof, 2026-10-01, on a Linux test host, each case run alone against a copy 
 
 * `test_importing_a_leaf_module_loads_no_reexported_layer` with the eager `recall/__init__.py` of
   the parent commit `162b9f84`: failed at its final assertion, all four of `psycopg`,
-  `recall.fact_ledger`, `recall.reasoning` and `recall.semantic_graph` loaded.
+  `recall.fact_ledger`, `recall.reasoning` and `recall.index_graph` loaded.
 * `test_every_exported_name_resolves_to_its_modules_object`, mutation `"reason"` deleted from
   `_LAZY_EXPORTS`: failed at the asserted `getattr`, `AttributeError: module 'recall' has no
   attribute 'reason'`.
@@ -68,7 +68,7 @@ def _run(code: str) -> subprocess.CompletedProcess[str]:
 def test_importing_a_leaf_module_loads_no_reexported_layer() -> None:
     probe = (
         "import sys, recall.errors; "
-        "print(','.join(sorted(m for m in ('recall.reasoning', 'recall.semantic_graph', "
+        "print(','.join(sorted(m for m in ('recall.reasoning', 'recall.index_graph', "
         "'recall.fact_ledger', 'psycopg') if m in sys.modules)))"
     )
     result = _run(probe)

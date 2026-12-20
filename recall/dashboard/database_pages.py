@@ -15,7 +15,7 @@ from urllib.parse import quote, urlencode
 
 from recall import db_constants
 from recall.dashboard import db as dbq
-from recall.dashboard import review
+from recall.application import memo_review as review
 from recall.dashboard.db import DashboardDB
 from recall.dashboard.response import Response, _e
 

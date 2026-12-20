@@ -131,7 +131,7 @@ QUICKSTART_TENANT = "quickstart"
 #: abstains by a hundredth is one that will stop abstaining on somebody's machine.
 #:
 #: Its distinctive words ("mural", "painted") are absent from the corpus, and absent from
-#: `recall/eval/offtopic_subjects.json`, which matters because this module lives under `recall/`
+#: `recall/offtopic_subjects.json`, which matters because this module lives under `recall/`
 #: and a word from that pool appearing in recall source disqualifies its subject for every
 #: synthetic code corpus rooted here.
 #:

@@ -15,7 +15,7 @@ import threading
 from typing import Literal, NamedTuple
 import weakref
 
-from recall.semantic_graph import SemanticGraphProjection, normalize_entity_name
+from recall.index_graph import SemanticGraphProjection, normalize_entity_name
 
 DatePrecision = Literal["day", "month", "year", "relative"]
 EntityMatchKind = Literal["exact", "date"]

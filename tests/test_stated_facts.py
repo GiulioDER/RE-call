@@ -23,8 +23,8 @@ import pytest
 from recall.lite import LiteStore
 from recall.lite.facts import LiteFactLedger
 from recall.lite.refresh import Outcome, RefreshReport, refresh
-from recall_mcp.lifecycle import forget_memory
-from recall_mcp.provenance import current_facts_memory
+from recall.memory_lifecycle import forget_memory
+from recall.application.provenance import current_facts_memory
 from tests.test_lite_calibration import DIM, ContentWordEmbedder, _write_memos
 
 DOOR = {"subject": "user", "predicate": "door_code", "object": "4512"}
@@ -348,7 +348,7 @@ def test_s5_a_superseded_memo_states_nothing_after_its_successor_is_forgotten(st
     032c205e4, recall/fact_retraction.py), which admitted a claimant only while the store served
     it: fails on "forgetting the successor brought the superseded memo's fact back: ['4512']".
     """
-    from recall_mcp.lifecycle import forget_memory
+    from recall.memory_lifecycle import forget_memory
 
     memo(folder, "door-a.md", facts=[DOOR])
     refreshed(store, folder)
@@ -370,7 +370,7 @@ def test_s5_control_withdrawing_the_successor_restores_the_fact(store: LiteStore
     mutation of `superseded` in recall/fact_retraction.py (`retires` returning True for every
     key): fails on "withdrawing the successor did not restore the fact".
     """
-    from recall_mcp.lifecycle import withdraw_memory
+    from recall.memory_lifecycle import withdraw_memory
 
     memo(folder, "door-a.md", facts=[DOOR])
     refreshed(store, folder)
@@ -844,7 +844,7 @@ def test_cca946_recall_apply_fact_checks_served_memos_strictly(
     asks `served_sources(store)` without `strict`, so `the write path checked served memos
     leniently` fails. Target: the `served_sources=` argument in recall_mcp/provenance.py.
     """
-    from recall_mcp import provenance
+    from recall.application import provenance
 
     asked: list[dict[str, object]] = []
 

@@ -6,7 +6,7 @@ import inspect
 
 import pytest
 
-from recall_mcp import retrieval
+from recall.application import retrieval
 
 
 @pytest.mark.parametrize(

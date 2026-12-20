@@ -17,7 +17,7 @@ from recall import cli
 from recall.fact_retraction import FACT_WRITE_DSN_ENV
 from recall.store import PgVectorStore
 from recall.types import Chunk
-from recall_mcp import lifecycle
+from recall import memory_lifecycle as lifecycle
 from recall_mcp.auth import SCOPE_FORGET
 from tests.conftest import TEST_DSN, requires_db
 from tests.test_fact_application_lock_cca import _erasure_lock, _held, _ledger, _ledger_with_paris

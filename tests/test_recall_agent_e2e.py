@@ -35,7 +35,7 @@ def test_one_live_query_reaches_the_in_process_search_tool(make_store, tmp_path,
     from recall.guards import DEFAULT_GAP_THRESHOLD
     from recall.trust_policy import TrustPolicy
     from recall_agent import RecallAgentMemory
-    from recall_mcp.factories import make_embedder
+    from recall.model_factories import make_embedder
 
     monkeypatch.setenv("RECALL_INDEX_ROOT", str(tmp_path))
     (tmp_path / "fact.md").write_text(

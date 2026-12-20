@@ -18,7 +18,7 @@ from recall.calibration import Calibration
 from recall.guards import DEFAULT_GAP_THRESHOLD
 from recall.trust_policy import TrustPolicy
 from recall_agent import RecallAgentMemory
-from recall_mcp.factories import make_embedder
+from recall.model_factories import make_embedder
 from tests.conftest import requires_db
 
 pytestmark = requires_db

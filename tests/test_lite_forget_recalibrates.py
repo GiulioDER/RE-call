@@ -43,7 +43,7 @@ from recall.calibration_v2 import CalibrationStatus
 from recall.lite import LiteStore
 from recall.lite.calibration import auto_calibrate, wait_for_refit
 from recall.trust_policy import TrustFailureCode, TrustRefusal
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_calibration import ContentWordEmbedder, _store, _strict, _write_memos
 from tests.test_lite_mcp import QUESTION, _serve, lite_env  # noqa: F401  # lite_env: fixture
@@ -184,7 +184,7 @@ def test_an_erasure_queued_behind_an_ordinary_refit_builds_its_own_rescue_root(
     from recall.lite import calibration
     from recall.lite.calibration import schedule_refit, schedule_upkeep
     from recall.trust import trusted_search
-    from recall_mcp.lifecycle import defer_lite_erasure_upkeep
+    from recall.memory_lifecycle import defer_lite_erasure_upkeep
     from tests.test_lite_atomic_rescue import QUERY, _certified as _rescue_store, _env, _in_force
 
     for name in ("RECALL_ATOMIC_RESCUE_MODE", "RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT", "RECALL_ATOMIC_RESCUE_MODE_BY_TENANT"):

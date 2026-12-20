@@ -63,7 +63,7 @@ def test_calibration_auto_json_keeps_stdout_one_document(monkeypatch, capsys) ->
     """D1."""
     import recall.calibration_v2 as calibration
     import recall.drift as drift
-    import recall.generation_rescue as rescue
+    from recall.application import generation_artifacts as rescue
     from recall.cli_commands.calibration_cmd import _cmd_calibration
 
     monkeypatch.setattr(calibration, "CalibrationRepository", lambda dsn, tenant: object())
@@ -132,7 +132,7 @@ def test_a_promote_whose_embedder_cannot_be_built_says_it_was_not_promoted(monke
     """D3."""
     import recall.cli_commands._shared as shared
     import recall.cli_commands.generation_cmd as generation_cmd
-    import recall.generation_rescue as rescue
+    from recall.application import generation_artifacts as rescue
     import recall.generations as generations
 
     def no_embedder(name: str) -> object:
@@ -258,7 +258,7 @@ def test_the_lite_dashboard_does_not_assemble_an_unchanged_graph_again(tmp_path:
 
 def test_a_damaged_artifact_is_not_hashed_again_on_every_search(tmp_path: Path, monkeypatch) -> None:
     """D9. A repaired matrix is verified again (a control)."""
-    import recall.atomic_rescue as atomic_rescue
+    import recall.atomic_artifact as atomic_rescue
 
     artifact = tmp_path / "gen_1"
     _publish(artifact, "cal_1")
@@ -288,7 +288,7 @@ def test_a_damaged_artifact_is_not_hashed_again_on_every_search(tmp_path: Path, 
 def test_a_read_that_failed_once_is_not_remembered(tmp_path: Path, monkeypatch) -> None:
     """D9b. A transient read failure (a scanner holding the matrix) is not a damaged artifact: the
     next load reads again, and under refuse a remembered one would refuse every search for a minute."""
-    import recall.atomic_rescue as atomic_rescue
+    import recall.atomic_artifact as atomic_rescue
 
     artifact = tmp_path / "gen_1"
     _publish(artifact, "cal_1")
@@ -328,7 +328,7 @@ def test_a_forget_creates_no_lock_for_a_generation_without_an_artifact(tmp_path:
 
 def test_an_authenticated_forget_names_no_rescue_root_path(tmp_path: Path, monkeypatch) -> None:
     """D11. The local form still names it (a control)."""
-    from recall_mcp.lifecycle import forget_memory
+    from recall.memory_lifecycle import forget_memory
 
     monkeypatch.delenv(ROOT_ENV, raising=False)
     results = {}

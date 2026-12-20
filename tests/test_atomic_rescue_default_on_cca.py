@@ -54,7 +54,6 @@ class _Corpus:
 def corpus(monkeypatch) -> _Corpus:
     import recall.calibration_v2 as calibration
     import recall.generation_store as generation_store
-    import recall.generations as generations
     from recall.calibration_v2 import CalibrationStatus
 
     db = _Corpus()
@@ -109,7 +108,9 @@ def corpus(monkeypatch) -> _Corpus:
             return set()
 
     monkeypatch.setattr(calibration, "CalibrationRepository", _Repository)
-    monkeypatch.setattr(generations, "GenerationManager", _Manager)
+    from recall import generation_repository
+
+    monkeypatch.setattr(generation_repository, "GenerationRepository", _Manager)
     db.repository = _Repository  # type: ignore[attr-defined]
     clear_atomic_rescue_artifact_cache()
     yield db
@@ -117,7 +118,7 @@ def corpus(monkeypatch) -> _Corpus:
 
 
 def _forget(db: _Corpus, root: Path, source: str) -> None:
-    """A forget as `recall_mcp.lifecycle` runs it: rows deleted, then the rescue erasure."""
+    """A forget as `recall.memory_lifecycle` runs it: rows deleted, then the rescue erasure."""
     from recall.generation_rescue import erase_forgotten
 
     db.forget(source)
@@ -160,7 +161,7 @@ def test_a_forget_during_the_write_is_not_undone(corpus: _Corpus, tmp_path: Path
     """BUG-004 (P1), the second window: a forget that committed after the assembly and scanned the
     root before the artifact existed. Invariant: the artifact this build wrote is removed.
     See red_proofs.toml#rescue-build-generation-forget-during-write-does-not-raise."""
-    import recall.generation_rescue as rescue
+    import recall.generation_rescue_store as rescue
     from recall import rescue_build
 
     real = rescue_build.write_atomic_rescue_artifact

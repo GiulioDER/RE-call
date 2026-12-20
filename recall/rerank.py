@@ -137,7 +137,7 @@ def reranker_from_name(name: str, *, api_key: str | None = None) -> Reranker:
     A ``voyage`` or ``voyage:<model>`` name builds `VoyageReranker`. Any other name is loaded as
     a cross-encoder at that name: `DEFAULT_RERANKER_MODEL` at its pinned revision, any other model
     unpinned. It does not resolve the ``RECALL_RERANK_MODEL`` aliases such as ``coreb-code``:
-    the MCP factory resolves them with `recall_mcp.factories.resolve_reranker` before it calls
+    the MCP factory resolves them with `recall.model_factories.resolve_reranker` before it calls
     this, and a direct caller must pass a resolved model name.
     """
     kind, model = reranker_kind(name)

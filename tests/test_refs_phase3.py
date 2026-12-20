@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from recall.dashboard import review
+from recall.application import memo_review as review
 from recall.rewrite import RejectionLedger, RewriteRefused, claim_key, default_ledger_path, plan_rewrite
 from recall.stale_reports import StaleReportQueue, StaleReportRefused, default_queue_path
 from tests.test_rewrite_routing_contract import _fact

@@ -41,7 +41,7 @@ from recall.types import (
     TrustedResult,
     Validity,
 )
-from recall_mcp import retrieval
+from recall.application import retrieval
 
 _AT = datetime(2026, 1, 1, tzinfo=UTC)
 _STALE = StalenessReport(False, None, None, timedelta(days=2))
@@ -395,7 +395,7 @@ def test_a_degraded_search_qualifies_its_citations_as_evidence_does(
     them with no such qualification.
 
     Red proof, recorded 2026-10-27 on branch claude/cca-pr910-descending: deleting the
-    `result.trust_state != "trusted"` branch in `recall_mcp.retrieval.search_memory` failed at
+    `result.trust_state != "trusted"` branch in `recall.application.retrieval.search_memory` failed at
     "a degraded search told the agent to cite without qualification". Restored, passes.
     """
     _transform_fake_result(

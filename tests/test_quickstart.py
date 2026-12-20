@@ -137,7 +137,7 @@ def test_the_unanswerable_query_is_about_nothing_in_the_corpus() -> None:
 def test_the_unanswerable_querys_distinctive_words_are_not_offtopic_subjects() -> None:
     """⚠️ This module lives under `recall/`, and that has a consequence most files do not have.
 
-    `recall/eval/offtopic_subjects.json` says it plainly: a distinctive word from that pool, written
+    `recall/offtopic_subjects.json` says it plainly: a distinctive word from that pool, written
     anywhere in recall source, disqualifies its subject for every synthetic code corpus rooted at
     this repository. Choosing a quickstart query out of that pool would silently shrink the
     off-topic set the synthetic evaluation draws from, and nothing in that evaluation would report
@@ -146,7 +146,7 @@ def test_the_unanswerable_querys_distinctive_words_are_not_offtopic_subjects() -
     import json
 
     pool = json.loads(
-        (Path(Q.__file__).resolve().parent / "eval" / "offtopic_subjects.json").read_text(
+        (Path(Q.__file__).resolve().parent / "offtopic_subjects.json").read_text(
             encoding="utf-8"
         )
     )

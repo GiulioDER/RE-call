@@ -44,8 +44,8 @@ from recall.index import Indexer
 from recall.lite import LiteStore
 from recall.lite.store import LiteStoreError
 from recall.lite.calibration import ensure_calibrated
-from recall_mcp.evidence_cards import register_evidence_cards
-from recall_mcp.retrieval import _retrieve_trusted
+from recall.application.evidence_cards import register_evidence_cards
+from recall.application.retrieval import _retrieve_trusted
 from tests.test_lite_calibration import _NOUNS, DIM, ContentWordEmbedder, _word
 from tests.test_lite_cli import _run
 

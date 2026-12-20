@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 from recall.errors import RecallError
 
+RESCUE_PROTECTED_TOP = 5
+
 
 class AtomicRescueArtifactError(ValueError, RecallError):
     """The configured atomic rescue artifact is absent, malformed, or stale."""

@@ -2312,7 +2312,7 @@ def test_file_calibration_refuses_nonboolean_labels(tmp_path, monkeypatch):
     output = tmp_path / "calibration.json"
     monkeypatch.setattr("recall.setup_files.resolve_embedder", lambda *a, **kw: SimpleNamespace(name="fixture"))
     monkeypatch.setattr(
-        "recall.eval.calibrate.calibrate",
+        "recall.application.calibration_files.calibrate",
         lambda *a, **kw: SimpleNamespace(answerable_max_cos=[0.9], unanswerable_max_cos=[0.1]),
     )
     try:

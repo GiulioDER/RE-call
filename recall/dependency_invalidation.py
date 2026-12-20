@@ -17,7 +17,7 @@ from typing import Any, Literal, cast
 from psycopg.types.json import Jsonb
 
 from recall.frontmatter import authority_from_metadata, dependencies_from_metadata
-from recall.lineage import canonical_sha256
+from recall.identity_json import canonical_sha256
 from recall.source_identity import source_identity
 from recall.uploads import in_upload_staging
 from recall.types import Authority, Chunk, DependencyCause, InvalidationReason

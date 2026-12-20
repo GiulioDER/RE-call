@@ -112,7 +112,7 @@ import pytest
 
 from recall.compiled_graph.anchors import build_source_anchors
 from recall.compiled_graph.artifact import ArtifactMissing, load_artifact
-from recall.compiled_graph import service
+from recall.compiled_graph import serving
 from recall.compiled_graph.service import (
     body_from_chunks,
     compiled_graph_mode,
@@ -623,15 +623,15 @@ def test_a_policy_change_rebuilds_the_artifact(tmp_path: Path) -> None:
 
 def test_the_policy_is_parsed_once_per_file_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     env, _ = _policy_env(tmp_path, [COMPILE])
-    monkeypatch.setattr(service, "_POLICY_MEMO", {})
+    monkeypatch.setattr(serving, "_POLICY_MEMO", {})
     reads: list[object] = []
-    real = service.load_source_policy
+    real = serving.load_source_policy
 
     def counting(values: dict[str, str] | None = None) -> SourceSecurityPolicy | None:
         reads.append(values)
         return real(values)
 
-    monkeypatch.setattr(service, "load_source_policy", counting)
+    monkeypatch.setattr(serving, "load_source_policy", counting)
     serving_lineage("t1", BINDING, FakeEmbedder(), env)
     serving_lineage("t1", BINDING, FakeEmbedder(), env)
     assert len(reads) == 1
@@ -657,7 +657,7 @@ def test_a_build_reads_the_policy_file_not_the_memo(tmp_path: Path, monkeypatch:
     stat = Path(path).stat()
     # A rewrite that kept the size within one mtime tick: the memo still holds the old policy.
     _, admitting = _policy_env(tmp_path / "old", [COMPILE])
-    monkeypatch.setattr(service, "_POLICY_MEMO", {(path, stat.st_mtime_ns, stat.st_size): admitting})
+    monkeypatch.setattr(serving, "_POLICY_MEMO", {(path, stat.st_mtime_ns, stat.st_size): admitting})
     transport = Transport()
     message = _build(env, _stamped(_chunks(), admitting.digest), transport)
     assert transport.calls == 0, message

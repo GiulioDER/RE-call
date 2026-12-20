@@ -34,7 +34,7 @@ from recall.scope import Scope
 from recall.security_policy import SourceRule, SourceSecurityPolicy
 from recall_mcp import federation_adapter, server_search
 from recall_mcp.federation_adapter import ImageQueryUnserved, prepare_federated_execution
-from recall_mcp.retrieval import search_memory
+from recall.application.retrieval import search_memory
 from recall_mcp.settings import Settings
 from tests.server_modules import setattr_on_server
 from tests.test_image_delivery import _hit, _Registry, _result, _retrieval

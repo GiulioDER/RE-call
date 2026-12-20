@@ -65,7 +65,7 @@ from recall.lite.store_sources import (
     LiteSourceCatalogMixin,
     source_review_hash as source_review_hash,
 )
-from recall.semantic_graph._model import GraphReadiness, SemanticGraphProjection
+from recall.index_graph._model import GraphReadiness, SemanticGraphProjection
 from recall.observability import get_logger
 from recall.state_dir import make_parent
 from recall.supersession import (

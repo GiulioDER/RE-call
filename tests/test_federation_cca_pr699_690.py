@@ -50,7 +50,7 @@ from recall.types import (
     Validity,
 )
 from recall_mcp.federation_adapter import federation_diagnostics, prepare_federated_execution
-from recall_mcp.retrieval import _Retrieval
+from recall.application.retrieval import _Retrieval
 from recall_mcp.settings import ENVIRONMENT_SCHEMA
 from recall_mcp.stores import StoreRegistry
 

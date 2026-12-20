@@ -91,6 +91,7 @@ def test_openrouter_answer_provider_posts_json_and_records_usage(monkeypatch: py
     def _urlopen(req: object, *, timeout: float) -> _Response:
         seen["url"] = getattr(req, "full_url")
         seen["headers"] = dict(getattr(req, "headers"))
+        seen["unredirected_headers"] = dict(getattr(req, "unredirected_hdrs"))
         seen["payload"] = json.loads(getattr(req, "data").decode())
         seen["timeout"] = timeout
         return _Response()
@@ -108,10 +109,8 @@ def test_openrouter_answer_provider_posts_json_and_records_usage(monkeypatch: py
 
     assert provider("system", "user") == '{"answer":"ok"}'
     assert seen["url"] == "https://openrouter.ai/api/v1/chat/completions"
-    assert seen["headers"] == {
-        "Authorization": "Bearer test-key",
-        "Content-type": "application/json",
-    }
+    assert seen["headers"] == {"Content-type": "application/json"}
+    assert seen["unredirected_headers"] == {"Authorization": "Bearer test-key"}
     assert seen["payload"] == {
         "model": "deepseek/deepseek-v4-flash",
         "messages": [

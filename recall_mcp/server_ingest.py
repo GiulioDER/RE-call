@@ -33,8 +33,8 @@ from recall_mcp.indexing import IndexPreflightError, index_memory
 # Through the service facade on purpose: `tenant_scopes` is defined there and nowhere else.
 from recall_mcp.service import tenant_scopes
 from recall_mcp.status import JobLedger, job_status
-from recall_mcp.models import IndexResult
-from recall_mcp.factories import make_profile_embedder
+from recall.application.models import IndexResult
+from recall.model_factories import make_profile_embedder
 from recall_mcp.generation_admin import generation_ingest
 from recall_mcp.stores import StoreRegistry
 from recall.desktop.uploads import discard_staging, stage_uploads

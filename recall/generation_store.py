@@ -33,7 +33,7 @@ from recall.generation_queries import (
 )
 from recall.generation_types import NoActiveGeneration
 from recall.observability import METRICS, get_logger
-from recall.semantic_graph import (
+from recall.index_graph import (
     GraphReadiness,
     SemanticGraphProjection,
     delete_semantic_graph,
@@ -371,13 +371,13 @@ class GenerationStore(_GenerationQueries):
     def atomic_rescue_manifest(self, root: str | Path, generation_id: str, calibration_id: str | None) -> Path:
         """The atomic rescue manifest the trust gate loads for this generation and calibration
         (`recall.generation_rescue.artifact_manifest`: keyed by both, with the old key as fallback)."""
-        from recall.generation_rescue import artifact_manifest
+        from recall.generation_rescue_store import artifact_manifest
 
         return artifact_manifest(root, generation_id, calibration_id)
 
     def atomic_rescue_roots(self, env: Mapping[str, str] | None) -> RescueRoots:
         """The roots a forget erases this tenant's atomic rescue under (`recall.generation_rescue.forget_roots`)."""
-        from recall.generation_rescue import forget_roots
+        from recall.generation_rescue_store import forget_roots
         from recall.rescue_build import RescueRoots
 
         return RescueRoots(*forget_roots(self._dsn, self.tenant, env=env))
@@ -389,13 +389,13 @@ class GenerationStore(_GenerationQueries):
         erased, artifacts removed, roots that failed)``. A root that fails is logged and named, and
         the others are still erased (`recall.generation_rescue.erase_forgotten`). Every generation of
         the tenant is searched, collected ones too, since an earlier cleanup of theirs can have failed."""
-        from recall import generation_rescue
-        from recall.generations import GenerationManager
+        from recall import generation_rescue_store as generation_rescue
+        from recall.generation_repository import GenerationRepository
         from recall.rescue_build import ROOT_ENV
 
         if not roots:
             return 0, 0, []
-        manager = GenerationManager(self._dsn, self.tenant)
+        manager = GenerationRepository(self._dsn, self.tenant)
         generations = sorted(
             {record.generation_id for record in manager.list_generations()} | manager.collected_generation_ids()
         )
@@ -634,15 +634,15 @@ class GenerationStore(_GenerationQueries):
 
     def record_compiled_graph_root(self, root: Path) -> None:
         """Keep a root a compiled graph build writes under, so a forget in any process finds it."""
-        from recall.generations import GenerationManager
+        from recall.generation_repository import GenerationRepository
 
-        GenerationManager(self._dsn, self._tenant, actor="recall-compiled-graph").record_compiled_graph_root(str(root))
+        GenerationRepository(self._dsn, self._tenant, actor="recall-compiled-graph").record_compiled_graph_root(str(root))
 
     def compiled_graph_roots(self) -> list[str]:
         """Every root `record_compiled_graph_root` kept, sorted."""
-        from recall.generations import GenerationManager
+        from recall.generation_repository import GenerationRepository
 
-        return sorted(GenerationManager(self._dsn, self._tenant, actor="recall-compiled-graph").compiled_graph_roots())
+        return sorted(GenerationRepository(self._dsn, self._tenant, actor="recall-compiled-graph").compiled_graph_roots())
 
 
     def supersession(self) -> tuple[dict[str, str], frozenset[str]]:
@@ -710,7 +710,7 @@ class GenerationStore(_GenerationQueries):
 
         The contract: every generation, the adopted v0.8 table and the manifest, never only the
         served generation. Erasure and the checks that follow it rely on that width:
-        `recall_mcp.lifecycle` resolves `recall forget`, `forget_memory` and `withdraw_memory`
+        `recall.memory_lifecycle` resolves `recall forget`, `forget_memory` and `withdraw_memory`
         with it, `recall.fact_retraction` resolves names before deletion and looks again after,
         and `recall.stated_facts` asks whether a source is held anywhere at all.
         `GenerationManager.forget` sweeps every generation, so a narrower answer only loses
@@ -845,9 +845,9 @@ class GenerationStore(_GenerationQueries):
 
         `erased_texts` receives the committed deleted rows for operation-local cleanup.
         """
-        from recall.generations import GenerationManager
+        from recall.generation_repository import GenerationRepository
 
-        manager = GenerationManager(
+        manager = GenerationRepository(
             self._dsn,
             self._tenant,
             actor="generation-store-forget",
@@ -983,7 +983,7 @@ def _bucket_sources(rows: Iterable[Sequence[Any]], requested: set[str]) -> dict[
 
 
 if TYPE_CHECKING:
-    from recall.semantic_graph import SemanticGraphStore
+    from recall.index_graph import SemanticGraphStore
 
     def _graph_store_contract(store: GenerationStore) -> SemanticGraphStore:
         """mypy holds the exported graph store Protocol to its one implementation."""

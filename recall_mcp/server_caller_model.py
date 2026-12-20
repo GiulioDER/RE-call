@@ -47,7 +47,7 @@ from recall.security_policy import AccessContext
 from recall.store import PgVectorStore
 from recall.trust_policy import TrustRefusal
 from recall_mcp.auth import SCOPE_READ
-from recall_mcp.retrieval import _retrieve_trusted
+from recall.application.retrieval import _retrieve_trusted
 from recall_mcp.server_common import (
     _ToolDeps,
     _runtime_env_for,

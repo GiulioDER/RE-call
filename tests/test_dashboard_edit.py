@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from recall.dashboard import edit
+from recall.application import memo_edit as edit
 from recall.frontmatter import parse_frontmatter, supersedes_targets
 from recall.rewrite import _derived_value
 

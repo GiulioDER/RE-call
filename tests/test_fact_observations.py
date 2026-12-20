@@ -42,8 +42,8 @@ from recall.provenance_controller import (
     project_current,
 )
 from recall.types import AtomicFact, Chunk, FactCardinality
-from recall_mcp import provenance
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.application import provenance
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.fact_fixtures import evidence_card
 from tests.test_fact_current import apply as state_fact
 

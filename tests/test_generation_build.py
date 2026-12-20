@@ -359,7 +359,7 @@ def test_the_callable_and_the_record_come_from_one_chunker_for_call(
     Counting the calls kills both mutants. The agreement assertion is kept alongside, because a
     single call is only interesting if what comes out of it is what gets used.
     """
-    import recall.generation_build as module
+    from recall.application import generation_build as module
 
     # `commit_root=None` so this does not spawn a real `git rev-parse` in the pytest working
     # directory. The sibling test file stubs `head_commit` for exactly that reason; the chunker call
@@ -416,7 +416,7 @@ def test_the_identity_only_helper_delegates_rather_than_rebuilding(
     count one a round earlier, one level along — the property is structural, so it has to be
     measured structurally.
     """
-    import recall.generation_build as module
+    from recall.application import generation_build as module
 
     request = BuildRequest(chunker="code", max_chars=321, unverified=True)
     calls: list[BuildRequest] = []

@@ -1724,12 +1724,12 @@ def test_lint_fix_batch_reuses_the_corpus_graph(tmp_path, capsys, monkeypatch):
     """Cites red_proofs.toml#supersession-apply-shares-corpus-graph."""
     from collections import Counter
 
-    from recall import fix, lint
+    from recall import fix, memo_graph
 
     _two_edges(tmp_path)
     _out, ids = _ids(capsys, tmp_path)
     scan = fix.corpus_frontmatter
-    build = lint.supersession_graph_of
+    build = memo_graph.supersession_graph_of
     calls = Counter()
 
     def count_scan(*args, **kwargs):
@@ -1741,7 +1741,7 @@ def test_lint_fix_batch_reuses_the_corpus_graph(tmp_path, capsys, monkeypatch):
         return build(*args, **kwargs)
 
     monkeypatch.setattr(fix, "corpus_frontmatter", count_scan)
-    monkeypatch.setattr(lint, "supersession_graph_of", count_graph)
+    monkeypatch.setattr(memo_graph, "supersession_graph_of", count_graph)
     main(["lint", str(tmp_path), "--fix", "--apply", ",".join(ids.values())])
 
     assert "wrote 2 edge(s), skipped 0; 0 not selected." in capsys.readouterr().out

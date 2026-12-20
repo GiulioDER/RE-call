@@ -264,7 +264,7 @@ def test_reasoning_projection_prints_a_trusted_projection(
     reasoning_fakes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """red_proofs.toml#cli-reasoning-projection-prints"""
-    from recall_mcp import graph_projection
+    from recall.application import graph_projection
 
     projection = SimpleNamespace(trust_state="trusted", model_dump_json=lambda indent: '{"projection": "trusted"}')
     monkeypatch.setattr(graph_projection, "reasoning_projection", lambda store, **kwargs: projection)
@@ -277,7 +277,7 @@ def test_reasoning_proposals_print_a_trusted_generation(
     reasoning_fakes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """red_proofs.toml#cli-reasoning-proposals-print"""
-    from recall_mcp import reasoning_admin
+    from recall.application import reasoning_admin
 
     result = SimpleNamespace(generation_id="gen-1", model_dump_json=lambda indent: '{"proposals": []}')
     monkeypatch.setattr(reasoning_admin, "reasoning_proposals", lambda store, **kwargs: result)
@@ -290,7 +290,7 @@ def test_reasoning_proposals_refuse_a_legacy_generation_in_strict_mode(
     reasoning_fakes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """red_proofs.toml#cli-reasoning-proposals-legacy-refused"""
-    from recall_mcp import reasoning_admin
+    from recall.application import reasoning_admin
 
     result = SimpleNamespace(generation_id="legacy", model_dump_json=lambda indent: '{"proposals": []}')
     monkeypatch.setattr(reasoning_admin, "reasoning_proposals", lambda store, **kwargs: result)
@@ -304,7 +304,7 @@ def test_reasoning_proposals_refusal_is_one_line_and_exit_two(
     reasoning_fakes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """red_proofs.toml#cli-reasoning-proposals-value-error"""
-    from recall_mcp import reasoning_admin
+    from recall.application import reasoning_admin
 
     def refuse(store: object, **kwargs: object) -> None:
         raise ValueError("extraction replay is not persisted")
@@ -349,7 +349,7 @@ def test_reasoning_query_prints_the_whole_response(
 ) -> None:
     """red_proofs.toml#cli-reasoning-query-prints-response"""
     from recall import answer_provider
-    from recall_mcp import reasoning_api
+    from recall.application import reasoning_api
 
     seen: dict[str, object] = {}
 
@@ -372,7 +372,7 @@ def test_reasoning_audit_prints_its_report(
     reasoning_fakes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """red_proofs.toml#cli-reasoning-audit-prints"""
-    from recall_mcp import reasoning_api
+    from recall.application import reasoning_api
 
     monkeypatch.setattr(
         reasoning_api, "reasoning_audit", lambda store, embedder, **kwargs: SimpleNamespace(model_dump_json=lambda indent: '{"audit": "ok"}')

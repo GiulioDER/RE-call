@@ -38,7 +38,7 @@ a **tenant**.
 | Server builds `GenerationStore` only when the resolved route uses generation | the `if generation_mode:` branch of the server lifespan (`_make_lifespan`, in `recall_mcp/server_lifespan.py`) | confirmed. The route is resolved once at startup and both serving and writes use that decision |
 | Missing `generation_id` is `null` in `SearchResult`, while the optional explanation labels it `"legacy"` | the `generation_id=result.generation_id` field of the `SearchResult` that `search_memory` builds (in `recall_mcp/retrieval.py`) | confirmed. The two fields intentionally preserve different compatibility contracts |
 | `promote()` refuses in production, needs a flag otherwise | `GenerationManager.promote` (in `recall/generations.py`) | 🔁 **no longer true.** Confirmed when written. `promote()` now admits a generation whose published calibration certified and is still bound, and `unsafe_development` is refused in production rather than being the other way through. See F2 |
-| No generation means `INDEX_NOT_READY` **at the readiness endpoint** | `recall/readiness.py:116` | confirmed, but this is **not** the search path. See Q2 |
+| No generation means `INDEX_NOT_READY` **at the readiness endpoint** | `recall/application/readiness.py:121` | confirmed, but this is **not** the search path. See Q2 |
 | `calibration = None` is deliberate, and names an open design question | `_cmd_search` in `recall/cli_commands/index_search.py` | confirmed |
 | Legacy `chunks` has no `source_sha256` **column** | `recall/store.py` (`DEFAULT_TABLE`) vs `recall_chunks_v1` | confirmed as stated, and **narrower than "nothing to reuse"**: the metadata carries `content_hash`, which is what F3 is about |
 
@@ -272,7 +272,7 @@ checksum covered schema change. **Resolved in decision 10.**
 question sets.**
 
 Writing `recall_chunks_v1` rows from `chunks` rows would fabricate `source_sha256` and
-`object_version_id`, which is what `recall/lineage.py:401` refuses for `file://` objects. The escape
+`object_version_id`, which is what `recall/manifest_types.py:58` refuses for `file://` objects. The escape
 is that the legacy metadata was written at embed time and can be checked against the world now.
 
 `recall generation adopt --from-chunks` proceeds per source:
@@ -292,7 +292,7 @@ is that the legacy metadata was written at embed time and can be checked against
    the rows adoption reads. Neither stored field may gate adoption. The check is the
    attestation sample below.
 5. Only then copy the vector, setting `source_sha256 = content_hash` and
-   `object_version_id = content_hash`, the rule `recall/lineage.py:401` enforces for local files.
+   `object_version_id = content_hash`, the rule `recall/manifest_types.py:58` enforces for local files.
 
 Two properties this gives, stated as the `file://` comment states its own:
 
@@ -459,7 +459,7 @@ source not adoptable.
 | v1 column | Origin | Note |
 |---|---|---|
 | `source_uri` | `file://` + the absolute resolved path | Root comes from the project's recorded index root, not guessed |
-| `object_version_id` | `metadata->>'content_hash'` | The `file://` rule: version_id **is** the digest (`recall/lineage.py:401`) |
+| `object_version_id` | `metadata->>'content_hash'` | The `file://` rule: version_id **is** the digest (`recall/manifest_types.py:58`) |
 | `source_sha256` | `metadata->>'content_hash'` | Verified against disk first |
 | `chunk_ordinal` | `int(metadata->>'ord')` | **Required alongside `content_hash` in step 1**; absent means not adoptable, matching `GenerationManager._write_source` (in `recall/generations.py`) |
 | `text`, `embedding`, `metadata` | copied | The vectors are the whole point |

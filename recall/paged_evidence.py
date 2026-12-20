@@ -34,7 +34,7 @@ PAGED_SOURCE_FORMATS = frozenset({"pdf", "pptx"})
 #: Fallback for rows without `source_format`: every suffix the extractor records as "pdf" or
 #: "pptx" (`recall.extraction`; PPT and ODP convert to PPTX there).
 PAGED_SUFFIXES = (".pdf", ".pptx", ".pptm", ".potx", ".potm", ".ppt", ".odp")
-#: `recall_evidence`'s depth when the client sets no `k` (`recall_mcp.retrieval` reads it here).
+#: `recall_evidence`'s depth when the client sets no `k` (`recall.application.retrieval` reads it here).
 DEFAULT_EVIDENCE_K = 5
 #: The vote reads the hits a default evidence answer shows.
 PAGED_VOTE_WINDOW = DEFAULT_EVIDENCE_K

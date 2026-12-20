@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from recall.confinement import anchored, within
-from recall.dashboard.review import build_queue, memo_files
+from recall.application.memo_review import build_queue, memo_files
 from recall.document import parse_document
 from recall.frontmatter import encodable_name, supersedes_key, supersedes_targets, validity_bounds
 from recall.lint import LintIssue, lint_corpus

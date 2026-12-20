@@ -20,6 +20,7 @@ from recall.scope import _normalize_path
 from recall.security_policy import SourceRule, SourceSecurityPolicy
 
 DEFAULT_INDEX_GLOB = "**/*"
+DEFAULT_MEMO_GLOB = "**/*.md"
 _DEFAULT_INDEX_EXCLUDED_DIRS = frozenset(
     {".git", ".hg", ".svn", ".venv", "venv", "node_modules", "site-packages", "__pycache__"}
 )

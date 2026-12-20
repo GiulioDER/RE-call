@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from recall.images import IMAGE_RECORD_TYPE
+from recall.types import IMAGE_RECORD_TYPE
 from recall.types import TrustedHit
 
 _log = logging.getLogger(__name__)

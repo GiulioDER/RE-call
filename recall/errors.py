@@ -21,3 +21,7 @@ class IdempotencyConflict(ValueError, RecallError):
 
     def __init__(self) -> None:
         super().__init__("idempotency key was reused with different operation arguments")
+
+
+class DatabaseUnavailable(RuntimeError, RecallError):
+    """A corpus database read failed; the message says what to check."""

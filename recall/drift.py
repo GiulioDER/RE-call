@@ -268,13 +268,13 @@ class DriftReport:
 def corpus_objects_for_directory(root: str | Path, glob: str | None = None) -> list[dict[str, Any]]:
     """Inventory a live directory into the `(uri, sha256)` objects `corpus_delta` compares.
 
-    The walk is `recall.wizard.inventory.build_inventory`, which is `recall.index.candidate_files`,
+    The walk is `recall.corpus_inventory.build_inventory`, which is `recall.index.candidate_files`,
     which is the walk `index_path` performs. Inheriting it rather than writing a third one is what
     keeps a drift measurement about the corpus that would actually be indexed: a private walk here
     could report a delta over files indexing would never read, and the number would look fine.
     """
-    from recall.lint import DEFAULT_GLOB
-    from recall.wizard.inventory import build_inventory
+    from recall.index_discovery import DEFAULT_MEMO_GLOB as DEFAULT_GLOB
+    from recall.corpus_inventory import build_inventory
 
     return build_inventory(root, glob or DEFAULT_GLOB)
 

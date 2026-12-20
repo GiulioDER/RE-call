@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Mapping
 from typing import Any
 import hashlib
@@ -17,6 +16,13 @@ from urllib.parse import urlparse
 
 from recall.errors import RecallError
 from recall.evidence import AnswerProfile
+from recall.model_http import (
+    ANSWER_RATE_OFF as ANSWER_RATE_OFF,
+    NO_REDIRECT_OPENER,
+    OPENROUTER_BASE_URL,
+    CallRateGate as CallRateGate,
+    configure_call_rate as configure_call_rate,
+)
 from recall.provider_metadata import ProviderMetadata
 
 #: A version label, not a hash of the prompt text, so it is bumped by hand whenever
@@ -31,13 +37,6 @@ ANSWER_PROMPT_DIGEST = hashlib.sha256(b"recall-answer-provider-v2").hexdigest()
 #: `.env.example` went on calling it the only bound on paid calls.
 DEFAULT_ANSWER_CALLS_PER_MIN = 30.0
 
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-
-#: Disables the ceiling. A word, not a number: `0` reads as both "no limit" and "nothing
-#: allowed", and in a spend control that ambiguity is how a cap gets removed by mistake.
-ANSWER_RATE_OFF = "off"
-
-
 class AnswerRateLimited(RuntimeError, RecallError):
     """The process-wide ceiling on answer calls was reached.
 
@@ -46,120 +45,9 @@ class AnswerRateLimited(RuntimeError, RecallError):
     """
 
 
-class CallRateGate:
-    """A per-minute ceiling on paid calls, as a sliding window shared by every provider of its
-    kind that this process resolves (`_ANSWER_RATE_GATE`, and the reasoning expansion gate in
-    `recall.reasoning_expansion`).
-
-    Module level on purpose: a window on the provider instance would be emptied by every new
-    provider, and the MCP server and the proof provider each resolve their own.
-
-    A window, not a token bucket: a bucket that starts full and also refills admits close to
-    twice the ceiling in the first minute, or in any minute after an idle one, and the documented
-    bound is "N calls per minute" (CCA NUM-001, run 20261119T182325Z).
-    """
-
-    def __init__(self, variable: str, label: str, error: type[RuntimeError]) -> None:
-        #: The variable that sets it, named in every refusal and parse error.
-        self.variable = variable
-        self._label = label
-        self._error = error
-        self._lock = threading.Lock()
-        self._rate: float | None = None
-        self._configured = False
-        self._ceiling = 0.0
-        self._calls = 0
-        self._window = 0.0
-        self._admitted: deque[float] = deque()
-        self._latest = 0.0
-
-    def configure(self, calls_per_min: float | None, *, fixed: bool = False) -> None:
-        """Set the ceiling (`None` for none), emptying the window only on a real change.
-
-        The compare and set is under the lock because tool bodies run on threads: two concurrent
-        resolves that both saw the old value would each empty the window.
-        """
-        rate = None if calls_per_min is None else calls_per_min / 60.0
-        with self._lock:
-            if fixed and self._configured and rate != self._rate:
-                raise ValueError(f"{self.variable} must use one rate per process")
-            self._configured = True
-            if rate == self._rate:
-                return
-            self._rate = rate
-            self._admitted.clear()
-            self._latest = time.monotonic()
-            if calls_per_min is None:
-                return
-            self._ceiling = calls_per_min
-            # At least one whole call, or a ceiling under 1/min (0.5 is one call every two
-            # minutes) would refuse everything: under 1/min the window widens instead.
-            if calls_per_min >= 1.0:
-                # A fractional ceiling rounds down, so no 60 s span ever holds more than it.
-                self._calls = math.floor(calls_per_min)
-                self._window = 60.0
-            else:
-                self._calls = 1
-                self._window = 60.0 / calls_per_min
-
-    def has_room(self, calls: int) -> bool:
-        """Whether `calls` more would be admitted now, debiting nothing; `take` still decides."""
-        with self._lock:
-            if self._rate is None:
-                return True
-            now = max(time.monotonic(), self._latest)
-            live = sum(1 for admitted in self._admitted if admitted > now - self._window)
-            return live + calls <= self._calls
-
-    def take(self) -> None:
-        """Debit one call, or raise the gate's error naming the wait."""
-        with self._lock:
-            if self._rate is None:
-                return
-            # Never behind the latest reading, so a clock that steps back cannot make an
-            # admitted call look older than it is and free its slot early.
-            now = max(time.monotonic(), self._latest)
-            self._latest = now
-            while self._admitted and self._admitted[0] <= now - self._window:
-                self._admitted.popleft()
-            if len(self._admitted) < self._calls:
-                self._admitted.append(now)
-                return
-            wait = self._admitted[0] + self._window - now
-            # The configured value, read under the lock: the window's capacity rounds a ceiling
-            # under 1/min up to one call, and a concurrent configure could change it (CCA NUM-003).
-            ceiling = self._ceiling
-        raise self._error(
-            f"{self._label} ceiling of {ceiling:g} calls/min reached; retry in "
-            f"{wait:.1f}s, or raise {self.variable} "
-            f"(or set it to '{ANSWER_RATE_OFF}' to remove the ceiling)"
-        )
-
-
 _ANSWER_RATE_GATE = CallRateGate(
     "RECALL_REASONING_ANSWER_MAX_CALLS_PER_MIN", "answer provider", AnswerRateLimited
 )
-
-
-def configure_call_rate(gate: CallRateGate, raw: str, default: float, *, fixed: bool = False) -> None:
-    """Set `gate` from its variable's raw value: empty is `default`, `off` removes it."""
-    value = raw.strip().lower()
-    if value == ANSWER_RATE_OFF:
-        gate.configure(None, fixed=fixed)
-        return
-    if not value:
-        gate.configure(default, fixed=fixed)
-        return
-    try:
-        limit = float(value)
-    except ValueError:
-        raise ValueError(f"{gate.variable} must be a number or '{ANSWER_RATE_OFF}'") from None
-    if not math.isfinite(limit) or limit <= 0:
-        raise ValueError(
-            f"{gate.variable} must be finite and positive, or "
-            f"'{ANSWER_RATE_OFF}' to remove the ceiling"
-        )
-    gate.configure(limit, fixed=fixed)
 
 
 class OllamaAnswerProvider:
@@ -516,21 +404,6 @@ class _NativeOllamaClient:
         return SimpleNamespace(choices=[choice], usage=usage)
 
 
-class _NoRedirect(request.HTTPRedirectHandler):
-    """Refuse every redirect, so the 30x surfaces as an ``HTTPError``.
-
-    The default handler follows a POST 301/302/303 as a GET and copies every header but
-    Content-Length and Content-Type, the bearer key included, to whatever host and scheme the
-    Location names. A chat completion has no legitimate redirect to follow.
-    """
-
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
-        return None
-
-
-NO_REDIRECT_OPENER = request.build_opener(_NoRedirect)
-
-
 class _OpenRouterClient:
     """Small stdlib client for OpenRouter's OpenAI-compatible chat endpoint."""
 
@@ -560,12 +433,10 @@ class _OpenRouterClient:
         req = request.Request(
             self.endpoint,
             data=body,
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            },
+            headers={"Content-Type": "application/json"},
             method="POST",
         )
+        req.add_unredirected_header("Authorization", f"Bearer {self.api_key}")
         with NO_REDIRECT_OPENER.open(req, timeout=self.timeout) as response:
             raw = json.loads(response.read().decode("utf-8"))
         choices = raw.get("choices") or []

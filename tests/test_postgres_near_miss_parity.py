@@ -200,7 +200,7 @@ def test_p5_a_failing_measurement_never_withdraws_the_fit(parity_tenant, monkeyp
     def broken(*_args, **_kwargs):
         raise RuntimeError("provider down")
 
-    monkeypatch.setattr("recall.near_miss.near_miss_coverage", broken)
+    monkeypatch.setattr("recall.calibration_near_miss.near_miss_coverage", broken)
     try:
         fitted = repository.calibrate(generation_id, _labels(), embedder)
     except RuntimeError:

@@ -5,7 +5,7 @@ import json
 from benchmarks.structural_edges import atm_structural_metadata, locomo_structural_metadata
 from recall.eval.locomo import _turn_document, write_conversation_corpus
 from recall.frontmatter import parse_frontmatter
-from recall.semantic_graph import build_semantic_graph
+from recall.index_graph import build_semantic_graph
 from recall.types import Chunk
 
 

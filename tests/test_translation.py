@@ -5,7 +5,7 @@ from collections.abc import Sequence
 
 import pytest
 
-import recall_mcp.translation as translation
+import recall.translation as translation
 from recall_mcp.service import EvidenceItemModel, EvidenceResult, SearchHit, SearchResult
 from recall_mcp.translation import (
     NullTranslationProvider,

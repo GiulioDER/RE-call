@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from recall.supersession import resolve_supersession_graph
-from recall_mcp.lifecycle import ambiguous_references, resolve_served_reference
+from recall.memory_lifecycle import ambiguous_references, resolve_served_reference
 
 
 def _store(rows: list[tuple[object, ...]]) -> object:
@@ -106,7 +106,7 @@ def test_the_index_receipt_lists_a_reference_that_names_two_memos() -> None:
 
 def test_the_index_receipt_cannot_fail_a_committed_index(tmp_path, monkeypatch) -> None:
     """The receipt runs after the index has committed; a failure to check is said, not raised."""
-    import recall_mcp.lifecycle as lifecycle
+    import recall.memory_lifecycle as lifecycle
     from recall.lite import LiteStore
     from recall_mcp.indexing import index_memory
     from tests.test_lite_calibration import DIM, ContentWordEmbedder, _write_memos

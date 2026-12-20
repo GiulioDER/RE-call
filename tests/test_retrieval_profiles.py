@@ -586,7 +586,7 @@ def test_a_cached_reranker_failure_does_not_grow_a_traceback_per_request() -> No
     accumulating it.
     """
     import recall_mcp.service as service
-    import recall_mcp.factories as factories
+    import recall.model_factories as factories
 
     def failing_factory(env=None):
         raise RuntimeError("model artifact checksum mismatch")
@@ -624,7 +624,7 @@ def test_an_interrupt_during_a_cold_build_does_not_poison_the_reranker_forever()
     into a permanent verdict would take a transient event and make it a process-lifetime outage.
     """
     import recall_mcp.service as service
-    import recall_mcp.factories as factories
+    import recall.model_factories as factories
 
     attempts = []
 
@@ -663,7 +663,7 @@ def test_a_failed_reranker_construction_is_not_retried_on_every_request() -> Non
     misconfigured quality server turned each request into a multi-hundred-megabyte disk read.
     """
     import recall_mcp.service as service
-    import recall_mcp.factories as factories
+    import recall.model_factories as factories
 
     calls = []
 

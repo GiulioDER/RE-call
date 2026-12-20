@@ -18,7 +18,7 @@ _LOG = get_logger("desktop.uploads")
 def _location(source: str) -> str:
     """Where a source is, as one comparable string, a local path's `.` and `..` segments folded.
 
-    A `file://` URI becomes the local path it names through `recall.manifest.local_path_for`, the
+    A `file://` URI becomes the local path it names through `recall.object_access.local_path_for`, the
     one decoder for that question. It keeps a Windows drive letter (`file:///C:/x` is `C:/x`;
     `urlsplit` gave `/C:/x`, so no path prefix ever matched the `as_uri()` sources desktop ingest
     and manifests store) and a UNC host (`file://nas1/share/x` is `//nas1/share/x`, not a local
@@ -31,7 +31,7 @@ def _location(source: str) -> str:
         return _fold(Path(source).as_posix())
     parts = urlsplit(source)
     if parts.scheme == "file":
-        from recall.manifest import ObjectNotAllowed, local_path_for
+        from recall.object_access import ObjectNotAllowed, local_path_for
 
         try:
             return _fold(local_path_for(source).as_posix())

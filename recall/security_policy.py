@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Literal, get_args
 
 from recall._env import strict_bool
-from recall.scope import Scope, _normalize_path
+from recall.source_scope import Scope, _normalize_path
 from recall_rules import secrets_in
 
 if TYPE_CHECKING:

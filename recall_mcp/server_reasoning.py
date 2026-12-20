@@ -38,9 +38,9 @@ from recall_mcp.assistant import REPORT_STALE_DESCRIPTION, REPORT_USE_DESCRIPTIO
 from recall.store import PgVectorStore
 from recall.trust_policy import TrustRefusal
 from recall_mcp.auth import SCOPE_READ, SCOPE_WRITE
-from recall_mcp.graph_projection import reasoning_projection
-from recall_mcp.lifecycle import current_state_memory
-from recall_mcp.reasoning_admin import reasoning_proposals, rewrite_plan
+from recall.application.graph_projection import reasoning_projection
+from recall.memory_lifecycle import current_state_memory
+from recall.application.reasoning_admin import reasoning_proposals, rewrite_plan
 from recall_mcp.related_api import records_memory, related_memory
 from recall.records import RecordsQueryError
 from recall_mcp.stale_reports_api import report_stale
@@ -56,7 +56,7 @@ from recall_mcp.use_reports_api import (
 )
 # Through the service facade on purpose: this wrapper injects the service-level retrieval seams.
 from recall_mcp.service import query_construction_challenge
-from recall_mcp.reasoning_api import reasoning_audit, reasoning_query
+from recall.application.reasoning_api import reasoning_audit, reasoning_query
 from recall_mcp.settings import activate_runtime_settings, reset_runtime_settings
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
@@ -863,7 +863,7 @@ def _register_decide_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         If the client has no form, pass the `recall lite review` commands and store-selection guidance
         to the person.
         """
-        from recall.supersession_proposals import DecisionRefused, ReviewedSupersession, decide, prepare
+        from recall.application.supersession_proposals import DecisionRefused, ReviewedSupersession, decide, prepare
         from recall_mcp.lite_refresh import proposal_review_root
 
         state = _state(ctx)

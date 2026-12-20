@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from recall.constants import MAX_IDEMPOTENCY_RESULT_BYTES
 from recall.errors import IdempotencyConflict
-from recall.lineage import canonical_sha256
+from recall.identity_json import canonical_sha256
 
 RESULT_TOO_LARGE_MESSAGE = (
     f"idempotent mutation result exceeds the {MAX_IDEMPOTENCY_RESULT_BYTES // 1024} KiB replay limit"

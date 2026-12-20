@@ -21,7 +21,8 @@ import pytest
 
 from recall.dashboard import corpus
 from recall.dashboard import db as dbq
-from recall.dashboard import edit, review
+from recall.application import memo_edit as edit
+from recall.application import memo_review as review
 from recall.dashboard.db import DashboardDB
 from recall.dashboard.server import DashboardApp, serve
 from recall.rewrite import RewriteRefused

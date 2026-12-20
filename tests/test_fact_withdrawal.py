@@ -48,7 +48,7 @@ from recall.provenance_controller import (
     project_current,
 )
 from recall.types import AtomicFact, Chunk
-from recall_mcp.lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.conftest import TEST_DSN, _db_available, db_unreachable_reason
 from tests.fact_fixtures import NOW, evidence_card
 
@@ -235,7 +235,7 @@ def test_l5_the_two_layers_agree(ledgered: Ledgered, operation: str) -> None:
     (recall/supersession_records.py) answering FORGOTTEN_RECORD: the document graph keeps
     paris.md retired and it fails on "the document graph disagrees after withdraw".
     """
-    from recall_mcp.provenance import current_facts_memory
+    from recall.application.provenance import current_facts_memory
 
     ledgered.remember("paris.md")
     ledgered.remember("rome.md", supersedes="paris.md")
@@ -574,7 +574,7 @@ def _state(side: Ledgered, *statements: tuple[str, AtomicFact, tuple[str, ...]])
 
 def _listed(side: Ledgered) -> list[str]:
     """What the tables list, once a replay and `recall_current_facts` are seen to agree."""
-    from recall_mcp.provenance import current_facts_memory
+    from recall.application.provenance import current_facts_memory
 
     current = sorted(map(str, side.current()))
     assert side.ledger.last_read == "table", "the tables did not answer"

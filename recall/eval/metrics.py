@@ -7,6 +7,8 @@ import random
 from statistics import NormalDist
 from typing import Any
 
+from recall.calibration_rates import false_confident_rate as false_confident_rate
+from recall.calibration_rates import fraction_true as fraction_true
 from recall.observability import percentile
 
 
@@ -90,17 +92,6 @@ def ndcg_at_k(retrieved_ids: list[str], relevant_ids: list[str], k: int) -> floa
     ideal_hits = min(len(rel), k)
     idcg = sum(1.0 / math.log2(i + 2) for i in range(ideal_hits))
     return dcg / idcg if idcg > 0 else 0.0
-
-
-def fraction_true(flags: list[bool]) -> float:
-    """Mean of boolean flags; NaN on empty input — a rate with no data is NOT a score.
-
-    (0.0-on-empty would read as a PERFECT superseded-trust rate and a CATASTROPHIC accuracy at
-    the same time; NaN forces publishers to render 'n/a' instead of a fake number.)
-    """
-    if not flags:
-        return float("nan")
-    return sum(1 for f in flags if f) / len(flags)
 
 
 def nan_to_null(value: Any, seen: frozenset[int] = frozenset()) -> Any:
@@ -258,14 +249,3 @@ def false_abstain_rate(abstained_flags: list[bool]) -> float:
     worthless if it also kills real answers. NaN on empty.
     """
     return fraction_true(abstained_flags)
-
-
-def false_confident_rate(gap_warnings: list[bool]) -> float:
-    """Given the `gap_warning` flags for the UNANSWERABLE queries, the fraction where the system
-    was (wrongly) confident — i.e. gap_warning was False. Lower is better; this is the guard's job.
-
-    NaN on empty, like every other rate here: a config with no unanswerable queries has not
-    earned a 0.00 "the guard never failed", and publishing one beside genuinely measured rates
-    is exactly the unearned-pass this module's NaN convention exists to prevent.
-    """
-    return fraction_true([not g for g in gap_warnings])

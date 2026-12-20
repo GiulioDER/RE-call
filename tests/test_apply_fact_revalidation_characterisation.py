@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-import recall_mcp.provenance as provenance
+import recall.application.provenance as provenance
 from recall.provenance_controller import source_digest
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.types import Chunk, EvidenceCard

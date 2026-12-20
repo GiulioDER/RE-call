@@ -31,7 +31,7 @@ class _Manager:
 @pytest.fixture
 def builds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     import recall.compiled_graph.service as graph_service
-    import recall.generation_rescue as generation_rescue
+    from recall.application import generation_artifacts as generation_rescue
 
     seen: list[str] = []
     monkeypatch.setattr(

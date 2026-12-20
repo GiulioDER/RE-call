@@ -3,7 +3,7 @@
 The hosted upload path already proved the chain (`recall_mcp.desktop_ingest._certify_upload`,
 memo `the-hosted-ingest-path-auto-calibrates`): generate a labelled query set from the corpus
 itself (`recall.wizard.queryset.generate_offline`, no model, no network), measure each query's
-exact best cosine (`recall.eval.calibrate.measure_top_cosines` over `LiteStore.top_cosine`), and
+exact best cosine (`recall.calibration_sampling.measure_top_cosines` over `LiteStore.top_cosine`), and
 fit with the shared `recall.calibration.from_samples`. Nothing here is a second implementation of
 a rule: the query generator, the measurement and the fit are the ones the Postgres path uses, and
 the result is the same `CalibrationArtifactV2`, checksummed, so `trusted_search` consumes it
@@ -78,11 +78,11 @@ from recall.calibration_v2 import (
     stored_query_set,
 )
 from recall.embedding_core import embed_query, embedding_profile, profile_lineage_mismatch
-from recall.eval.calibrate import measure_top_cosines
+from recall.calibration_sampling import measure_top_cosines
 from recall.lineage import canonical_json, canonical_sha256
 from recall.lite.store import LiteStoreError
-from recall.near_miss import describe as describe_near_miss
-from recall.near_miss import UNAVAILABLE_MESSAGE, coverage_summary, fit_coverage
+from recall.calibration_near_miss import describe as describe_near_miss
+from recall.calibration_near_miss import UNAVAILABLE_MESSAGE, coverage_summary, fit_coverage
 from recall.observability import get_logger
 
 if TYPE_CHECKING:
