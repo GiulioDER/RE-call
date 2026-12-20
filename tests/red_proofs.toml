@@ -6298,6 +6298,16 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "fact-ledger-lite-redaction-retains-unrelated-cards"
+label = "a targeted lite redaction retains all unrelated standalone cards in memory"
+target = "recall/fact_redaction.py"
+symbol = "LiteFactRedactor.redact"
+find = "stored_card_ids_are_unique=True"
+replace = "stored_card_ids_are_unique=False"
+tests = ["tests/test_fact_redaction.py::test_targeted_lite_redaction_bounds_card_allocations"]
+recorded = "2026-12-19"
+
+[[proof]]
 id = "fact-ledger-lite-redaction-skips-the-outbox"
 label = "a lite erase leaves the queued events of what it erased"
 target = "recall/fact_redaction.py"
@@ -9359,6 +9369,35 @@ tests = [
     "tests/test_fact_writer_lock_waits.py::test_an_erase_waits_for_a_rebuild_longer_than_its_statement_timeout",
 ]
 recorded = "2026-12-16"
+db = true
+
+[[proof]]
+id = "fact-writer-locks-batched"
+label = "a writer takes one database exchange for each free conflict key"
+target = "recall/fact_ledger.py"
+symbol = "lock_fact_keys"
+find = """    names = [fact_key_lock(tenant_id, key) for key in sorted(set(keys))]
+    for start in range(0, len(names), _FACT_LOCK_BATCH):
+        pending = names[start : start + _FACT_LOCK_BATCH]
+        while pending:
+            if len(pending) == 1:
+                wait_for_xact_lock(conn, pending[0])
+                break
+            row = conn.execute(_TRY_FACT_LOCK_PREFIX, (pending,)).fetchone()
+            assert row is not None
+            acquired = row[0]
+            if acquired == len(pending):
+                break
+            wait_for_xact_lock(conn, pending[acquired])
+            pending = pending[acquired + 1 :]
+"""
+replace = """    for key in sorted(set(keys)):
+        wait_for_xact_lock(conn, fact_key_lock(tenant_id, key))
+"""
+tests = [
+    "tests/test_fact_writer_lock_waits.py::test_a_writer_batches_free_keys_and_waits_in_key_order",
+]
+recorded = "2026-12-19"
 db = true
 
 [[proof]]
@@ -13370,9 +13409,9 @@ recorded = "2026-12-13"
 id = "lite-erase-preview-keeps-card-parse-failure"
 label = "Lite erasure preview silently ignores malformed stored evidence card JSON"
 target = "recall/fact_redaction.py"
-symbol = "_lite_plan_inputs"
-find = "        (str(card_id), json.loads(card)) for card_id, card in read("
-replace = "        (str(card_id), json.loads(\"{}\")) for card_id, card in read("
+symbol = "_lite_stored_cards"
+find = "        yield str(card_id), json.loads(card)"
+replace = "        yield str(card_id), json.loads(\"{}\")"
 tests = ["tests/test_provenance_preview_read_only.py::test_lite_provenance_erase_preview_refuses_unreadable_card"]
 recorded = "2026-12-12"
 

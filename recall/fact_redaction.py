@@ -28,9 +28,8 @@ exactly these rewrites and nothing else:
   keeps a receipt that names only `notes/x.md` or `box.md` (owner decision 2026-11-07). A name
   counts only when the name itself is erased: a card erased by its chunk while another root still
   serves its name leaves that name's receipts to the surviving namesake (CCA BUG-002 of run
-  20261106T121445Z). A tenant erase (`recall provenance erase`) deletes every receipt of the
-  tenant instead, on both backends, but only when it rewrites something: an erase that finds
-  nothing left to rewrite deletes none.
+  20261106T121445Z). Applying a tenant erase (`recall provenance erase --yes`) deletes every
+  receipt of the tenant on both backends, even when there are no ledger or card rewrites.
 - The MATERIALIZED CURRENT FACTS (`recall.fact_current`, migration 0030) are rebuilt from the
   rewritten ledger in the same transaction. A read would replay rather than trust rows naming
   ids that no longer resolve, so this is not about answers: those old ids hash the erased values,
@@ -73,7 +72,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
@@ -289,6 +288,7 @@ def plan_redaction(
     name_gone: Callable[[str], bool] | None = None,
     sources: Iterable[str] = (),
     observations: Iterable[Observation] = (),
+    stored_card_ids_are_unique: bool = False,
 ) -> RedactionPlan:
     """The rewrites that erase what `erased` memos supplied (every value, with `everything`).
 
@@ -303,8 +303,9 @@ def plan_redaction(
     20261107T124651Z; owner decision 2026-11-07, "erase"). `sources` are the absolute sources the
     erasure removed, receipt needles under their own name, since a tool's receipt names a memo so
     rather than by its card's root-relative name (CCA BUG-001 of run 20261107T140808Z). `stored_cards` are the
-    card table's rows of this tenant that may need it, as `(card_id, card)`, and `observations`
-    the tenant's, which only a tenant erase passes. The module docstring
+    card table's rows of this tenant that may need it, as `(card_id, card)`. A reader of a table with
+    a primary key on card id can pass `stored_card_ids_are_unique` to discard unmatched rows as it
+    reads them. `observations` are the tenant's, which only a tenant erase passes. The module docstring
     states the rule. Deterministic for a fixed `token`: maps are built in sorted order.
     """
     token = token or _token  # looked up per call, so a test can fix it
@@ -313,7 +314,9 @@ def plan_redaction(
         erased=erased, everything=everything, erased_chunk=erased_chunk, kept_chunk=kept_chunk,
         name_gone=name_gone,
     )
-    cards_now, names, table = rule.erased_cards(rows, stored_cards)
+    cards_now, names, table = rule.erased_cards(
+        rows, stored_cards, stored_card_ids_are_unique=stored_card_ids_are_unique,
+    )
     holders, erased_facts, values = _erased_values(rows, cards_now, everything=everything)
     ids = _IdMap.mint(
         tenant_id, token, erased_facts=erased_facts, cards_now=cards_now, holders=holders,
@@ -371,10 +374,13 @@ class _CardRule:
         return by_chunk and self.name_gone is not None and self.name_gone(name)
 
     def erased_cards(
-        self, rows: Sequence[LedgerRow], stored_cards: Iterable[tuple[str, Mapping[str, Any]]],
+        self,
+        rows: Sequence[LedgerRow],
+        stored_cards: Iterable[tuple[str, Mapping[str, Any]]],
+        *,
+        stored_card_ids_are_unique: bool,
     ) -> tuple[set[str], set[str], list[tuple[str, Mapping[str, Any]]]]:
-        """The ids of the cards erased now, the names that are receipt needles, and the card
-        table's rows as read: the ledger's cards are judged before the table is read."""
+        """The card ids erased now, their receipt needles, and the standalone rewrite candidates."""
         cards_now: set[str] = set()
         names: set[str] = set()
         for row in rows:
@@ -383,12 +389,16 @@ class _CardRule:
                     cards_now.add(str(card["card_id"]))
                     if self.name_erased(card):
                         names.add(str(card.get("source", "")))
-        table = [(str(card_id), stored) for card_id, stored in stored_cards]
-        for card_id, stored in table:
+        normalized = ((str(card_id), stored) for card_id, stored in stored_cards)
+        table = [] if stored_card_ids_are_unique else list(normalized)
+        candidates = normalized if stored_card_ids_are_unique else table
+        for card_id, stored in candidates:
             if self.erasable(stored):
                 cards_now.add(card_id)
                 if self.name_erased(stored):
                     names.add(str(stored.get("source", "")))
+            if stored_card_ids_are_unique and card_id in cards_now:
+                table.append((card_id, stored))
         return cards_now, names, table
 
 
@@ -689,8 +699,8 @@ class PostgresFactRedactor:
     def preview(self, *, everything: bool = True) -> RedactionReport:
         """What `redact(everything=...)` would rewrite, writing nothing (`recall provenance erase`).
 
-        A preview does not count receipts: `receipts_deleted` stays 0 whatever the redaction would
-        delete, and a tenant erase that rewrites something deletes every receipt of the tenant.
+        The preview leaves `receipts_deleted` at 0 because it skips receipt reads. Applying a
+        tenant erase deletes every receipt of the tenant, even when the rewrite plan is empty.
         """
         stored = self._stored_cards(None)
         with self._connect(self.dsn) as conn:
@@ -839,20 +849,29 @@ def _lite_row(row: Sequence[Any]) -> LedgerRow:
     return _ledger_row(row, lambda value: json.loads(value) if value else None)
 
 
+def _lite_ledger_rows(
+    read: Callable[[str, tuple[str]], Iterable[Sequence[Any]]], tenant_id: str,
+) -> list[LedgerRow]:
+    return [_lite_row(row) for row in read(_ledger_row_sql("?"), (tenant_id,))]
+
+
+def _lite_stored_cards(
+    read: Callable[[str, tuple[str]], Iterable[Sequence[Any]]], tenant_id: str,
+) -> Iterator[tuple[str, Mapping[str, Any]]]:
+    for card_id, card in read(
+        f"SELECT card_id, card FROM {EVIDENCE_CARD_TABLE} WHERE tenant_id = ?", (tenant_id,)
+    ):
+        yield str(card_id), json.loads(card)
+
+
 def _lite_plan_inputs(
     read: Callable[[str, tuple[str]], Iterable[Sequence[Any]]],
     tenant_id: str,
     *,
     has_cards: bool = True,
 ) -> tuple[list[LedgerRow], list[tuple[str, Mapping[str, Any]]]]:
-    rows = [
-        _lite_row(row) for row in read(_ledger_row_sql("?"), (tenant_id,))
-    ]
-    cards = [
-        (str(card_id), json.loads(card)) for card_id, card in read(
-            f"SELECT card_id, card FROM {EVIDENCE_CARD_TABLE} WHERE tenant_id = ?", (tenant_id,)
-        )
-    ] if has_cards else []
+    rows = _lite_ledger_rows(read, tenant_id)
+    cards = list(_lite_stored_cards(read, tenant_id)) if has_cards else []
     return rows, cards
 
 
@@ -894,8 +913,8 @@ class LiteFactRedactor:
     def preview(self, *, everything: bool = True) -> RedactionReport:
         """What `redact(everything=...)` would rewrite, writing nothing.
 
-        A preview does not count receipts: `receipts_deleted` stays 0 whatever the redaction would
-        delete, and a tenant erase that rewrites something deletes every receipt of the tenant.
+        The preview leaves `receipts_deleted` at 0 because it skips receipt reads. Applying a
+        tenant erase deletes every receipt of the tenant, even when the rewrite plan is empty.
         """
         rows, cards = _lite_plan_inputs(self._store._metadata_values, self.tenant_id)
         return _preview(plan_redaction(
@@ -994,19 +1013,21 @@ class LiteFactRedactor:
         sources: Collection[str] = (),
     ) -> RedactionReport:
         """`PostgresFactRedactor.redact` on the file, in one write transaction, except that
-        `names` and `chunk_ids` are ignored: the whole card table is read, so a card citing a memo
+        `names` and `chunk_ids` are ignored. The card table is streamed, so a card citing a memo
         `erased` answers for is redacted whether or not its name was passed."""
-        del names, chunk_ids  # one file: the card table is read whole, there is no second connection
+        del names, chunk_ids
         if reason not in REASONS:
             raise ValueError(f"{reason!r} is not a redaction reason")
         if everything != (reason == "tenant_erase"):
             raise ValueError("everything must be true exactly when reason is 'tenant_erase'")
         conn = self._store._conn
         with self._store._write():
-            rows, cards = _lite_plan_inputs(self._store._metadata_values, self.tenant_id)
+            rows = _lite_ledger_rows(conn.execute, self.tenant_id)
+            cards = _lite_stored_cards(conn.execute, self.tenant_id)
             plan = plan_redaction(
                 self.tenant_id, rows, cards, erased=erased, everything=everything, token=token,
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
+                stored_card_ids_are_unique=True,
                 observations=self._observations() if everything else (),
             )
             # After a redaction an event of another ledger looks like one an earlier erase left queued.
