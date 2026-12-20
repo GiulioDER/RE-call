@@ -12860,11 +12860,51 @@ tests = ["tests/test_lessons.py::test_an_observation_from_another_instance_is_in
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lessons-claim-keys-must-be-strings"
+label = "memo writes refuse claims with non-string field names"
+target = "recall/lessons.py"
+symbol = "parse_claim"
+find = "    if any(not isinstance(key, str) for key in raw):\n        raise ValueError(\"claim keys must be strings\")\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_memo_write_refuses_a_non_string_claim_key"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-claim-write-replays-published-legacy-json"
+label = "a writer recovers an exact published legacy claim retry without allowing publication"
+target = "recall/lite/assistant_memos.py"
+symbol = "_prepare_memo_claim"
+find = "        if not may_replay:\n            raise\n"
+replace = "        raise\n"
+tests = ["tests/test_lessons.py::test_memo_write_replays_a_published_legacy_json_claim"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-claim-write-requires-json-round-trip"
+label = "a lesson claim that cannot round-trip as UTF-8 JSON is refused without writing"
+target = "recall/lite/assistant_memos.py"
+symbol = "_prepare_memo_claim"
+find = "        return _claim_for_storage(claim), None\n"
+replace = "        return claim, None\n"
+tests = ["tests/test_lessons.py::test_memo_write_refuses_claims_that_cannot_round_trip_as_json"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-contradiction-time-exact"
+label = "contradiction ordering retains fractional UTC precision"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "    if not _is_later(observation, rule):\n        return False\n"
+replace = "    if observation.at <= rule.at:\n        return False\n"
+tests = ["tests/test_lessons.py::test_rule_contradiction_uses_full_timestamp_precision"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "lessons-contradiction-time-ordered"
 label = "only an observation after a rule can contradict it"
 target = "recall/lessons.py"
 symbol = "_contradicts"
-find = "    if observation.at <= rule.at:\n        return False\n"
+find = "    if not _is_later(observation, rule):\n        return False\n"
 replace = ""
 tests = ["tests/test_lessons.py::test_a_contradiction_before_the_rule_is_history"]
 recorded = "2026-12-10"

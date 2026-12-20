@@ -44,10 +44,18 @@ def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetim
     reading it in UTC would guess the author's zone, and so is every value that names no real day
     or instant, or that another notation uses for something else (``2026-12-05/00:30:00Z``).
     """
-    bound, _ = _parse_bound(value, key, end_of_day=end_of_day)
+    bound, _ = _parse_bound_with_fraction(value, key, end_of_day=end_of_day)
+    return bound
+
+
+def _parse_bound_with_fraction(
+    value: object, key: str, *, end_of_day: bool = False,
+) -> tuple[datetime, str]:
+    """Return the projected UTC bound and the fraction beyond the first six decimal places."""
+    bound, (_, fraction) = _parse_bound(value, key, end_of_day=end_of_day)
     if bound is None:
         raise ValueError(f"bad {key} date {value!r} (outside the supported UTC range)")
-    return bound
+    return bound, fraction
 
 
 def _parse_bound(

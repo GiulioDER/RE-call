@@ -23,7 +23,7 @@ harness-injected arm, which reads it in process.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from heapq import merge
 from itertools import groupby
@@ -32,7 +32,7 @@ from typing import Any, Literal, cast, get_args
 
 from recall.current_state import CurrentStateProjection, StateStore, _in_snapshot, _project, _utc
 from recall.frontmatter import GRAPH_KEY, reference_path_key
-from recall.frontmatter_validity import parse_bound
+from recall.frontmatter_validity import _parse_bound_with_fraction
 from recall.types import Chunk, TrustedResult
 
 ClaimClass = Literal["observation", "rule"]
@@ -62,6 +62,7 @@ class Claim:
     evidence: tuple[str, ...] = ()
     rule_key: str | None = None
     value: Any = None
+    _at_fraction: tuple[datetime, str] | None = field(default=None, compare=False, repr=False, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -121,10 +122,13 @@ def parse_claim(raw: object) -> Claim:
     if raw.get("class") not in get_args(ClaimClass):
         raise ValueError("claim.class must be observation or rule")
     claim_class = cast("ClaimClass", raw["class"])
+    if any(not isinstance(key, str) for key in raw):
+        raise ValueError("claim keys must be strings")
     unknown = sorted(set(raw) - _FIELDS[claim_class])
     if unknown:
         raise ValueError(f"claim has keys a {claim_class} does not take: {', '.join(unknown)}")
-    at = parse_bound(raw.get("at"), "claim.at")
+    at, fraction = _parse_bound_with_fraction(raw.get("at"), "claim.at")
+    at_fraction = (at, fraction) if fraction else None
     rule_key = _text(raw, "rule_key")
     if "value" in raw and rule_key is None:
         raise ValueError("claim.value needs claim.rule_key")
@@ -133,7 +137,7 @@ def parse_claim(raw: object) -> Claim:
         if not evidence:
             raise ValueError("a rule must cite the observations it rests on in claim.evidence")
         return Claim("rule", at, scope=_pairs(raw, "scope"), evidence=evidence,
-                     rule_key=rule_key, value=raw.get("value"))
+                     rule_key=rule_key, value=raw.get("value"), _at_fraction=at_fraction)
     episode = _text(raw, "episode")
     if episode is None:
         raise ValueError("an observation must name its claim.episode")
@@ -142,7 +146,7 @@ def parse_claim(raw: object) -> Claim:
         raise ValueError("claim.outcome must be pass or fail")
     return Claim("observation", at, episode=episode, instance=_pairs(raw, "instance"),
                  outcome=cast("Outcome | None", outcome), follows=_names(raw, "follows"),
-                 rule_key=rule_key, value=raw.get("value"))
+                 rule_key=rule_key, value=raw.get("value"), _at_fraction=at_fraction)
 
 
 def _claim_declaration(chunk: Chunk) -> object:
@@ -213,8 +217,26 @@ def _by_stem(records: Iterable[ClaimRecord]) -> dict[str, ClaimRecord]:
     return {stem: record for stem, record in found.items() if record is not None}
 
 
+def _is_later(observation: Claim, rule: Claim) -> bool:
+    rule_fraction = rule._at_fraction
+    if rule_fraction is None or rule_fraction[0] != rule.at:
+        return observation.at > rule.at
+    if observation.at > rule.at:
+        return True
+    if observation.at < rule.at:
+        return False
+
+    # Both instants project to the same tick. The exact tick follows every rounded instant.
+    observation_fraction = observation._at_fraction
+    return (
+        observation_fraction is None
+        or observation_fraction[0] != observation.at
+        or observation_fraction[1] > rule_fraction[1]
+    )
+
+
 def _contradicts(observation: Claim, rule: Claim, failed_follower: bool) -> bool:
-    if observation.at <= rule.at:
+    if not _is_later(observation, rule):
         return False
     return failed_follower or observation.value != rule.value
 
