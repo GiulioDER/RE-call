@@ -414,6 +414,16 @@ tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_revalidat
 recorded = "2026-12-10"
 
 [[proof]]
+id = "apply-fact-strict-serving-environment"
+label = "the strict serving lookup loses the active request configuration"
+target = "recall/application/provenance.py"
+symbol = "apply_fact_memory"
+find = "served_sources=served_sources(store, strict=True, env=runtime_environment()),"
+replace = "served_sources=served_sources(store, strict=True),"
+tests = ["tests/test_fact_retraction.py::test_apply_fact_forwards_active_settings_to_the_strict_lookup"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "apply-fact-unpoliced-call-filters-cards"
 label = "a fact call with no source policy hands the controller a card filter"
 target = "recall/application/provenance.py"
@@ -5775,6 +5785,18 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "fact-current-serving-environment"
+label = "the current fact listing honors the server stating rule"
+target = "recall/application/provenance.py"
+symbol = "current_facts_memory"
+find = "        served = served_sources(store, failures=failures, env=runtime_environment())\n"
+replace = "        served = served_sources(store, failures=failures)\n"
+tests = [
+    "tests/test_fact_retraction.py::test_current_facts_uses_active_server_settings",
+]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "fact-current-status-own-rule"
 label = "the reported status decides whether reads use the tables with a copy of the rule of its own"
 target = "recall/fact_current.py"
@@ -8640,7 +8662,7 @@ recorded = "2026-12-18"
 id = "fact-redaction-lite-card-sources-takes-one-for-true"
 label = "a lite card whose redacted flag is the number 1 is skipped as a redaction marker, which is_redaction_marker says it is not"
 target = "recall/fact_redaction.py"
-symbol = "LiteFactRedactor.card_sources"
+symbol = "LiteFactRedactor.card_references"
 find = "json_type(card, '$.redacted') IS NOT 'true'"
 replace = "json_extract(card, '$.redacted') IS NOT 1"
 tests = ["tests/test_fact_redaction.py::test_only_a_card_whose_redacted_is_true_is_a_marker_to_the_card_reads[lite-one]"]
@@ -8690,7 +8712,7 @@ recorded = "2026-12-18"
 id = "fact-redaction-pg-card-sources-takes-any-flag-for-true"
 label = "a PostgreSQL card with any redacted key, false included, is skipped as a redaction marker by card_sources"
 target = "recall/fact_redaction.py"
-symbol = "PostgresFactRedactor.card_sources"
+symbol = "PostgresFactRedactor.card_references"
 find = "\"WHERE tenant_id = %s AND card->'redacted' IS DISTINCT FROM 'true'::jsonb\","
 replace = "\"WHERE tenant_id = %s AND NOT (card ? 'redacted')\","
 tests = [
@@ -8731,6 +8753,16 @@ tests = [
     "tests/test_fact_redaction.py::test_t27_no_order_of_erasing_a_successor_changes_what_is_current_outside_its_window[pg-forget a b, withdraw a, restate c-inside6]",
 ]
 recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-pruned-aliases-indexed-once"
+label = "each selected pruned source triggers a separate pass over all card references"
+target = "recall/fact_retraction.py"
+symbol = "_record_decided"
+find = "sorted({name for chunk_id in chunk_ids for name in aliases_by_chunk[chunk_id]})"
+replace = "sorted({name for name, chunk_id in references if chunk_id in chunk_ids})"
+tests = ["tests/test_fact_redaction.py::test_pruned_source_aliases_do_not_rescan_references"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "fact-redaction-scans-successors-for-nothing"
@@ -8781,6 +8813,16 @@ tests = [
     "tests/test_fact_redaction.py::test_t22_a_duplicate_standing_in_for_a_withdrawn_successor_keeps_the_window[pg]",
 ]
 recorded = "2026-12-18"
+
+[[proof]]
+id = "fact-redaction-standalone-prune-preservation"
+label = "a pruned standalone evidence card is omitted from the preservation rule"
+target = "recall/fact_retraction.py"
+symbol = "_card_references"
+find = "references.update(redactor.card_references())"
+replace = "references.update((name, '') for name in redactor.card_sources())"
+tests = ["tests/test_fact_redaction.py::test_pruned_standalone_reference_is_passed_to_the_redaction_preserve_rule"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "fact-redaction-successor-of-nothing-keeps-the-window"
@@ -12892,22 +12934,82 @@ tests = ["tests/test_lessons.py::test_an_observation_from_another_instance_is_in
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lessons-claim-keys-must-be-strings"
+label = "memo writes refuse claims with non-string field names"
+target = "recall/lessons.py"
+symbol = "_parse_claim"
+find = "    if any(not isinstance(key, str) for key in raw):\n        raise ValueError(\"claim keys must be strings\")\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_memo_write_refuses_a_non_string_claim_key"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-claim-write-replays-published-legacy-json"
+label = "a writer recovers an exact published legacy claim retry without allowing publication"
+target = "recall/lite/assistant_memos.py"
+symbol = "_prepare_memo_claim"
+find = "        if not may_replay:\n            raise\n"
+replace = "        raise\n"
+tests = ["tests/test_lessons.py::test_memo_write_replays_a_published_legacy_json_claim"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-claim-write-requires-json-round-trip"
+label = "a lesson claim that cannot round-trip as UTF-8 JSON is refused without writing"
+target = "recall/lite/assistant_memos.py"
+symbol = "_prepare_memo_claim"
+find = "        return _claim_for_storage(claim), None\n"
+replace = "        return claim, None\n"
+tests = ["tests/test_lessons.py::test_memo_write_refuses_claims_that_cannot_round_trip_as_json"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-contradiction-time-exact"
+label = "contradiction ordering retains fractional UTC precision"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "    if not _is_later(observation, rule):\n        return False\n"
+replace = "    if observation.at <= rule.at:\n        return False\n"
+tests = ["tests/test_lessons.py::test_rule_contradiction_uses_full_timestamp_precision"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "lessons-contradiction-time-ordered"
 label = "only an observation after a rule can contradict it"
 target = "recall/lessons.py"
 symbol = "_contradicts"
-find = "    if observation.at <= rule.at:\n        return False\n"
+find = "    if not _is_later(observation, rule):\n        return False\n"
 replace = ""
 tests = ["tests/test_lessons.py::test_a_contradiction_before_the_rule_is_history"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-hit-matches-indexed-version"
+label = "a stale hit still qualifies when the store reuses the memo's chunk id"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "        indexed = chunks.get((hit.chunk.source, hit.chunk.id))\n        if indexed is None or _chunk_version(indexed) != _chunk_version(hit.chunk):\n            continue\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_task_lessons_skips_stale_hits_before_picking_the_best_current_chunk"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-index-contradiction-candidates"
+label = "rule evaluation compares observations that could contradict the rule"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "same_key = keyed.get(rule.rule_key, ()) if rule.rule_key is not None else ()"
+replace = "same_key = ((index, False) for index in range(len(observations)))"
+tests = ["tests/test_lessons.py::test_rule_statuses_only_compares_possible_contradictions"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "lessons-later-failure-contests"
 label = "a later failed episode that followed a rule contests it"
 target = "recall/lessons.py"
 symbol = "_contradicts"
-find = "    if observation.outcome == \"fail\" and rule_stem in observation.follows:\n        return True\n"
-replace = ""
+find = "return failed_follower or observation.value != rule.value"
+replace = "return observation.value != rule.value"
 tests = ["tests/test_lessons.py::test_a_later_failure_that_followed_the_rule_contests_it", "tests/test_lessons.py::test_only_established_rules_in_scope_are_rules_and_candidates_only_on_request"]
 recorded = "2026-12-10"
 
@@ -12930,6 +13032,26 @@ find = "source = key_for(hit.chunk)"
 replace = "source = str(hit.chunk.metadata.get(\"file\") or hit.chunk.source)"
 tests = ["tests/test_lessons.py::test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule", "tests/test_lessons.py::test_a_hit_finds_its_own_roots_claim"]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "lessons-no-scan-without-trusted-hits"
+label = "lesson selection does not read chunks when there are no trusted hits"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "    if not hits:\n        _validate_support_threshold(k)\n        return Lessons((), (), ())\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_task_lessons_skips_store_reads_without_trusted_hits"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-normalized-dimension-values-agree"
+label = "claim authoring refuses aliases that normalize to conflicting dimension values"
+target = "recall/lessons.py"
+symbol = "_has_dimension_conflict"
+find = "    if conflict is not None and not indexed:\n        raise _DimensionConflictError(f\"claim.{field} has conflicting values for {conflict!r}\")\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_conflicting_dimensions_refuse_new_claims_but_allow_matching_replay"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "lessons-one-root-keeps-its-path"
@@ -12955,11 +13077,41 @@ recorded = "2026-12-10"
 id = "lessons-rule-needs-evidence"
 label = "a rule that cites no observation is refused"
 target = "recall/lessons.py"
-symbol = "parse_claim"
+symbol = "_parse_claim"
 find = "        if not evidence:\n            raise ValueError(\"a rule must cite the observations it rests on in claim.evidence\")\n"
 replace = ""
 tests = ["tests/test_lessons.py::test_a_rule_without_evidence_is_refused", "tests/test_lessons.py::test_a_written_claim_reaches_the_store_and_a_bad_one_is_refused", "tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-short-circuit-dense-candidates"
+label = "the first live contradiction short-circuits dense candidate buckets"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "groupby(candidates, key=itemgetter(0))"
+replace = "groupby(sorted(candidates, key=itemgetter(0)), key=itemgetter(0))"
+tests = ["tests/test_lessons.py::test_rule_statuses_short_circuits_dense_candidate_buckets"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-snapshot-enters-once"
+label = "lesson claim reads enter a store snapshot once"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "    return _in_snapshot(\n        store, lambda generation_id: read(_project(store, instant, generation_id)),\n    )"
+replace = "    return _in_snapshot(\n        store,\n        lambda _generation: _in_snapshot(\n            store, lambda generation_id: read(_project(store, instant, generation_id)),\n        ),\n    )"
+tests = ["tests/test_lessons.py::test_claim_records_enters_the_store_snapshot_once"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-stored-instance-conflicts-contest-only"
+label = "indexed observations with conflicting instance aliases cannot support a rule"
+target = "recall/lessons.py"
+symbol = "_supports"
+find = "    if observation.outcome == \"fail\" or observation._ambiguous_instance:\n"
+replace = "    if observation.outcome == \"fail\":\n"
+tests = ["tests/test_lessons.py::test_indexed_ambiguous_instances_preserve_only_contradictions"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "lessons-superseded-retired"
@@ -12985,7 +13137,7 @@ recorded = "2026-12-10"
 id = "lessons-unclassed-is-not-a-rule"
 label = "a memo with a malformed claim is in no block"
 target = "recall/lessons.py"
-symbol = "claim_of"
+symbol = "_claim_of"
 find = "    except ValueError:\n        return None\n"
 replace = "    except ValueError:\n        return Claim(\"rule\", datetime.min.replace(tzinfo=UTC))\n"
 tests = ["tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
@@ -12996,10 +13148,20 @@ id = "lessons-untrusted-hit-dropped"
 label = "a hit without verdict ok is never a lesson"
 target = "recall/lessons.py"
 symbol = "task_lessons"
-find = "if hit.verdict != \"ok\" or record is None or source in seen:"
-replace = "if record is None or source in seen:"
+find = "hits = tuple(hit for hit in result.hits if hit.verdict == \"ok\")"
+replace = "hits = tuple(result.hits)"
 tests = ["tests/test_lessons.py::test_an_untrusted_hit_is_dropped"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-use-one-store-snapshot"
+label = "a memo's claim and status come from the same generation across a promotion"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "    return _in_snapshot(\n        store, lambda generation_id: read(_project(store, instant, generation_id)),\n    )"
+replace = "    from recall.current_state import project_current_state\n\n    return read(project_current_state(store, as_of=instant))"
+tests = ["tests/test_lessons.py::test_claim_and_status_stay_on_the_same_generation_during_promotion"]
+recorded = "2026-12-20"
 
 [[proof]]
 id = "lifecycle-abandon-allows-any-state"

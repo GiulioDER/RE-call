@@ -828,7 +828,7 @@ They are observations, not automatic failures.
 | `recall.integrations.langchain` | 10 | 241 |
 | `recall.integrations.llamaindex` | 10 | 241 |
 | `recall.jsonb_values` | 0 | 0 |
-| `recall.lessons` | 4 | 25 |
+| `recall.lessons` | 5 | 25 |
 | `recall.lineage` | 6 | 19 |
 | `recall.lint` | 7 | 30 |
 | `recall.lite` | 2 | 239 |

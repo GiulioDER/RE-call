@@ -102,7 +102,12 @@ def _public_fact_dsn(dsn: str) -> str:
 def fact_write_targets(
     serving_dsn: str, env: Mapping[str, str] | None = None, *, operation: FactOperation = "ledger",
 ) -> tuple[str, str]:
-    """Return the controller and serving DSNs bound to a verified managed fact schema."""
+    """Select the controller and serving DSNs.
+
+    The serving DSN is the default for both targets. With a separately configured writer,
+    verify that both connections resolve the managed fact schema in the same PostgreSQL
+    database and bind both DSNs to that schema.
+    """
     import os
 
     from psycopg import Error, OperationalError, ProgrammingError
@@ -221,7 +226,7 @@ def chunk_targets(store: Any, shadow_store: Any | None) -> list[Any]:
 
 
 def _pruned_and_decided(
-    cited_cards: list[Any], targets: list[Any], erased_chunks: set[str], asked: set[str], gone_sources: set[str],
+    references: set[tuple[str, str]], targets: list[Any], erased_chunks: set[str], asked: set[str], gone_sources: set[str],
     resolved: Mapping[str, list[str]],
 ) -> tuple[dict[str, ChunkRecord], dict[str, set[str]]]:
     """The cited chunks whose latest record is the indexer's prune, and of those the ones this call
@@ -233,7 +238,7 @@ def _pruned_and_decided(
     under an unrelated root is never forgotten by a bare name, a forget run again after its memo
     is gone included (owner decision 2026-11-07); `resolved` is what each card name served before
     the deletion."""
-    candidates = sorted({card.chunk_id for card in cited_cards} - erased_chunks)
+    candidates = sorted({chunk_id for _, chunk_id in references if chunk_id} - erased_chunks)
     # One read: the stores of one tenant share its audit records, and the prune and the forget
     # write theirs to the primary store (CCA PERF-003 of run 20261106T212835Z).
     reader = next((target for target in targets if callable(getattr(target, "latest_chunk_records", None))), None)
@@ -245,25 +250,25 @@ def _pruned_and_decided(
     # `names_it`): the memos pruned under it, and those a forget recorded under it, whose cards
     # are redacted and so cite nothing.
     under: dict[str, set[str]] = {}
-    for card in cited_cards:
-        record = pruned.get(card.chunk_id)
+    for name, chunk_id in references:
+        record = pruned.get(chunk_id)
         if record is not None:
-            under.setdefault(card.source, set()).add(record.source)
+            under.setdefault(name, set()).add(record.source)
     forgotten_as = getattr(reader, "sources_forgotten_as", None)
     if callable(forgotten_as) and under:
         for name, sources in forgotten_as(sorted(under)).items():
             under.setdefault(name, set()).update(sources)
 
-    def names_it(card: Any, record: ChunkRecord) -> bool:
+    def names_it(name: str, record: ChunkRecord) -> bool:
         if record.source in asked | gone_sources:
             return True
-        return card.source in asked and set(resolved.get(card.source, ())) | under[card.source] == {record.source}
+        return name in asked and set(resolved.get(name, ())) | under[name] == {record.source}
 
     decided: dict[str, set[str]] = {}
-    for card in cited_cards:
-        record = pruned.get(card.chunk_id)
-        if record is not None and names_it(card, record):
-            decided.setdefault(record.source, set()).add(card.chunk_id)
+    for name, chunk_id in references:
+        record = pruned.get(chunk_id)
+        if record is not None and names_it(name, record):
+            decided.setdefault(record.source, set()).add(chunk_id)
     return pruned, decided
 
 
@@ -306,7 +311,8 @@ def prepare_fact_erasure(
     rule.
     """
     events = tuple(ledger.events)
-    cited_cards, cited = _cited(events, redactor)
+    references = _card_references(events, redactor)
+    cited = {name for name, _ in references}
     names = sorted(cited)
     # The names the caller used are resolved too, so each is recorded below as an alias of the
     # source it erases: a re-run by a root-relative name finds no rows, and only that record leads
@@ -337,8 +343,8 @@ def prepare_fact_erasure(
     # Only what the call names counts, never `touched_names`: that also holds every name a memo
     # this call erases is served under, so forgetting /A/x.md would decide a pruned /B/x.md (CCA
     # BUG-001 of run 20261106T212835Z).
-    pruned, decided = _pruned_and_decided(cited_cards, targets, erased_chunks, set(named), gone_sources, resolved)
-    _record_decided(store, append, cited_cards, decided, erased_chunks=erased_chunks, pruned=pruned)
+    pruned, decided = _pruned_and_decided(references, targets, erased_chunks, set(named), gone_sources, resolved)
+    _record_decided(store, append, references, decided, erased_chunks=erased_chunks, pruned=pruned)
     # The absolute sources this erasure removes: a tool's receipt (report_use, report_stale, forget)
     # names a memo by its source, not by its card's root-relative name (CCA BUG-001 of run
     # 20261107T140808Z). A re-run that deletes nothing reads them back from the forget's records.
@@ -355,25 +361,23 @@ def prepare_fact_erasure(
     return FactErasure(retract=prepared.retract, redact=prepared.redact, withdrew=prepared.withdrew)
 
 
-def _cited(events: Sequence[FactEvent], redactor: FactRedactor | None) -> tuple[list[Any], set[str]]:
-    """The unredacted cards every ledger event cites, and the names of every card: theirs and,
-    with a `redactor`, the card table's."""
+def _card_references(events: Sequence[FactEvent], redactor: FactRedactor | None) -> set[tuple[str, str]]:
+    """The memo names and chunk IDs from unredacted ledger and standalone cards."""
     from recall.types import RedactedEvidenceCard
 
-    cited_cards = [
-        card
+    references = {
+        (card.source, card.chunk_id)
         for event in events
         for card in event.evidence_cards
         if not isinstance(card, RedactedEvidenceCard)
-    ]
-    cited = {card.source for card in cited_cards}
+    }
     if redactor is not None:
-        cited |= set(redactor.card_sources())
-    return cited_cards, cited
+        references.update(redactor.card_references())
+    return references
 
 
 def _record_decided(
-    store: Any, append: Any, cited_cards: list[Any], decided: Mapping[str, set[str]], *,
+    store: Any, append: Any, references: set[tuple[str, str]], decided: Mapping[str, set[str]], *,
     erased_chunks: set[str], pruned: dict[str, ChunkRecord],
 ) -> None:
     """Record each pruned memo this call decides as forgotten, and move its chunks from `pruned`
@@ -389,8 +393,18 @@ def _record_decided(
     fails and a bare name stays ambiguous once it stood for it (CCA STAKES-001 of run
     20261107T124651Z, DOC-001).
     """
+    if not decided:
+        return
+    aliases_by_chunk: dict[str, set[str]] = {
+        chunk_id: set() for chunk_ids in decided.values() for chunk_id in chunk_ids
+    }
+    for name, chunk_id in references:
+        chunk_aliases = aliases_by_chunk.get(chunk_id)
+        if chunk_aliases is not None:
+            chunk_aliases.add(name)
     for source, chunk_ids in sorted(decided.items()):
-        _record_aliases(store, append, source, sorted({card.source for card in cited_cards if card.chunk_id in chunk_ids}))
+        aliases = sorted({name for chunk_id in chunk_ids for name in aliases_by_chunk[chunk_id]})
+        _record_aliases(store, append, source, aliases)
         if callable(append):
             append(FORGET_SOURCE_CHUNKS, {"chunk_ids": sorted(chunk_ids)}, source_uri=source)
         erased_chunks.update(chunk_ids)
@@ -593,6 +607,7 @@ def _settled(fn: Callable[_P, _V]) -> Callable[_P, _V]:
 
 def served_sources(
     store: object, *, failures: list[str] | None = None, strict: bool = False,
+    env: Mapping[str, str] | None = None,
 ) -> ServedSources | None:
     """The memo names `store` serves now, with their content, supersession and stating rule on a
     lite or PostgreSQL store; None without a lookup. On a generation store every answer is the
@@ -626,7 +641,7 @@ def served_sources(
 
     if not isinstance(store, (LiteStore, PgVectorStore)):
         return _plain_served(lookup, failures)
-    return _ServedLookups(store, failures=failures, strict=strict).state()
+    return _ServedLookups(store, failures=failures, strict=strict, env=env).state()
 
 
 def _record_failure(failures: list[str] | None, what: str) -> None:
@@ -666,7 +681,10 @@ class _ServedLookups:
     `served_identifiers` is that resolver's keys.
     """
 
-    def __init__(self, store: LiteStore | PgVectorStore, *, failures: list[str] | None, strict: bool) -> None:
+    def __init__(
+        self, store: LiteStore | PgVectorStore, *, failures: list[str] | None, strict: bool,
+        env: Mapping[str, str] | None,
+    ) -> None:
         from recall.generation_store import GenerationStore
         from recall.stated_facts import stating_rule
 
@@ -680,7 +698,7 @@ class _ServedLookups:
         self.raw_hashes = _settled(self._raw_hashes)
         self.supersession = _settled(self._supersession)
         # Once per read: the rule resolves every prefix on disk.
-        self.rule = _settled(lambda: stating_rule(store))
+        self.rule = _settled(lambda: stating_rule(store, env=env))
         self.served = cache(self._served)
         self.content_hashes = cache(self._content_hashes)
         self.stated_admitted = cache(self._stated_admitted)

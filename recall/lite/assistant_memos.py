@@ -169,6 +169,48 @@ def _opens_a_fence(text: str) -> bool:
     return first.lstrip("\ufeff").strip() == "---"
 
 
+def _claim_for_storage(claim: object) -> object:
+    """Snapshot a claim only if writing JSON preserves its value."""
+    try:
+        encoded = json.dumps(claim, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        decoded = json.loads(encoded)
+        unchanged = decoded == claim
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ValueError("claim must be representable as UTF-8 JSON") from exc
+    if not unchanged:
+        raise ValueError("claim must retain its value when encoded as JSON")
+    return decoded
+
+
+def _prepare_memo_claim(claim: object, *, may_replay: bool) -> tuple[object, str | None]:
+    from recall.lessons import _DimensionConflictError, parse_claim
+
+    try:
+        parse_claim(claim)
+    except _DimensionConflictError as exc:
+        if may_replay:
+            return claim, f"claim is not a valid claim: {exc}"
+        raise
+    try:
+        return _claim_for_storage(claim), None
+    except ValueError as exc:
+        if not may_replay:
+            raise
+        return claim, f"claim is not a valid claim: {exc}"
+
+
+def _encode_memo_graph(graph: dict[str, Any], *, legacy_replay: bool) -> str | None:
+    """Preserve the old graph spelling when checking a previously published claim."""
+    if not legacy_replay:
+        return json.dumps(graph, ensure_ascii=False)
+    try:
+        encoded = json.dumps(graph, ensure_ascii=False)
+        encoded.encode("utf-8")
+        return encoded
+    except (TypeError, ValueError, RecursionError):
+        return None
+
+
 class MemoFolder:
     """One folder of one-fact memos and the ledger of who wrote each."""
 
@@ -203,15 +245,11 @@ class MemoFolder:
         settled_by: str | None = None,
         settle_note: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Write one memo file without indexing it. Returns what `write_memo` returns: {memo_id},
-        with a receipt for a guarded call, {refused: reason}, or {refused, conflict}.
+        """Write a memo without indexing it. Return the memo id, requested receipt, or refusal.
 
-        The checks run in this order, and each refusal writes nothing: text that opens with a
-        frontmatter delimiter (it would be read as the memo's own frontmatter), the dates, the
-        structured fact, the claim (`recall.lessons.parse_claim`), the scope, whether `supersedes` names a
-        memo the assistant wrote, then the write and journal guards. A date refusal prevents publication. A
-        retry may recover a receipt for verified bytes already on disk. Hold the store's write lane around
-        this and the refresh after it (`remember` does), so two writers cannot take one id.
+        Validate the text, dates, fact, claim, scope and supersession target before the write.
+        A retry can recover a receipt for verified bytes already on disk even when the date or
+        claim would block new publication. Hold the store's write lane across the write and refresh.
         """
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         if not text.strip():
@@ -242,11 +280,10 @@ class MemoFolder:
                 graph = {"facts": [AtomicFact.from_payload(fact).to_payload()]}
             except (TypeError, ValueError, KeyError) as exc:
                 return {"refused": f"fact is not a valid structured fact: {exc}"}
+        claim_error = None
         if claim is not None:
-            from recall.lessons import parse_claim
-
             try:
-                parse_claim(claim)
+                claim, claim_error = _prepare_memo_claim(claim, may_replay=request_id is not None)
             except ValueError as exc:
                 return {"refused": f"claim is not a valid claim: {exc}"}
             graph = {**(graph or {}), "claim": claim}
@@ -274,7 +311,10 @@ class MemoFolder:
         if scope:
             front.append("scope: " + json.dumps(scope, ensure_ascii=False))
         if graph:
-            front.append("recall_graph: " + json.dumps(graph, ensure_ascii=False))
+            encoded_graph = _encode_memo_graph(graph, legacy_replay=claim_error is not None)
+            if encoded_graph is None:
+                return {"refused": claim_error}
+            front.append("recall_graph: " + encoded_graph)
         body = ("---\n" + "\n".join(front) + "\n---\n" if front else "") + text.strip() + "\n"
         return write_memo(
             self.folder, self.ledger_path, body, kind=kind, author=author, supersedes=supersedes,
@@ -282,7 +322,7 @@ class MemoFolder:
             has_successor=has_successor, target=target,
             successor_folders=tuple(ledger.parent for ledger in _journal_ledgers(self.index_root))
             if target is not None else (),
-            settled_by=settled_by, settle_note=settle_note, validity_error=validity_error,
+            settled_by=settled_by, settle_note=settle_note, validity_error=validity_error or claim_error,
         )
 
     def target_of(self, ref: str) -> tuple[Path, str] | None:
