@@ -1,7 +1,8 @@
 # Getting started
 
 Use Lite for local project memory or PostgreSQL for shared serving. The published package and its
-upgrade notes are listed in the [release changelog](../CHANGELOG.md).
+upgrade notes are listed in the [release changelog](../CHANGELOG.md). If you already have a store,
+follow the [production upgrade guide](PRODUCTION.md#upgrading).
 
 ## Start with Lite
 

@@ -175,9 +175,19 @@ for the Python `3.11.5` minimum, changes to accepted CLI flags, and FastEmbed li
 when the runtime dependencies move. Use the same version to retry a Lite erasure across the
 [`0.16.1` upgrade](../CHANGELOG.md#0161-2026-11-23).
 
+### Upgrade to 0.19.1
+
+If you already run 0.19.0, upgrade the package in the serving environment and restart the MCP server
+and its clients. The patch adds no database migration. If you are upgrading from an earlier release,
+also follow the 0.19.0 guidance below.
+
+Strict Lite retrieval can return `LITE_REFRESH_NOT_READY` while startup refresh checks the index.
+Retry after refresh completes. Erasure operators can use `recall_source_status` to check one exact
+source. See the [MCP tool reference](API.md#mcp).
+
 ### Upgrade to 0.19.0
 
-See the [0.19.0 upgrade notes](../CHANGELOG.md).
+See the [0.19.0 upgrade notes](../CHANGELOG.md#0190-2026-12-20).
 
 - **PostgreSQL migrations.** Apply through `0047` before serving this build. Run migration
   `0047` as the owner of the existing `recall_redact_fact_values` function. Stop old fact

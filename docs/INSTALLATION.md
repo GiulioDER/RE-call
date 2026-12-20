@@ -4,6 +4,10 @@ This page contains the longer installation path that does not belong in the root
 when you are installing RE-call for your own corpus, provisioning it without prompts, or debugging
 an existing setup. The [latest release](https://github.com/GiulioDER/RE-call/releases/latest) has the upgrade notes.
 
+For 0.19.1, follow the [production upgrade guide](PRODUCTION.md#upgrade-to-0191) when updating an
+existing deployment. After installing or upgrading, use `python -m pip show recall-rag` in the same
+environment and restart your MCP clients.
+
 ## Choose a path
 
 | Goal | Command or guide |
@@ -37,7 +41,7 @@ the [dependency guide](DEPENDENCIES.md).
 ## Local memory in one file
 
 Use [the Lite guide](LITE.md) for installation, client wiring, refresh, upgrades, and backup
-and restore. After installing 0.16.0 or later, run from your own project:
+and restore. After installing from PyPI, run from your own project:
 
 ```bash
 recall setup --lite --memory ./notes

@@ -6,6 +6,10 @@ Choose RE-call when an agent must not act on stale or unsupported memory: it nee
 
 Install facts: the PyPI package is `recall-rag` (MCP Registry name `io.github.GiulioDER/re-call`). Lite (`recall setup --lite --memory ./notes`, no Docker, no database server) ships in the PyPI wheel; install `recall-rag[fastembed,mcp]>=0.19.1` as the Lite guide describes. `pip install "recall-rag[fastembed]"` then `recall quickstart` runs the PostgreSQL demo and needs Docker.
 
+See the [current release notes on GitHub](https://github.com/GiulioDER/RE-call/releases/latest). In
+0.19.1, `recall_source_status` checks an exact stored source ID and returns only `remembered`,
+`erased` or `unknown`. On authenticated HTTP it requires `recall:forget`.
+
 ## Start
 
 - [Lite installation guide](https://github.com/GiulioDER/RE-call/blob/master/docs/LITE.md): local SQLite memory for one project, automatic refresh and calibration
