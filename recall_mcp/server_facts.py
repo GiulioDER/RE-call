@@ -7,6 +7,7 @@ Moved out of `recall_mcp.server` (server split). `recall_mcp.server` re-imports 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import Context
@@ -14,6 +15,7 @@ from mcp.types import ToolAnnotations
 
 from recall.declared_keys import subject_view
 from recall.provenance_controller import decision_ids
+from recall.trust_policy import TrustMode, TrustRefusal
 from recall_mcp.auth import SCOPE_FACT_WRITE, SCOPE_READ
 from recall.application.provenance import apply_fact_memory, current_facts_memory, observe_fact_memory
 from recall_mcp.tool_surface import ToolRegistrar
@@ -25,6 +27,7 @@ from recall_mcp.server_common import (
     _release_mutation_reservation,
     _release_without_receipt,
     _to_thread_with_settings,
+    _tool_error_for_trust_refusal,
     _trust_policy_for,
 )
 
@@ -36,10 +39,6 @@ def _register_fact_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
 
 
 def _register_recall_current_facts(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
-    _require = deps.require
-    _state = deps.state
-    _access_context = deps.access_context
-
     @mcp.tool(
         name="recall_current_facts",
         annotations=ToolAnnotations(
@@ -69,21 +68,41 @@ def _register_recall_current_facts(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         contain or are contained in it. Look a subject up before stating a fact about it, and
         repeat an existing subject and predicate exactly to write under the same key.
         """
-        store = await _require(SCOPE_READ, ctx)
-        instant = _parse_as_of(as_of)
-        state = _state(ctx)
+        return await _read_current_facts(
+            deps, ctx, as_of, subject, predicate,
+            lambda result: json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True),
+        )
 
-        def build() -> str:
-            # The view and the serialisation are O(ledger) too, so they stay off the loop.
-            result = current_facts_memory(
-                store, as_of=instant, security_policy=state.get("source_security_policy"),
-                access_context=_access_context(state, store),
-            )
-            if subject.strip():
-                result = subject_view(result, subject, predicate.strip() or None)
-            return json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True)
 
+async def _read_current_facts(
+    deps: _ToolDeps,
+    ctx: Context[dict, object],
+    as_of: str | None,
+    subject: str,
+    predicate: str,
+    render: Callable[[dict[str, object]], str],
+) -> str:
+    """Share the freshness check and fact projection across both MCP views."""
+    store = await deps.require(SCOPE_READ, ctx)
+    instant = _parse_as_of(as_of)
+    state = deps.state(ctx)
+
+    def build() -> str:
+        refresher = state.get("lite_refresher")
+        if refresher is not None and _trust_policy_for(state).mode is TrustMode.STRICT:
+            refresher.before_retrieval(require_current=True)
+        result = current_facts_memory(
+            store, as_of=instant, security_policy=state.get("source_security_policy"),
+            access_context=deps.access_context(state, store),
+        )
+        if subject.strip():
+            result = subject_view(result, subject, predicate.strip() or None)
+        return render(result)
+
+    try:
         return await _to_thread_with_settings(state, build)
+    except TrustRefusal as exc:
+        raise _tool_error_for_trust_refusal(exc) from exc
 
 
 def _register_recall_apply_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:

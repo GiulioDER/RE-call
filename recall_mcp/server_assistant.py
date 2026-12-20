@@ -28,12 +28,11 @@ from recall_mcp.assistant import (
     memo_ref,
 )
 from recall.store import PgVectorStore
-from recall.declared_keys import subject_view
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE, authorize
-from recall.application.provenance import current_facts_memory
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
-from recall_mcp.server_common import _ToolDeps, _parse_as_of, _runtime_env_for
+from recall_mcp.server_common import _ToolDeps, _runtime_env_for
+from recall_mcp.server_facts import _read_current_facts
 
 
 class _HeldTools:
@@ -203,8 +202,6 @@ def _register_assistant_tools(mcp: ToolRegistrar, deps: _ToolDeps, held: _HeldTo
 
 def _register_assistant_views(held: _HeldTools, deps: _ToolDeps, assistant: AssistantMemos) -> None:
     """The four existing tools in compact form, each a projection of the held tool's own answer."""
-    _require = deps.require
-
     if "recall_search" in held.held:
         full_search = held.held["recall_search"][1]
 
@@ -233,23 +230,10 @@ def _register_assistant_views(held: _HeldTools, deps: _ToolDeps, assistant: Assi
         async def recall_current_facts(
             ctx: Context[dict, object], as_of: str | None = None, subject: str = "", predicate: str = ""
         ) -> str:
-            # From the library, not the held tool's text: that one sorts every key, nested facts
-            # included, and the compact form keeps the order the ledger writes.
-            store = await _require(SCOPE_READ, ctx)
-            instant = _parse_as_of(as_of)
-            state = deps.state(ctx)
-
-            def build() -> str:
-                # The view and the serialisation are O(ledger) too, so they stay off the loop.
-                result = current_facts_memory(
-                    store, as_of=instant, security_policy=state.get("source_security_policy"),
-                    access_context=deps.access_context(state, store),
-                )
-                if subject.strip():
-                    result = subject_view(result, subject, predicate.strip() or None)
-                return assistant_dumps(assistant.render_current_facts(result))
-
-            return await _to_thread(build)
+            return await _read_current_facts(
+                deps, ctx, as_of, subject, predicate,
+                lambda result: assistant_dumps(assistant.render_current_facts(result)),
+            )
 
         held.register("recall_current_facts", recall_current_facts)
 

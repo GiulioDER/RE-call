@@ -1,0 +1,80 @@
+[
+  {
+    "surface": "plain",
+    "before_edit": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\n  \"as_of\": \"2026-12-20T23:06:37.656764+00:00\",\n  \"contested\": [],\n  \"facts\": [\n    {\n      \"asserted_at\": \"2026-12-20T23:06:37.017179+00:00\",\n      \"event_id\": \"evt_047d22f9a0324b1032c4cb6ab59c9f14\",\n      \"evidence_card_ids\": [\n        \"card_df97154fc8b143ac6e1bd1f4ac9ae4d8\"\n      ],\n      \"fact\": {\n        \"context\": {},\n        \"namespace\": \"memory\",\n        \"object\": \"tea\",\n        \"predicate\": \"drink\",\n        \"subject\": \"user\",\n        \"valid_from\": null,\n        \"valid_until\": null\n      },\n      \"fact_id\": \"fact_545608c8e5c445559641c439638385b7\",\n      \"generation_id\": \"lite-8e8ea2ba432cd1f4\",\n      \"observations\": [],\n      \"sources\": [\n        \"decision.md\"\n      ],\n      \"writer\": \"recall_stated\"\n    }\n  ],\n  \"generation_id\": \"lite-8e8ea2ba432cd1f4\",\n  \"predicate\": null,\n  \"refuted\": [],\n  \"served_lookups_failed\": [],\n  \"served_state\": \"ok\",\n  \"similar_subjects\": [],\n  \"subject\": \"user\",\n  \"tenant_id\": \"default\"\n}"
+        }
+      ],
+      "structuredContent": {
+        "result": "{\n  \"as_of\": \"2026-12-20T23:06:37.656764+00:00\",\n  \"contested\": [],\n  \"facts\": [\n    {\n      \"asserted_at\": \"2026-12-20T23:06:37.017179+00:00\",\n      \"event_id\": \"evt_047d22f9a0324b1032c4cb6ab59c9f14\",\n      \"evidence_card_ids\": [\n        \"card_df97154fc8b143ac6e1bd1f4ac9ae4d8\"\n      ],\n      \"fact\": {\n        \"context\": {},\n        \"namespace\": \"memory\",\n        \"object\": \"tea\",\n        \"predicate\": \"drink\",\n        \"subject\": \"user\",\n        \"valid_from\": null,\n        \"valid_until\": null\n      },\n      \"fact_id\": \"fact_545608c8e5c445559641c439638385b7\",\n      \"generation_id\": \"lite-8e8ea2ba432cd1f4\",\n      \"observations\": [],\n      \"sources\": [\n        \"decision.md\"\n      ],\n      \"writer\": \"recall_stated\"\n    }\n  ],\n  \"generation_id\": \"lite-8e8ea2ba432cd1f4\",\n  \"predicate\": null,\n  \"refuted\": [],\n  \"served_lookups_failed\": [],\n  \"served_state\": \"ok\",\n  \"similar_subjects\": [],\n  \"subject\": \"user\",\n  \"tenant_id\": \"default\"\n}"
+      },
+      "isError": false,
+      "resultType": "complete"
+    },
+    "while_refresh_blocked": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Error executing tool recall_current_facts: {\"advice\": \"No trustworthy decision was possible: the Lite index is not confirmed current with its memo folder. Retry after automatic refresh completes. If it keeps failing, run `recall lite refresh --check` for details.\", \"calibrated\": false, \"calibration_id\": null, \"calibration_status\": \"not_checked\", \"code\": \"LITE_REFRESH_NOT_READY\", \"corpus_fingerprint\": null, \"error\": \"trust_refusal\", \"generation_id\": null, \"pipeline_fingerprint\": null, \"query_set_digest\": null, \"tenant_id\": \"default\", \"trust_state\": \"refused\"}"
+        }
+      ],
+      "isError": true,
+      "resultType": "complete"
+    },
+    "after_automatic_refresh_same_server": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\n  \"as_of\": \"2026-12-20T23:06:46.441483+00:00\",\n  \"contested\": [],\n  \"facts\": [\n    {\n      \"asserted_at\": \"2026-12-20T23:06:45.981456+00:00\",\n      \"event_id\": \"evt_acfdc7f3142c357cf5867efb5bdab8de\",\n      \"evidence_card_ids\": [\n        \"card_9f6d7ece94d21b55db1dff306ac4aae0\"\n      ],\n      \"fact\": {\n        \"context\": {},\n        \"namespace\": \"memory\",\n        \"object\": \"coffee\",\n        \"predicate\": \"drink\",\n        \"subject\": \"user\",\n        \"valid_from\": null,\n        \"valid_until\": null\n      },\n      \"fact_id\": \"fact_72ec0031e0d796fc6d808c2ba7a44b52\",\n      \"generation_id\": \"lite-bf55163ae90a73a3\",\n      \"observations\": [],\n      \"sources\": [\n        \"decision.md\"\n      ],\n      \"writer\": \"recall_stated\"\n    }\n  ],\n  \"generation_id\": \"lite-bf55163ae90a73a3\",\n  \"predicate\": null,\n  \"refuted\": [],\n  \"served_lookups_failed\": [],\n  \"served_state\": \"ok\",\n  \"similar_subjects\": [],\n  \"subject\": \"user\",\n  \"tenant_id\": \"default\"\n}"
+        }
+      ],
+      "structuredContent": {
+        "result": "{\n  \"as_of\": \"2026-12-20T23:06:46.441483+00:00\",\n  \"contested\": [],\n  \"facts\": [\n    {\n      \"asserted_at\": \"2026-12-20T23:06:45.981456+00:00\",\n      \"event_id\": \"evt_acfdc7f3142c357cf5867efb5bdab8de\",\n      \"evidence_card_ids\": [\n        \"card_9f6d7ece94d21b55db1dff306ac4aae0\"\n      ],\n      \"fact\": {\n        \"context\": {},\n        \"namespace\": \"memory\",\n        \"object\": \"coffee\",\n        \"predicate\": \"drink\",\n        \"subject\": \"user\",\n        \"valid_from\": null,\n        \"valid_until\": null\n      },\n      \"fact_id\": \"fact_72ec0031e0d796fc6d808c2ba7a44b52\",\n      \"generation_id\": \"lite-bf55163ae90a73a3\",\n      \"observations\": [],\n      \"sources\": [\n        \"decision.md\"\n      ],\n      \"writer\": \"recall_stated\"\n    }\n  ],\n  \"generation_id\": \"lite-bf55163ae90a73a3\",\n  \"predicate\": null,\n  \"refuted\": [],\n  \"served_lookups_failed\": [],\n  \"served_state\": \"ok\",\n  \"similar_subjects\": [],\n  \"subject\": \"user\",\n  \"tenant_id\": \"default\"\n}"
+      },
+      "isError": false,
+      "resultType": "complete"
+    }
+  },
+  {
+    "surface": "assistant",
+    "before_edit": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"as_of\": \"2026-12-20T23:06:56.424906+00:00\", \"facts\": [{\"fact_id\": \"fact_545608c8e5c445559641c439638385b7\", \"fact\": {\"namespace\": \"memory\", \"subject\": \"user\", \"predicate\": \"drink\", \"object\": \"tea\", \"context\": {}, \"valid_from\": null, \"valid_until\": null}, \"evidence_card_ids\": [\"card_0df8a791e9fe84b5e8b744c757c2264c\"], \"asserted_at\": \"2026-12-20T23:06:56.310432+00:00\", \"sources\": [\"decision.md\"]}], \"contested\": [], \"served_state\": \"ok\", \"served_lookups_failed\": [], \"similar_subjects\": []}"
+        }
+      ],
+      "structuredContent": {
+        "result": "{\"as_of\": \"2026-12-20T23:06:56.424906+00:00\", \"facts\": [{\"fact_id\": \"fact_545608c8e5c445559641c439638385b7\", \"fact\": {\"namespace\": \"memory\", \"subject\": \"user\", \"predicate\": \"drink\", \"object\": \"tea\", \"context\": {}, \"valid_from\": null, \"valid_until\": null}, \"evidence_card_ids\": [\"card_0df8a791e9fe84b5e8b744c757c2264c\"], \"asserted_at\": \"2026-12-20T23:06:56.310432+00:00\", \"sources\": [\"decision.md\"]}], \"contested\": [], \"served_state\": \"ok\", \"served_lookups_failed\": [], \"similar_subjects\": []}"
+      },
+      "isError": false,
+      "resultType": "complete"
+    },
+    "while_refresh_blocked": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Error executing tool recall_current_facts: {\"advice\": \"No trustworthy decision was possible: the Lite index is not confirmed current with its memo folder. Retry after automatic refresh completes. If it keeps failing, run `recall lite refresh --check` for details.\", \"calibrated\": false, \"calibration_id\": null, \"calibration_status\": \"not_checked\", \"code\": \"LITE_REFRESH_NOT_READY\", \"corpus_fingerprint\": null, \"error\": \"trust_refusal\", \"generation_id\": null, \"pipeline_fingerprint\": null, \"query_set_digest\": null, \"tenant_id\": \"default\", \"trust_state\": \"refused\"}"
+        }
+      ],
+      "isError": true,
+      "resultType": "complete"
+    },
+    "after_automatic_refresh_same_server": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"as_of\": \"2026-12-20T23:07:03.395364+00:00\", \"facts\": [{\"fact_id\": \"fact_72ec0031e0d796fc6d808c2ba7a44b52\", \"fact\": {\"namespace\": \"memory\", \"subject\": \"user\", \"predicate\": \"drink\", \"object\": \"coffee\", \"context\": {}, \"valid_from\": null, \"valid_until\": null}, \"evidence_card_ids\": [\"card_695e3ecfc16229eeef90cff60b178d03\"], \"asserted_at\": \"2026-12-20T23:07:03.238495+00:00\", \"sources\": [\"decision.md\"]}], \"contested\": [], \"served_state\": \"ok\", \"served_lookups_failed\": [], \"similar_subjects\": []}"
+        }
+      ],
+      "structuredContent": {
+        "result": "{\"as_of\": \"2026-12-20T23:07:03.395364+00:00\", \"facts\": [{\"fact_id\": \"fact_72ec0031e0d796fc6d808c2ba7a44b52\", \"fact\": {\"namespace\": \"memory\", \"subject\": \"user\", \"predicate\": \"drink\", \"object\": \"coffee\", \"context\": {}, \"valid_from\": null, \"valid_until\": null}, \"evidence_card_ids\": [\"card_695e3ecfc16229eeef90cff60b178d03\"], \"asserted_at\": \"2026-12-20T23:07:03.238495+00:00\", \"sources\": [\"decision.md\"]}], \"contested\": [], \"served_state\": \"ok\", \"served_lookups_failed\": [], \"similar_subjects\": []}"
+      },
+      "isError": false,
+      "resultType": "complete"
+    }
+  }
+]

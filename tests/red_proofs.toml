@@ -14240,6 +14240,19 @@ tests = ["tests/test_lite_refresh.py::test_setup_reads_refresh_state_only_when_r
 recorded = "2026-12-02"
 
 [[proof]]
+id = "lite-strict-current-facts-refresh-gate"
+label = "strict Lite current facts serve the previous value while startup refresh is pending"
+target = "recall_mcp/server_facts.py"
+symbol = "_read_current_facts"
+find = "            refresher.before_retrieval(require_current=True)"
+replace = "            refresher.before_retrieval(require_current=False)"
+tests = [
+    "tests/test_lite_auto_refresh_mcp.py::test_strict_current_facts_refuses_while_startup_refresh_is_pending[assistant]",
+    "tests/test_lite_auto_refresh_mcp.py::test_strict_current_facts_refuses_while_startup_refresh_is_pending[plain]",
+]
+recorded = "2026-12-21"
+
+[[proof]]
 id = "lite-strict-startup-refresh-gate"
 label = "Lite strict retrieval serves a stale index while the startup worker is still refreshing"
 target = "recall_mcp/lite_refresh.py"
