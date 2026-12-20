@@ -5,6 +5,9 @@ Save a decision, replace it explicitly, then ask a question the notes leave open
 the returned fields that show the memo IDs, revision, verdicts, and evidence. The run used RE-call
 0.18.0, three MCP connections, and one local SQLite store with 40 fictional seed notes.
 
+For the same staging question on another MCP server, see the
+[MemorySync comparison and raw results](memorysync-comparison/README.md).
+
 ## Reproduce the sequence
 
 1. Use the [handoff fixture setup](../claude-codex-handoff/README.md#set-up-the-demo) to seed a
