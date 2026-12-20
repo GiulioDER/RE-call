@@ -434,6 +434,8 @@ async def _require(
     idempotency_key: str | None = None,
     idempotency_operation: str | None = None,
     idempotency_fingerprint: str | None = None,
+    *,
+    read_only: bool = False,
 ) -> PgVectorStore:
     """Authorise this call and return the store for the caller's OWN tenant.
 
@@ -493,7 +495,7 @@ async def _require(
     limiter = state.get("limiter")
     if limiter is not None:
         await _charge_tenant_budget(
-            limiter, registry, tenant, scope, idempotency_key, idempotency_operation,
+            limiter, registry, tenant, SCOPE_READ if read_only else scope, idempotency_key, idempotency_operation,
             idempotency_fingerprint,
         )
     # StoreRegistry.get holds a process-wide lock across synchronous PostgreSQL work (a

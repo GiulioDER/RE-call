@@ -24062,6 +24062,40 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "source-status-hides-erasure-mark"
+label = "the exact-source lookup collapses an erased source into an unknown source"
+target = "recall/source_status.py"
+symbol = "source_status"
+find = '''
+            if store.forgotten_sources([source]):
+                return "erased"'''
+replace = '''
+            if store.forgotten_sources([source]):
+                return "unknown"'''
+tests = ["tests/test_erasure_source_status.py::test_source_status_returns_only_the_three_exact_source_outcomes"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "source-status-ignores-source-policy"
+label = "source status reveals a historical identifier despite a source security policy"
+target = "recall/source_status.py"
+symbol = "source_status"
+find = "if security_policy is not None:"
+replace = "if False:"
+tests = ["tests/test_erasure_source_status.py::test_source_status_does_not_disclose_identifiers_under_a_source_policy"]
+recorded = "2026-12-20"
+
+[[proof]]
+id = "source-status-requires-forget"
+label = "read permission alone reveals an erasure status"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_source_status"
+find = "store = await deps.require(SCOPE_FORGET, ctx, read_only=True)"
+replace = "store = await deps.require(SCOPE_READ, ctx, read_only=True)"
+tests = ["tests/test_mcp_tool_authorization.py::test_read_scope_alone_cannot_disclose_source_status"]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "sparse-loader-accepts-a-vector-without-a-text-digest"
 label = "load_sparse reads an artifact whose vectors carry no text digest, which nothing can check against the stored chunk"
 target = "scripts/load_sparse.py"

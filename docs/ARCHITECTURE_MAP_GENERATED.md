@@ -8,15 +8,15 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
-Modules: 597
-Cross package edges: 425
+Modules: 598
+Cross package edges: 426
 
 ## Highest fan in modules
 
 | Upstream modules | Module |
 |---:|---|
-| 346 | `recall_mcp.codex_server` |
-| 345 | `recall_mcp.server` |
+| 347 | `recall_mcp.codex_server` |
+| 346 | `recall_mcp.server` |
 | 325 | `recall.cli_commands.calibration_cmd` |
 | 325 | `recall.cli_commands.wizard_cmd` |
 | 324 | `recall.desktop.main` |
@@ -85,12 +85,12 @@ Cross package edges: 425
 | 19 | `recall.cli_commands.graph_cmd` |
 | 19 | `recall.cli_commands.search_cmd` |
 | 19 | `recall.wizard.headless_services` |
+| 19 | `recall_mcp.server_memory_admin` |
 | 18 | `recall.generation_store` |
 | 18 | `recall.lite.refresh` |
 | 18 | `recall.store` |
 | 18 | `recall_mcp.assistant` |
 | 18 | `recall_mcp.server_caller_model` |
-| 18 | `recall_mcp.server_memory_admin` |
 | 17 | `recall.fact_retraction` |
 | 16 | `recall.application.semantic_graph_cache` |
 | 16 | `recall.application.supersession_proposals` |
@@ -407,6 +407,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_memory_admin` | `recall.lite.refresh` |
 | `recall_mcp.server_memory_admin` | `recall.memory_lifecycle` |
 | `recall_mcp.server_memory_admin` | `recall.observability` |
+| `recall_mcp.server_memory_admin` | `recall.source_status` |
 | `recall_mcp.server_memory_admin` | `recall.store` |
 | `recall_mcp.server_reasoning` | `recall.application.graph_projection` |
 | `recall_mcp.server_reasoning` | `recall.application.reasoning_admin` |
@@ -961,6 +962,7 @@ They are observations, not automatic failures.
 | `recall.source_conditioning` | 1 | 1 |
 | `recall.source_identity` | 1 | 5 |
 | `recall.source_scope` | 1 | 1 |
+| `recall.source_status` | 6 | 240 |
 | `recall.sparse` | 2 | 5 |
 | `recall.sql_identifiers` | 0 | 0 |
 | `recall.sqlite_planning` | 2 | 8 |
@@ -1077,7 +1079,7 @@ They are observations, not automatic failures.
 | `recall_mcp.access_log` | 1 | 1 |
 | `recall_mcp.assistant` | 18 | 269 |
 | `recall_mcp.auth` | 4 | 47 |
-| `recall_mcp.codex_server` | 2 | 346 |
+| `recall_mcp.codex_server` | 2 | 347 |
 | `recall_mcp.compat` | 0 | 0 |
 | `recall_mcp.config_report` | 3 | 260 |
 | `recall_mcp.desktop_ingest` | 16 | 278 |
@@ -1111,7 +1113,7 @@ They are observations, not automatic failures.
 | `recall_mcp.response_shaping` | 1 | 13 |
 | `recall_mcp.retrieval` | 1 | 261 |
 | `recall_mcp.semantic_graph_cache` | 1 | 248 |
-| `recall_mcp.server` | 28 | 345 |
+| `recall_mcp.server` | 28 | 346 |
 | `recall_mcp.server_assistant` | 11 | 288 |
 | `recall_mcp.server_auth` | 5 | 264 |
 | `recall_mcp.server_calibration` | 6 | 301 |
@@ -1120,7 +1122,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_facts` | 6 | 288 |
 | `recall_mcp.server_ingest` | 21 | 317 |
 | `recall_mcp.server_lifespan` | 34 | 302 |
-| `recall_mcp.server_memory_admin` | 18 | 288 |
+| `recall_mcp.server_memory_admin` | 19 | 289 |
 | `recall_mcp.server_reasoning` | 28 | 318 |
 | `recall_mcp.server_search` | 25 | 298 |
 | `recall_mcp.service` | 59 | 308 |

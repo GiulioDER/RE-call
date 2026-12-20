@@ -988,3 +988,16 @@ modules = ["recall/receipt_fields.py", "recall_mcp/server_caller_model.py#async 
 tests = ["tests/test_receipt_fields.py", "tests/test_caller_model_tools.py"]
 docs = ["docs/API.md", "docs/ENVIRONMENT.md"]
 change = ["docs/API.md", "docs/verify/receipt-fields.md"]
+
+[[feature]]
+id = "source-status"
+area = "Memory truth"
+name = "Exact source status"
+summary = "Check whether one exact source is remembered, erased or unknown without returning its content or evidence."
+kind = "tool"
+verify = "docs/verify/source-status.md"
+mcp = ["recall_source_status"]
+modules = ["recall/source_status.py", "recall_mcp/server_memory_admin.py#async def recall_source_status"]
+tests = ["tests/test_erasure_source_status.py", "tests/test_mcp_tool_authorization.py"]
+docs = ["docs/API.md"]
+change = ["docs/verify/source-status.md"]

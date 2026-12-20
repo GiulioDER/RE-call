@@ -25,6 +25,7 @@ from recall.lite import LiteStore, LiteWriterBusy
 from recall.lite.refresh import client_reason
 from recall.lite.refresh import read_state as read_refresh_state
 from recall.observability import METRICS
+from recall.source_status import source_status
 from recall.store import PgVectorStore
 from recall_mcp.assistant import WITHDRAW_DESCRIPTION, AssistantMemos, memo_ref
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ
@@ -42,7 +43,7 @@ from recall.application.models import ForgetResult, WithdrawResult
 from recall_mcp.stores import StoreRegistry
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
-from recall_mcp.server_common import _ToolDeps, _mutation_fingerprint, _release_mutation_reservation
+from recall_mcp.server_common import _META_REQUIRED_SCOPE, _ToolDeps, _mutation_fingerprint, _release_mutation_reservation
 
 
 def _rows_erased(payload: str) -> bool:
@@ -305,6 +306,7 @@ async def _erase(
 def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _register_recall_forget(mcp, deps)
     _register_recall_withdraw(mcp, deps)
+    _register_recall_source_status(mcp, deps)
     _register_recall_inventory(mcp, deps)
     _register_recall_resolve_reference(mcp, deps)
     _register_recall_stats(mcp, deps)
@@ -400,6 +402,31 @@ def _register_recall_withdraw(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         return await _erase(
             deps, ctx, sources, idempotency_key, operation="recall_withdraw", tool="withdraw", eraser=withdraw_memory
         )
+
+
+def _register_recall_source_status(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    @mcp.tool(
+        name="recall_source_status",
+        annotations=ToolAnnotations(
+            title="Check an exact source's erasure status",
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        meta={_META_REQUIRED_SCOPE: SCOPE_FORGET},
+    )
+    async def recall_source_status(source: str, ctx: Context[dict, object]) -> str:
+        """Check one exact stored source identifier in the caller's tenant.
+
+        Returns only a status: remembered, erased, or unknown. Unknown means the store holds
+        neither live chunks nor an erasure mark for this identifier. Requires recall:forget.
+        Available on Lite and PostgreSQL generation stores without a source security policy.
+        """
+        store = await deps.require(SCOPE_FORGET, ctx, read_only=True)
+        policy = deps.state(ctx).get("source_security_policy")
+        status = await _to_thread(lambda: source_status(store, source, security_policy=policy))
+        return json.dumps({"status": status})
 
 
 def _register_recall_inventory(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
