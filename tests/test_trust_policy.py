@@ -36,6 +36,7 @@ class TestFailureCodes:
     def test_no_unexpected_codes(self) -> None:
         assert {code.value for code in TrustFailureCode} == {
             "INDEX_NOT_READY",
+            "LITE_REFRESH_NOT_READY",
             "LINEAGE_MISMATCH",
             "CALIBRATION_MISSING",
             "CALIBRATION_UNCERTIFIED",

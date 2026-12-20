@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 598
-Cross package edges: 426
+Cross package edges: 427
 
 ## Highest fan in modules
 
@@ -277,6 +277,7 @@ They are observations, not automatic failures.
 | `recall_mcp.lite_refresh` | `recall.lite.atomic` |
 | `recall_mcp.lite_refresh` | `recall.lite.refresh` |
 | `recall_mcp.lite_refresh` | `recall.security_policy` |
+| `recall_mcp.lite_refresh` | `recall.trust_policy` |
 | `recall_mcp.memory_inspection` | `recall.memory_inspection` |
 | `recall_mcp.models` | `recall.application.models` |
 | `recall_mcp.oidc` | `recall._env` |
@@ -1095,7 +1096,7 @@ They are observations, not automatic failures.
 | `recall_mcp.jira_native` | 1 | 242 |
 | `recall_mcp.lifecycle` | 1 | 243 |
 | `recall_mcp.limits` | 5 | 6 |
-| `recall_mcp.lite_refresh` | 9 | 240 |
+| `recall_mcp.lite_refresh` | 10 | 240 |
 | `recall_mcp.memory_inspection` | 1 | 50 |
 | `recall_mcp.models` | 1 | 6 |
 | `recall_mcp.oidc` | 5 | 49 |

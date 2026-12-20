@@ -45,7 +45,7 @@ from recall.sqlite_planning import (
 from recall.paged_evidence import DEFAULT_EVIDENCE_K
 from recall.security_policy import AccessContext
 from recall.store import PgVectorStore
-from recall.trust_policy import TrustRefusal
+from recall.trust_policy import TrustMode, TrustRefusal
 from recall_mcp.auth import SCOPE_READ
 from recall.application.retrieval import _retrieve_trusted
 from recall_mcp.server_common import (
@@ -147,7 +147,7 @@ def _turn_payload(phase: str, turn: SQLitePlanningPrompt | SQLiteQueryResult, ge
 def _refresh_lite_evidence(state: dict) -> None:
     refresher = state.get("lite_refresher")
     if refresher is not None:
-        refresher.before_retrieval()
+        refresher.before_retrieval(require_current=_trust_policy_for(state).mode is TrustMode.STRICT)
 
 
 def _trusted_evidence_bundle(

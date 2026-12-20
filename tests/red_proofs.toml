@@ -14240,6 +14240,19 @@ tests = ["tests/test_lite_refresh.py::test_setup_reads_refresh_state_only_when_r
 recorded = "2026-12-02"
 
 [[proof]]
+id = "lite-strict-startup-refresh-gate"
+label = "Lite strict retrieval serves a stale index while the startup worker is still refreshing"
+target = "recall_mcp/lite_refresh.py"
+symbol = "LiteAutoRefresher.before_retrieval"
+find = "        if require_current:\n            raise TrustRefusal("
+replace = "        if False:\n            raise TrustRefusal("
+tests = [
+    "tests/test_lite_auto_refresh_mcp.py::test_strict_retrieval_refuses_while_startup_refresh_is_pending[recall_search]",
+    "tests/test_lite_auto_refresh_mcp.py::test_strict_retrieval_refuses_while_startup_refresh_is_pending[recall_evidence]",
+]
+recorded = "2026-12-20"
+
+[[proof]]
 id = "lite-upkeep-coalesces-other-settings"
 label = "a waiting upkeep with other rescue settings stands in for an erasure's, so its rescue root is never built"
 target = "recall/lite/calibration.py"
@@ -25200,7 +25213,7 @@ recorded = "2026-12-04"
 id = "supersession-retrieval-ignores-ready-upgrade"
 label = "retrieval ignores a ready proposal migration when the memo fingerprint matches"
 target = "recall_mcp/lite_refresh.py"
-symbol = "LiteAutoRefresher.before_retrieval"
+symbol = "LiteAutoRefresher._check_before_retrieval"
 find = "self._rescue_stale() or proposal_upgrade_ready(read_state(self._store.path))"
 replace = "self._rescue_stale()"
 tests = ["tests/test_supersession_proposals.py::test_legacy_queue_migration_retries_after_busy[scheduler]"]

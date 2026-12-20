@@ -151,7 +151,7 @@ target that needs rescue to serve, the transaction checks the artifact under the
 Strict refusal at **read** time has landed too: under the default strict policy, a search against
 an active generation whose calibration is absent, stale or uncertified raises `TrustRefusal`
 before any corpus text is fetched. Only development mode still answers, marked `degraded` with
-the reason in `failure_code` ([CALIBRATION.md](CALIBRATION.md#the-seven-failure-codes)).
+the reason in `failure_code` ([CALIBRATION.md](CALIBRATION.md#the-eight-failure-codes)).
 
 A store configured to read a fixed generation also checks that the generation is still readable
 when it starts a new read.

@@ -433,11 +433,12 @@ whose verdicts came from a threshold nobody had certified for that corpus.
 That fallback is gone. `TrustPolicy` decides what happens instead, and **strict is the default**
 for the library and for the MCP service. Omitting a policy cannot open the gate.
 
-### The seven failure codes
+### The eight failure codes
 
 | Code | Meaning | Remedy |
 |---|---|---|
 | `INDEX_NOT_READY` | No active generation for this tenant | Build and promote a generation |
+| `LITE_REFRESH_NOT_READY` | Strict Lite MCP retrieval could not confirm that the index matches the memo folder | Retry after automatic refresh completes. If it keeps failing, run `recall lite refresh --check` |
 | `LINEAGE_MISMATCH` | The runtime embedder (model, dimension or profile) is not the one the active generation was built with | Search with the generation's embedder, or rebuild with this one |
 | `CALIBRATION_MISSING` | No artifact bound to this tenant and generation | Calibrate against a labelled query set and publish |
 | `CALIBRATION_UNCERTIFIED` | An artifact exists but was never certified | Certify and publish a replacement; the rejected evidence is retained |
