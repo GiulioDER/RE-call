@@ -17,7 +17,7 @@ On Windows PowerShell:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install "recall-rag[fastembed,mcp]>=0.18.0"
+python -m pip install "recall-rag[fastembed,mcp]>=0.19.0"
 ```
 
 On macOS or Linux:
@@ -25,7 +25,7 @@ On macOS or Linux:
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install "recall-rag[fastembed,mcp]>=0.18.0"
+python -m pip install "recall-rag[fastembed,mcp]>=0.19.0"
 ```
 
 To run unreleased changes instead, install from a clone of the repository with the same extras:
@@ -405,9 +405,9 @@ directory with `python -m pip install --upgrade ".[fastembed,mcp]"`. Record the 
 with `git rev-parse HEAD` when you need reproducibility. Read the [release notes](../CHANGELOG.md)
 and [production upgrade guide](PRODUCTION.md#upgrading) before switching versions.
 
-A build from `master` after the `0.18.0` release reads each memo folder once to pick up `scope:`.
+On the first refresh after upgrading to 0.19.0, Lite reads each memo folder once to pick up `scope:`.
 Unchanged memos with scope are re-indexed. Keep earlier writers stopped when reopening the store,
-because an earlier refresh can drop the stored scope. See the [scope upgrade notes](../changelog.d/memo-scope-line.upgrade.md).
+because an earlier refresh can drop the stored scope. See the [0.19.0 upgrade notes](../CHANGELOG.md).
 
 Return to your project, run setup again with the same `--memory` and `--store` choices, inspect its
 report, and restart clients. Reinstalling the package is necessary because this guide uses a regular

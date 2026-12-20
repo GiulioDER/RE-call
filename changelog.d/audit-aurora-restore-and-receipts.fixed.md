@@ -1,1 +1,0 @@
-* Fix Aurora point-in-time restore requests while retaining the configured KMS key. Require the restore drill tag before deleting a temporary cluster or writer, interpret restore timestamps without offsets as UTC, and send checksums with S3 backup receipts.

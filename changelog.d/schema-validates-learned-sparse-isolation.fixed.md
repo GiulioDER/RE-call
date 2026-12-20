@@ -1,1 +1,0 @@
-* The serving schema check now refuses a database where `recall_sparse_v1` is missing, has lost its tenant isolation policy, or has `NO FORCE ROW LEVEL SECURITY`. Before, such a database still reported compatible, even though the serving role can read and write that table.

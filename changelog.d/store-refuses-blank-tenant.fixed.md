@@ -1,1 +1,0 @@
-* `PgVectorStore` and the enterprise control plane now refuse a tenant that is only whitespace, as `for_tenant` and the shared pool already did. Such a tenant used to be accepted and scoped every read and write to an id no caller could address.

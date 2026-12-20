@@ -13,7 +13,7 @@ Save a project decision and find it with its source in a fresh Claude Code, Code
 ## Quickstart
 
 ```bash
-python -m pip install "recall-rag[fastembed,mcp]>=0.18.0"
+python -m pip install "recall-rag[fastembed,mcp]>=0.19.0"
 recall setup --lite --memory ./notes
 ```
 
