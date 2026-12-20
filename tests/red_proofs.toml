@@ -3273,10 +3273,10 @@ recorded = "2026-12-19"
 [[proof]]
 id = "current-state-hashes-each-record-once"
 label = "the authored state of a source is hashed again before its served record is"
-target = "recall/authored_projection.py"
-symbol = "_record"
-find = "    return _AuthoredState(\n"
-replace = "    canonical_sha256({\"source\": source, \"state\": state, \"as_of\": as_of.isoformat()})\n    return _AuthoredState(\n"
+target = "recall/current_state.py"
+symbol = "_projected_record"
+find = "    digest = canonical_sha256(\n"
+replace = "    canonical_sha256({\"source\": record.source, \"state\": state, \"as_of\": as_of.isoformat()})\n    digest = canonical_sha256(\n"
 tests = ["tests/test_current_state.py::test_current_state_hashes_each_served_record_once"]
 recorded = "2026-12-15"
 
@@ -11639,7 +11639,7 @@ label = "image generation uses the process object root instead of the caller's r
 target = "recall/image_evidence.py"
 symbol = "generation_image"
 find = "    if not config.enabled or not config.object_root:\n"
-replace = "    config = MultimodalTenantConfig.from_env()\n    if not config.enabled or not config.object_root:\n"
+replace = "    from recall.multimodal import MultimodalTenantConfig\n\n    config = MultimodalTenantConfig.from_env()\n    if not config.enabled or not config.object_root:\n"
 tests = [
     "tests/test_image_generation.py::test_image_build_honors_caller_object_root",
 ]
@@ -17620,7 +17620,7 @@ label = "the summary omits the last trusted graph result"
 target = "recall_mcp/query_construction_api.py"
 symbol = "_finish_round"
 find = "    new_ids = _new_trusted_ids(baseline, graph_result)"
-replace = "    new_ids = _new_trusted_ids(baseline, replace(graph_result, hits=graph_result.hits[:-1]))"
+replace = "    from dataclasses import replace\n\n    new_ids = _new_trusted_ids(baseline, replace(graph_result, hits=graph_result.hits[:-1]))"
 tests = ["tests/test_query_construction_service.py::test_query_construction_reports_final_graph_evidence"]
 recorded = "2026-12-13"
 
