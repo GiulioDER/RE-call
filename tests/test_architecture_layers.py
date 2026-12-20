@@ -4,6 +4,9 @@ import importlib.util
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location("architecture_layer_check", _ROOT / "tools" / "architecture_map.py")
@@ -23,6 +26,52 @@ def test_a_new_upward_import_is_rejected() -> None:
         "Upward import: recall.document (L0) -> recall.extraction (L2)"
     ]
     assert architecture_map.layer_problems({source, target}, [(target, source)], policy) == []
+
+
+def test_lazy_calibration_status_import_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Cites red_proofs.toml#architecture-layers-resolve-lazy-facade-imports."""
+    package = tmp_path / "recall"
+    package.mkdir()
+    (package / "__init__.py").write_bytes((_ROOT / "recall" / "__init__.py").read_bytes())
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / _POLICY.name).write_bytes(_POLICY.read_bytes())
+    output = docs / "map.md"
+    output.write_text("unchanged", encoding="utf-8")
+    source = "recall.atomic_write"
+    importer = package / "atomic_write.py"
+    runtime = SimpleNamespace(
+        modules={source, "recall", "recall.calibration_v2"},
+        find_modules_directly_imported_by=lambda module: {"recall"} if module == source else set(),
+        find_modules_that_directly_import=lambda module: {source} if module == "recall" else set(),
+        get_import_details=lambda **_: [{"line_number": 1}],
+    )
+    monkeypatch.setattr(architecture_map, "REPOSITORY_ROOT", tmp_path)
+    monkeypatch.setattr(architecture_map, "_build_graph", lambda *_, **__: runtime)
+    monkeypatch.setattr(architecture_map, "build_map", lambda: "unchanged")
+    monkeypatch.setattr(sys, "argv", ["architecture_map.py", "--check", "--output", str(output)])
+
+    for statement in (
+        "from recall import CalibrationStatus",
+        "from recall import (\n    CalibrationStatus as Status,\n    __version__,\n)",
+        "from . import CalibrationStatus",
+        "from recall import *",
+    ):
+        importer.write_text(statement + "\n", encoding="utf-8")
+        status = architecture_map.main()
+        messages = capsys.readouterr().out.splitlines()
+        assert status == 1, (statement, messages)
+        assert "Upward import: recall.atomic_write (L0) -> recall.calibration_v2 (L3)" in messages
+
+    importer.write_text(
+        "from recall import __version__\n"
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n    from recall import CalibrationStatus\n",
+        encoding="utf-8",
+    )
+    assert architecture_map.main() == 0
 
 
 def test_all_reviewed_imports_stay_forbidden_after_layer_changes() -> None:

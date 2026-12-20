@@ -20,6 +20,20 @@ python -m pytest -q tests/test_contract_commands.py tests/test_public_tree*.py t
 
 The walk's report lists each block it ran with its exit code, and prints a failing block's command and the tail of its output. Keep that report, or the output of the block run by hand, with the claim.
 
+Run the lazy facade regression with:
+
+```bash
+python -m pytest -q tests/test_architecture_layers.py::test_lazy_calibration_status_import_is_rejected
+```
+
+The test checks that a layer zero module importing `CalibrationStatus` through `recall`
+is refused as an import of `recall.calibration_v2` at layer three.
+
+The [before and after CLI results](../results/lazy-facade-layer-check/cli-comparison.json)
+were captured on December 20, 2026 UTC. The capture ran `python tools/architecture_map.py`
+against a temporary package using the checkout's facade and layer policy. It records
+the exit status and diagnostic for each import spelling and control.
+
 ## Gotchas
 
 - `python scripts/check_public_tree.py` needs the private deny list (`RECALL_PUBLIC_TREE_DENYLIST`), so it is not in the block.

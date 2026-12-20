@@ -1,0 +1,86 @@
+[
+  {
+    "case": "direct upward",
+    "statement": "from recall.calibration_v2 import CalibrationStatus\n",
+    "before": {
+      "exit_code": 1,
+      "output": "Upward import: recall.atomic_write (L0) -> recall.calibration_v2 (L3)\n"
+    },
+    "after": {
+      "exit_code": 1,
+      "output": "Upward import: recall.atomic_write (L0) -> recall.calibration_v2 (L3)\n"
+    }
+  },
+  {
+    "case": "lazy upward",
+    "statement": "from recall import CalibrationStatus\n",
+    "before": {
+      "exit_code": 0,
+      "output": "Wrote <fixture>\\docs\\map.md\n"
+    },
+    "after": {
+      "exit_code": 1,
+      "output": "Upward import: recall.atomic_write (L0) -> recall.calibration_v2 (L3)\n"
+    }
+  },
+  {
+    "case": "aliased multiline",
+    "statement": "from recall import (\n    CalibrationStatus as Status,\n    __version__,\n)\n",
+    "before": {
+      "exit_code": 0,
+      "output": "Wrote <fixture>\\docs\\map.md\n"
+    },
+    "after": {
+      "exit_code": 1,
+      "output": "Upward import: recall.atomic_write (L0) -> recall.calibration_v2 (L3)\n"
+    }
+  },
+  {
+    "case": "relative lazy",
+    "statement": "from . import CalibrationStatus\n",
+    "before": {
+      "exit_code": 0,
+      "output": "Wrote <fixture>\\docs\\map.md\n"
+    },
+    "after": {
+      "exit_code": 1,
+      "output": "Upward import: recall.atomic_write (L0) -> recall.calibration_v2 (L3)\n"
+    }
+  },
+  {
+    "case": "wildcard lazy",
+    "statement": "from recall import *\n",
+    "before": {
+      "exit_code": 0,
+      "output": "Wrote <fixture>\\docs\\map.md\n"
+    },
+    "after": {
+      "exit_code": 1,
+      "output": "Upward import: recall.atomic_write (L0) -> recall.answer_provider (L5)\nUpward import: recall.atomic_write (L0) -> recall.calibration_v2 (L3)\nUpward import: recall.atomic_write (L0) -> recall.current_state (L5)\nUpward import: recall.atomic_write (L0) -> recall.evidence (L4)\nUpward import: recall.atomic_write (L0) -> recall.explanations (L4)\nUpward import: recall.atomic_write (L0) -> recall.fact_ledger (L5)\nUpward import: recall.atomic_write (L0) -> recall.federation (L4)\nUpward import: recall.atomic_write (L0) -> recall.generation_lifecycle (L3)\nUpward import: recall.atomic_write (L0) -> recall.index_graph (L2)\nUpward import: recall.atomic_write (L0) -> recall.lineage (L3)\nUpward import: recall.atomic_write (L0) -> recall.provenance_cards (L5)\nUpward import: recall.atomic_write (L0) -> recall.provenance_controller (L5)\nUpward import: recall.atomic_write (L0) -> recall.query_class (L4)\nUpward import: recall.atomic_write (L0) -> recall.reasoning (L5)\nUpward import: recall.atomic_write (L0) -> recall.reasoning_graph (L5)\nUpward import: recall.atomic_write (L0) -> recall.reasoning_planner (L5)\nUpward import: recall.atomic_write (L0) -> recall.reasoning_proposals (L5)\nUpward import: recall.atomic_write (L0) -> recall.related (L4)\nUpward import: recall.atomic_write (L0) -> recall.retrieval_plan (L4)\nUpward import: recall.atomic_write (L0) -> recall.retriever (L4)\n"
+    }
+  },
+  {
+    "case": "type checking and package version",
+    "statement": "from recall import __version__\nfrom typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from recall import CalibrationStatus\n",
+    "before": {
+      "exit_code": 0,
+      "output": "Wrote <fixture>\\docs\\map.md\n"
+    },
+    "after": {
+      "exit_code": 0,
+      "output": "Wrote <fixture>\\docs\\map.md\n"
+    }
+  },
+  {
+    "case": "real submodule",
+    "statement": "from recall import file_lock\n",
+    "before": {
+      "exit_code": 0,
+      "output": "Wrote <fixture>\\docs\\map.md\n"
+    },
+    "after": {
+      "exit_code": 0,
+      "output": "Wrote <fixture>\\docs\\map.md\n"
+    }
+  }
+]
