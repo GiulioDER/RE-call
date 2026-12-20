@@ -249,6 +249,15 @@ def _check_date(key: str, value: str) -> str:
     return value
 
 
+def _edit_status(raw: bytes, status: object) -> bytes | None:
+    if status is not None and status not in STATUS_VOCABULARY:
+        raise EditRefused(f"status must be one of {', '.join(STATUS_VOCABULARY)}")
+    try:
+        return set_derived_status(raw, status if isinstance(status, str) else None)
+    except RewriteRefused as exc:
+        raise EditRefused(str(exc)) from exc
+
+
 def plan_edit(
     root: Path,
     name: str,
@@ -331,12 +340,7 @@ def plan_edit(
         raise EditRefused(str(exc)) from exc
 
     if status is not KEEP:
-        if status is not None and status not in STATUS_VOCABULARY:
-            raise EditRefused(f"status must be one of {', '.join(STATUS_VOCABULARY)}")
-        try:
-            changed = set_derived_status(after, status if isinstance(status, str) else None)
-        except RewriteRefused as exc:
-            raise EditRefused(str(exc)) from exc
+        changed = _edit_status(after, status)
         if changed is not None:
             after = changed
             summary.append(f"status {status}" if status else "status cleared")

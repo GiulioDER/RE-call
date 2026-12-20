@@ -348,23 +348,9 @@ def pending_reports(root: Path) -> list[StaleReport]:
     return result
 
 
-def build_queue(
-    root: Path,
-    *,
-    arbiter_proposals: Callable[[Path], tuple[InferenceProposal, ...]] | None = None,
-    database_reports: Callable[[], Sequence[Mapping[str, object]]] | None = None,
-) -> Queue:
-    """Every pending claim, from every source, minus rejected and already declared ones.
-
-    `database_reports` returns the `stale_report` rows of a connected corpus database
-    (`recall.dashboard.db.stale_reports`); without it the queue is this folder's alone.
-    """
-    root = root.resolve()
-    notes: list[str] = []
+def _folder_report_items(root: Path, shared: frozenset[str]) -> tuple[dict[str, QueueItem], int]:
     by_claim: dict[str, QueueItem] = {}
-
     unsafe = 0
-    shared = shared_stems(root)
     for report in pending_reports(root):
         if anchored(report.stale_source) or anchored(report.replacing_source):
             # Names are checked when a report is written, but a sidecar synced from another system
@@ -386,6 +372,24 @@ def build_queue(
             details=(f"reported {report.report_count} time(s) by {report.client}",)
             + ((f"task: {report.task}",) if report.task else ()),
         )
+    return by_claim, unsafe
+
+
+def build_queue(
+    root: Path,
+    *,
+    arbiter_proposals: Callable[[Path], tuple[InferenceProposal, ...]] | None = None,
+    database_reports: Callable[[], Sequence[Mapping[str, object]]] | None = None,
+) -> Queue:
+    """Every pending claim, from every source, minus rejected and already declared ones.
+
+    `database_reports` returns the `stale_report` rows of a connected corpus database
+    (`recall.dashboard.db.stale_reports`); without it the queue is this folder's alone.
+    """
+    root = root.resolve()
+    notes: list[str] = []
+    shared = shared_stems(root)
+    by_claim, unsafe = _folder_report_items(root, shared)
     if unsafe:
         notes.append(f"report queue: {unsafe} report(s) name an absolute path, not a memo of this folder")
 
