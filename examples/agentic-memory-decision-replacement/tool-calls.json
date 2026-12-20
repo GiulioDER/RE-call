@@ -1,5 +1,4 @@
 {
-  "recall_version": "0.18.0",
   "calls": [
     {
       "tool": "recall_remember",
