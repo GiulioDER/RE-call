@@ -15,7 +15,6 @@ import importlib
 import os
 import shutil
 import stat
-import subprocess
 import sys
 import tomllib
 from contextlib import contextmanager
@@ -24,17 +23,16 @@ from pathlib import Path
 from collections.abc import Iterator, Mapping
 from typing import Any, Callable, cast
 
+from recall_hooks.config import SESSION_END_TIMEOUT_SECONDS as SESSION_END_TIMEOUT_SECONDS
+
 from recall.atomic_write import atomic_write_bytes
+from recall.wizard import client_config
+from recall.wizard.client_config import _git as _git, _git_tracked as _git_tracked
 from recall.wizard.config_lock import configuration_lock
 
 CODEX_PLUGIN_NAME = "recall"
 CODEX_MARKETPLACE_NAME = "re-call"
 CODEX_HOOK_MARKER = "recall_hooks.codex"
-# SessionEnd is synchronous in Codex, and Codex clamps its timeout to 1 to 3 s whatever this file
-# asks for (`SESSION_END_MAX_TIMEOUT_SEC = 3` in codex-rs/hooks/src/events/session_end.rs, there
-# since SessionEnd hooks were added on 2026-07-17). The 15 s written here until #1454 was never
-# honoured. The hook fits by doing only MCP cleanup and starting the detached memory index.
-SESSION_END_TIMEOUT_SECONDS = 3
 
 
 def codex_home() -> Path:
@@ -522,24 +520,6 @@ def _earlier_servers(block: str, recorded: object) -> tuple[dict[str, dict[str, 
     return keep, tuple(name for name in servers if name not in keep)
 
 
-def _git(project_root: Path, *args: str) -> int | None:
-    """The exit status of a read-only git query, or None where git cannot answer."""
-    try:
-        return subprocess.run(
-            ["git", "-C", str(project_root), *args],
-            capture_output=True,
-            timeout=10,
-            check=False,
-        ).returncode
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-
-def _git_tracked(project_root: Path, relative_path: str) -> int | None:
-    pathspec = f":(icase,literal){relative_path}" if os.name == "nt" else relative_path
-    return _git(project_root, "ls-files", "--error-unmatch", "--", pathspec)
-
-
 def _git_routing_refusal() -> str | None:
     """Require checks to use the project's usual Git paths and configuration."""
     for name in (
@@ -568,7 +548,7 @@ def _in_git_work_tree(root: Path) -> bool:
 
 
 def _git_exclusion(root: Path, path: Path) -> int | None:
-    return _git(root, "check-ignore", "-q", "--", path.relative_to(root).as_posix())
+    return client_config._git(root, "check-ignore", "-q", "--", path.relative_to(root).as_posix())
 
 
 def _append_gitignore_rule(path: Path) -> None:
@@ -629,7 +609,7 @@ class ProjectServerRemoval:
     updated: str = field(repr=False)
 
     def apply(self) -> None:
-        from recall.wizard.wiring import _write_private_configuration
+        from recall.wizard.client_config import _write_private_configuration
 
         if (refusal := _git_routing_refusal()) is not None:
             raise ValueError(refusal)
@@ -656,7 +636,7 @@ def plan_project_server_removal(
     project_root: Path, tenants: frozenset[str], dsn: str,
 ) -> ProjectServerRemoval | None:
     """Select only unchanged registrations this machine wrote for this install."""
-    from recall.wizard.wiring import registered_server_dsn
+    from recall.wizard.wiring_ownership import registered_server_dsn
 
     root = project_root.resolve()
     records = _written_servers().get(_project_key(root))
@@ -742,13 +722,13 @@ def register_project_servers(
 def _register_project_servers_locked(
     servers: dict[str, dict[str, Any]], root: Path, target: Path, in_work_tree: bool,
 ) -> ProjectServerRegistration:
-    from recall.wizard.wiring import _write_private_configuration
+    from recall.wizard.client_config import _write_private_configuration
 
     if target.resolve() != target:
         return ProjectServerRegistration(target, skipped_reason=f"{target} is linked; left untouched")
     backup_path = target.with_name(target.name + ".recall-backup")
     for path in (target, backup_path):
-        tracked = _git_tracked(root, path.relative_to(root).as_posix())
+        tracked = client_config._git_tracked(root, path.relative_to(root).as_posix())
         if tracked == 0:
             return ProjectServerRegistration(
                 target,

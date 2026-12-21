@@ -95,3 +95,36 @@ def test_new_modules_need_a_layer_outside_lite() -> None:
         "recall.application.new_workflow has no architecture layer;"
         " fix: classify it in docs/architecture_layers.toml"
     ]
+
+def test_ci_refuses_function_local_import_cycles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Cites red_proofs.toml#architecture-refuses-runtime-import-cycles."""
+    pytest.importorskip("grimp")
+    package = tmp_path / "recall"
+    package.mkdir()
+    (package / "__init__.py").write_bytes((_ROOT / "recall" / "__init__.py").read_bytes())
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / _POLICY.name).write_bytes(_POLICY.read_bytes())
+    output = docs / "map.md"
+    output.write_text("unchanged", encoding="utf-8")
+    (package / "atomic_write.py").write_text("import recall.errors\n", encoding="utf-8")
+    errors = package / "errors.py"
+    errors.write_text(
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import recall.atomic_write\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "recall", raising=False)
+    monkeypatch.setattr(architecture_map, "REPOSITORY_ROOT", tmp_path)
+    monkeypatch.setattr(architecture_map, "ROOT_PACKAGES", ("recall",))
+    monkeypatch.setattr(architecture_map, "build_map", lambda: "unchanged")
+    monkeypatch.setattr(sys, "argv", ["architecture_map.py", "--check", "--output", str(output)])
+
+    assert architecture_map.main() == 0
+    capsys.readouterr()
+    errors.write_text("def load():\n    import recall.atomic_write\n", encoding="utf-8")
+
+    assert architecture_map.main() == 1
+    assert "Runtime import cycle: recall.errors -> recall.atomic_write -> recall.errors" in capsys.readouterr().out

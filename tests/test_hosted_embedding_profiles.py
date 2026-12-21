@@ -749,7 +749,7 @@ def test_registered_environment_does_not_borrow_ambient_credentials(
     A supplied environment is the credential source even when the process has a key.
     Provider stubs ensure the regression never spends API credit.
     """
-    from recall.embedding_core import resolve_registered_embedder
+    from recall.embeddings import resolve_registered_embedder
     from recall_mcp.service import make_embedder
 
     monkeypatch.setenv(key, "synthetic-ambient-key")

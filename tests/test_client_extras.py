@@ -287,7 +287,7 @@ def test_git_that_cannot_answer_in_a_work_tree_refuses_the_write(
     "not tracked": the credentials are not written."""
     project = tmp_path / "project"
     _git_init(project)
-    monkeypatch.setattr("recall.codex._git", lambda *_a: None)
+    monkeypatch.setattr("recall.wizard.client_config._git", lambda *_a: None)
     _project, _claude, report = _lite(tmp_path, project)
     assert not (project / ".codex" / "config.toml").exists(), "credentials written though git could not answer"
     assert any("git could not say" in text for _client, text in report.clients), report.render()
@@ -302,8 +302,8 @@ def test_codex_refuses_when_git_cannot_confirm_the_configuration_is_ignored(
     project = tmp_path / "project"
     (project / ".git").mkdir(parents=True)
     writes: list[Path] = []
-    monkeypatch.setattr("recall.codex._git", lambda *_args: 1)
-    monkeypatch.setattr("recall.wizard.wiring._write_private_configuration", lambda path, _text: writes.append(path))
+    monkeypatch.setattr("recall.wizard.client_config._git", lambda *_args: 1)
+    monkeypatch.setattr("recall.wizard.client_config._write_private_configuration", lambda path, _text: writes.append(path))
 
     result = register_project_servers(_server(project), project_root=project)
 
@@ -347,9 +347,9 @@ def test_codex_refuses_repository_routing_environment(
         return 0 if command == "check-ignore" else 1
 
     monkeypatch.setenv(variable, value)
-    monkeypatch.setattr("recall.codex._git", git_spy)
+    monkeypatch.setattr("recall.wizard.client_config._git", git_spy)
     monkeypatch.setattr(
-        "recall.wizard.wiring._write_private_configuration",
+        "recall.wizard.client_config._write_private_configuration",
         lambda *_args, **_kwargs: calls.append("private write"),
     )
 
@@ -388,7 +388,7 @@ def test_codex_refuses_an_edit_to_a_linked_gitignore(
         return lstat(path)
 
     monkeypatch.setattr(Path, "lstat", linked)
-    monkeypatch.setattr("recall.codex._git", lambda *_args: 1)
+    monkeypatch.setattr("recall.wizard.client_config._git", lambda *_args: 1)
 
     result = register_project_servers(_server(project), project_root=project)
 
@@ -402,14 +402,14 @@ def test_codex_stages_no_bytes_without_effective_git_exclusion(
 ) -> None:
     """SEC-003: both writers stop before opening an unprotected staging file for content."""
     from recall.codex import ProjectServerRemoval, register_project_servers
-    from recall.wizard import wiring
+    from recall.wizard import client_config
 
     project = (tmp_path / "project").resolve()
     (project / ".git").mkdir(parents=True)
     target = project / ".codex" / "config.toml"
     protected = {".codex/config.toml", ".codex/config.toml.recall-backup"}
     staging: dict[int, Path] = {}
-    mkstemp, fdopen = wiring.tempfile.mkstemp, wiring.os.fdopen
+    mkstemp, fdopen = client_config.tempfile.mkstemp, client_config.os.fdopen
 
     def observe_staging(*args: object, **kwargs: object) -> tuple[int, str]:
         descriptor, name = mkstemp(*args, **kwargs)
@@ -422,9 +422,9 @@ def test_codex_stages_no_bytes_without_effective_git_exclusion(
         assert descriptor not in staging, "writer opened the unprotected staging file for content"
         return fdopen(descriptor, *args, **kwargs)
 
-    monkeypatch.setattr("recall.codex._git", lambda _root, cmd, *args: 0 if cmd == "check-ignore" and args[-1] in protected else 1)
-    monkeypatch.setattr(wiring.tempfile, "mkstemp", observe_staging)
-    monkeypatch.setattr(wiring.os, "fdopen", refuse_content)
+    monkeypatch.setattr("recall.wizard.client_config._git", lambda _root, cmd, *args: 0 if cmd == "check-ignore" and args[-1] in protected else 1)
+    monkeypatch.setattr(client_config.tempfile, "mkstemp", observe_staging)
+    monkeypatch.setattr(client_config.os, "fdopen", refuse_content)
 
     if uninstall:
         target.parent.mkdir()
@@ -849,7 +849,7 @@ def test_codex_registration_requires_a_private_backup_destination(
             return 0
         return None if backup_status == "ignore-unknown" else 1
 
-    monkeypatch.setattr(codex, "_git", git_status)
+    monkeypatch.setattr("recall.wizard.client_config._git", git_status)
     reg = codex.register_project_servers(_server(project), project_root=project)
 
     assert not reg.registered

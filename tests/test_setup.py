@@ -2391,12 +2391,12 @@ def test_setup_fastembed_choices_use_cache_volume(tmp_path, monkeypatch):
     project.mkdir()
     cache.mkdir()
     monkeypatch.setenv("FASTEMBED_CACHE_PATH", str(cache / "nested"))
-    monkeypatch.setattr("recall.setup._probe_internet", lambda: True)
-    monkeypatch.setattr("recall.setup._probe_gpu", lambda: None)
-    monkeypatch.setattr("recall.setup._probe_total_ram", lambda: None)
+    monkeypatch.setattr("recall.wizard.probe._probe_internet", lambda: True)
+    monkeypatch.setattr("recall.wizard.probe._probe_gpu", lambda: None)
+    monkeypatch.setattr("recall.wizard.probe._probe_total_ram", lambda: None)
     monkeypatch.setattr("recall.setup_choices.module_available", lambda name: True)
     monkeypatch.setattr(
-        "recall.setup.shutil.disk_usage",
+        "recall.wizard.probe.shutil.disk_usage",
         lambda path: SimpleNamespace(free=0 if path == cache else 20_000_000_000),
     )
     choices = embedder_choices(probe_hardware(project), security_required=True, cloud_keys={})
@@ -2462,7 +2462,7 @@ def test_setup_registration_preserves_selected_table(tmp_path, monkeypatch, sele
             project_keys=(str(tmp_path),), config_path=tmp_path / "client.json",
         )
 
-    monkeypatch.setattr(wiring, "register_local_scope", capture)
+    monkeypatch.setattr("recall.wizard.client_config.register_local_scope", capture)
     answers = iter(["y", "2", "1", "n", "n", "y", "n", "n", "n"])
     run_setup_wizard(
         dsn="postgresql://example/recall",

@@ -40,11 +40,11 @@ jobs:
           cache: pip
       - name: Install analysis tools
         run: pip install -e ".[analysis]"
-      - name: Verify layer policy and generated architecture map
+      - name: Verify import direction, acyclicity and generated architecture map
         run: python tools/architecture_map.py --check
       # grimp is in `analysis` only, so the complete suite skips this file; it runs here instead.
-      - name: Test the architecture map generator
-        run: pytest -q tests/test_architecture_map.py
+      - name: Test import architecture checks
+        run: pytest -q tests/test_architecture_map.py tests/test_architecture_layers.py
       # Every command, MCP tool, console script and shipped module must belong to a feature.
       - name: Verify the feature map
         run: python tools/feature_map.py --check

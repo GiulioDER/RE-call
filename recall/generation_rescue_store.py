@@ -61,7 +61,7 @@ from recall.state_dir import make_dir
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
-    from recall.generation_store import GenerationStore
+    from recall.generation_reader import GenerationReader
 
 _log = get_logger("generation_rescue")
 
@@ -194,10 +194,10 @@ class _GenerationTarget:
         self.lineage: Lineage
         self.dim = 0
 
-    def _store(self) -> GenerationStore:
-        from recall.generation_store import GenerationStore
+    def _store(self) -> GenerationReader:
+        from recall.generation_reader import GenerationReader
 
-        return GenerationStore(self.dsn, self.dim, tenant=self.tenant)
+        return GenerationReader(self.dsn, self.dim, tenant=self.tenant)
 
     def lock(self) -> AbstractContextManager[object]:
         return _artifact_write_lock(self.root, self.generation_id, already_held=self.lock_held)

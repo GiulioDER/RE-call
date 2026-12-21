@@ -151,7 +151,7 @@ class WizardState:
             raw.get("indexed", []), list
         ):
             return None
-        from recall.wizard.headless import LegacyIndex
+        from recall.wizard.headless_services import LegacyIndex
 
         known = {f.name for f in fields(CorpusOutcome)}
         outcomes: list[CorpusOutcome] = []

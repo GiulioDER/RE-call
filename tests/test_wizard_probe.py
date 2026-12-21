@@ -241,8 +241,8 @@ def test_the_setup_probe_carries_total_memory(
     """
     import recall.setup as S
 
-    monkeypatch.setattr(S, "_probe_internet", lambda: False)
-    monkeypatch.setattr(S, "_probe_gpu", lambda: None)
+    monkeypatch.setattr(P, "_probe_internet", lambda: False)
+    monkeypatch.setattr(P, "_probe_gpu", lambda: None)
     monkeypatch.setattr(P, "probe_ram", lambda: (5 * 1024**3, 1 * 1024**3))
     assert S.probe_hardware(tmp_path).total_ram_bytes == 5 * 1024**3
 

@@ -24,12 +24,12 @@ def _configure(tmp_path: Path, monkeypatch: Any, **values: Any) -> Path:
     # Existing behavior assertions are unchanged. Missing-root refusal has a separate test.
     values.setdefault("project_root", str(tmp_path))
     config.write_text(json.dumps(values), encoding="utf-8")
-    monkeypatch.setattr(recall_hooks, "config_path", lambda: config)
+    monkeypatch.setattr("recall_hooks.config.config_path", lambda: config)
     return config
 
 
 def test_session_start_says_nothing_without_a_config(tmp_path: Path, monkeypatch: Any) -> None:
-    monkeypatch.setattr(recall_hooks, "config_path", lambda: tmp_path / "absent.json")
+    monkeypatch.setattr("recall_hooks.config.config_path", lambda: tmp_path / "absent.json")
     monkeypatch.setattr(sys, "stdout", io.StringIO())
     assert recall_hooks.session_start({"cwd": str(tmp_path)}) == 0
     assert sys.stdout.getvalue() == ""
@@ -71,7 +71,7 @@ def test_session_start_does_not_touch_the_database(tmp_path: Path, monkeypatch: 
 def test_a_corrupt_config_is_survived_rather_than_raised(tmp_path: Path, monkeypatch: Any) -> None:
     config = tmp_path / "recall-hook.json"
     config.write_text("{not json at all", encoding="utf-8")
-    monkeypatch.setattr(recall_hooks, "config_path", lambda: config)
+    monkeypatch.setattr("recall_hooks.config.config_path", lambda: config)
     monkeypatch.setattr(sys, "stdout", io.StringIO())
     assert recall_hooks.load_config() == {}
     assert recall_hooks.session_start({"cwd": str(tmp_path)}) == 0
@@ -113,7 +113,7 @@ def test_pre_compact_indexes_and_refreshes_like_session_end(
         "recall.memory_index.index_memory_directory",
         lambda **kw: indexed.append(kw["memory_dir"]),
     )
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: refreshed.append(1))
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: refreshed.append(1))
 
     assert recall_hooks.pre_compact({"cwd": str(tmp_path)}) == 0
 
@@ -171,7 +171,7 @@ def test_pre_compact_never_returns_a_blocking_exit_code(tmp_path: Path, monkeypa
 
     assert recall_hooks.pre_compact({"cwd": str(tmp_path)}) == 0
     # And with nothing configured at all.
-    monkeypatch.setattr(recall_hooks, "config_path", lambda: tmp_path / "absent.json")
+    monkeypatch.setattr("recall_hooks.config.config_path", lambda: tmp_path / "absent.json")
     assert recall_hooks.pre_compact({"cwd": str(tmp_path)}) == 0
     assert recall_hooks.pre_compact({}) == 0
 

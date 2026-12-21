@@ -216,7 +216,7 @@ kind = "library"
 verify = "docs/verify/embeddings.md"
 modules = [
     "recall/embeddings.py", "recall/embedding_core.py", "recall/embedding_prompts.py",
-    "recall/embedding_providers/*", "recall/embedding_registry.py", "recall/_voyage_http.py",
+    "recall/embedding_providers/*", "recall/embedding_registry.py", "recall/embedding_profiles.py", "recall/_voyage_http.py",
     "recall/sparse.py", "recall/cache.py", "recall/model_factories.py", "recall_mcp/factories.py",
     "scripts/encode_sparse.py", "scripts/load_sparse.py",
 ]
@@ -264,7 +264,7 @@ modules = [
     "recall/generations.py", "recall/generation_build.py", "recall/application/generation_build.py", "recall/generation_build_execution.py",
     "recall/generation_lifecycle.py",
     "recall/generation_retention.py", "recall/generation_source_build.py", "recall/generation_validation.py",
-    "recall/generation_store.py", "recall/generation_queries.py",
+    "recall/generation_store.py", "recall/generation_queries.py", "recall/generation_reader.py",
     "recall/generation_types.py", "recall/generation_repository.py", "recall/application/generation_facts.py", "recall/control_plane.py", "recall/lineage.py", "recall/generation_binding.py", "recall/migration.py",
     "recall/promotion.py", "recall/generation_promotion.py", "recall/application/generation_promotion.py", "recall/generation_state_changes.py", "recall/build_progress.py", "recall/runtime_route.py",
     "recall/enterprise_cli.py", "recall/source_conditioning.py",
@@ -359,7 +359,7 @@ cli = ["calibrate", "calibration"]
 mcp = ["recall_calibration_status", "recall_calibration_run", "recall_calibration_publish"]
 modules = [
     "recall/calibration.py", "recall/calibration_sampling.py", "recall/calibration_rates.py",
-    "recall/application/calibration_files.py", "recall/calibration_admin.py", "recall/calibration_v2.py",
+    "recall/application/calibration_files.py", "recall/calibration_admin.py", "recall/calibration_admin_types.py", "recall/calibration_v2.py",
     "recall/calibration_v2_bundle.py",
     "recall/calibration_v2_artifact.py",
     "recall/calibration_v2_bounds.py", "recall/drift.py", "recall/near_miss.py", "recall/calibration_near_miss.py", "recall/query_text.py", "recall/offtopic_queries.py", "recall/offtopic_subjects.json",
@@ -478,9 +478,9 @@ verify = "docs/verify/facts.md"
 cli = ["provenance"]
 mcp = ["recall_current_facts", "recall_apply_fact"]
 modules = [
-    "recall/fact_current.py", "recall/fact_current_replay.py", "recall/fact_events.py", "recall/fact_lock.py", "recall/fact_ledger.py",
+    "recall/fact_current.py", "recall/fact_current_replay.py", "recall/fact_events.py", "recall/fact_lock.py", "recall/fact_ledger.py", "recall/fact_pg.py",
     "recall/fact_ledger_local.py", "recall/fact_ledger_records.py", "recall/fact_projection.py",
-    "recall/stated_facts.py", "recall/declared_keys.py", "recall/provenance_controller.py",
+    "recall/stated_facts.py", "recall/stating_rule.py", "recall/declared_keys.py", "recall/provenance_controller.py",
     "recall/provenance_listing.py",
     "recall/provenance_cards.py", "recall/provenance_card_hash.py", "recall/evidence_identity.py", "recall/provenance_json.py", "recall/jsonb_values.py",
     "recall/provenance_ledger.py", "recall/cli_commands/provenance_cmd.py",

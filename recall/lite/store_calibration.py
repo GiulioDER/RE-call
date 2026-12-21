@@ -160,7 +160,7 @@ class LiteCalibrationMixin:
 
         Read from meta, never through `generation_binding()`, which resolves the calibration and
         so would call back into the resolver that asks this."""
-        from recall.lite.calibration import bound_from_meta
+        from recall.lite.calibration_serving import bound_from_meta
 
         return bound_from_meta(dict(self._metadata_values(
             "SELECT key, value FROM meta WHERE key IN ('embedder_model', 'embedder_dimension')"

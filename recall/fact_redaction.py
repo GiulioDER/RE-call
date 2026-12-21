@@ -78,6 +78,12 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
+from recall.fact_ledger_local import (
+    REASONS as REASONS,
+    SQLITE_FACT_REDACTIONS_DDL as SQLITE_FACT_REDACTIONS_DDL,
+    SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL as SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL,
+)
+
 from recall.fact_current import (
     REBUILD_STATEMENT_TIMEOUT_MS,
     PostgresTables,
@@ -114,9 +120,9 @@ from recall.lite.facts import _json
 from recall.observability import get_logger
 from recall.provenance_controller import (
     RETRACTION_REQUEST_PREFIX,
+    WITHDRAWAL_REQUEST_PREFIX,
     SUPERSESSION_EVENT_SUFFIX,
     SUPERSESSION_REQUEST_SUFFIX,
-    WITHDRAWAL_REQUEST_PREFIX,
     fact_conflict_key,
     supersession_ids,
 )
@@ -139,7 +145,6 @@ RECEIPTS_TABLE = "recall_idempotency_receipts"
 #: The writer a forget's redaction records; `recall provenance erase` records its own.
 REDACTION_WRITER = "recall_forget"
 TENANT_ERASE_WRITER = "recall_provenance_erase"
-REASONS = frozenset({"forget", "tenant_erase"})
 #: The events whose request id names the assertion they take back, by its event id; their own
 #: event id is `decision_event_id` of that request id (`recall.fact_ledger.retraction_ids`,
 #: `withdrawal_ids`), so both follow a renamed assertion.
@@ -834,33 +839,6 @@ def _rebuild_pg_current_facts(
 
 
 # --------------------------------------------------------------------------------------- lite file
-
-#: The lite file's redaction record, PostgreSQL's `recall_fact_redactions` (migration 0029).
-SQLITE_FACT_REDACTIONS_DDL = f"""
-CREATE TABLE IF NOT EXISTS {FACT_REDACTIONS_TABLE} (
-    redaction_id TEXT PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
-    reason TEXT NOT NULL CHECK (reason IN ({', '.join(f"'{reason}'" for reason in sorted(REASONS))})),
-    writer TEXT NOT NULL,
-    facts_redacted INTEGER NOT NULL,
-    events_rewritten INTEGER NOT NULL,
-    cards_redacted INTEGER NOT NULL,
-    receipts_deleted INTEGER NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_update BEFORE UPDATE ON {FACT_REDACTIONS_TABLE}
-BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
-CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_delete BEFORE DELETE ON {FACT_REDACTIONS_TABLE}
-BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
-"""
-#: Run by each insert, as the ledger's is (`recall.fact_ledger_local.SQLITE_FACT_LEDGER_NO_REPLACE_DDL`).
-SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL = f"""
-CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_replace BEFORE INSERT ON {FACT_REDACTIONS_TABLE}
-WHEN EXISTS (SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE redaction_id = NEW.redaction_id)
-    OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE rowid = NEW.rowid))
-BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
-"""
-
 
 def _lite_row(row: Sequence[Any]) -> LedgerRow:
     return _ledger_row(row, lambda value: json.loads(value) if value else None)

@@ -5,6 +5,11 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from recall._env import strict_bool
+from recall.embedding_profiles import (
+    MULTIMODAL_EMBEDDING_MODEL as MULTIMODAL_EMBEDDING_MODEL,
+    MULTIMODAL_EMBEDDING_PROFILE as MULTIMODAL_EMBEDDING_PROFILE,
+)
+from recall.embedding_registry import resolve_registered_embedder as resolve_registered_embedder
 from recall.embedding_core import (  # re-exported: this module is their public home
     _R as _R,
     _TRANSIENT_MARKERS as _TRANSIENT_MARKERS,
@@ -33,7 +38,6 @@ from recall.embedding_core import (  # re-exported: this module is their public 
     legacy_embedding_profile as legacy_embedding_profile,
     embedding_profile as embedding_profile,
     embedding_profile_id as embedding_profile_id,
-    resolve_registered_embedder as resolve_registered_embedder,
     embed_query as embed_query,
     embed_queries as embed_queries,
     embed_passages as embed_passages,
@@ -94,8 +98,7 @@ from recall.embedding_providers.openai_compat import (  # re-exported: this modu
 
 # The registered multimodal identity lives here rather than in `recall.multimodal`, which imports
 # this module, so every gate below and `recall.multimodal` share one spelling.
-MULTIMODAL_EMBEDDING_MODEL = "voyage-multimodal-3.5"
-MULTIMODAL_EMBEDDING_PROFILE = "voyage-multimodal-3.5-v2"
+
 # Every spelling `resolve_embedder` accepts for the hashing embedder, so the wizard's managed image
 # allowlist cannot fall behind it.
 HASHING_ALIASES = ("hashing", "hashing-64", "hashing:64")

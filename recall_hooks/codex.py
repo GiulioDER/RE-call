@@ -172,21 +172,22 @@ def _normalise(payload: object, event: str) -> dict[str, object]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run one Codex hook, stamping `recall_hooks.HOOK_STARTED` for the event's whole budget."""
+    """Run one Codex hook, stamping `invocation.HOOK_STARTED` for the event's whole budget."""
     import time
 
-    import recall_hooks
 
     # As `recall_hooks.main` does, and for its reason: the hook runs in the session's directory.
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
-    owned = recall_hooks.HOOK_STARTED is None
+    from . import invocation
+
+    owned = invocation.HOOK_STARTED is None
     if owned:
-        recall_hooks.HOOK_STARTED = time.monotonic()
+        invocation.HOOK_STARTED = time.monotonic()
     try:
         return _main(argv)
     finally:
         if owned:
-            recall_hooks.HOOK_STARTED = None
+            invocation.HOOK_STARTED = None
 
 
 def _main(argv: list[str] | None = None) -> int:

@@ -271,7 +271,7 @@ def _other_model(store: PgVectorStore, embedder: Embedder) -> str | None:
 
 
 def defer_lite_erasure_upkeep(store: PgVectorStore, embedder: Embedder | None) -> None:
-    """Queue `_after_lite_erasure`'s upkeep in the background (`recall.lite.calibration.schedule_upkeep`).
+    """Queue `_after_lite_erasure`'s upkeep in the background (`recall.lite.upkeep.schedule_upkeep`).
 
     For the server, which calls it after storing the erasure's receipt and releasing the write
     lane: the upkeep can wait on the provider (a first or replacement fit, the compiled graph), and
@@ -285,7 +285,7 @@ def defer_lite_erasure_upkeep(store: PgVectorStore, embedder: Embedder | None) -
     if (other := _other_model(store, embedder)) is not None:
         _log.warning("calibration not refreshed after an erasure: the store is bound to the model %r", other)
         return
-    from recall.lite.calibration import schedule_upkeep
+    from recall.lite.upkeep import schedule_upkeep
     schedule_upkeep(store, embedder, env=runtime_environment())
 
 

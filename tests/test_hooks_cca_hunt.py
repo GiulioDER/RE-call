@@ -399,7 +399,7 @@ def test_bug001_a_bom_or_non_utf8_config_neither_disables_nor_crashes(
     Production line: `load_config` (encoding and the caught exceptions).
     """
     path = tmp_path / "recall-hook.json"
-    monkeypatch.setattr(recall_hooks, "config_path", lambda: path)
+    monkeypatch.setattr("recall_hooks.config.config_path", lambda: path)
     path.write_bytes(b"\xef\xbb\xbf" + json.dumps({"dsn": "postgresql://h/db"}).encode())
     assert recall_hooks.load_config().get("dsn") == "postgresql://h/db"
     path.write_bytes(json.dumps({"dsn": "x"}).encode("utf-16"))
@@ -417,7 +417,7 @@ def test_dat003_a_stats_refresh_does_not_revert_a_concurrent_config_edit(
     Production line: the re-read before `_save_config` in `refresh_stats`.
     """
     path = tmp_path / "recall-hook.json"
-    monkeypatch.setattr(recall_hooks, "config_path", lambda: path)
+    monkeypatch.setattr("recall_hooks.config.config_path", lambda: path)
     snapshot = {"dsn": "postgresql://h/db", "tenant": "t", "chunks": 1}
     path.write_text(json.dumps(snapshot), encoding="utf-8")
 

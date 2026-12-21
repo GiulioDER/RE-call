@@ -56,6 +56,7 @@ from recall.wizard.stack import (
     is_generated_dockerfile,
 )
 from recall.errors import RecallError
+from recall.wizard.client_config import _backup_path as _backup_path
 from recall.wizard.config_lock import configuration_lock
 
 __all__ = [
@@ -308,7 +309,7 @@ def _registrations(
     when its NAME is also one of `owned`, the tenants this install's stack file provisions, which
     are the names `server_blocks` registers. Everything else under that `cwd` is listed as kept.
     """
-    from recall.wizard.wiring import _written_by_this_project, registered_server_dsn
+    from recall.wizard.wiring_ownership import _written_by_this_project, registered_server_dsn
 
     try:
         document = json.loads(config_path.read_text(encoding="utf-8"))
@@ -614,7 +615,7 @@ def _plan_existing_database(
     data_root: Path, wizard: dict[str, object], purge_data: bool, claude_config_path: Path | None,
 ) -> UninstallPlan:
     from recall.wizard.corpora import CorpusKind, tenant_for
-    from recall.wizard.headless import ConfigRefusal, load_config
+    from recall.wizard.headless_config import ConfigRefusal, load_config
 
     if not wizard.get("dsn") or wizard.get("data_root"):
         raise UninstallRefusal(
@@ -900,7 +901,8 @@ def _unregister(
 def _unregister_locked(
     names: Sequence[str], project_root: Path, config_path: Path, dsn: str | None = None,
 ) -> str | None:
-    from recall.wizard.wiring import _write_private_configuration, _written_by_this_project, registered_server_dsn
+    from recall.wizard.client_config import _write_private_configuration
+    from recall.wizard.wiring_ownership import _written_by_this_project, registered_server_dsn
 
     try:
         original = config_path.read_text(encoding="utf-8")
@@ -983,26 +985,7 @@ def _unregister_locked(
     return None
 
 
-def _backup_path(config_path: Path) -> Path:
-    """A backup name that is never reused, so an earlier backup is never overwritten.
-
-    ⛔ The fixed `<name>.recall-backup` that `register_local_scope` writes is the copy of the file
-    from BEFORE recall was ever registered. Reusing that name here destroyed it, at the exact moment
-    somebody undoing an install would want it. The counter, rather than a timestamp alone, is
-    because two uninstalls inside the same second are a thing that happens in tests and in scripts.
-    """
-    import time
-
-    stamp = int(time.time())
-    for suffix in range(64):
-        tail = f".recall-backup-{stamp}" + (f".{suffix}" if suffix else "")
-        candidate = config_path.with_name(config_path.name + tail)
-        if not candidate.exists():
-            return candidate
-    return config_path.with_name(f"{config_path.name}.recall-backup-{stamp}.last")
-
-
 def _default_claude_config() -> Path:
-    from recall.wizard.wiring import claude_config_path
+    from recall.wizard.client_config import claude_config_path
 
     return claude_config_path()

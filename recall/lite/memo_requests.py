@@ -26,13 +26,14 @@ import os
 import re
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from recall.atomic_write import _flush_directory, atomic_write_bytes
 from recall.confinement import within
 from recall.document import parse_document
+from recall.records_files import _is_junction
 from recall.frontmatter import supersedes_key, supersedes_targets
 from recall.supersession import reference_path_key
 
@@ -240,7 +241,7 @@ def _target_conflict(
     if path.is_symlink() or not path.is_file():
         return _conflict("target_missing", "the replacement target is not an existing memo")
     if "/" not in reference_path_key(name) and folder != path.parent:
-        from recall.index import candidate_files
+        from recall.index_discovery import candidate_files
         from recall.supersession import resolve_reference
 
         files = [item.relative_to(path.parent).as_posix() for item in candidate_files(path.parent)]
@@ -584,3 +585,114 @@ def write_memo(
         result["receipt"] = {"revision": _indexed_revision(data), "supersedes": supersedes,
                              "write_state": "written", "replayed": replayed}
     return result
+
+
+LEDGER_NAME = ".recall-authors.json"
+
+
+def is_assistant_memo(source: str) -> bool:
+    """Whether `source` is an absolute `<memo id>.md` whose folder holds an authorship ledger."""
+    path = Path(source)
+    if not path.is_absolute() or path.suffix != ".md" or not MEMO_ID.fullmatch(path.stem):
+        return False
+    ledger = path.parent / LEDGER_NAME
+    return ledger.is_file() and not ledger.is_symlink()
+
+
+def _journal_ledgers(root: Path) -> list[Path]:
+    """Assistant ledgers under the owned root, without following directory or file links."""
+    found: list[Path] = []
+    pending = [root]
+    while pending:
+        with os.scandir(pending.pop()) as listing:
+            for entry in listing:
+                if entry.is_symlink():
+                    if entry.name == LEDGER_NAME:
+                        load_ledger(Path(entry.path))
+                    continue
+                path = Path(entry.path)
+                if entry.is_dir(follow_symlinks=False):
+                    if not _is_junction(entry):
+                        pending.append(path)
+                elif entry.name == LEDGER_NAME and entry.is_file(follow_symlinks=False):
+                    found.append(path)
+    return sorted(found)
+
+
+def restore_memo_requests(previous: Mapping[Path, dict[str, Any]]) -> None:
+    """Restore every journal in a cancellation batch, including after a later save failed."""
+    failure: Exception | None = None
+    for ledger_path, entries in reversed(list(previous.items())):
+        try:
+            restore_requests(ledger_path, entries)
+        except Exception as exc:  # BROAD-CATCH: cleanup-only  # attempt every changed ledger before raising
+            if failure is None:
+                failure = exc
+    if failure is not None:
+        raise failure
+
+
+def cancel_memo_requests(
+    source: str | Path, *, index_roots: Sequence[str | Path] | str | Path | None = None,
+) -> dict[Path, dict[str, Any]]:
+    """Cancel a memo's requests and same-root correction identities, preserving rollback data.
+
+    The caller owns the roots and holds its store's write lane. Without explicit roots only
+    the source's own ledger is touched, preserving the sources-only cleanup contract.
+    """
+    path = Path(source)
+    configured = [index_roots] if isinstance(index_roots, (str, Path)) else index_roots or ()
+    roots = list(dict.fromkeys(Path(root).resolve() for root in configured))
+    for root in roots:
+        located = within(root, path)
+        if located is None:
+            raise ValueError("memo source is outside its index root")
+        path = located
+    if roots and path.suffix == ".md" and MEMO_ID.fullmatch(path.stem):
+        # Validate the owned journal before classification can hide a linked or malformed one.
+        load_ledger(path.parent / LEDGER_NAME)
+    if not is_assistant_memo(str(path)):
+        return {}
+    ledgers: dict[Path, list[Path]] = {}
+    for root in roots:
+        for ledger_path in _journal_ledgers(root):
+            ledgers.setdefault(ledger_path, []).append(root)
+    if not roots:
+        ledgers[path.parent / LEDGER_NAME] = []
+    previous: dict[Path, dict[str, Any]] = {}
+    try:
+        for ledger_path, boundaries in sorted(ledgers.items()):
+            entries = cancel_requests(
+                ledger_path, path.stem, target=path if roots else None, index_roots=boundaries,
+            )
+            if entries:
+                previous[ledger_path] = entries
+    except BaseException:
+        restore_memo_requests(previous)
+        raise
+    return previous
+
+
+def forget_memo_requests(
+    sources: Iterable[str], *, index_roots: Mapping[str, Sequence[str | Path] | str | Path] | None = None,
+) -> int:
+    """Erase journal hashes for store-owned sources and their same-root corrections.
+
+    Roots are keyed by exact erased source and supplied by the caller's store metadata.
+    A missing root retains local cancellation. Every successful save is rolled back if a
+    later source cannot be cancelled. Returns the number of changed journal entries.
+    """
+    previous: dict[Path, dict[str, Any]] = {}
+    try:
+        for source in dict.fromkeys(sources):
+            changed = cancel_memo_requests(
+                source, index_roots=None if index_roots is None else index_roots.get(source),
+            )
+            for ledger_path, entries in changed.items():
+                original = previous.setdefault(ledger_path, {})
+                for key, entry in entries.items():
+                    original.setdefault(key, entry)
+    except BaseException:
+        restore_memo_requests(previous)
+        raise
+    return sum(len(entries) for entries in previous.values())

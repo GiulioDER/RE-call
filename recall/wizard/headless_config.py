@@ -255,7 +255,7 @@ def _refuse_unusable_project_root(raw: dict[str, Any]) -> None:
             )
         # For the same reason: a `.env` there that still turns the removed entailment judge on is
         # refused by `write_project_files` too, but only after the whole build.
-        from recall.setup import _removed_entailment_problem
+        from recall.setup_files import _removed_entailment_problem
 
         problem = _removed_entailment_problem(candidate / ".env")
         if problem is not None:

@@ -113,7 +113,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import HOOK_CONFIG_NAME, project_config_home
+from .config import HOOK_CONFIG_NAME, project_config_home
 from .command_parsing import (  # re-exported: moved verbatim, same objects
     _ASSIGNMENT as _ASSIGNMENT,
     _ATOM as _ATOM,

@@ -14,11 +14,15 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
-from recall.calibration_v2 import CalibrationError
+from recall.calibration_admin_types import (
+    CalibrationAdmin as CalibrationAdmin,
+    CalibrationAdminRefused as CalibrationAdminRefused,
+    CalibrationExport as CalibrationExport,
+    CalibrationListing as CalibrationListing,
+)
 from recall.observability import get_logger
 
 if TYPE_CHECKING:
@@ -28,38 +32,6 @@ if TYPE_CHECKING:
     from recall.store import PgVectorStore
 
 _log = get_logger("calibration_admin")
-
-
-class CalibrationAdminRefused(CalibrationError):
-    """The store selection was refused before reading any calibration records."""
-
-
-@dataclass(frozen=True)
-class CalibrationListing:
-    """Every calibration of the tenant, newest first, with `CalibrationRepository.list_records`' keys."""
-
-    records: list[dict[str, Any]]
-    #: Stored rows that do not verify and were left out, one sentence each.
-    problems: list[str] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class CalibrationExport:
-    path: Path
-    #: What an operator must know about this bundle when it is not a full one.
-    note: str | None = None
-
-
-class CalibrationAdmin(Protocol):
-    def list_records(self) -> CalibrationListing: ...
-
-    def show_record(self, calibration_id: str) -> dict[str, Any]: ...
-
-    def export(self, calibration_id: str, path: str | Path) -> CalibrationExport: ...
-
-    def status(self) -> dict[str, object]:
-        """The calibration bound to what the tenant serves now, as `recall_calibration_status` reports it."""
-        ...
 
 
 class PostgresCalibrationAdmin:

@@ -105,7 +105,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from . import LITE_DSN_PREFIX, claude_config_home, load_config, project_config_home
+from .config import LITE_DSN_PREFIX, claude_config_home, load_config, project_config_home
 
 #: The four hub and sub-index files. They are pointers to memos rather than memos, they repeat
 #: every memo's hook line, and in the first prototype they out-scored the memos they point at.

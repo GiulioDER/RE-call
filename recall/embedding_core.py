@@ -11,10 +11,9 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
-import os
 import random
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -658,60 +657,6 @@ def profile_lineage_mismatch(
     if profile_fingerprint and embedding_profile(embedder).fingerprint() != profile_fingerprint:
         return f"embedder profile {profile_id!r} does not match the recorded profile fingerprint"
     return None
-
-
-def resolve_registered_embedder(
-    profile_id: str,
-    env: Mapping[str, str] | None = None,
-    *,
-    shadow: bool = False,
-) -> Embedder:
-    """Build one registered profile from its operator supplied artifact settings.
-
-    The registry owns the profile identity and the profile class owns artifact construction. This
-    small environment adapter is shared by the CLI and MCP boundaries so a profile cannot resolve
-    differently merely because the caller is local or remote. Shadow builds may use the explicitly
-    mapped shadow artifact variables, while retaining the same profile ID and context policy.
-    """
-    from recall.embedding_registry import registered_profile, registered_profile_ids
-
-    values = dict(os.environ if env is None else env)
-    if shadow:
-        for source, target in (
-            ("RECALL_SHADOW_MODEL_CACHE", "RECALL_MODEL_CACHE"),
-            ("RECALL_SHADOW_MODEL_SHA256", "RECALL_MODEL_SHA256"),
-            ("RECALL_SHADOW_QWEN_MODEL_PATH", "RECALL_QWEN_MODEL_PATH"),
-        ):
-            if source in values:
-                values[target] = values[source]
-    try:
-        entry = registered_profile(profile_id)
-    except ValueError:
-        raise ValueError(
-            f"unknown RECALL_EMBED_PROFILE: {profile_id!r} "
-            f"(registered: {', '.join(registered_profile_ids())})"
-        ) from None
-    if entry.rejected:
-        record = entry.rejection
-        assert record is not None
-        _log.warning(
-            "embedding profile %s was REJECTED on %s (%s) and is being loaded anyway; "
-            "the measured reason was %s",
-            entry.profile_id,
-            record.decided_on,
-            record.reason,
-            ", ".join(f"{key}={value}" for key, value in record.measurements),
-        )
-    artifact_digest = values.get("RECALL_MODEL_SHA256", "")
-    artifact_path = values.get(entry.artifact_path_env, "")
-    if entry.hosted:
-        return entry.build(api_key=values.get(entry.api_key_env) or None, env=values)
-    if not artifact_path or not artifact_digest:
-        raise ValueError(
-            f"profile {profile_id!r} requires {entry.artifact_path_env} and "
-            "RECALL_MODEL_SHA256"
-        )
-    return entry.build(artifact_path=artifact_path, artifact_digest=artifact_digest, env=values)
 
 
 def embed_query(embedder: Embedder, text: str) -> list[float]:

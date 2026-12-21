@@ -50,7 +50,7 @@ def test_num002_the_relay_budget_counts_from_hook_start(monkeypatch: pytest.Monk
     late (after a slow start, or after the general knowledge pass) ran past the client's 5 s
     timeout, and a killed hook writes no cooldown. Production line: the deadline in `relay.search`.
     """
-    monkeypatch.setattr(recall_hooks, "HOOK_STARTED", time.monotonic() - 4.0, raising=False)
+    monkeypatch.setattr("recall_hooks.invocation.HOOK_STARTED", time.monotonic() - 4.0)
     seen: list[float] = []
 
     def fake_ensure(_session: str, _config: Any, _options: Any, deadline: float | None = None) -> Any:

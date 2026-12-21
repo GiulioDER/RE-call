@@ -67,19 +67,21 @@ from recall.fact_current_replay import (
     project_key,
     resolve_key,
 )
-from recall.fact_ledger import (
+from recall.fact_ledger_records import (
     CREATED_AT_COLUMN,
     FACT_LEDGER_TABLE,
     LEDGER_COLUMNS,
-    TenantConnections,
     _event_from_row,
-    connect_tenant,
     decode_ledger_row,
+)
+from recall.fact_ledger_local import _immediate_transaction
+from recall.fact_pg import (
+    TenantConnections,
+    connect_tenant,
     fact_current_lock,
     lock_fact_keys,
     wait_for_xact_lock,
 )
-from recall.fact_ledger_local import _immediate_transaction
 from recall.fact_projection import _EARLIEST, _LATEST
 from recall.observability import get_logger
 from recall.provenance_controller import (

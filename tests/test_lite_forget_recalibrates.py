@@ -182,7 +182,8 @@ def test_an_erasure_queued_behind_an_ordinary_refit_builds_its_own_rescue_root(
 ) -> None:
     """F7. Red: red_proofs.toml#lite-upkeep-coalesces-other-settings."""
     from recall.lite import calibration
-    from recall.lite.calibration import schedule_refit, schedule_upkeep
+    from recall.lite.calibration import schedule_refit
+    from recall.lite.upkeep import schedule_upkeep
     from recall.trust import trusted_search
     from recall.memory_lifecycle import defer_lite_erasure_upkeep
     from tests.test_lite_atomic_rescue import QUERY, _certified as _rescue_store, _env, _in_force
@@ -356,7 +357,9 @@ def test_refit_failure_logs_only_exception_type(
 
     store = _store(tmp_path, 48)
     monkeypatch.setattr(calibration, "auto_calibrate", fail)
-    schedule = calibration.schedule_refit if job == "refit" else calibration.schedule_upkeep
+    from recall.lite.upkeep import schedule_upkeep
+
+    schedule = calibration.schedule_refit if job == "refit" else schedule_upkeep
     schedule(store, ContentWordEmbedder(), env={})
     wait_for_refit(store, timeout=60)
     assert "RuntimeError" in caplog.text

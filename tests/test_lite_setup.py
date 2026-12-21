@@ -164,7 +164,6 @@ def test_a_mode_set_in_the_shell_is_registered_as_it_is(tmp_path: Path, monkeypa
 def test_lite_claude_registration_respects_git_visibility(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, private: bool,
 ) -> None:
-    from recall import codex
     from recall.wizard.wiring import ServerBlock, register_local_scope
 
     (tmp_path / ".git").mkdir()
@@ -179,7 +178,7 @@ def test_lite_claude_registration_respects_git_visibility(
         assert args[0] == "check-ignore"
         return 0 if private or args[-1] == target.name else 1
 
-    monkeypatch.setattr(codex, "_git", git_status)
+    monkeypatch.setattr("recall.wizard.client_config._git", git_status)
     result = register_local_scope(
         (ServerBlock(name="fixture", tenant="fixture", env={}, rationale="test"),),
         project_root=tmp_path, config_path=target,

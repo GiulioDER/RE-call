@@ -92,7 +92,7 @@ def _registered_env(
             project_keys=(str(tmp_path),), config_path=tmp_path / "client.json",
         )
 
-    monkeypatch.setattr(wiring, "register_local_scope", _capture)
+    monkeypatch.setattr("recall.wizard.client_config.register_local_scope", _capture)
     printed: list[str] = []
     menu: dict[str, str] = {}
 

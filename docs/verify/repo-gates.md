@@ -34,6 +34,15 @@ were captured on December 20, 2026 UTC. The capture ran `python tools/architectu
 against a temporary package using the checkout's facade and layer policy. It records
 the exit status and diagnostic for each import spelling and control.
 
+Run the runtime import cycle regression with:
+
+```bash
+python -m pytest -q tests/test_architecture_layers.py::test_ci_refuses_function_local_import_cycles
+```
+
+The regression accepts a type-only back edge, then verifies that the CI entry point rejects the
+same dependency inside a function.
+
 ## Gotchas
 
 - `python scripts/check_public_tree.py` needs the private deny list (`RECALL_PUBLIC_TREE_DENYLIST`), so it is not in the block.

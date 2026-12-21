@@ -24,17 +24,22 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Any
 
-from recall.setup import HardwareProbe, probe_hardware
+from recall import setup_choices
+from recall.setup_choices import HardwareProbe
 from recall.setup_choices import (
     COMFORTABLE_RAM_BYTES as COMFORTABLE_RAM_BYTES,
     RAM_REPORTING_SLACK_BYTES as RAM_REPORTING_SLACK_BYTES,
     heavy_local_models_are_feasible as heavy_local_models_are_feasible,
 )
 from recall.wizard.stack import _no_current_directory_search
+from recall.embedding_providers.local import default_fastembed_cache_dir
 
 #: The bound on the Docker daemon probe. Preflight is allowed to be wrong about Docker; it is not
 #: allowed to hang, so a timeout reads as "not running" rather than as an error. Twenty seconds is
@@ -288,6 +293,68 @@ def probe_store_python() -> bool:
     except Exception:  # BROAD-CATCH: fail-open
         return False
     return any(marker in executable for marker in _STORE_PYTHON_MARKERS)
+
+
+def _probe_gpu() -> str | None:
+    try:
+        import torch
+    except Exception:  # BROAD-CATCH: fail-open
+        torch = None
+    if torch is not None:
+        try:
+            if torch.cuda.is_available():
+                return str(torch.cuda.get_device_name(0))
+        except Exception:  # BROAD-CATCH: fail-open
+            pass
+        try:
+            if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+                return "apple mps"
+        except Exception:  # BROAD-CATCH: fail-open
+            pass
+    if shutil.which("nvidia-smi"):
+        return "nvidia-smi"
+    return None
+
+
+def _probe_internet(url: str = "https://pypi.org", timeout: float = 2.0) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout):  # noqa: S310 - install-time probe
+            return True
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return False
+
+
+def _probe_total_ram() -> int | None:
+    """Total physical memory, `None` when it cannot be read. Never raises."""
+    try:
+        return probe_ram()[0]
+    except Exception:  # BROAD-CATCH: fail-open
+        return None
+
+
+def probe_hardware(path: Path | None = None) -> HardwareProbe:
+    root = path or Path.cwd()
+    free_bytes = shutil.disk_usage(root).free
+    fastembed_available = setup_choices.module_available("fastembed")
+    fastembed_free_bytes = None
+    if fastembed_available:
+        try:
+            cache = (default_fastembed_cache_dir() or Path(gettempdir())).resolve()
+            while not cache.exists() and cache != cache.parent:
+                cache = cache.parent
+            fastembed_free_bytes = shutil.disk_usage(cache).free
+        except (OSError, RuntimeError):
+            fastembed_free_bytes = 0
+    return HardwareProbe(
+        cpu_count=os.cpu_count(),
+        gpu=_probe_gpu(),
+        free_bytes=free_bytes,
+        internet=_probe_internet(),
+        fastembed_available=fastembed_available,
+        sentence_transformers_available=setup_choices.module_available("sentence_transformers"),
+        total_ram_bytes=_probe_total_ram(),
+        fastembed_free_bytes=fastembed_free_bytes,
+    )
 
 
 def probe_system(path: Path | None = None) -> SystemProbe:

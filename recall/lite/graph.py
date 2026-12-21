@@ -117,7 +117,7 @@ def clear_graph(conn: sqlite3.Connection) -> None:
 
 def build_graph(chunks: Sequence[Chunk], *, tenant: str, corpus_fingerprint: str) -> SemanticGraphProjection:
     """The graph of `chunks`, the corpus whose fingerprint is `corpus_fingerprint`."""
-    from recall.lite.store import generation_id_for
+    from recall.lite.calibration_serving import generation_id_for
 
     return build_semantic_graph(
         chunks, tenant_id=tenant, generation_id=generation_id_for(corpus_fingerprint), corpus_fingerprint=corpus_fingerprint,

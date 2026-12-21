@@ -353,14 +353,14 @@ class CalibrationRepository:
         recorded pipeline identity.
         """
         from recall.calibration_sampling import measure_top_cosines
-        from recall.generation_store import GenerationStore
+        from recall.generation_reader import GenerationReader
 
         with self._connect() as conn:
             lineage = self._generation(conn, generation_id)
         pipeline = PipelineIdentity.from_dict(lineage.pipeline_identity)
         _require_runtime_embedder(pipeline, embedder)
 
-        store = GenerationStore(self.dsn, embedder.dim, tenant=self.tenant_id)
+        store = GenerationReader(self.dsn, embedder.dim, tenant=self.tenant_id)
         try:
             store.check_schema()
             with store.pin_generation(generation_id):
@@ -588,7 +588,7 @@ class CalibrationRepository:
         are decided before this line. A carried calibration is not measured, as on lite, so it reads
         as unmeasured and provisional until the next fit.
         """
-        from recall.generation_store import GenerationStore
+        from recall.generation_reader import GenerationReader
         from recall.calibration_near_miss import fit_coverage
         from recall.support import COVERAGE_EVENT
 
@@ -602,7 +602,7 @@ class CalibrationRepository:
                         (self.tenant_id, artifact.generation_id),
                     ).fetchall()
                 ]
-            store = GenerationStore(self.dsn, embedder.dim, tenant=self.tenant_id)
+            store = GenerationReader(self.dsn, embedder.dim, tenant=self.tenant_id)
             try:
                 with store.pin_generation(artifact.generation_id):
                     report = fit_coverage(

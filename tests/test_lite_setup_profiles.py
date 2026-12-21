@@ -88,7 +88,6 @@ class OfflineFastEmbed(HashingEmbedder):
 def test_dotenv_profile_reaches_registered_server(tmp_path, monkeypatch):
     import recall.embeddings as embeddings
     import recall.embedding_registry as registry
-    import recall.wizard.wiring as wiring
     import recall.model_factories as factories
     from recall.model_factories import make_embedder
 
@@ -119,7 +118,7 @@ def test_dotenv_profile_reaches_registered_server(tmp_path, monkeypatch):
     (model / "weights").write_bytes(b"offline provider fixture")
     config = root / "client.json"
     config.write_text(json.dumps({"projects": {}}))
-    monkeypatch.setattr(wiring, "claude_config_path", lambda: config)
+    monkeypatch.setattr("recall.wizard.client_config.claude_config_path", lambda: config)
     (root / ".env").write_text(
         f"RECALL_EMBED_PROFILE=bge-base-symmetric-v1\nRECALL_MODEL_CACHE={model}\nRECALL_MODEL_SHA256={'0' * 64}\n"
     )
@@ -321,7 +320,6 @@ def test_direct_hosted_alias_refuses_unreproducible_registration(
     import recall.embeddings as embeddings
     import recall.embedding_registry as registry
     import recall.multimodal as multimodal
-    import recall.wizard.wiring as wiring
 
     class OfflineHosted(HashingEmbedder):
         def __init__(self, *, identity, **kwargs):
@@ -338,7 +336,7 @@ def test_direct_hosted_alias_refuses_unreproducible_registration(
     _write_memos(root / "notes", 6)
     config = root / "client.json"
     config.write_text(json.dumps({"projects": {}}))
-    monkeypatch.setattr(wiring, "claude_config_path", lambda: config)
+    monkeypatch.setattr("recall.wizard.client_config.claude_config_path", lambda: config)
     monkeypatch.chdir(root)
     model = embeddings.resolve_embedder(alias)
     assert model.profile.profile_id == profile_id and not os.environ.get("RECALL_EMBED_PROFILE"), (
@@ -423,7 +421,6 @@ def test_legacy_hosted_dotenv_alias_refuses_before_writes(tmp_path, monkeypatch,
     and index-only CLI are controls; automatic registration must refuse safely.
     """
     import recall.embeddings as embeddings
-    import recall.wizard.wiring as wiring
     from recall.model_factories import make_embedder
 
     class OfflineCompat(HashingEmbedder):
@@ -445,7 +442,7 @@ def test_legacy_hosted_dotenv_alias_refuses_before_writes(tmp_path, monkeypatch,
     _write_memos(root / "notes", 6)
     config = root / "client.json"
     config.write_text(json.dumps({"projects": {}}))
-    monkeypatch.setattr(wiring, "claude_config_path", lambda: config)
+    monkeypatch.setattr("recall.wizard.client_config.claude_config_path", lambda: config)
     (root / ".env").write_text(
         "OPENROUTER_API_KEY=offline-provider-fixture\nRECALL_EMBED_DIMENSIONS=512\n"
     )

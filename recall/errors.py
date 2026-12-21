@@ -25,3 +25,7 @@ class IdempotencyConflict(ValueError, RecallError):
 
 class DatabaseUnavailable(RuntimeError, RecallError):
     """A corpus database read failed; the message says what to check."""
+
+
+class LiteStoreError(RecallError, ValueError):
+    """The lite store refused an operation; the message says why."""

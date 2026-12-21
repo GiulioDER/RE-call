@@ -21,12 +21,18 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from recall.dashboard.event_rows import (
+    SEARCH_EVENTS as SEARCH_EVENTS,
+    USE_REPORT_EVENT as USE_REPORT_EVENT,
+    _search_outcome as _search_outcome,
+    _summarise as _summarise,
+    stale_row as stale_row,
+)
 from recall.db_constants import TENANT_GUC
 from recall.errors import DatabaseUnavailable as DatabaseUnavailable
 from recall.stale_reports import MAX_STALE_REPORTS as MAX_STALE_REPORTS
-from recall.stale_reports import STALE_REPORT_EVENT, STALE_REPORT_FIELDS
+from recall.stale_reports import STALE_REPORT_EVENT
 
-SEARCH_EVENTS = ("search_decision", "search_refusal")
 STATEMENT_TIMEOUT_MS = 15_000
 
 
@@ -181,41 +187,6 @@ def lifecycle_events(db: DashboardDB, tenant: str, limit: int = 100) -> list[dic
     return [dict(zip(keys, row, strict=True)) for row in rows]
 
 
-def _search_outcome(payload: dict[str, Any], event_type: str) -> Any:
-    return payload.get("outcome") or (
-        "refused" if event_type == "search_refusal" else "abstained" if payload.get("abstained") else "answered"
-    )
-
-
-def _summarise(payload: Any, event_type: str = "search_decision") -> dict[str, Any]:
-    payload = payload if isinstance(payload, dict) else {}
-    hits = payload.get("hits") if isinstance(payload.get("hits"), list) else []
-    outcome = _search_outcome(payload, event_type)
-    return {
-        "query": str(payload.get("query", "")),
-        "outcome": outcome,
-        "abstained": outcome == "abstained",
-        "reason": payload.get("reason"),
-        "trust_state": payload.get("trust_state"),
-        "failure_code": payload.get("failure_code"),
-        "verdict_counts": payload.get("verdict_counts") if isinstance(payload.get("verdict_counts"), dict) else {},
-        "hits": [
-            {
-                "source": h.get("source"),
-                "verdict": h.get("verdict"),
-                "confidence": h.get("confidence"),
-                "cosine": h.get("cosine"),
-                "superseded_by": h.get("superseded_by"),
-                "ord": h.get("ord"),
-            }
-            for h in hits
-            if isinstance(h, dict)
-        ],
-        "k": payload.get("k"),
-        "stage_ms": (payload.get("diagnostics") or {}).get("stage_ms") if isinstance(payload.get("diagnostics"), dict) else None,
-    }
-
-
 def searches(db: DashboardDB, tenant: str, limit: int = 100, contains: str = "") -> list[dict[str, Any]]:
     """Recorded searches, newest first, optionally only those whose query contains `contains`."""
     if db.lite:
@@ -262,8 +233,6 @@ def search(db: DashboardDB, tenant: str, event_id: str) -> dict[str, Any] | None
     return {"event_id": event_id, "event": event_type, "actor": actor, "generation": generation, "created_at": created,
             **_summarise(payload, event_type)}
 
-
-USE_REPORT_EVENT = "use_report"
 
 # One row per (search, memory): a memory with three chunks in one result was retrieved once, at
 # the rank of its best chunk. The rank is the hit's place in the recorded list, from 1.
@@ -413,12 +382,6 @@ def top_sources(db: DashboardDB, tenant: str, generation: str, limit: int = 40) 
             (tenant, generation, limit),
         ).fetchall()
     return [{"source": s, "chunks": n, "indexed_at": t} for s, n, t in rows]
-
-
-def stale_row(event_id: Any, tenant: Any, payload: Any, created: Any) -> dict[str, Any]:
-    """One `stale_report` row as the review queue reads it: the payload's fields, and where it came from."""
-    payload = payload if isinstance(payload, dict) else {}
-    return {"event_id": event_id, "tenant": tenant, "created_at": created, **{key: payload.get(key) for key in STALE_REPORT_FIELDS}}
 
 
 def stale_reports(db: DashboardDB, tenants: tuple[str, ...], limit: int = MAX_STALE_REPORTS) -> list[dict[str, Any]]:

@@ -29,7 +29,7 @@ from select import select
 from collections.abc import Iterator
 from typing import Any, Callable, Mapping, Protocol, TypedDict, cast
 
-from . import claude_config_home, load_config
+from .config import claude_config_home, load_config
 
 STATE_DIR_NAME = "recall-hook-relays"
 STATE_PREFIX = "relay-"
@@ -44,7 +44,7 @@ RELAY_STATEMENT_TIMEOUT_SECONDS = 3.0
 START_TIMEOUT_SECONDS = 4.0
 STOP_WAIT_SECONDS = 6.0
 SEARCH_BUDGET_SECONDS = 4.5
-#: The whole hook's budget, counted from `recall_hooks.HOOK_STARTED` (owner decision, 2026-11-04):
+#: The whole hook's budget, counted from `invocation.HOOK_STARTED` (owner decision, 2026-11-04):
 #: the client's 5 s timeout counts from process start, and interpreter start (about 0.3 s) comes
 #: before `main` stamps it, so a search must end by this mark however late it began.
 HOOK_BUDGET_SECONDS = 4.2
@@ -539,13 +539,13 @@ def search(
     if not session_id:
         raise RelayUnavailable("client supplied no session id")
     last_error: Exception | None = None
-    import recall_hooks
+    from . import invocation
 
-    from .write_time import stated_scope
+    from .legacy_search import stated_scope
 
     deadline = time.monotonic() + SEARCH_BUDGET_SECONDS
-    if recall_hooks.HOOK_STARTED is not None:
-        deadline = min(deadline, recall_hooks.HOOK_STARTED + HOOK_BUDGET_SECONDS)
+    if invocation.HOOK_STARTED is not None:
+        deadline = min(deadline, invocation.HOOK_STARTED + HOOK_BUDGET_SECONDS)
     for _ in range(2):
         if time.monotonic() >= deadline:
             break
@@ -580,7 +580,7 @@ def search(
 def _max_query_chars() -> int:
     """Read the protocol limit without importing the hook module at relay import time."""
 
-    from .write_time import MAX_QUERY_CHARS
+    from .legacy_search import MAX_QUERY_CHARS
 
     return MAX_QUERY_CHARS
 
@@ -692,7 +692,7 @@ def _handle_request(
         )
     try:
         # The client bounds this too. Keeping the child bound makes direct protocol callers safe.
-        from .write_time import MAX_QUERY_CHARS, _search_connection
+        from .legacy_search import MAX_QUERY_CHARS, _search_connection
 
         hits = _search_connection(connection, str(request.get("query", ""))[:MAX_QUERY_CHARS], config, options)
         return {"status": "ok", "hits": hits}, connection, next_connect, False, True
@@ -787,7 +787,7 @@ def _startup_state(
     config = load_config()
     if not config.get("dsn"):
         return None
-    from .write_time import settings
+    from .legacy_search import settings
 
     options = settings(config)
     # These non-secret query settings were approved by the parent. Callers may supply
@@ -853,7 +853,7 @@ def _serve(state_path_value: Path, expected_token_digest: str | None = None) -> 
     def connect() -> ConnectionLike:
         import psycopg
 
-        from .write_time import tenant_option
+        from .legacy_search import tenant_option
 
         return psycopg.connect(
             str(config["dsn"]),
