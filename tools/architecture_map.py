@@ -85,7 +85,6 @@ def _lazy_facade_edges(runtime: ImportGraph) -> Iterable[tuple[str, str]]:
 class LayerPolicy:
     ranks: dict[str, float]
     reviewed_imports: frozenset[tuple[str, str]]
-    unrestricted_importers: frozenset[str]
     unlayered_packages: tuple[str, ...]
 
 
@@ -104,7 +103,6 @@ def load_layer_policy(path: Path) -> LayerPolicy:
             (source, target)
             for source, target in (edge.split(" -> ") for edge in raw["reviewed_imports"])
         ),
-        unrestricted_importers=frozenset(raw["unrestricted_importers"]),
         unlayered_packages=tuple(raw["unlayered_packages"]),
     )
 
@@ -124,8 +122,6 @@ def layer_problems(
     for source, target in sorted(edges):
         if (source, target) in policy.reviewed_imports:
             problems.append(f"Reviewed upward import restored: {source} -> {target}")
-            continue
-        if source in policy.unrestricted_importers:
             continue
         source_rank = policy.ranks.get(source)
         target_rank = policy.ranks.get(target)

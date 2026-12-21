@@ -1,7 +1,6 @@
 # Layer assignments from the December 2026 architecture review, revised for PR #1909.
-# The facade can expose names from any layer. The Lite edition sits alongside the numbered
-# layers; its setup entry point is assigned with the other product surfaces.
-unrestricted_importers = ["recall"]
+# The facade is assigned to layer -1 and exposes names lazily.
+# Lite modules without a layer assignment sit alongside the numbered layers.
 unlayered_packages = ["recall.lite"]
 
 # Keep the reviewed imports forbidden even where a module was reassigned during the refactor.
@@ -113,6 +112,9 @@ reviewed_imports = [
     "recall.guards",
     "recall.identity_json",
     "recall.jsonb_values",
+    "recall.lite.refresh_state",
+    "recall.lite.store_schema",
+    "recall.lite.writer_lock",
     "recall.object_access",
     "recall.observability",
     "recall.offtopic_queries",
@@ -148,6 +150,9 @@ reviewed_imports = [
     "recall.dependency_invalidation",
     "recall.idempotency_receipts",
     "recall.index_lock",
+    "recall.lite.receipts",
+    "recall.lite.store_query",
+    "recall.lite.store_sources",
     "recall.manifest_types",
     "recall.migration",
     "recall.migrations",
@@ -334,6 +339,8 @@ reviewed_imports = [
     "recall.fact_retraction",
     "recall.fix_selection",
     "recall.lessons",
+    "recall.lite.facts",
+    "recall.lite.memo_requests",
     "recall.proof_obligations",
     "recall.proof_provider",
     "recall.provenance_card_hash",

@@ -34,6 +34,15 @@ were captured on December 20, 2026 UTC. The capture ran `python tools/architectu
 against a temporary package using the checkout's facade and layer policy. It records
 the exit status and diagnostic for each import spelling and control.
 
+Run the numbered layer regression with:
+
+```bash
+python -m pytest -q tests/test_architecture_layers.py::test_a_new_upward_import_is_rejected
+```
+
+The test checks upward imports from the facade, upward imports from an assigned Lite module,
+and upward imports into an assigned Lite module. It also checks the reverse directions pass.
+
 Run the runtime import cycle regression with:
 
 ```bash

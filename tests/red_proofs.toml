@@ -470,7 +470,12 @@ target = "tools/architecture_map.py"
 symbol = "layer_problems"
 find = "source_rank < target_rank:"
 replace = "source_rank > target_rank:"
-tests = ["tests/test_architecture_layers.py::test_a_new_upward_import_is_rejected"]
+tests = [
+    "tests/test_architecture_layers.py::test_a_new_upward_import_is_rejected[facade]",
+    "tests/test_architecture_layers.py::test_a_new_upward_import_is_rejected[lite-importer]",
+    "tests/test_architecture_layers.py::test_a_new_upward_import_is_rejected[lite-target]",
+    "tests/test_architecture_layers.py::test_a_new_upward_import_is_rejected[numbered]",
+]
 recorded = "2026-12-20"
 
 [[proof]]
