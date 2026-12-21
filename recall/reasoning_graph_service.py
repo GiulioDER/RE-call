@@ -2,51 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field as dataclass_field
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from recall.reasoning_contracts import SemanticGraphExpansionResult
 from recall.reasoning_expansion import validate_expansion_binding
 from recall.reasoning_proposals import ProviderFailure
-from recall.types import ScoredChunk, TrustedResult
+from recall.types import TrustedResult
 
 if TYPE_CHECKING:
-    from recall.reasoning import ReasoningRequest
-
-
-@dataclass(frozen=True)
-class SemanticGraphExpansionResult:
-    """The bounded result of one semantic graph expansion.
-
-    ``scored_candidates`` is populated only by the graph first serving adapter. Those candidates
-    are deliberately still untrusted: the adapter protects the direct prefix and assembles the
-    final context before the single trust evaluation at the retrieval boundary.
-    """
-
-    retrieval: TrustedResult
-    readiness: str
-    entities_inspected: int = 0
-    relations_inspected: int = 0
-    candidates_discovered: int = 0
-    candidates_rejected: int = 0
-    relation_seed_activations: Mapping[str, int] = dataclass_field(default_factory=dict)
-    relation_candidates_accepted: Mapping[str, int] = dataclass_field(default_factory=dict)
-    relation_new_trusted_evidence: Mapping[str, int] = dataclass_field(default_factory=dict)
-    diagnostics_encountered: int = 0
-    latency_ms: float = 0.0
-    #: Pairs of (rejection reason, event count) from relation and candidate admission.
-    #: A relation can be rejected before any candidate is discovered, so these are not counts
-    #: of unique candidates. The provider owns the reasons (for example "relation_non_authored"
-    #: or "missing_query_score"); the pairs are surfaced
-    #: verbatim as :attr:`ReasoningDiagnostics.graph_admission_rejections`.
-    admission_rejections: tuple[tuple[str, int], ...] = ()
-    #: Pairs of (reason, count) for a refusal of the WHOLE expansion, before any candidate is
-    #: discovered. Counted rather than made a bare flag so the shape matches
-    #: :attr:`admission_rejections` and a sweep can aggregate both the same way.
-    expansion_refusals: tuple[tuple[str, int], ...] = ()
-    gate_reason: str | None = None
-    policy_fingerprint: str | None = None
-    scored_candidates: tuple[ScoredChunk, ...] = ()
+    from recall.reasoning_contracts import ReasoningRequest
 
 
 def run_graph_expansion(

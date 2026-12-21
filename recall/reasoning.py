@@ -2,22 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field as dataclass_field
 from functools import partial
 import time
 import threading
 import weakref
 from datetime import datetime, timezone
-from typing import Any, Literal, Protocol
+from typing import Any
 
 from recall.evidence import (
-    ANSWER_PROFILES,
-    AnswerProfile,
     AnswerEnvelope,
     EvidenceBundle,
-    EvidencePolicy,
     EvidenceValidationError,
     build_evidence_bundle,
     ground_premise_correction,
@@ -31,10 +27,25 @@ from recall.evidence import (
     validate_answer,
     validate_premise_answer,
 )
+from recall.reasoning_contracts import (
+    GenerationSelection,
+    ProviderMetadataSource,
+    ReasoningAnswerProvider,
+    ReasoningGraphExpansionProvider,
+    ReasoningGraphProvider,
+    ReasoningPolicy,
+    ReasoningPolicyName,
+    ReasoningProposalProvider,
+    ReasoningProviderPorts,
+    ReasoningRequest,
+    ReasoningRetriever,
+    SemanticGraphExpansionResult,
+    _ReasoningRequestContext as _ReasoningRequestContext,
+)
 from recall.reasoning_graph import ReasoningGraphProjection
 from recall.reasoning_expansion import (
     ExpansionProposal,
-    ReasoningExpansionProvider,
+    ReasoningExpansionProvider as ReasoningExpansionProvider,
     ReasoningExpansionRetriever,
     RetrievalExpansionTrace,
     merge_trusted_results,
@@ -45,18 +56,13 @@ from recall.reasoning_expansion_service import (
     expansion_unavailable as _expansion_unavailable,
     run_model_expansion as _run_model_expansion,
 )
-from recall.reasoning_graph_service import (
-    SemanticGraphExpansionResult,
-    run_graph_expansion as _run_graph_expansion,
-)
+from recall.reasoning_graph_service import run_graph_expansion as _run_graph_expansion
 from recall.reasoning_planner import (
-    ReasoningBudget,
+    ReasoningBudget as ReasoningBudget,
     ReasoningBudgetUsage as ReasoningBudgetUsage,
     ReasoningPlan,
     plan_multi_hop_evidence,
 )
-from recall.observability import PerformanceTrace
-from recall.provider_metadata import ProviderMetadata
 from recall.reasoning_proposals import (
     InferenceProposal,
     ProposalProtocolReport,
@@ -82,145 +88,6 @@ from recall.reasoning_response import (
     ReasoningResponse,
     reasoning_response_from_dict,
 )
-
-ReasoningPolicyName = Literal[
-    "retrieval_only",
-    "evidence_assembly",
-    "proposal_assisted",
-    "review_required",
-]
-
-
-class ReasoningRetriever(Protocol):
-    def __call__(self, request: "ReasoningRequest") -> TrustedResult: ...
-
-
-class ReasoningGraphProvider(Protocol):
-    def __call__(
-        self, request: "ReasoningRequest", retrieval: TrustedResult
-    ) -> ReasoningGraphProjection: ...
-
-
-class ReasoningProposalProvider(Protocol):
-    def __call__(
-        self,
-        request: "ReasoningRequest",
-        graph: ReasoningGraphProjection,
-        retrieval: TrustedResult,
-    ) -> Sequence[InferenceProposal] | ProposalProtocolReport: ...
-
-
-class ReasoningGraphExpansionProvider(Protocol):
-    def __call__(
-        self, request: "ReasoningRequest", retrieval: TrustedResult
-    ) -> "SemanticGraphExpansionResult": ...
-
-
-ReasoningAnswerProvider = Callable[[str, str], str | dict[str, object] | AnswerEnvelope]
-
-
-class ProviderMetadataSource(Protocol):
-    """Optional provider hook for best effort reasoning execution metadata."""
-
-    def provider_metadata(self) -> ProviderMetadata: ...
-
-
-@dataclass(frozen=True)
-class GenerationSelection:
-    """Generation identity the reasoning run is allowed to use."""
-
-    generation_id: str | None = None
-    pipeline_fingerprint: str | None = None
-    corpus_fingerprint: str | None = None
-
-
-@dataclass(frozen=True)
-class ReasoningPolicy:
-    """Explicit policy for how far the public reasoning API may go.
-
-    `name` overrides two flags whatever the caller passed: `proposal_assisted` turns
-    `allow_proposal_guided_expansion` on, and `review_required` turns it and
-    `require_human_review_on_proposals` on. `require_certified_evidence` abstains with
-    `uncertified_evidence` unless the bundle is trusted. `allow_retrieval_expansion` runs the
-    bounded depth and model expansion. `graph_expansion` is `off` or `one_hop`.
-    """
-
-    name: ReasoningPolicyName = "evidence_assembly"
-    require_certified_evidence: bool = True
-    allow_proposal_guided_expansion: bool = False
-    allow_retrieval_expansion: bool = False
-    require_human_review_on_proposals: bool = False
-    graph_expansion: GraphExpansionMode = "off"
-
-    def __post_init__(self) -> None:
-        if self.name == "proposal_assisted" and not self.allow_proposal_guided_expansion:
-            object.__setattr__(self, "allow_proposal_guided_expansion", True)
-        if self.name == "review_required":
-            object.__setattr__(self, "allow_proposal_guided_expansion", True)
-            object.__setattr__(self, "require_human_review_on_proposals", True)
-        if self.graph_expansion not in {"off", "one_hop"}:
-            raise ValueError("graph_expansion must be 'off' or 'one_hop'")
-
-
-@dataclass(frozen=True)
-class ReasoningProviderPorts:
-    """Provider ports consumed by :func:`reason`."""
-
-    retriever: ReasoningRetriever
-    graph_provider: ReasoningGraphProvider | None = None
-    proposal_provider: ReasoningProposalProvider | None = None
-    expansion_provider: ReasoningExpansionProvider | None = None
-    expansion_retriever: ReasoningExpansionRetriever | None = None
-    graph_expansion_provider: ReasoningGraphExpansionProvider | None = None
-    answer_provider: ReasoningAnswerProvider | None = None
-
-
-@dataclass
-class _ReasoningRequestContext:
-    """Mutable execution state shared by providers during one reasoning request."""
-
-    query_vector: list[float] | None = None
-    performance: PerformanceTrace | None = None
-    #: Model calls spent by retrieval expansion; the planner counts them only when it runs.
-    expansion_model_calls: int = 0
-
-
-@dataclass
-class ReasoningRequest:
-    """Typed public request for one reasoning run."""
-
-    query: str
-    tenant_id: str
-    generation: GenerationSelection
-    providers: ReasoningProviderPorts
-    policy: ReasoningPolicy = ReasoningPolicy()
-    budget: ReasoningBudget = ReasoningBudget()
-    evidence_policy: EvidencePolicy = EvidencePolicy()
-    as_of: datetime | None = None
-    known_as_of: datetime | None = None
-    policy_scope: str | None = None
-    #: The answer prompt `_answer_from_evidence` renders: ``dated`` (the default since 2026-09-29,
-    #: `recall.evidence.DATED_READER_CONTRACT`), whose question date is ``as_of`` when the caller
-    #: pinned one and the moment of the call otherwise, or the ``plain`` opt-out.
-    answer_profile: AnswerProfile = "dated"
-    _context: _ReasoningRequestContext = dataclass_field(
-        default_factory=_ReasoningRequestContext,
-        repr=False,
-        compare=False,
-    )
-
-    @property
-    def generation_id(self) -> str | None:
-        return self.generation.generation_id
-
-    def __post_init__(self) -> None:
-        if self.answer_profile not in ANSWER_PROFILES:
-            raise ValueError(f"answer_profile must be one of {ANSWER_PROFILES}")
-        if self.policy.graph_expansion == "off" and self.budget.max_graph_hops != 0:
-            raise ValueError("graph_expansion='off' requires max_graph_hops=0")
-        if self.policy.graph_expansion == "one_hop" and self.budget.max_graph_hops != 1:
-            raise ValueError("graph_expansion='one_hop' requires max_graph_hops=1")
-
 
 def _answer_from_evidence(
     request: ReasoningRequest,

@@ -1,8 +1,7 @@
 """Execution boundary for bounded model assisted retrieval expansion.
 
-This module owns expansion provider calls and their fail open result shaping.  It deliberately
-does not import the public reasoning module at runtime.  The request type is a protocol input to
-the expansion ports, while request validation remains injected by the reasoning entry point.
+This module owns expansion provider calls and their fail open result shaping. The expansion
+ports use the shared request type, and the reasoning entry point supplies request validation.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ from recall.reasoning_proposals import ProviderFailure, ProviderFailureKind
 from recall.types import TrustedResult
 
 if TYPE_CHECKING:
-    from recall.reasoning import ReasoningRequest
+    from recall.reasoning_contracts import ReasoningRequest
 
 
 def expansion_failure(
