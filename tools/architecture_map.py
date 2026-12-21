@@ -85,7 +85,6 @@ def _lazy_facade_edges(runtime: ImportGraph) -> Iterable[tuple[str, str]]:
 class LayerPolicy:
     ranks: dict[str, float]
     reviewed_imports: frozenset[tuple[str, str]]
-    unlayered_packages: tuple[str, ...]
 
 
 def load_layer_policy(path: Path) -> LayerPolicy:
@@ -103,7 +102,6 @@ def load_layer_policy(path: Path) -> LayerPolicy:
             (source, target)
             for source, target in (edge.split(" -> ") for edge in raw["reviewed_imports"])
         ),
-        unlayered_packages=tuple(raw["unlayered_packages"]),
     )
 
 
@@ -114,10 +112,6 @@ def layer_problems(
     problems = [
         f"{module} has no architecture layer; fix: classify it in docs/architecture_layers.toml"
         for module in sorted(modules - policy.ranks.keys())
-        if not any(
-            module == prefix or module.startswith(prefix + ".")
-            for prefix in policy.unlayered_packages
-        )
     ]
     for source, target in sorted(edges):
         if (source, target) in policy.reviewed_imports:

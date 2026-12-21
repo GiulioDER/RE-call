@@ -203,8 +203,8 @@ def test_the_offline_generator_never_tokenizes_the_whole_corpus_in_one_list(
     frequency, so `word_tokens` only ever sees one text at a time and no list of every word
     occurrence in the corpus is built. Failure caught: `offtopic_subjects_absent_from` called
     `word_tokens(chunks)` over the whole corpus before `document_frequency` tokenized every chunk
-    again. Target: `recall.wizard.queryset.generate_offline`."""
-    import recall.wizard.queryset as queryset
+    again. Target: `recall.calibration_queryset.generate_offline`."""
+    import recall.calibration_queryset as queryset
 
     widths: list[int] = []
     real_tokens = queryset.word_tokens
