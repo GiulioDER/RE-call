@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import sys
 import tomllib
 from collections.abc import Iterable, Set
 from dataclasses import dataclass
+from importlib.util import resolve_name
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -38,6 +40,44 @@ def _build_graph(packages: tuple[str, ...], *, runtime_only: bool = False) -> Im
 
     # A persistent Grimp cache can retain modules removed from a checkout.
     return grimp.build_graph(*packages, cache_dir=None, exclude_type_checking_imports=runtime_only)
+
+
+def _facade_exports() -> tuple[dict[str, str], list[str]]:
+    path = REPOSITORY_ROOT / "recall" / "__init__.py"
+    lazy = public = None
+    for node in ast.parse(path.read_bytes(), filename=str(path)).body:
+        match node:
+            case ast.AnnAssign(target=ast.Name(id="_LAZY_EXPORTS"), value=ast.Dict() as value):
+                lazy = ast.literal_eval(value)
+            case ast.Assign(
+                targets=[ast.Name(id="__all__")],
+                value=ast.Call(func=ast.Name(id="sorted"), args=[ast.List() as value]),
+            ):
+                public = ast.literal_eval(value)
+    if lazy is None or public is None:
+        raise ValueError(f"Cannot read the lazy exports or __all__ from {path}")
+    return lazy, public
+
+
+def _lazy_facade_edges(runtime: ImportGraph) -> Iterable[tuple[str, str]]:
+    """Resolve named facade imports against the checkout without importing its package."""
+    lazy, public = _facade_exports()
+    for importer in runtime.find_modules_that_directly_import("recall"):
+        module_path = REPOSITORY_ROOT.joinpath(*importer.split("."))
+        path = module_path / "__init__.py" if module_path.is_dir() else module_path.with_suffix(".py")
+        package = importer if path.name == "__init__.py" else importer.rpartition(".")[0]
+        # Grimp has already left type-checking imports out of the runtime graph.
+        lines = {
+            entry["line_number"] for entry in runtime.get_import_details(importer=importer, imported="recall")
+        }
+        for node in ast.walk(ast.parse(path.read_bytes(), filename=str(path))):
+            if not isinstance(node, ast.ImportFrom) or node.lineno not in lines:
+                continue
+            if resolve_name("." * node.level + (node.module or ""), package) != "recall":
+                continue
+            for alias in node.names:
+                names = public if alias.name == "*" else [alias.name]
+                yield from ((importer, lazy[name]) for name in names if name in lazy)
 
 
 @dataclass(frozen=True)
@@ -214,11 +254,12 @@ def main() -> int:
     )
     args = parser.parse_args()
     runtime = _build_graph(ROOT_PACKAGES, runtime_only=True)
-    edges = (
+    edges = {
         (source, target)
         for source in runtime.modules
         for target in runtime.find_modules_directly_imported_by(source)
-    )
+    }
+    edges.update(_lazy_facade_edges(runtime))
     policy = load_layer_policy(REPOSITORY_ROOT / "docs" / "architecture_layers.toml")
     problems = layer_problems(runtime.modules, edges, policy)
     if problems:

@@ -15,6 +15,7 @@ packages. `scripts/check` rewrites it, and CI refuses a stale one. The import co
 the imports removed by the December 2026 review. The architecture check refuses upward runtime
 imports, restored reviewed imports, and modules without a layer assignment. Imports under
 `TYPE_CHECKING` are outside the layer check. The package facade can expose names from any layer.
+The check evaluates imports of lazy facade exports against the modules that define those names.
 Lite has its own internal structure, with its setup entry point in the product surface layer.
 
 `FEATURE_MAP.md` answers a different question: where each feature lives (its commands, MCP tools,

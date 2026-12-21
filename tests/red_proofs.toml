@@ -474,6 +474,16 @@ tests = ["tests/test_architecture_layers.py::test_a_new_upward_import_is_rejecte
 recorded = "2026-12-20"
 
 [[proof]]
+id = "architecture-layers-resolve-lazy-facade-imports"
+label = "the layer check drops dependencies introduced by lazy reexports"
+target = "tools/architecture_map.py"
+symbol = "main"
+find = "    edges.update(_lazy_facade_edges(runtime))"
+replace = "    edges.update(())"
+tests = ["tests/test_architecture_layers.py::test_lazy_calibration_status_import_is_rejected"]
+recorded = "2026-12-21"
+
+[[proof]]
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
 label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
