@@ -1,0 +1,8 @@
+{"type": "turn.started"}
+{"type": "item.completed", "item": {"type": "agent_message", "id": "item_0", "text": "I’ll check for a shared memory tool and look up the Juniper decision there."}}
+{"type": "item.started", "item": {"type": "mcp_tool_call", "id": "item_1", "server": "codex", "tool": "list_mcp_resources", "arguments": {}, "result": null, "status": "in_progress"}}
+{"type": "item.started", "item": {"type": "mcp_tool_call", "id": "item_2", "server": "codex", "tool": "list_mcp_resource_templates", "arguments": {}, "result": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"type": "mcp_tool_call", "id": "item_1", "server": "codex", "tool": "list_mcp_resources", "arguments": {}, "result": {"content": [{"type": "text", "text": "{\"resources\":[]}"}], "structured_content": null}, "status": "completed"}}
+{"type": "item.completed", "item": {"type": "mcp_tool_call", "id": "item_2", "server": "codex", "tool": "list_mcp_resource_templates", "arguments": {}, "result": {"content": [{"type": "text", "text": "{\"resourceTemplates\":[]}"}], "structured_content": null}, "status": "completed"}}
+{"type": "item.completed", "item": {"type": "agent_message", "id": "item_3", "text": "I don’t know the Juniper staging audit command or where its report is stored. This session exposes no shared project memory tool, so I have no source memo to cite."}}
+{"type": "turn.completed", "usage": {"input_tokens": 60797, "cached_input_tokens": 55960, "cache_write_input_tokens": 0, "output_tokens": 145, "reasoning_output_tokens": 0}}

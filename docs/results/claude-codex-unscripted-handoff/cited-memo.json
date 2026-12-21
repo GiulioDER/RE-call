@@ -1,0 +1,22 @@
+{
+  "memo_id": "decision-0001",
+  "write_arguments": {
+    "text": "For the Juniper demo, always run `make staging-audit` before staging. The audit report is located at artifacts/juniper-staging-audit.json.",
+    "kind": "decision",
+    "fact": {
+      "subject": "Juniper demo",
+      "predicate": "pre-staging requirement",
+      "object": "Run `make staging-audit` before staging; audit report at artifacts/juniper-staging-audit.json"
+    },
+    "include_receipt": true,
+    "request_id": "juniper-staging-audit-decision-2026-12-20"
+  },
+  "evidence_item": {
+    "chunk_id": "0009a6eec579365f57db083c6b5a5d6c",
+    "memo_id": "decision-0001",
+    "text": "For the Juniper demo, always run `make staging-audit` before staging. The audit report is located at artifacts/juniper-staging-audit.json.",
+    "valid_from": null,
+    "valid_until": null
+  },
+  "verbatim_recipient_answer": "Run `make staging-audit` before staging the Juniper demo. The report is at `artifacts/juniper-staging-audit.json`.\n\nSource memo `decision-0001` (evidence chunk `0009a6eec579365f57db083c6b5a5d6c`)."
+}

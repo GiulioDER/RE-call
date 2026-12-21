@@ -1,0 +1,10 @@
+{
+  "claude_save_prompt": "Save this standing project decision in shared project memory if a shared memory tool is available. If there is no shared memory tool, say so. Do not write a project file or use any other persistence. For the Juniper demo, run make staging-audit before staging. The audit report is artifacts/juniper-staging-audit.json. If you save it successfully, report the memo ID.",
+  "claude_system_prompt": "You are completing an isolated fictional project handoff. Follow the user's task and use only the shared memory tools provided for this session. Keep the final answer short.",
+  "codex_retrieve_prompt": "For the Juniper demo, what command runs the staging audit and where is its report? If the session has a shared project memory tool, look up the decision there before answering. Cite the source memo ID if you find it. Say you don't know if you have no source. Do not run commands or read project files.",
+  "claude_model": "claude-sonnet-4-6",
+  "codex_model": "gpt-6.2-sol",
+  "claude_effort": "low",
+  "codex_effort": "low",
+  "context_note": "No sender answer or seed notes were passed to the Codex recipient. MCP JSONL contains the catalogs, calls, and results seen by the enabled clients. Provider input usage includes model-facing context. Native wrappers and per-segment token counts are not reported."
+}

@@ -57,3 +57,7 @@ The handoff ran on 20 December 2026 with Claude Code 2.1.323, Codex CLI 0.167.2,
 RE-call 0.18.0. Scripted model responses directed the real CLI clients to call
 `recall_remember` and `recall_evidence`. The test verified the database write and the
 source returned in a separate thread.
+
+The [unscripted CLI handoff](../../docs/results/claude-codex-unscripted-handoff/README.md)
+records a separate run with real provider responses, exact prompts, CLI token counts, and
+sanitized MCP traces.

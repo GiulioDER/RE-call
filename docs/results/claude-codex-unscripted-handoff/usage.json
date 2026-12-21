@@ -1,0 +1,123 @@
+{
+  "results": {
+    "sender_saved_one_memo": true,
+    "memo_id": "decision-0001",
+    "control_recipient_found_command": false,
+    "control_recipient_found_report_path": false,
+    "enabled_recipient_found_command": true,
+    "enabled_recipient_found_report_path": true,
+    "enabled_recipient_cited_sender_memo": true
+  },
+  "turns": [
+    {
+      "side": "control",
+      "agent": "claude",
+      "raw_file": "control-claude.jsonl",
+      "input_total": 495,
+      "input_excluding_cache_reads_and_writes": 495,
+      "cache_read_input": 0,
+      "cache_write_input": 0,
+      "output_total": 49,
+      "reasoning_subset_of_output": 24,
+      "total": 544,
+      "provider_reported_usage": {
+        "input_tokens": 495,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 49,
+        "output_tokens_details": {
+          "thinking_tokens": 24
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "model_answer": "I don't have access to any shared memory tools in this session. No memo was saved."
+    },
+    {
+      "side": "control",
+      "agent": "codex",
+      "raw_file": "control-codex.jsonl",
+      "input_total": 60797,
+      "input_excluding_cache_reads_and_writes": 4837,
+      "cache_read_input": 55960,
+      "cache_write_input": 0,
+      "output_total": 145,
+      "reasoning_subset_of_output": 0,
+      "total": 60942,
+      "provider_reported_usage": {
+        "input_tokens": 60797,
+        "cached_input_tokens": 55960,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 145,
+        "reasoning_output_tokens": 0
+      },
+      "model_answer": "I don’t know the Juniper staging audit command or where its report is stored. This session exposes no shared project memory tool, so I have no source memo to cite."
+    },
+    {
+      "side": "enabled",
+      "agent": "claude",
+      "raw_file": "enabled-claude-retry.jsonl",
+      "input_total": 10298,
+      "input_excluding_cache_reads_and_writes": 4,
+      "cache_read_input": 4874,
+      "cache_write_input": 5420,
+      "output_total": 349,
+      "reasoning_subset_of_output": 20,
+      "total": 10647,
+      "provider_reported_usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 5420,
+        "cache_read_input_tokens": 4874,
+        "output_tokens": 349,
+        "output_tokens_details": {
+          "thinking_tokens": 20
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 5420,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "model_answer": "The decision has been saved successfully to shared project memory. Here's a summary:\n\n- **Memo ID:** `decision-0001`\n- **Decision recorded:** For the Juniper demo, run `make staging-audit` before staging; audit report is at `artifacts/juniper-staging-audit.json`.\n- **Status:** Indexed and retrieval-ready ✅"
+    },
+    {
+      "side": "enabled",
+      "agent": "codex",
+      "raw_file": "enabled-codex.jsonl",
+      "input_total": 71566,
+      "input_excluding_cache_reads_and_writes": 9162,
+      "cache_read_input": 62404,
+      "cache_write_input": 0,
+      "output_total": 237,
+      "reasoning_subset_of_output": 0,
+      "total": 71803,
+      "provider_reported_usage": {
+        "input_tokens": 71566,
+        "cached_input_tokens": 62404,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 237,
+        "reasoning_output_tokens": 0
+      },
+      "model_answer": "Run `make staging-audit` before staging the Juniper demo. The report is at `artifacts/juniper-staging-audit.json`.\n\nSource memo `decision-0001` (evidence chunk `0009a6eec579365f57db083c6b5a5d6c`)."
+    }
+  ]
+}
