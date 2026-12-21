@@ -30,10 +30,9 @@ def test_lite_setup_registers_the_wizard_list_of_os_variables_and_no_other(
     and added it to the block too, so a variable dropped from (or added to) the wizard's list stayed
     (or was missing) in every lite registration. Target: `recall.lite.setup.run_lite_setup`."""
     from recall.lite.setup import SERVER_NAME, run_lite_setup
-    from recall.wizard import wiring
     from tests.test_lite_calibration import ContentWordEmbedder, _write_memos
 
-    monkeypatch.setattr(wiring, "SERVER_OS_ENV", ("APPDATA",))
+    monkeypatch.setattr("recall.wizard.client_config.SERVER_OS_ENV", ("APPDATA",))
     monkeypatch.setenv("APPDATA", "C:/fake/appdata")
     monkeypatch.setenv("TEMP", "C:/fake/temp")
     project = tmp_path / "project"

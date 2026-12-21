@@ -163,7 +163,7 @@ def test_a_request_lock_that_is_not_released_ends_the_wait_and_records_nothing(
 
     Red proof: `red_proofs.toml#fact-ledger-postgres-application-ignores-its-request` and
     `red_proofs.toml#fact-ledger-postgres-refusal-ignores-its-request`."""
-    monkeypatch.setattr(fact_ledger, "ERASURE_LOCK_WAIT_S", 0.5)
+    monkeypatch.setattr("recall.fact_pg.ERASURE_LOCK_WAIT_S", 0.5)
     ledger = PostgresFactLedger(TEST_DSN, tenant_id=f"requests-{uuid4().hex}")
     with psycopg.connect(TEST_DSN) as holder:
         fact_ledger.lock_fact_request(holder, ledger.tenant_id, REQUEST)

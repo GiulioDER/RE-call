@@ -1807,7 +1807,7 @@ jobs:
 
       - name: Install
         run: |
-          bash .github/scripts/locked_install.sh dev documents s3
+          bash .github/scripts/locked_install.sh dev documents s3 analysis
           pip show mcp | grep -E '^(Name|Version):'
 
       - name: Check the ledger and collect its nodes

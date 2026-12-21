@@ -78,7 +78,7 @@ def test_prune_supplies_the_indexers_key_root(tmp_path: Path, monkeypatch: pytes
             assert store.count() == 1, "negative control: prune deleted rows before journal cleanup"
             return 0
 
-        monkeypatch.setattr(assistant_memos, "forget_memo_requests", erase)
+        monkeypatch.setattr("recall.lite.memo_requests.forget_memo_requests", erase)
         Indexer(store, ContentWordEmbedder()).index_path(path.parent, key_root=root)
         assert store.count() == 0, "negative control: the missing source was not pruned"
         assert observed == [({str(path)}, {str(path): [str(root)]})], (

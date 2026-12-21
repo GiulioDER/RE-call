@@ -53,7 +53,7 @@ class _Corpus:
 @pytest.fixture
 def corpus(monkeypatch) -> _Corpus:
     import recall.calibration_v2 as calibration
-    import recall.generation_store as generation_store
+    from recall import generation_reader
     from recall.calibration_v2 import CalibrationStatus
 
     db = _Corpus()
@@ -96,7 +96,7 @@ def corpus(monkeypatch) -> _Corpus:
                 artifact=SimpleNamespace(calibration_id=_Repository.calibration_id),
             )
 
-    monkeypatch.setattr(generation_store, "GenerationStore", _Store)
+    monkeypatch.setattr(generation_reader, "GenerationReader", _Store)
     class _Manager:
         def __init__(self, dsn: str, tenant: str, **_: object) -> None:
             pass
