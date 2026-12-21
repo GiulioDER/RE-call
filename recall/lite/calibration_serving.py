@@ -31,7 +31,6 @@ from recall.observability import get_logger
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
-    from recall.lite.store import LiteStore
 
 CREATED_BY = "recall-lite"
 _PLACEHOLDER_CHECKSUM = "0" * 64
@@ -160,6 +159,12 @@ class CarrySource(Protocol):
     def lite_generation_id(self) -> str: ...
 
     def top_cosine(self, vector: list[float]) -> float: ...
+
+
+class _CalibrationSource(CarrySource, Protocol):
+    """The store operations used to resolve the current calibration."""
+
+    def bound_embedder(self) -> tuple[str, int] | None: ...
 
 
 #: What reading a stored artifact raises when the row does not verify.
@@ -399,13 +404,13 @@ def vectors_match_embedding(fingerprints: frozenset[str | None], embedder: Embed
     return not any(fingerprints) or fingerprints == {embedding_profile(embedder).fingerprint()}
 
 
-def _fitted_for_another_model(store: LiteStore, fit: CalibrationArtifactV2) -> bool:
+def _fitted_for_another_model(store: _CalibrationSource, fit: CalibrationArtifactV2) -> bool:
     return fitted_for_another_model(store.bound_embedder(), fit) or fitted_for_another_profile(
         store.embedding_fingerprints(), fit
     )
 
 
-def resolve(store: LiteStore) -> CalibrationResolution:
+def resolve(store: _CalibrationSource) -> CalibrationResolution:
     """The newest calibration, judged against the corpus as it is now.
 
     `missing` when none was ever stored; `uncertified` when it was fitted to this corpus and did
