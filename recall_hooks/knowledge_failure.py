@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from .command_parsing import _program, parse_command
 
 if TYPE_CHECKING:
-    from .general_knowledge import Entry
+    from .knowledge_records import Entry
 
 
 #: The most entries one tool call may inject. Each entry is paid for in the agent's context.

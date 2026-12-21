@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
-    from .general_knowledge import Entry
+    from .knowledge_records import Entry
 
 #: The most command text the matcher analyses, so its cost is bounded by this cap and not by the
 #: input. A command can carry a heredoc body of hundreds of kilobytes, and parsing it costs time on
