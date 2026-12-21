@@ -17,13 +17,23 @@ _SPEC.loader.exec_module(architecture_map)
 _POLICY = _ROOT / "docs" / "architecture_layers.toml"
 
 
-def test_a_new_upward_import_is_rejected() -> None:
+@pytest.mark.parametrize(
+    ("source", "source_rank", "target", "target_rank"),
+    [
+        pytest.param("recall.document", 0, "recall.extraction", 2, id="numbered"),
+        pytest.param("recall", -1, "recall.calibration_v2", 3, id="facade"),
+        pytest.param("recall.lite.writer_lock", 0, "recall.extraction", 2, id="lite-importer"),
+        pytest.param("recall.document", 0, "recall.lite.receipts", 1, id="lite-target"),
+    ],
+)
+def test_a_new_upward_import_is_rejected(
+    source: str, source_rank: int, target: str, target_rank: int,
+) -> None:
     """Cites red_proofs.toml#architecture-layers-refuse-upward-imports."""
     policy = architecture_map.load_layer_policy(_POLICY)
-    source, target = "recall.document", "recall.extraction"
 
     assert architecture_map.layer_problems({source, target}, [(source, target)], policy) == [
-        "Upward import: recall.document (L0) -> recall.extraction (L2)"
+        f"Upward import: {source} (L{source_rank}) -> {target} (L{target_rank})"
     ]
     assert architecture_map.layer_problems({source, target}, [(target, source)], policy) == []
 
