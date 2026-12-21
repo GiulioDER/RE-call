@@ -1,6 +1,8 @@
 # Reasoning API
 
 Session 5 adds a typed Python reasoning entry point in `recall.reasoning`.
+The request, provider interfaces, and graph expansion result live in `recall.reasoning_contracts`
+and are exported through `recall.reasoning`.
 
 ## Public API Specification
 

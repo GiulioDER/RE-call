@@ -11,8 +11,8 @@ from recall.errors import RecallError
 from recall.evidence import EvidenceBundle
 from recall.observability import METRICS
 from recall.provider_metadata import ProviderMetadata
+from recall.reasoning_contracts import SemanticGraphExpansionResult
 from recall.reasoning_expansion import RetrievalExpansionTrace
-from recall.reasoning_graph_service import SemanticGraphExpansionResult
 from recall.reasoning_planner import ReasoningBudgetUsage, ReasoningPlan
 from recall.reasoning_proposals import InferenceProposal, ProviderFailure
 from recall.reasoning_response import (
@@ -25,7 +25,7 @@ from recall.reasoning_response import (
 from recall.types import TrustedResult
 
 if TYPE_CHECKING:
-    from recall.reasoning import ReasoningRequest
+    from recall.reasoning_contracts import ReasoningRequest
 
 
 REASONING_API_VERSION = 1

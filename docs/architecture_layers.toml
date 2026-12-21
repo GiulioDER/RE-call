@@ -361,6 +361,7 @@ reviewed_imports = [
     "recall.provenance_ledger",
     "recall.provenance_listing",
     "recall.reasoning",
+    "recall.reasoning_contracts",
     "recall.reasoning_expansion",
     "recall.reasoning_expansion_service",
     "recall.reasoning_graph",
