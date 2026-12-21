@@ -77,7 +77,7 @@ from recall.provenance_controller import (
 from recall.types import AtomicFact, EvidenceCard
 
 def _schema() -> str:
-    from recall.fact_redaction import SQLITE_FACT_REDACTIONS_DDL
+    from recall.fact_ledger_local import SQLITE_FACT_REDACTIONS_DDL
 
     return SQLITE_FACT_LEDGER_DDL + SQLITE_EVIDENCE_CARD_DDL + SQLITE_FACT_REDACTIONS_DDL
 _log = get_logger("lite.facts")
@@ -253,9 +253,9 @@ class LiteFactLedger:
         forget for it. The lane has no shared mode, so applications also take turns with each
         other and with an index run (`recall.lite.writer_lock`; reentrant in one thread, so an
         index's own stated-fact reconcile does not wait for itself)."""
-        from recall.backends import write_session
+        from recall.lite.writer_lock import lite_lane
 
-        return write_session(self._store, "fact application" if shared else "fact erasure")
+        return lite_lane(self._store.path, purpose="fact application" if shared else "fact erasure")
 
     def _check(self, tenant_id: str) -> None:
         if tenant_id != self.tenant_id:

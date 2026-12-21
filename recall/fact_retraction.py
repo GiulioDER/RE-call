@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from recall.fact_redaction import FactRedactor
     from recall.lite import LiteStore
     from recall.provenance_controller import ServedSources
-    from recall.stated_facts import StatingRule
+    from recall.stating_rule import StatingRule
     from recall.store import PgVectorStore
     from recall.types import EvidenceCard
 
@@ -65,11 +65,12 @@ def _fact_relations_in_public(dsn: str, *, operation: FactOperation = "ledger") 
 
     from recall.fact_current import CURRENT_EVENTS_TABLE, CURRENT_STATE_TABLE, CURRENT_TABLE
     from recall.fact_ledger import CONNECT_TIMEOUT_S, FACT_LEDGER_TABLE, PostgresMaterializationOutbox
-    from recall.fact_redaction import FACT_REDACTIONS_TABLE, RECEIPTS_TABLE
+    from recall.fact_ledger_records import FACT_REDACTIONS_TABLE
+    from recall.schema import IDEMPOTENCY_RECEIPT_TABLES
     from recall.provenance_cards import EVIDENCE_CARD_TABLE
 
     projection = [CURRENT_TABLE, CURRENT_EVENTS_TABLE, CURRENT_STATE_TABLE]
-    redaction = [PostgresMaterializationOutbox.TABLE, FACT_REDACTIONS_TABLE, RECEIPTS_TABLE]
+    redaction = [PostgresMaterializationOutbox.TABLE, FACT_REDACTIONS_TABLE, IDEMPOTENCY_RECEIPT_TABLES[0]]
     required = [FACT_LEDGER_TABLE, EVIDENCE_CARD_TABLE]
     relations = [*required, *projection, *redaction]
     if operation == "projection":
@@ -686,7 +687,7 @@ class _ServedLookups:
         env: Mapping[str, str] | None,
     ) -> None:
         from recall.generation_store import GenerationStore
-        from recall.stated_facts import stating_rule
+        from recall.stating_rule import stating_rule
 
         self.store = store
         self.failures = failures

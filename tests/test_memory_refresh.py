@@ -70,7 +70,7 @@ def _project(tmp_path: Path, monkeypatch: Any, **values: Any) -> Path:
     values.setdefault("embedder", "hashing")
     values.setdefault("project_root", str(tmp_path))
     config.write_text(json.dumps(values), encoding="utf-8")
-    monkeypatch.setattr(recall_hooks, "config_path", lambda: config)
+    monkeypatch.setattr("recall_hooks.config.config_path", lambda: config)
     (tmp_path / "memory").mkdir(exist_ok=True)
     return tmp_path / "memory"
 
@@ -107,7 +107,7 @@ def test_an_unchanged_folder_is_not_indexed_again(tmp_path: Path, monkeypatch: A
         refreshed.append(1)
         return 5
 
-    monkeypatch.setattr(recall_hooks, "refresh_stats", refresh)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", refresh)
     monkeypatch.setattr("recall_hooks.mcp_cleanup.close_own_mcp_transports", lambda *a, **kw: None)
 
     hook = getattr(recall_hooks, event)
@@ -125,7 +125,7 @@ def test_every_kind_of_change_is_indexed(tmp_path: Path, monkeypatch: Any, chang
     old = _memo(memory / "old.md", "older fact\n", PAST - 600)
     new = _memo(memory / "new.md", "newer fact\n", PAST)
     index = _Index(monkeypatch)
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: 5)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: 5)
     assert recall_hooks.pre_compact({"cwd": str(tmp_path)}) == 0
 
     if change == "edit":
@@ -150,7 +150,7 @@ def test_rows_gone_from_an_unchanged_folder_are_indexed_again(tmp_path: Path, mo
     _memo(memory / "a.md", "a fact\n")
     index = _Index(monkeypatch)
     counts = iter([5, 0, 0])
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: next(counts))
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: next(counts))
 
     recall_hooks.pre_compact({"cwd": str(tmp_path)})
     recall_hooks.pre_compact({"cwd": str(tmp_path)})
@@ -163,7 +163,7 @@ def test_a_failed_index_is_retried(tmp_path: Path, monkeypatch: Any) -> None:
     memory = _project(tmp_path, monkeypatch)
     _memo(memory / "a.md", "a fact\n")
     index = _Index(monkeypatch, result=False)
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: 5)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: 5)
 
     recall_hooks.pre_compact({"cwd": str(tmp_path)})
     recall_hooks.pre_compact({"cwd": str(tmp_path)})
@@ -178,7 +178,7 @@ def test_another_store_is_indexed_even_when_the_folder_is_unchanged(
     memory = _project(tmp_path, monkeypatch, tenant="one")
     _memo(memory / "a.md", "a fact\n")
     index = _Index(monkeypatch)
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: 5)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: 5)
     recall_hooks.pre_compact({"cwd": str(tmp_path)})
 
     _project(tmp_path, monkeypatch, tenant="two")
@@ -193,7 +193,7 @@ def test_a_walk_holding_a_just_written_memo_is_not_recorded(tmp_path: Path, monk
     memory = _project(tmp_path, monkeypatch)
     _memo(memory / "a.md", "a fact\n", time.time())
     index = _Index(monkeypatch)
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: 5)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: 5)
 
     recall_hooks.pre_compact({"cwd": str(tmp_path)})
     recall_hooks.pre_compact({"cwd": str(tmp_path)})
@@ -399,7 +399,7 @@ def test_a_second_child_waits_for_the_first(tmp_path: Path, monkeypatch: Any) ->
     memory = _project(tmp_path, monkeypatch)
     _memo(memory / "a.md", "a fact\n")
     index = _Index(monkeypatch)
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: 5)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: 5)
     home = memory_refresh._home()
     home.mkdir(parents=True, exist_ok=True)
 
@@ -427,7 +427,7 @@ def test_a_third_child_leaves_when_one_already_waits(tmp_path: Path, monkeypatch
     memory = _project(tmp_path, monkeypatch)
     _memo(memory / "a.md", "a fact\n")
     index = _Index(monkeypatch)
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: 5)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: 5)
     home = memory_refresh._home()
     home.mkdir(parents=True, exist_ok=True)
 
@@ -449,7 +449,7 @@ def test_memos_written_during_an_index_are_indexed_by_the_same_child(
     """Invariant: the child does not record a walk older than the folder it leaves behind."""
     memory = _project(tmp_path, monkeypatch)
     _memo(memory / "a.md", "a fact\n")
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: 5)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: 5)
     calls: list[int] = []
 
     def index(**_kwargs: Any) -> bool:
@@ -473,7 +473,7 @@ def test_a_child_skips_a_folder_another_child_indexed_while_it_waited(
     memory = _project(tmp_path, monkeypatch)
     _memo(memory / "a.md", "a fact\n")
     index = _Index(monkeypatch)
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: 5)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: 5)
     config = recall_hooks.load_config()
     digest, _count, _racy = memory_refresh.walk(memory.resolve())
     home = memory_refresh._home()
@@ -511,7 +511,7 @@ def test_the_child_is_bounded_and_disarms_its_bound(tmp_path: Path, monkeypatch:
     memory = _project(tmp_path, monkeypatch)
     _memo(memory / "a.md", "a fact\n")
     _Index(monkeypatch)
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: 5)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: 5)
     timers.clear()
     monkeypatch.setattr(memory_refresh.threading, "Timer", _Timer)
 
@@ -531,7 +531,7 @@ def test_the_child_rechecks_the_project_boundary(tmp_path: Path, monkeypatch: An
     _project(tmp_path, monkeypatch, project_root=str(owned))
     _memo(tmp_path / "memory" / "a.md", "a fact\n")
     index = _Index(monkeypatch)
-    monkeypatch.setattr(recall_hooks, "refresh_stats", lambda config=None: 5)
+    monkeypatch.setattr("recall_hooks.config.refresh_stats", lambda config=None: 5)
 
     memory_refresh.run([str(tmp_path)])
 

@@ -25,19 +25,19 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from recall.dashboard.db import (
+from recall.dashboard.event_rows import (
     SEARCH_EVENTS,
     USE_REPORT_EVENT,
-    DatabaseUnavailable,
     _search_outcome,
     _summarise,
     stale_row,
 )
+from recall.errors import DatabaseUnavailable
 from recall.lite import LiteStoreError, lite_dsn_path
 from recall.stale_reports import STALE_REPORT_EVENT
 
 if TYPE_CHECKING:
-    from recall.dashboard.corpus import DetailRelation
+    from recall.dashboard.corpus_projection import DetailRelation
     from recall.index_graph import SemanticGraphProjection
     from recall.supersession import SupersessionGraph
 
@@ -585,7 +585,7 @@ def _semantic_graph(
 def _python_imports(chunks: list[_CorpusRow], files: set[str]) -> list[tuple[str, str]]:
     """`recall.dashboard.corpus._import_edges` over the file's `.py` chunks: the same pattern, run
     by Python's `re` with `^` at each line start, as Postgres runs it newline-sensitive."""
-    from recall.dashboard.corpus import _IMPORT_PATTERN, resolve_imports
+    from recall.dashboard.corpus_projection import _IMPORT_PATTERN, resolve_imports
 
     pattern = re.compile(_IMPORT_PATTERN, re.M)
     matches = [
@@ -600,7 +600,7 @@ def _python_imports(chunks: list[_CorpusRow], files: set[str]) -> list[tuple[str
 def corpus_graph(dsn: str, tenant: str, *, today: date | None = None) -> dict[str, Any]:
     """`recall.dashboard.corpus.corpus_graph` for a lite file: the same `assemble_graph`, fed from
     the file's chunks and semantic graph (`recall.lite.graph`) instead of PostgreSQL's tables."""
-    from recall.dashboard.corpus import _instant, assemble_graph, empty_graph
+    from recall.dashboard.corpus_projection import _instant, assemble_graph, empty_graph
 
     now = _instant(today.isoformat() if today is not None else None)
     with connect(dsn) as c:
@@ -737,7 +737,7 @@ def _index_sources(
 
 def source_detail(dsn: str, tenant: str, file: str, *, today: date | None = None) -> dict[str, Any] | None:
     """`recall.dashboard.corpus.source_detail` for a lite file, through the same `assemble_detail`."""
-    from recall.dashboard.corpus import MAX_CHUNKS, MAX_ENTITIES, MAX_RELATIONS, _instant, assemble_detail
+    from recall.dashboard.corpus_projection import MAX_CHUNKS, MAX_ENTITIES, MAX_RELATIONS, _instant, assemble_detail
     from recall.related import metadata_ordinal
 
     now = _instant(today.isoformat() if today is not None else None)

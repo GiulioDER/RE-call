@@ -67,7 +67,7 @@ from typing import Any, Generic, TypeVar
 
 # Moved to the package root so the general knowledge hook can read a remote without paying for
 # this module's import on every shell call; re-exported here for existing callers.
-from recall_hooks import repo_identity
+from recall_hooks.config import repo_identity
 
 from .auditor_brief_anchors import (
     _blob_text as _blob_text,
@@ -214,7 +214,7 @@ def _budget() -> float:
 
 def log_path() -> Path:
     """The hook's log: `<claude config home>/logs/recall-auditor-brief.log`."""
-    from recall_hooks import claude_config_home
+    from recall_hooks.config import claude_config_home
 
     return claude_config_home() / "logs" / LOG_NAME
 
@@ -222,7 +222,7 @@ def log_path() -> Path:
 def cache_path(directory: Path) -> Path:
     """The parsed-memo cache for `directory`: one file per memo directory, so two configurations
     reading different directories never evict each other."""
-    from recall_hooks import claude_config_home
+    from recall_hooks.config import claude_config_home
 
     try:
         key = str(Path(directory).resolve())

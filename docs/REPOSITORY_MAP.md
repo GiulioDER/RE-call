@@ -16,7 +16,9 @@ the imports removed by the December 2026 review. The architecture check refuses 
 imports, restored reviewed imports, and modules without a layer assignment. Imports under
 `TYPE_CHECKING` are outside the layer check. The package facade can expose names from any layer.
 The check evaluates imports of lazy facade exports against the modules that define those names.
-Lite has its own internal structure, with its setup entry point in the product surface layer.
+The architecture check also rejects cycles in runtime imports, including function-local imports
+and cycles within the same layer or through Lite. Lite's setup entry point belongs to the product
+surface layer.
 
 `FEATURE_MAP.md` answers a different question: where each feature lives (its commands, MCP tools,
 modules, tests and docs). It is generated from `feature_map.toml` by `scripts/check`, which refuses

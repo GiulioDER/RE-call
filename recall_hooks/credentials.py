@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import claude_config_home
+from .config_paths import claude_config_home
 
 #: Seconds of remaining life below which a cached access token is refreshed rather than used. A
 #: token that expires mid-request costs a 401 and a retry; a minute of slack costs nothing.

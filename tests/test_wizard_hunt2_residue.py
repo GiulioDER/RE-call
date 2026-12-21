@@ -101,20 +101,20 @@ def test_a_backup_never_replaces_an_existing_file_and_is_private(
     import sys
 
     from recall import claude_code
-    from recall.wizard import uninstall
+    from recall.wizard import client_config
 
     settings = tmp_path / ".claude.json"
     settings.write_text("tokens", encoding="utf-8")
     taken = tmp_path / ".claude.json.recall-backup-1.last"
     taken.write_text("the earlier backup", encoding="utf-8")
-    monkeypatch.setattr(uninstall, "_backup_path", lambda _path: taken)
+    monkeypatch.setattr(client_config, "_backup_path", lambda _path: taken)
 
     with pytest.raises(FileExistsError):
         claude_code._backup(settings)
     assert taken.read_text(encoding="utf-8") == "the earlier backup"
 
     fresh = tmp_path / ".claude.json.recall-backup-2"
-    monkeypatch.setattr(uninstall, "_backup_path", lambda _path: fresh)
+    monkeypatch.setattr(client_config, "_backup_path", lambda _path: fresh)
     claude_code._backup(settings)
     assert fresh.read_bytes() == b"tokens"
     if sys.platform != "win32":

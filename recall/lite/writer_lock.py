@@ -50,7 +50,7 @@ from recall.file_lock import DEFAULT_LOCK_WAIT_S as MUTEX_WAIT_S
 from recall.file_lock import try_lock as _try_lock
 from recall.file_lock import unlock as _unlock
 from recall.file_lock import wait_for_lock
-from recall.lite.store import LiteStoreError
+from recall.errors import LiteStoreError
 
 __all__ = [
     "LaneOrderError",

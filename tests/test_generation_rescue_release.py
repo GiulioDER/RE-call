@@ -52,10 +52,10 @@ def test_a_concurrent_build_cannot_publish_between_the_early_inspection_and_remo
 
 
 def test_collection_during_publication_removes_this_builds_artifact(corpus, tmp_path: Path, monkeypatch) -> None:  # noqa: F811
-    from recall import generation_store
+    from recall import generation_reader
 
     publish = rescue_build.write_atomic_rescue_artifact
-    select = generation_store.GenerationStore.set_fixed_generation
+    select = generation_reader.GenerationReader.set_fixed_generation
     collected = False
 
     def selected(store, generation_id):
@@ -69,7 +69,7 @@ def test_collection_during_publication_removes_this_builds_artifact(corpus, tmp_
         collected = True
         return result
 
-    monkeypatch.setattr(generation_store.GenerationStore, "set_fixed_generation", selected)
+    monkeypatch.setattr(generation_reader.GenerationReader, "set_fixed_generation", selected)
     monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", publish_then_collect)
     with pytest.raises(NoActiveGeneration, match="synthetic generation collection"):
         build_artifact("postgresql://x", "t", "gen_1", _CarryEmbedder(), tmp_path)
@@ -224,12 +224,12 @@ def test_parent_scan_reuses_the_bound_store(
     monkeypatch,
 ) -> None:
     """See red_proofs.toml#rescue-parent-scan-reopens-the-store."""
-    from recall import atomic_view_store, generation_rescue, generation_store
+    from recall import atomic_view_store, generation_rescue, generation_reader
 
     opened = []
     closed = []
     open_store = generation_rescue._GenerationTarget._store
-    close_store = generation_store.GenerationStore.__exit__
+    close_store = generation_reader.GenerationReader.__exit__
     assemble = atomic_view_store.assemble
 
     def track_open(target):
@@ -247,7 +247,7 @@ def test_parent_scan_reuses_the_bound_store(
         return assemble(*args, **kwargs)
 
     monkeypatch.setattr(generation_rescue._GenerationTarget, "_store", track_open)
-    monkeypatch.setattr(generation_store.GenerationStore, "__exit__", track_close)
+    monkeypatch.setattr(generation_reader.GenerationReader, "__exit__", track_close)
     monkeypatch.setattr(atomic_view_store, "assemble", verify_before_assembly)
 
     assert build_artifact("postgresql://x", "t", "gen_1", _CarryEmbedder(), tmp_path).startswith("built for gen_1")

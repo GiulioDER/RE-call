@@ -36,7 +36,7 @@ def test_a_forget_that_gives_up_on_the_erasure_lock_says_so_and_frees_its_key(
     red_proofs.toml#forget-lock-wait-bare-tool-error.
     """
     monkeypatch.delenv(FACT_WRITE_DSN_ENV, raising=False)
-    monkeypatch.setattr("recall.fact_ledger.ERASURE_LOCK_WAIT_S", 0.3)
+    monkeypatch.setattr("recall.fact_pg.ERASURE_LOCK_WAIT_S", 0.3)
     name = _ledger().tenant_id
     limiter = _ReleasingLimiter()
     state = _authenticated(limiter)
@@ -89,7 +89,7 @@ def test_provenance_erase_waits_for_the_erasure_lock(
     monkeypatch.delenv("PGSERVICE", raising=False)
     monkeypatch.setenv(FACT_WRITE_DSN_ENV, TEST_DSN)
     ledger = _ledger_with_paris()
-    monkeypatch.setattr("recall.fact_ledger.ERASURE_LOCK_WAIT_S", 0.3)
+    monkeypatch.setattr("recall.fact_pg.ERASURE_LOCK_WAIT_S", 0.3)
     argv = ["--dsn", TEST_DSN, "--tenant", ledger.tenant_id, "provenance", "erase", "--yes"]
 
     stopped: SystemExit | None = None

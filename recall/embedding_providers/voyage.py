@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import hashlib
+import math
 import os
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -84,6 +87,36 @@ class _IdentifiedTokenCounter:
 
     def __call__(self, texts: list[str]) -> list[int]:
         return self.count(texts)
+
+
+def _voyage_timeout(env: Mapping[str, str] | None) -> float:
+    values = {} if env is None else env
+    raw = values.get("RECALL_VOYAGE_TIMEOUT_SECONDS", "60").strip()
+    try:
+        timeout = float(raw)
+    except ValueError as exc:
+        raise ValueError("RECALL_VOYAGE_TIMEOUT_SECONDS must be positive") from exc
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("RECALL_VOYAGE_TIMEOUT_SECONDS must be positive")
+    return timeout
+
+
+def _voyage_parallel_requests(env: Mapping[str, str] | None) -> int:
+    """How many Voyage requests one embed call may have in flight; 1 unless configured.
+
+    Every request of one call is independent, so this changes wall time and never a
+    vector, and it is not part of any profile's identity.
+    """
+    values = {} if env is None else env
+    raw = values.get("RECALL_VOYAGE_PARALLEL_REQUESTS", "1").strip()
+    try:
+        parallel = int(raw)
+    except ValueError as exc:
+        raise ValueError("RECALL_VOYAGE_PARALLEL_REQUESTS must be an integer from 1 to 16") from exc
+    if not 1 <= parallel <= 16:
+        raise ValueError("RECALL_VOYAGE_PARALLEL_REQUESTS must be an integer from 1 to 16")
+    return parallel
+
 
 
 def _voyage_token_counter(model: str) -> TokenCounter | None:
@@ -456,8 +489,6 @@ class VoyageEmbedder:
         # `max_retries=0` pins the single-owner retry policy `OpenAICompatEmbedder` needs too:
         # `retry_with_backoff` in `embed` below is the only thing that resends. The timeout is
         # stated because the SDK this client replaced defaulted to none.
-        from recall.embedding_registry import _voyage_timeout
-
         self._client = client_class(
             api_key=key, max_retries=0,
             timeout=_voyage_timeout(os.environ) if timeout is None else timeout,

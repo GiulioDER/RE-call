@@ -288,7 +288,7 @@ def test_lite_dashboard_updates_around_an_instant_on_the_same_day(tmp_path: Path
         def now(cls, tz=None):
             return cls(2026, 12, 5, hour, tzinfo=tz)
 
-    monkeypatch.setattr(corpus, "datetime", Clock)
+    monkeypatch.setattr("recall.dashboard.corpus_projection.datetime", Clock)
     monkeypatch.setattr(lite_db, "datetime", Clock)
     with closing(_indexed(tmp_path, {
         "a.md": {},

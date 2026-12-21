@@ -220,7 +220,7 @@ def test_an_ordinary_query_never_loads_the_tokenizer(monkeypatch) -> None:
         loads.append(model)
         return None
 
-    monkeypatch.setattr("recall.embeddings._voyage_token_counter", loader)
+    monkeypatch.setattr("recall.embedding_providers.voyage._voyage_token_counter", loader)
     embedder, client = _embedder(counter=None)
 
     embedder.embed_query("hello")

@@ -22,18 +22,25 @@ or the folder.
 from __future__ import annotations
 
 import json
-import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from recall.lite.memo_requests import (
+    LEDGER_NAME as LEDGER_NAME,
+    cancel_memo_requests as cancel_memo_requests,
+    is_assistant_memo as is_assistant_memo,
+    forget_memo_requests as forget_memo_requests,
+    restore_memo_requests as restore_memo_requests,
+    _journal_ledgers as _journal_ledgers,
+)
+
 from recall.confinement import within
 from recall.frontmatter import validity_bounds
-from recall.records_files import _is_junction
 from recall.rule_scope import normalize_rule_scope
 from recall.lite.memo_requests import (
-    MEMO_ID, cancel_requests, load_ledger, restore_requests, sweep_staged, write_memo,
+    MEMO_ID, load_ledger, sweep_staged, write_memo,
 )
 
 if TYPE_CHECKING:
@@ -45,117 +52,6 @@ __all__ = ["ASSISTANT_AUTHOR", "LEDGER_NAME", "MEMO_ID", "MemoFolder", "forget_m
 
 #: The author the assistant surface writes as; only its own memos may be superseded through it.
 ASSISTANT_AUTHOR = "assistant"
-
-LEDGER_NAME = ".recall-authors.json"
-
-
-def is_assistant_memo(source: str) -> bool:
-    """Whether `source` is an absolute `<memo id>.md` whose folder holds an authorship ledger."""
-    path = Path(source)
-    if not path.is_absolute() or path.suffix != ".md" or not MEMO_ID.fullmatch(path.stem):
-        return False
-    ledger = path.parent / LEDGER_NAME
-    return ledger.is_file() and not ledger.is_symlink()
-
-
-def _journal_ledgers(root: Path) -> list[Path]:
-    """Assistant ledgers under the owned root, without following directory or file links."""
-    found: list[Path] = []
-    pending = [root]
-    while pending:
-        with os.scandir(pending.pop()) as listing:
-            for entry in listing:
-                if entry.is_symlink():
-                    if entry.name == LEDGER_NAME:
-                        load_ledger(Path(entry.path))
-                    continue
-                path = Path(entry.path)
-                if entry.is_dir(follow_symlinks=False):
-                    if not _is_junction(entry):
-                        pending.append(path)
-                elif entry.name == LEDGER_NAME and entry.is_file(follow_symlinks=False):
-                    found.append(path)
-    return sorted(found)
-
-
-def restore_memo_requests(previous: Mapping[Path, dict[str, Any]]) -> None:
-    """Restore every journal in a cancellation batch, including after a later save failed."""
-    failure: Exception | None = None
-    for ledger_path, entries in reversed(list(previous.items())):
-        try:
-            restore_requests(ledger_path, entries)
-        except Exception as exc:  # BROAD-CATCH: cleanup-only  # attempt every changed ledger before raising
-            if failure is None:
-                failure = exc
-    if failure is not None:
-        raise failure
-
-
-def cancel_memo_requests(
-    source: str | Path, *, index_roots: Sequence[str | Path] | str | Path | None = None,
-) -> dict[Path, dict[str, Any]]:
-    """Cancel a memo's requests and same-root correction identities, preserving rollback data.
-
-    The caller owns the roots and holds its store's write lane. Without explicit roots only
-    the source's own ledger is touched, preserving the sources-only cleanup contract.
-    """
-    path = Path(source)
-    configured = [index_roots] if isinstance(index_roots, (str, Path)) else index_roots or ()
-    roots = list(dict.fromkeys(Path(root).resolve() for root in configured))
-    for root in roots:
-        located = within(root, path)
-        if located is None:
-            raise ValueError("memo source is outside its index root")
-        path = located
-    if roots and path.suffix == ".md" and MEMO_ID.fullmatch(path.stem):
-        # Validate the owned journal before classification can hide a linked or malformed one.
-        load_ledger(path.parent / LEDGER_NAME)
-    if not is_assistant_memo(str(path)):
-        return {}
-    ledgers: dict[Path, list[Path]] = {}
-    for root in roots:
-        for ledger_path in _journal_ledgers(root):
-            ledgers.setdefault(ledger_path, []).append(root)
-    if not roots:
-        ledgers[path.parent / LEDGER_NAME] = []
-    previous: dict[Path, dict[str, Any]] = {}
-    try:
-        for ledger_path, boundaries in sorted(ledgers.items()):
-            entries = cancel_requests(
-                ledger_path, path.stem, target=path if roots else None, index_roots=boundaries,
-            )
-            if entries:
-                previous[ledger_path] = entries
-    except BaseException:
-        restore_memo_requests(previous)
-        raise
-    return previous
-
-
-def forget_memo_requests(
-    sources: Iterable[str], *, index_roots: Mapping[str, Sequence[str | Path] | str | Path] | None = None,
-) -> int:
-    """Erase journal hashes for store-owned sources and their same-root corrections.
-
-    Roots are keyed by exact erased source and supplied by the caller's store metadata.
-    A missing root retains local cancellation. Every successful save is rolled back if a
-    later source cannot be cancelled. Returns the number of changed journal entries.
-    """
-    previous: dict[Path, dict[str, Any]] = {}
-    try:
-        for source in dict.fromkeys(sources):
-            changed = cancel_memo_requests(
-                source, index_roots=None if index_roots is None else index_roots.get(source),
-            )
-            for ledger_path, entries in changed.items():
-                original = previous.setdefault(ledger_path, {})
-                for key, entry in entries.items():
-                    original.setdefault(key, entry)
-    except BaseException:
-        restore_memo_requests(previous)
-        raise
-    return sum(len(entries) for entries in previous.values())
-
 
 def _opens_a_fence(text: str) -> bool:
     """Whether the memo body written for `text` would open with a frontmatter fence.

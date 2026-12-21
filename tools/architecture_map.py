@@ -8,6 +8,7 @@ import sys
 import tomllib
 from collections.abc import Iterable, Set
 from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 from importlib.util import resolve_name
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -131,6 +132,18 @@ def layer_problems(
         if source_rank is not None and target_rank is not None and source_rank < target_rank:
             problems.append(f"Upward import: {source} (L{source_rank:g}) -> {target} (L{target_rank:g})")
     return problems
+
+
+def runtime_cycle(edges: Iterable[tuple[str, str]]) -> str | None:
+    graph: TopologicalSorter[str] = TopologicalSorter()
+    for importer, imported in sorted(edges):
+        graph.add(imported, importer)
+    try:
+        graph.prepare()
+    except CycleError as exc:
+        cycle = " -> ".join(exc.args[1])
+        return f"Runtime import cycle: {cycle}"
+    return None
 
 
 def build_map(packages: tuple[str, ...] = ROOT_PACKAGES) -> str:
@@ -262,6 +275,8 @@ def main() -> int:
     edges.update(_lazy_facade_edges(runtime))
     policy = load_layer_policy(REPOSITORY_ROOT / "docs" / "architecture_layers.toml")
     problems = layer_problems(runtime.modules, edges, policy)
+    if cycle := runtime_cycle(edges):
+        problems.append(cycle)
     if problems:
         print("\n".join(problems))
         return 1

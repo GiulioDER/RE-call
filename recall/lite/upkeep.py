@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from recall.lite.calibration import _RefitJob, _UpkeepRequest
     from recall.embeddings import Embedder
     from recall.lite.atomic import BuildReport
     from recall.lite.calibration import CalibrationOutcome
@@ -101,7 +102,7 @@ def after_write(
     from recall.calibration_v2 import CalibrationStatus
     from recall.embedding_core import profile_lineage_mismatch
     from recall.lite.calibration import CalibrationOutcome, ensure_calibrated
-    from recall.lite.refresh import profile_mismatch
+    from recall.lite.refresh_state import profile_mismatch
     from recall.stated_facts import reconcile_stated_facts
 
     done = Upkeep()
@@ -203,3 +204,23 @@ def is_current(
     # A write run without the rescue's settings (a person's `recall lite refresh`) built no
     # artifact, and with the rescue on every unscoped search refuses until one does.
     return root is None or artifact_in_force(store, root)
+
+
+def _upkeep(request: _UpkeepRequest, job: _RefitJob) -> None:
+    done = after_write(request.store, request.embedder, env=request.env, write_env=request.env, erasure=True)
+    if done.calibration is not None:
+        job.outcome = done.calibration
+    if done.failure is not None:
+        stage, error = done.failure
+        job.error = f"{stage}: {type(error).__name__}"
+        _log.warning("background upkeep of %s failed: %s", request.store.path, job.error)
+
+
+def schedule_upkeep(store: LiteStore, embedder: Embedder, *, env: Mapping[str, str] | None = None) -> bool:
+    """Run the whole `recall.lite.upkeep.after_write` for `store` in the background thread
+    `schedule_refit` uses, for a write that must not wait for the provider (an MCP erasure, which
+    stores its receipt and releases its lane first). A refit already waiting with the same embedder
+    and `env` is folded into it; one with other settings still runs after it."""
+    from recall.lite.calibration import _UpkeepRequest, _schedule
+
+    return _schedule(_UpkeepRequest(store, embedder, env, full=_upkeep))

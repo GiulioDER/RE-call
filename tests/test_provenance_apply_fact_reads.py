@@ -18,7 +18,7 @@ import pytest
 
 import recall.application.provenance as provenance
 import recall.application.trusted_retrieval as retrieval
-from recall import dsn_security, fact_ledger, fact_observations, fact_retraction
+from recall import dsn_security, fact_observations, fact_retraction
 from recall.provenance_controller import EvidenceCardStore, InMemoryFactLedger, source_digest
 from recall.store import PgVectorStore
 from recall.types import AtomicFact, Chunk, EvidenceCard
@@ -236,7 +236,7 @@ def test_postgres_probe_admission_binds_application_history_cutoff(
         app_now += timedelta(seconds=5)
         return connection
 
-    monkeypatch.setattr(fact_ledger, "connect_tenant", connect_tenant)
+    monkeypatch.setattr("recall.fact_pg.connect_tenant", connect_tenant)
     monkeypatch.setattr(fact_observations, "datetime", SimpleNamespace(now=lambda _tz: app_now))
 
     reservations = fact_observations.PostgresObservationStore("postgres", tenant_id="acme")

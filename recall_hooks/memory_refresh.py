@@ -50,7 +50,7 @@ MAX_PASSES = 3
 
 def _home() -> Path:
     # Beside the hook config, so Codex and Claude Code keep separate state.
-    from recall_hooks import config_path
+    from recall_hooks.config import config_path
 
     return config_path().parent
 
@@ -204,7 +204,7 @@ def _wait_for(lock: IO[bytes], waiter_path: Path) -> bool:
 
 
 def _run(args: list[str]) -> int:
-    from recall_hooks import _project_memory_dir, load_config, refresh_stats
+    from recall_hooks.config import _project_memory_dir, load_config, refresh_stats
 
     if len(args) != 1:
         return 2

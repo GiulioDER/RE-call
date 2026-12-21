@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from recall import fact_retraction, stated_facts
+from recall import fact_retraction, stating_rule
 from recall.fact_redaction import LedgerRow, RedactionPlan, plan_redaction
 from recall.fact_retraction import prepare_fact_erasure, served_sources
 from recall.lite import LiteStore
@@ -443,7 +443,7 @@ class _Lite(LiteStore):
 
 def _rule(monkeypatch: pytest.MonkeyPatch) -> None:
     rule = SimpleNamespace(admits=lambda name, source: not name.startswith("z"))
-    monkeypatch.setattr(stated_facts, "stating_rule", lambda store, *, env=None: rule)
+    monkeypatch.setattr(stating_rule, "stating_rule", lambda store, *, env=None: rule)
 
 
 def test_every_lookup_failure_is_named_once_and_fails_open_or_closed(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -310,7 +310,7 @@ def test_unregistration_writes_through_the_private_configuration_writer(
         written.append(Path(path))
         real(path, content)
 
-    monkeypatch.setattr(wiring, "_write_private_configuration", recording)
+    monkeypatch.setattr("recall.wizard.client_config._write_private_configuration", recording)
 
     assert uninstall._unregister(("acme-docs",), project, config) is None
 

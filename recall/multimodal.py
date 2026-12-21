@@ -20,19 +20,21 @@ from io import BytesIO
 from itertools import islice
 from typing import Protocol
 
-from recall import embeddings as _embeddings
 from recall._env import strict_bool
-from recall.embeddings import (
+from recall.embedding_profiles import (
     MULTIMODAL_EMBEDDING_MODEL as MULTIMODAL_EMBEDDING_MODEL,
 )
-from recall.embeddings import (
+from recall.embedding_profiles import (
     MULTIMODAL_EMBEDDING_PROFILE as MULTIMODAL_EMBEDDING_PROFILE,
 )
-from recall.embeddings import (
+from recall.embedding_core import (
     EmbeddingProfile,
     _check_declared_width,
     retry_with_backoff,
 )
+
+from recall.embedding_providers import voyage
+from recall.embedding_providers.voyage import _voyage_timeout
 
 from .multimodal_media import (
     AccessPolicy as AccessPolicy,
@@ -349,13 +351,13 @@ def lazy_voyage_text_counter(model: str) -> TokenCounter:
 
     def count(texts: list[str]) -> list[int]:
         if not loaded:
-            counter = _embeddings._voyage_token_counter(model)
+            counter = voyage._voyage_token_counter(model)
             if counter is None:
                 log.warning(
                     "voyage_multimodal_token_bound_fallback",
                     extra={"model": model, "bound": "utf8-bytes"},
                 )
-                counter = _embeddings._utf8_token_bound
+                counter = voyage._utf8_token_bound
             loaded.append(counter)
         return loaded[0](texts)
 
@@ -383,7 +385,7 @@ def _estimate_voyage_inputs(
 ) -> list[tuple[int, int]]:
     """Reuse request-local scalar measurements, never decoded image buffers, across text passes."""
     bound = [
-        _estimate_voyage_tokens(item, _embeddings._utf8_token_bound, image_pixels)
+        _estimate_voyage_tokens(item, voyage._utf8_token_bound, image_pixels)
         for item in items
     ]
     budget = int(VOYAGE_MAX_REQUEST_TOKENS * VOYAGE_REQUEST_TOKEN_HEADROOM)
@@ -497,8 +499,6 @@ class VoyageMultimodalEmbedder:
                 # An older SDK has no multimodal endpoint; its text fallback would serve the
                 # probe and then fail on the first image.
                 raise ImportError(_INSTALL_HINT)
-            from recall.embedding_registry import _voyage_timeout
-
             # The SDK's default timeout is none, so a hung socket would block the caller forever.
             client = voyageai.Client(
                 api_key=key,

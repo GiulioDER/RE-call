@@ -215,10 +215,7 @@ def _fallback_profile_id(model_name: str, dimension: int, asymmetric: bool) -> s
     fallback derive their modes from that same flag, so a mode check could never fail and would
     be a guard that cannot fire.
     """
-    # Function-local: `recall.embedding_registry` imports this module at module level, so a
-    # top-level import here would be a cycle. Safe at call time because the registry only builds
-    # a `FastEmbedEmbedder` inside `RegisteredProfile.build`, never while it is being imported.
-    from recall.embedding_registry import find_registered_profile
+    from recall.embedding_profiles import find_profile_spec
 
     # `bool(...)` because the expression this replaced was a conditional on TRUTHINESS, and a dict
     # lookup is not. A library caller passing `asymmetric=2` (or a string out of a config file)
@@ -226,7 +223,7 @@ def _fallback_profile_id(model_name: str, dimension: int, asymmetric: bool) -> s
     # Narrowing a public signature is not part of this fix.
     asymmetric = bool(asymmetric)
     legacy = _LEGACY_FALLBACK_PROFILE_IDS[asymmetric]
-    entry = find_registered_profile(legacy)
+    entry = find_profile_spec(legacy)
     if entry is not None and entry.model_name == model_name and entry.dimension == dimension:
         return legacy
     # Namespaced so the id is self-describing in a chunk's metadata and cannot be mistaken for a
@@ -815,9 +812,9 @@ class Qwen3EmbeddingEmbedder:
             # The registry is the only constructor of a registered profile's identity. This was a
             # second copy of its fields, so a revised registry entry and a direct construction
             # could mint two identities under one profile id (CCA CODE-014).
-            from recall.embedding_registry import registered_profile
+            from recall.embedding_profiles import profile_spec
 
-            identity = registered_profile("qwen3-embedding-0.6b-384-v1").identity(
+            identity = profile_spec("qwen3-embedding-0.6b-384-v1").identity(
                 artifact_digest=artifact_sha256,
                 dependencies=(
                     ("sentence-transformers", _package_version("sentence-transformers")),

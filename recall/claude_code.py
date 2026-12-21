@@ -153,7 +153,7 @@ def client_config_path() -> Path:
     raw = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
     if raw:
         return Path(raw).expanduser() / ".claude.json"
-    from recall.wizard.wiring import claude_config_path
+    from recall.wizard.client_config import claude_config_path
 
     return claude_config_path()
 
@@ -309,7 +309,8 @@ def register_mcp_server(
     somewhere else, which is this project's documented worst case precisely because it never raises
     an error.
     """
-    from recall.wizard.wiring import ServerBlock, register_local_scope
+    from recall.wizard.client_config import register_local_scope
+    from recall.wizard.wiring_blocks import ServerBlock
 
     root = Path(project_root or Path.cwd()).resolve()
     # A one-element tuple rather than a scalar path into the mechanism. `register_local_scope`
@@ -989,7 +990,7 @@ def _backup(path: Path) -> Path:
     created the copy at the umask default. A name already taken raises, so the edit it protects
     does not go ahead without a backup.
     """
-    from recall.wizard.uninstall import _backup_path
+    from recall.wizard.client_config import _backup_path
 
     backup = _backup_path(path)
     content = path.read_bytes()

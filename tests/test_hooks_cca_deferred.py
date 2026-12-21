@@ -69,7 +69,7 @@ def test_bug002_a_non_numeric_cached_count_does_not_crash_session_start(
     """
     path = tmp_path / "recall-hook.json"
     path.write_text(json.dumps({"dsn": "postgresql://h/db", "chunks": "5k"}), encoding="utf-8")
-    monkeypatch.setattr(recall_hooks, "config_path", lambda: path)
+    monkeypatch.setattr("recall_hooks.config.config_path", lambda: path)
     monkeypatch.setattr(sys, "stdout", io.StringIO())
     result, raised = _raises(lambda: recall_hooks.session_start({"cwd": str(tmp_path)}))
     assert raised is None, f"SessionStart raised {type(raised).__name__}"

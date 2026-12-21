@@ -89,7 +89,7 @@ class _IndexPruning:
         # before its rows, so a journal that cannot be rewritten fails this index with the rows
         # still in place and the next one tries again.
         from recall.fact_retraction import fact_ledger_for
-        from recall.lite.assistant_memos import forget_memo_requests
+        from recall.lite.memo_requests import forget_memo_requests
         from recall.provenance_controller import erasure_lock_for
         from recall.store import PgVectorStore
 

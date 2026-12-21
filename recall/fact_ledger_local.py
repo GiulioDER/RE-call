@@ -625,3 +625,31 @@ class SQLiteMaterializationOutbox:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+REASONS = frozenset({"forget", "tenant_erase"})
+#: The lite file's redaction record, PostgreSQL's `recall_fact_redactions` (migration 0029).
+SQLITE_FACT_REDACTIONS_DDL = f"""
+CREATE TABLE IF NOT EXISTS {FACT_REDACTIONS_TABLE} (
+    redaction_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    reason TEXT NOT NULL CHECK (reason IN ({', '.join(f"'{reason}'" for reason in sorted(REASONS))})),
+    writer TEXT NOT NULL,
+    facts_redacted INTEGER NOT NULL,
+    events_rewritten INTEGER NOT NULL,
+    cards_redacted INTEGER NOT NULL,
+    receipts_deleted INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_update BEFORE UPDATE ON {FACT_REDACTIONS_TABLE}
+BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_delete BEFORE DELETE ON {FACT_REDACTIONS_TABLE}
+BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
+"""
+#: Run by each insert, as the ledger's is (`recall.fact_ledger_local.SQLITE_FACT_LEDGER_NO_REPLACE_DDL`).
+SQLITE_FACT_REDACTIONS_NO_REPLACE_DDL = f"""
+CREATE TRIGGER IF NOT EXISTS {FACT_REDACTIONS_TABLE}_no_replace BEFORE INSERT ON {FACT_REDACTIONS_TABLE}
+WHEN EXISTS (SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE redaction_id = NEW.redaction_id)
+    OR (NEW.rowid <> -1 AND EXISTS (SELECT 1 FROM {FACT_REDACTIONS_TABLE} WHERE rowid = NEW.rowid))
+BEGIN SELECT RAISE(ABORT, 'recall fact redactions are append-only'); END;
+"""

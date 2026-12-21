@@ -69,7 +69,7 @@ def _refuse_removed_entailment_in(path: Path) -> None:
 
 
 def _update_env_block(path: Path, values: dict[str, str]) -> Path | None:
-    from recall.wizard.wiring import _protect_project_env, _write_private_configuration
+    from recall.wizard.client_config import _protect_project_env, _write_private_configuration
 
     # Every writer of the managed block refuses here (`recall setup` and `recall wizard` both
     # rebuild it), so neither can drop a leftover RECALL_ENTAILMENT; `run_setup_wizard` also

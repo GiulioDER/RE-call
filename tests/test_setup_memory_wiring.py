@@ -38,7 +38,7 @@ def _run_setup(
 ) -> dict[str, Any]:
     """Run plain setup with both clients detected and every other question at its default."""
     from recall.codex import install_codex_integration
-    from recall.wizard import wiring
+    from recall.wizard import client_config
 
     project = tmp_path / "project"
     project.mkdir()
@@ -73,7 +73,7 @@ def _run_setup(
         lambda _i, _p, title, *a, **kw: setup.Choice("t", "hashing" if "mbedder" in title else "", "t"),
     )
     monkeypatch.setattr(
-        wiring,
+        client_config,
         "register_local_scope",
         lambda blocks, **kw: SimpleNamespace(
             skipped_reason="", registered=("recall",), conflicts=(),

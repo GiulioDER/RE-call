@@ -207,7 +207,7 @@ def _origin_identity(start: Path) -> str | None:
             in_origin = stripped.replace(" ", "") in ('[remote"origin"]',)
             continue
         if in_origin and stripped.split("=", 1)[0].strip().lower() == "url" and "=" in stripped:
-            from . import repo_identity
+            from .config import repo_identity
 
             return repo_identity(stripped.split("=", 1)[1].strip())
     return None

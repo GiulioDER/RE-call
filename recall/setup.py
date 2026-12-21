@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import getpass
 import os
-import shutil
 import sys
 import threading
 import urllib.error
@@ -11,7 +10,6 @@ import urllib.request
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import gettempdir
 from typing import Callable, Literal, Mapping, Sequence
 
 # OpenRouter's OpenAI compatible endpoint, one the reasoning arm can be pointed at. The base URL
@@ -31,7 +29,6 @@ from recall.claude_code import (
 from recall.codex import codex_code_detected, install_codex_integration
 from recall import setup_choices
 from recall.dsn_security import _database_target as _schema_database_target
-from recall.embedding_providers.local import default_fastembed_cache_dir
 from recall.seed import SeedPlan, plan_seed, seed_corpus
 from recall.setup_choices import (
     LOCAL_PROVIDER as LOCAL_PROVIDER,
@@ -46,6 +43,7 @@ from recall.setup_choices import (
     reranker_choices as reranker_choices,
 )
 from recall.store import DEFAULT_TABLE
+from recall.wizard.probe import probe_hardware as probe_hardware
 from recall.setup_files import (  # re-exported: moved verbatim, same objects
     CLAUDE_MD_BEGIN as CLAUDE_MD_BEGIN,
     CLAUDE_MD_END as CLAUDE_MD_END,
@@ -179,73 +177,6 @@ def _retrieval_profile_warning(
             "that profile allows, so under its latency budget a waiting search may be shed."
         )
     return None
-
-
-def _probe_gpu() -> str | None:
-    try:
-        import torch
-    except Exception:  # BROAD-CATCH: fail-open
-        torch = None
-    if torch is not None:
-        try:
-            if torch.cuda.is_available():
-                return str(torch.cuda.get_device_name(0))
-        except Exception:  # BROAD-CATCH: fail-open
-            pass
-        try:
-            if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
-                return "apple mps"
-        except Exception:  # BROAD-CATCH: fail-open
-            pass
-    if shutil.which("nvidia-smi"):
-        return "nvidia-smi"
-    return None
-
-
-def _probe_internet(url: str = "https://pypi.org", timeout: float = 2.0) -> bool:
-    try:
-        with urllib.request.urlopen(url, timeout=timeout):  # noqa: S310 - install-time probe
-            return True
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-        return False
-
-
-def probe_hardware(path: Path | None = None) -> HardwareProbe:
-    root = path or Path.cwd()
-    free_bytes = shutil.disk_usage(root).free
-    fastembed_available = setup_choices.module_available("fastembed")
-    fastembed_free_bytes = None
-    if fastembed_available:
-        try:
-            cache = (default_fastembed_cache_dir() or Path(gettempdir())).resolve()
-            while not cache.exists() and cache != cache.parent:
-                cache = cache.parent
-            fastembed_free_bytes = shutil.disk_usage(cache).free
-        except (OSError, RuntimeError):
-            fastembed_free_bytes = 0
-    return HardwareProbe(
-        cpu_count=os.cpu_count(),
-        gpu=_probe_gpu(),
-        free_bytes=free_bytes,
-        internet=_probe_internet(),
-        fastembed_available=fastembed_available,
-        sentence_transformers_available=setup_choices.module_available("sentence_transformers"),
-        total_ram_bytes=_probe_total_ram(),
-        fastembed_free_bytes=fastembed_free_bytes,
-    )
-
-
-def _probe_total_ram() -> int | None:
-    """Total physical memory, `None` when it cannot be read. Never raises.
-
-    Imported at call time because `recall.wizard.probe` imports this module.
-    """
-    try:
-        from recall.wizard.probe import probe_ram
-
-        return probe_ram()[0]
-    except Exception:  # BROAD-CATCH: fail-open
-        return None
 
 
 def _schema_prepare_state(

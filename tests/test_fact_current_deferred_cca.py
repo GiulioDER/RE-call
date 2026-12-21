@@ -144,7 +144,7 @@ def test_sec002_postgres_a_redaction_during_a_reconcile_leaves_no_erased_id_in_t
     """
     name = f"current-{uuid4().hex}"
     # A connection that waits for a lock of the other one fails instead of hanging.
-    monkeypatch.setattr("recall.fact_ledger.ERASURE_LOCK_WAIT_S", 3)
+    monkeypatch.setattr("recall.fact_pg.ERASURE_LOCK_WAIT_S", 3)
     dsn = make_conninfo(TEST_DSN, options="-c lock_timeout=3000")
     ledger = PostgresFactLedger(dsn, tenant_id=name)
     erased_id = apply(ledger, PARIS, "paris", now=NOW, tenant=name).fact_id
@@ -193,7 +193,7 @@ def repeatable_read_dsn(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
         with psycopg.connect(TEST_DSN, autocommit=True) as admin:
             admin.execute(f"ALTER ROLE {role} SET default_transaction_isolation = 'repeatable read'")
         # A connection that waits for a lock of another one fails instead of hanging.
-        monkeypatch.setattr("recall.fact_ledger.ERASURE_LOCK_WAIT_S", 3)
+        monkeypatch.setattr("recall.fact_pg.ERASURE_LOCK_WAIT_S", 3)
         login = {"user": role, "password": "probe", "options": "-c lock_timeout=3000"}
         yield make_conninfo(**{**conninfo_to_dict(TEST_DSN), **login})
     finally:

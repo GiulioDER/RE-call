@@ -167,7 +167,7 @@ def ensure_rescue_artifact(
     builds again.
     """
     from recall.compiled_graph.service import ensure_for_store
-    from recall.lite.calibration import vectors_match_embedding
+    from recall.lite.calibration_serving import vectors_match_embedding
 
     def embedding_current() -> bool:
         return vectors_match_embedding(store.embedding_fingerprints(), embedder) and (
@@ -321,7 +321,7 @@ def erase_forgotten(
     owner. Reports any such artifact that names a forgotten source or cannot be read. Every failure
     is raised as one error after every root was tried (CCA STAKES-005).
     """
-    from recall.lite.store import LiteStoreError
+    from recall.errors import LiteStoreError
 
     named = set(sources)
     unowned: list[Path] = []

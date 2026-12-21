@@ -147,7 +147,7 @@ def test_a_threshold_that_cannot_be_judged_is_refused(tmp_path: Path, monkeypatc
     def unjudged(*_args: Any, **_kwargs: Any) -> Any:
         raise CalibrationError("too few scores")
 
-    monkeypatch.setattr(cal, "judge_inherited_threshold", unjudged)
+    monkeypatch.setattr("recall.lite.calibration_serving.judge_inherited_threshold", unjudged)
     attempt = cal.carry_forward(store)
     assert (attempt.artifact, attempt.reason) == (
         None, "the fit's threshold cannot be judged on the memory as it is now: too few scores",

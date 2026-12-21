@@ -164,7 +164,7 @@ def test_env001_a_lock_never_released_refuses_the_application_and_leaves_both_lo
 
     Red proof: red_proofs.toml#fact-application-rebuild-wait-timeout-raised.
     """
-    monkeypatch.setattr("recall.fact_ledger.ERASURE_LOCK_WAIT_S", 0.4)
+    monkeypatch.setattr("recall.fact_pg.ERASURE_LOCK_WAIT_S", 0.4)
     ledger = _ledger()
     name = ledger.tenant_id
     outcome: object

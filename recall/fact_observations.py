@@ -54,9 +54,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from recall import eval_clock
 from recall.fact_events import canonical_json
-from recall.fact_projection import _as_utc, _holds, fact_conflict_key, fact_window
+from recall.fact_projection import _as_utc, _holds, fact_conflict_key, fact_window, predicate_cardinality
 from recall.jsonb_values import decode_jsonb_value, encode_jsonb_value
-from recall.provenance_listing import predicate_cardinality
 from recall.schema import (
     FACT_OBSERVATION_APPEND_FUNCTION,
     FACT_OBSERVATION_TABLES,
@@ -565,7 +564,7 @@ class PostgresObservationStore:
 
     @contextmanager
     def _connection(self) -> Iterator[psycopg.Connection]:
-        from recall.fact_ledger import connect_tenant
+        from recall.fact_pg import connect_tenant
 
         conn = connect_tenant(self.dsn, self.tenant_id, self.statement_timeout_ms)
         try:

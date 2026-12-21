@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from recall.calibration_admin import CalibrationAdminRefused, CalibrationExport, CalibrationListing
+from recall.calibration_admin_types import CalibrationAdminRefused, CalibrationExport, CalibrationListing
 from recall.calibration_v2 import CalibrationArtifactV2, CalibrationNotFound, write_calibration_bundle
 from recall.db_constants import DEFAULT_TABLE
 from recall.lite.calibration import ARTIFACT_READ_ERRORS, artifact_from_json, status_report

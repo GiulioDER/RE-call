@@ -620,7 +620,7 @@ def test_prune_validates_controller_before_erasing_request_journal(tmp_path, mon
     """red_proofs.toml#prune-validates-controller-before-journal"""
     from recall import fact_retraction, store as store_module
     from recall.application.index_pruning import _IndexPruning
-    from recall.lite import assistant_memos
+    from recall.lite import memo_requests
 
     class StoreStub:
         pass
@@ -637,7 +637,7 @@ def test_prune_validates_controller_before_erasing_request_journal(tmp_path, mon
 
     monkeypatch.setattr(store_module, "PgVectorStore", StoreStub)
     monkeypatch.setattr(fact_retraction, "fact_ledger_for", refuse)
-    monkeypatch.setattr(assistant_memos, "forget_memo_requests",
+    monkeypatch.setattr(memo_requests, "forget_memo_requests",
                         lambda sources, **_kw: journal_writes.extend(sources))
     with pytest.raises(ValueError, match="unverified controller target"):
         pruner._prune_vanished(tmp_path, [], {str(tmp_path / "vanished.md"): ""})

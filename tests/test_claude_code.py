@@ -590,9 +590,8 @@ def _capture(monkeypatch: Any, result: _Registration) -> tuple[list[Any], list[s
         seen.append((blocks, kwargs))
         return result
 
-    import recall.wizard.wiring as wiring
 
-    monkeypatch.setattr(wiring, "register_local_scope", fake_register)
+    monkeypatch.setattr("recall.wizard.client_config.register_local_scope", fake_register)
     claude_code.register_mcp_server(
         dsn="postgresql://recall:hunter2@127.0.0.1:5432/recall",
         tenant="default",

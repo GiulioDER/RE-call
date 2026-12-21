@@ -45,7 +45,7 @@ from recall.query_text import (
     is_prose as is_prose,
     word_tokens,
 )
-from recall.index import chunk_text
+from recall.chunking import chunk_text
 from recall.lint import DEFAULT_GLOB
 from recall.observability import get_logger
 from recall.errors import RecallError
@@ -182,7 +182,7 @@ def chunks_from_directory(
     `chunk_text` rather than a local splitter: a query generated from text that was never a chunk
     cannot retrieve that chunk, so the two must be the same function and not merely similar ones.
     """
-    from recall.index import candidate_files
+    from recall.index_discovery import candidate_files
 
     root_path = Path(root)
     if not root_path.exists():

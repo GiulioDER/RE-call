@@ -28,6 +28,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from recall.lite.calibration_serving import (
+    generation_id_for as generation_id_for,
+)
+
 from recall.calibration_v2 import CalibrationResolution
 from recall.chunk_records import (
     FORGET_SOURCE_CHUNKS,
@@ -36,7 +40,7 @@ from recall.chunk_records import (
     latest_chunk_records,
 )
 from recall.db_constants import DEFAULT_TABLE
-from recall.errors import RecallError
+from recall.errors import LiteStoreError as LiteStoreError
 from recall.idempotency_receipts import ANY_OPERATION
 from recall.lite.graph import GRAPH_SCHEMA, clear_graph
 from recall.lite.store_calibration import (  # noqa: F401  # re-exported: public names of this module
@@ -84,15 +88,10 @@ if TYPE_CHECKING:
 #: A DSN naming a lite store: ``sqlite:///path/to/memory.db``.
 LITE_DSN_PREFIX = "sqlite:///"
 
-def generation_id_for(fingerprint: str) -> str:
-    """The lite generation id of a corpus fingerprint, in the place a Postgres generation id goes."""
-    return "lite-" + fingerprint[:16]
-
-
 def corpus_fingerprint_of(rows: Iterable[tuple[str, str, bytes]]) -> str:
     """`LiteStore.corpus_fingerprint` from every chunk's `(id, text, embedding)`: the one place that
     says what the lite generation id hashes, so a reader without a store agrees (CCA CODE-005)."""
-    from recall.lite.calibration import corpus_digest
+    from recall.lite.calibration_serving import corpus_digest
 
     return corpus_digest(list(rows))
 
@@ -100,7 +99,7 @@ def corpus_fingerprint_of(rows: Iterable[tuple[str, str, bytes]]) -> str:
 def corpus_fingerprint_of_hashed(rows: Iterable[tuple[str, bytes, bytes]]) -> str:
     """`corpus_fingerprint_of` from `(id, sha256 of the text, sha256 of the vector)`: the same
     value, for a reader that streamed the rows once and kept only their hashes (CCA PERF-002)."""
-    from recall.lite.calibration import corpus_digest_hashed
+    from recall.lite.calibration_serving import corpus_digest_hashed
 
     return corpus_digest_hashed(rows)
 
@@ -122,10 +121,6 @@ _COMPILED_GRAPH_ROOTS = "compiled_graph_roots"
 #: supersession scan 3.25.
 _MIN_SQLITE = (3, 25, 0)
 _NO_LEARNED_SPARSE = "learned sparse retrieval needs the full (Postgres) install"
-
-
-class LiteStoreError(RecallError, ValueError):
-    """The lite store refused an operation; the message says why."""
 
 
 class LiteUnsupported(LiteStoreError, AttributeError):
@@ -244,7 +239,7 @@ class CorpusSnapshot:
         return [row.text for row in sorted(self._matrix.rows, key=lambda row: row.id) if row.text.strip()]
 
     def source_manifest(self) -> dict[str, str]:
-        from recall.lite.calibration import source_digests
+        from recall.lite.calibration_serving import source_digests
 
         return source_digests([(row.source, row.id, row.text) for row in self._matrix.rows])
 
@@ -818,7 +813,7 @@ class LiteStore(
         matrix = self._load()
         cached = self._manifest_cache
         if cached is None or cached[0] != matrix.version:
-            from recall.lite.calibration import source_digests
+            from recall.lite.calibration_serving import source_digests
 
             cached = (matrix.version, source_digests([(row.source, row.id, row.text) for row in matrix.rows]))
             self._manifest_cache = cached
@@ -865,7 +860,7 @@ class LiteStore(
         the corpus version and persisted embedder identity: an edit to the stored calibration,
         a new one, any corpus write or a metadata identity change recomputes it.
         """
-        from recall.lite.calibration import pipeline_fingerprint, resolve
+        from recall.lite.calibration_serving import pipeline_fingerprint, resolve
 
         latest = self._latest_calibration()
         meta = dict(self._metadata_values("SELECT key, value FROM meta"))
