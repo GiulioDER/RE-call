@@ -34,11 +34,11 @@ Cross package edges: 426
 | 304 | `recall.cli_commands.dashboard_cmd` |
 | 304 | `recall.cli_commands.setup_cmd` |
 | 304 | `recall.wizard.headless` |
-| 304 | `recall.wizard.headless_report` |
-| 304 | `recall.wizard.headless_services` |
-| 304 | `recall.wizard.state` |
 | 304 | `recall_mcp.server_search` |
 | 303 | `recall.dashboard.server` |
+| 300 | `recall.wizard.headless_report` |
+| 300 | `recall.wizard.state` |
+| 299 | `recall.wizard.headless_services` |
 | 298 | `recall.cli_commands.doctor_cmd` |
 | 297 | `recall.doctor` |
 | 296 | `recall.cli_commands.lite_cmd` |
@@ -809,7 +809,7 @@ They are observations, not automatic failures.
 | `recall.generation_repository` | 5 | 86 |
 | `recall.generation_rescue` | 2 | 110 |
 | `recall.generation_rescue_store` | 13 | 94 |
-| `recall.generation_retention` | 6 | 62 |
+| `recall.generation_retention` | 6 | 45 |
 | `recall.generation_source_build` | 22 | 73 |
 | `recall.generation_state_changes` | 4 | 98 |
 | `recall.generation_store` | 14 | 96 |
@@ -894,7 +894,7 @@ They are observations, not automatic failures.
 | `recall.ops.secret_mapping` | 0 | 0 |
 | `recall.ops.secrets` | 2 | 2 |
 | `recall.paged_evidence` | 1 | 4 |
-| `recall.pool` | 3 | 46 |
+| `recall.pool` | 2 | 2 |
 | `recall.profiles` | 2 | 2 |
 | `recall.promotion` | 1 | 144 |
 | `recall.proof_obligations` | 3 | 7 |
@@ -982,13 +982,13 @@ They are observations, not automatic failures.
 | `recall.stating_rule` | 5 | 126 |
 | `recall.store` | 18 | 46 |
 | `recall.store_chunks` | 3 | 8 |
-| `recall.store_connection` | 4 | 46 |
-| `recall.store_dense` | 5 | 46 |
-| `recall.store_mutation` | 5 | 46 |
+| `recall.store_connection` | 4 | 6 |
+| `recall.store_dense` | 5 | 15 |
+| `recall.store_mutation` | 5 | 28 |
 | `recall.store_receipts` | 7 | 11 |
 | `recall.store_scope` | 3 | 5 |
 | `recall.store_sources` | 2 | 16 |
-| `recall.store_sparse` | 6 | 46 |
+| `recall.store_sparse` | 6 | 16 |
 | `recall.store_sql` | 0 | 0 |
 | `recall.store_supersession` | 6 | 25 |
 | `recall.supersession` | 4 | 10 |
@@ -1033,8 +1033,8 @@ They are observations, not automatic failures.
 | `recall.wizard.database` | 2 | 47 |
 | `recall.wizard.headless` | 13 | 304 |
 | `recall.wizard.headless_config` | 3 | 198 |
-| `recall.wizard.headless_report` | 3 | 304 |
-| `recall.wizard.headless_services` | 19 | 304 |
+| `recall.wizard.headless_report` | 3 | 300 |
+| `recall.wizard.headless_services` | 19 | 299 |
 | `recall.wizard.identity` | 1 | 1 |
 | `recall.wizard.interactive` | 5 | 182 |
 | `recall.wizard.inventory` | 1 | 19 |
@@ -1046,7 +1046,7 @@ They are observations, not automatic failures.
 | `recall.wizard.questions` | 1 | 180 |
 | `recall.wizard.stack` | 5 | 191 |
 | `recall.wizard.stack_recipe` | 1 | 189 |
-| `recall.wizard.state` | 5 | 304 |
+| `recall.wizard.state` | 5 | 300 |
 | `recall.wizard.uninstall` | 9 | 294 |
 | `recall.wizard.wiring` | 12 | 280 |
 | `recall.wizard.wiring_blocks` | 1 | 180 |
