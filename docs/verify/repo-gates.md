@@ -42,6 +42,7 @@ python -m pytest -q tests/test_architecture_layers.py::test_a_new_upward_import_
 
 The test checks upward imports from the facade, upward imports from an assigned Lite module,
 and upward imports into an assigned Lite module. It also checks the reverse directions pass.
+The architecture suite requires every Lite module to have an explicit layer.
 
 Run the runtime import cycle regression with:
 

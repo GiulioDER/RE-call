@@ -97,14 +97,17 @@ def test_all_reviewed_imports_stay_forbidden_after_layer_changes() -> None:
     ]
 
 
-def test_new_modules_need_a_layer_outside_lite() -> None:
+def test_new_modules_need_a_layer() -> None:
     """Cites red_proofs.toml#architecture-layers-refuse-unclassified-modules."""
     policy = architecture_map.load_layer_policy(_POLICY)
-
-    assert architecture_map.layer_problems({"recall.application.new_workflow", "recall.lite.new_table"}, [], policy) == [
+    modules = {"recall.application.new_workflow", "recall.lite.new_table"}
+    assert architecture_map.layer_problems(modules, [], policy) == [
         "recall.application.new_workflow has no architecture layer;"
-        " fix: classify it in docs/architecture_layers.toml"
+        " fix: classify it in docs/architecture_layers.toml",
+        "recall.lite.new_table has no architecture layer;"
+        " fix: classify it in docs/architecture_layers.toml",
     ]
+
 
 def test_ci_refuses_function_local_import_cycles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],

@@ -2,7 +2,7 @@
 
 The hosted upload path already proved the chain (`recall_mcp.desktop_ingest._certify_upload`,
 memo `the-hosted-ingest-path-auto-calibrates`): generate a labelled query set from the corpus
-itself (`recall.wizard.queryset.generate_offline`, no model, no network), measure each query's
+itself (`recall.calibration_queryset.generate_offline`, no model, no network), measure each query's
 exact best cosine (`recall.calibration_sampling.measure_top_cosines` over `LiteStore.top_cosine`), and
 fit with the shared `recall.calibration.from_samples`. Nothing here is a second implementation of
 a rule: the query generator, the measurement and the fit are the ones the Postgres path uses, and
@@ -146,7 +146,13 @@ class _RecordingEmbedder:
 
 def _query_set(texts: list[str]) -> tuple[list[dict[str, Any]] | None, str]:
     """`_query_set_for` from the hosted path: the default size, then the certification floor."""
-    from recall.wizard.queryset import DEFAULT_PER_CLASS, MIN_PER_CLASS, QuerySetError, canonicalize, generate_offline
+    from recall.calibration_queryset import (
+        DEFAULT_PER_CLASS,
+        MIN_PER_CLASS,
+        QuerySetError,
+        canonicalize,
+        generate_offline,
+    )
 
     last = ""
     # Sorted by content: `texts` come in chunk id order, and a chunk id hashes the file's path, so
@@ -223,7 +229,7 @@ def auto_calibrate(
         )
     labels, query_digest = canonical_query_set(entries)
     # The PostgreSQL fit's rule too: one query twice is one cosine counted twice. The generated set
-    # is deduplicated by query already (`recall.wizard.queryset.canonicalize`), so this refuses only
+    # is deduplicated by query already (`recall.calibration_queryset.canonicalize`), so this refuses only
     # a supplied set, at the same point `canonical_query_set` refuses an identical entry.
     require_distinct_scored_queries(labels)
     recorder = _RecordingEmbedder(embedder)

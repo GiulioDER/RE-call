@@ -460,7 +460,7 @@ target = "tools/architecture_map.py"
 symbol = "layer_problems"
 find = "modules - policy.ranks.keys()"
 replace = "modules & policy.ranks.keys()"
-tests = ["tests/test_architecture_layers.py::test_new_modules_need_a_layer_outside_lite"]
+tests = ["tests/test_architecture_layers.py::test_new_modules_need_a_layer"]
 recorded = "2026-12-20"
 
 [[proof]]
@@ -11932,7 +11932,7 @@ id = "image-lite-embedding-fingerprint"
 label = "Lite image ingestion writes vectors without their embedding fingerprint"
 target = "recall/images.py"
 symbol = "remember_images"
-find = '            chunk.metadata["lite_embedding_fingerprint"] = fingerprint'
+find = '            chunk.metadata[fingerprint_key] = fingerprint'
 replace = "            pass"
 tests = ["tests/test_image_memory.py::test_lite_image_rows_record_the_embedding_fingerprint"]
 recorded = "2026-12-13"

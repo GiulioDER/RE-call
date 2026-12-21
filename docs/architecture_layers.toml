@@ -1,7 +1,5 @@
 # Layer assignments from the December 2026 architecture review, revised for PR #1909.
 # The facade is assigned to layer -1 and exposes names lazily.
-# Lite modules without a layer assignment sit alongside the numbered layers.
-unlayered_packages = ["recall.lite"]
 
 # Keep the reviewed imports forbidden even where a module was reassigned during the refactor.
 reviewed_imports = [
@@ -142,7 +140,6 @@ reviewed_imports = [
 ]
 "1" = [
     "recall.authored_projection",
-    "recall.backends",
     "recall.chunk_records",
     "recall.compiled_graph.anchors",
     "recall.compiled_graph.records",
@@ -221,6 +218,8 @@ reviewed_imports = [
     "recall.index_graph._model",
     "recall.index_graph._store",
     "recall.index_pruning",
+    "recall.lite.store_chunks",
+    "recall.lite.store_mutations",
     "recall.memo_graph",
     "recall.model_http",
     "recall.multimodal",
@@ -236,9 +235,9 @@ reviewed_imports = [
     "recall.atomic_rescue_types",
     "recall.calibration",
     "recall.calibration_admin_types",
-    "recall.calibration_admin",
     "recall.calibration_near_miss",
     "recall.calibration_near_miss_certificate",
+    "recall.calibration_queryset",
     "recall.calibration_sampling",
     "recall.calibration_v2",
     "recall.calibration_v2_artifact",
@@ -260,6 +259,9 @@ reviewed_imports = [
     "recall.generation_types",
     "recall.generation_validation",
     "recall.lineage",
+    "recall.lite.calibration_serving",
+    "recall.lite.graph",
+    "recall.lite.store_calibration",
     "recall.near_miss",
     "recall.near_miss_certificate",
     "recall.object_readers",
@@ -314,6 +316,8 @@ reviewed_imports = [
 ]
 "5" = [
     "recall.answer_provider",
+    "recall.backends",
+    "recall.calibration_admin",
     "recall.compiled_graph",
     "recall.compiled_graph.budget",
     "recall.compiled_graph.build",
@@ -339,8 +343,15 @@ reviewed_imports = [
     "recall.fact_retraction",
     "recall.fix_selection",
     "recall.lessons",
+    "recall.lite",
+    "recall.lite.atomic",
+    "recall.lite.calibration",
+    "recall.lite.calibration_admin",
     "recall.lite.facts",
+    "recall.lite.inspect",
     "recall.lite.memo_requests",
+    "recall.lite.store",
+    "recall.lite.upkeep",
     "recall.proof_obligations",
     "recall.proof_provider",
     "recall.provenance_card_hash",
@@ -439,6 +450,8 @@ reviewed_imports = [
     "recall.generation_build",
     "recall.generation_promotion",
     "recall.generation_rescue",
+    "recall.lite.assistant_memos",
+    "recall.lite.refresh",
     "recall.memory_index",
     "recall.memory_inspection",
     "recall.memory_lifecycle",

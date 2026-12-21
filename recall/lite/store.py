@@ -279,6 +279,9 @@ class LiteStore(
 ):
     """One tenant's chunks in one SQLite file. See the module docstring."""
 
+    #: Image ingestion records the embedding identity used for Lite calibration.
+    embedding_fingerprint_metadata_key = "lite_embedding_fingerprint"
+
     def __init__(self, path: str | Path, *, dim: int, tenant: str = "default", table: str = "chunks") -> None:
         if dim < 1:
             raise LiteStoreError(f"embedding width must be positive, got {dim}")
@@ -721,7 +724,7 @@ class LiteStore(
             for i, r in enumerate(raw):
                 vectors[i] = np.frombuffer(r[5], dtype=np.float32)
             fingerprint = corpus_fingerprint_of((r[1], r[3], r[5]) for r in raw)
-            profiles = (row.metadata.get("lite_embedding_fingerprint") for row in rows)
+            profiles = (row.metadata.get(self.embedding_fingerprint_metadata_key) for row in rows)
             self._matrix = _Matrix(
                 version,
                 rows,

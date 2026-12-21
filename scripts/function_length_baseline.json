@@ -46,7 +46,6 @@
  "recall/truth_extraction/_cache.py::recheck_cached_extractions": 107,
  "recall/wizard/corpora.py::CorpusSpec.__post_init__": 104,
  "recall/wizard/headless.py::_prepare": 106,
- "recall/wizard/queryset.py::generate_offline": 111,
  "recall_hooks/mcp_cleanup.py::close_own_mcp_transports": 112,
  "recall_mcp/desktop_ingest.py::generation_ingest": 114,
  "recall_mcp/graph_expansion.py::_admit_relations": 102,
