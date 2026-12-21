@@ -601,6 +601,7 @@ reviewed_imports = [
     "recall_hooks.hosted",
     "recall_hooks.hosted_manifest",
     "recall_hooks.knowledge_failure",
+    "recall_hooks.knowledge_records",
     "recall_hooks.mcp_cleanup",
     "recall_hooks.memory_refresh",
     "recall_hooks.prompt_time",

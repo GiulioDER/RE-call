@@ -108,7 +108,6 @@ import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -151,6 +150,7 @@ from .knowledge_failure import (
     failure_signature as failure_signature,
     rank_for_failure as rank_for_failure,
 )
+from .knowledge_records import Entry, Trigger
 
 INDEX_NAME = "index.json"
 INDEX_SCHEMA = 1
@@ -193,26 +193,6 @@ _COUNTED_REPEAT = re.compile(r"\{(\d*)(,?)(\d*)\}")
 #: hot path never compiles; a pattern that failed to compile is never stored, because its trigger
 #: was dropped.
 _COMPILED: dict[str, re.Pattern[str]] = {}
-
-
-@dataclass(frozen=True)
-class Trigger:
-    """One condition under which an entry is relevant. `kind` is a member of `TRIGGER_KINDS`."""
-
-    kind: str
-    value: str
-
-
-@dataclass(frozen=True)
-class Entry:
-    """One curated entry as read from the index. Immutable, so it can be shared across matches."""
-
-    id: str
-    kind: str
-    scope: str
-    triggers: tuple[Trigger, ...]
-    symptoms: tuple[str, ...]
-    body: str
 
 
 def knowledge_home() -> Path:

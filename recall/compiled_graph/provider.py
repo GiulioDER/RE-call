@@ -16,7 +16,7 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 from urllib import error, request
 from urllib.parse import urlsplit, urlunsplit
 
@@ -27,9 +27,6 @@ from recall.compiled_graph.config import (
 )
 from recall.compiled_graph.records import COMPILE_SYSTEM_PROMPT
 from recall.errors import RecallError
-
-if TYPE_CHECKING:
-    from recall.compiled_graph.budget import Budget
 
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_TIMEOUT_SECONDS = 60.0
@@ -141,6 +138,14 @@ class CompileReply:
     content: dict[str, Any]
     input_tokens: int | None
     output_tokens: int | None
+
+
+class _CompileBudget(Protocol):
+    """The reservation and settlement operations used by the compiler."""
+
+    def reserve(self, input_token_bound: int, /) -> bool: ...
+
+    def settle(self, reply: CompileReply | None, /) -> None: ...
 
 
 class _RefuseRedirect(request.HTTPRedirectHandler):
@@ -261,7 +266,7 @@ def compile_source(
     config: ProviderConfig,
     transport: Transport,
     payload: Mapping[str, Any],
-    budget: Budget,
+    budget: _CompileBudget,
     *,
     sleep: Callable[[float], None] = time.sleep,
 ) -> CompileReply:
