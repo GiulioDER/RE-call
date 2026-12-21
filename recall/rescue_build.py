@@ -244,9 +244,9 @@ def build(target: RescueTarget, embedder: Embedder) -> Built:
     an artifact is keyed by it. Raises when the build fails; an overtaken build is whatever the
     target's `overtaken` makes it.
     """
-    from recall import __version__
     from recall.atomic_view_store import AtomicViewStore, assemble
     from recall.embeddings import embed_document_groups, embedding_profile, embedding_profile_id
+    from recall.version import __version__
 
     in_force = Built(target.manifest, f"in force for {target.generation_id}")
     with ExitStack() as parent_source:
