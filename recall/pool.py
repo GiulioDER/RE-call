@@ -178,7 +178,7 @@ class SharedPool:
         not, and putting it here again would silently reintroduce the coupling this module exists
         to remove.
         """
-        from recall.store import register_vector
+        from pgvector.psycopg import register_vector
 
         register_vector(conn)
         # A server's idle-session timeout would close a connection waiting in the pool, and the

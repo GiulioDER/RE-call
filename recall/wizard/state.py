@@ -37,8 +37,9 @@ from typing import TYPE_CHECKING, Any
 from recall.atomic_write import atomic_write_bytes
 from recall.lineage import canonical_sha256
 
-if TYPE_CHECKING:  # pragma: no cover (import cycle: `from_dict` imports LegacyIndex at call time)
-    from recall.wizard.headless import HeadlessConfig, LegacyIndex
+if TYPE_CHECKING:  # pragma: no cover (annotation imports only)
+    from recall.wizard.headless_config import HeadlessConfig
+    from recall.wizard.headless_services import LegacyIndex
 
 from recall.wizard.pipeline import CorpusOutcome
 

@@ -22,7 +22,7 @@ from recall.wizard.pipeline import CorpusOutcome, run_corpus
 from recall.wizard.wiring import ServerBlock, SmokeResult
 
 if TYPE_CHECKING:
-    from recall.wizard.headless import HeadlessConfig
+    from recall.wizard.headless_config import HeadlessConfig
 
 
 @dataclass(frozen=True)

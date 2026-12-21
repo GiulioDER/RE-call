@@ -34,7 +34,7 @@ from recall.dsn_security import (  # noqa: F401  # re-exported: imported from re
     require_secure_dsn,
 )
 from recall.store_chunks import ChunkReadMixin
-from recall.store_connection import (  # noqa: F401  # re-exported: imported from recall.store by recall.pool and tests
+from recall.store_connection import (  # noqa: F401  # re-exported for callers of recall.store
     StoreConnectionMixin,
     _observed_db_call,
     _prepare_connection,
