@@ -844,9 +844,9 @@ They are observations, not automatic failures.
 | `recall.lite.atomic` | 12 | 123 |
 | `recall.lite.calibration` | 14 | 126 |
 | `recall.lite.calibration_admin` | 8 | 133 |
-| `recall.lite.calibration_serving` | 7 | 123 |
+| `recall.lite.calibration_serving` | 6 | 85 |
 | `recall.lite.facts` | 12 | 140 |
-| `recall.lite.graph` | 5 | 123 |
+| `recall.lite.graph` | 5 | 86 |
 | `recall.lite.inspect` | 3 | 127 |
 | `recall.lite.memo_requests` | 7 | 56 |
 | `recall.lite.receipts` | 3 | 123 |
