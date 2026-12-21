@@ -15041,6 +15041,16 @@ db = true
 recorded = "2026-12-19"
 
 [[proof]]
+id = "observation-erased-row-discloses-value"
+label = "the refusal of an erased observation exposes its measured value"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._observation_gate"
+find = "'a value erased since' if found.erased"
+replace = "'a value erased since (4512)' if found.erased"
+tests = ["tests/test_fact_observation_erasure.py::test_what_an_erased_observation_refuted_does_not_come_back[lite]"]
+recorded = "2026-12-21"
+
+[[proof]]
 id = "observation-erased-row-refusal-names-no-way-out"
 label = "the refusal of an erased observation does not say how to lift it"
 target = "recall/provenance_controller.py"

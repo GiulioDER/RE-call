@@ -254,13 +254,19 @@ def _claim(backend: Backend, fact: AtomicFact, request_id: str, now: datetime = 
     ).apply_fact(FactApplicationRequest(fact, (card.card_id,), request_id))
 
 
-def test_what_an_erased_observation_refuted_does_not_come_back(backend: Backend) -> None:
+def test_what_an_erased_observation_refuted_does_not_come_back(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """`9999` was refuted by the observation of `4512`. The erase takes the measured value away, and
     the stale value is still refused when it is claimed again: the row is known to have judged the
     key, and no longer says which value it measured, so it lets none through. A claim whose window
     leaves the observed instant out is not judged, as before.
+    red_proofs.toml#observation-erased-row-discloses-value
     red_proofs.toml#observation-erased-row-stops-judging
     red_proofs.toml#observation-erased-row-refusal-names-no-way-out"""
+    monkeypatch.setattr(
+        "tests.test_fact_observation_erasure.new_observation_id", lambda: f"obs_{SECRET}{'0' * 28}",
+    )
     assert _claim(backend, _fact("9999"), "r1").code == DecisionCode.APPLIED
     target = _seen(backend, SECRET, expires=NOW + timedelta(hours=1))
     assert _claim(backend, _fact(SECRET), "r2").code == DecisionCode.APPLIED
@@ -272,7 +278,7 @@ def test_what_an_erased_observation_refuted_does_not_come_back(backend: Backend)
     again = _claim(backend, _fact("9999"), "r4")
     assert again.code == DecisionCode.CONTRADICTS_OBSERVATION, "the erased observation let the refuted value back in"
     assert f"recall observations remove {target.observation_id}" in again.detail, again.detail
-    assert target.observation_id in again.detail and SECRET not in again.detail
+    assert SECRET not in again.detail.replace(target.observation_id, "")
     assert _claim(backend, _fact(SECRET), "r5").code == DecisionCode.CONTRADICTS_OBSERVATION
     later = _fact("9999", valid_from=NOW + timedelta(seconds=1))
     assert _claim(backend, later, "r6").code == DecisionCode.APPLIED
