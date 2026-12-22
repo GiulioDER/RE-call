@@ -540,7 +540,7 @@ They are observations, not automatic failures.
 | `recall.application.graph_expansion` | 13 | 178 |
 | `recall.application.graph_projection` | 8 | 70 |
 | `recall.application.graph_ranking` | 7 | 178 |
-| `recall.application.index_pruning` | 8 | 159 |
+| `recall.application.index_pruning` | 9 | 159 |
 | `recall.application.jira_config` | 0 | 0 |
 | `recall.application.jira_native` | 8 | 147 |
 | `recall.application.memo_edit` | 11 | 188 |
@@ -819,7 +819,7 @@ They are observations, not automatic failures.
 | `recall.integrations.langchain` | 10 | 164 |
 | `recall.integrations.llamaindex` | 10 | 164 |
 | `recall.jsonb_values` | 0 | 0 |
-| `recall.lessons` | 5 | 24 |
+| `recall.lessons` | 6 | 24 |
 | `recall.lineage` | 6 | 19 |
 | `recall.lint` | 7 | 29 |
 | `recall.lite` | 2 | 121 |

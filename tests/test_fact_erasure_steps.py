@@ -317,7 +317,8 @@ def test_prepare_reads_and_records_in_order_with_a_shadow_store() -> None:
     """With a shadow store and every audit lookup: what is read and recorded before the
     deletion, in order, and what the retraction decides after it; no redactor redacts nothing.
     red_proofs.toml#fact-erasure-step-prepare-shadow-resolution,
-    red_proofs.toml#fact-erasure-step-prepare-remaining-reads-shadow"""
+    red_proofs.toml#fact-erasure-step-prepare-remaining-reads-shadow,
+    red_proofs.toml#named-pruned-memo-skips-served-names"""
     log: list[tuple[Any, ...]] = []
     store = _AuditedStore(
         log, "store", before={"a.md": ["/r/a.md"], "b.md": ["/r/b.md"]}, after={"b.md": ["/r/b.md"]},

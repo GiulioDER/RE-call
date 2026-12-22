@@ -11,10 +11,10 @@ from. Two things take a memo away, and they are treated differently on purpose:
   STATE. A rollback, a restored file or a repaired sync brings it back, so nothing is written to
   the fact ledger: the projections hide a fact none of whose memos the store serves now
   (`served_sources`, rule in `recall.provenance_controller.absent_fact_ids`), and show it again
-  when a memo returns. The indexer's prune leaves one audit record of the chunks it removed
-  (`prune_source_chunks`), so a later forget of another memo keeps a pruned card as evidence
-  rather than reading its memo as forgotten; a memo left out of a promoted generation has no such
-  record, and a forget still reads it by name. A lite
+  when a memo returns. The indexer leaves an audit record (`prune_source_chunks`) of the chunks it
+  prunes, or that a memo loses when indexed again, so a later forget of another memo keeps their
+  cards as evidence rather than reading the memo as forgotten; a memo left out of a promoted
+  generation has no such record, and a forget still reads it by name. A lite
   or PostgreSQL store also answers with which content each memo is served and which memos its supersession
   graph retires (`recall.provenance_controller.ServedState`).
 """
@@ -107,17 +107,26 @@ def fact_write_targets(
 
     The serving DSN is the default for both targets. With a separately configured writer,
     verify that both connections resolve the managed fact schema in the same PostgreSQL
-    database and bind both DSNs to that schema.
+    database and bind both DSNs to that schema. A writer `require_secure_dsn` refuses raises
+    `PermissionError` before any connection, in words that carry no part of its DSN.
     """
     import os
 
     from psycopg import Error, OperationalError, ProgrammingError
 
-    from recall.dsn_security import _database_target
+    from recall.dsn_security import INSECURE_DSN_OPT_OUT, _database_target, require_secure_dsn
 
     controller_dsn = (os.environ if env is None else env).get(FACT_WRITE_DSN_ENV, "").strip()
     if not controller_dsn:
         return serving_dsn, serving_dsn
+    try:
+        require_secure_dsn(controller_dsn)
+    except PermissionError:
+        raise PermissionError(
+            f"refusing {FACT_WRITE_DSN_ENV}: it uses the published default credentials against a "
+            "non-local host, or its credentials cannot be established. Set a real password in it, "
+            f"or set {INSECURE_DSN_OPT_OUT}=1 to accept the risk deliberately."
+        ) from None
     try:
         same_target = _database_target(serving_dsn) == _database_target(controller_dsn)
     except (LookupError, OperationalError, ProgrammingError, ValueError):
@@ -273,6 +282,19 @@ def _pruned_and_decided(
     return pruned, decided
 
 
+def _named_and_pruned(named: Collection[str], targets: list[Any], resolved: Mapping[str, list[str]]) -> set[str]:
+    """The absolute sources in `named` that serve nothing now and whose own latest record is the
+    indexer's prune, cited by a card or not (CCA FA-1-5 of run 20261222T093725Z). A root-relative
+    name decides none of them: a memo only pruned may leave no record of the name it had, so a
+    namesake cannot be ruled out (CCA FA-2-1)."""
+    reader = next((target for target in targets if callable(getattr(target, "latest_source_records", None))), None)
+    unserved = sorted(name for name in named if not resolved.get(name))
+    if reader is None or not unserved:
+        return set()
+    latest = reader.latest_source_records(unserved)
+    return {source for source, record in latest.items() if record.kind == PRUNE_SOURCE_CHUNKS}
+
+
 def prepare_fact_erasure(
     ledger: Any,
     store: Any,
@@ -305,8 +327,8 @@ def prepare_fact_erasure(
     namesake is another memo. So is a card whose own chunk this deletion erases, on a lite store
     or the legacy table, though another root still serves a memo under its name; its value is then
     redacted as well when no other card supports it. A card whose chunk the indexer last recorded
-    pruning (`prune_source_chunks`) survives unless this call names its memo: a memo deleted from
-    disk is a state, and only that positive record tells it from a forgotten one. Naming a pruned
+    removing (`prune_source_chunks`) survives unless this call names its memo: a memo deleted from
+    disk or shortened is a state, and only that record tells it from a forgotten one. Naming such a
     memo records it as forgotten (`forget_source_chunks`) here, before anything is retracted, so
     preparing writes as well as reads. A generation store has no prune records and keeps the name
     rule.
@@ -345,11 +367,13 @@ def prepare_fact_erasure(
     # this call erases is served under, so forgetting /A/x.md would decide a pruned /B/x.md (CCA
     # BUG-001 of run 20261106T212835Z).
     pruned, decided = _pruned_and_decided(references, targets, erased_chunks, set(named), gone_sources, resolved)
+    named_pruned = _named_and_pruned(named, targets, resolved)
     _record_decided(store, append, references, decided, erased_chunks=erased_chunks, pruned=pruned)
     # The absolute sources this erasure removes: a tool's receipt (report_use, report_stale, forget)
     # names a memo by its source, not by its card's root-relative name (CCA BUG-001 of run
     # 20261107T140808Z). A re-run that deletes nothing reads them back from the forget's records.
-    forgotten = recorded_sources(touched_names) | set(gone_sources) | set(decided)
+    # A pruned memo this call names by its source is forgotten though no card cites it.
+    forgotten = recorded_sources(touched_names) | gone_sources | set(decided) | named_pruned
     # Look again after deletion, as `remaining` does: a chunk indexed again is evidence again. One
     # ids-only read per target, on the first card asked about (CCA CODE-001 and PERF-002 of run
     # 20261106T121445Z).
