@@ -444,6 +444,55 @@ tests = ["tests/test_supersession_arbiter.py::test_a_confident_claim_needs_two_g
 recorded = "2026-12-12"
 
 [[proof]]
+id = "architecture-layers-explain-how-to-choose-a-rank"
+label = "an unassigned module is reported without the names of the ranks"
+target = "tools/architecture_map.py"
+symbol = "layer_problems"
+find = "for rank in sorted(policy.names))"
+replace = "for rank in ())"
+tests = [
+    "tests/test_architecture_layers.py::test_an_unassigned_module_is_told_how_to_choose_a_rank",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "architecture-layers-need-a-name-for-each-rank"
+label = "a rank in use may go without a name"
+target = "tools/architecture_map.py"
+symbol = "_layer_names"
+find = "if unnamed := used - names.keys():"
+replace = "if unnamed := used - used:"
+tests = [
+    "tests/test_architecture_layers.py::test_every_rank_in_use_and_no_other_is_named[no-table]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "architecture-layers-refuse-a-blank-name-or-description"
+label = "a blank name or a missing description is accepted"
+target = "tools/architecture_map.py"
+symbol = "_layer_names"
+find = "if not entry.get(field, \"\").strip():"
+replace = "if entry is None:"
+tests = [
+    "tests/test_architecture_layers.py::test_every_rank_in_use_and_no_other_is_named[blank-name]",
+    "tests/test_architecture_layers.py::test_every_rank_in_use_and_no_other_is_named[no-description]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "architecture-layers-refuse-a-name-for-an-unused-rank"
+label = "a name may outlive the last module of its rank"
+target = "tools/architecture_map.py"
+symbol = "_layer_names"
+find = "if unused := names.keys() - used:"
+replace = "if unused := used - used:"
+tests = [
+    "tests/test_architecture_layers.py::test_every_rank_in_use_and_no_other_is_named[unused]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "architecture-layers-refuse-reviewed-imports"
 label = "the layer check drops the original reviewed imports"
 target = "tools/architecture_map.py"
@@ -2917,6 +2966,56 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "compatibility-modules-refuse-private-names"
+label = "a compatibility module passes a private name on"
+target = "recall/scope.py"
+symbol = "__all__"
+find = "__all__ = [\n"
+replace = "from recall.scope_predicates import _escape_like as _escape_like\n\n__all__ = [\n"
+tests = ["tests/test_compatibility_modules.py::test_compatibility_modules_pass_on_no_private_name"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-off-loaded-at-server-import"
+label = "the expansion entry imports the mentions module at its top"
+target = "recall/compiled_graph/admission.py"
+symbol = "Hit"
+find = "Hit = TypeVar(\"Hit\", ScoredChunk, TrustedHit)"
+replace = "from recall.compiled_graph.mentions import serve_llm_mentions\n\nHit = TypeVar(\"Hit\", ScoredChunk, TrustedHit)"
+tests = ["tests/test_compiled_graph_import_weight.py::test_importing_the_server_loads_no_artifact_code"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-off-loaded-by-expansion"
+label = "a graph expansion loads the artifact code before it reads the mode"
+target = "recall/compiled_graph/admission.py"
+symbol = "admit_llm_mentions"
+find = "    if compiled_graph_mode(env, tenant) != \"active\":"
+replace = "    from recall.compiled_graph.mentions import serve_llm_mentions\n\n    if compiled_graph_mode(env, tenant) != \"active\":"
+tests = ["tests/test_compiled_graph_import_weight.py::test_an_expansion_with_the_graph_off_loads_no_artifact_code"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-off-loaded-by-search"
+label = "a search loads the artifact code before it reads the mode"
+target = "recall/compiled_graph/serving_search.py"
+symbol = "compiled_graph_step"
+find = "    mode = compiled_graph_mode(env, tenant)\n"
+replace = "    from recall.compiled_graph.search_step import promotion_step\n\n    mode = compiled_graph_mode(env, tenant)\n"
+tests = ["tests/test_compiled_graph_import_weight.py::test_a_search_with_the_graph_off_loads_no_artifact_code"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-off-loaded-by-settings"
+label = "settings validation reads the mode through the compile service"
+target = "recall_mcp/settings.py"
+symbol = "_validate_atomic_rescue_options"
+find = "from recall.compiled_graph.config import"
+replace = "from recall.compiled_graph.service import"
+tests = ["tests/test_compiled_graph_import_weight.py::test_validating_settings_loads_no_artifact_code"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "config-report-argument-value-reads-a-leading-delimiter"
 label = "a launch argument value that starts with a semicolon is shown"
 target = "recall_mcp/config_report.py"
@@ -2983,6 +3082,97 @@ tests = [
     "tests/test_dashboard_config.py::test_a_long_value_is_redacted_in_linear_time[a.]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "connect-timeout-calibrations-unconverted"
+label = "the calibration repository hands its timeout to libpq unconverted"
+target = "recall/calibration_v2.py"
+symbol = "CalibrationRepository.__init__"
+find = "libpq_connect_timeout(connect_timeout_s)"
+replace = "connect_timeout_s"
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[calibrations]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "connect-timeout-control-plane-unconverted"
+label = "the control plane hands its timeout to libpq unconverted"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.__init__"
+find = "libpq_connect_timeout(connect_timeout_s)"
+replace = "connect_timeout_s"
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[control-plane]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "connect-timeout-pool-truncated"
+label = "the shared pool cuts its timeout to whole seconds"
+target = "recall/pool.py"
+symbol = "SharedPool.__init__"
+find = "libpq_connect_timeout(\n"
+replace = "int(\n"
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[pool]",
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[pool-override]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "connect-timeout-store-unconverted"
+label = "the store hands its timeout to libpq unconverted"
+target = "recall/store.py"
+symbol = "PgVectorStore.__init__"
+find = "libpq_connect_timeout(connect_timeout_s)"
+replace = "connect_timeout_s"
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[store]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "connect-timeout-truncated"
+label = "a fractional connection timeout is cut to whole seconds"
+target = "recall/db_constants.py"
+symbol = "libpq_connect_timeout"
+find = "    return math.ceil(seconds)\n"
+replace = "    return int(seconds)\n"
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[pool]",
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[pool-override]",
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[store]",
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[calibrations]",
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[control-plane]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "connect-timeout-zero-accepted"
+label = "a zero or negative connection timeout is accepted"
+target = "recall/db_constants.py"
+symbol = "libpq_connect_timeout"
+find = "        or seconds <= 0\n"
+replace = ""
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[0-pool]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-1-pool]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-0.5-pool]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[0-pool-override]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-1-pool-override]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-0.5-pool-override]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[0-store]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-1-store]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-0.5-store]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[0-calibrations]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-1-calibrations]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-0.5-calibrations]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[0-control-plane]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-1-control-plane]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-0.5-control-plane]",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "context-heading-events-rescan-per-chunk"
@@ -10085,6 +10275,105 @@ find = "time.sleep(min(delay, remaining))"
 replace = "time.sleep(0.002)"
 tests = ["tests/test_file_lock.py::test_wait_for_lock_backs_off_and_still_honours_the_deadline"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "foreign-context-authorized-graph-unchecked"
+label = "an authorized graph view is built without the tenant check"
+target = "recall/application/graph_projection.py"
+symbol = "_authorized_graph"
+find = "    _validate_security_context(store, security_policy, access_context)\n    if security_policy is None:\n"
+replace = "    if security_policy is None:\n"
+tests = [
+    "tests/test_security_foreign_context.py::test_a_caller_from_another_tenant_is_refused[authorized-graph]",
+    "tests/test_security_foreign_context.py::test_a_policy_without_a_caller_is_refused[authorized-graph]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "foreign-context-current-state-unchecked"
+label = "the current state is read without the tenant check"
+target = "recall/memory_lifecycle.py"
+symbol = "current_state_memory"
+find = "    _validate_security_context(store, security_policy, access_context)\n"
+replace = ""
+tests = [
+    "tests/test_security_foreign_context.py::test_a_caller_from_another_tenant_is_refused[current-state]",
+    "tests/test_security_foreign_context.py::test_a_policy_without_a_caller_is_refused[current-state]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "foreign-context-expansion-unchecked"
+label = "graph expansion is bound to a check that admits everyone"
+target = "recall/application/semantic_graph_cache.py"
+symbol = "_graph_expansion_dependencies"
+find = "validate_security_context=_validate_security_context"
+replace = "validate_security_context=lambda *_: None"
+tests = [
+    "tests/test_security_foreign_context.py::test_a_caller_from_another_tenant_is_refused[expansion]",
+    "tests/test_security_foreign_context.py::test_a_policy_without_a_caller_is_refused[expansion]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "foreign-context-graph-unchecked"
+label = "the graph is projected without the tenant check"
+target = "recall/application/graph_projection.py"
+symbol = "_store_graph_with_readiness"
+find = "    _validate_security_context(store, security_policy, access_context)\n    project = partial(\n"
+replace = "    project = partial(\n"
+tests = [
+    "tests/test_security_foreign_context.py::test_a_caller_from_another_tenant_is_refused[graph]",
+    "tests/test_security_foreign_context.py::test_a_policy_without_a_caller_is_refused[graph]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "foreign-context-missing-admitted"
+label = "a security policy without an access context is not refused by name"
+target = "recall/security_policy.py"
+symbol = "refuse_foreign_context"
+find = "    if access_context is None:\n        raise ValueError(\"access_context is required when security_policy is configured\")\n"
+replace = ""
+tests = [
+    "tests/test_security_foreign_context.py::test_a_policy_without_a_caller_is_refused[current-state]",
+    "tests/test_security_foreign_context.py::test_a_policy_without_a_caller_is_refused[graph]",
+    "tests/test_security_foreign_context.py::test_a_policy_without_a_caller_is_refused[authorized-graph]",
+    "tests/test_security_foreign_context.py::test_a_policy_without_a_caller_is_refused[expansion]",
+    "tests/test_security_foreign_context.py::test_a_policy_without_a_caller_is_refused[related]",
+    "tests/test_related_split_characterisation.py::test_a_security_policy_without_an_access_context_is_refused",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "foreign-context-related-unchecked"
+label = "related evidence is read without the tenant check"
+target = "recall/related.py"
+symbol = "trusted_related"
+find = "    refuse_foreign_context(store, security_policy, access_context)\n"
+replace = ""
+tests = [
+    "tests/test_security_foreign_context.py::test_a_caller_from_another_tenant_is_refused[related]",
+    "tests/test_security_foreign_context.py::test_a_policy_without_a_caller_is_refused[related]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "foreign-context-tenant-admitted"
+label = "an access context for another tenant is served"
+target = "recall/security_policy.py"
+symbol = "refuse_foreign_context"
+find = "    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_security_foreign_context.py::test_a_caller_from_another_tenant_is_refused[current-state]",
+    "tests/test_security_foreign_context.py::test_a_caller_from_another_tenant_is_refused[graph]",
+    "tests/test_security_foreign_context.py::test_a_caller_from_another_tenant_is_refused[authorized-graph]",
+    "tests/test_security_foreign_context.py::test_a_caller_from_another_tenant_is_refused[expansion]",
+    "tests/test_security_foreign_context.py::test_a_caller_from_another_tenant_is_refused[related]",
+    "tests/test_related_split_characterisation.py::test_an_access_context_for_another_tenant_is_refused",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "forget-aborts-on-unreadable-rescue-ledger"
@@ -19953,18 +20242,6 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
-id = "related-split-missing-context-admitted"
-label = "a security policy without an access context is not refused by name"
-target = "recall/related.py"
-symbol = "_refuse_foreign_context"
-find = "    if access_context is None:\n        raise ValueError(\"access_context is required when security_policy is configured\")\n"
-replace = ""
-tests = [
-    "tests/test_related_split_characterisation.py::test_a_security_policy_without_an_access_context_is_refused",
-]
-recorded = "2026-12-10"
-
-[[proof]]
 id = "related-split-recordless-seed-scans"
 label = "a caused_by seed with no record scans the corpus"
 target = "recall/related.py"
@@ -19997,18 +20274,6 @@ find = "    if failure_code is not None and active_policy.strict:\n"
 replace = "    if False:\n"
 tests = [
     "tests/test_related_split_characterisation.py::test_a_strict_policy_refuses_a_missing_calibration",
-]
-recorded = "2026-12-10"
-
-[[proof]]
-id = "related-split-tenant-mismatch-admitted"
-label = "an access context for another tenant is served"
-target = "recall/related.py"
-symbol = "_refuse_foreign_context"
-find = "    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:\n"
-replace = "    if False:\n"
-tests = [
-    "tests/test_related_split_characterisation.py::test_an_access_context_for_another_tenant_is_refused",
 ]
 recorded = "2026-12-10"
 

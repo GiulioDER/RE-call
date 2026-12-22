@@ -15,7 +15,7 @@ import psycopg
 from pgvector import Vector
 
 from recall.observability import get_logger
-from recall.scope import Scope, coerce_scope
+from recall.source_scope import Scope, coerce_scope
 from recall.store_connection import _in_transaction
 from recall.store_sql import (
     _HNSW_EF_SEARCH_MAX,

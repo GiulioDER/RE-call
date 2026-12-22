@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from recall.atomic_rescue import (
+from recall.atomic_artifact import (
     ARTIFACT_FILES,
     AtomicRescueArtifactError,
     artifact_names_any,

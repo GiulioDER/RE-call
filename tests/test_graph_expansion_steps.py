@@ -26,7 +26,7 @@ import pytest
 
 from recall.calibration import Calibration
 from recall.calibration_v2_artifact import CalibrationStatus
-from recall.compiled_graph.mentions import LABEL_KEY
+from recall.compiled_graph.admission import LABEL_KEY
 from recall.observability import PerformanceTrace
 from recall.reasoning import GenerationSelection, ReasoningPolicy, ReasoningProviderPorts, ReasoningRequest
 from recall.reasoning_planner import ReasoningBudget

@@ -1,20 +1,21 @@
 """The skills-only plugin under `directory-plugin/`, built for the Anthropic Claude directory.
 
-The directory refused the full plugin (0.15.0, 2026-11-08) for LOCAL_CODE_HOOK_COMMAND and
-LOCAL_CODE_MCP_SERVER: hooks and MCP servers that run on the user's computer are accepted only
-from Verified organizations. Skills are accepted. So the one property this plugin exists to keep
-is that it carries nothing that runs on its own, and a later edit that adds a hook or a server
-"for convenience" would turn an accepted listing into a refused one without any local check
-saying so: `claude plugin validate` passes either way.
+The directory refused two earlier versions. The full plugin (0.15.0, 2026-11-08) carried hooks and
+an MCP server that run on the user's computer, which only Verified organizations may ship. The
+setup plugin (0.1.0 at 244d8dc, read 2026-12-22) carried neither, but its text told Claude to
+install RE-call, which registers a server: "Plugin text adds a server the plugin does not declare".
+`claude plugin validate` passes both, so these tests hold what the directory checks: nothing runs
+on its own, and no text installs anything.
 
-Red proof, run 2026-11-20 against deliberate mutations of `directory-plugin/`:
-- `test_the_plugin_is_skills_only`: adding `"mcpServers": {"memory": {"command": "recall-mcp"}}`
-  to `.claude-plugin/plugin.json` failed at the manifest-key assertion; creating
-  `hooks/hooks.json` failed at the file-shape assertion.
-- `test_no_skill_runs_a_shell_line_when_it_loads`: adding a line "!`recall --version`" to
-  `skills/install-re-call/SKILL.md` failed at its assertion.
-- `test_the_plugin_install_lines_are_the_ones_setup_prints`: changing `recall@re-call` to
-  `recall@recall` in that skill failed at its assertion.
+Red proof (no ledger row: the targets are Markdown and JSON files, which hold no symbol to mutate):
+- `test_the_plugin_is_skills_only`, run 2026-11-20: an `mcpServers` key in the manifest failed at
+  the manifest-key assertion; a `hooks/hooks.json` failed at the file-shape assertion.
+- `test_no_skill_runs_a_shell_line_when_it_loads`, run 2026-11-20: a line "!`recall --version`" in
+  a skill failed at its assertion.
+- `test_no_text_installs_software_or_registers_a_server`, run 2026-12-22: the body of the refused
+  `install-re-call` skill (244d8dc) appended to a skill failed at its assertion.
+- `test_the_readme_gives_three_examples`, run 2026-12-22: a README with two numbered examples
+  failed at its assertion (2 >= 3).
 """
 
 from __future__ import annotations
@@ -25,8 +26,6 @@ from pathlib import Path
 
 import pytest
 
-from recall.claude_code import PLUGIN_INSTALL_LINES
-
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "directory-plugin"
 MANIFEST = PLUGIN / ".claude-plugin" / "plugin.json"
@@ -34,6 +33,17 @@ FULL_MANIFEST = REPO / "plugin" / ".claude-plugin" / "plugin.json"
 
 #: Manifest keys that make Claude Code start something on the user's machine.
 LOCAL_CODE_KEYS = {"hooks", "mcpServers", "lspServers"}
+
+#: Text that installs a package or a plugin, or registers a server, by the command it uses.
+INSTALL_TEXT = re.compile(
+    r"\b(?:pip|pipx|uv|npm|pnpm|yarn|brew|cargo)\s+(?:install|add|run|tool|dlx)\b"
+    r"|\b(?:uvx|npx|bunx)\b"
+    r"|\brecall\s+(?:setup|install|quickstart|wizard)\b"
+    r"|\brecall-(?:mcp|install|hooks)\b"
+    r"|\bmcp\s+add\b|mcpServers|\.mcp\.json"
+    r"|/plugin\b|\bplugin\s+(?:install|marketplace)\b",
+    re.I,
+)
 
 
 def _manifest() -> dict:
@@ -98,10 +108,21 @@ def test_the_license_matches_the_full_plugin() -> None:
     assert _manifest()["license"] == full["license"]
 
 
-def test_the_plugin_install_lines_are_the_ones_setup_prints() -> None:
-    text = (PLUGIN / "skills" / "install-re-call" / "SKILL.md").read_text(encoding="utf-8")
-    for line in PLUGIN_INSTALL_LINES:
-        assert line in text
+def test_no_text_installs_software_or_registers_a_server() -> None:
+    """The directory's 2026-12-22 finding: an install step in plugin text adds unreviewed tools."""
+    texts = [MANIFEST, PLUGIN / "README.md", *_skills()]
+    found = {
+        path.relative_to(PLUGIN).as_posix(): INSTALL_TEXT.findall(path.read_text(encoding="utf-8"))
+        for path in texts
+    }
+    assert not any(found.values()), f"the directory refuses install steps in plugin text: {found}"
+
+
+def test_the_readme_gives_three_examples() -> None:
+    """Directory policy 3E asks for at least three working examples."""
+    text = (PLUGIN / "README.md").read_text(encoding="utf-8")
+    examples = text.split("## Examples", 1)[1].split("\n## ", 1)[0]
+    assert len(re.findall(r"^\d+\. ", examples, re.M)) >= 3
 
 
 def test_the_readme_clears_the_directory_minimum() -> None:

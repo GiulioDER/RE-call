@@ -27,8 +27,6 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 LITE_INSTALL_EXAMPLES = {
     "README.md": 1,
     "docs/LITE.md": 2,
-    "directory-plugin/README.md": 1,
-    "directory-plugin/skills/install-re-call/SKILL.md": 2,
     "context7.json": 1,
     "site/llms.txt": 1,
     "site/start.html": 3,

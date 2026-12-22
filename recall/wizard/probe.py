@@ -38,7 +38,7 @@ from recall.setup_choices import (
     RAM_REPORTING_SLACK_BYTES as RAM_REPORTING_SLACK_BYTES,
     heavy_local_models_are_feasible as heavy_local_models_are_feasible,
 )
-from recall.wizard.stack import _no_current_directory_search
+from recall._env import refuse_current_directory_executables
 from recall.embedding_providers.local import default_fastembed_cache_dir
 
 #: The bound on the Docker daemon probe. Preflight is allowed to be wrong about Docker; it is not
@@ -85,7 +85,7 @@ class SystemProbe:
 
 def _run(command: list[str], timeout: float) -> subprocess.CompletedProcess[str] | None:
     """Run `command`, returning None on any failure at all. Never raises."""
-    _no_current_directory_search()
+    refuse_current_directory_executables()
     try:
         return subprocess.run(
             command,
@@ -197,7 +197,7 @@ def probe_docker() -> tuple[bool, bool]:
     the daemon rather than the application they need to launch.
     """
     # `shutil.which` searches the current directory first on Windows too, unless this is set.
-    _no_current_directory_search()
+    refuse_current_directory_executables()
     try:
         if not shutil.which("docker"):
             return False, False
@@ -236,7 +236,7 @@ def probe_wsl2() -> bool | None:
     try:
         if sys.platform != "win32":
             return None
-        _no_current_directory_search()
+        refuse_current_directory_executables()
         if not shutil.which("wsl"):
             return False
     except Exception:  # BROAD-CATCH: fail-open

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from recall.chunk_records import FORGET_SOURCE_ALIASES, sources_by_name
 from recall.lite.store_query import _json_text
-from recall.scope import FACET_METADATA_KEY, group_expression
+from recall.scope_predicates import FACET_METADATA_KEY, group_expression
 from recall.supersession import SupersessionRecord
 from recall.supersession_records import erasure_subjects, records_matching, sqlite_records
 

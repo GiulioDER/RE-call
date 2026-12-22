@@ -30,7 +30,7 @@ from dataclasses import dataclass
 import math
 from typing import get_args
 
-from recall.scope import FACET_METADATA_KEY, Dimension, folder_of
+from recall.scope_predicates import FACET_METADATA_KEY, Dimension, folder_of
 from recall.types import ScoredChunk
 
 #: Above this, the prior can reorder a candidate past several ranks of genuine cosine evidence.

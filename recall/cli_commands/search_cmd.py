@@ -18,7 +18,7 @@ from recall.answerability import (
 from recall.delivery import delivered_hit, delivery_logging_enabled, record_delivery
 from recall.retriever import DocumentExpansionPolicy
 from recall.runtime_route import RuntimeRoute
-from recall.scope import Scope
+from recall.source_scope import Scope
 from recall.backends import lite_route_refusal, open_legacy_store
 from recall.store import PgVectorStore
 from recall.support_model import answer_check

@@ -311,12 +311,12 @@ modules = [
     "recall/scope.py", "recall/source_scope.py", "recall/scope_predicates.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
     "recall/profiles.py", "recall/retrieval_slo.py",
     "recall/application/__init__.py", "recall/application/trusted_retrieval.py", "recall/application/jira_native.py",
-    "recall/application/jira_config.py", "recall/application/repair_rules.py",
+    "recall/application/jira_config.py",
     "recall/federation.py", "recall/translation.py", "recall/evidence_tokenizer.py", "recall/cli_commands/search_cmd.py#def _cmd_search",
     "recall/cli_commands/scopes_cmd.py", "recall/cli_commands/demo_code.py", "recall/cli_commands/policy.py",
-    "recall_mcp/retrieval.py", "recall/application/retrieval.py", "recall_mcp/trusted_retrieval.py",
+    "recall/application/retrieval.py",
     "recall_mcp/server_search.py", "recall_mcp/federation_adapter.py",
-    "recall_mcp/jira_native.py", "recall_mcp/textual_evidence.py", "recall/application/textual_evidence.py", "recall_mcp/response_shaping.py", "recall/application/response_shaping.py",
+    "recall/application/textual_evidence.py", "recall/application/response_shaping.py",
 ]
 tests = [
     "tests/test_trust*.py", "tests/test_retrieval*.py", "tests/test_evidence*.py", "tests/test_query*.py",
@@ -404,12 +404,12 @@ verify = "docs/verify/graph.md"
 cli = ["graph"]
 mcp = ["recall_related"]
 modules = [
-    "recall/semantic_graph/*", "recall/index_graph/*", "recall/compiled_graph/*", "recall/graph_first.py",
+    "recall/index_graph/*", "recall/compiled_graph/*", "recall/graph_first.py",
     "recall/query_entity_resolution.py",
     "recall/related.py", "recall/cli_commands/graph_cmd.py",
-    "recall_mcp/graph_expansion.py", "recall/application/graph_expansion.py", "recall_mcp/graph_first_api.py", "recall_mcp/graph_projection.py", "recall/application/graph_projection.py",
-    "recall_mcp/graph_ranking.py", "recall/application/graph_ranking.py",
-    "recall_mcp/semantic_graph_cache.py", "recall/application/semantic_graph_cache.py", "recall_mcp/related_api.py",
+    "recall/application/graph_expansion.py", "recall_mcp/graph_first_api.py", "recall/application/graph_projection.py",
+    "recall/application/graph_ranking.py",
+    "recall/application/semantic_graph_cache.py", "recall_mcp/related_api.py",
 ]
 tests = ["tests/test_graph*.py", "tests/test_related*.py", "tests/test_compiled_graph*.py", "tests/test_semantic_graph*.py", "tests/test_pr499_490_regressions.py", "tests/test_admit_relations_characterisation.py"]
 docs = ["docs/REASONING_GRAPH.md", "docs/COMPILED_GRAPH.md"]
@@ -435,7 +435,7 @@ modules = [
     "recall/reasoning_response.py", "recall/reasoning_proposals/*", "recall/proof_obligations.py",
     "recall/proof_provider.py", "recall/query_construction.py", "recall/answer_provider.py", "recall/model_http.py",
     "recall/provider_metadata.py", "recall/_chat_content.py", "recall/cli_commands/reasoning_cmd.py",
-    "recall_mcp/reasoning_*.py", "recall/application/reasoning_*.py", "recall_mcp/query_construction_api.py", "recall_mcp/server_reasoning.py",
+    "recall/application/reasoning_*.py", "recall_mcp/query_construction_api.py", "recall_mcp/server_reasoning.py",
 ]
 tests = ["tests/test_reasoning*.py", "tests/test_answer_*.py", "tests/test_proof_*.py", "tests/test_proposal_metrics.py"]
 docs = [
@@ -454,7 +454,7 @@ verify = "docs/verify/supersession.md"
 cli = ["lint", "check"]
 mcp = ["recall_current_state"]
 modules = [
-    "recall/supersession.py", "recall/supersession_model.py", "recall/supersession_references.py", "recall/supersession_record_types.py", "recall/supersession_arbiter.py", "recall/supersession_cues.py",
+    "recall/supersession.py", "recall/supersession_model.py", "recall/supersession_arbiter.py", "recall/supersession_cues.py",
     "recall/supersession_records.py", "recall/store_supersession.py", "recall/lint.py", "recall/memo_graph.py",
     "recall/semantic_lint.py", "recall/check.py", "recall/fix.py", "recall/derived_block.py", "recall/derived_fences.py",
     "recall/dependency_invalidation.py", "recall/current_state.py", "recall/authored_projection.py", "recall/cli_commands/lint_check.py",
@@ -486,7 +486,7 @@ modules = [
     "recall/provenance_cards.py", "recall/provenance_card_hash.py", "recall/evidence_identity.py", "recall/provenance_json.py", "recall/jsonb_values.py",
     "recall/provenance_ledger.py", "recall/cli_commands/provenance_cmd.py",
     "recall/application/provenance.py", "recall/application/evidence_cards.py",
-    "recall_mcp/provenance.py", "recall_mcp/evidence_cards.py", "recall_mcp/server_facts.py#def _register_fact_tools",
+    "recall_mcp/provenance.py", "recall_mcp/server_facts.py#def _register_fact_tools",
     "scripts/fact_identity_normalisation_check.py",
 ]
 tests = [
@@ -578,8 +578,8 @@ mcp = ["recall_stats", "recall_tenants", "recall_inventory", "recall_resolve_ref
 modules = [
     "recall_mcp/__init__.py", "recall_mcp/server.py", "recall_mcp/server_common.py",
     "recall_mcp/server_lifespan.py", "recall_mcp/server_memory_admin.py#async def recall_stats", "recall_mcp/settings.py",
-    "recall_mcp/stores.py", "recall_mcp/threads.py", "recall_mcp/tool_surface.py", "recall_mcp/models.py", "recall/application/models.py",
-    "recall_mcp/compat.py", "recall_mcp/status.py", "recall_mcp/lifecycle.py", "recall_mcp/memory_inspection.py",
+    "recall_mcp/stores.py", "recall_mcp/threads.py", "recall_mcp/tool_surface.py", "recall/application/models.py",
+    "recall_mcp/compat.py", "recall_mcp/status.py",
     "recall/memory_lifecycle.py", "recall/memory_inspection.py", "recall/memory_lifecycle_results.py", "recall_mcp/limits.py",
     "recall_mcp/config_report.py", "recall_mcp/translation.py", "recall_mcp/codex_server.py",
     "recall_mcp/service.py", "recall_mcp/access_log.py",
@@ -793,7 +793,7 @@ tests = [
     "tests/test_env_example_parity.py", "tests/test_readme_test_count_is_a_floor.py",
     "tests/test_dependency_audit_policy.py", "tests/test_capped_audit_ignores.py",
     "tests/test_dependabot_ignores_match_pins.py", "tests/test_license_metadata.py", "tests/test_sdist_allowlist.py",
-    "tests/test_wheel_import_closure.py", "tests/test_compatibility_policy.py", "tests/test_results_artifact_*.py",
+    "tests/test_wheel_import_closure.py", "tests/test_compatibility_policy.py", "tests/test_compatibility_modules.py", "tests/test_results_artifact_*.py",
     "tests/test_red_proof_*.py", "tests/test_mutation_*.py", "tests/test_mutmut_*.py", "tests/test_prior_art_*.py",
     "tests/test_feature_map.py", "tests/test_architecture_map.py", "tests/test_architecture_layers.py",
     "tests/test_verify_recall.py",
@@ -803,7 +803,7 @@ tests = [
 ]
 docs = [
     "docs/REPOSITORY_MAP.md", "docs/ARCHITECTURE_MAP_GENERATED.md", "docs/FEATURE_MAP.md",
-    "docs/architecture_layers.toml",
+    "docs/architecture_layers.toml", "docs/adr/0003-imports-point-down-between-ranked-layers.md",
     "docs/RED_PROOF_LEDGER_DESIGN.md", "docs/RED_PROOF_LEDGER_PLAN.md", "docs/PRIOR_ART.md",
 ]
 change = ["docs/REPOSITORY_MAP.md", "docs/verify/repo-gates.md"]
@@ -922,13 +922,12 @@ name = "Repair rule shadow selection"
 summary = "Observe source-backed repair rules in trusted candidates before evidence packing."
 kind = "library"
 verify = "docs/verify/repair-rule-shadow.md"
-modules = ["recall_mcp/repair_rules.py"]
+modules = ["recall/application/repair_rules.py"]
 tests = ["tests/test_repair_rules.py"]
 docs = ["docs/PRODUCTION.md", "docs/ENVIRONMENT.md"]
 change = [
     "docs/verify/repair-rule-shadow.md",
     "docs/PRODUCTION.md",
-    { path = "pyproject.toml#mcp-modules-do-not-reach-the-service-facade", when = "the MCP module inventory changes" },
 ]
 
 [[feature]]

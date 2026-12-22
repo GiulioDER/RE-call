@@ -154,9 +154,11 @@ python scripts/check_requirements_hashes.py requirements.lock.txt
 uvx pip-audit --requirement requirements.lock.txt --no-deps
 ```
 
-That last command reports the pillow advisories CI accepts while fastembed caps pillow below a
-fixed release. To see exactly what CI ignores, and why, run the script the job runs; it prints its
-decision for each advisory and the `--ignore-vuln` arguments it would pass:
+That last command also reports what CI accepts: the advisories named by `--ignore-vuln` in the
+`audit` job of `.github/workflows/ci.yml`, each with its reason there, and any pillow advisory whose
+fixed releases fastembed forbids. To see which pillow advisories fall in that second group, and why,
+run the script the job runs; it prints its decision for each advisory and the `--ignore-vuln`
+arguments it would pass:
 
 ```bash
 uv run --no-project --with packaging==26.2 python scripts/capped_audit_ignores.py requirements.lock.txt --cap pillow:fastembed
