@@ -14304,6 +14304,26 @@ tests = ["tests/test_cli_command_branches.py::test_lite_index_refuses_by_message
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lite-lane-head-poll-slow"
+label = "the waiter at the head of the queue polls every half second"
+target = "recall/lite/writer_lock.py"
+symbol = "POLL_HEAD_S"
+find = "POLL_HEAD_S = 0.01"
+replace = "POLL_HEAD_S = 0.5"
+tests = ["tests/test_lite_writer_lock.py::test_the_lane_passes_to_the_next_waiter_promptly"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lite-lane-successor-backs-off"
+label = "the first waiter behind a live holder backs off like the rest of the queue"
+target = "recall/lite/writer_lock.py"
+symbol = "_acquire"
+find = "POLL_HEAD_S if position == 1 or (position == 2 and holder is not None)"
+replace = "POLL_HEAD_S if position == 1"
+tests = ["tests/test_lite_writer_lock.py::test_the_lane_passes_to_the_next_waiter_promptly"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lite-legacy-report-under-publication-lock"
 label = "Lite scans legacy folders while holding its publication lock"
 target = "recall/rescue_build.py"
