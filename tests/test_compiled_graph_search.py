@@ -225,7 +225,7 @@ def test_the_graph_and_a_dense_rescue_both_apply(tmp_path: Path) -> None:
 
 
 def test_seeds_match_a_stable_full_sort_without_sorting_every_record(monkeypatch: pytest.MonkeyPatch) -> None:
-    from recall.compiled_graph import serving_search as search_module
+    from recall.compiled_graph import search_step as search_module
 
     rng = np.random.default_rng(7)
     # Rounded to one decimal so many records tie, including at the SEED_K-th place.
@@ -255,7 +255,13 @@ def test_every_skip_reason_is_documented() -> None:
     from recall.application.models import _COMPILED_GRAPH_DESCRIPTION
 
     root = Path(__file__).resolve().parents[1]
-    emitted = set(re.findall(r'"skipped:(\w+)"', (root / "recall/compiled_graph/serving_search.py").read_text(encoding="utf-8")))
+    emitted = {
+        reason
+        for name in ("serving_search.py", "search_step.py")
+        for reason in re.findall(
+            r'"skipped:(\w+)"', (root / "recall/compiled_graph" / name).read_text(encoding="utf-8")
+        )
+    }
     described = re.search(r"skipped: and why \(([^)]*)\)", _COMPILED_GRAPH_DESCRIPTION)
     documented = re.search(r"`skipped:` and why \(([^)]*)\)", (root / "docs/COMPILED_GRAPH.md").read_text(encoding="utf-8"))
     assert described is not None and documented is not None

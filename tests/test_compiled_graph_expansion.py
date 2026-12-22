@@ -37,8 +37,8 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
+from recall.compiled_graph.admission import LABEL_KEY, LABEL_VALUE
 from recall.compiled_graph.artifact import ArtifactRecord, CompiledGraphArtifact, write_artifact
-from recall.compiled_graph.mentions import LABEL_KEY, LABEL_VALUE
 from recall.compiled_graph.service import serving_lineage, tenant_folder
 from recall.reasoning import GenerationSelection, ReasoningPolicy, ReasoningProviderPorts, ReasoningRequest
 from recall.reasoning_planner import ReasoningBudget

@@ -2927,6 +2927,46 @@ tests = ["tests/test_compatibility_modules.py::test_compatibility_modules_pass_o
 recorded = "2026-12-22"
 
 [[proof]]
+id = "compiled-graph-off-loaded-at-server-import"
+label = "the expansion entry imports the mentions module at its top"
+target = "recall/compiled_graph/admission.py"
+symbol = "Hit"
+find = "Hit = TypeVar(\"Hit\", ScoredChunk, TrustedHit)"
+replace = "from recall.compiled_graph.mentions import serve_llm_mentions\n\nHit = TypeVar(\"Hit\", ScoredChunk, TrustedHit)"
+tests = ["tests/test_compiled_graph_import_weight.py::test_importing_the_server_loads_no_artifact_code"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-off-loaded-by-expansion"
+label = "a graph expansion loads the artifact code before it reads the mode"
+target = "recall/compiled_graph/admission.py"
+symbol = "admit_llm_mentions"
+find = "    if compiled_graph_mode(env, tenant) != \"active\":"
+replace = "    from recall.compiled_graph.mentions import serve_llm_mentions\n\n    if compiled_graph_mode(env, tenant) != \"active\":"
+tests = ["tests/test_compiled_graph_import_weight.py::test_an_expansion_with_the_graph_off_loads_no_artifact_code"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-off-loaded-by-search"
+label = "a search loads the artifact code before it reads the mode"
+target = "recall/compiled_graph/serving_search.py"
+symbol = "compiled_graph_step"
+find = "    mode = compiled_graph_mode(env, tenant)\n"
+replace = "    from recall.compiled_graph.search_step import promotion_step\n\n    mode = compiled_graph_mode(env, tenant)\n"
+tests = ["tests/test_compiled_graph_import_weight.py::test_a_search_with_the_graph_off_loads_no_artifact_code"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-off-loaded-by-settings"
+label = "settings validation reads the mode through the compile service"
+target = "recall_mcp/settings.py"
+symbol = "_validate_atomic_rescue_options"
+find = "from recall.compiled_graph.config import"
+replace = "from recall.compiled_graph.service import"
+tests = ["tests/test_compiled_graph_import_weight.py::test_validating_settings_loads_no_artifact_code"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "config-report-argument-value-reads-a-leading-delimiter"
 label = "a launch argument value that starts with a semicolon is shown"
 target = "recall_mcp/config_report.py"

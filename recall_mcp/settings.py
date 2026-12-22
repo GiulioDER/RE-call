@@ -474,7 +474,7 @@ def _validate_atomic_rescue_options(source: Mapping[str, str]) -> None:
     if atomic_mode not in _ATOMIC_RESCUE_MODES:
         raise ValueError("RECALL_ATOMIC_RESCUE_MODE must be off, shadow, or active")
     tenant_modes = atomic_rescue_modes_by_tenant(source)
-    from recall.compiled_graph.serving import artifact_root, compiled_graph_mode
+    from recall.compiled_graph.config import artifact_root, compiled_graph_mode
 
     # The request path's own parsers over the whole per-tenant map and the root, so a bad value
     # stops startup instead of failing every search.
