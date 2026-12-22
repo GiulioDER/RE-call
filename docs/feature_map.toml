@@ -803,7 +803,7 @@ tests = [
 ]
 docs = [
     "docs/REPOSITORY_MAP.md", "docs/ARCHITECTURE_MAP_GENERATED.md", "docs/FEATURE_MAP.md",
-    "docs/architecture_layers.toml",
+    "docs/architecture_layers.toml", "docs/adr/0003-imports-point-down-between-ranked-layers.md",
     "docs/RED_PROOF_LEDGER_DESIGN.md", "docs/RED_PROOF_LEDGER_PLAN.md", "docs/PRIOR_ART.md",
 ]
 change = ["docs/REPOSITORY_MAP.md", "docs/verify/repo-gates.md"]

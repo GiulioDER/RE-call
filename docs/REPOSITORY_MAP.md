@@ -14,6 +14,8 @@ packages. `scripts/check` rewrites it, and CI refuses a stale one. The import co
 [architecture_layers.toml](architecture_layers.toml) assigns the numbered layers and records
 the imports removed by the December 2026 review. The architecture check refuses upward runtime
 imports, restored reviewed imports, and unclassified modules across the maintained packages.
+Its `[layer_names]` table says what each rank holds, and
+[ADR 0003](adr/0003-imports-point-down-between-ranked-layers.md) records the decision.
 Imports under `TYPE_CHECKING` are outside the layer check. The `recall` package facade is in
 layer -1 and exposes names lazily. The check evaluates imports of those exports against
 their defining modules. Lite follows the same layer rules, from SQLite primitives through

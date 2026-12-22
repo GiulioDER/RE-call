@@ -18,22 +18,32 @@ _POLICY = _ROOT / "docs" / "architecture_layers.toml"
 
 
 @pytest.mark.parametrize(
-    ("source", "source_rank", "target", "target_rank"),
+    ("source", "source_layer", "target", "target_layer"),
     [
-        pytest.param("recall.document", 0, "recall.extraction", 2, id="numbered"),
-        pytest.param("recall", -1, "recall.calibration_v2", 3, id="facade"),
-        pytest.param("recall.lite.writer_lock", 0, "recall.extraction", 2, id="lite-importer"),
-        pytest.param("recall.document", 0, "recall.lite.receipts", 1, id="lite-target"),
+        pytest.param(
+            "recall.document", "0 Primitives", "recall.extraction", "2 Ingestion and embedding", id="numbered",
+        ),
+        pytest.param(
+            "recall", "-1 Facade", "recall.calibration_v2", "3 Generations and calibration", id="facade",
+        ),
+        pytest.param(
+            "recall.lite.writer_lock", "0 Primitives",
+            "recall.extraction", "2 Ingestion and embedding", id="lite-importer",
+        ),
+        pytest.param(
+            "recall.document", "0 Primitives",
+            "recall.lite.receipts", "1 Storage and operations", id="lite-target",
+        ),
     ],
 )
 def test_a_new_upward_import_is_rejected(
-    source: str, source_rank: int, target: str, target_rank: int,
+    source: str, source_layer: str, target: str, target_layer: str,
 ) -> None:
     """Cites red_proofs.toml#architecture-layers-refuse-upward-imports."""
     policy = architecture_map.load_layer_policy(_POLICY)
 
     assert architecture_map.layer_problems({source, target}, [(source, target)], policy) == [
-        f"Upward import: {source} (L{source_rank}) -> {target} (L{target_rank})"
+        f"Upward import: {source} ({source_layer}) imports {target} ({target_layer})"
     ]
     assert architecture_map.layer_problems({source, target}, [(target, source)], policy) == []
 
@@ -73,7 +83,10 @@ def test_lazy_calibration_status_import_is_rejected(
         status = architecture_map.main()
         messages = capsys.readouterr().out.splitlines()
         assert status == 1, (statement, messages)
-        assert "Upward import: recall.atomic_write (L0) -> recall.calibration_v2 (L3)" in messages
+        assert (
+            "Upward import: recall.atomic_write (0 Primitives)"
+            " imports recall.calibration_v2 (3 Generations and calibration)"
+        ) in messages
 
     importer.write_text(
         "from recall import __version__\n"
@@ -101,12 +114,63 @@ def test_new_modules_need_a_layer() -> None:
     """Cites red_proofs.toml#architecture-layers-refuse-unclassified-modules."""
     policy = architecture_map.load_layer_policy(_POLICY)
     modules = {"recall.application.new_workflow", "recall.lite.new_table"}
-    assert architecture_map.layer_problems(modules, [], policy) == [
+    assert architecture_map.layer_problems(modules, [], policy)[:2] == [
         "recall.application.new_workflow has no architecture layer;"
         " fix: classify it in docs/architecture_layers.toml",
         "recall.lite.new_table has no architecture layer;"
         " fix: classify it in docs/architecture_layers.toml",
     ]
+
+
+def test_an_unassigned_module_is_told_how_to_choose_a_rank() -> None:
+    """Cites red_proofs.toml#architecture-layers-explain-how-to-choose-a-rank."""
+    policy = architecture_map.load_layer_policy(_POLICY)
+    guide = architecture_map.layer_problems({"recall.new"}, [], policy)[1:]
+
+    assert len(guide) == 1 + len(set(policy.ranks.values()))
+    assert guide[0].startswith("To choose a rank:")
+    assert guide[1] == "  -1 Facade"
+    assert "  3.75 Compiled graph search step" in guide
+    assert architecture_map.layer_problems({"recall.document"}, [], policy) == []
+
+
+_NAMED = '[layer_names."0"]\nname = "Low"\ndescription = "Primitives."\n'
+
+
+@pytest.mark.parametrize(
+    ("names", "message"),
+    [
+        pytest.param("", "Architecture layers in use without a name: 0;", id="no-table"),
+        pytest.param(
+            _NAMED + '[layer_names."1.5"]\nname = "Empty"\ndescription = "Nothing."\n',
+            "Named architecture layers that hold no module: 1.5;", id="unused",
+        ),
+        pytest.param(
+            _NAMED.replace("Low", " "), "Architecture layer 0 has no name;", id="blank-name",
+        ),
+        pytest.param(
+            _NAMED.replace('description = "Primitives."\n', ""),
+            "Architecture layer 0 has no description;", id="no-description",
+        ),
+    ],
+)
+def test_every_rank_in_use_and_no_other_is_named(tmp_path: Path, names: str, message: str) -> None:
+    """Cites red_proofs.toml#architecture-layers-need-a-name-for-each-rank,
+    red_proofs.toml#architecture-layers-refuse-a-name-for-an-unused-rank and
+    red_proofs.toml#architecture-layers-refuse-a-blank-name-or-description."""
+    path = tmp_path / "layers.toml"
+    layers = '[layers]\n"0" = ["recall.low"]\n"1.5" = []\n'
+    path.write_text(f"reviewed_imports = []\n{_NAMED}{layers}", encoding="utf-8")
+    assert architecture_map.load_layer_policy(path).names == {0.0: "Low"}
+
+    path.write_text(f"reviewed_imports = []\n{names}{layers}", encoding="utf-8")
+    try:
+        architecture_map.load_layer_policy(path)
+    except ValueError as error:
+        refusal = str(error)
+    else:
+        refusal = "accepted"
+    assert refusal.startswith(message)
 
 
 def test_ci_refuses_function_local_import_cycles(
