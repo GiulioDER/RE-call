@@ -19,7 +19,11 @@ from recall.fact_retraction import FactErasure, fact_ledger_for, prepare_fact_er
 from recall.lineage import canonical_sha256
 from recall.observability import get_logger
 from recall.provenance_controller import erasure_lock_for
-from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.security_policy import (
+    AccessContext,
+    SourceSecurityPolicy,
+    refuse_foreign_context as _validate_security_context,
+)
 from recall.uploads import delete_staged_sources
 from recall.memory_lifecycle_results import (
     CurrentStateRecordModel,
@@ -70,20 +74,6 @@ class ErasureNotAuthorized(ErasurePreflightRefused, PermissionError):
 
 class ErasureLockBusy(ErasurePreflightRefused):
     """A forget or withdraw that gave up waiting for the tenant's erasure lock, with nothing written."""
-
-
-def _validate_security_context(
-    store: PgVectorStore,
-    security_policy: SourceSecurityPolicy | None,
-    access_context: AccessContext | None,
-) -> None:
-    if security_policy is None:
-        return
-    if access_context is None:
-        raise ValueError("access_context is required when security_policy is configured")
-    store_tenant = getattr(store, "tenant", None)
-    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:
-        raise PermissionError("access context tenant does not match the serving store")
 
 
 def current_state_memory(

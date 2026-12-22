@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import threading
 
 import psycopg
+from recall.db_constants import libpq_connect_timeout
 from recall.errors import RecallError
 from recall.sql_identifiers import _TABLE_NAME, validate_table_name  # noqa: F401  # re-exported
 
@@ -139,12 +140,12 @@ class ControlPlane:
     """Small PostgreSQL control plane. Runtime calls are always tenant scoped."""
 
     def __init__(
-        self, dsn: str, *, connect_timeout_s: int = 10, statement_timeout_ms: int | None = None
+        self, dsn: str, *, connect_timeout_s: float = 10, statement_timeout_ms: int | None = None
     ) -> None:
         if statement_timeout_ms is not None and statement_timeout_ms < 1:
             raise ValueError("statement_timeout_ms must be positive")
         self._dsn = dsn
-        self._connect_timeout_s = connect_timeout_s
+        self._connect_timeout_s = libpq_connect_timeout(connect_timeout_s)
         self._statement_timeout_ms = statement_timeout_ms
 
     def _connect(self) -> "psycopg.Connection":

@@ -130,7 +130,9 @@ def refuse_current_directory_executables() -> None:
     would run in place of git. This variable turns that search off for every child this process
     starts; elsewhere it is inert. Every console script calls it first (M2,
     `tests/test_entry_points_refuse_cwd_executables.py`); `recall_hooks` sets the variable inline
-    rather than import this package on every hook.
+    rather than import this package on every hook. The wizard also calls it where it runs `docker`,
+    `wsl`, `systeminfo` or `nvidia-smi`, since other callers reach those functions. CreateProcess and
+    `shutil.which` read this process's environment, so a child `env=` would not do.
     """
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 

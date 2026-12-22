@@ -59,6 +59,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+from recall.db_constants import libpq_connect_timeout
 from recall.observability import get_logger
 from recall.errors import RecallError
 
@@ -124,9 +125,12 @@ class SharedPool:
         # connection to a black-holed host hangs on the TCP handshake with no bound — a
         # protection both other store modes set and this one had silently dropped.
         self._connect_kwargs = {
-            "connect_timeout": int(connect_timeout_s),
+            "connect_timeout": connect_timeout_s,
             **dict(connect_kwargs or {}),
         }
+        self._connect_kwargs["connect_timeout"] = libpq_connect_timeout(
+            self._connect_kwargs["connect_timeout"]
+        )
         self._statement_timeout_ms = statement_timeout_ms
         self._connect_timeout_s = connect_timeout_s
         self._lock = threading.Lock()
