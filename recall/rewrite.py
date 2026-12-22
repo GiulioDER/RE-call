@@ -252,7 +252,7 @@ def _claim_side(value: str, shared: Collection[str]) -> str:
 def shared_stems(root: Path) -> frozenset[str]:
     """The stems more than one memo under `root` carries, as `claim_key` takes them.
 
-    Only memos count, as `recall.dashboard.review.memo_files` lists them: a `.md` file in a dot
+    Only memos count, as `recall.memo_folder.memo_files` lists them: a `.md` file in a dot
     directory (`.obsidian/`, `.trash/`, the `.recall` sidecar) is not a namesake, so it can
     never change the key of a memo the dashboard shows as uniquely named.
     """

@@ -182,12 +182,6 @@
  "recall_mcp/limits.py": {
   "bare-suppression": 1
  },
- "recall_mcp/reasoning_admin.py": {
-  "bare-suppression": 1
- },
- "recall_mcp/reasoning_api.py": {
-  "bare-suppression": 5
- },
  "recall_mcp/related_api.py": {
   "bare-suppression": 1
  },

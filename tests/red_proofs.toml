@@ -2917,6 +2917,16 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "compatibility-modules-refuse-private-names"
+label = "a compatibility module passes a private name on"
+target = "recall/scope.py"
+symbol = "__all__"
+find = "__all__ = [\n"
+replace = "from recall.scope_predicates import _escape_like as _escape_like\n\n__all__ = [\n"
+tests = ["tests/test_compatibility_modules.py::test_compatibility_modules_pass_on_no_private_name"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "config-report-argument-value-reads-a-leading-delimiter"
 label = "a launch argument value that starts with a semicolon is shown"
 target = "recall_mcp/config_report.py"

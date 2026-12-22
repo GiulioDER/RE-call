@@ -31,7 +31,8 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from recall.scope import FACET_METADATA_KEY, Scope, _source_prefix_regex_pattern, coerce_scope
+from recall.scope_predicates import FACET_METADATA_KEY, _source_prefix_regex_pattern
+from recall.source_scope import Scope, coerce_scope
 from recall.types import ScoredChunk
 
 #: PostgreSQL's English stop word list (`english.stop`), so both stores drop the same words from a

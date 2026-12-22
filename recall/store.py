@@ -24,7 +24,7 @@ from recall.db_constants import (  # noqa: F401  # re-exported: imported from re
     _schema_lock_timeout_ms,
 )
 from recall.observability import METRICS, get_logger
-from recall.scope import Scope, coerce_scope
+from recall.source_scope import Scope, coerce_scope
 from recall.types import Chunk, ScoredChunk
 from recall.dsn_security import (  # noqa: F401  # re-exported: imported from recall.store by callers and tests
     scrub_dsn_secrets,

@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 from recall.lite.store_query import _Matrix
 from recall.lite.store_schema import _BUSY_TIMEOUT_S
-from recall.scope import Scope, _normalize_path
+from recall.scope_predicates import _normalize_path
+from recall.source_scope import Scope
 from recall.types import Chunk, ORDINAL_WINDOW, metadata_ordinal
 
 def _parse_time(value: str | None) -> datetime | None:

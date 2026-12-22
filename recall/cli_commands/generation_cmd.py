@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from recall.application.generation_build import BuildRequest
     from recall.generations import GenerationManager
     from recall.lineage import IndexManifestV1
-    from recall.manifest import ObjectReader
+    from recall.object_readers import ObjectReader
 
 def _verify_local_manifest(
     path: str, *, sha256: str | None, size: int | None, environment: str
@@ -320,10 +320,8 @@ def _read_manifest(
 ) -> tuple[IndexManifestV1, ObjectReader]:
     """The build's manifest, verified as its pins allow, and the reader for its objects."""
     from recall.lineage import ManifestObjectV1
-    from recall.manifest import (
-        S3ObjectReader,
-        reader_for_manifest,
-    )
+    from recall.manifest_readers import reader_for_manifest
+    from recall.object_readers import S3ObjectReader
 
     # The reader is chosen AFTER the manifest is known, not before. Building the S3 reader
     # up front needs boto3 and RECALL_S3_ALLOWLIST, so a local-only user hit an S3

@@ -224,7 +224,8 @@ def test_parent_scan_reuses_the_bound_store(
     monkeypatch,
 ) -> None:
     """See red_proofs.toml#rescue-parent-scan-reopens-the-store."""
-    from recall import atomic_view_store, generation_rescue, generation_reader
+    from recall import atomic_view_store, generation_reader
+    from recall import generation_rescue_store as generation_rescue
 
     opened = []
     closed = []

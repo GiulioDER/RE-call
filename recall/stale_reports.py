@@ -22,7 +22,7 @@ second agent reporting the same pair raises its count rather than adding a dupli
 
 This queue is the local half. A server whose memos are not files under its root records the
 report as a `stale_report` row in the tenant's audit ledger instead (`recall_mcp.stale_reports_api`),
-and the dashboard applies both rules again when it reads those rows (`recall.dashboard.review`).
+and the dashboard applies both rules again when it reads those rows (`recall.application.memo_review`).
 That row carries each quote's fingerprint (`quote_fingerprint`), never its text: the audit ledger
 is outside the reach of `forget`, so memo text written there would outlive the memo's erasure.
 The dashboard recovers the quote from its own copy of the memo (`find_quote`), and finding it is

@@ -752,7 +752,7 @@ def test_a_carried_forward_file_that_still_exists_is_never_dropped(tmp_path) -> 
     # above compares them only when both are non-None, so on POSIX the UNC case slipped through
     # entirely unchecked; pinning both ends to None is what closes that, and it makes this test
     # cover the refusal branch rather than skip it.
-    from recall.manifest import _unc_supported
+    from recall.object_access import _unc_supported
 
     unc = "file://nas1/share/docs/a.md"
     if _unc_supported():

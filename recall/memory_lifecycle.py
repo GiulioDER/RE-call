@@ -882,7 +882,7 @@ def _erase_rescue(
 ) -> tuple[int, int, list[str], str]:
     """The atomic rescue view sets erased (-1 on a failure), the artifacts removed, the roots
     that failed, and the sentence that names a failure's type, or ""."""
-    from recall.atomic_rescue import AtomicRescueArtifactError
+    from recall.atomic_artifact import AtomicRescueArtifactError
 
     try:
         # A writer can record a new root between the first lookup and committed deletion.

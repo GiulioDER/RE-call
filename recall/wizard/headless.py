@@ -491,7 +491,7 @@ def _atomic_rescue_env(config: HeadlessConfig) -> tuple[dict[str, str], str]:
     artifact, and the server builds it (`recall_mcp.rescue_builder`, docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md).
     The desktop app never calls `recall_forget`, so forgets come from the host servers and the CLI.
     """
-    from recall.atomic_rescue import AtomicRescueArtifactError, atomic_rescue_when_missing
+    from recall.atomic_artifact import AtomicRescueArtifactError, atomic_rescue_when_missing
     from recall.rescue_build import MODE_ENV, WHEN_MISSING_ENV, RescueSettingError, rescue_settings
 
     try:

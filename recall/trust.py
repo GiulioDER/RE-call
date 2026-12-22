@@ -47,11 +47,8 @@ if TYPE_CHECKING:
 
 from recall.calibration import Calibration
 from recall._env import _ATOMIC_RESCUE_MODES, atomic_rescue_mode
-from recall.atomic_rescue import (
-    ATOMIC_RESCUE_PLACEMENTS,
-    AtomicRescueArtifactError,
-    atomic_rescue_when_missing,
-)
+from recall.atomic_artifact import AtomicRescueArtifactError, atomic_rescue_when_missing
+from recall.atomic_rescue_ranking import ATOMIC_RESCUE_PLACEMENTS
 from recall.dependency_invalidation import (
     DependencyProjection,
 )
@@ -71,7 +68,7 @@ from recall.retriever import (
     expand_retrieval_by_structure,
     expand_retrieval_by_successor,
 )
-from recall.scope import Scope, coerce_scope
+from recall.source_scope import Scope, coerce_scope
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.store import EdgeCandidates, PgVectorStore
 from recall.supersession import SupersessionGraph, place_graph_key, stored_supersession_graph
