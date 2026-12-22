@@ -47,7 +47,7 @@ def folder(tmp_path: Path) -> Path:
 
 def _index(store: LiteStore, root: Path) -> None:
     Indexer(
-        store, ContentWordEmbedder(), allow_prune=True, env={"RECALL_EMBED_CACHE": "off"},  # type: ignore[arg-type]
+        store, ContentWordEmbedder(), allow_prune=True, env={"RECALL_EMBED_CACHE": "off"},
     ).index_path(root)
 
 
@@ -100,7 +100,7 @@ def test_a_memo_shortened_then_pruned_keeps_its_fact_when_another_is_forgotten(
     b.unlink()
     _index(store, folder)
 
-    result = forget_memory(store, ["a.md"])  # type: ignore[arg-type]
+    result = forget_memory(store, ["a.md"])
     a.unlink()
 
     assert (_retracted(store), result.facts_retracted) == (0, 0), "a memo only shortened and pruned was read as forgotten"
@@ -124,7 +124,7 @@ def test_control_forgetting_the_shortened_memo_erases_its_lost_chunks_fact(
         b.unlink()
         _index(store, folder)
 
-    result = forget_memory(store, [str(b) if by == "absolute" else "b.md"])  # type: ignore[arg-type]
+    result = forget_memory(store, [str(b) if by == "absolute" else "b.md"])
 
     assert (_retracted(store), result.facts_retracted) == (1, 1), f"the forgotten memo kept its fact: {result.message}"
     assert result.facts_redacted == 1 and not _value_kept(store), "the forgotten memo kept its fact's value"
@@ -138,7 +138,7 @@ def test_control_a_memo_forgotten_then_written_again_and_shortened_is_forgotten_
     b = folder / "b.md"
     _index(store, folder)
     _apply(store, b, "r1")
-    forget_memory(store, ["b.md"])  # type: ignore[arg-type]
+    forget_memory(store, ["b.md"])
     store.restore_forgotten([str(b)])
     _index(store, folder)
     _apply(store, b, "r2")
@@ -146,7 +146,7 @@ def test_control_a_memo_forgotten_then_written_again_and_shortened_is_forgotten_
     b.write_text(SHORT, encoding="utf-8")
     _index(store, folder)
 
-    forget_memory(store, ["b.md"])  # type: ignore[arg-type]
+    forget_memory(store, ["b.md"])
 
     assert _retracted(store) == 2 and not _value_kept(store), "the memo forgotten again kept its fact"
 
@@ -164,7 +164,7 @@ def test_forgetting_a_namesake_leaves_the_shortened_memos_fact(store: LiteStore,
         (root / "keep.md").write_text(f"# keep {root.name}\n", encoding="utf-8")
         _index(store, root)
     ours, theirs = (root / "x.md" for root in roots)
-    forget_memory(store, [str(theirs)])  # type: ignore[arg-type]
+    forget_memory(store, [str(theirs)])
     store.restore_forgotten([str(theirs)])
     _index(store, roots[1])
     _apply(store, ours, "r1")
@@ -174,8 +174,8 @@ def test_forgetting_a_namesake_leaves_the_shortened_memos_fact(store: LiteStore,
     theirs.unlink()
     _index(store, roots[1])
 
-    forget_memory(store, [str(ours)])  # type: ignore[arg-type]
-    forget_memory(store, ["x.md"])  # type: ignore[arg-type]
+    forget_memory(store, [str(ours)])
+    forget_memory(store, ["x.md"])
 
     assert _retracted(store) == 0 and _value_kept(store), "forgetting a namesake decided the shortened memo"
     assert store.latest_chunk_records([lost])[lost] == ("prune_source_chunks", str(theirs))
@@ -244,7 +244,7 @@ def _receipts(store: LiteStore, *memos: Path) -> list[bool]:
 
 def _written_again(store: LiteStore, memo: Path) -> None:
     """Forget `memo` by the name a search shows, then index its folder again with the file still there."""
-    forget_memory(store, [memo.name])  # type: ignore[arg-type]
+    forget_memory(store, [memo.name])
     store.restore_forgotten([str(memo)])
     _index(store, memo.parent)
     assert store.chunk_ids_for_sources([str(memo)]), "the memo was not indexed again"
@@ -293,7 +293,7 @@ def test_forgetting_a_pruned_memo_by_its_source_deletes_its_receipts(
     No card cites the memo, so only the call's name and the memo's own record say what it forgets."""
     b = _uncited_pruned(store, folder, case)
 
-    forget_memory(store, [str(b)])  # type: ignore[arg-type]
+    forget_memory(store, [str(b)])
 
     assert _receipts(store, b, folder / "c.md") == [False, True], "the memo's receipt survived, or another memo's went"
 
@@ -303,7 +303,7 @@ def test_a_bare_name_keeps_an_uncited_pruned_memos_receipts(store: LiteStore, fo
     """red_proofs.toml#named-pruned-memo-only-by-its-source"""
     b = _uncited_pruned(store, folder, case)
 
-    forget_memory(store, ["b.md"])  # type: ignore[arg-type]
+    forget_memory(store, ["b.md"])
 
     assert _receipts(store, b) == [True], "a bare name forgot a pruned memo no card cites"
 
@@ -320,7 +320,7 @@ def test_a_bare_name_two_pruned_memos_carried_keeps_both_receipts(store: LiteSto
     _drop(store, a, "unlinked")
     _keep_receipts(store, a, b)
 
-    forget_memory(store, ["x.md"])  # type: ignore[arg-type]
+    forget_memory(store, ["x.md"])
 
     assert _receipts(store, a, b) == [True, True], "a bare name two memos carried forgot a pruned one"
 
@@ -334,7 +334,7 @@ def test_a_corrupt_supersession_record_does_not_stop_a_forget(store: LiteStore, 
         "supersession_forgotten", {"scope": "chunks", "file": "z.md", "claims": "corrupt"}, source_uri="/other/z.md",
     )
     try:
-        outcome: object = forget_memory(store, ["a.md", "gone.md"]).sources_removed  # type: ignore[arg-type]
+        outcome: object = forget_memory(store, ["a.md", "gone.md"]).sources_removed
     except TypeError as error:
         outcome = error
 
@@ -350,7 +350,7 @@ def test_forgetting_a_served_namesake_keeps_the_pruned_memos_receipts(store: Lit
     a = _root(store, tmp_path / "A", SHORT)
     _keep_receipts(store, a, b)
 
-    forget_memory(store, ["x.md"])  # type: ignore[arg-type]
+    forget_memory(store, ["x.md"])
 
     assert _receipts(store, a, b) == [False, True], "forgetting the served memo forgot its pruned namesake"
 
@@ -364,7 +364,7 @@ def test_forgetting_another_memo_keeps_a_pruned_memos_receipts(store: LiteStore,
     _keep_receipts(store, b)
     _drop(store, b, "unlinked")
 
-    forget_memory(store, ["c.md"])  # type: ignore[arg-type]
+    forget_memory(store, ["c.md"])
 
     assert _receipts(store, b) == [True], "forgetting another memo forgot the pruned one"
 
@@ -436,10 +436,10 @@ def test_the_erasure_lock_spans_the_second_read_the_record_and_the_replacement(
     monkeypatch.setattr(controller, "erasure_lock_for", lambda _ledger, *, shared: noted(f"erasure shared={shared}"))
     primary = _Recorder("primary", [["k0", "k1", "k2"], ["k0", "k1"]], log)
     indexer = Indexer(
-        primary, ContentWordEmbedder(), env={"RECALL_EMBED_CACHE": "off", "PROBE": "1"},  # type: ignore[arg-type]
+        primary, ContentWordEmbedder(), env={"RECALL_EMBED_CACHE": "off", "PROBE": "1"},
     )
     if dual:
-        indexer._shadow = SimpleNamespace(  # type: ignore[assignment]
+        indexer._shadow = SimpleNamespace(
             store=_Recorder("shadow", [["k0", "s1"], ["k0", "s1"]], log), embedder=ContentWordEmbedder(),
             control_plane=SimpleNamespace(index_event=lambda *args, **kwargs: noted("outbox")),
         )
