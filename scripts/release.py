@@ -111,8 +111,6 @@ SITES: tuple[Site, ...] = (
     Site("codex-plugin/.codex-plugin/plugin.json", r'"version": "([0-9][^"]*)"', 1),
     Site("README.md", LITE_INSTALL_VERSION, 1),
     Site("docs/LITE.md", LITE_INSTALL_VERSION, 2),
-    Site("directory-plugin/README.md", LITE_INSTALL_VERSION, 1),
-    Site("directory-plugin/skills/install-re-call/SKILL.md", LITE_INSTALL_VERSION, 2),
     Site("context7.json", LITE_INSTALL_VERSION, 1),
     Site("site/llms.txt", LITE_INSTALL_VERSION, 1),
     Site("site/start.html", LITE_INSTALL_VERSION, 3),
