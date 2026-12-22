@@ -349,10 +349,10 @@ choice of backend is for the embedder.
   passphrases in PostgreSQL URI DSNs. Treat the configured DSN as a credential in environment
   variables, `.env` and MCP client config.
 - **The published `recall:recall` default credentials are for the local Docker dev database only.**
-  `require_secure_dsn` makes the MCP server refuse to start if those exact credentials are pointed
-  at a non-local host, and the CLI warns on the same condition; `RECALL_ALLOW_INSECURE_DSN=1` is the
-  explicit, greppable opt-out for a genuinely private network. Do not set that variable to silence
-  the warning without actually changing the password.
+  On a non-local host `require_secure_dsn` stops the MCP server, most CLI commands that open the database
+  and a fact operation given them in `RECALL_FACT_WRITE_DSN`; `recall doctor` connects and only warns.
+  `RECALL_ALLOW_INSECURE_DSN=1` is the explicit, greppable opt-out for a genuinely private network.
+  Do not set that variable to silence the warning without actually changing the password.
 - **`.env` is never committed** (`.gitignore`) and `.env.example` documents the keys without values.
 - **S3 corpus access is deployment-owned.** `RECALL_S3_ALLOWLIST` constrains bucket and prefix;
   `RECALL_S3_ENDPOINT_URL` is read only from the server environment. Manifests and requests cannot

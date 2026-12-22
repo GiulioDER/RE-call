@@ -25,6 +25,12 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 ## Gotchas
 
 - Support counts distinct episodes, not memos: one episode written up twice supports a rule once.
+- A superseded observation does not support a rule. The replacement supports it only if the rule's
+  `evidence` names the replacement. An observation that is only expired or not yet valid still
+  counts.
+- A superseded observation stops contesting a rule once its chain of corrections reaches a valid one
+  that nothing supersedes at that time. A correction since forgotten or pruned counts; a withdrawn
+  one does not. Failures that only supersede each other reach none, so the rule stays `contested`.
 - A memo with a malformed claim is not an error at read time; it is in no block, the same as a
   memo with no claim.
 - Revision through the fact ledger needs no code here: a rule written with a `fact` and

@@ -1,6 +1,8 @@
 """Apply indexing prunes without changing their fact-erasure or journal guarantees."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -10,6 +12,7 @@ from recall.observability import get_logger
 if TYPE_CHECKING:
     from recall.index import ShadowIndexTarget
     from recall.store import PgVectorStore
+    from recall.types import Chunk
 
 _log = get_logger("index")
 
@@ -33,22 +36,59 @@ class _IndexPruning:
         of run 20261105T225204Z). Ids only, never text, read in one query per store. A generation
         store keeps the name rule.
         """
-        from recall.chunk_records import PRUNE_SOURCE_CHUNKS
+        self._append_chunk_records(self._held_chunk_ids(vanished))
+
+    def _held_chunk_ids(self, sources: list[str]) -> dict[str, set[str]]:
+        """The chunk ids each source holds in the store and the shadow; none where the stores
+        cannot read or record them (`_record_pruned_chunks`)."""
         from recall.fact_retraction import chunk_targets
 
         targets = [
             target for target in chunk_targets(self._store, self._shadow.store if self._shadow is not None else None)
             if callable(getattr(target, "chunk_ids_for_sources", None))
         ]
-        append = getattr(self._store, "append_audit_event", None)
-        if not targets or not callable(append):
-            return
+        if not callable(getattr(self._store, "append_audit_event", None)):
+            return {}
         found: dict[str, set[str]] = {}
         for target in targets:
-            for source, ids in target.chunk_ids_for_sources(sorted(vanished)).items():
+            for source, ids in target.chunk_ids_for_sources(sorted(sources)).items():
                 found.setdefault(source, set()).update(ids)
-        for source in sorted(found):
-            append(PRUNE_SOURCE_CHUNKS, {"chunk_ids": sorted(found[source])}, source_uri=source)
+        return found
+
+    def _append_chunk_records(self, removed: dict[str, set[str]]) -> None:
+        from recall.chunk_records import PRUNE_SOURCE_CHUNKS
+
+        for source in sorted(removed):
+            self._store.append_audit_event(
+                PRUNE_SOURCE_CHUNKS, {"chunk_ids": sorted(removed[source])}, source_uri=source
+            )
+
+    @contextmanager
+    def _recording_lost_chunks(self, sources: list[str], chunks: list[Chunk]) -> Iterator[None]:
+        """Replace the rows of `sources` with `chunks` inside this block.
+
+        A memo indexed again with fewer chunks loses the ids of the others, and a card citing one
+        would read as forgotten once the memo is pruned (CCA STAKES-002 of run 20261222T093725Z).
+        They are recorded as a prune records a memo's, under the same shared erasure lock, read
+        again inside it; a record that fails fails the write, with the rows kept. The lock comes
+        before the migration outbox's, as a forget takes them. Only ids lost under the same
+        absolute source: rows another root held for the same project file are not recorded.
+        """
+        kept = {chunk.id for chunk in chunks}
+
+        def lost() -> dict[str, set[str]]:
+            held = self._held_chunk_ids(sources)
+            return {source: ids - kept for source, ids in held.items() if ids - kept}
+
+        if not lost():
+            yield
+            return
+        from recall.fact_retraction import fact_ledger_for
+        from recall.provenance_controller import erasure_lock_for
+
+        with erasure_lock_for(fact_ledger_for(self._store, self._env), shared=True):
+            self._append_chunk_records(lost())
+            yield
 
     def _prune_vanished(
         self, root: Path, files: list[Path], known: dict[str, str], *, key_root: Path | str | None = None

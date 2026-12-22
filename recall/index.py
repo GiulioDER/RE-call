@@ -1202,7 +1202,8 @@ class Indexer(_IndexPruning):
              for c in chunks],
         )
         if self._shadow is None:
-            self._store.replace_sources(sources, chunks, embeddings)
+            with self._recording_lost_chunks(sources, chunks):
+                self._store.replace_sources(sources, chunks, embeddings)
             return self._write_sparse(chunks)
         if shadow_chunks is None or shadow_embedding_texts is None:
             raise ValueError("shadow chunks and embedding texts are required for shadow indexing")
@@ -1236,7 +1237,7 @@ class Indexer(_IndexPruning):
                 for chunk, vector in zip(shadow_chunks, shadow_embeddings)
             ],
         }
-        with self._shadow.control_plane.index_event(
+        with self._recording_lost_chunks(sources, chunks), self._shadow.control_plane.index_event(
             self._store.tenant, operation_id, payload,
             active_count=len(chunks), shadow_count=len(shadow_chunks),
         ):

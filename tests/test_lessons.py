@@ -17,11 +17,14 @@ from typing import Any
 import pytest
 
 from recall.frontmatter import parse_frontmatter
+from recall.index import Indexer
 from recall.lessons import claim_records, parse_claim, rule_statuses, task_lessons
 from recall.lite import LiteStore
 from recall.lite.assistant_memos import ASSISTANT_AUTHOR, MemoFolder
 from recall.lite.memo_requests import write_memo
 from recall.lite.refresh import Outcome, refresh
+from recall.memory_lifecycle import forget_memory, withdraw_memory
+from recall.supersession import SupersessionGraph
 from recall.types import Chunk
 from tests.test_lite_calibration import DIM, ContentWordEmbedder
 
@@ -105,6 +108,28 @@ def test_a_later_failure_that_followed_the_rule_contests_it() -> None:
     assert _status(Store(claims), "r") == "contested"
 
 
+@pytest.mark.parametrize(
+    ("followed", "expected"),
+    [
+        ("rule-a", "contested"),
+        ("Rule-A", "contested"),
+        ("Rule-A.md", "contested"),
+        ("m/Rule-A.md", "contested"),
+        ("[[Rule-A]]", "contested"),
+        ("Rule-B", "established"),
+    ],
+)
+def test_a_failure_contests_the_rule_it_followed_however_the_name_is_spelled(followed: str, expected: str) -> None:
+    """red_proofs.toml#lessons-follows-names-are-stemmed"""
+    store = Store({
+        "o1": _obs("ep-1", "2026-12-01"),
+        "o2": _obs("ep-2", "2026-12-02"),
+        "Rule-A": _rule("2026-12-03", ["o1", "o2"]),
+        "o3": _obs("ep-3", "2026-12-04", outcome="fail", follows=[followed]),
+    })
+    assert _status(store, "Rule-A") == expected
+
+
 def test_a_contradiction_before_the_rule_is_history() -> None:
     """red_proofs.toml#lessons-contradiction-time-ordered"""
     store = Store({
@@ -121,6 +146,64 @@ def test_a_contradiction_before_the_rule_is_history() -> None:
         "o9": _obs("ep-9", "2026-12-05", rule_key="fee_aggregation", value="average"),
     })
     assert _status(store_after, "r") == "contested"
+
+
+def _keyed_status(rule: dict[str, Any], later: dict[str, Any]) -> tuple[str, int]:
+    store = Store({
+        "o1": _obs("ep-1", "2026-12-01"),
+        "o2": _obs("ep-2", "2026-12-02"),
+        "r": _rule("2026-12-03", ["o1", "o2"], rule_key="fees", **rule),
+        "o3": _obs("ep-3", "2026-12-04", rule_key="fees", **later),
+    })
+    return rule_statuses(claim_records(store, NOW), 2)["m/r.md"]
+
+
+@pytest.mark.parametrize("stated", ["sum", None], ids=["value", "null"])
+def test_a_later_observation_that_states_no_value_does_not_contest(stated: str | None) -> None:
+    """red_proofs.toml#lessons-observation-without-value-does-not-contest"""
+    assert _keyed_status({"value": stated}, {"outcome": "pass"}) == ("established", 2)
+
+
+@pytest.mark.parametrize("stated", ["average", None], ids=["value", "null"])
+def test_a_rule_that_states_no_value_is_not_contested_by_a_stated_one(stated: str | None) -> None:
+    """red_proofs.toml#lessons-rule-without-value-is-not-contested"""
+    assert _keyed_status({}, {"outcome": "pass", "value": stated}) == ("established", 2)
+
+
+def test_differing_stated_values_contest() -> None:
+    """red_proofs.toml#lessons-differing-stated-values-contest"""
+    assert _keyed_status({"value": "sum"}, {"outcome": "pass", "value": "average"}) == ("contested", 2)
+
+
+def test_an_explicit_null_is_a_stated_value() -> None:
+    """red_proofs.toml#lessons-explicit-null-is-a-stated-value"""
+    assert _keyed_status({"value": "sum"}, {"value": None}) == ("contested", 2)
+    assert _keyed_status({"value": None}, {"value": "sum"}) == ("contested", 2)
+    assert _keyed_status({"value": None}, {"value": None}) == ("established", 2)
+
+
+def test_a_failed_follower_contests_without_stating_a_value() -> None:
+    """red_proofs.toml#lessons-failed-follower-needs-no-value"""
+    failure = {"outcome": "fail", "follows": ["r"]}
+    assert _keyed_status({"value": "sum"}, failure) == ("contested", 2)
+    assert _keyed_status({}, failure) == ("contested", 2)
+
+
+def test_a_missing_value_still_supports_only_a_rule_whose_value_is_missing_or_null() -> None:
+    """red_proofs.toml#lessons-support-compares-missing-values-as-null"""
+    support = {}
+    for rule_name, rule in (("none", {}), ("null", {"value": None}), ("sum", {"value": "sum"})):
+        for name, cited in (("none", {}), ("null", {"value": None}), ("sum", {"value": "sum"})):
+            store = Store({
+                "o1": _obs("ep-1", "2026-12-01", rule_key="fees", **cited),
+                "r": _rule("2026-12-03", ["o1"], rule_key="fees", **rule),
+            })
+            support[rule_name, name] = rule_statuses(claim_records(store, NOW), 1)["m/r.md"][1]
+    assert support == {
+        ("none", "none"): 1, ("none", "null"): 1, ("none", "sum"): 0,
+        ("null", "none"): 1, ("null", "null"): 1, ("null", "sum"): 0,
+        ("sum", "none"): 0, ("sum", "null"): 0, ("sum", "sum"): 1,
+    }
 
 
 def test_rule_contradiction_uses_full_timestamp_precision() -> None:
@@ -204,6 +287,168 @@ def test_a_superseded_rule_is_retired() -> None:
     )
     assert _status(store, "r") == "retired"
     assert _status(store, "r2") == "established"
+
+
+def test_support_corrected_to_a_failure_no_longer_supports() -> None:
+    """red_proofs.toml#lessons-superseded-support-is-dropped"""
+    store = Store(
+        {"o1": _obs("ep-1", "2026-12-01"), "o2": _obs("ep-2", "2026-12-02", outcome="pass"),
+         "o2-corrected": _obs("ep-2", "2026-12-02", outcome="fail"),
+         "r": _rule("2026-12-03", ["o1", "o2"])},
+        superseded={"o2": "o2-corrected"},
+    )
+    assert rule_statuses(claim_records(store, NOW), 2) == {"m/r.md": ("candidate", 1)}
+
+
+@pytest.mark.parametrize(
+    ("wrong", "corrected"),
+    [
+        ({"outcome": "fail", "follows": ["r"]}, {"outcome": "pass", "follows": ["r"]}),
+        ({"rule_key": "fees", "value": "average"}, {"rule_key": "fees", "value": "sum"}),
+    ],
+    ids=["follows", "rule_key"],
+)
+def test_a_contradiction_corrected_to_agreement_no_longer_contests(
+    wrong: dict[str, Any], corrected: dict[str, Any],
+) -> None:
+    """red_proofs.toml#lessons-superseded-contradiction-is-dropped"""
+    claims = {
+        "o1": _obs("ep-1", "2026-12-01"),
+        "o2": _obs("ep-2", "2026-12-02"),
+        "r": _rule("2026-12-03", ["o1", "o2"], rule_key="fees", value="sum"),
+        "o3": _obs("ep-3", "2026-12-04", **wrong),
+        "o3-corrected": _obs("ep-3", "2026-12-04", **corrected),
+    }
+    assert _status(Store(claims), "r") == "contested"
+    assert _status(Store(claims, superseded={"o3": "o3-corrected"}), "r") == "established"
+
+
+@pytest.mark.parametrize("claimants", [
+    {"m/o2.md": [("m/fix-a.md", NOW), ("m/fix-b.md", NOW)]},
+    {"m/o2.md": [("m/fix-a.md", NOW)], "m/fix-a.md": [("m/o2.md", NOW)]},
+], ids=["two_successors", "cycle"])
+def test_support_in_a_supersession_conflict_no_longer_supports(claimants: Any) -> None:
+    """red_proofs.toml#lessons-conflicted-supersession-is-dropped"""
+    store = Store({
+        "o1": _obs("ep-1", "2026-12-01"), "o2": _obs("ep-2", "2026-12-02"),
+        "fix-a": _obs("ep-2", "2026-12-02", outcome="fail"),
+        "fix-b": _obs("ep-2", "2026-12-02", outcome="fail"),
+        "r": _rule("2026-12-03", ["o1", "o2"]),
+    })
+    store._candidates = claimants
+    assert rule_statuses(claim_records(store, NOW), 2) == {"m/r.md": ("candidate", 1)}
+
+
+def _contested_through(claimants: dict[str, list[str]], expired: str | None = None) -> str:
+    """The status of a rule every named memo followed: an `f` memo failed, a `p` memo passed."""
+    names = sorted({*claimants, *(name for claims in claimants.values() for name in claims)})
+    store: Any = Store({
+        "o1": _obs("ep-1", "2026-12-01"),
+        "o2": _obs("ep-2", "2026-12-02"),
+        "r": _rule("2026-12-03", ["o1", "o2"]),
+        **{name: _obs("ep-3", "2026-12-04", outcome="fail" if name[0] == "f" else "pass", follows=["r"])
+           for name in names},
+    })
+    graph = SupersessionGraph.from_parts(
+        {f"m/{old}.md": f"m/{claims[-1]}.md" for old, claims in claimants.items()},
+        candidates={f"m/{old}.md": [(f"m/{name}.md", NOW) for name in claims] for old, claims in claimants.items()},
+        windows={f"m/{expired}.md": (None, datetime(2026, 12, 5, tzinfo=UTC))} if expired else {},
+    )
+    store.supersession_graph = lambda: graph
+    return _status(store, "r")
+
+
+@pytest.mark.parametrize("claimants", [
+    {"f1": ["f2"], "f2": ["f1"]},
+    {"f1": ["f2", "f3"], "f2": ["f1"], "f3": ["f1"]},
+    {"f1": ["p1"], "p1": ["p2"], "p2": ["p1"]},
+], ids=["cycle", "fan_in_with_a_cycle", "corrected_into_a_cycle"])
+def test_a_contradiction_with_no_live_replacement_still_contests(claimants: dict[str, list[str]]) -> None:
+    """red_proofs.toml#lessons-unreplaced-contradiction-still-contests"""
+    assert _contested_through(claimants) == "contested"
+
+
+@pytest.mark.parametrize("claimants", [
+    {"f1": ["p1", "p2"]},
+    {"f1": ["f2"], "f2": ["f1", "p1"]},
+], ids=["two_successors", "correction_of_a_cycle"])
+def test_a_contradiction_a_live_correction_replaces_is_dropped(claimants: dict[str, list[str]]) -> None:
+    """red_proofs.toml#lessons-conflict-with-a-live-replacement-is-dropped"""
+    assert _contested_through(claimants) == "established"
+
+
+@pytest.mark.parametrize("expired", [None, "f2"], ids=["live_link", "expired_link"])
+def test_a_contradiction_corrected_twice_is_dropped(expired: str | None) -> None:
+    """red_proofs.toml#lessons-replacement-is-found-along-the-chain"""
+    assert _contested_through({"f1": ["f2"], "f2": ["p1"]}, expired) == "established"
+
+
+def _statuses_around_a_removed_correction(tmp_path: Path, removal: str) -> list[str]:
+    """The rule's status before and after the memo correcting its failure leaves a lite store."""
+    folder = tmp_path / "memos"
+    folder.mkdir()
+    claims = {
+        "o1": _obs("ep-1", "2026-12-01"),
+        "o2": _obs("ep-2", "2026-12-02"),
+        "r": _rule("2026-12-03", ["o1", "o2"]),
+        "o3": _obs("ep-3", "2026-12-04", outcome="fail", follows=["r"]),
+        "fix": _obs("ep-3", "2026-12-04", outcome="pass", follows=["r"]),
+    }
+    for name, claim in claims.items():
+        extra = "supersedes: o3\n" if name == "fix" else ""
+        graph = json.dumps({"claim": claim})
+        (folder / f"{name}.md").write_text(f"---\nname: {name}\n{extra}recall_graph: {graph}\n---\nmemo {name}\n", encoding="utf-8")
+
+    def status() -> str:
+        return rule_statuses(claim_records(store, NOW), 2)["r.md"][0]
+
+    store: Any
+    with LiteStore(tmp_path / "memory.db", dim=DIM) as store:
+        indexer = Indexer(store, ContentWordEmbedder(), allow_prune=True, env={"RECALL_EMBED_CACHE": "off"})
+        indexer.index_path(folder)
+        before = status()
+        fix = folder / "fix.md"
+        if removal == "pruned":
+            fix.unlink()
+            indexer.index_path(folder)
+        elif removal == "forgotten":
+            forget_memory(store, [str(fix)])
+        else:
+            withdraw_memory(store, [str(fix)])
+        assert not store.chunk_ids_for_sources([str(fix)])
+        return [before, status()]
+
+
+@pytest.mark.parametrize("removal", ["forgotten", "pruned"])
+def test_a_correction_since_forgotten_or_pruned_still_replaces(tmp_path: Path, removal: str) -> None:
+    """red_proofs.toml#lessons-removed-correction-still-replaces"""
+    assert _statuses_around_a_removed_correction(tmp_path, removal) == ["established", "established"]
+
+
+def test_control_a_withdrawn_correction_gives_the_contradiction_back(tmp_path: Path) -> None:
+    """A control with no ledger row: the supersession graph, not `recall.lessons`, voids the correction."""
+    assert _statuses_around_a_removed_correction(tmp_path, "withdrawn") == ["established", "contested"]
+
+
+@pytest.mark.parametrize("window", [{"valid_until": "2026-12-05"}, {"valid_from": "2026-12-20"}],
+                         ids=["expired", "not_yet_valid"])
+def test_an_observation_outside_its_window_still_counts(window: dict[str, str]) -> None:
+    """red_proofs.toml#lessons-only-supersession-drops-an-observation"""
+    claims = {
+        "o1": _obs("ep-1", "2026-12-01"),
+        "o2": _obs("ep-2", "2026-12-02"),
+        "r": _rule("2026-12-03", ["o1", "o2"]),
+        "followed": _rule("2026-12-03", ["o1", "o2"]),
+        "o3": _obs("ep-3", "2026-12-04", outcome="fail", follows=["followed"]),
+    }
+    store = Store(claims)
+    store._chunks = [
+        replace(chunk, metadata={**chunk.metadata, **window}) if chunk.id in {"c-o2", "c-o3"} else chunk
+        for chunk in store._chunks
+    ]
+    records = claim_records(store, NOW)
+    assert not records["m/o2.md"].current and not records["m/o3.md"].current
+    assert rule_statuses(records, 2) == {"m/r.md": ("established", 2), "m/followed.md": ("contested", 2)}
 
 
 def test_claim_and_status_stay_on_the_same_generation_during_promotion() -> None:

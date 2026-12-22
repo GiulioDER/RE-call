@@ -9503,6 +9503,17 @@ recorded = "2026-12-19"
 db = true
 
 [[proof]]
+id = "fact-writer-refuses-published-credentials"
+label = "the fact writer connects with the published default credentials on a non-local host"
+target = "recall/fact_retraction.py"
+symbol = "fact_write_targets"
+find = "        require_secure_dsn(controller_dsn)\n"
+replace = "        pass\n"
+tests = ["tests/test_provenance_cli_controller_preflight.py::test_the_fact_writer_refuses_published_credentials_on_a_remote_host[targets]", "tests/test_provenance_cli_controller_preflight.py::test_the_fact_writer_refuses_published_credentials_on_a_remote_host[ledger]", "tests/test_provenance_cli_controller_preflight.py::test_the_fact_writer_refuses_published_credentials_on_a_remote_host[redactor]"]
+recorded = "2026-12-22"
+expect = "did-not-raise"
+
+[[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"
 label = "failed generations are retained by the garbage collector"
 target = "recall/generation_lifecycle.py"
@@ -13002,6 +13013,26 @@ tests = ["tests/test_lessons.py::test_memo_write_refuses_claims_that_cannot_roun
 recorded = "2026-12-20"
 
 [[proof]]
+id = "lessons-conflict-with-a-live-replacement-is-dropped"
+label = "a contradiction in a supersession conflict counts even when a live correction replaces it"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "superseded and _is_replaced(graph, source, projection.as_of, hidden)"
+replace = "state is not None and state.state == \"superseded\""
+tests = ["tests/test_lessons.py::test_a_contradiction_a_live_correction_replaces_is_dropped[two_successors]", "tests/test_lessons.py::test_a_contradiction_a_live_correction_replaces_is_dropped[correction_of_a_cycle]"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-conflicted-supersession-is-dropped"
+label = "an observation in a supersession conflict counts as superseded"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "bool(state.successor_chain) or \"multiple_live_successors\" in state.diagnostics"
+replace = "state.state == \"superseded\""
+tests = ["tests/test_lessons.py::test_support_in_a_supersession_conflict_no_longer_supports[two_successors]", "tests/test_lessons.py::test_support_in_a_supersession_conflict_no_longer_supports[cycle]"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-contradiction-time-exact"
 label = "contradiction ordering retains fractional UTC precision"
 target = "recall/lessons.py"
@@ -13020,6 +13051,46 @@ find = "    if not _is_later(observation, rule):\n        return False\n"
 replace = ""
 tests = ["tests/test_lessons.py::test_a_contradiction_before_the_rule_is_history"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-differing-stated-values-contest"
+label = "a later observation whose stated value differs on the rule's key contests the rule"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "return failed_follower or observation.value != rule.value"
+replace = "return failed_follower"
+tests = ["tests/test_lessons.py::test_differing_stated_values_contest"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-explicit-null-is-a-stated-value"
+label = "an explicit null value is a stated value, unlike an absent one"
+target = "recall/lessons.py"
+symbol = "_declares_value"
+find = " or claim._null_value_declared"
+replace = ""
+tests = ["tests/test_lessons.py::test_an_explicit_null_is_a_stated_value"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-failed-follower-needs-no-value"
+label = "a failure that followed the rule contests it whether or not it states a value"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "    if not failed_follower and not ("
+replace = "    if not ("
+tests = ["tests/test_lessons.py::test_a_failed_follower_contests_without_stating_a_value"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-follows-names-are-stemmed"
+label = "a failure's follows name reaches its rule in any spelling of the rule's file name"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "for followed_stem in dict.fromkeys(map(_stem, observation.follows)):"
+replace = "for followed_stem in dict.fromkeys(observation.follows):"
+tests = ["tests/test_lessons.py::test_a_failure_contests_the_rule_it_followed_however_the_name_is_spelled[Rule-A-contested]", "tests/test_lessons.py::test_a_failure_contests_the_rule_it_followed_however_the_name_is_spelled[Rule-A.md-contested]", "tests/test_lessons.py::test_a_failure_contests_the_rule_it_followed_however_the_name_is_spelled[[[Rule-A]]-contested]", "tests/test_lessons.py::test_a_failure_contests_the_rule_it_followed_however_the_name_is_spelled[m/Rule-A.md-contested]"]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "lessons-hit-matches-indexed-version"
@@ -13092,6 +13163,16 @@ tests = ["tests/test_lessons.py::test_conflicting_dimensions_refuse_new_claims_b
 recorded = "2026-12-20"
 
 [[proof]]
+id = "lessons-observation-without-value-does-not-contest"
+label = "a later observation that states no value does not contest a rule on its key"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "_declares_value(observation) and "
+replace = ""
+tests = ["tests/test_lessons.py::test_a_later_observation_that_states_no_value_does_not_contest[value]"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-one-root-keeps-its-path"
 label = "a claim is named by its absolute source even when one root alone holds its path"
 target = "recall/lessons.py"
@@ -13112,6 +13193,36 @@ tests = ["tests/test_lessons.py::test_only_established_rules_in_scope_are_rules_
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lessons-only-supersession-drops-an-observation"
+label = "an expired or not yet valid observation still counts"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "bool(state.successor_chain) or \"multiple_live_successors\" in state.diagnostics"
+replace = "state.state != \"current\""
+tests = ["tests/test_lessons.py::test_an_observation_outside_its_window_still_counts[expired]", "tests/test_lessons.py::test_an_observation_outside_its_window_still_counts[not_yet_valid]"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-removed-correction-still-replaces"
+label = "a correction since forgotten or pruned no longer replaces a contradiction"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "return bool(graph.successor_path(source, now=projection.as_of))"
+replace = "return source not in states or bool(graph.successor_path(source, now=projection.as_of))"
+tests = ["tests/test_lessons.py::test_a_correction_since_forgotten_or_pruned_still_replaces[forgotten]", "tests/test_lessons.py::test_a_correction_since_forgotten_or_pruned_still_replaces[pruned]"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-replacement-is-found-along-the-chain"
+label = "only a direct correction replaces a contradiction"
+target = "recall/lessons.py"
+symbol = "_is_replaced"
+find = "        pending.extend(further)\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_a_contradiction_corrected_twice_is_dropped[live_link]", "tests/test_lessons.py::test_a_contradiction_corrected_twice_is_dropped[expired_link]"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-rule-needs-evidence"
 label = "a rule that cites no observation is refused"
 target = "recall/lessons.py"
@@ -13120,6 +13231,16 @@ find = "        if not evidence:\n            raise ValueError(\"a rule must cit
 replace = ""
 tests = ["tests/test_lessons.py::test_a_rule_without_evidence_is_refused", "tests/test_lessons.py::test_a_written_claim_reaches_the_store_and_a_bad_one_is_refused", "tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-rule-without-value-is-not-contested"
+label = "a rule that states no value is not contested by an observation that states one"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = " and _declares_value(rule)"
+replace = ""
+tests = ["tests/test_lessons.py::test_a_rule_that_states_no_value_is_not_contested_by_a_stated_one[value]"]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "lessons-short-circuit-dense-candidates"
@@ -13152,6 +13273,16 @@ tests = ["tests/test_lessons.py::test_indexed_ambiguous_instances_preserve_only_
 recorded = "2026-12-20"
 
 [[proof]]
+id = "lessons-superseded-contradiction-is-dropped"
+label = "a superseded observation no longer contests a rule"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = " and not record.replaced"
+replace = ""
+tests = ["tests/test_lessons.py::test_a_contradiction_corrected_to_agreement_no_longer_contests[follows]", "tests/test_lessons.py::test_a_contradiction_corrected_to_agreement_no_longer_contests[rule_key]"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-superseded-retired"
 label = "a rule the store no longer holds current is retired"
 target = "recall/lessons.py"
@@ -13160,6 +13291,26 @@ find = "        if not record.current:\n"
 replace = "        if False:\n"
 tests = ["tests/test_lessons.py::test_a_superseded_rule_is_retired"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-superseded-support-is-dropped"
+label = "a superseded observation no longer supports a rule"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = " and not cited.superseded"
+replace = ""
+tests = ["tests/test_lessons.py::test_support_corrected_to_a_failure_no_longer_supports"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-support-compares-missing-values-as-null"
+label = "support treats a missing value as null when it compares an observation with a rule"
+target = "recall/lessons.py"
+symbol = "_supports"
+find = " or observation.value == rule.value"
+replace = " or not _declares_value(observation) or observation.value == rule.value"
+tests = ["tests/test_lessons.py::test_a_missing_value_still_supports_only_a_rule_whose_value_is_missing_or_null"]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "lessons-support-counts-episodes"
@@ -13180,6 +13331,16 @@ find = "    except ValueError:\n        return None\n"
 replace = "    except ValueError:\n        return Claim(\"rule\", datetime.min.replace(tzinfo=UTC))\n"
 tests = ["tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-unreplaced-contradiction-still-contests"
+label = "a superseded contradiction is dropped with no live memo to replace it"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "superseded and _is_replaced(graph, source, projection.as_of, hidden)"
+replace = "superseded"
+tests = ["tests/test_lessons.py::test_a_contradiction_with_no_live_replacement_still_contests[cycle]", "tests/test_lessons.py::test_a_contradiction_with_no_live_replacement_still_contests[fan_in_with_a_cycle]", "tests/test_lessons.py::test_a_contradiction_with_no_live_replacement_still_contests[corrected_into_a_cycle]"]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "lessons-untrusted-hit-dropped"
@@ -14882,6 +15043,59 @@ replace = '''        save(data)
         partial.unlink(missing_ok=True)'''
 tests = ["tests/test_mutation_run_mutmut.py::test_an_interrupted_write_keeps_the_previous_results"]
 recorded = "2026-12-19"
+
+[[proof]]
+id = "named-pruned-memo-loses-its-receipts"
+label = "a pruned memo no card cites keeps its receipts when a forget names its source"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = " | set(decided) | named_pruned"
+replace = " | set(decided)"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_pruned_memo_by_its_source_deletes_its_receipts[forgotten-emptied]",
+    "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_pruned_memo_by_its_source_deletes_its_receipts[forgotten-unlinked]",
+    "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_pruned_memo_by_its_source_deletes_its_receipts[indexed-emptied]",
+    "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_pruned_memo_by_its_source_deletes_its_receipts[indexed-unlinked]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "named-pruned-memo-only-by-its-source"
+label = "a bare name reaches a pruned memo no card cites through the forget and supersession records"
+target = "recall/fact_retraction.py"
+symbol = "_named_and_pruned"
+find = "    latest = reader.latest_source_records(unserved)\n"
+replace = '''    by_name = [*reader.sources_forgotten_as(unserved).values(), *reader.recorded_sources_for_identifiers(unserved).values()]
+    latest = reader.latest_source_records(sorted({*unserved, *(source for sources in by_name for source in sources)}))
+'''
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_keeps_an_uncited_pruned_memos_receipts[forgotten-emptied]",
+    "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_keeps_an_uncited_pruned_memos_receipts[forgotten-unlinked]",
+    "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_keeps_an_uncited_pruned_memos_receipts[superseding-unlinked]",
+    "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_two_pruned_memos_carried_keeps_both_receipts",
+    "tests/test_fact_retraction_shortened_memo.py::test_a_corrupt_supersession_record_does_not_stop_a_forget",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "named-pruned-memo-served-again-keeps-receipts"
+label = "a memo indexed again before the redaction loses its receipts"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.redact"
+find = "sources=sorted(forgotten.difference(*(target.chunk_ids_for_sources(sorted(forgotten)) for target in targets))),"
+replace = "sources=sorted(forgotten),"
+tests = ["tests/test_fact_retraction_shortened_memo.py::test_a_pruned_memo_indexed_again_before_the_redaction_keeps_its_receipts"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "named-pruned-memo-skips-served-names"
+label = "a name that still serves a memo is looked up again among the pruned ones"
+target = "recall/fact_retraction.py"
+symbol = "_named_and_pruned"
+find = "unserved = sorted(name for name in named if not resolved.get(name))"
+replace = "unserved = sorted(named)"
+tests = ["tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store"]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "near-miss-embeds-each-probe-alone"
@@ -19380,7 +19594,10 @@ target = "recall/fact_retraction.py"
 symbol = "_recorded_sources"
 find = "found = {s for s in found if s not in latest or latest[s].kind != PRUNE_SOURCE_CHUNKS}"
 replace = "found = found"
-tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake"]
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_served_namesake_keeps_the_pruned_memos_receipts",
+    "tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake",
+]
 recorded = "2026-12-04"
 
 [[proof]]
@@ -24034,6 +24251,81 @@ tests = [
     "tests/test_hosted_screening.py::test_a_signed_token_after_a_placeholder_in_its_run_fires",
 ]
 recorded = "2026-12-19"
+
+[[proof]]
+id = "shortened-memo-forgotten-again-by-name"
+label = "a forget never decides a chunk whose latest record is a prune"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = "        if record is not None and names_it(name, record):\n"
+replace = "        if record is not None and False:\n"
+tests = ["tests/test_fact_retraction_shortened_memo.py::test_control_a_memo_forgotten_then_written_again_and_shortened_is_forgotten_again"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "shortened-memo-lock-covers-the-replacement"
+label = "the erasure lock is released before the shortened memo's rows are replaced"
+target = "recall/application/index_pruning.py"
+symbol = "_IndexPruning._recording_lost_chunks"
+find = "            self._append_chunk_records(lost())\n            yield\n"
+replace = "            self._append_chunk_records(lost())\n        yield\n"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_the_erasure_lock_spans_the_second_read_the_record_and_the_replacement[plain]",
+    "tests/test_fact_retraction_shortened_memo.py::test_the_erasure_lock_spans_the_second_read_the_record_and_the_replacement[shadow]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "shortened-memo-record-names-its-source"
+label = "a record of removed chunk ids names no memo a forget can reach"
+target = "recall/application/index_pruning.py"
+symbol = "_IndexPruning._append_chunk_records"
+find = "{\"chunk_ids\": sorted(removed[source])}, source_uri=source\n"
+replace = "{\"chunk_ids\": sorted(removed[source])}, source_uri=source + \"#lost\"\n"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_control_forgetting_the_shortened_memo_erases_its_lost_chunks_fact[served-absolute]",
+    "tests/test_fact_retraction_shortened_memo.py::test_control_forgetting_the_shortened_memo_erases_its_lost_chunks_fact[served-relative]",
+    "tests/test_fact_retraction_shortened_memo.py::test_control_forgetting_the_shortened_memo_erases_its_lost_chunks_fact[pruned-absolute]",
+    "tests/test_fact_retraction_shortened_memo.py::test_control_forgetting_the_shortened_memo_erases_its_lost_chunks_fact[pruned-relative]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "shortened-memo-records-before-replacing"
+label = "the lost chunk ids are recorded after the rows are replaced"
+target = "recall/application/index_pruning.py"
+symbol = "_IndexPruning._recording_lost_chunks"
+find = "            self._append_chunk_records(lost())\n            yield\n"
+replace = "            removed = lost()\n            yield\n            self._append_chunk_records(removed)\n"
+tests = ["tests/test_fact_retraction_shortened_memo.py::test_a_lost_chunk_record_that_fails_keeps_the_rows"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "shortened-memo-records-lost-chunks"
+label = "indexing a memo again with fewer chunks records nothing"
+target = "recall/application/index_pruning.py"
+symbol = "_IndexPruning._recording_lost_chunks"
+find = "        if not lost():\n"
+replace = "        if True:\n"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_memo_shortened_then_pruned_keeps_its_fact_when_another_is_forgotten[shortened]",
+    "tests/test_fact_retraction_shortened_memo.py::test_a_memo_shortened_then_pruned_keeps_its_fact_when_another_is_forgotten[emptied]",
+    "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_namesake_leaves_the_shortened_memos_fact",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "shortened-memo-records-only-lost-chunks"
+label = "an index records every chunk id a memo held, not only the ones it loses"
+target = "recall/application/index_pruning.py"
+symbol = "_IndexPruning._recording_lost_chunks"
+find = "        kept = {chunk.id for chunk in chunks}\n"
+replace = "        kept: set[str] = set()\n"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_an_index_that_loses_no_chunk_records_nothing_and_takes_no_lock[edited]",
+    "tests/test_fact_retraction_shortened_memo.py::test_an_index_that_loses_no_chunk_records_nothing_and_takes_no_lock[grown]",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "single-file-project-key-refused"

@@ -299,6 +299,17 @@ The erasure then follows these rules:
   the same root-relative name, and the forget records the erased chunk ids first, so a re-run
   after a failure completes the erasure. A generation store reads chunks one generation at a
   time, so there a card is decided by its memo name, and a namesake under another root keeps it.
+- A memo deleted from disk and pruned by an index is not forgotten. On those same stores the index
+  records the chunk ids lost under the memo's own absolute source, for a deleted memo and for a memo
+  indexed again with fewer chunks, so a card citing one stays evidence until its own memo is
+  forgotten. Rows another root held for the same project file are not recorded. On the legacy
+  PostgreSQL table, with `RECALL_FACT_WRITE_DSN` set, an index that prunes a memo or makes one lose
+  chunks connects with that DSN, and stops with the rows kept if it is refused, cannot be reached or
+  names another database.
+- A pruned memo that no card cites is named only by its absolute source: forgetting it so deletes the
+  stored tool receipts naming that source. One a card cites is named by its root-relative name too,
+  when no other memo is served under that name, was forgotten under it, or is pruned and cited under
+  it (owner decision 2026-11-07).
 - A fact value is erased when every card on every event holding it (asserted, DUPLICATE, rejected,
   abstained, and a `superseded` event written by an older SQLite ledger) cites a forgotten memo:
   its payload becomes `{fact_id, redacted, redaction_id}`. A value another surviving memo states stays.
