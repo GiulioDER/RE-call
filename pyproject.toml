@@ -547,7 +547,7 @@ name = "Trusted retrieval and compiled artifact readers do not import graph comp
 type = "forbidden"
 source_modules = [
     "recall.trust", "recall.compiled_graph.serving", "recall.compiled_graph.serving_search",
-    "recall.compiled_graph.mentions",
+    "recall.compiled_graph.search_step", "recall.compiled_graph.admission", "recall.compiled_graph.mentions",
 ]
 forbidden_modules = ["recall.compiled_graph.build", "recall.compiled_graph.provider", "recall.compiled_graph.service"]
 

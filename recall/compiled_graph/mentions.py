@@ -16,14 +16,12 @@ import hashlib
 import logging
 import weakref
 from collections import OrderedDict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping
 from dataclasses import replace
-from typing import TypeVar
 
 from recall.compiled_graph.artifact import CompiledGraphArtifact, CompiledGraphArtifactError, artifact_dir
+from recall.compiled_graph.config import artifact_root
 from recall.compiled_graph.serving import (
-    artifact_root,
-    compiled_graph_mode,
     load_serving_artifact,
     serving_lineage,
     tenant_folder,
@@ -34,14 +32,9 @@ from recall.index_graph import (
     SemanticMention,
     normalize_entity_name,
 )
-from recall.types import ScoredChunk, TrustedHit
 
 _log = logging.getLogger("recall.compiled_graph")
 
-Hit = TypeVar("Hit", ScoredChunk, TrustedHit)
-
-LABEL_KEY = "graph_link"
-LABEL_VALUE = "llm_compiled"
 _Merged = tuple[SemanticGraphProjection, frozenset[tuple[str, str]]]
 #: Merged projections kept alive, so the expansion's adjacency cache (keyed by object) can hit.
 #: Keyed by the identity of the projection merged into, as the relation-control cache is: a
@@ -97,26 +90,16 @@ def merge_llm_mentions(
     return replace(semantic, mentions=(*semantic.mentions, *added)), frozenset(pairs)
 
 
-def admit_llm_mentions(
-    store: object,
+def serve_llm_mentions(
+    tenant: str,
+    binding: Mapping[str, str],
     semantic: SemanticGraphProjection,
     embedder: Embedder,
     env: Mapping[str, str],
     *,
     scoped: bool,
 ) -> _Merged:
-    """The graph expansion walks: ``semantic`` itself unless the tenant's mode is ``active``.
-
-    ``scoped`` says ``semantic`` was rebuilt from the chunks a source policy lets the caller see;
-    mentions are then admitted only on chunks that graph already holds.
-    """
-    tenant = getattr(store, "tenant", None)
-    binding_reader = getattr(store, "generation_binding", None)
-    if not isinstance(tenant, str) or not callable(binding_reader):
-        return semantic, frozenset()
-    if compiled_graph_mode(env, tenant) != "active":
-        return semantic, frozenset()
-    binding = binding_reader()
+    """``semantic`` with the mentions of the artifact an ``active`` tenant serves, if one loads."""
     try:
         lineage = serving_lineage(tenant, binding, embedder, env)
     except CompiledGraphArtifactError as exc:
@@ -150,15 +133,3 @@ def admit_llm_mentions(
     while len(_MERGED) > _MERGED_MAX:
         _MERGED.popitem(last=False)
     return merged
-
-
-def label_hits(hits: Sequence[Hit], labelled: frozenset[str]) -> list[Hit]:
-    """``hits`` with ``graph_link: llm_compiled`` on each labelled chunk's metadata."""
-    if not labelled:
-        return list(hits)
-    return [
-        replace(hit, chunk=replace(hit.chunk, metadata={**hit.chunk.metadata, LABEL_KEY: LABEL_VALUE}))
-        if hit.chunk.id in labelled
-        else hit
-        for hit in hits
-    ]

@@ -276,6 +276,7 @@ reviewed_imports = [
     "recall.manifest_readers",
 ]
 "3.75" = [
+    "recall.compiled_graph.search_step",
     "recall.compiled_graph.serving_search",
 ]
 "4" = [
@@ -319,6 +320,7 @@ reviewed_imports = [
     "recall.backends",
     "recall.calibration_admin",
     "recall.compiled_graph",
+    "recall.compiled_graph.admission",
     "recall.compiled_graph.budget",
     "recall.compiled_graph.build",
     "recall.compiled_graph.cache",

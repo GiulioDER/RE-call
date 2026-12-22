@@ -42,14 +42,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from recall.compiled_graph.admission import LABEL_KEY, LABEL_VALUE, admit_llm_mentions, label_hits
 from recall.compiled_graph.artifact import ArtifactRecord, CompiledGraphArtifact, write_artifact
-from recall.compiled_graph.mentions import (
-    LABEL_KEY,
-    LABEL_VALUE,
-    admit_llm_mentions,
-    label_hits,
-    merge_llm_mentions,
-)
+from recall.compiled_graph.mentions import merge_llm_mentions
 from recall.compiled_graph.service import serving_lineage, tenant_folder
 from recall.index_graph import SemanticEntity, SemanticGraphProjection, SemanticMention
 from recall.types import Chunk, ScoredChunk
