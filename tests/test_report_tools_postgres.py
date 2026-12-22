@@ -45,6 +45,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from recall.chunk_records import FORGET_SOURCE_ALIASES
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
 from recall.stale_reports import STALE_REPORT_EVENT
@@ -156,6 +157,26 @@ def test_a_generation_records_the_names_search_showed(manager) -> None:  # type:
     rows = _ledger(tenant)
     stale_row = rows[STALE_REPORT_EVENT]
     assert (stale_row["stale_source"], stale_row["replacing_source"]) == (served + "notes/old.md", served + "notes/new.md")
+
+
+def test_a_generation_keeps_no_receipt_naming_a_forgotten_memo(manager: Any) -> None:  # noqa: F811 (the imported fixture)
+    """A generation keeps a memo's source in `source_uri`: a forgotten source it holds again is kept, and
+    one it does not hold is refused (`red_proofs.toml#receipt-naming-a-forgotten-memo-is-stored`,
+    `red_proofs.toml#receipt-naming-a-memo-indexed-again-is-dropped`)."""
+    from recall.generation_store import GenerationStore
+
+    tenant = manager.tenant_id
+    _build(manager, f"corpora/{tenant}/checkout-a/", "corpus-a")
+    with GenerationStore(TEST_DSN, 64, tenant=tenant) as store:
+        served = _served_files(store)["notes/old.md"]
+        gone = "s3://approved/gone.md"
+        for source in (served, gone):
+            store.append_audit_event(FORGET_SOURCE_ALIASES, {"aliases": [source]}, source_uri=source)
+        kept = {
+            source: store.record_operation_receipt(source, "{}", held_sources=[source])
+            for source in (served, gone)
+        }
+    assert kept == {served: True, gone: False}
 
 
 @pytest.fixture

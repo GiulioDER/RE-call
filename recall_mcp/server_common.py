@@ -63,12 +63,15 @@ async def _record_mutation_result(
     idempotency_operation: str | None = None,
     idempotency_fingerprint: str | None = None,
     held_ids: Sequence[str] = (),
+    held_sources: Sequence[str] = (),
 ) -> None:
     """Persist a mutation receipt before attempting the Redis replay-cache write.
 
-    With `held_ids` (`PgVectorStore.record_operation_receipt`) a copy is cached only once the store
-    has checked them. When the store refuses the receipt, or fails to write it, the reservation is
-    released instead, so the same request can be sent again."""
+    With `held_ids` or `held_sources` (`PgVectorStore.record_operation_receipt`) a copy is cached
+    only once the store has checked them. When the store refuses the receipt, the reservation is
+    released instead, so the same request can be sent again. When the store fails to write it, the
+    reservation is released only with `held_ids`, whose fact ledger deduplicates a retry; with
+    `held_sources` alone it stands, and a retry is answered `reconciliation_required`."""
     if not idempotency_key:
         return
     idempotency_fingerprint = _principal_bound_fingerprint(idempotency_fingerprint)
@@ -81,7 +84,8 @@ async def _record_mutation_result(
     limiter = state.get("limiter")
     record = getattr(limiter, "store_idempotency_result", None)
     if callable(durable):
-        held = {"held_ids": held_ids} if held_ids else {}
+        named = {"held_ids": held_ids, "held_sources": held_sources}
+        held = {kind: names for kind, names in named.items() if names}
         try:
             stored = await _to_thread(
                 lambda: durable(
@@ -93,11 +97,12 @@ async def _record_mutation_result(
                 )
             )
         except BaseException as durable_error:
-            # The mutation has committed but its durable receipt did not. The Redis copy is then
-            # the only replay a retry can find, so still try it, and surface the durable failure.
+            # The mutation has committed but its durable receipt did not. The Redis copy is then the
+            # only replay a retry can find, so still try it unless it holds unchecked names, and
+            # surface the durable failure.
             if held_ids:
                 await _release_without_receipt(state, tenant, idempotency_key)
-            elif callable(record):
+            elif callable(record) and not held_sources:
                 try:
                     await record(
                         tenant,
@@ -111,7 +116,7 @@ async def _record_mutation_result(
                         "idempotency replay cache write failed after the durable receipt failed"
                     )
             raise durable_error
-        if held_ids and not stored:
+        if held and not stored:
             await _release_without_receipt(state, tenant, idempotency_key)
             return
     if callable(record):
@@ -220,6 +225,7 @@ class _RecordMutationResult(Protocol):
         idempotency_operation: str | None = None,
         idempotency_fingerprint: str | None = None,
         held_ids: Sequence[str] = (),
+        held_sources: Sequence[str] = (),
     ) -> None: ...
 
 

@@ -337,9 +337,9 @@ def prepare_fact_erasure(
     references = _card_references(events, redactor)
     cited = {name for name, _ in references}
     names = sorted(cited)
-    # The names the caller used are resolved too, so each is recorded below as an alias of the
-    # source it erases: a re-run by a root-relative name finds no rows, and only that record leads
-    # it back to the source, its chunks and its other names (issue 1616).
+    # The names the caller used are resolved too, so each that resolves here is recorded below as an
+    # alias of the source it erases: a re-run by a root-relative name finds no rows, and that record
+    # leads it back to the source, its chunks and its other names (issue 1616).
     asked = sorted(cited | set(named))
     resolved = _resolve_before_deletion(store, shadow_store, asked)
     gone_sources = set(erased)
@@ -357,10 +357,13 @@ def prepare_fact_erasure(
         if callable(recover):
             touched_names.update(recover(recalled))
     # Keep only source names, never memo text. The mapping must commit before the chunks vanish,
-    # so a failed append can be retried with the original absolute source.
+    # so a failed append can be retried with the original absolute source. A source no name resolves
+    # to here (a memo withdrawn after its prune) is recorded under itself, so that a receipt naming
+    # it is refused.
     append = getattr(store, "append_audit_event", None)
     for source in sorted(gone_sources):
-        _record_aliases(store, append, source, sorted(name for name, values in resolved.items() if source in values))
+        aliases = sorted(name for name, values in resolved.items() if source in values)
+        _record_aliases(store, append, source, aliases or [source])
     targets = chunk_targets(store, shadow_store)
     erased_chunks = _record_erased_chunks(targets, append, gone_sources, recalled)
     # Only what the call names counts, never `touched_names`: that also holds every name a memo
@@ -464,8 +467,8 @@ def _recorded_sources(forgotten_as: Any, latest_of: Any, under: Collection[str])
 
 
 def _record_aliases(store: Any, append: Any, source: str, aliases: list[str]) -> None:
-    """Record the names `source` was erased under, through the store's `append` (None where it
-    keeps no audit records); its event id hashes them, so a retry writes the same record."""
+    """Record `aliases` as names of `source`, through the store's `append` (None where it keeps no
+    audit records); the event id hashes them, so a retry with the same names adds no second record."""
     if aliases and callable(append):
         identity = json.dumps([store.tenant, source, aliases], ensure_ascii=False)
         append(

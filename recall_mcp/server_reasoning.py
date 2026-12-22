@@ -173,6 +173,13 @@ async def _report_authorization(
     )
 
 
+def _memos_reported(answer: dict[str, Any], *, stale: bool) -> list[str]:
+    """The memos a report answer names; `stored_sources` only when the queue and the ledger hold it."""
+    if stale:
+        return [answer["stale_source"], answer["replacing_source"], *answer.get("stored_sources", ())]
+    return [*answer["used"], *answer["wrong"]]
+
+
 async def _report_replay(
     store: PgVectorStore | None, access: dict[str, Any], replay: str, *, stale: bool = False,
 ) -> str:
@@ -181,10 +188,7 @@ async def _report_replay(
     receipt = json.loads(replay)
     if receipt.get("status") == "reconciliation_required":
         return replay
-    names = (
-        [receipt["stale_source"], receipt["replacing_source"]] if stale
-        else [*receipt["used"], *receipt["wrong"]]
-    )
+    names = _memos_reported(receipt, stale=stale)
     if names:
         known = await _to_thread(
             lambda: authorized_report_rows(
@@ -835,6 +839,7 @@ def _register_report_stale(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             payload,
             idempotency_operation=operation,
             idempotency_fingerprint=fingerprint,
+            held_sources=_memos_reported(result, stale=True),
         )
         return payload
 
@@ -1034,6 +1039,7 @@ def _register_report_use(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             payload,
             idempotency_operation=operation,
             idempotency_fingerprint=fingerprint,
+            held_sources=_memos_reported(result, stale=False),
         )
         return payload
 

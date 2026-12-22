@@ -15,6 +15,7 @@ from io import BytesIO
 import psycopg
 import pytest
 
+from recall.chunk_records import FORGET_SOURCE_ALIASES
 from recall.derived_block import DerivedEntry, render_derived_block
 from recall.generations import (
     manifest_relative_paths,
@@ -3487,6 +3488,36 @@ def test_a_fixed_generation_stops_serving_once_abandoned(manager) -> None:
         with pytest.raises(NoActiveGeneration):
             with store.snapshot():
                 pass
+
+
+@requires_db
+@pytest.mark.parametrize("missing", ["none-active", "pinned-gone"])
+def test_a_store_with_no_readable_generation_still_checks_a_receipt(manager, missing: str) -> None:
+    """With no readable generation the store serves no memo: a source no forget recorded keeps its
+    receipt and a forgotten one is refused (`red_proofs.toml#receipt-check-needs-a-generation`,
+    `red_proofs.toml#receipt-check-reads-an-unreadable-generation`)."""
+    data = b"---\nstatus: current\n---\na memo reported stale"
+    manifest = _manifest(manager.tenant_id, data)
+    forgotten = manifest.objects[0].uri
+    with GenerationStore(TEST_DSN, 64, tenant=manager.tenant_id) as store:
+        if missing == "pinned-gone":
+            generation_id = _ready(
+                manager, manifest, _pipeline("model-a"), _reader(manifest, data), _Embedder(1)
+            )
+            store.set_fixed_generation(generation_id)
+            manager.abandon(generation_id, "superseded benchmark snapshot")
+        with pytest.raises(NoActiveGeneration):
+            store.count()
+        store.append_audit_event(FORGET_SOURCE_ALIASES, {"aliases": [forgotten]}, source_uri=forgotten)
+        refused = ""
+        kept: dict[str, bool] = {}
+        try:
+            for source in ("notes/never-forgotten.md", forgotten):
+                kept[source] = store.record_operation_receipt(source, "{}", held_sources=[source])
+        except NoActiveGeneration as exc:
+            refused = str(exc)
+    assert not refused, f"the receipt check needed a readable generation: {refused}"
+    assert kept == {"notes/never-forgotten.md": True, forgotten: False}
 
 
 @requires_db

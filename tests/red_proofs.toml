@@ -12941,12 +12941,12 @@ id = "index-memory-step-ambiguous-count"
 label = "the receipt leaves out the ambiguous reference count"
 target = "recall_mcp/indexing.py"
 symbol = "_index_receipt"
-find = "        message += f\" {len(ambiguous)} supersedes reference(s) name more than one memo; see ambiguous_references.\""
+find = "        message += f\" {len(ambiguous)} supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant.\""
 replace = "        pass"
 tests = [
     "tests/test_index_memory_steps.py::test_the_receipt_counts_ambiguous_references",
 ]
-recorded = "2026-12-09"
+recorded = "2026-12-22"
 
 [[proof]]
 id = "index-memory-step-measure-refusals"
@@ -19476,13 +19476,94 @@ id = "receipt-cached-without-the-held-check"
 label = "a receipt the store failed to write is cached without the check of its ids"
 target = "recall_mcp/server_common.py"
 symbol = "_record_mutation_result"
-find = "if held_ids:\n                await _release_without_receipt(state, tenant, idempotency_key)\n            elif callable(record):"
+find = "if held_ids:\n                await _release_without_receipt(state, tenant, idempotency_key)\n            elif callable(record) and not held_sources:"
 replace = "if callable(record):"
 tests = [
     "tests/test_fact_erase_receipts.py::test_a_receipt_that_could_not_be_written_is_not_cached[lite]",
     "tests/test_fact_erase_receipts.py::test_a_receipt_that_could_not_be_written_is_not_cached[pg]",
 ]
-recorded = "2026-12-18"
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-check-needs-a-generation"
+label = "a report receipt fails when the store has no readable generation"
+target = "recall/generation_reader.py"
+symbol = "GenerationReader._served_memo_scope"
+find = 'return " AND false", ()'
+replace = "raise"
+tests = [
+    "tests/test_generations.py::test_a_store_with_no_readable_generation_still_checks_a_receipt[none-active]",
+    "tests/test_generations.py::test_a_store_with_no_readable_generation_still_checks_a_receipt[pinned-gone]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-check-reads-an-unreadable-generation"
+label = "a memo only an unreadable generation holds is read as held, so a receipt naming it is stored"
+target = "recall/generation_reader.py"
+symbol = "GenerationReader._served_memo_scope"
+find = 'return " AND false", ()'
+replace = 'return "", ()'
+tests = [
+    "tests/test_generations.py::test_a_store_with_no_readable_generation_still_checks_a_receipt[pinned-gone]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-check-reads-every-generation"
+label = "a memo only an unserved generation holds is read as held, so a receipt naming it is stored"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin._forgotten_memo_query"
+find = "memo.tenant_id = %s{scope} \""
+replace = "memo.tenant_id = %s \""
+tests = ["tests/test_generation_store_row_scope.py::test_inherited_reads_bind_the_pinned_generation[_forgotten_memo_query]"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-check-swallows-a-lost-connection"
+label = "a lost connection reads as a store that serves no memo"
+target = "recall/generation_reader.py"
+symbol = "GenerationReader._served_memo_scope"
+find = "except NoActiveGeneration:"
+replace = "except Exception:"
+tests = [
+    "tests/test_generation_store_row_scope.py::test_the_receipt_check_raises_a_failure_to_read_the_generation",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-failure-caches-a-report"
+label = "a report whose receipt the store failed to write is cached without the check of its memos"
+target = "recall_mcp/server_common.py"
+symbol = "_record_mutation_result"
+find = "elif callable(record) and not held_sources:"
+replace = "elif callable(record):"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_report_whose_receipt_could_not_be_written_keeps_its_reservation[lite-recall_report_stale]",
+    "tests/test_fact_erase_receipts.py::test_a_report_whose_receipt_could_not_be_written_keeps_its_reservation[lite-recall_report_use]",
+    "tests/test_fact_erase_receipts.py::test_a_report_whose_receipt_could_not_be_written_keeps_its_reservation[pg-recall_report_stale]",
+    "tests/test_fact_erase_receipts.py::test_a_report_whose_receipt_could_not_be_written_keeps_its_reservation[pg-recall_report_use]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-failure-releases-a-report"
+label = "a report whose receipt the store failed to write releases its key, so a retry records a use report a second time"
+target = "recall_mcp/server_common.py"
+symbol = "_record_mutation_result"
+find = "if held_ids:"
+replace = "if held:"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_report_whose_receipt_could_not_be_written_keeps_its_reservation[lite-recall_report_stale]",
+    "tests/test_fact_erase_receipts.py::test_a_report_whose_receipt_could_not_be_written_keeps_its_reservation[lite-recall_report_use]",
+    "tests/test_fact_erase_receipts.py::test_a_report_whose_receipt_could_not_be_written_keeps_its_reservation[pg-recall_report_stale]",
+    "tests/test_fact_erase_receipts.py::test_a_report_whose_receipt_could_not_be_written_keeps_its_reservation[pg-recall_report_use]",
+    "tests/test_fact_erase_receipts.py::test_a_retry_of_a_report_whose_receipt_failed_records_nothing_more[lite-recall_report_stale]",
+    "tests/test_fact_erase_receipts.py::test_a_retry_of_a_report_whose_receipt_failed_records_nothing_more[lite-recall_report_use]",
+    "tests/test_fact_erase_receipts.py::test_a_retry_of_a_report_whose_receipt_failed_records_nothing_more[pg-recall_report_stale]",
+    "tests/test_fact_erase_receipts.py::test_a_retry_of_a_report_whose_receipt_failed_records_nothing_more[pg-recall_report_use]",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "receipt-fields-before-parsing-source-scope"
@@ -19762,12 +19843,132 @@ expect = "did-not-raise"
 recorded = "2026-12-13"
 
 [[proof]]
+id = "receipt-message-points-at-a-dropped-list"
+label = "the index message sends the reader to a list its receipt does not keep"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "rewrite each with the folder of the memo meant."
+replace = "see ambiguous_references."
+tests = [
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_index-before-call]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_index-before-receipt]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_index-never]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_ingest-before-call]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_ingest-before-receipt]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_ingest-never]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_index-before-call]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_index-before-receipt]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_index-never]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_ingest-before-call]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_ingest-before-receipt]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_ingest-never]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-naming-a-forgotten-memo-is-stored"
+label = "a receipt that names a forgotten memo is stored on PostgreSQL"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.record_operation_receipt"
+find = "return forgotten is None or conn.execute(*forgotten).fetchone() is None"
+replace = "return True"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[pg-recall_report_stale-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[pg-recall_report_stale-source]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[pg-recall_report_use-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[pg-recall_report_use-source]",
+    "tests/test_report_tools_postgres.py::test_a_generation_keeps_no_receipt_naming_a_forgotten_memo",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-naming-a-forgotten-memo-is-stored-lite"
+label = "a receipt that names a forgotten memo is stored in a lite file"
+target = "recall/lite/receipts.py"
+symbol = "record_receipt"
+find = "if held_sources and store._conn.execute("
+replace = "if not held_sources and store._conn.execute("
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[lite-recall_report_stale-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[lite-recall_report_stale-source]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[lite-recall_report_use-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[lite-recall_report_use-source]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-naming-a-memo-indexed-again-is-dropped"
+label = "a memo forgotten once is read as gone on PostgreSQL though it is held again"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin._forgotten_memo_query"
+find = "AS memo WHERE memo.tenant_id = %s{scope} \""
+replace = "AS memo WHERE false AND memo.tenant_id = %s{scope} \""
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_indexed_again_is_kept[pg-recall_report_stale]",
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_indexed_again_is_kept[pg-recall_report_use]",
+    "tests/test_report_tools_postgres.py::test_a_generation_keeps_no_receipt_naming_a_forgotten_memo",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-naming-a-memo-indexed-again-is-dropped-lite"
+label = "a memo forgotten once is read as gone in a lite file though it is held again"
+target = "recall/lite/receipts.py"
+symbol = "record_receipt"
+find = "(SELECT 1 FROM chunks WHERE source = held.value)"
+replace = "(SELECT 1 FROM chunks WHERE false)"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_indexed_again_is_kept[lite-recall_report_stale]",
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_indexed_again_is_kept[lite-recall_report_use]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-naming-a-memo-never-indexed-is-dropped"
+label = "PostgreSQL refuses every receipt that names a memo"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.record_operation_receipt"
+find = "return forgotten is None or conn.execute(*forgotten).fetchone() is None"
+replace = "return forgotten is None"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_never_indexed_is_kept[pg]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-naming-a-memo-never-indexed-is-dropped-lite"
+label = "a lite file refuses every receipt that names a memo"
+target = "recall/lite/receipts.py"
+symbol = "record_receipt"
+find = "if held_sources and store._conn.execute("
+replace = "if held_sources or store._conn.execute("
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_never_indexed_is_kept[lite]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-naming-a-withdrawn-pruned-memo-is-stored"
+label = "the withdrawal of a memo with no rows left records no erased source"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "aliases or [source]"
+replace = "aliases"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused[lite-file]",
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused[lite-source]",
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused[pg-file]",
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused[pg-source]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "receipt-of-a-held-fact-is-dropped"
 label = "the receipt of every applied fact is treated as refused by an erasure"
 target = "recall_mcp/server_common.py"
 symbol = "_record_mutation_result"
-find = "if held_ids and not stored:"
-replace = "if held_ids:"
+find = "if held and not stored:"
+replace = "if held:"
 tests = [
     "tests/test_fact_erase_receipts.py::test_an_applied_fact_keeps_its_receipt[lite]",
     "tests/test_fact_erase_receipts.py::test_an_applied_fact_keeps_its_receipt[pg]",
@@ -19775,12 +19976,31 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "receipt-of-a-queued-report-lacks-the-stored-sources"
+label = "a stale report recorded in both places names its memos only by the queue's file names"
+target = "recall_mcp/stale_reports_api.py"
+symbol = "_report_result"
+find = "if report is not None and served is not None:"
+replace = "if False:"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[lite-recall_report_stale-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[lite-recall_report_stale-source]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[pg-recall_report_stale-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[pg-recall_report_stale-source]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_deletes_the_receipt_of_a_report_the_queue_named[lite-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_deletes_the_receipt_of_a_report_the_queue_named[lite-source]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_deletes_the_receipt_of_a_report_the_queue_named[pg-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_deletes_the_receipt_of_a_report_the_queue_named[pg-source]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "receipt-of-an-erased-fact-is-stored"
 label = "a receipt that names an erased id is stored on PostgreSQL"
 target = "recall/store_receipts.py"
 symbol = "ReceiptsAuditMixin.record_operation_receipt"
-find = "return gone is None"
-replace = "return True"
+find = "if held_ids and conn.execute("
+replace = "if not held_ids and conn.execute("
 tests = [
     "tests/test_fact_erase_receipts.py::test_an_erase_before_the_receipt_is_written_leaves_no_receipt[pg-forget]",
     "tests/test_fact_erase_receipts.py::test_an_erase_before_the_receipt_is_written_leaves_no_receipt[pg-tenant-erase]",
@@ -19832,6 +20052,71 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "receipt-of-recall-index-names-its-references"
+label = "recall_index records its whole answer, ambiguous references included, as its receipt"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_index"
+find = "_receipt_of(payload),"
+replace = "payload,"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_index-before-call]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_index-before-receipt]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_index-never]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_index-before-call]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_index-before-receipt]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_index-never]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-of-recall-ingest-names-its-references"
+label = "recall_ingest records its whole answer, ambiguous references included, as its receipt"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "_receipt_of(response),"
+replace = "response,"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_ingest-before-call]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_ingest-before-receipt]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_ingest-never]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_ingest-before-call]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_ingest-before-receipt]",
+    "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[pg-recall_ingest-never]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-of-recall-report-stale-is-unchecked"
+label = "recall_report_stale records its receipt without naming its memos"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_register_report_stale"
+find = "held_sources=_memos_reported(result, stale=True),"
+replace = "held_sources=(),"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[lite-recall_report_stale-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[lite-recall_report_stale-source]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[pg-recall_report_stale-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[pg-recall_report_stale-source]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "receipt-of-recall-report-use-is-unchecked"
+label = "recall_report_use records its receipt without naming its memos"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_register_report_use"
+find = "held_sources=_memos_reported(result, stale=False),"
+replace = "held_sources=(),"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[lite-recall_report_use-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[lite-recall_report_use-source]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[pg-recall_report_use-file]",
+    "tests/test_fact_erase_receipts.py::test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo[pg-recall_report_use-source]",
+    "tests/test_fact_erase_receipts.py::test_no_receipt_naming_a_memo_is_written_while_an_erase_runs[pg]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "receipt-only-forget-skips-cleanup-lite"
 label = "a forget that rewrites no facts or cards leaves a matching replay receipt in the Lite store"
 target = "recall/fact_redaction.py"
@@ -19872,9 +20157,10 @@ symbol = "ReceiptsAuditMixin.record_operation_receipt"
 find = "if locked is None or not locked[0]:"
 replace = "if locked is None:"
 tests = [
+    "tests/test_fact_erase_receipts.py::test_no_receipt_naming_a_memo_is_written_while_an_erase_runs[pg]",
     "tests/test_fact_erase_receipts.py::test_no_receipt_of_a_fact_is_written_while_an_erase_runs",
 ]
-recorded = "2026-12-18"
+recorded = "2026-12-22"
 
 [[proof]]
 id = "recorded-sources-keep-pruned-ones"
@@ -24850,6 +25136,36 @@ find = 'task = _UNSTORABLE.sub("\ufffd", task[:MAX_TASK_CHARS]) if task else Non
 replace = 'task = task[:MAX_TASK_CHARS] if task else None'
 tests = ["tests/test_mcp_report_stale_ledger.py::test_both_report_stores_persist_the_same_normalized_task"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "stale-report-refusal-names-the-stored-source"
+label = "the ledger's refusal of a quote names the memo by its stored source in the answer and its receipt"
+target = "recall_mcp/stale_reports_api.py"
+symbol = "_record_served"
+find = "verbatim in {named} as"
+replace = "verbatim in {source} as"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_report_only_the_queue_took_does_not_name_a_stored_source[lite-stale]",
+    "tests/test_fact_erase_receipts.py::test_a_report_only_the_queue_took_does_not_name_a_stored_source[lite-replacing]",
+    "tests/test_fact_erase_receipts.py::test_a_report_only_the_queue_took_does_not_name_a_stored_source[pg-stale]",
+    "tests/test_fact_erase_receipts.py::test_a_report_only_the_queue_took_does_not_name_a_stored_source[pg-replacing]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "stale-report-unchecked-refusal-names-the-stored-source"
+label = "the refusal of a quote the store cannot check names the memo by its stored source"
+target = "recall_mcp/stale_reports_api.py"
+symbol = "_record_served"
+find = "served text of {named} on"
+replace = "served text of {source} on"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_quote_that_cannot_be_checked_is_refused_by_the_name_given[lite-stale]",
+    "tests/test_fact_erase_receipts.py::test_a_quote_that_cannot_be_checked_is_refused_by_the_name_given[lite-replacing]",
+    "tests/test_fact_erase_receipts.py::test_a_quote_that_cannot_be_checked_is_refused_by_the_name_given[pg-stale]",
+    "tests/test_fact_erase_receipts.py::test_a_quote_that_cannot_be_checked_is_refused_by_the_name_given[pg-replacing]",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "staleness-accounts-for-clock-offset-changes"

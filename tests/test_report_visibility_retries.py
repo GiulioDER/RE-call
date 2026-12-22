@@ -101,11 +101,12 @@ def test_a_failed_alias_lookup_releases_the_unwritten_request(
     monkeypatch.setattr(store, "sources_for_identifiers", found)
     monkeypatch.setattr(store, "served_sources_for_identifiers", found)
     operation = "report_use" if tool == "recall_report_use" else "report_stale"
+    named = {"used": [], "wrong": []} if operation == "report_use" else {"stale_source": "a", "replacing_source": "b"}
     setattr_on_server(monkeypatch, operation, lambda target, **kwargs: (
-        target.rows.append((operation, {})) or {"recorded": True}
+        target.rows.append((operation, {})) or {"recorded": True, **named}
     ))
     result = _run(tool, state, monkeypatch, token, idempotency_key="same-request", **arguments)
-    assert json.loads(result) == {"recorded": True}
+    assert json.loads(result) == {"recorded": True, **named}
     assert len(store.rows) == 1
 
 

@@ -452,7 +452,7 @@ def _index_receipt(
         ambiguous = []
         message += f" Supersedes references were not checked ({type(exc).__name__})."
     if ambiguous:
-        message += f" {len(ambiguous)} supersedes reference(s) name more than one memo; see ambiguous_references."
+        message += f" {len(ambiguous)} supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant."
     return IndexResult(
         files=stats.files,
         chunks=stats.chunks,

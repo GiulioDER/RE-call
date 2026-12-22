@@ -832,7 +832,7 @@ They are observations, not automatic failures.
 | `recall.lite.graph` | 5 | 85 |
 | `recall.lite.inspect` | 3 | 124 |
 | `recall.lite.memo_requests` | 7 | 55 |
-| `recall.lite.receipts` | 3 | 120 |
+| `recall.lite.receipts` | 4 | 120 |
 | `recall.lite.refresh` | 19 | 221 |
 | `recall.lite.refresh_state` | 0 | 0 |
 | `recall.lite.setup` | 8 | 288 |

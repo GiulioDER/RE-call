@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from recall.chunk_records import FORGET_SOURCE_ALIASES
 from recall.constants import IDEMPOTENCY_RECEIPT_RETENTION_SECONDS
 from recall.idempotency_receipts import (
     ANY_OPERATION,
@@ -96,12 +97,14 @@ def record_receipt(
     ordinary_erasure_fingerprint: str | None = None,
     now: datetime | None = None,
     held_ids: Sequence[str] = (),
+    held_sources: Sequence[str] = (),
 ) -> bool:
     """Persist a completed response; the first writer of a key wins until it expires.
 
-    `held_ids` is `PgVectorStore.record_operation_receipt`'s: nothing is stored, and this returns
-    False, when the file no longer holds one of them. The write transaction orders the check
-    against an erasure, so it needs no lock."""
+    `held_ids` and `held_sources` are `PgVectorStore.record_operation_receipt`'s: nothing is stored,
+    and this returns False, when the file lacks one of the ids, or when a forget recorded one of the
+    sources and the file does not hold it now. The write transaction orders the check against an
+    erasure, so it needs no lock."""
     if ordinary_erasure_fingerprint is not None:
         if (
             operation not in _ERASURE_OPERATIONS
@@ -125,6 +128,13 @@ def record_receipt(
             "AND NOT EXISTS (SELECT 1 FROM recall_evidence_cards WHERE tenant_id = ? AND card_id = held.value) "
             "LIMIT 1",
             (json.dumps(list(held_ids)), store.tenant, store.tenant),
+        ).fetchone():
+            return False
+        if held_sources and store._conn.execute(
+            "SELECT 1 FROM json_each(?) AS held WHERE EXISTS ("
+            "SELECT 1 FROM audit_events WHERE event_type = ? AND source_uri = held.value) "
+            "AND NOT EXISTS (SELECT 1 FROM chunks WHERE source = held.value) LIMIT 1",
+            (json.dumps(list(held_sources)), FORGET_SOURCE_ALIASES),
         ).fetchone():
             return False
         store._conn.execute(

@@ -1,7 +1,7 @@
 """Replay receipts and erasure: none that names an erased id is left, whenever it is written.
 
 A receipt holds the answer of `recall_apply_fact`, whose fact, event and evidence card ids hash the
-fact's value.
+fact's value, or of a tool whose answer names memos.
 """
 
 from __future__ import annotations
@@ -15,20 +15,29 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
+import recall.memory_lifecycle
 from recall import cli
+from recall.embeddings import HashingEmbedder
 from recall.fact_ledger import fact_erasure_lock
+from recall.index import Indexer, IndexStats
 from recall.lite import LiteStore
 from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import FactApplicationRequest, ProvenanceController, decision_payload
-from recall.types import AtomicFact
-from recall_mcp import server_facts
-from recall.memory_lifecycle import forget_memory
+from recall.types import AtomicFact, Chunk
+from recall_mcp import indexing, server_facts, server_ingest, server_reasoning, stale_reports_api
+from recall.application.models import IndexResult
+from recall.memory_lifecycle import forget_memory, withdraw_memory
+from recall.memory_lifecycle_results import AmbiguousReference
+from recall_mcp.auth import SCOPE_WRITE
+from recall_mcp.limits import IdempotencyResultMissing
 from recall_mcp.server_common import _record_mutation_result
 from recall_mcp.settings import bootstrap_settings
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
 from tests.test_fact_redaction import DIM, DOOR, GEN, Backend, _redactor, backend as backend
+from tests.test_mcp_auth_hunt_regressions import _authenticated, _IdempotentLimiter, _Registry, _run, _Token
 
 KEY = "r1"
 
@@ -279,6 +288,358 @@ def test_no_receipt_of_a_fact_is_written_while_an_erase_runs(
         ))
     assert answer["allowed"] is True
     stored = store.get_operation_receipt(KEY)
+    assert stored is None, f"a receipt was written while an erase ran: {stored}"
+    assert limiter.released == [KEY]
+
+
+STALE_TEXT = "the door code of the depot is 4512"
+CURRENT_TEXT = "the door code of the depot is 9999"
+MEMO = "notes/a.md"
+#: Each tool whose answer names memos, with its arguments in a store holding notes/a.md and notes/b.md.
+NAMING_TOOLS: dict[str, dict[str, Any]] = {
+    "recall_report_use": {"task": "open the depot", "effect": "helped", "used": [MEMO]},
+    "recall_report_stale": {
+        "stale_source": MEMO, "replacing_source": "notes/b.md",
+        "stale_quote": STALE_TEXT, "current_quote": CURRENT_TEXT,
+    },
+    "recall_index": {"path": "."},
+    "recall_ingest": {"files": [{"name": "c.md", "content_base64": "Yw=="}]},
+}
+report_tools = pytest.mark.parametrize("name", ["recall_report_use", "recall_report_stale"])
+index_tools = pytest.mark.parametrize("name", ["recall_index", "recall_ingest"])
+by_either_spelling = pytest.mark.parametrize("spelling", ["source", "file"])
+
+
+def _index_file(backend: Backend, root: Path, file: str, text: str) -> None:
+    """A memo as an index of `root` leaves it: a file there, stored under its absolute path."""
+    path = root / file
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    backend.store.upsert(
+        [Chunk(f"chunk-{file}", str(path), text, {"file": file})], [[1.0] + [0.0] * (DIM - 1)]
+    )
+
+
+def _forget_memo(backend: Backend, root: Path, spelling: str) -> None:
+    """Forget `MEMO` by its stored source or by the root-relative file a search shows."""
+    named = str(root / MEMO) if spelling == "source" else MEMO
+    assert forget_memory(backend.store, [named]).chunks_removed == 1
+
+
+def _call_naming_tool(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str,
+    between: Callable[[], object] = lambda: None, *, forgotten: bool = False, limiter: _Limiter | None = None,
+    prepare: Callable[[], object] = lambda: None,
+) -> tuple[dict[str, Any], str | None, _Limiter]:
+    """One tool of `NAMING_TOOLS` as the server registers it, with its answer, receipt and limiter;
+    `between` runs once its work is committed and before it records its receipt. With `forgotten`,
+    `MEMO` was forgotten before the call; `prepare` runs last before it."""
+    _index_file(backend, tmp_path, MEMO, STALE_TEXT)
+    _index_file(backend, tmp_path, "notes/b.md", CURRENT_TEXT)
+    if forgotten:
+        _forget_memo(backend, tmp_path, "file")
+    prepare()
+    limiter = limiter or _Limiter()
+    state = {
+        "store": backend.store, "embedder": None, "limiter": limiter,
+        "settings": bootstrap_settings({"RECALL_INDEX_ROOT": str(tmp_path)}),
+    }
+    tools: dict[str, Any] = {}
+
+    def tool(*, name: str, **_: object) -> Callable[[Any], Any]:
+        return lambda function: tools.setdefault(name, function)
+
+    async def require_mutation(*_args: object, **_kwargs: object) -> tuple[Any, None]:
+        return backend.store, None
+
+    async def no_debit(*_args: object) -> None:
+        return None
+
+    def then_between(function: Callable[..., Any]) -> Callable[..., Any]:
+        def run(*args: object, **kwargs: object) -> Any:
+            result = function(*args, **kwargs)
+            between()
+            return result
+        return run
+
+    def indexed(*_args: object, **_kwargs: object) -> IndexResult:
+        committed = cast(Any, SimpleNamespace(tenant=backend.tenant))
+        return indexing._index_receipt(committed, HashingEmbedder(dim=DIM), {}, IndexStats(files=1, chunks=1), None)
+
+    found = [AmbiguousReference(memo=MEMO, reference="old.md")]
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda _store: found)
+    monkeypatch.setattr(server_reasoning, "report_use", then_between(server_reasoning.report_use))
+    monkeypatch.setattr(server_reasoning, "report_stale", then_between(server_reasoning.report_stale))
+    monkeypatch.setattr(server_ingest, "index_memory", then_between(indexed))
+    monkeypatch.setattr(server_ingest, "stage_uploads", lambda *_args: ("job", tmp_path, 1))
+    monkeypatch.setattr(server_ingest, "ingest_into_serving_store", then_between(indexed))
+    monkeypatch.setattr(server_ingest, "_debit_ingest_bytes", no_debit)
+    mcp = cast(Any, SimpleNamespace(tool=tool))
+    deps = cast(Any, SimpleNamespace(
+        require_mutation=require_mutation, record_mutation_result=_record_mutation_result, assistant=None,
+        state=lambda _ctx: state, access_context=lambda *_args, **_kwargs: None,
+        current_tenant=lambda _state: backend.tenant,
+    ))
+    server_reasoning._register_report_use(mcp, deps)
+    server_reasoning._register_report_stale(mcp, deps)
+    server_ingest._register_recall_index(mcp, deps)
+    server_ingest._register_recall_ingest(mcp, deps)
+    answer = asyncio.run(tools[name](**NAMING_TOOLS[name], ctx=None, idempotency_key=KEY))
+    return json.loads(answer), backend.store.get_operation_receipt(KEY, operation=name), limiter
+
+
+@by_either_spelling
+@report_tools
+def test_a_forget_before_the_receipt_is_written_leaves_no_receipt_naming_the_memo(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, spelling: str
+) -> None:
+    """A memo is forgotten, by either of its names, between a report's commit and its receipt: the
+    caller gets the answer, no receipt and no cached copy names the memo, and the key is released
+    (CCA SEC-003 of run 20261219T175109Z, SEC-001 of run 20261222T142114Z;
+    `red_proofs.toml#receipt-naming-a-forgotten-memo-is-stored`,
+    `red_proofs.toml#receipt-naming-a-forgotten-memo-is-stored-lite`)."""
+    answer, stored, limiter = _call_naming_tool(
+        backend, monkeypatch, tmp_path, name, lambda: _forget_memo(backend, tmp_path, spelling)
+    )
+
+    if name == "recall_report_stale":
+        assert answer["recorded_in"] == ["sidecar", "audit_ledger"], answer
+    assert stored is None, f"a receipt names the forgotten memo: {stored}"
+    assert limiter.cached == [], f"the replay cache names the forgotten memo: {limiter.cached}"
+    assert limiter.released == [KEY], "the request cannot be sent again"
+
+
+@by_either_spelling
+def test_a_forget_deletes_the_receipt_of_a_report_the_queue_named(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, spelling: str
+) -> None:
+    """The local queue names a memo by its file, and a forget deletes receipts by its stored source, so
+    a report recorded in both places carries both (CCA SEC-001 of run 20261222T142114Z;
+    `red_proofs.toml#receipt-of-a-queued-report-lacks-the-stored-sources`)."""
+    answer, stored, _ = _call_naming_tool(backend, monkeypatch, tmp_path, "recall_report_stale")
+    assert answer["recorded_in"] == ["sidecar", "audit_ledger"], answer
+    assert (answer["stale_source"], answer["replacing_source"]) == (MEMO, "notes/b.md")
+    assert stored is not None, "a report of two held memos left no receipt"
+
+    _forget_memo(backend, tmp_path, spelling)
+
+    left = backend.store.get_operation_receipt(KEY, operation="recall_report_stale")
+    assert left is None, f"the forgotten memo still has a receipt: {left}"
+
+
+quoted_memos = pytest.mark.parametrize(("field", "file", "quote"), [
+    pytest.param("stale_quote", MEMO, STALE_TEXT, id="stale"),
+    pytest.param("current_quote", "notes/b.md", CURRENT_TEXT, id="replacing"),
+])
+
+
+@quoted_memos
+def test_a_report_only_the_queue_took_does_not_name_a_stored_source(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, field: str, file: str, quote: str
+) -> None:
+    """A memo edited after its index: the queue finds the quote in the file, and the ledger's refusal
+    names the memo as the caller did, since the receipt check is given no stored source (CCA ENV-002 of
+    run 20261222T172209Z; `red_proofs.toml#stale-report-refusal-names-the-stored-source`)."""
+    def edited_since() -> None:
+        _index_file(backend, tmp_path, file, "an older text of this memo, without the quote")
+        (tmp_path / file).write_text(quote, encoding="utf-8")
+
+    answer, stored, _ = _call_naming_tool(
+        backend, monkeypatch, tmp_path, "recall_report_stale", prepare=edited_since
+    )
+
+    source = str(tmp_path / file)
+    assert source in backend.store.source_content_hashes() and source != file, "the two names do not differ"
+    assert answer["recorded_in"] == ["sidecar"], answer
+    assert source not in answer["audit_ledger"], f"the answer names a stored source: {answer}"
+    assert f"{field} is not verbatim in {file} as search served it" in answer["audit_ledger"]
+    assert stored is not None, "a report the queue took left no receipt"
+    assert json.loads(stored) == answer
+
+
+@quoted_memos
+def test_a_quote_that_cannot_be_checked_is_refused_by_the_name_given(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, field: str, file: str, quote: str
+) -> None:
+    """No file for the queue, and a store that cannot show the memo's text
+    (`red_proofs.toml#stale-report-unchecked-refusal-names-the-stored-source`)."""
+    def unreadable() -> None:
+        (tmp_path / file).unlink()
+        read = stale_reports_api.served_text
+        monkeypatch.setattr(stale_reports_api, "served_text", lambda store, source: (
+            None if source == str(tmp_path / file) else read(store, source)
+        ))
+
+    with pytest.raises(ToolError) as refused:
+        _call_naming_tool(backend, monkeypatch, tmp_path, "recall_report_stale", prepare=unreadable)
+
+    reason = json.loads(str(refused.value))["reason"]
+    assert reason == f"{field} cannot be checked against the served text of {file} on this server"
+
+
+@pytest.mark.parametrize("forgotten", ["never", "before-call", "before-receipt"])
+@index_tools
+def test_an_index_receipt_does_not_name_the_ambiguous_references(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, forgotten: str
+) -> None:
+    """They are named by file and as authored, spellings a forget does not delete by: the answer lists
+    them and its receipt does not, so it is kept whenever the declaring memo was forgotten (CCA SEC-001
+    and DAT-002 of run 20261222T142114Z; `red_proofs.toml#receipt-of-recall-index-names-its-references`,
+    `red_proofs.toml#receipt-of-recall-ingest-names-its-references`). The message both carry does not
+    point at the list the receipt lacks (`red_proofs.toml#receipt-message-points-at-a-dropped-list`)."""
+    def between() -> None:
+        if forgotten == "before-receipt":
+            _forget_memo(backend, tmp_path, "file")
+
+    answer, stored, limiter = _call_naming_tool(
+        backend, monkeypatch, tmp_path, name, between, forgotten=forgotten == "before-call"
+    )
+
+    assert answer["ambiguous_references"] == [{"memo": MEMO, "reference": "old.md"}]
+    assert stored is not None, "an index left no receipt"
+    assert "a.md" not in stored and "old.md" not in stored, f"the receipt names a memo: {stored}"
+    assert json.loads(stored) == {**answer, "ambiguous_references": []}
+    assert " 1 supersedes reference(s) name more than one memo;" in answer["message"], answer["message"]
+    assert "ambiguous_references" not in answer["message"], f"the receipt points at a list it lacks: {stored}"
+    assert limiter.cached == [stored]
+    assert limiter.released == []
+
+
+@report_tools
+def test_a_receipt_naming_a_memo_indexed_again_is_kept(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    """A memo forgotten once and indexed again is held, so the receipt naming it is kept
+    (`red_proofs.toml#receipt-naming-a-memo-indexed-again-is-dropped`,
+    `red_proofs.toml#receipt-naming-a-memo-indexed-again-is-dropped-lite`)."""
+    _index_file(backend, tmp_path, MEMO, STALE_TEXT)
+    _forget_memo(backend, tmp_path, "file")
+
+    answer, stored, limiter = _call_naming_tool(backend, monkeypatch, tmp_path, name)
+
+    assert stored is not None, "a receipt naming a memo the store holds was dropped"
+    assert json.loads(stored) == answer
+    assert [json.loads(copy) for copy in limiter.cached] == [answer]
+    assert limiter.released == []
+
+
+@by_either_spelling
+def test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused(
+    backend: Backend, tmp_path: Path, spelling: str
+) -> None:
+    """A pruned memo that left a supersession record can still be withdrawn, though it has no rows left
+    (CCA SEC-001 of run 20261222T142114Z;
+    `red_proofs.toml#receipt-naming-a-withdrawn-pruned-memo-is-stored`)."""
+    indexer = Indexer(backend.store, HashingEmbedder(dim=DIM))
+    memo = tmp_path / "new.md"
+    memo.write_text("---\nsupersedes: old.md\n---\n# New\n\n" + CURRENT_TEXT, encoding="utf-8")
+    for file in ("old.md", "b.md", "c.md"):
+        (tmp_path / file).write_text(f"# {file}\n\n{STALE_TEXT}", encoding="utf-8")
+    indexer.index_path(tmp_path)
+    source = str(memo.resolve())
+    memo.unlink()
+    assert indexer.index_path(tmp_path).deleted == 1
+    result = json.dumps({"used": [source], "wrong": []})
+    assert backend.store.record_operation_receipt("pruned", result, held_sources=[source]) is True
+
+    named = source if spelling == "source" else "new.md"
+    assert withdraw_memory(backend.store, [named]).sources_withdrawn == [named]
+
+    stored = backend.store.record_operation_receipt(KEY, result, held_sources=[source])
+    assert stored is False, "a receipt naming the withdrawn memo was stored"
+
+
+def _lost_connection(*_args: object, **_kwargs: object) -> bool:
+    raise RuntimeError("the connection was lost")
+
+
+@report_tools
+def test_a_report_whose_receipt_could_not_be_written_keeps_its_reservation(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    """A retry would record a use report a second time, so the key stays reserved. A stale report follows
+    the same rule, although a retry adds it no second ledger row that day. No unchecked copy names the
+    memo (CCA BUG-002 of run 20261222T142114Z;
+    `red_proofs.toml#receipt-failure-caches-a-report`,
+    `red_proofs.toml#receipt-failure-releases-a-report`)."""
+    monkeypatch.setattr(backend.store, "record_operation_receipt", _lost_connection)
+    limiter = _Limiter()
+    with pytest.raises(RuntimeError, match="the connection was lost"):
+        _call_naming_tool(backend, monkeypatch, tmp_path, name, limiter=limiter)
+    assert limiter.cached == [], f"an unchecked copy was cached: {limiter.cached}"
+    assert limiter.released == [], "the key of a report that may be recorded was released"
+
+
+@report_tools
+def test_a_retry_of_a_report_whose_receipt_failed_records_nothing_more(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    """The retry reaches the server's own authorization with the key still reserved
+    (CCA BUG-002 of run 20261222T142114Z; `red_proofs.toml#receipt-failure-releases-a-report`)."""
+    _index_file(backend, tmp_path, MEMO, STALE_TEXT)
+    _index_file(backend, tmp_path, "notes/b.md", CURRENT_TEXT)
+    pending: set[str] = set()
+    recorded: list[object] = []
+
+    class Registry(_Registry):
+        def get(self, tenant: str) -> Any:
+            return backend.store
+
+    class Limiter(_IdempotentLimiter):
+        async def check(self, tenant: str, key: str, cost: float = 1.0, **kwargs: Any) -> None:
+            request = kwargs.get("idempotency_key")
+            if request in pending:
+                raise IdempotencyResultMissing(request)
+            if request:
+                pending.add(request)
+
+        async def release_idempotency_reservation(self, tenant: str, idempotency_key: str) -> None:
+            pending.discard(idempotency_key)
+
+    append = backend.store.append_audit_event
+
+    def counted(event: object, *args: Any, **kwargs: Any) -> Any:
+        recorded.append(event)
+        return append(event, *args, **kwargs)
+
+    monkeypatch.setattr(backend.store, "append_audit_event", counted)
+    state = {**_authenticated(Registry(), Limiter()), "store": backend.store}
+    token = _Token([SCOPE_WRITE], backend.tenant)
+    with monkeypatch.context() as fault:
+        fault.setattr(backend.store, "record_operation_receipt", _lost_connection)
+        with pytest.raises(RuntimeError, match="the connection was lost"):
+            _run(name, state, fault, token, idempotency_key=KEY, **NAMING_TOOLS[name])
+    assert len(recorded) == 1, "the report was not committed before its receipt failed"
+
+    retried = json.loads(_run(name, state, monkeypatch, token, idempotency_key=KEY, **NAMING_TOOLS[name]))
+
+    assert len(recorded) == 1, f"the retry recorded the report again: {recorded}"
+    assert retried["status"] == "reconciliation_required"
+
+
+def test_a_receipt_naming_a_memo_never_indexed_is_kept(backend: Backend) -> None:
+    """A stale report can name files the local queue read and the store never held
+    (`red_proofs.toml#receipt-naming-a-memo-never-indexed-is-dropped`,
+    `red_proofs.toml#receipt-naming-a-memo-never-indexed-is-dropped-lite`)."""
+    result = json.dumps({"stale_source": "loose.md"})
+    stored = backend.store.record_operation_receipt(KEY, result, held_sources=["loose.md"])
+    assert stored is True, "a receipt naming a memo no forget recorded was dropped"
+    assert backend.store.get_operation_receipt(KEY) == result
+
+
+@requires_db
+@pytest.mark.parametrize("backend", ["pg"], indirect=True)
+def test_no_receipt_naming_a_memo_is_written_while_an_erase_runs(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An erase that has not committed has already chosen the receipts it deletes
+    (`red_proofs.toml#receipt-written-during-an-erase`)."""
+    import psycopg
+
+    with psycopg.connect(TEST_DSN) as eraser:
+        _, stored, limiter = _call_naming_tool(backend, monkeypatch, tmp_path, "recall_report_use", lambda: eraser.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (fact_erasure_lock(backend.tenant),)
+        ))
     assert stored is None, f"a receipt was written while an erase ran: {stored}"
     assert limiter.released == [KEY]
 
