@@ -103,8 +103,8 @@ def card_liveness(
     retired: frozenset[str] = frozenset()
     if isinstance(served, ServedState) and names:
         retired = served.superseded(names, now)
-    # Asked only once a stated card needs them: on a PostgreSQL tenant holding applied facts
-    # alone, the content lookup is a scan of the served generation that nothing would use.
+    # Asked only once a stated card needs them: a tenant holding applied facts alone has no use
+    # for the content lookup or the admission check.
     stated: list[tuple[Mapping[str, frozenset[str]] | None, frozenset[str] | None]] = []
 
     def stated_view() -> tuple[Mapping[str, frozenset[str]] | None, frozenset[str] | None]:

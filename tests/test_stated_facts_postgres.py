@@ -451,10 +451,10 @@ def test_p14_a_failed_content_lookup_shows_no_stated_value(manager: Any, monkeyp
     promote(manager, MEMOS, "corpus-v1")
     promote(manager, {**MEMOS, "memory/door.md": body([{**DOOR, "object": "9001"}])}, "corpus-v2")
 
-    def timed_out(self: object) -> dict[str, str]:
+    def timed_out(self: object, sources: object) -> dict[str, str]:
         raise TimeoutError("canceling statement due to statement timeout")
 
-    monkeypatch.setattr(GenerationStore, "source_raw_hashes", timed_out)
+    monkeypatch.setattr(GenerationStore, "source_raw_hashes_for", timed_out)
     with served(manager) as store:
         shown = sorted(
             [value for value, _sources in listed(store)]
@@ -593,10 +593,10 @@ def test_p17_a_failed_lookup_is_reported_as_degraded(manager: Any, monkeypatch: 
     with served(manager) as store:
         healthy = current_facts_memory(store)
 
-    def timed_out(self: object) -> dict[str, str]:
+    def timed_out(self: object, sources: object) -> dict[str, str]:
         raise TimeoutError("canceling statement due to statement timeout")
 
-    monkeypatch.setattr(GenerationStore, "source_raw_hashes", timed_out)
+    monkeypatch.setattr(GenerationStore, "source_raw_hashes_for", timed_out)
     with served(manager) as store:
         out = current_facts_memory(store)
     marker = (out.get("served_state"), out.get("served_lookups_failed"))

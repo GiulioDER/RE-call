@@ -65,6 +65,17 @@ class LiteSourceCatalogMixin:
         )
         return {source: str(digest) for source, digest in rows}
 
+    def source_raw_hashes_for(self, sources: Sequence[str]) -> dict[str, str]:
+        """`source_raw_hashes()` for `sources` alone, by the `source` index; an absent one is left out."""
+        if not sources:
+            return {}
+        rows = self._metadata_values(
+            "SELECT DISTINCT source, coalesce(json_extract(metadata, '$.content_hash'), '') FROM chunks "
+            "WHERE source IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(sources)),),
+        )
+        return {source: str(digest) for source, digest in rows}
+
     def indexed_via_for(self, sources: Sequence[str]) -> dict[str, str]:
         """`PgVectorStore.indexed_via_for` on the lite file."""
         rows = self._metadata_values(

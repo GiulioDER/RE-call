@@ -423,6 +423,24 @@ class _GenerationQueries(PgVectorStore):
         """
         return self.source_content_hashes()
 
+    def source_raw_hashes_for(self, sources: Sequence[str]) -> dict[str, str]:
+        """`source_raw_hashes()` for `sources` alone, in the selected generation.
+
+        Overridden for the reason `source_raw_hashes` is: this table has neither column the base
+        query reads.
+        """
+        if not sources:
+            return {}
+        generation_id = self._generation_id()
+        rows = self._with_retry(
+            lambda conn: conn.execute(
+                "SELECT DISTINCT source_uri, source_sha256 FROM recall_chunks_v1 "
+                "WHERE tenant_id = %s AND generation_id = %s AND source_uri = ANY(%s)",
+                (self._tenant, generation_id, list(sources)),
+            ).fetchall()
+        )
+        return {str(source): str(digest) for source, digest in rows}
+
     def _legacy_rows_for_identifiers(
         self, identifiers: list[str], *, include_policy_digest: bool = False,
     ) -> list[tuple[Any, ...]]:

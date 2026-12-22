@@ -720,7 +720,8 @@ class _ServedLookups:
         self.pin = store.pin_generation if isinstance(store, GenerationStore) else None
         self.generation = _settled(lambda: str(store.generation_id))
         self.resolved_names = _settled(self._resolved_names)
-        self.raw_hashes = _settled(self._raw_hashes)
+        self.hashes_read: dict[str, str] = {}
+        self.hash_failure: Exception | None = None
         self.supersession = _settled(self._supersession)
         # Once per read: the rule resolves every prefix on disk.
         self.rule = _settled(lambda: stating_rule(store, env=env))
@@ -744,9 +745,24 @@ class _ServedLookups:
         with self.pinned():
             return dict(self.resolve(sorted(names)))
 
-    def _raw_hashes(self) -> dict[str, str]:
-        with self.pinned():
-            return self.store.source_raw_hashes()
+    def raw_hashes(self, sources: frozenset[str]) -> Mapping[str, str]:
+        """The content hash of each of `sources`, "" for one the store lacks.
+
+        One listing asks for several overlapping sets of names. Each source is read once, and the
+        first failure answers every later call, so an outage costs one timeout, not one per set.
+        """
+        if self.hash_failure is not None:
+            raise self.hash_failure
+        unread = sources.difference(self.hashes_read)
+        if unread:
+            try:
+                with self.pinned():
+                    found = self.store.source_raw_hashes_for(sorted(unread))
+            except Exception as exc:  # BROAD-CATCH: error-translation  # kept and raised to every caller
+                self.hash_failure = exc
+                raise
+            self.hashes_read.update((source, found.get(source, "")) for source in unread)
+        return self.hashes_read
 
     def _supersession(self) -> SupersessionGraph:
         with self.pinned():
@@ -766,7 +782,7 @@ class _ServedLookups:
             if admits is None:
                 return {}
             resolved = self.resolved_names(names)
-            raw = self.raw_hashes()
+            raw = self.raw_hashes(frozenset(source for sources in resolved.values() for source in sources))
         except Exception:  # BROAD-CATCH: fail-closed  # no stated fact is current on an error
             # Not None, which `card_liveness` reads as "no content check": that brought an edited
             # memo's old value back as current whenever this lookup timed out while admission,
