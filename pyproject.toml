@@ -36,7 +36,7 @@ classifiers = [
 dependencies = [
     "psycopg[binary]>=3.3.4",
     "pgvector>=0.4",
-    # `recall_mcp.service` and `recall_mcp.models` import pydantic AT MODULE LOAD, and
+    # `recall_mcp.service` and `recall.application.models` import pydantic AT MODULE LOAD, and
     # `recall_agent` (shipped in the wheel, importable with no extras) imports that service layer.
     # It used to arrive only as a transitive of `mcp`, so a plain `pip install recall-rag` then
     # `import recall_agent` raised ModuleNotFoundError: pydantic. Relying on somebody else's
@@ -531,7 +531,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "recall.application", "recall.atomic_rescue", "recall.compiled_graph.service",
-    "recall.fact_retraction", "recall.lite", "recall.provenance_controller", "recall.semantic_graph",
+    "recall.fact_retraction", "recall.lite", "recall.provenance_controller",
 ]
 
 [[tool.importlinter.contracts]]
@@ -592,22 +592,20 @@ type = "forbidden"
 source_modules = [
     "recall_mcp.access_log",
     "recall_mcp.assistant", "recall_mcp.auth", "recall_mcp.codex_server", "recall_mcp.compat",
-    "recall_mcp.config_report", "recall_mcp.desktop_ingest", "recall_mcp.evidence_cards",
+    "recall_mcp.config_report", "recall_mcp.desktop_ingest",
     "recall_mcp.factories", "recall_mcp.federation_adapter", "recall_mcp.generation_admin",
-    "recall_mcp.graph_expansion", "recall_mcp.graph_first_api", "recall_mcp.graph_projection",
-    "recall_mcp.graph_ranking",
-    "recall_mcp.indexing", "recall_mcp.jira_native", "recall_mcp.lifecycle", "recall_mcp.limits", "recall_mcp.lite_refresh",
-    "recall_mcp.memory_inspection", "recall_mcp.models", "recall_mcp.oidc", "recall_mcp.oidc_config", "recall_mcp.provenance",
-    "recall_mcp.query_construction_api", "recall_mcp.reasoning_admin", "recall_mcp.reasoning_api",
-    "recall_mcp.reasoning_common", "recall_mcp.reasoning_diagnostics",
-    "recall_mcp.reasoning_engine", "recall_mcp.related_api", "recall_mcp.repair_rules",
-    "recall_mcp.rescue_builder", "recall_mcp.response_shaping", "recall_mcp.retrieval",
-    "recall_mcp.semantic_graph_cache", "recall_mcp.server_assistant", "recall_mcp.server_auth",
+    "recall_mcp.graph_first_api",
+    "recall_mcp.indexing", "recall_mcp.limits", "recall_mcp.lite_refresh",
+    "recall_mcp.oidc", "recall_mcp.oidc_config", "recall_mcp.provenance",
+    "recall_mcp.query_construction_api",
+    "recall_mcp.related_api",
+    "recall_mcp.rescue_builder",
+    "recall_mcp.server_assistant", "recall_mcp.server_auth",
     "recall_mcp.server_calibration", "recall_mcp.server_caller_model", "recall_mcp.server_common", "recall_mcp.server_facts",
     "recall_mcp.server_lifespan", "recall_mcp.server_memory_admin", "recall_mcp.server_search",
     "recall_mcp.settings",
     "recall_mcp.stale_reports_api", "recall_mcp.status", "recall_mcp.stores",
-    "recall_mcp.textual_evidence", "recall_mcp.threads", "recall_mcp.trusted_retrieval",
+    "recall_mcp.threads",
     "recall_mcp.tool_surface", "recall_mcp.translation", "recall_mcp.use_reports_api",
 ]
 forbidden_modules = ["recall_mcp.service"]

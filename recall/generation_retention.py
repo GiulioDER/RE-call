@@ -256,7 +256,7 @@ class GenerationRetentionMixin:
         # and leave the generation marker mismatched until an explicit graph rebuild.
         # Deleting EVERY evidence-less relation in these generations, not only those that
         # cited the rows just removed, is safe (DEF-11): `SemanticRelation` refuses a
-        # relation with no evidence (`recall/semantic_graph/_model.py`), and
+        # relation with no evidence (`recall/index_graph/_model.py`), and
         # `write_semantic_graph` writes each relation's evidence in the same transaction,
         # so the only orphans are ones a deleted chunk left behind.
         conn.execute(

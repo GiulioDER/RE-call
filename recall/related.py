@@ -11,7 +11,7 @@ from recall.calibration import Calibration
 from recall.frontmatter import RECORD_KEY
 from recall.lineage import canonical_sha256
 from recall.records import RecordsQueryError, _file_of, _record_chunks, record_causes
-from recall.scope import Scope
+from recall.source_scope import Scope
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.supersession import EdgeCandidates, SupersessionGraph, store_supersession_graph
 from recall.trust_gate import evaluate

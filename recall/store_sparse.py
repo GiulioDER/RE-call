@@ -16,7 +16,7 @@ from pgvector import SparseVector, Vector
 
 from recall.db_constants import SPARSE_TABLE
 from recall.observability import METRICS
-from recall.scope import Scope, coerce_scope
+from recall.source_scope import Scope, coerce_scope
 from recall.store_dense import _local_settings_scope
 from recall.store_sql import (
     _PGVECTOR_DEFAULT_EF_SEARCH,

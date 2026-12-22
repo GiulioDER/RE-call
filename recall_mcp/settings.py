@@ -468,7 +468,7 @@ def _validate_source_link_options(source: Mapping[str, str]) -> None:
 
 def _validate_atomic_rescue_options(source: Mapping[str, str]) -> None:
     """Atomic rescue, the compiled graph and the shadow sample rates."""
-    from recall.atomic_rescue import atomic_rescue_when_missing
+    from recall.atomic_artifact import atomic_rescue_when_missing
 
     atomic_mode = atomic_rescue_mode(source)
     if atomic_mode not in _ATOMIC_RESCUE_MODES:

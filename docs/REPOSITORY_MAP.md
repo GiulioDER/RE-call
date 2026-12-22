@@ -27,7 +27,7 @@ a command, tool, console script or file that no feature claims.
 The generated map is evidence for refactoring decisions, not a replacement for runtime tracing.
 Dynamic imports, plugin loading, and environment selected providers still require focused tests.
 
-The first service extraction seams are `recall_mcp.retrieval` for search and evidence, and
+The first service extraction seams are `recall.application.retrieval` for search and evidence, and
 `recall_mcp.generation_admin` for generation ingest and calibration administration. New serving
 callers should depend on those boundaries. `recall_mcp.service` keeps the legacy names while each
 implementation moves gradually. `recall_mcp.compat` owns wire serialization shared by MCP and the

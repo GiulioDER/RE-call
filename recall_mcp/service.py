@@ -29,13 +29,15 @@ from recall.application.models import (
 from recall.calibration import Calibration
 from recall.calibration_v2 import CalibrationRepository
 from recall.answer_provider import OllamaAnswerProvider
-from recall.atomic_rescue import (
+from recall.atomic_artifact import (
     AtomicRescueArtifactError,
     AtomicRescueLineageError,
-    AtomicRescueSelectionError,
-    atomic_rescue_expectation_parity,
-    atomic_rescue_reference_parity,
     load_atomic_rescue_artifact,
+)
+from recall.atomic_rescue import atomic_rescue_expectation_parity
+from recall.atomic_rescue_ranking import (
+    AtomicRescueSelectionError,
+    atomic_rescue_reference_parity,
     select_atomic_rescue,
 )
 from recall.trust_policy import TrustPolicy, TrustRefusal
@@ -54,7 +56,7 @@ from recall.control_plane import ControlPlane
 from recall.frontmatter import supersedes_key
 from recall.index import Chunker, candidate_files, chunk_text  # noqa: F401  # legacy public import
 from recall.lineage import IndexManifestV1, ManifestObjectV1
-from recall.manifest import ExtractingLocalObjectReader
+from recall.manifest_readers import ExtractingLocalObjectReader
 from recall.generations import (
     GenerationManager,
     InvalidGenerationTransition,

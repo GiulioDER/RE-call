@@ -174,7 +174,7 @@ def _stated_excerpt(text: str) -> str | None:
 
 def _root_memos(store: LiteStore, root: Path) -> dict[str, Chunk]:
     """The first indexed passage for each memo whose stored identity belongs to this root."""
-    from recall.scope import Scope
+    from recall.source_scope import Scope
 
     memos: dict[str, Chunk] = {}
     for chunk in store.iter_scoped_chunks(Scope(), include_text=False):

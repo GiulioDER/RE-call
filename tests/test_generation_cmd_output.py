@@ -202,7 +202,7 @@ def test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts(
     monkeypatch, capsys
 ) -> None:
     """Red proof: red_proofs.toml#generation-cmd-rollback-skips-stated-facts"""
-    import recall.generation_promotion as promotion
+    import recall.application.generation_promotion as promotion
 
     monkeypatch.setattr(generation_cmd, "_rescue_embedder", lambda name: f"embedder:{name}")
     seen: list[tuple[object, ...]] = []
@@ -253,7 +253,7 @@ def test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts(
 def test_an_activation_prints_what_it_changed(command, counts, line, monkeypatch, capsys) -> None:
     """Red proof: red_proofs.toml#generation-cmd-promote-skips-state-changes and
     red_proofs.toml#generation-cmd-rollback-skips-state-changes."""
-    import recall.generation_promotion as promotion
+    import recall.application.generation_promotion as promotion
 
     def promote(manager, generation_id, embedder, *, unsafe_development, on_step):  # noqa: ANN001, ANN202 (a double of the promotion module's signature)
         manager.last_state_changes = counts
@@ -272,7 +272,7 @@ def test_an_activation_prints_what_it_changed(command, counts, line, monkeypatch
 @pytest.mark.parametrize("command", ["promote", "rollback"])
 def test_stated_facts_retry_preserves_the_activation_target(command, monkeypatch, capsys) -> None:
     """Red proof: red_proofs.toml#generation-stated-facts-retry-target."""
-    import recall.generation_promotion as promotion
+    import recall.application.generation_promotion as promotion
 
     def promote(manager, generation_id, embedder, *, unsafe_development, on_step):  # noqa: ANN001, ANN202 (a double of the promotion module's signature)
         manager.last_stated_facts = -1
@@ -337,7 +337,7 @@ def test_a_build_reads_the_manifest_builds_and_then_reports_drift(
 ) -> None:
     """Red proof: red_proofs.toml#generation-cmd-build-drops-the-security-policy"""
     from recall.application import generation_build
-    import recall.manifest as manifest_module
+    import recall.manifest_readers as manifest_module
     from recall.lineage import IndexManifestV1
 
     events: list[object] = []

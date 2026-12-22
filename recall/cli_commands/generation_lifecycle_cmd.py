@@ -59,7 +59,7 @@ def _serve(
     action: str,
     call: Callable[[Callable[[str, str], None]], T],
 ) -> T:
-    from recall.atomic_rescue import AtomicRescueArtifactError
+    from recall.atomic_artifact import AtomicRescueArtifactError
 
     building: list[str] = []
 
@@ -88,7 +88,7 @@ def _cmd_rescue(
     manager: GenerationManager,
     make_embedder: Callable[[str], Embedder],
 ) -> None:
-    from recall.atomic_rescue import AtomicRescueArtifactError
+    from recall.atomic_artifact import AtomicRescueArtifactError
     from recall.generation_rescue_store import build_artifact
     from recall.rescue_build import ROOT_ENV, artifact_root
 
@@ -158,7 +158,7 @@ def _cmd_rollback(
     rescue_embedder: Callable[[str], Callable[[], Embedder]] = _rescue_embedder,
 ) -> None:
     from recall.generation_types import InvalidGenerationTransition, NoActiveGeneration
-    from recall import generation_promotion as promotion
+    from recall.application import generation_promotion as promotion
 
     try:
         restored, built = _serve(
@@ -190,7 +190,7 @@ def _cmd_gc(args: argparse.Namespace, manager: GenerationManager) -> None:
     print(f"collected {len(collected)} generation(s): {', '.join(collected) or '(none)'}")
     for generation_id, reason in sorted(manager.holds().items()):
         print(f"held, not collected: {generation_id} ({reason})")
-    from recall.atomic_rescue import AtomicRescueArtifactError
+    from recall.atomic_artifact import AtomicRescueArtifactError
     from recall.generation_rescue_store import remove_artifacts
 
     try:
@@ -215,7 +215,7 @@ def _cmd_promote(
     manager: GenerationManager,
     rescue_embedder: Callable[[str], Callable[[], Embedder]] = _rescue_embedder,
 ) -> None:
-    from recall import generation_promotion as promotion
+    from recall.application import generation_promotion as promotion
 
     built = _serve(
         args, "promoted",

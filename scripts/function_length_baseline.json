@@ -7,9 +7,7 @@
  "recall/cli_commands/lite_cmd.py::_cmd_refresh": 113,
  "recall/compiled_graph/build.py::build_compiled_graph": 109,
  "recall/dashboard/database_pages.py::DatabasePagesMixin._corpus_source_page": 101,
- "recall/dashboard/edit.py::plan_edit": 105,
  "recall/dashboard/graph.py::build_graph": 103,
- "recall/dashboard/review.py::build_queue": 101,
  "recall/desktop/main_window.py::MainWindow._build_ui": 115,
  "recall/doctor.py::_lite_checks": 118,
  "recall/doctor_corpus.py::_corpus_checks": 106,
@@ -35,8 +33,6 @@
  "recall/reasoning_planner_indexes.py::_build_indexes": 102,
  "recall/reasoning_result.py::_response": 116,
  "recall/rewrite.py::apply_rewrite": 114,
- "recall/semantic_graph/_build.py::_decode_explicit_relation": 111,
- "recall/semantic_graph/_build.py::_project_supersessions": 114,
  "recall/setup.py::run_setup_wizard": 105,
  "recall/source_conditioning.py::fill_source_conditioned_spare_slots": 111,
  "recall/stated_facts.py::_reconcile": 108,
@@ -48,8 +44,6 @@
  "recall/wizard/headless.py::_prepare": 106,
  "recall_hooks/mcp_cleanup.py::close_own_mcp_transports": 112,
  "recall_mcp/desktop_ingest.py::generation_ingest": 114,
- "recall_mcp/graph_expansion.py::_admit_relations": 102,
  "recall_mcp/query_construction_api.py::query_construction_challenge": 103,
- "recall_mcp/retrieval.py::_run_pipeline": 102,
  "recall_mcp/stores.py::StoreRegistry._get_generation": 110
 }

@@ -17,7 +17,7 @@ import anyio.to_thread
 from mcp.server import MCPServer
 
 from recall import eval_clock
-from recall.atomic_rescue import atomic_rescue_when_missing
+from recall.atomic_artifact import atomic_rescue_when_missing
 from recall.calibration import load_for as calibration_load_for
 from recall.answer_provider import resolve_answer_profile, resolve_answer_provider
 from recall.proof_provider import resolve_proof_provider

@@ -10,7 +10,6 @@ from recall.manifest_types import ManifestObjectV1 as ManifestObjectV1
 from recall.object_access import (
     ManifestVerificationError as ManifestVerificationError,
     ObjectNotAllowed as ObjectNotAllowed,
-    _unc_supported as _unc_supported,
     local_path_for as local_path_for,
 )
 from recall.object_readers import (
