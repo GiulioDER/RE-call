@@ -48,9 +48,6 @@ After the final review, 2026-10-12, same method:
   blocking the queue: [...000000000001-<pid>.ticket]".
 - M1 re-proved after W1 moved to a start file (the blocker version failed in setup under M1, not in
   its assertion): "two processes held the write lane at once".
-- M22 (W12) the 0.5 s poll restored (`POLL_HEAD_S = POLL_MAX_S = 0.5`): survived the chained-gap
-  W12 (sequential spawns poll in phase order), red after the per-round offsets: "released lanes sat
-  idle before the waiter took them: [0.204, 0.082, 0.462, 0.376, 0.278]".
 Deferred minors, fixed 2026-10-12, each red against the pre-fix code first:
 - P5 pre-fix `_next_seq` (counter file only): "after a counter reset the queue reads ['first']; second:
   ['LiteStoreError: could not lock a new ticket .../000000000001-<pid>.ticket']".
@@ -350,7 +347,7 @@ def test_first_waiter_polls_fast_while_holder_is_live(db: Path, monkeypatch: pyt
     """The holder's ticket must not put the first waiter on the slow backoff.
 
     Red: the position == 1 poll predicate requests 0.04 seconds for position 2,
-    failing the POLL_HEAD_S assertion. The existing W12 consumer bound stays unchanged.
+    failing the POLL_HEAD_S assertion.
     """
     from types import SimpleNamespace
 
@@ -381,25 +378,38 @@ def test_first_waiter_polls_fast_while_holder_is_live(db: Path, monkeypatch: pyt
         assert lite_lane_status(db).waiters == []
 
 
-def test_the_lane_passes_to_the_next_waiter_promptly(db: Path, tmp_path: Path) -> None:
-    """W12: five handoffs cost under 0.6 s in total. Each round releases at a different offset
-    (0.0 to 0.4 s) into one waiter's polling, so a slow poll costs about its period whatever its
-    phase (a 0.5 s poll sums to about 1.0 s here), while a 10 ms head poll sums to about 0.05 s."""
-    gaps = []
-    for i in range(5):
-        log = tmp_path / f"w12-{i}.log"
-        release, thread = _hold_in_thread(db, purpose="hold")
-        waiter = _spawn(db, log, "b", wait_s=60)
-        _wait_for(lambda: _waiting(db) == 1)
-        time.sleep(2.0 + 0.1 * i)  # past any backoff ramp, then a different phase each round
-        released_at = time.time()
+def test_the_lane_passes_to_the_next_waiter_promptly(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """W12: a waiter past its backoff ramp takes a released lane within one short poll.
+
+    Counts the sleep the waiter asks for rather than elapsed time: how late a loaded machine wakes
+    a process is not the lane's doing. The holder releases during the waiter's twentieth sleep, so
+    that sleep and any later one are the longest the lane can sit idle by the lane's own choice.
+    red_proofs.toml#lite-lane-head-poll-slow, red_proofs.toml#lite-lane-successor-backs-off
+    """
+    from types import SimpleNamespace
+
+    release_during = 20
+    release, holder = _hold_in_thread(db, purpose="hold")
+    sleeps: list[float] = []
+
+    def sleep(delay: float) -> None:
+        sleeps.append(delay)
+        if len(sleeps) == release_during:
+            release.set()
+            holder.join(5)
+            assert not holder.is_alive(), "the holder never released the lane"
+        assert len(sleeps) < release_during + 20, "the waiter kept polling a released lane"
+
+    monkeypatch.setattr(wl, "time", SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=sleep))
+    try:
+        with lite_lane(db, purpose="next", wait_s=60) as ticket:
+            assert ticket is not None and ticket.purpose == "next"
+    finally:
         release.set()
-        thread.join(5)
-        assert waiter.wait(30) == 0
-        got = _at(log, "b", "acquired")
-        assert got is not None, _events(log)
-        gaps.append(got - released_at)
-    assert sum(gaps) < 0.6, f"released lanes sat idle before the waiter took them: {[round(g, 3) for g in gaps]}"
+        holder.join(5)
+    assert len(sleeps) >= release_during, "the waiter took the lane before it was released"
+    idle = sum(sleeps[release_during - 1 :])
+    assert idle <= 0.05, f"a released lane sits idle for up to {idle:.2f}s before the waiter looks again"
 
 
 def test_a_ticket_that_cannot_be_opened_is_kept_live(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
