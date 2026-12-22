@@ -5200,6 +5200,31 @@ tests = [
 recorded = "2026-12-16"
 
 [[proof]]
+id = "erasure-lock-outlives-the-erasure"
+label = "a forget's lock is freed only by the exit of its closed session"
+target = "recall/fact_ledger.py"
+symbol = "PostgresFactLedger._lock_session"
+find = 'conn.execute("SELECT pg_advisory_unlock_all()")'
+replace = "pass"
+tests = [
+    "tests/test_fact_lock_waits_cca.py::test_the_erasure_lock_is_free_as_soon_as_the_erasure_ends[erased]",
+    "tests/test_fact_lock_waits_cca.py::test_the_erasure_lock_is_free_as_soon_as_the_erasure_ends[refused]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "erasure-lock-session-left-open-by-an-interrupt"
+label = "an interrupt during the release of a forget's lock skips the close of its session"
+target = "recall/fact_ledger.py"
+symbol = "PostgresFactLedger._lock_session"
+find = "        finally:\n            conn.close()\n"
+replace = "        except psycopg.Error:\n            raise\n        conn.close()\n"
+tests = [
+    "tests/test_fact_lock_waits_cca.py::test_an_interrupt_while_the_erasure_lock_is_released_still_closes_its_session",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "erasure-records-only-cited-aliases"
 label = "an erasure records only cited card names as aliases, so a re-run by the name typed cannot find its source"
 target = "recall/fact_retraction.py"
