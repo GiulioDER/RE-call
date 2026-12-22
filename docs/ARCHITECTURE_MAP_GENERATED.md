@@ -23,7 +23,7 @@ Cross package edges: 426
 | 326 | `recall.desktop.ui` |
 | 326 | `recall_mcp.server_ingest` |
 | 325 | `recall.desktop.main_window` |
-| 321 | `recall.cli_commands.calibration_cmd` |
+| 319 | `recall.cli_commands.calibration_cmd` |
 | 317 | `recall_mcp.service` |
 | 316 | `recall.desktop.settings_page` |
 | 313 | `recall.desktop.install_ui` |
@@ -32,10 +32,10 @@ Cross package edges: 426
 | 308 | `recall_mcp.server_calibration` |
 | 307 | `recall.wizard.projects` |
 | 306 | `recall.cli_commands.dashboard_cmd` |
-| 306 | `recall.cli_commands.setup_cmd` |
 | 306 | `recall.wizard.headless` |
 | 305 | `recall.dashboard.server` |
 | 305 | `recall_mcp.server_search` |
+| 304 | `recall.cli_commands.setup_cmd` |
 | 302 | `recall.wizard.headless_report` |
 | 302 | `recall.wizard.state` |
 | 301 | `recall.wizard.headless_services` |
@@ -47,11 +47,11 @@ Cross package edges: 426
 | 294 | `recall_mcp.server_assistant` |
 | 294 | `recall_mcp.server_memory_admin` |
 | 293 | `recall_mcp.server_facts` |
-| 292 | `recall.wizard.llm` |
 | 290 | `recall.lite.setup` |
+| 290 | `recall.wizard.llm` |
 | 290 | `recall_mcp.server_common` |
-| 288 | `recall.setup` |
 | 287 | `recall_agent` |
+| 286 | `recall.setup` |
 | 286 | `recall_agent._sdk` |
 | 286 | `recall_agent.memory` |
 | 285 | `recall.dashboard.config_page` |
@@ -614,7 +614,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands._shared` | 16 | 226 |
 | `recall.cli_commands.backup_cmd` | 1 | 9 |
 | `recall.cli_commands.calibration_admin_cmd` | 3 | 135 |
-| `recall.cli_commands.calibration_cmd` | 14 | 321 |
+| `recall.cli_commands.calibration_cmd` | 14 | 319 |
 | `recall.cli_commands.calibration_reports_cmd` | 10 | 207 |
 | `recall.cli_commands.dashboard_cmd` | 4 | 306 |
 | `recall.cli_commands.demo_code` | 6 | 228 |
@@ -644,7 +644,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.scopes_cmd` | 9 | 231 |
 | `recall.cli_commands.search_cmd` | 19 | 234 |
 | `recall.cli_commands.secret_cmd` | 1 | 4 |
-| `recall.cli_commands.setup_cmd` | 9 | 306 |
+| `recall.cli_commands.setup_cmd` | 9 | 304 |
 | `recall.cli_commands.setup_wizard` | 0 | 0 |
 | `recall.cli_commands.uninstall_cmd` | 1 | 297 |
 | `recall.cli_commands.wizard_cmd` | 5 | 329 |
@@ -966,7 +966,7 @@ They are observations, not automatic failures.
 | `recall.semantic_graph._store` | 1 | 8 |
 | `recall.semantic_lint` | 9 | 175 |
 | `recall.served_gap` | 0 | 0 |
-| `recall.setup` | 13 | 288 |
+| `recall.setup` | 13 | 286 |
 | `recall.setup_choices` | 3 | 26 |
 | `recall.setup_files` | 7 | 186 |
 | `recall.source_conditioning` | 1 | 1 |
@@ -1039,16 +1039,16 @@ They are observations, not automatic failures.
 | `recall.wizard.identity` | 1 | 1 |
 | `recall.wizard.interactive` | 5 | 182 |
 | `recall.wizard.inventory` | 1 | 19 |
-| `recall.wizard.llm` | 5 | 292 |
+| `recall.wizard.llm` | 5 | 290 |
 | `recall.wizard.pipeline` | 12 | 190 |
-| `recall.wizard.probe` | 3 | 194 |
+| `recall.wizard.probe` | 3 | 27 |
 | `recall.wizard.projects` | 4 | 307 |
 | `recall.wizard.queryset` | 6 | 51 |
 | `recall.wizard.questions` | 1 | 180 |
-| `recall.wizard.stack` | 5 | 192 |
+| `recall.wizard.stack` | 6 | 192 |
 | `recall.wizard.stack_recipe` | 1 | 190 |
 | `recall.wizard.state` | 5 | 302 |
-| `recall.wizard.uninstall` | 9 | 296 |
+| `recall.wizard.uninstall` | 10 | 296 |
 | `recall.wizard.wiring` | 12 | 282 |
 | `recall.wizard.wiring_blocks` | 1 | 180 |
 | `recall.wizard.wiring_ownership` | 0 | 0 |

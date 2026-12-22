@@ -50,3 +50,12 @@ def stale_row(event_id: Any, tenant: Any, payload: Any, created: Any) -> dict[st
     """One `stale_report` row as the review queue reads it: the payload's fields, and where it came from."""
     payload = payload if isinstance(payload, dict) else {}
     return {"event_id": event_id, "tenant": tenant, "created_at": created, **{key: payload.get(key) for key in STALE_REPORT_FIELDS}}
+
+
+def memo_row(memos: dict[str, dict[str, Any]], source: str) -> dict[str, Any]:
+    """The Control page's tally for `source` in `memos`, added with every count at zero when new."""
+    return memos.setdefault(source, {
+        "source": source, "retrieved": 0, "first": 0, "last_retrieved": None, "ok": 0, "superseded": 0,
+        "low_confidence": 0, "used": 0, "wrong": 0, "helped": 0, "no_difference": 0, "misled": 0,
+        "succeeded": 0, "failed": 0, "last_reported": None,
+    })

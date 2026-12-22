@@ -30,6 +30,7 @@ from recall.dashboard.event_rows import (
     USE_REPORT_EVENT,
     _search_outcome,
     _summarise,
+    memo_row,
     stale_row,
 )
 from recall.errors import DatabaseUnavailable
@@ -270,13 +271,6 @@ def _control(
     memos: dict[str, dict[str, Any]] = {}
     reports: list[dict[str, Any]] = []
 
-    def memo(source: str) -> dict[str, Any]:
-        return memos.setdefault(source, {
-            "source": source, "retrieved": 0, "first": 0, "last_retrieved": None, "ok": 0, "superseded": 0,
-            "low_confidence": 0, "used": 0, "wrong": 0, "helped": 0, "no_difference": 0, "misled": 0,
-            "succeeded": 0, "failed": 0, "last_reported": None,
-        })
-
     summary = {"searches": 0, "answered": 0, "abstained": 0, "refused": 0, "out_of_scope": 0,
                "reports": 0, "helped": 0, "no_difference": 0, "misled": 0, "succeeded": 0, "failed": 0}
     with connect(dsn) as c:
@@ -308,7 +302,7 @@ def _control(
                 continue
             at = _when(created)
             for found, seen in best.items():
-                row = memo(found)
+                row = memo_row(memos, found)
                 row["retrieved"] += 1
                 row["first"] += seen["rank"] == 1
                 row["ok"] += "ok" in seen["verdicts"]
@@ -332,7 +326,7 @@ def _control(
                 for named in names:
                     if source is not None and named != source:
                         continue
-                    row = memo(named)
+                    row = memo_row(memos, named)
                     row[role] += 1
                     if role == "used" and effect in ("helped", "no_difference"):
                         row[effect] += 1

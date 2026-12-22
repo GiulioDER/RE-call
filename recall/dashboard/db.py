@@ -26,6 +26,7 @@ from recall.dashboard.event_rows import (
     USE_REPORT_EVENT as USE_REPORT_EVENT,
     _search_outcome as _search_outcome,
     _summarise as _summarise,
+    memo_row,
     stale_row as stale_row,
 )
 from recall.db_constants import TENANT_GUC
@@ -283,20 +284,13 @@ def control(db: DashboardDB, tenant: str, *, retrievals: bool = True, source: st
         return lite_db.control(db.dsn, tenant, retrievals=retrievals, source=source)
     memos: dict[str, dict[str, Any]] = {}
 
-    def memo(source: str) -> dict[str, Any]:
-        return memos.setdefault(source, {
-            "source": source, "retrieved": 0, "first": 0, "last_retrieved": None, "ok": 0, "superseded": 0,
-            "low_confidence": 0, "used": 0, "wrong": 0, "helped": 0, "no_difference": 0, "misled": 0,
-            "succeeded": 0, "failed": 0, "last_reported": None,
-        })
-
     with db.connect(tenant) as c:
         for found, n, first, last, ok, superseded, low in (c.execute(_RETRIEVALS, (tenant, source, source, source)).fetchall() if retrievals else ()):
-            row = memo(found)
+            row = memo_row(memos, found)
             row.update(retrieved=n, first=first, last_retrieved=last, ok=ok, superseded=superseded, low_confidence=low)
         for role in ("used", "wrong"):
             for found, _, effect, succeeded, n, last in c.execute(_REPORTED, (role, role, tenant, source, source)).fetchall():
-                row = memo(found)
+                row = memo_row(memos, found)
                 row[role] += n
                 if role == "used" and effect in ("helped", "no_difference"):
                     row[effect] += n

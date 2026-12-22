@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from recall.dependency_invalidation import source_file
 from recall.observability import current_performance_trace
 from recall.reasoning_graph import ReasoningGraphProjection, project_store_graph
+from recall.security_policy import refuse_foreign_context as _validate_security_context
 from recall.application.models import ReasoningProjectionResult
 from recall.index_graph import relation_coverage
 
@@ -235,20 +236,6 @@ def _store_graph(
         security_policy=security_policy,
         access_context=access_context,
     )[0]
-
-
-def _validate_security_context(
-    store: PgVectorStore,
-    security_policy: SourceSecurityPolicy | None,
-    access_context: AccessContext | None,
-) -> None:
-    if security_policy is None:
-        return
-    if access_context is None:
-        raise ValueError("access_context is required when security_policy is configured")
-    store_tenant = getattr(store, "tenant", None)
-    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:
-        raise PermissionError("access context tenant does not match the serving store")
 
 
 def _authorized_graph(

@@ -96,7 +96,7 @@ def test_an_unknown_seed_is_refused_by_name() -> None:
 
 
 def test_a_security_policy_without_an_access_context_is_refused() -> None:
-    """red_proofs.toml#related-split-missing-context-admitted"""
+    """red_proofs.toml#foreign-context-missing-admitted"""
     policy = SourceSecurityPolicy((SourceRule("*"),))
     error = _raised(policy=TrustPolicy.development(), now=NOW, security_policy=policy)
     assert isinstance(error, ValueError)
@@ -104,7 +104,7 @@ def test_a_security_policy_without_an_access_context_is_refused() -> None:
 
 
 def test_an_access_context_for_another_tenant_is_refused() -> None:
-    """red_proofs.toml#related-split-tenant-mismatch-admitted"""
+    """red_proofs.toml#foreign-context-tenant-admitted"""
     policy = SourceSecurityPolicy((SourceRule("*"),))
     error = _raised(
         policy=TrustPolicy.development(), now=NOW, security_policy=policy,

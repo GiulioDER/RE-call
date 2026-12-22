@@ -63,6 +63,7 @@ from recall.reasoning_proposals import InferenceProposal, deterministic_inferenc
 from recall.security_policy import (
     AccessContext,
     SourceSecurityPolicy,
+    refuse_foreign_context as _validate_security_context,
 )
 from recall.index_graph import (
     RELATION_KINDS,
@@ -449,20 +450,6 @@ def _semantic_graph_indexes(semantic: SemanticGraphProjection) -> _SemanticGraph
             _SEMANTIC_GRAPH_INDEXES.popitem(last=False)
         _SEMANTIC_GRAPH_INDEXES[key] = (weakref.ref(semantic), indexes)
     return indexes
-
-
-def _validate_security_context(
-    store: PgVectorStore,
-    security_policy: SourceSecurityPolicy | None,
-    access_context: AccessContext | None,
-) -> None:
-    if security_policy is None:
-        return
-    if access_context is None:
-        raise ValueError("access_context is required when security_policy is configured")
-    store_tenant = getattr(store, "tenant", None)
-    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:
-        raise PermissionError("access context tenant does not match the serving store")
 
 
 def _generation_scope(
