@@ -22,6 +22,7 @@ from recall.db_constants import (  # noqa: F401  # re-exported: imported from re
     SPARSE_TABLE,
     TENANT_GUC,
     _schema_lock_timeout_ms,
+    libpq_connect_timeout,
 )
 from recall.observability import METRICS, get_logger
 from recall.scope import Scope, coerce_scope
@@ -210,7 +211,7 @@ class PgVectorStore(
         tenant: str = DEFAULT_TENANT,
         pool_size: int | None = None,
         statement_timeout_ms: int | None = None,
-        connect_timeout_s: int | None = 10,
+        connect_timeout_s: float | None = 10,
         generation_id: str = "legacy",
         dependency_mode: str | None = None,
         shared_pool: "SharedPool | None" = None,
@@ -260,7 +261,9 @@ class PgVectorStore(
         self._index_generation_id = generation_id
         self._dependency_mode = dependency_mode
         self._statement_timeout_ms = statement_timeout_ms
-        self._connect_timeout_s = connect_timeout_s
+        self._connect_timeout_s = (
+            None if connect_timeout_s is None else libpq_connect_timeout(connect_timeout_s)
+        )
         #: (fingerprint, SupersessionGraph): see `supersession_graph()`. The fingerprint is what
         #: makes the cache safe to reuse across processes.
         self._supersession_cache: tuple | None = None

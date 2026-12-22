@@ -2985,6 +2985,97 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "connect-timeout-calibrations-unconverted"
+label = "the calibration repository hands its timeout to libpq unconverted"
+target = "recall/calibration_v2.py"
+symbol = "CalibrationRepository.__init__"
+find = "libpq_connect_timeout(connect_timeout_s)"
+replace = "connect_timeout_s"
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[calibrations]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "connect-timeout-control-plane-unconverted"
+label = "the control plane hands its timeout to libpq unconverted"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.__init__"
+find = "libpq_connect_timeout(connect_timeout_s)"
+replace = "connect_timeout_s"
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[control-plane]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "connect-timeout-pool-truncated"
+label = "the shared pool cuts its timeout to whole seconds"
+target = "recall/pool.py"
+symbol = "SharedPool.__init__"
+find = "libpq_connect_timeout(\n"
+replace = "int(\n"
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[pool]",
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[pool-override]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "connect-timeout-store-unconverted"
+label = "the store hands its timeout to libpq unconverted"
+target = "recall/store.py"
+symbol = "PgVectorStore.__init__"
+find = "libpq_connect_timeout(connect_timeout_s)"
+replace = "connect_timeout_s"
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[store]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "connect-timeout-truncated"
+label = "a fractional connection timeout is cut to whole seconds"
+target = "recall/db_constants.py"
+symbol = "libpq_connect_timeout"
+find = "    return math.ceil(seconds)\n"
+replace = "    return int(seconds)\n"
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[pool]",
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[pool-override]",
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[store]",
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[calibrations]",
+    "tests/test_store_connect_timeout.py::test_a_fractional_timeout_reaches_libpq_rounded_up[control-plane]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "connect-timeout-zero-accepted"
+label = "a zero or negative connection timeout is accepted"
+target = "recall/db_constants.py"
+symbol = "libpq_connect_timeout"
+find = "        or seconds <= 0\n"
+replace = ""
+tests = [
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[0-pool]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-1-pool]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-0.5-pool]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[0-pool-override]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-1-pool-override]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-0.5-pool-override]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[0-store]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-1-store]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-0.5-store]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[0-calibrations]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-1-calibrations]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-0.5-calibrations]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[0-control-plane]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-1-control-plane]",
+    "tests/test_store_connect_timeout.py::test_a_timeout_libpq_would_read_as_no_limit_is_refused[-0.5-control-plane]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "context-heading-events-rescan-per-chunk"
 label = "heading events are rescanned from the beginning for every chunk"
 target = "recall/context.py"

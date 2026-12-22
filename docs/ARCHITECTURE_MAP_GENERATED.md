@@ -93,12 +93,12 @@ Cross package edges: 426
 | 18 | `recall_mcp.server_caller_model` |
 | 16 | `recall.application.semantic_graph_cache` |
 | 16 | `recall.application.supersession_proposals` |
+| 16 | `recall.calibration_v2` |
 | 16 | `recall.cli_commands._shared` |
 | 16 | `recall.dashboard.server` |
 | 16 | `recall_mcp.desktop_ingest` |
 | 16 | `recall_mcp.graph_first_api` |
 | 15 | `recall.application.reasoning_api` |
-| 15 | `recall.calibration_v2` |
 | 15 | `recall.cli_commands.index_cmd` |
 
 ## Cross package edges
@@ -598,7 +598,7 @@ They are observations, not automatic failures.
 | `recall.calibration_queryset` | 4 | 20 |
 | `recall.calibration_rates` | 0 | 0 |
 | `recall.calibration_sampling` | 4 | 63 |
-| `recall.calibration_v2` | 15 | 84 |
+| `recall.calibration_v2` | 16 | 84 |
 | `recall.calibration_v2_artifact` | 3 | 24 |
 | `recall.calibration_v2_bounds` | 2 | 25 |
 | `recall.calibration_v2_bundle` | 4 | 26 |
@@ -667,7 +667,7 @@ They are observations, not automatic failures.
 | `recall.confinement` | 0 | 0 |
 | `recall.constants` | 0 | 0 |
 | `recall.context` | 2 | 17 |
-| `recall.control_plane` | 5 | 48 |
+| `recall.control_plane` | 6 | 48 |
 | `recall.corpus_inventory` | 1 | 18 |
 | `recall.current_state` | 4 | 24 |
 | `recall.dashboard` | 0 | 0 |
@@ -894,7 +894,7 @@ They are observations, not automatic failures.
 | `recall.ops.secret_mapping` | 0 | 0 |
 | `recall.ops.secrets` | 2 | 2 |
 | `recall.paged_evidence` | 1 | 4 |
-| `recall.pool` | 2 | 2 |
+| `recall.pool` | 3 | 3 |
 | `recall.profiles` | 2 | 2 |
 | `recall.promotion` | 1 | 144 |
 | `recall.proof_obligations` | 3 | 7 |
