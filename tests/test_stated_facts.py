@@ -818,10 +818,10 @@ def test_cca946_a_failed_content_lookup_refuses_a_contradicting_apply(
     reconcile(store, folder)
     assert listed(store) == ["4512"]
 
-    def timed_out() -> dict[str, str]:
+    def timed_out(sources: object) -> dict[str, str]:
         raise TimeoutError("injected: the content lookup timed out")
 
-    monkeypatch.setattr(store, "source_raw_hashes", timed_out)
+    monkeypatch.setattr(store, "source_raw_hashes_for", timed_out)
     third = AtomicFact(namespace="memory", subject="user", predicate="door_code", object="7777")
     cards = LiteEvidenceCardStore(store)
     card = evidence_card(third, tenant=store.tenant, generation="g1", chunk="c-outage", source="door-c.md")

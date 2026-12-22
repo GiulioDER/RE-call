@@ -210,3 +210,16 @@ class SourceCatalogMixin:
             ).fetchall()
         )
         return {source: content_hash for source, content_hash in rows}
+
+    def source_raw_hashes_for(self, sources: Sequence[str]) -> dict[str, str]:
+        """`source_raw_hashes()` for `sources` alone, by the source index; an absent one is left out."""
+        if not sources:
+            return {}
+        rows = self._with_retry(
+            lambda conn: conn.execute(
+                f"SELECT DISTINCT source, coalesce(metadata->>'content_hash', '') "
+                f"FROM {self._table} WHERE tenant_id = %s AND source = ANY(%s)",
+                (self._tenant, list(sources)),
+            ).fetchall()
+        )
+        return {source: content_hash for source, content_hash in rows}

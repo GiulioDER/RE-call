@@ -25135,6 +25135,108 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "stated-hash-lookup-generation-unfiltered"
+label = "a named hash lookup returns every source of the generation"
+target = "recall/generation_queries.py"
+symbol = "_GenerationQueries.source_raw_hashes_for"
+find = "                \"SELECT DISTINCT source_uri, source_sha256 FROM recall_chunks_v1 \"\n                \"WHERE tenant_id = %s AND generation_id = %s AND source_uri = ANY(%s)\",\n"
+replace = "                \"SELECT DISTINCT source_uri, source_sha256 FROM recall_chunks_v1 \"\n                \"WHERE tenant_id = %s AND generation_id = %s AND %s::text[] IS NOT NULL\",\n"
+tests = [
+    "tests/test_stated_fact_hash_lookup.py::test_the_named_lookup_reads_the_pinned_generation_only",
+]
+recorded = "2026-12-22"
+db = true
+
+[[proof]]
+id = "stated-hash-lookup-generation-unscoped"
+label = "a named hash lookup answers from every retained generation"
+target = "recall/generation_queries.py"
+symbol = "_GenerationQueries.source_raw_hashes_for"
+find = "                \"SELECT DISTINCT source_uri, source_sha256 FROM recall_chunks_v1 \"\n                \"WHERE tenant_id = %s AND generation_id = %s AND source_uri = ANY(%s)\",\n"
+replace = "                \"SELECT DISTINCT source_uri, source_sha256 FROM recall_chunks_v1 \"\n                \"WHERE tenant_id = %s AND %s::text IS NOT NULL AND source_uri = ANY(%s)\",\n"
+tests = [
+    "tests/test_stated_fact_hash_lookup.py::test_the_named_lookup_reads_the_pinned_generation_only",
+]
+recorded = "2026-12-22"
+db = true
+
+[[proof]]
+id = "stated-hash-lookup-legacy-crosses-tenants"
+label = "a named hash lookup on the legacy table reads another tenant's row"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin.source_raw_hashes_for"
+find = "FROM {self._table} WHERE tenant_id = %s AND source = ANY(%s)\",\n                (self._tenant, list(sources)),\n            ).fetchall()\n        )\n        return {source: content_hash"
+replace = "FROM {self._table} WHERE %s::text IS NOT NULL AND source = ANY(%s)\",\n                (self._tenant, list(sources)),\n            ).fetchall()\n        )\n        return {source: content_hash"
+tests = [
+    "tests/test_stated_fact_hash_lookup.py::test_the_named_lookup_agrees_with_the_whole_one_on_the_legacy_table",
+]
+recorded = "2026-12-22"
+db = true
+
+[[proof]]
+id = "stated-hash-lookup-legacy-unfiltered"
+label = "a named hash lookup returns every source of the legacy table"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin.source_raw_hashes_for"
+find = "FROM {self._table} WHERE tenant_id = %s AND source = ANY(%s)\",\n                (self._tenant, list(sources)),\n            ).fetchall()\n        )\n        return {source: content_hash"
+replace = "FROM {self._table} WHERE tenant_id = %s AND %s::text[] IS NOT NULL\",\n                (self._tenant, list(sources)),\n            ).fetchall()\n        )\n        return {source: content_hash"
+tests = [
+    "tests/test_stated_fact_hash_lookup.py::test_the_named_lookup_agrees_with_the_whole_one_on_the_legacy_table",
+]
+recorded = "2026-12-22"
+db = true
+
+[[proof]]
+id = "stated-hash-lookup-lite-unfiltered"
+label = "a named hash lookup returns every source of the lite store"
+target = "recall/lite/store_sources.py"
+symbol = "LiteSourceCatalogMixin.source_raw_hashes_for"
+find = "coalesce(json_extract(metadata, '$.content_hash'), '') FROM chunks \"\n            \"WHERE source IN (SELECT value FROM json_each(?))\","
+replace = "coalesce(json_extract(metadata, '$.content_hash'), '') FROM chunks \"\n            \"WHERE ? IS NOT NULL\","
+tests = [
+    "tests/test_stated_fact_hash_lookup.py::test_the_named_lookup_agrees_with_the_whole_one_on_a_lite_store",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "stated-hash-lookup-reads-every-source"
+label = "checking a stated fact loads the content hash of every source served"
+target = "recall/fact_retraction.py"
+symbol = "_ServedLookups.raw_hashes"
+find = "found = self.store.source_raw_hashes_for(sorted(unread))\n"
+replace = "found = self.store.source_raw_hashes()\n"
+tests = [
+    "tests/test_stated_fact_hash_lookup.py::test_a_generation_read_asks_for_the_stating_memos_hashes_only",
+    "tests/test_stated_fact_hash_lookup.py::test_a_lite_read_asks_for_the_stating_memos_hashes_only",
+]
+recorded = "2026-12-22"
+db = true
+
+[[proof]]
+id = "stated-hash-lookup-rereads-a-source"
+label = "one listing reads the content hash of a memo once per set of names"
+target = "recall/fact_retraction.py"
+symbol = "_ServedLookups.raw_hashes"
+find = "        unread = sources.difference(self.hashes_read)\n"
+replace = "        unread = sources\n"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_overlapping_name_sets_read_each_hash_once_and_a_failure_once",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "stated-hash-lookup-retries-a-failure"
+label = "one listing runs a failed content hash lookup again for each set of names"
+target = "recall/fact_retraction.py"
+symbol = "_ServedLookups.raw_hashes"
+find = "                self.hash_failure = exc\n                raise\n"
+replace = "                raise\n"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_overlapping_name_sets_read_each_hash_once_and_a_failure_once",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "stated-reconcile-without-the-rebuild-wait"
 label = "the stated reconcile waits for a rebuild under the erasure lock, no longer than one ledger statement may run"
 target = "recall/stated_facts.py"

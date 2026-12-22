@@ -433,9 +433,10 @@ class _Lite(LiteStore):
             raise RuntimeError("resolver down")
         return {name: [f"/r/{name}"] for name in names}
 
-    def source_raw_hashes(self) -> Any:
+    def source_raw_hashes_for(self, sources: Any) -> Any:
         self.calls.append("hashes")
-        return {f"/r/{name}": f"h-{name}" for name in ("a", "b", "x", "y", "zed")}
+        held = {f"/r/{name}": f"h-{name}" for name in ("a", "b", "x", "y", "zed")}
+        return {source: held[source] for source in sources if source in held}
 
     def recorded_sources_for_identifiers(self, names: Any) -> Any:
         self.calls.append("recorded")
@@ -492,6 +493,40 @@ def test_admission_and_content_follow_the_rule_per_source(monkeypatch: pytest.Mo
     assert state.stated_admitted(names) == frozenset({"a", "nohash"})
     assert set(state(names)) == {"a", "zed", "nohash"}
     assert store.calls == ["resolve", "hashes"]
+
+
+def test_overlapping_name_sets_read_each_hash_once_and_a_failure_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One listing asks for several name sets: a source is read once, and a failed read is not retried.
+    red_proofs.toml#stated-hash-lookup-rereads-a-source
+    red_proofs.toml#stated-hash-lookup-retries-a-failure"""
+    _rule(monkeypatch)
+    asked: list[list[str]] = []
+
+    class _Store(_Lite):
+        def source_raw_hashes_for(self, sources: Any) -> Any:
+            asked.append(list(sources))
+            if self.fail:
+                raise TimeoutError("hash lookup timed out")
+            return super().source_raw_hashes_for(sources)
+
+        fail = False
+
+    store = _Store()
+    state = served_sources(store)
+    assert isinstance(state, ServedState)
+    assert state.content_hashes(frozenset({"a", "nohash"})) == {"a": frozenset({"h-a"}), "nohash": frozenset()}
+    assert state.content_hashes(frozenset({"a"})) == {"a": frozenset({"h-a"})}
+    assert state.content_hashes(frozenset({"b", "nohash"})) == {"b": frozenset({"h-b"}), "nohash": frozenset()}
+    assert asked == [["/r/a", "/r/nohash"], ["/r/b"]]
+
+    asked.clear()
+    store.fail = True
+    failures: list[str] = []
+    down = served_sources(store, failures=failures)
+    assert isinstance(down, ServedState)
+    assert down.content_hashes(frozenset({"a", "b"})) == {}
+    assert down.content_hashes(frozenset({"a"})) == {}
+    assert asked == [["/r/a", "/r/b"]] and failures == ["content"]
 
 
 class _Graph:
