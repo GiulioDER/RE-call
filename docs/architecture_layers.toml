@@ -79,6 +79,119 @@ reviewed_imports = [
     "recall.wizard.queryset -> recall.eval.vocab",
 ]
 
+# What each rank holds. A module may import its own rank and any lower one.
+# The decision is docs/adr/0003-imports-point-down-between-ranked-layers.md.
+[layer_names]
+
+[layer_names."-1"]
+name = "Facade"
+description = """
+The `recall` package itself, which resolves its public names lazily. It must import nothing \
+when it loads, so that any module may import it; no other module belongs here."""
+
+[layer_names."0"]
+name = "Primitives"
+description = """
+Constants, plain records, parsing and validation rules, locks and file helpers that import \
+nothing from RE-call outside this rank. Code that opens a database, calls a model or runs a \
+workflow does not belong here."""
+
+[layer_names."1"]
+name = "Storage and operations"
+description = """
+The PostgreSQL store, schema and connection pool, the SQLite query and receipt helpers, and \
+backup, restore and secret operations. Embedding, chunking and any judgement about an answer \
+do not belong here."""
+
+[layer_names."1.5"]
+name = "Shared folder and support helpers"
+description = """
+Helpers over primitives alone that calibration, trust and memo review share, such as memo \
+folder discovery and support diagnostics. Database access does not belong here. The modules \
+here import only rank 0 and are imported from rank 3 up, so 1 or 2 would also fit."""
+
+[layer_names."2"]
+name = "Ingestion and embedding"
+description = """
+Turning files into indexed material: discovery, extraction, chunking, embedding providers, \
+fingerprints and the projected index graph. Generations, calibration and running a whole index \
+do not belong here."""
+
+[layer_names."3"]
+name = "Generations and calibration"
+description = """
+Building, reading and retaining index generations, fitting and serving calibration, and the \
+artifacts bound to either. Promotion workflows and verdicts on a search do not belong here."""
+
+[layer_names."3.5"]
+name = "Artifact readers"
+description = """
+Readers that open an artifact or a manifest through the records and readers of rank 3. \
+Building an artifact does not belong here. The split keeps generation and calibration code \
+from importing these readers, and lets trusted retrieval read a compiled graph without its \
+compiler at 5."""
+
+[layer_names."3.75"]
+name = "Compiled graph search step"
+description = """
+The compiled graph step that trusted retrieval runs after fusion. Compiling the graph does not \
+belong here. It imports `recall.compiled_graph.serving` at 3.5 and `recall.trust` at 4 imports \
+it; the split keeps the readers from importing the step, and the step from importing trust."""
+
+[layer_names."4"]
+name = "Retrieval and trust"
+description = """
+Retrieving, fusing and reranking candidates, the trust gate and its verdicts, and the evidence \
+built from them. Fact ledgers, reasoning over evidence and response shaping for one surface do \
+not belong here."""
+
+[layer_names."5"]
+name = "Facts, reasoning and store dispatch"
+description = """
+The fact ledger and provenance, reasoning, claim extraction, graph compilation, the assembled \
+Lite store, and the choice of store or calibration adapter. A workflow that indexes a corpus \
+or changes a generation does not belong here."""
+
+[layer_names."6"]
+name = "Memo checks and lifecycle fact steps"
+description = """
+Linting and fixing memos, and the fact and pruning steps that indexing and generation changes \
+call. The index run and the generation manager do not belong here, because they import these \
+steps."""
+
+[layer_names."6.25"]
+name = "Index and generation engines"
+description = """
+The index run and the generation manager. Workflows that call them do not belong here. They \
+import the steps at 6 and workflows at 6.5 import them; the split keeps the steps from \
+importing the engines, and the engines from importing the workflows."""
+
+[layer_names."6.5"]
+name = "Application workflows"
+description = """
+Operations that the command line, MCP server, dashboard and agent tools share, such as \
+retrieval, memo review, promotion and refresh. Argument parsing, tool registration and user \
+interface do not belong here. It is split from 6.25 because these workflows call the index and \
+generation engines, which must not call them back."""
+
+[layer_names."7"]
+name = "User surfaces"
+description = """
+The command line, dashboard, desktop app, setup wizard, hooks and framework integrations. \
+Behaviour that another surface also needs does not belong here."""
+
+[layer_names."8"]
+name = "Agent servers"
+description = """
+The MCP server and the in process agent tools: transport, authentication, settings and tool \
+contracts. A workflow that another surface also needs does not belong here."""
+
+[layer_names."9"]
+name = "Evaluation and repository support"
+description = """
+Evaluation harnesses, consistency checks and benchmark adapters. Nothing the product imports \
+belongs here."""
+
 [layers]
 "-1" = [
     "recall",

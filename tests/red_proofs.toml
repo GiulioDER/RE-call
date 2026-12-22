@@ -444,6 +444,55 @@ tests = ["tests/test_supersession_arbiter.py::test_a_confident_claim_needs_two_g
 recorded = "2026-12-12"
 
 [[proof]]
+id = "architecture-layers-explain-how-to-choose-a-rank"
+label = "an unassigned module is reported without the names of the ranks"
+target = "tools/architecture_map.py"
+symbol = "layer_problems"
+find = "for rank in sorted(policy.names))"
+replace = "for rank in ())"
+tests = [
+    "tests/test_architecture_layers.py::test_an_unassigned_module_is_told_how_to_choose_a_rank",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "architecture-layers-need-a-name-for-each-rank"
+label = "a rank in use may go without a name"
+target = "tools/architecture_map.py"
+symbol = "_layer_names"
+find = "if unnamed := used - names.keys():"
+replace = "if unnamed := used - used:"
+tests = [
+    "tests/test_architecture_layers.py::test_every_rank_in_use_and_no_other_is_named[no-table]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "architecture-layers-refuse-a-blank-name-or-description"
+label = "a blank name or a missing description is accepted"
+target = "tools/architecture_map.py"
+symbol = "_layer_names"
+find = "if not entry.get(field, \"\").strip():"
+replace = "if entry is None:"
+tests = [
+    "tests/test_architecture_layers.py::test_every_rank_in_use_and_no_other_is_named[blank-name]",
+    "tests/test_architecture_layers.py::test_every_rank_in_use_and_no_other_is_named[no-description]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "architecture-layers-refuse-a-name-for-an-unused-rank"
+label = "a name may outlive the last module of its rank"
+target = "tools/architecture_map.py"
+symbol = "_layer_names"
+find = "if unused := names.keys() - used:"
+replace = "if unused := used - used:"
+tests = [
+    "tests/test_architecture_layers.py::test_every_rank_in_use_and_no_other_is_named[unused]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "architecture-layers-refuse-reviewed-imports"
 label = "the layer check drops the original reviewed imports"
 target = "tools/architecture_map.py"
