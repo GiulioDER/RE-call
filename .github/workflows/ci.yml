@@ -1423,12 +1423,17 @@ jobs:
         # and the exception retires itself once a fastembed release allows a fixed pillow. Its
         # decision for each advisory is printed above the audit's own output. It fails the step
         # on any network or parse error rather than audit with a guessed list.
+        #
+        # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9, published 2026-12-22) affects every pillow release
+        # through 13.0.0, the newest, so no lock can avoid it. It is a crash in ImageMath's integer
+        # division and modulo, and no RE-call module uses ImageMath. Remove this exception when a
+        # fixed pillow is published, and move the lock to that release.
         run: |
           derived=$(uv run --no-project --with packaging==26.2 \
             python scripts/capped_audit_ignores.py requirements.lock.txt --cap pillow:fastembed)
           read -ra capped <<< "$derived"
           uvx pip-audit --requirement requirements.lock.txt --no-deps --disable-pip \
-            --ignore-vuln CVE-2026-69112 "${capped[@]}"
+            --ignore-vuln CVE-2026-69112 --ignore-vuln CVE-2026-137940 "${capped[@]}"
 
       # `always()` so a CVE finding cannot hide lockfile drift either.
       - name: Fail if the lockfile had drifted
