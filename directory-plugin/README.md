@@ -1,54 +1,53 @@
-# RE-call Setup
+# RE-call Notes
 
-Skills that help Claude Code notice when a project would benefit from memory across sessions, and
-walk you through installing [RE-call](https://github.com/GiulioDER/RE-call): a local memory that
-searches your project's own notes and decisions, marks a retracted claim as superseded, and
-refuses when nothing clears its threshold.
+Two skills that help Claude use and maintain the Markdown notes in your project: the decisions,
+failures and constraints that the code does not show. Claude checks them before a risky step, and
+writes a new one when you ask.
 
-## What this plugin contains
+The plugin is complete as installed. It works with the files already in your repository and needs
+no account, no key and no other software.
 
-Two skills and nothing else. It has no hooks, no MCP server, no scripts and no commands that run
-when it loads.
+## Skills
 
 | Skill | What it does |
 |---|---|
-| `when-memory-helps` | Recognises the signals that memory would help (a reference to an earlier session, a repeated correction, a decision that may already be settled) and offers RE-call once, with its measured effect and its limits |
-| `install-re-call` | Walks you through the install, one command at a time, and runs each only after you agree |
+| `check-project-notes` | Searches the project's notes and decision records, checks whether a match is still current, and reports it with file and line |
+| `write-project-note` | Drafts one note with its reason and scope, shows it to you, and saves it once you agree; also corrects or retires a note that is wrong |
 
-Both can also be invoked directly, as `/recall-rag-setup:when-memory-helps` and
-`/recall-rag-setup:install-re-call`.
+Claude uses them when your request matches. You can also call them directly, as
+`/recall-rag-notes:check-project-notes` and `/recall-rag-notes:write-project-note`.
 
-## What the install does, if you agree to it
+## Examples
 
-The plugin itself sends nothing anywhere. The install the second skill walks you through does
-the following, and the skill tells you so before it starts:
+1. **Ask what was decided.** "Did we already decide against Redis for the job queue?" Claude
+   searches the notes, opens the matching decision record, and answers with the file, the line and
+   the reason, or says that it found nothing and where it looked.
+2. **Check before a risky step.** "Run the orders migration, but check our notes first." Claude
+   looks for earlier trouble with migrations and that table, and tells you what it found before
+   running anything.
+3. **Record a failure.** "Write a note: the release failed because the changelog date was in local
+   time, not UTC." Claude drafts a note with the fact, the cause and what to do, and saves it to
+   `notes/` once you agree.
+4. **Replace a wrong note.** "The note about the 30 second timeout is out of date, it is 60 now."
+   Claude marks the old note as superseded, points it to the new one, and shows you both changes.
 
-- `python -m pip install "recall-rag[fastembed,mcp]>=0.19.1"` downloads the package from PyPI.
-- `recall setup --lite --memory ./notes` indexes that folder into `.recall/memory.db` in your
-  project, registers a `recall-memory` MCP server for the project, adds hooks to
-  `~/.claude/settings.json`, and copies five skills into `~/.claude/skills/`.
-- The first embedding run downloads the `BAAI/bge-small-en-v1.5` model from Hugging Face. No memo
-  text is sent there.
-- No memo text leaves your machine unless you configure a hosted embedder with `RECALL_EMBEDDER`.
+## What it reads, writes and sends
 
-Optionally, the full RE-call plugin installs from the project's own marketplace:
+- **Reads:** Markdown files inside the open project. The skills tell Claude not to read its own
+  memory, your transcripts or files outside the project.
+- **Writes:** one note at a time inside the project, after showing you the text and the path.
+- **Sends:** the plugin contains only skill text. It has no hooks, scripts or connectors, makes no
+  network requests and collects no data. Claude processes the notes it opens as it does any other
+  file in your project.
 
-```
-/plugin marketplace add GiulioDER/RE-call
-/plugin install recall@re-call
-```
+## Troubleshooting
 
-## Measured effect and limits
+- **Claude finds no notes.** Name the folder in your request, or mention it in `CLAUDE.md` or
+  `README.md`, for example "Decision records are in `docs/decisions/`".
+- **A skill does not start.** Call it by name with the commands above.
+- **Claude relies on an outdated note.** Say so, and ask it to supersede or retire the note.
 
-Added to a good `CLAUDE.md`, the memory gave a known-hazard rate of 0.000 against 0.525 over 40
-paired sessions. On ordinary tasks it showed no significant uplift over 54 pairs, at about 56,000
-extra input tokens and 25 seconds per session. Replacing `CLAUDE.md` with memory did not work.
-The records are linked from the [RE-call plugin README](https://github.com/GiulioDER/RE-call/blob/master/plugin/README.md#what-it-measurably-does-and-honest-limits).
-
-## Links
-
-- [Lite install guide](https://github.com/GiulioDER/RE-call/blob/master/docs/LITE.md)
-- [Repository](https://github.com/GiulioDER/RE-call)
-- [Issues](https://github.com/GiulioDER/RE-call/issues)
+Questions and problems: [open an issue](https://github.com/GiulioDER/RE-call/issues). The plugin is
+maintained in the [RE-call repository](https://github.com/GiulioDER/RE-call/tree/master/directory-plugin).
 
 License: AGPL-3.0-only.
