@@ -4,8 +4,10 @@ Invariant: importing `recall_mcp.server`, validating its settings, and passing t
 places a request asks for the compiled graph load neither while the mode is `off`, the default.
 Failure mode caught: an import at the top of a module the server always loads brings both back
 without any other visible effect. Each probe runs in a fresh interpreter, because this one has
-already loaded them. That the graph still works when it is on is covered by
-`tests/test_compiled_graph_search.py` and `tests/test_compiled_graph_expansion.py`.
+already loaded them, and imports pgvector first: pgvector 0.4.0, the oldest supported version,
+imports numpy itself, so only what RE-call loads beyond pgvector is counted. That the graph still
+works when it is on is covered by `tests/test_compiled_graph_search.py` and
+`tests/test_compiled_graph_expansion.py`.
 """
 
 from __future__ import annotations
@@ -23,7 +25,12 @@ _STORE = (
 
 
 def _heavy_modules_after(code: str) -> list[str]:
-    probe = f"{code}\nimport sys\nprint('loaded:', *(m for m in {_HEAVY!r} if m in sys.modules))\n"
+    probe = (
+        "import sys, pgvector.psycopg\n"
+        f"heavy = [m for m in {_HEAVY!r} if m not in sys.modules]\n"
+        f"{code}\n"
+        "print('loaded:', *(m for m in heavy if m in sys.modules))\n"
+    )
     result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=_ROOT)
     assert result.returncode == 0, result.stderr
     label, *loaded = result.stdout.split()
