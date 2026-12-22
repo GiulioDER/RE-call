@@ -33,7 +33,8 @@ Claude uses them when your request matches. You can also call them directly, as
 
 ## What it reads, writes and sends
 
-- **Reads:** Markdown files inside the open project. The skills tell Claude not to read its own
+- **Reads:** files inside the open project: its Markdown notes, and the code, tests and commit
+  history when Claude checks a note against them. The skills tell Claude not to read its own
   memory, your transcripts or files outside the project.
 - **Writes:** one note at a time inside the project, after showing you the text and the path.
 - **Sends:** the plugin contains only skill text. It has no hooks, scripts or connectors, makes no
