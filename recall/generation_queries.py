@@ -16,7 +16,7 @@ from pgvector import Vector
 
 from recall._env import parse_generation_dense_search
 from recall.generation_lifecycle import LIVE_MANIFEST_STATES
-from recall.scope import Scope, coerce_scope
+from recall.source_scope import Scope, coerce_scope
 from recall.store import (
     PgVectorStore,
     _first_write_sql,

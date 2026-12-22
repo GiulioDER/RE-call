@@ -1052,7 +1052,8 @@ def test_a_build_that_loses_the_race_keeps_the_winners_artifact(rescue_tenant, t
     import json
 
     import recall.atomic_view_store as view_store
-    from recall.generation_rescue import _published_calibration, build_artifact
+    from recall.generation_rescue import build_artifact
+    from recall.generation_rescue_store import _published_calibration
     from tests.test_calibration_carry_forward import _CarryEmbedder
 
     tenant, manager = rescue_tenant

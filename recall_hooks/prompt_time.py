@@ -758,7 +758,7 @@ def pending_proposals(store: Path, env: dict[str, str] | None = None) -> str:
         return ""
     try:
         from recall.lite import lite_dsn_path
-        from recall.supersession_proposals import pending
+        from recall.application.supersession_proposals import pending
     except ImportError:
         return PROPOSAL_REVIEW_HINT
     if not dsn:

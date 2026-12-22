@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 
-import recall.generation_promotion as generation_promotion
+import recall.application.generation_promotion as generation_promotion
 from recall.embeddings import HashingEmbedder
 from recall.generations import NoActiveGeneration, UnsafePromotion
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy

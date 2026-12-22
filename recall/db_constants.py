@@ -7,6 +7,7 @@ name.
 
 from __future__ import annotations
 
+import math
 import os
 
 from recall.observability import get_logger
@@ -40,6 +41,23 @@ TENANT_GUC = "recall.tenant_id"
 DEFAULT_SCHEMA_LOCK_TIMEOUT_MS = 5000
 #: PostgreSQL stores `lock_timeout` as a signed 32-bit int; anything larger is a parameter error.
 _PG_MAX_INT = 2147483647
+
+
+def libpq_connect_timeout(seconds: float) -> int:
+    """`seconds` as libpq's `connect_timeout`: whole seconds, rounded up, so never shorter than asked.
+
+    libpq reads zero or a negative value as no limit (psycopg substitutes 130 s), so those, NaN,
+    infinity and anything that is not a number are refused. A result of 1 waits two seconds, the
+    shortest wait psycopg and older libpq versions enforce.
+    """
+    if (
+        isinstance(seconds, bool)
+        or not isinstance(seconds, (int, float))
+        or not math.isfinite(seconds)
+        or seconds <= 0
+    ):
+        raise ValueError(f"connect_timeout_s must be a positive, finite number of seconds, got {seconds!r}")
+    return math.ceil(seconds)
 
 
 def _schema_lock_timeout_ms() -> int:

@@ -16,7 +16,7 @@ from recall.confinement import within
 from recall.extraction import (
     DOCUMENT_EXTENSIONS,
 )
-from recall.scope import _normalize_path
+from recall.scope_predicates import _normalize_path
 from recall.security_policy import SourceRule, SourceSecurityPolicy
 
 DEFAULT_INDEX_GLOB = "**/*"

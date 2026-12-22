@@ -56,7 +56,7 @@ from recall.generations import (
     NoActiveGeneration,
 )
 from recall.lineage import MANIFEST_SCHEMA_VERSION, IndexManifestV1
-from recall.manifest import LocalObjectReader, ObjectReader
+from recall.object_readers import LocalObjectReader, ObjectReader
 from recall.wizard.corpora import CorpusSpec
 from recall.wizard.identity import artifact_identity_for
 from recall.corpus_inventory import build_inventory_report
@@ -511,7 +511,7 @@ def _promote(
     announce: Callable[[str], None],
 ) -> str:
     """Build the rescue artifact and promote, returning what the rescue build reported."""
-    from recall import generation_promotion
+    from recall.application import generation_promotion
 
     failed_at = ["rescue"]
 

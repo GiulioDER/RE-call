@@ -7,8 +7,6 @@ from recall.application.supersession_proposals import (
     NEIGHBOURS as NEIGHBOURS,
     ReviewedSupersession as ReviewedSupersession,
     SupersessionProposal as SupersessionProposal,
-    _HEADING as _HEADING,
-    _WORD as _WORD,
     decide as decide,
     pending as pending,
     prepare as prepare,

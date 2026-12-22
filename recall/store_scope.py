@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import psycopg
 
 from recall.observability import METRICS
-from recall.scope import Scope, group_expression
+from recall.scope_predicates import group_expression
+from recall.source_scope import Scope
 from recall.store_sql import LEG_RESCORE, STORE_QUERY_METRIC
 
 _T = TypeVar("_T")

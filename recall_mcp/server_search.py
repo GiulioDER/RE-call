@@ -26,7 +26,7 @@ from recall.images import IMAGE_RECORD_TYPE, image_query
 from recall.multimodal import MULTIMODAL_TENANT, MultimodalError, MultimodalQuery
 from recall.retrieval_plan import RetrievalPlan, RetrievalPlanError, RetrievalPlanResolver
 from recall.federation import FederationConfig
-from recall.scope import coerce_scope
+from recall.source_scope import coerce_scope
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.store import PgVectorStore
 from recall.temporal_scope import is_out_of_scope

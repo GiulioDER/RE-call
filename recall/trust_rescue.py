@@ -11,16 +11,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from recall.atomic_rescue import (
-    RESCUE_PROTECTED_TOP,
+from recall.atomic_artifact import (
     AtomicRescueArtifactError,
     AtomicRescueLineageError,
     AtomicRescueWhenMissing,
-    insert_atomic_rescue_dense,
-    insert_atomic_rescue_fused,
     load_atomic_rescue_artifact,
     require_atomic_dependency,
     resolve_atomic_rescue_manifest,
+)
+from recall.atomic_rescue_ranking import (
+    RESCUE_PROTECTED_TOP,
+    insert_atomic_rescue_dense,
+    insert_atomic_rescue_fused,
 )
 from recall.types import ScoredChunk
 

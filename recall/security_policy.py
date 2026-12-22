@@ -339,6 +339,25 @@ _RULE_KEYS = frozenset(
 )
 
 
+def refuse_foreign_context(
+    store: object,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+) -> None:
+    """Refuse a policy without a caller, or a caller from another tenant, before `store` is read.
+
+    `SourceSecurityPolicy.decide` ignores the tenant, so this is where it is compared. Without a
+    policy there is nothing to check, and a store that names no tenant is not refused.
+    """
+    if security_policy is None:
+        return
+    if access_context is None:
+        raise ValueError("access_context is required when security_policy is configured")
+    store_tenant = getattr(store, "tenant", None)
+    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:
+        raise PermissionError("access context tenant does not match the serving store")
+
+
 def _strict_bool(raw: object, *, field_name: str) -> bool:
     if isinstance(raw, bool):
         return raw
@@ -631,6 +650,7 @@ __all__ = [
     "credential_value",
     "load_source_policy",
     "personal_spans",
+    "refuse_foreign_context",
     "source_policy_configured",
     "splice_spans",
 ]

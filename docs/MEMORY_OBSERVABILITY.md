@@ -8,7 +8,7 @@ observability surface.
 
 RE-call already exposes timing, freshness, calibration, provenance, validity, supersession, and
 trust verdicts. With `explain=true`, the `recall_search` and `recall_evidence` MCP tools (and the
-in process `recall_mcp.retrieval.search_memory` and `evidence_memory` they call) also return
+in process `recall.application.retrieval.search_memory` and `evidence_memory` they call) also return
 `explanation.details.memory_audit`, built by `recall.explanations.memory_audit`.
 
 ## What the audit reports

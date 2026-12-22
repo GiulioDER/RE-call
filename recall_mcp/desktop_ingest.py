@@ -30,7 +30,8 @@ from recall.lineage import (
     IndexManifestV1,
     ManifestObjectV1,
 )
-from recall.manifest import ExtractingLocalObjectReader, ObjectNotAllowed
+from recall.manifest_readers import ExtractingLocalObjectReader
+from recall.object_access import ObjectNotAllowed
 from recall.security_policy import (
     AccessContext,
     SourceSecurityPolicy,
@@ -380,7 +381,7 @@ def generation_ingest(
             if refused is None:
                 # Builds the compiled graph and, for a certified upload under an active rescue, the
                 # artifact first; a failed build fails the upload (`recall.generation_promotion`).
-                from recall import generation_promotion
+                from recall.application import generation_promotion
 
                 try:
                     generation_promotion.promote(manager, generation.generation_id, lambda: embedder)

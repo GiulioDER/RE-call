@@ -45,7 +45,6 @@ environment but is NOT a declared dependency of this project and so cannot be re
 from __future__ import annotations
 
 import json
-import os
 import re
 import socket
 import subprocess
@@ -53,6 +52,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
+
+from recall._env import refuse_current_directory_executables
 
 from .stack_recipe import (
     DOCKERFILE_NAME as DOCKERFILE_NAME,
@@ -108,19 +109,6 @@ DB_NAME = "recall"
 
 #: The highest TCP port.
 MAX_PORT = 65535
-
-
-def _no_current_directory_search() -> None:
-    """Turn off Windows' current-directory search for the bare-name programs started next.
-
-    `docker`, `wsl`, `systeminfo` and `nvidia-smi` run by bare name from here, `uninstall` and
-    `probe`, and Windows CreateProcess (and `shutil.which`) searches the current directory before
-    PATH for such a name, so a `docker.exe` in the folder the installer was launched from would run
-    in place of Docker. `recall.cli.main` sets this for the CLI, but the desktop console scripts
-    reach the same calls without passing through it. Both read the PARENT process's environment, so
-    a child `env=` would not help; elsewhere it is inert.
-    """
-    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 
 
 #: The generated stack's file name, under the user's chosen `data_root`.
@@ -787,7 +775,7 @@ def bring_up(
     built, since the build is the slow part of a first install and there is no reason to make the
     user wait for it before their store exists. A supplied docker_host pins both Compose calls.
     """
-    _no_current_directory_search()
+    refuse_current_directory_executables()
     docker = ["docker"] if docker_host is None else ["docker", "--host", docker_host]
     compose = [*docker, "compose", "-f", str(compose_path), "-p", project_name]
     command = [*compose, "up", "-d", "--wait", *services]

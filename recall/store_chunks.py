@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import psycopg
 
-from recall.scope import Scope
+from recall.source_scope import Scope
 from recall.store_sql import _first_write_sql, _integer_ord_sql, _ord_rank_sql
 from recall.types import Chunk
 

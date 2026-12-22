@@ -11,8 +11,8 @@ from recall.calibration import Calibration
 from recall.frontmatter import RECORD_KEY
 from recall.lineage import canonical_sha256
 from recall.records import RecordsQueryError, _file_of, _record_chunks, record_causes
-from recall.scope import Scope
-from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.source_scope import Scope
+from recall.security_policy import AccessContext, SourceSecurityPolicy, refuse_foreign_context
 from recall.supersession import EdgeCandidates, SupersessionGraph, store_supersession_graph
 from recall.trust_gate import evaluate
 from recall.trust_policy import TrustFailureCode, TrustPolicy, TrustRefusal, TrustState, code_for_status
@@ -330,21 +330,6 @@ def _seed_and_window(
     return seed, candidates_iter, True
 
 
-def _refuse_foreign_context(
-    store: RelatedStore,
-    security_policy: SourceSecurityPolicy | None,
-    access_context: AccessContext | None,
-) -> None:
-    """Refuse a missing or foreign access context before the seed is looked up."""
-    if security_policy is None:
-        return
-    if access_context is None:
-        raise ValueError("access_context is required when security_policy is configured")
-    store_tenant = getattr(store, "tenant", None)
-    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:
-        raise PermissionError("access context tenant does not match the serving store")
-
-
 def _authorized_window(
     store: RelatedStore,
     seed: Chunk,
@@ -558,7 +543,7 @@ def trusted_related(
             )
     binding = _generation_binding(store)
     calibration, failure_code = _resolve_calibration(store, binding, calibration, policy)
-    _refuse_foreign_context(store, security_policy, access_context)
+    refuse_foreign_context(store, security_policy, access_context)
     seed, candidates_iter, bounded = _seed_and_window(store, seed_chunk_id, relation, max_items)
     candidates_iter = _authorized_window(
         store, seed, relation, max_items, candidates_iter, bounded, security_policy, access_context

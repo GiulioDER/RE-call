@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from itertools import chain
 from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
-from recall.compiled_graph.mentions import admit_llm_mentions, label_hits
+from recall.compiled_graph.admission import admit_llm_mentions, label_hits
 from recall.calibration import Calibration
 from recall.reasoning import ReasoningRequest, SemanticGraphExpansionResult
 from recall.security_policy import AccessContext, SourceSecurityPolicy

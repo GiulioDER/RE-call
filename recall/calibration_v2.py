@@ -23,6 +23,7 @@ from recall.calibration_v2_bundle import (
     validate_calibration_bundle,
     write_calibration_bundle as write_calibration_bundle,
 )
+from recall.db_constants import libpq_connect_timeout
 from recall.embedding_core import profile_lineage_mismatch
 from recall.embeddings import Embedder
 from recall.lineage import PipelineIdentity, canonical_sha256
@@ -173,14 +174,14 @@ class CalibrationRepository:
         tenant_id: str,
         *,
         actor: str = "recall-cli",
-        connect_timeout_s: int = 10,
+        connect_timeout_s: float = 10,
     ) -> None:
         if not tenant_id.strip():
             raise ValueError("tenant_id must be non-empty")
         self.dsn = dsn
         self.tenant_id = tenant_id
         self.actor = actor
-        self._connect_timeout_s = connect_timeout_s
+        self._connect_timeout_s = libpq_connect_timeout(connect_timeout_s)
 
     @contextmanager
     def _connect(self) -> Iterator[psycopg.Connection]:

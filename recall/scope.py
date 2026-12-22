@@ -4,10 +4,6 @@ from recall.scope_predicates import (
     FACET_METADATA_KEY,
     GROUP_SQL,
     Dimension,
-    _escape_like as _escape_like,
-    _like_prefix as _like_prefix,
-    _normalize_path as _normalize_path,
-    _source_prefix_regex_pattern as _source_prefix_regex_pattern,
     folder_of,
     group_expression,
 )

@@ -12,7 +12,7 @@ from recall.embeddings import Embedder, embed_query, embedding_profile_id
 from recall.guards import DEFAULT_GAP_THRESHOLD, gap_warning, staleness
 from recall.observability import get_logger
 from recall.rerank import Reranker
-from recall.scope import Scope, coerce_scope
+from recall.source_scope import Scope, coerce_scope
 from recall.scope_prior import ScopePrior, affinities, apply_scope_prior
 from recall.sparse import SparseEncoderProtocol
 from recall.store import PgVectorStore

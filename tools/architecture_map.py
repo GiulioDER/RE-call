@@ -81,10 +81,38 @@ def _lazy_facade_edges(runtime: ImportGraph) -> Iterable[tuple[str, str]]:
                 yield from ((importer, lazy[name]) for name in names if name in lazy)
 
 
+CHOOSE_A_RANK = (
+    "To choose a rank: it must be at or above the rank of every module the new one imports, and at"
+    " or below the rank of every module that imports it. Of the ranks that fit, take the one whose"
+    " description in [layer_names] matches what the module does. If none fits, move the import, not"
+    " the rank of an existing module. The ranks are:"
+)
+
+
 @dataclass(frozen=True)
 class LayerPolicy:
     ranks: dict[str, float]
+    names: dict[float, str]
     reviewed_imports: frozenset[tuple[str, str]]
+
+    def label(self, rank: float) -> str:
+        return f"{rank:g} {self.names[rank]}"
+
+
+def _layer_names(raw: dict[str, dict[str, str]], used: Set[float]) -> dict[float, str]:
+    names: dict[float, str] = {}
+    for level, entry in raw.items():
+        for field in ("name", "description"):
+            if not entry.get(field, "").strip():
+                raise ValueError(f"Architecture layer {level} has no {field}; fix: write it in [layer_names]")
+        names[float(level)] = entry["name"]
+    if unnamed := used - names.keys():
+        ranks = ", ".join(f"{rank:g}" for rank in sorted(unnamed))
+        raise ValueError(f"Architecture layers in use without a name: {ranks}; fix: add them to [layer_names]")
+    if unused := names.keys() - used:
+        ranks = ", ".join(f"{rank:g}" for rank in sorted(unused))
+        raise ValueError(f"Named architecture layers that hold no module: {ranks}; fix: remove them from [layer_names]")
+    return names
 
 
 def load_layer_policy(path: Path) -> LayerPolicy:
@@ -98,6 +126,7 @@ def load_layer_policy(path: Path) -> LayerPolicy:
             ranks[module] = float(level)
     return LayerPolicy(
         ranks=ranks,
+        names=_layer_names(raw.get("layer_names", {}), set(ranks.values())),
         reviewed_imports=frozenset(
             (source, target)
             for source, target in (edge.split(" -> ") for edge in raw["reviewed_imports"])
@@ -113,6 +142,9 @@ def layer_problems(
         f"{module} has no architecture layer; fix: classify it in docs/architecture_layers.toml"
         for module in sorted(modules - policy.ranks.keys())
     ]
+    if problems:
+        problems.append(CHOOSE_A_RANK)
+        problems.extend(f"  {policy.label(rank)}" for rank in sorted(policy.names))
     for source, target in sorted(edges):
         if (source, target) in policy.reviewed_imports:
             problems.append(f"Reviewed upward import restored: {source} -> {target}")
@@ -120,7 +152,10 @@ def layer_problems(
         source_rank = policy.ranks.get(source)
         target_rank = policy.ranks.get(target)
         if source_rank is not None and target_rank is not None and source_rank < target_rank:
-            problems.append(f"Upward import: {source} (L{source_rank:g}) -> {target} (L{target_rank:g})")
+            problems.append(
+                f"Upward import: {source} ({policy.label(source_rank)})"
+                f" imports {target} ({policy.label(target_rank)})"
+            )
     return problems
 
 

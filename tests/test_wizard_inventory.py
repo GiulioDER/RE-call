@@ -371,7 +371,7 @@ def test_a_non_relative_glob_is_refused_with_advice(corpus: Path, glob: str) -> 
 @pytest.mark.parametrize("glob", ["**/*.md", "*.md", "sub/*.md", "**/*"])
 def test_an_ordinary_relative_glob_is_not_refused(corpus: Path, glob: str) -> None:
     """The other half of the guard: it must not start rejecting normal patterns."""
-    from recall.wizard.inventory import _is_non_relative_pattern
+    from recall.corpus_inventory import _is_non_relative_pattern
 
     assert _is_non_relative_pattern(glob) is False
 
@@ -421,7 +421,7 @@ def test_the_streamed_digest_is_correct_across_chunk_boundaries(tmp_path: Path, 
     This asserts what it can actually check. It does not measure memory, and an earlier name
     (`..._does_not_have_to_fit_in_memory`) claimed that it did.
     """
-    from recall.wizard.inventory import _READ_CHUNK_BYTES
+    from recall.corpus_inventory import _READ_CHUNK_BYTES
 
     root = tmp_path / f"big{extra}"
     payload = b"x" * max(0, _READ_CHUNK_BYTES * 2 + extra)

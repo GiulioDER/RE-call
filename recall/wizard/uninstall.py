@@ -43,13 +43,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, get_args
 
+from recall._env import refuse_current_directory_executables
 from recall.codex import ProjectServerRemoval, plan_project_server_removal
 
 from recall.wizard.stack import (
     COMPOSE_NAME,
     DB_VOLUME,
     DOCKERFILE_NAME,
-    _no_current_directory_search,
     existing_port,
     existing_tenants,
     host_dsn,
@@ -188,7 +188,7 @@ def _run(command: Sequence[str], *, timeout: float = 60.0) -> tuple[int, str]:
     undecodable byte from Docker yields rc=0 with `stdout=None` rather than an exception. On this
     path that would read as a successful removal of something still present.
     """
-    _no_current_directory_search()
+    refuse_current_directory_executables()
     try:
         completed = subprocess.run(
             list(command),

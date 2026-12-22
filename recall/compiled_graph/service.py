@@ -43,6 +43,15 @@ from recall.compiled_graph.artifact import (
 from recall.compiled_graph.budget import Budget
 from recall.compiled_graph.build import SourceInput, build_compiled_graph
 from recall.compiled_graph.cache import CompileCache
+from recall.compiled_graph.config import (
+    MODE_BY_TENANT_ENV as MODE_BY_TENANT_ENV,
+    MODE_ENV as MODE_ENV,
+    MODES as MODES,
+    ROOT_ENV as ROOT_ENV,
+    Mode as Mode,
+    artifact_root as artifact_root,
+    compiled_graph_mode as compiled_graph_mode,
+)
 from recall.compiled_graph.promotion import placements
 from recall.compiled_graph.provider import (
     ENV_PREFIX,
@@ -52,16 +61,9 @@ from recall.compiled_graph.provider import (
     urllib_transport,
 )
 from recall.compiled_graph.serving import (
-    MODE_BY_TENANT_ENV as MODE_BY_TENANT_ENV,
-    MODE_ENV as MODE_ENV,
-    MODES as MODES,
-    ROOT_ENV as ROOT_ENV,
-    Mode as Mode,
     _compile_context,
     _source_policy,
-    artifact_root as artifact_root,
     clear_source_policy_cache,
-    compiled_graph_mode as compiled_graph_mode,
     load_serving_artifact as load_serving_artifact,
     serving_lineage as serving_lineage,
     tenant_folder as tenant_folder,

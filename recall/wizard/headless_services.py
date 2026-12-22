@@ -399,7 +399,7 @@ def _rescue_env(atomic_env: Mapping[str, str]) -> dict[str, str]:
     """The environment a generation's atomic rescue and compiled graph are built under: the
     settings its server gets. The rescue mode is this run's alone, so one this process carries
     cannot turn on a rescue that `atomic_env` left off, which would refuse for want of a root."""
-    from recall.atomic_rescue import atomic_rescue_when_missing
+    from recall.atomic_artifact import atomic_rescue_when_missing
     from recall.rescue_build import MODE_ENV, WHEN_MISSING_ENV
 
     return {
