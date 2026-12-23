@@ -244,12 +244,14 @@ def forget_memory(
     _preflight_erasure(store, sources, security_policy, security_context, verb="deletion")
     erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
+    erasures: list[FactErasure] = []
     with write_session(store, "forget"), _erasure_lock(store) as ledger, erasing, pending as scrub_pending:
         result = _forget_memory_unlocked(
             store, sources, shadow_store, scrub_pending, security_policy, security_context,
-            erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots, ledger=ledger,
+            erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
+            erasures=erasures, ledger=ledger,
         )
-    message = _with_checkpoint_note(store, result.message)
+    message = _with_checkpoint_note(store, _with_ambiguous_note(erasures, result, "forget"))
     if result.chunks_removed:
         message = _after_lite_erasure(store, embedder, message)
     return result.model_copy(update={"message": message})
@@ -341,6 +343,19 @@ def _with_checkpoint_note(store: object, message: str) -> str:
     return f"{message} {note}" if note else message
 
 
+def _with_ambiguous_note(erasures: list[FactErasure], result: ForgetResult, verb: str) -> str:
+    """`result.message`, with a note of the asked names under which text an index removed keeps its facts
+    (`FactErasure.ambiguous`), never the absolute sources they could mean. No note when the fact
+    cleanup failed: its warning asks for a re-run, which says it."""
+    names = [name for erasure in erasures for name in erasure.ambiguous]
+    if not names or min(result.facts_retracted, result.facts_redacted) < 0:
+        return result.message
+    return (
+        f"{result.message} Kept any fact(s) from text an index had already removed from memo(s) named "
+        f"{', '.join(names)}: each name stands for more than one memo. Give a memo's absolute source to {verb} it."
+    )
+
+
 def withdraw_memory(
     store: PgVectorStore,
     sources: list[str],
@@ -395,7 +410,7 @@ def withdraw_memory(
     if withdrew is not None:
         withdrew.append(freed)
         freed = False
-    message = _with_checkpoint_note(store, result.message)
+    message = _with_checkpoint_note(store, _with_ambiguous_note(erasures, result, "withdraw"))
     if result.chunks_removed:
         message = _after_lite_erasure(store, embedder, message, restate=freed)
     elif freed:

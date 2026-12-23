@@ -3963,6 +3963,103 @@ tests = [
 recorded = "2026-12-19"
 
 [[proof]]
+id = "declined-bare-name-is-reported"
+label = "an erasure keeps a cited pruned memo's fact and never says the name was declined"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "withdrew=prepared.withdrew, ambiguous=ambiguous,"
+replace = "withdrew=prepared.withdrew,"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_forget_says_which_bare_name_it_declined",
+    "tests/test_fact_retraction_shortened_memo.py::test_a_withdrawal_that_finds_only_the_namesake_says_the_name_was_declined",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-hidden-by-another-name"
+label = "a declined name goes unreported when another name decides a different chunk of the same memo"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = "if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
+replace = "if name in asked and chunk_id in pruned and pruned[chunk_id].source not in decided"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_name_declined_for_one_chunk_is_reported_though_another_name_decides_the_memo",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-hidden-when-a-namesake-is-erased"
+label = "a declined name goes unreported when the same call erased a served memo of that name"
+target = "recall/memory_lifecycle.py"
+symbol = "_with_ambiguous_note"
+find = "if not names or min(result.facts_retracted, result.facts_redacted) < 0:"
+replace = "if not names or result.chunks_removed or min(result.facts_retracted, result.facts_redacted) < 0:"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_forget_that_erases_a_served_namesake_says_the_name_was_declined",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-note-covers-the-erased-memo"
+label = "the note reads as if the facts of a memo this call erased were kept"
+target = "recall/memory_lifecycle.py"
+symbol = "_with_ambiguous_note"
+find = "text an index had already removed from memo(s) named"
+replace = "the removed memo(s) named"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_forget_that_erases_a_served_namesake_says_the_name_was_declined",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-note-says-withdraw"
+label = "the note of a withdrawal tells the caller to forget the memo"
+target = "recall/memory_lifecycle.py"
+symbol = "withdraw_memory"
+find = "_with_ambiguous_note(erasures, result, \"withdraw\")"
+replace = "_with_ambiguous_note(erasures, result, \"forget\")"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_withdrawal_that_finds_only_the_namesake_says_the_name_was_declined",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-reported-after-a-failure"
+label = "an erasure whose fact cleanup failed still says which facts it kept"
+target = "recall/memory_lifecycle.py"
+symbol = "_with_ambiguous_note"
+find = "if not names or min(result.facts_retracted, result.facts_redacted) < 0:"
+replace = "if not names:"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_failed_retraction_reports_no_declined_name",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-reported-though-decided"
+label = "a bare name is reported declined though the same call decided its memo by its absolute source"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = "if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
+replace = "if name in asked and chunk_id in pruned"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_forget_by_absolute_source_reports_no_declined_name[cited-and-bare]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-reported-unasked"
+label = "a name the caller never gave is reported declined"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = "if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
+replace = "if chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_forget_by_absolute_source_reports_no_declined_name[uncited]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "deferred-lint-advisory-retains-case-distinct-paths"
 label = "lint advisories collapse separate paths to the same cycle graph key"
 target = "recall/lint.py"
@@ -11397,6 +11494,16 @@ tests = ["tests/test_generation_cmd_output.py::test_validation_recalibrates_befo
 recorded = "2026-12-13"
 
 [[proof]]
+id = "gk-claim-lock-writes-before-locking"
+label = "a caller writes to a new lock file before it holds the lock"
+target = "recall_hooks/general_knowledge.py"
+symbol = "_claim_lock"
+find = "        deadline = time.monotonic() + timeout\n"
+replace = "        if handle.tell() == 0:\n            handle.write(b\"0\")\n            handle.flush()\n        deadline = time.monotonic() + timeout\n"
+tests = ["tests/test_general_knowledge_cca_regressions.py::test_the_claim_lock_writes_nothing_and_a_second_caller_waits"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "gk-claim-unserialized"
 label = "two claims of one session read and write the state without the session lock"
 target = "recall_hooks/general_knowledge.py"
@@ -18749,6 +18856,16 @@ tests = ["tests/test_provenance_controller_split.py::test_the_moved_modules_neve
 recorded = "2026-12-07"
 
 [[proof]]
+id = "prune-records-the-name"
+label = "a prune records no name of the memo"
+target = "recall/application/index_pruning.py"
+symbol = "_IndexPruning._append_chunk_records"
+find = 'sorted(names.get(source, ()))'
+replace = '[]'
+tests = ["tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_never_decides_a_cited_pruned_memo_with_an_uncited_namesake"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "prune-throttle-reads-stamp-mtime"
 label = "the cleanup throttle trusts a stamp mtime that runs ahead of time.time() and reruns the cleanup"
 target = "recall_hooks/general_knowledge.py"
@@ -18768,6 +18885,36 @@ replace = "        journal_root = Path(key_root).resolve() if key_root is not No
 tests = ["tests/test_fact_retraction_hunt_cca.py::test_prune_validates_controller_before_erasing_request_journal"]
 recorded = "2026-12-13"
 expect = "assertion"
+
+[[proof]]
+id = "pruned-names-are-not-forgotten-names"
+label = "the names a prune recorded are read from the forget records"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.sources_pruned_as"
+find = '(PRUNE_SOURCE_CHUNKS, names)'
+replace = '(FORGET_SOURCE_ALIASES, names)'
+tests = ["tests/test_fact_retraction_postgres.py::test_sources_pruned_as_reads_this_tenants_prune_records"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "pruned-names-read-per-tenant"
+label = "another tenant's record stands for this tenant's name"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin._sources_recorded_as"
+find = '"WHERE tenant_id = %s AND event_type = %s "'
+replace = '"WHERE (tenant_id = %s OR TRUE) AND event_type = %s "'
+tests = ["tests/test_fact_retraction_postgres.py::test_sources_pruned_as_reads_this_tenants_prune_records"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "pruned-namesake-keeps-a-name-ambiguous"
+label = "a bare name counts only the pruned memos a card cites"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = 'for lookup in ("sources_forgotten_as", "sources_pruned_as"):'
+replace = 'for lookup in ("sources_forgotten_as",):'
+tests = ["tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_never_decides_a_cited_pruned_memo_with_an_uncited_namesake"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "publish-warning-retains-invalid-policy"
@@ -25644,8 +25791,8 @@ id = "shortened-memo-record-names-its-source"
 label = "a record of removed chunk ids names no memo a forget can reach"
 target = "recall/application/index_pruning.py"
 symbol = "_IndexPruning._append_chunk_records"
-find = "{\"chunk_ids\": sorted(removed[source])}, source_uri=source\n"
-replace = "{\"chunk_ids\": sorted(removed[source])}, source_uri=source + \"#lost\"\n"
+find = "PRUNE_SOURCE_CHUNKS, payload, source_uri=source)"
+replace = "PRUNE_SOURCE_CHUNKS, payload, source_uri=source + '#lost')"
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_control_forgetting_the_shortened_memo_erases_its_lost_chunks_fact[served-absolute]",
     "tests/test_fact_retraction_shortened_memo.py::test_control_forgetting_the_shortened_memo_erases_its_lost_chunks_fact[served-relative]",

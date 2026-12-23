@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from recall.index_pruning import prunable_sources
 from recall.observability import get_logger
@@ -33,20 +33,16 @@ class _IndexPruning:
         A forget decides which facts it may retract for good; a memo merely pruned is a state, so
         a card of its chunk survives a later forget of another memo, and that is told from a memo
         forgotten earlier only by this positive record (owner decision 2026-11-06, CCA STAKES-001
-        of run 20261105T225204Z). Ids only, never text, read in one query per store. A generation
-        store keeps the name rule.
+        of run 20261105T225204Z). Ids and card names only, never text, each read in one query per
+        store. The names let a later forget by a bare name see every memo that carried it (owner
+        decision 2026-12-23). A generation store keeps the name rule.
         """
         self._append_chunk_records(self._held_chunk_ids(vanished))
 
     def _held_chunk_ids(self, sources: list[str]) -> dict[str, set[str]]:
         """The chunk ids each source holds in the store and the shadow; none where the stores
         cannot read or record them (`_record_pruned_chunks`)."""
-        from recall.fact_retraction import chunk_targets
-
-        targets = [
-            target for target in chunk_targets(self._store, self._shadow.store if self._shadow is not None else None)
-            if callable(getattr(target, "chunk_ids_for_sources", None))
-        ]
+        targets = self._chunk_targets("chunk_ids_for_sources")
         if not callable(getattr(self._store, "append_audit_event", None)):
             return {}
         found: dict[str, set[str]] = {}
@@ -55,13 +51,23 @@ class _IndexPruning:
                 found.setdefault(source, set()).update(ids)
         return found
 
+    def _chunk_targets(self, reader: str) -> list[Any]:
+        """The stores whose chunks a prune records and that have the method `reader`."""
+        from recall.fact_retraction import chunk_targets
+
+        shadow = self._shadow.store if self._shadow is not None else None
+        return [target for target in chunk_targets(self._store, shadow) if callable(getattr(target, reader, None))]
+
     def _append_chunk_records(self, removed: dict[str, set[str]]) -> None:
         from recall.chunk_records import PRUNE_SOURCE_CHUNKS
 
+        names: dict[str, set[str]] = {}
+        for target in self._chunk_targets("erasure_subjects"):
+            for source, found in target.erasure_subjects(sorted(removed)).items():
+                names.setdefault(source, set()).update(found)
         for source in sorted(removed):
-            self._store.append_audit_event(
-                PRUNE_SOURCE_CHUNKS, {"chunk_ids": sorted(removed[source])}, source_uri=source
-            )
+            payload = {"chunk_ids": sorted(removed[source]), "aliases": sorted(names.get(source, ()))}
+            self._store.append_audit_event(PRUNE_SOURCE_CHUNKS, payload, source_uri=source)
 
     @contextmanager
     def _recording_lost_chunks(self, sources: list[str], chunks: list[Chunk]) -> Iterator[None]:

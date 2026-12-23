@@ -4,7 +4,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple
 
-#: The audit record the indexer leaves: the chunk ids of a memo gone from disk, or lost when it was re-indexed.
+#: The audit record the indexer leaves: the chunk ids of a memo gone from disk, or lost when it was re-indexed,
+#: and the card names it had. One written by a version before
+#: prune records held names has none.
 PRUNE_SOURCE_CHUNKS = "prune_source_chunks"
 #: The audit record a forget leaves: the chunk ids of a memo it erased.
 FORGET_SOURCE_CHUNKS = "forget_source_chunks"
@@ -37,9 +39,9 @@ def latest_chunk_records(rows: Iterable[Sequence[Any]]) -> dict[str, ChunkRecord
 
 
 def sources_by_name(rows: Iterable[Sequence[Any]]) -> dict[str, set[str]]:
-    """`{name: {source, ...}}` from `(name, source)` rows of `forget_source_aliases` records,
-    skipping a row with no source: the fold both stores' `sources_forgotten_as` apply (CCA
-    CODE-002 of run 20261107T124651Z)."""
+    """`{name: {source, ...}}` from `(name, source)` rows of the records that hold card names,
+    skipping a row with no source: the fold both stores' `sources_forgotten_as` and
+    `sources_pruned_as` apply (CCA CODE-002 of run 20261107T124651Z)."""
     found: dict[str, set[str]] = {}
     for name, source in rows:
         if source:
