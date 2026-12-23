@@ -86,7 +86,10 @@ Stated plainly, because the failure mode this library exists to prevent is confi
   The historical LongMemEval and LoCoMo runs measured these failure modes on specific corpora and
   configurations. Their rates belong to the [study record](../results/FINDINGS.md#10-longmemeval-the-retrieval-result-and-the-abstention-failure-underneath-it).
   The [calibration guide](CALIBRATION.md#lite-near-miss-coverage) explains the separate near-miss
-  diagnostics and when they are available.
+  diagnostics and when they are available. The optional answerability judge
+  (`RECALL_ANSWERABILITY_JUDGE=1`) reads the passages and reports whether they state the answer; in
+  `gate` mode search abstains when they do not. It is off by default: it sends the question and the
+  passages to a hosted model. Its measured accuracy is in [EVIDENCE.md](EVIDENCE.md).
 - **Validity and supersession depend on explicit records.** Memos can declare validity windows
   and successors. Local Lite can propose a supersession for a person to review, and a decision
   applies to the memo versions shown. Lint still flags ambiguous prose for review. See

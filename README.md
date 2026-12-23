@@ -236,6 +236,11 @@ Set `valid_from` and `valid_until` to define when a memo is valid: a date is a U
 date-time with its offset (`2026-12-05T00:30:00+01:00`) is that instant. Search flags memos
 that are expired or not yet valid. Use `recall forget` to erase a memo's indexed data from the store.
 
+An **optional judge** handles the harder case, a note on the right subject that does not hold the answer.
+On a private memory corpus it rejected 208 <!--@ answerability_judge/memory_questions_20261128.json # near_miss.rejected --> of 221 <!--@ answerability_judge/memory_questions_20261128.json # near_miss.n --> such near misses and wrongly rejected 18 <!--@ answerability_judge/memory_questions_20261128.json # answerable.wrongly_rejected --> of 358 <!--@ answerability_judge/memory_questions_20261128.json # answerable.n --> answerable questions.
+It is off by default, because it sends the question and the passages to a hosted model
+([settings](docs/ENVIRONMENT.md), [evidence](docs/EVIDENCE.md)).
+
 ## Lite or PostgreSQL
 
 | Choose | Best fit |

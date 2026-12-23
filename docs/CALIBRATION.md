@@ -42,6 +42,12 @@ questions that use the corpus's own vocabulary and still have no answer in it. W
 has been measured it separates far worse (LongMemEval per-question haystacks: AUC 0.753,
 `results/FINDINGS.md`). Status prints this as `certificate_population`.
 
+Near misses are the job of the optional answerability judge, which reads the passages instead of
+comparing a score. In its `gate` mode a search abstains when the judge finds that the passages do not
+state the answer. It is off by default because it sends the question and the passages to a hosted model
+and is paid per question. [EVIDENCE.md](EVIDENCE.md) holds its measured accuracy and
+[ENVIRONMENT.md](ENVIRONMENT.md) its settings.
+
 ## PostgreSQL near-miss coverage
 
 Every PostgreSQL fit (`recall calibration calibrate`, the refit inside `recall calibration auto`,
