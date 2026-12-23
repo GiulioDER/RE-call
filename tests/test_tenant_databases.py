@@ -119,17 +119,15 @@ def boundary_problems(*tenants: str) -> list[str]:
     ]
 
 
-def plunder(role: str, victim: str) -> tuple[set[str], set[str]]:
+def plunder(role: str, victim: str, *databases: str) -> tuple[set[str], set[str]]:
     """Attack as `role`: the databases it could open, and the text of `victim` it could read.
 
-    It tries every database on the cluster and, in each, names the victim in the session variable
-    row level security trusts, then reads every tenant table.
+    In each of `databases` it names the victim in the session variable row level security trusts, then
+    reads every table. Only the test's own: other workers' databases share this cluster and change.
     """
-    with as_admin() as conn:
-        names = [row[0] for row in conn.execute("SELECT datname FROM pg_database WHERE datallowconn")]
     opened: set[str] = set()
     read: set[str] = set()
-    for name in names:
+    for name in databases:
         try:
             conn = psycopg.connect(login(role, name), autocommit=True, connect_timeout=10)
         except psycopg.OperationalError as error:
@@ -272,7 +270,7 @@ def test_each_tenants_server_reads_and_writes_its_own_records(
 def test_a_stolen_credential_reads_no_other_tenant(tenants: tuple[str, str], role: str) -> None:
     """red_proofs.toml#tenant-database-setup-skips-the-revoke."""
     thief, victim = tenants
-    opened, read = plunder(f"recall_{thief}_{role}", victim)
+    opened, read = plunder(f"recall_{thief}_{role}", victim, f"recall_{thief}", f"recall_{victim}")
     assert f"recall_{thief}" in opened, "the credential opened nothing, so the attack proved nothing"
     assert f"recall_{victim}" not in opened
     assert read == set()
@@ -284,7 +282,7 @@ def test_the_same_attack_reads_the_other_tenant_in_the_shared_setup(shared: tupl
     red_proofs.toml#tenant-attack-names-no-victim.
     """
     database, server, _ = shared
-    opened, read = plunder(server, "globex")
+    opened, read = plunder(server, "globex", database)
     assert database in opened
     assert len(read) == 1
 
@@ -310,18 +308,17 @@ def test_a_stolen_credential_cannot_become_another_role(tenants: tuple[str, str]
     allowed = []
     with psycopg.connect(login(f"recall_{thief}_{role}", f"recall_{thief}"), autocommit=True) as conn:
         for attempt in attempts:
-            try:
+            # Rolled back, so an attempt that works cannot change what the next one meets.
+            with suppress(psycopg.errors.InsufficientPrivilege), conn.transaction(force_rollback=True):
                 conn.execute(attempt)
-            except psycopg.errors.InsufficientPrivilege:
-                continue
-            allowed.append(attempt)
-    # PostgreSQL reports a GRANT that grants nothing as a warning, so read the result as well.
-    with as_admin() as conn:
-        gained = conn.execute(
-            "SELECT has_database_privilege(%s, %s, 'CONNECT')", (f"recall_{thief}_{role}", f"recall_{victim}")
-        ).fetchone()
-    assert gained == (False,)
-    assert [a for a in allowed if not a.startswith("GRANT CONNECT")] == []
+                # PostgreSQL reports a GRANT that grants nothing as a warning, so read the result.
+                gained = conn.execute(
+                    "SELECT has_database_privilege(%s, %s, 'CONNECT')",
+                    (f"recall_{thief}_{role}", f"recall_{victim}"),
+                ).fetchone()
+                if gained == (True,) or not attempt.startswith("GRANT CONNECT"):
+                    allowed.append(attempt)
+    assert allowed == []
 
 
 def reserve_probe(role: str, database: str, victim: str) -> None:
@@ -392,7 +389,7 @@ def test_a_reopened_database_is_reported_and_its_rows_stay_closed() -> None:
         assert f"PUBLIC can connect to recall_{victim}" in problems
         assert f"recall_{thief}_server can connect to recall_{victim}" in problems
         for role in ROLES:
-            opened, read = plunder(f"recall_{thief}_{role}", victim)
+            opened, read = plunder(f"recall_{thief}_{role}", victim, f"recall_{thief}", f"recall_{victim}")
             assert f"recall_{victim}" in opened
             assert read == set()
 
@@ -447,7 +444,7 @@ def test_the_boundary_holds_after_a_migration(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(schema_module, "load_migrations", lambda: older)
     absent = (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedFunction)
     with two_tenants(absent) as (thief, victim):
-        opened, read = plunder(f"recall_{thief}_server", victim)
+        opened, read = plunder(f"recall_{thief}_server", victim, f"recall_{victim}")
         assert f"recall_{victim}" not in opened
         assert read == set()
         monkeypatch.undo()
@@ -455,7 +452,7 @@ def test_the_boundary_holds_after_a_migration(monkeypatch: pytest.MonkeyPatch) -
         assert [m.version for m in apply_migrations(owner, table="chunks", dim=DIM)][0] == "0046"
         migrate_and_grant(victim)
         for role in ROLES:
-            opened, read = plunder(f"recall_{thief}_{role}", victim)
+            opened, read = plunder(f"recall_{thief}_{role}", victim, f"recall_{thief}", f"recall_{victim}")
             assert f"recall_{victim}" not in opened
             assert read == set()
         assert boundary_problems(thief, victim) == []
@@ -562,7 +559,7 @@ def test_the_boundary_holds_after_a_restore() -> None:
             conn.execute(f"ALTER DATABASE recall_{victim} RENAME TO recall_{victim}_old")
             conn.execute(f"CREATE DATABASE recall_{victim} OWNER recall_{victim}_owner")
         run_client(restore_tool, "--exit-on-error", dsn=admin_login, data=dump)
-        assert f"recall_{victim}" in plunder(f"recall_{thief}_server", victim)[0], "the control"
+        assert f"recall_{victim}" in plunder(f"recall_{thief}_server", victim, f"recall_{victim}")[0], "the control"
         assert f"PUBLIC can connect to recall_{victim}" in boundary_problems(thief, victim)
         with as_admin() as conn:
             conn.execute(f"DROP DATABASE recall_{victim} WITH (FORCE)")
@@ -575,11 +572,11 @@ def test_the_boundary_holds_after_a_restore() -> None:
             conn.execute(f"DROP DATABASE recall_{victim}_old WITH (FORCE)")
 
         for role in ROLES:
-            opened, read = plunder(f"recall_{thief}_{role}", victim)
+            opened, read = plunder(f"recall_{thief}_{role}", victim, f"recall_{thief}", f"recall_{victim}")
             assert f"recall_{victim}" not in opened
             assert read == set()
         assert boundary_problems(thief, victim) == []
-        own = plunder(f"recall_{victim}_server", victim)[1]
+        own = plunder(f"recall_{victim}_server", victim, f"recall_{victim}")[1]
         assert len(own) == 1, "the restored tenant cannot read its own row"
 
 
