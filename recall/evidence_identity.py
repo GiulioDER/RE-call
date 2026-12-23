@@ -99,7 +99,13 @@ def card_id_for_payload(payload: Mapping[str, object]) -> str:
 
 
 def _canonical_fact(value: object) -> object:
-    """Return JSON-compatible data with deterministic Unicode and mapping order."""
+    """Return JSON-compatible data with deterministic Unicode and mapping order.
+
+    Differs from `_canonical`, the card form, in three ways that stored card and fact identifiers
+    depend on: a UTC datetime ends in ``Z``, where a card keeps ``+00:00``; a naive datetime is
+    read as UTC, where a card leaves it naive; and a non-finite float is refused, where a card
+    lets it through.
+    """
     if isinstance(value, str):
         return unicodedata.normalize("NFC", value)
     if isinstance(value, datetime):
@@ -119,13 +125,25 @@ def _canonical_fact(value: object) -> object:
 
 
 def canonical_json(value: object) -> str:
+    """`value` as the compact, key-sorted JSON text that fact identities hash.
+
+    Strings and mapping keys are in NFC. A naive datetime is read as UTC; an aware one keeps its
+    offset, so one instant written in two offsets gives two texts. Raises ``ValueError`` for a
+    non-finite number and for a key `canonical_mapping` refuses, and ``TypeError`` for a value or
+    key of any other unsupported type.
+
+    Not interchangeable with `recall.identity_json.canonical_json`, which returns bytes, leaves
+    strings unnormalised, and refuses datetimes and non-string keys.
+    """
     return json.dumps(_canonical_fact(value), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
 def fact_identity(fact: AtomicFact) -> str:
+    """``fact_`` and the first 32 hexadecimal characters of the SHA-256 of the fact's canonical payload."""
     digest = hashlib.sha256(canonical_json(fact.to_payload()).encode("utf-8")).hexdigest()
     return f"fact_{digest[:32]}"
 
 
 def _as_utc(value: datetime) -> datetime:
+    """A naive value read as UTC; an aware one keeps its offset, which stored identities depend on."""
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
