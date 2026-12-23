@@ -4,14 +4,16 @@ Published scores, dated positions and who ran each test.
 
 All runs below were operated by the RE-call author. None has an independently verified rerun.
 
-Evidence reviewed 19 October 2026. Leaderboard positions are a dated snapshot.
+Evidence reviewed 19 October 2026; ATM-Bench and LegalBench-RAG on 23 December 2026. Leaderboard
+positions are a dated snapshot.
 
 This page is the maintained copy of the scorecard published at `site/benchmarks.html`. The labels
 used below are defined under [Who ran it matters](#who-ran-it-matters).
 
 | Benchmark | Scope | RE-call result | Position / comparison | Run verification |
 |---|---|---|---|---|
-| [ATM-Bench](#atm-bench) | Personal multimodal memory, full split, 1,013 questions | 90.10% Recall@10, QS 68.43% | 2nd on Recall@10 | Self-tested, organizer-listed |
+| [ATM-Bench](#atm-bench) | Personal multimodal memory, full split, 1,013 questions | 94.05% Recall@10, QS 70.85% | 1st on Recall@10 | Self-tested, organizer-listed |
+| [LegalBench-RAG mini](#legalbench-rag-mini) | Passages from legal contracts, 776 questions | 89.50% character recall@5 | Ahead of Hindsight (87.22%) at AMB's default | Self-tested, submitted to AMB, not listed |
 | [EnterpriseRAG-Bench](#enterpriserag-bench) | Company knowledge retrieval and QA, 500 questions | 63.80% answer correctness | Unranked | Self-tested |
 | [MTRAG](#mtrag) | Multi-turn conversational RAG, 842 generation tasks | 0.5527 Task C harmonic score | 4th of 10 locally | Self-tested, official evaluator |
 | [LoCoMo](#locomo) | Long conversation memory, 1,540 answerable questions | 48.4% judged answer accuracy | Ahead of Mem0 OSS (44.4%) in a paired test | Self-tested |
@@ -23,31 +25,54 @@ used below are defined under [Who ran it matters](#who-ran-it-matters).
 
 ## ATM-Bench
 
-Personal multimodal memory. Run: 21 Aug 2026. Full split, 1,013 questions.
+Personal multimodal memory. Run: 25 Nov 2026. Full split, 1,013 questions.
 
-- **Result:** 90.10% Recall@10, QS 68.43%.
-- **Position:** 2nd on Recall@10, among listed Memory/RAG configurations, excluding oracles.
-  Checked 19 Oct 2026.
+- **Result:** 94.05 <!--@ atm/atm_board_20261223.json # recall_at_10.re_call --> Recall@10, QS 70.85 <!--@ atm/atm_board_20261223.json # qs.re_call -->.
+- **Position:** first on Recall@10 among the board's 21 <!--@ atm/atm_board_20261223.json # non_oracle_rows --> non-oracle rows, ahead of
+  Memexa v2 at 92.32 <!--@ atm/atm_board_20261223.json # recall_at_10.second_place -->. On QS, which scores the answers, the highest row is
+  Graphon V1 at 81.71 <!--@ atm/atm_board_20261223.json # qs.highest -->. Checked 23 Dec 2026.
 - **Verification:** self-tested, organizer-listed. No independent rerun established.
 
-This is RE-call's frozen 21 August 2026 run, accepted on 23 August. The official retrieval
-evaluator rescored that same run on 4 October: Recall@10 is 90.0995%. The earlier value labelled
-Recall@10 measured whether any gold item was found, a different metric.
+Recall@10 is the share of the gold evidence found in the top 10. The run combines text retrieval, an
+image leg and a GPT-6 Luna re-rank that sees the photos and video frames, all on hosted models;
+DeepSeek V4 Pro answers. This is not the default Lite setup.
 
-Voyage-4-large embeddings, Voyage rerank-2.5 and Qwen image captions; DeepSeek V4 Pro answers. The
-official QS judge model and prompt ran through OpenRouter, disclosed and accepted. QS is not
-answer-model-matched to the Qwen baselines. Memexa v2 currently leads the listed systems on both
-Recall@10 and QS. Oracle rows are excluded from the rank.
+**Tuning.** ATM-Bench has no development split. The configuration was tuned on 300 <!--@ atm/atm_board_20261223.json # tuning_questions --> of the
+questions and frozen before one full run, and the choice of mechanisms was informed by an earlier
+run's errors on all questions. On the other 713 <!--@ amb/amb_harness_20261126.json # atm_bench.untuned_questions --> it scores 93.92 <!--@ amb/amb_harness_20261126.json # atm_bench.re_call_untuned -->.
 
-The Memexa v2 submission was merged on 4 October 2026. The board compares these submitted
-configurations from different dates; it is not a simultaneous head-to-head test or a new test of
-current RE-call.
+**Against Hindsight.** AMB publishes a Hindsight run of the same retrieval test at 93.06 <!--@ amb/amb_harness_20261126.json # atm_bench.hindsight -->,
+or 92.82 <!--@ amb/amb_harness_20261126.json # atm_bench.hindsight_untuned --> on those 713 <!--@ amb/amb_harness_20261126.json # atm_bench.untuned_questions --> questions. Hindsight has no row on the ATM-Bench board.
+
+The run of 21 August 2026 stays on the board at 90.10 <!--@ atm/atm_board_20261223.json # recall_at_10.re_call_august_2026 --> Recall@10. Its QS was re-judged there
+in November at 67.93 <!--@ atm/atm_board_20261223.json # qs.re_call_august_2026 -->; the first judging gave 68.43 <!--@ atm/atm_bench_full_20260821.json # official_score.qs_percent -->. The board compares
+submissions from different dates; it is not a simultaneous head-to-head test.
 
 Sources: [official leaderboard](https://atmbench.github.io/leaderboard.html),
-[accepted RE-call submission](https://github.com/atmbench/atmbench.github.io/pull/2),
-[later Memexa v2 submission](https://github.com/atmbench/atmbench.github.io/pull/3),
-[recall artifact](../results/atm/atm_recall_rescore_20261004.json),
-[QS and configuration](../results/atm/atm_bench_full_20260821.json).
+[accepted November submission](https://github.com/atmbench/atmbench.github.io/pull/15),
+[result files and rescoring script](https://github.com/GiulioDER/RE-call/releases/tag/amb-results-20261125),
+[board rows](../results/atm/atm_board_20261223.json),
+[August run and configuration](ATM_BENCH.md).
+
+## LegalBench-RAG mini
+
+Finding the right passages in legal contracts, through AMB's harness. Run: 26 Nov 2026, 776 questions.
+
+- **Result:** 89.50 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.re_call --> character recall@5.
+- **Position:** ahead of Hindsight's 87.22 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.hindsight_default_names --> at AMB's default, neutral file names. No rank:
+  Hindsight scores 94.97 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.hindsight_original_names --> with the original file names, a setting RE-call has not run.
+- **Verification:** self-tested. Submitted to AMB in
+  [issue 98](https://github.com/hindsightai/agent-memory-benchmark/issues/98), not listed as of 23 Dec 2026.
+
+The lead comes from one document set. RE-call scores 90.13 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.by_set.maud.re_call --> on `maud` against
+72.08 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.by_set.maud.hindsight -->; Hindsight leads on `privacy_qa`, `contractnli` and `cuad`.
+
+The pipeline has GPT-6 Luna pick the final five passages and assumes each question concerns one
+contract. It was tuned on 194 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.tuning_questions --> of the questions; on the other 582 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.untuned_questions --> it scores
+90.15 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.re_call_untuned --> against 87.56 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.hindsight_untuned -->.
+
+Sources: [result files and rescoring script](https://github.com/GiulioDER/RE-call/releases/tag/amb-results-20261126-legalbench),
+[both systems' scores](../results/amb/amb_harness_20261126.json).
 
 ## EnterpriseRAG-Bench
 

@@ -141,6 +141,13 @@ the harness also surfaced that the run depended on a `recall` field, `max_dense_
 never existed on `master`, which is the sharpest available evidence that a frozen script is not by
 itself a reproduction pointer.
 
+### ATM-Bench board and AMB harness results
+
+| artifact | backs |
+|---|---|
+| `atm/atm_board_20261223.json` | the README's and scorecard's ATM-Bench placing: **1st** on Recall@10 (94.05) among the board's 21 non-oracle rows, second place 92.32, and the QS values. RE-call's rows and the leading rows, copied from the board on 2026-12-23 with the board's commit |
+| `amb/amb_harness_20261126.json` | RE-call's ATM-Bench and LegalBench-RAG mini scores through AMB's harness, copied from the two public releases that rescore them, beside Hindsight's scores from AMB's own manifest |
+
 ### AML Cycle 2: the official placings, copied from the leaderboard
 
 | artifact | backs |
