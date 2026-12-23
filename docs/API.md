@@ -892,8 +892,10 @@ write receipts, conflict behavior and legacy compatibility.
 
 `recall_task_decisions` is experimental and off by default. An agent calls it once, at the start of a
 task, with up to 32,768 characters of task text. `query` replaces the task as the search text. Supply
-a query of at most 4,096 characters when the task exceeds that search limit. `source` and `k` work as
-in `recall_evidence`.
+a query of at most 4,096 characters when the task exceeds that search limit. The `source` filter
+works as in `recall_evidence`. The requested depth `k` defaults to 10 hits. The tool clamps it to the
+range from 1 to 50 and applies the profile's `returned_k` cap on non-legacy profiles. It uses that
+depth even when adaptive paged depth is enabled for `recall_evidence`.
 
 RE-call retrieves memory for the task under the ordinary trust gate. It then sends the task and the
 full text of cited sources within the memory limits to one hosted model on OpenRouter, in up to three
@@ -909,7 +911,7 @@ The reply is JSON:
 | `decisions` | Each `rule`, the reason it covers the task (`why`), its `source`, and the `chunk_ids` cited from that source. The ids show where the source was cited, not which passage states the rule. |
 | `lines` | The same decisions as text, one per line, or an empty string. |
 | `evidence` | The cited passages: `chunk_id`, `source` and `text`. |
-| `omitted_sources` | Cited sources the model did not read, so their decisions are not covered. |
+| `omitted_sources` | Cited sources excluded during source preparation or by memory limits. The list can be empty on `egress_not_allowed` or `unavailable`, including when the model receives no sources. |
 | `index_generation` | The index generation that was read. |
 
 | `status` | Meaning |
@@ -918,7 +920,7 @@ The reply is JSON:
 | `none` | The model named no decision. It does not prove that none exists. |
 | `no_evidence` | Memory was searched and gave nothing trusted, so nothing was sent. |
 | `egress_not_allowed` | A source policy keeps this memory on the host, so nothing was sent. |
-| `unavailable` | No usable answer within 45 seconds, over the call budget, four calls already running, or no source small enough to send. |
+| `unavailable` | No usable answer within 45 seconds, over the call budget, four calls already running, or no cited source could be assembled because the sources disappeared or exceeded a memory limit. |
 
 A trust gate that cannot establish trust is a tool error, `trust_refusal`, and never an empty answer.
 The tool returns an `invalid_arguments` error if the task is blank or either text exceeds its limit.

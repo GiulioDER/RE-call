@@ -33,7 +33,7 @@ from recall_mcp.assistant import (
     assistant_memos_from_env,
 )
 from recall.store import PgVectorStore
-from recall.task_decisions import resolve_task_decisions
+from recall.task_decisions import activate_task_decisions
 from recall.version import __version__
 from recall_mcp.access_log import caller_identity, record_access
 from recall_mcp.auth import (
@@ -641,9 +641,8 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     _register_memory_admin_tools(held, deps)
     _register_caller_model_tools(held, deps)
     _register_assistant_tools(registrar, deps, held)
-    task_decisions = resolve_task_decisions(runtime_env) if TASK_DECISIONS_TOOL in surface else None
-    if task_decisions is not None:
-        _register_task_decision_tools(held, deps, task_decisions)
+    if TASK_DECISIONS_TOOL in surface:
+        _register_task_decision_tools(held, deps, activate_task_decisions(runtime_env))
     return mcp
 
 

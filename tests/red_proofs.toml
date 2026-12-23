@@ -27441,7 +27441,7 @@ recorded = "2026-12-23"
 id = "task-decisions-conflicting-runtime-rates"
 label = "a second task decision transport can replace the live rate"
 target = "recall/task_decisions.py"
-symbol = "resolve_task_decisions"
+symbol = "activate_task_decisions"
 find = ", DEFAULT_CALLS_PER_MIN, fixed=True)"
 replace = ", DEFAULT_CALLS_PER_MIN)"
 tests = ["tests/test_task_decisions.py::test_assembling_conflicting_live_rates_is_refused"]
@@ -27552,6 +27552,16 @@ tests = ["tests/test_task_decisions.py::test_memory_text_cannot_close_its_block"
 recorded = "2026-12-23"
 
 [[proof]]
+id = "task-decisions-missing-source-reads-as-egress-refusal"
+label = "missing cited source data is reported as an egress refusal"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "whole_sources"
+find = "return assembled, policy_filtered and not assembled and not limited"
+replace = "return assembled, (policy_filtered or bool(sources)) and not assembled and not limited"
+tests = ["tests/test_task_decisions_tool.py::test_a_missing_cited_source_is_unavailable"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "task-decisions-nothing-fits-reads-as-none"
 label = "memory too large to send reports that no decision applies"
 target = "recall/task_decisions.py"
@@ -27563,11 +27573,11 @@ recorded = "2026-12-23"
 
 [[proof]]
 id = "task-decisions-on-without-key"
-label = "the feature turned on without a key stays silently off"
+label = "the task decisions tool can start without a key"
 target = "recall/task_decisions.py"
 symbol = "_task_decisions_key"
 find = "raise ValueError(f\"{ENABLE_VARIABLE} is on but OPENROUTER_API_KEY is empty\")"
-replace = "return None"
+replace = "return \"\""
 tests = ["tests/test_task_decisions.py::test_enabled_without_a_key_refuses"]
 expect = "did-not-raise"
 recorded = "2026-12-23"
@@ -27641,6 +27651,16 @@ find = "            raise _tool_error_for_trust_refusal(exc) from exc"
 replace = "            return json.dumps({\"status\": \"no_evidence\"})"
 tests = ["tests/test_task_decisions_tool.py::test_refusal_and_abstention_never_reach_the_model"]
 expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-registration-rechecks-enablement"
+label = "registration rechecks task decisions enablement after selecting the tool"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = "    if TASK_DECISIONS_TOOL in surface:\n        _register_task_decision_tools(held, deps, activate_task_decisions(runtime_env))\n"
+replace = "    if TASK_DECISIONS_TOOL in surface:\n        from recall.task_decisions import resolve_task_decisions\n\n        transport = resolve_task_decisions(runtime_env)\n        if transport is not None:\n            _register_task_decision_tools(held, deps, transport)\n"
+tests = ["tests/test_task_decisions_tool.py::test_registration_uses_the_validated_task_decisions_surface"]
 recorded = "2026-12-23"
 
 [[proof]]
@@ -27780,13 +27800,12 @@ recorded = "2026-12-23"
 
 [[proof]]
 id = "task-decisions-tool-default-off"
-label = "a surface holding only the tool starts a server with no tools"
+label = "the server registers a disabled task decisions tool"
 target = "recall_mcp/server_task_decisions.py"
 symbol = "task_decisions_off"
 find = "return frozenset() if on else frozenset({TASK_DECISIONS_TOOL})"
 replace = "return frozenset()"
 tests = ["tests/test_task_decisions_tool.py::test_the_tool_is_offered_only_when_turned_on"]
-expect = "did-not-raise"
 recorded = "2026-12-23"
 
 [[proof]]
@@ -27847,7 +27866,7 @@ label = "a server without the task decisions tool freezes the live call rate"
 target = "recall_mcp/server.py"
 symbol = "build_server"
 find = "    verifier, auth_settings, token_registry = build_auth("
-replace = "    resolve_task_decisions(runtime_env)\n    verifier, auth_settings, token_registry = build_auth("
+replace = "    if TASK_DECISIONS_TOOL not in opt_in_off:\n        activate_task_decisions(runtime_env)\n    verifier, auth_settings, token_registry = build_auth("
 tests = [
     "tests/test_task_decisions_tool.py::test_a_server_without_task_decisions_cannot_freeze_its_rate[excluded]",
     "tests/test_task_decisions_tool.py::test_a_server_without_task_decisions_cannot_freeze_its_rate[invalid]",

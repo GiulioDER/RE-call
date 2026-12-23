@@ -149,7 +149,8 @@ class _Tool:
             self._monkeypatch.setenv(name, value)
         self._monkeypatch.delenv("RECALL_MCP_TOOLS", raising=False)
         self._monkeypatch.setattr("recall.task_decisions.RETRY_WAIT_SECONDS", 0.0)
-        self._monkeypatch.setattr(server, "resolve_task_decisions", lambda env: self._transport)
+        self._monkeypatch.setattr(task_decisions, "openrouter_transport", lambda api_key: self._transport)
+        self._monkeypatch.setattr(task_decisions, "configure_call_rate", lambda *args, **kwargs: None)
         self._monkeypatch.setattr(tool, "_retrieve_trusted", self._retrieve)
         setattr_on_server(self._monkeypatch, "get_access_token", lambda: self.token)
         tools = {t.name: t for t in server.build_server()._tool_manager.list_tools()}
@@ -179,6 +180,34 @@ def test_the_tool_is_offered_only_when_turned_on(tmp_path: Path, monkeypatch: py
         _offered({**env, "RECALL_MCP_TOOLS": "recall_task_decisions"})
     with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
         bootstrap_settings({**env, "RECALL_TASK_DECISIONS": "1"})
+
+
+def test_registration_uses_the_validated_task_decisions_surface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#task-decisions-registration-rechecks-enablement."""
+    served_tool_surface = server._served_tool_surface
+    strict_bool = task_decisions.strict_bool
+    surface_validated = False
+    checks_after_selection: list[str] = []
+
+    def observe_surface(*args: Any, **kwargs: Any) -> frozenset[str]:
+        nonlocal surface_validated
+        surface = served_tool_surface(*args, **kwargs)
+        surface_validated = True
+        return surface
+
+    def observe_flag(raw: str | None, *, name: str) -> bool:
+        if surface_validated and name == task_decisions.ENABLE_VARIABLE:
+            checks_after_selection.append(name)
+        return strict_bool(raw, name=name)
+
+    monkeypatch.setattr(server, "_served_tool_surface", observe_surface)
+    monkeypatch.setattr(task_decisions, "strict_bool", observe_flag)
+
+    env = {**_env(tmp_path), **ON, "RECALL_MCP_TOOLS": "recall_task_decisions"}
+    assert _offered(env) == {"recall_task_decisions"}
+    assert checks_after_selection == [], "registration checked enablement again after validating the surface"
 
 
 @pytest.mark.parametrize(
@@ -326,6 +355,20 @@ def test_only_sources_with_an_ok_hit_are_read(call: _Tool) -> None:
     assert call.read == ["notes/a.md"]
     assert "A says tabs." in call.model.messages[0]
     assert not any(text in call.model.messages[0] for text in ("C was replaced", "D is a weak match"))
+
+
+def test_a_missing_cited_source_is_unavailable(call: _Tool) -> None:
+    """red_proofs.toml#task-decisions-missing-source-reads-as-egress-refusal."""
+    call.result = _result(("b1", "ok"))
+    call.chunks = []
+
+    reply = call()
+
+    assert call.read == ["notes/b.md"]
+    assert call.model.messages == []
+    assert reply["evidence"] == [{"chunk_id": "b1", "source": "notes/b.md", "text": "B says second."}]
+    assert reply["status"] == "unavailable"
+    assert reply["omitted_sources"] == ["notes/b.md"]
 
 
 def test_source_reconstruction_drops_a_source_before_joining_over_budget(
@@ -487,7 +530,8 @@ def test_a_certified_store_answers_and_an_uncertified_one_refuses(
     with (memos / "memo-007.md").open("a", encoding="utf-8") as memo:
         memo.write("\n" + "Unrelated filler sentence. " * 60 + "\n\nThe closing rule is never to ship on Friday.\n")
     model = _Model(_reply(1, "Never ship on Friday."))
-    monkeypatch.setattr(server, "resolve_task_decisions", lambda env: model)
+    monkeypatch.setattr(task_decisions, "openrouter_transport", lambda api_key: model)
+    monkeypatch.setattr(task_decisions, "configure_call_rate", lambda *args, **kwargs: None)
 
     async def body(state: dict[str, Any], tool_call: Callable[..., Any]) -> None:
         refused = await tool_call("recall_task_decisions", task=QUESTION)

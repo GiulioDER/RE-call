@@ -50,6 +50,7 @@ __all__ = [
     "TaskDecisions",
     "TaskDecisionsRateLimited",
     "Transport",
+    "activate_task_decisions",
     "decide",
     "openrouter_transport",
     "parse_decisions",
@@ -303,9 +304,7 @@ def openrouter_transport(api_key: str) -> Transport:
     return call
 
 
-def _task_decisions_key(env: Mapping[str, str]) -> str | None:
-    if not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):
-        return None
+def _task_decisions_key(env: Mapping[str, str]) -> str:
     api_key = env.get("OPENROUTER_API_KEY", "").strip()
     if not api_key:
         raise ValueError(f"{ENABLE_VARIABLE} is on but OPENROUTER_API_KEY is empty")
@@ -314,16 +313,22 @@ def _task_decisions_key(env: Mapping[str, str]) -> str | None:
 
 def validate_task_decisions(env: Mapping[str, str]) -> None:
     """Validate server settings without initializing the live call gate."""
-    if _task_decisions_key(env) is not None:
+    if strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):
         from recall.model_http import parse_call_rate
 
+        _task_decisions_key(env)
         parse_call_rate(RATE_VARIABLE, env.get(RATE_VARIABLE, ""), DEFAULT_CALLS_PER_MIN)
+
+
+def activate_task_decisions(env: Mapping[str, str]) -> Transport:
+    """Build the transport for a selected tool and set the live rate."""
+    api_key = _task_decisions_key(env)
+    configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, ""), DEFAULT_CALLS_PER_MIN, fixed=True)
+    return openrouter_transport(api_key)
 
 
 def resolve_task_decisions(env: Mapping[str, str]) -> Transport | None:
     """Build the enabled transport and set the one task decision rate per process."""
-    api_key = _task_decisions_key(env)
-    if api_key is None:
-        return None
-    configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, ""), DEFAULT_CALLS_PER_MIN, fixed=True)
-    return openrouter_transport(api_key)
+    if strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):
+        return activate_task_decisions(env)
+    return None

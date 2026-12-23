@@ -107,16 +107,17 @@ def whole_sources(
     security_policy: SourceSecurityPolicy | None,
     access_context: AccessContext | None,
 ) -> tuple[list[SourceText], bool]:
-    """Return policy-eligible sources in citation order and whether the read limit omitted one."""
+    """Return eligible sources in citation order and whether policy refused the empty read."""
     scope = Scope()
     if security_policy is not None:
         if access_context is None:
-            return [], False
+            return [], True
         scope = security_policy.scope_for(access_context)
     # Trusted retrieval caps the number of cited sources at MAX_SEARCH_K.
     chunks: dict[str, list[Chunk]] = {source: [] for source in sources}
     chars_by_source = dict.fromkeys(chunks, 0)
     limited = False
+    policy_filtered = False
     for chunk in store.iter_scoped_chunks(scope, sources=sources):
         source = chunk.source
         read = chunks.get(source)
@@ -125,6 +126,7 @@ def whole_sources(
         if security_policy is not None and (
             access_context is None or not security_policy.allows_stored_chunk(chunk, access_context)
         ):
+            policy_filtered = True
             continue
         count = chars_by_source[source] + len(chunk.text)
         if count > MAX_SOURCE_READ_CHARS:
@@ -135,7 +137,8 @@ def whole_sources(
             continue
         chars_by_source[source] = count
         read.append(chunk)
-    return [SourceText(source, _joined(read)) for source, read in chunks.items() if read], limited
+    assembled = [SourceText(source, _joined(read)) for source, read in chunks.items() if read]
+    return assembled, policy_filtered and not assembled and not limited
 
 
 @dataclass(frozen=True)
@@ -147,7 +150,7 @@ class _Memory:
     may_leave: bool
     sources: tuple[SourceText, ...] = ()
     source_by_chunk: dict[str, str] = field(default_factory=dict)
-    source_read_limited: bool = False
+    source_policy_refused: bool = False
 
 
 def _read_memory(
@@ -178,8 +181,8 @@ def _read_memory(
             for hit in retrieval.result.hits if hit.chunk.id in cited
         }
         names = list(dict.fromkeys(source_by_chunk.values()))
-        sources, limited = whole_sources(store, names, policy, access_context)
-        return _Memory(bundle, trusted, may_leave, tuple(sources), source_by_chunk, limited)
+        sources, policy_refused = whole_sources(store, names, policy, access_context)
+        return _Memory(bundle, trusted, may_leave, tuple(sources), source_by_chunk, policy_refused)
 
 
 def _answer(memory: _Memory, task: str, transport: Transport) -> dict[str, Any]:
@@ -199,7 +202,7 @@ def _answer(memory: _Memory, task: str, transport: Transport) -> dict[str, Any]:
     reply["evidence"] = [
         {"chunk_id": item.chunk_id, "source": item.source, "text": item.text} for item in bundle.items
     ]
-    if not memory.may_leave or (not memory.sources and not memory.source_read_limited):
+    if not memory.may_leave or memory.source_policy_refused:
         return {**reply, "status": "egress_not_allowed"}
     labels: dict[str, str] = {}
     for item in bundle.items:
