@@ -27444,6 +27444,28 @@ tests = ["tests/test_task_decisions.py::test_a_fifth_call_in_flight_is_refused"]
 recorded = "2026-12-23"
 
 [[proof]]
+id = "task-decisions-ledger-in-read-only-transaction"
+label = "the retrieval runs in a read-only transaction, so its audit row fails"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "with getattr(store, \"snapshot\", nullcontext)():"
+replace = "with getattr(store, \"read_snapshot\", nullcontext)():"
+tests = ["tests/test_task_decisions_tool.py::test_the_decision_ledger_can_write_during_the_read"]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-long-task-unexplained"
+label = "a task too long to search with fails with no reason"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "if len(search_text) > MAX_QUERY_CHARS:"
+replace = "if len(search_text) > 2 * MAX_QUERY_CHARS:"
+tests = ["tests/test_task_decisions_tool.py::test_a_long_task_needs_a_query_and_says_so"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
 id = "task-decisions-memory-closes-block"
 label = "a source's text keeps the tags that delimit the message"
 target = "recall/task_decisions.py"
@@ -27519,8 +27541,8 @@ id = "task-decisions-reads-unpinned"
 label = "the sources are read outside the retrieval's generation pin"
 target = "recall_mcp/server_task_decisions.py"
 symbol = "_read_memory"
-find = "with read_snapshot(), snapshot():"
-replace = "with read_snapshot():"
+find = "with getattr(store, \"snapshot\", nullcontext)():"
+replace = "with nullcontext():"
 tests = ["tests/test_task_decisions_tool.py::test_one_snapshot_covers_the_reads_and_not_the_model"]
 recorded = "2026-12-23"
 

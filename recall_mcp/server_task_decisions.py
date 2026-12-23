@@ -18,7 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from recall._env import strict_bool
-from recall.application.retrieval import _retrieve_trusted
+from recall.application.retrieval import MAX_QUERY_CHARS, _retrieve_trusted
 from recall.embeddings import Embedder
 from recall.evidence import EvidenceBundle, EvidencePolicy, build_evidence_bundle
 from recall.profiles import RetrievalOverloaded
@@ -114,9 +114,8 @@ def _read_memory(
 ) -> _Memory:
     _refresh_lite_evidence(state)
     policy = state.get("source_security_policy")
-    read_snapshot = getattr(store, "read_snapshot", nullcontext)
-    snapshot = getattr(store, "snapshot", nullcontext)
-    with read_snapshot(), snapshot():
+    # Not `read_snapshot`: retrieval may write its audit row, and on PostgreSQL that is a read-only transaction.
+    with getattr(store, "snapshot", nullcontext)():
         retrieval = _retrieve_trusted(
             store, cast(Embedder, state["embedder"]), query, source, k, None,
             _trust_policy_for(state), policy, access_context, _runtime_env_for(state),
@@ -214,19 +213,27 @@ def _register_task_decision_tools(mcp: ToolRegistrar, deps: _ToolDeps, transport
 
         Args:
             task: the full text of the task, as you were given it.
-            query: what to search memory for, when it should differ from the task text.
+            query: what to search memory for, when it should differ from the task text. Needed when
+                the task is longer than 4,096 characters.
             source: optional source filter, as in `recall_evidence`.
             k: max hits to retrieve (default 10).
         """
         store = await deps.require(SCOPE_READ, ctx)
         if not task.strip():
             raise ToolError(json.dumps({"error": "invalid_arguments", "message": "task is empty"}))
+        search_text = query or task
+        if len(search_text) > MAX_QUERY_CHARS:
+            message = (
+                f"the search text is {len(search_text)} characters, over the {MAX_QUERY_CHARS} limit: "
+                "pass a short `query` and keep the full `task`"
+            )
+            raise ToolError(json.dumps({"error": "invalid_arguments", "message": message}))
         state = deps.state(ctx)
         access_context = deps.access_context(state, store)
         try:
             reply = await _to_thread(
                 lambda: _answer(
-                    _read_memory(state, store, access_context, query or task, source, k), task, transport
+                    _read_memory(state, store, access_context, search_text, source, k), task, transport
                 )
             )
         except TrustRefusal as exc:

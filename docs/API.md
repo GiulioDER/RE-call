@@ -890,8 +890,9 @@ write receipts, conflict behavior and legacy compatibility.
 ## Task decisions
 
 `recall_task_decisions` is experimental and off by default. An agent calls it once, at the start of a
-task, with the full task text. `query` replaces the task as the search text, and `source` and `k` work
-as in `recall_evidence`.
+task, with the full task text. `query` replaces the task as the search text, and is needed when the task is
+longer than 4,096 characters, the limit on any search text. `source` and `k` work as in
+`recall_evidence`.
 
 RE-call retrieves memory for the task under the ordinary trust gate. It then sends the task, and the
 full text of every source with a citable hit, to one hosted model on OpenRouter, in up to three paid
@@ -919,7 +920,7 @@ The reply is JSON:
 | `unavailable` | No usable answer within 45 seconds, over the call budget, four calls already running, or no source small enough to send. |
 
 A trust gate that cannot establish trust is a tool error, `trust_refusal`, and never an empty answer.
-An empty task is refused as `invalid_arguments`.
+An empty task, or a search text over the limit, is refused as `invalid_arguments`.
 
 Limits to know before turning it on:
 

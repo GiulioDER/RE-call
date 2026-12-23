@@ -2,7 +2,7 @@
 
 The model is always a fake, so no test reaches a network. Most tests replace the retrieval with a
 fixed trusted result and read sources from a small fake store; one runs the real server on a
-certified lite store.
+certified lite store, and one reads a PostgreSQL store while the decision ledger writes.
 """
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 import recall_mcp.server as server
 import recall_mcp.server_task_decisions as tool
+from recall.application.retrieval import MAX_QUERY_CHARS
+from recall.decision_ledger import DecisionLedger
 from recall.security_policy import SourceRule, SourceSecurityPolicy
 from recall.trust_policy import TrustFailureCode, TrustRefusal
 from recall.types import (
@@ -29,6 +31,7 @@ from recall.types import (
 from recall_mcp.auth import SCOPE_READ
 from recall_mcp.settings import bootstrap_settings
 from recall_mcp.tool_surface import ToolSurfaceError
+from tests.conftest import requires_db
 from tests.server_modules import setattr_on_server
 from tests.test_lite_calibration import _write_memos
 from tests.test_lite_mcp import QUESTION, _env, _serve
@@ -123,7 +126,6 @@ class _Tool:
         class Registry(_Registry):
             def get(self, tenant: str) -> Any:
                 store: Any = super().get(tenant)
-                store.read_snapshot = lambda: pin("transaction")
                 store.snapshot = lambda: pin("generation")
                 store.iter_scoped_chunks = rows
                 return store
@@ -217,7 +219,7 @@ def test_whole_source_is_read_in_order(call: _Tool) -> None:
 def test_one_snapshot_covers_the_reads_and_not_the_model(call: _Tool) -> None:
     """red_proofs.toml#task-decisions-reads-unpinned."""
     call()
-    pinned = frozenset({"transaction", "generation"})
+    pinned = frozenset({"generation"})
     assert call.events == [("retrieve", pinned), ("read", pinned), ("model", frozenset())]
 
 
@@ -291,6 +293,32 @@ def test_an_empty_task_is_refused(call: _Tool) -> None:
     with pytest.raises(ToolError, match="task is empty"):
         call(task=" \n", query="q")
     assert call.events == []
+
+
+def test_a_long_task_needs_a_query_and_says_so(call: _Tool) -> None:
+    """red_proofs.toml#task-decisions-long-task-unexplained."""
+    task = "x" * (MAX_QUERY_CHARS + 1)
+    with pytest.raises(ToolError, match="pass a short `query`"):
+        call(task=task)
+    assert call.events == []
+    call(task=task, query="q")
+    assert task in call.model.messages[0]
+
+
+@requires_db
+def test_the_decision_ledger_can_write_during_the_read(make_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#task-decisions-ledger-in-read-only-transaction."""
+    store = make_store(3)
+    store.upsert(CHUNKS, [[1.0, 0.0, 0.0]] * len(CHUNKS))
+
+    def retrieve(*args: object) -> SimpleNamespace:
+        result = _result(("b1", "ok"))
+        assert DecisionLedger(store).record_decision(result, k=10), "the search left no audit row"
+        return SimpleNamespace(result=result, effective_k=10)
+
+    monkeypatch.setattr(tool, "_retrieve_trusted", retrieve)
+    memory = tool._read_memory(_state(_Registry(), _Limiter()), store, None, "q", None, 10)
+    assert [source.text for source in memory.sources] == ["B says first.\n\nB says second."]
 
 
 def test_the_tool_needs_read_scope(call: _Tool) -> None:
