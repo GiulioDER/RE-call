@@ -20781,12 +20781,23 @@ tests = ["tests/test_caller_model_tools.py::test_receipt_sum_fallback_only_forwa
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-mcp-ledger-in-read-only-transaction"
+label = "the retrieval runs in a read-only transaction, so its audit row fails and the source check raises"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_whole_receipt_sum"
+find = "with getattr(store, \"snapshot\", nullcontext)():"
+replace = "with getattr(store, \"read_snapshot\", nullcontext)():"
+tests = ["tests/test_caller_model_tools.py::test_the_receipt_sum_answers_while_the_decision_ledger_writes"]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "receipt-mcp-one-snapshot"
 label = "receipt evidence and the source check can read different corpus views"
 target = "recall_mcp/server_caller_model.py"
 symbol = "_whole_receipt_sum"
-find = "    with read_snapshot(), snapshot():"
-replace = "    with snapshot():"
+find = "with getattr(store, \"snapshot\", nullcontext)():"
+replace = "with nullcontext():"
 tests = ["tests/test_caller_model_tools.py::test_receipt_sum_only_accepts_a_complete_source"]
 recorded = "2026-12-12"
 

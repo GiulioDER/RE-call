@@ -210,9 +210,7 @@ def _whole_receipt_sum(
     state: dict, store: PgVectorStore, access_context: AccessContext | None, query: str, source: str,
 ) -> dict[str, Any]:
     _refresh_lite_evidence(state)
-    read_snapshot = getattr(store, "read_snapshot", nullcontext)
-    snapshot = getattr(store, "snapshot", nullcontext)
-    with read_snapshot(), snapshot():
+    with getattr(store, "snapshot", nullcontext)():
         bundle = _trusted_evidence_bundle(state, store, access_context, query, source, None)
         result = sum_receipt_item_totals(bundle, source=source)
         if result is not None:

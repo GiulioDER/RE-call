@@ -102,18 +102,25 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import psycopg
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 import recall.sqlite_planning as planning
 import recall_mcp.server_caller_model as caller_model
+from recall.calibration_v2 import CalibrationRepository
 from recall.cli import main
+from recall.decision_ledger import SEARCH_DECISION_EVENT
 from recall.evidence import EvidenceBundle, EvidenceItem
+from recall.generation_store import GenerationStore
 from recall_mcp.auth import SCOPE_READ
 from recall_mcp.server import build_server
 from recall_mcp.settings import Settings, bootstrap_settings
 from recall_mcp.tool_surface import ToolSurfaceError
+from tests.conftest import TEST_DSN, requires_db
 from tests.server_modules import setattr_on_server
+from tests.test_calibration_v2 import _CalibrationEmbedder, _labels, _ready, calibration_tenant  # noqa: F401 (the fixture)
+from tests.test_decision_ledger import _audit_rows
 from tests.test_lite_mcp import _env
 from tests.test_mcp_tool_authorization import _ALL_SCOPES, _CALLER, _OTHER, _Limiter, _Registry, _state, _Token
 
@@ -368,7 +375,6 @@ def test_receipt_sum_only_accepts_a_complete_source(tmp_path: Path, monkeypatch)
     class Registry(_Registry):
         def get(self, tenant):
             store = super().get(tenant)
-            store.read_snapshot = lambda: snapshot("transaction")
             store.snapshot = lambda: snapshot("generation")
             store.related_chunks = related
             return store
@@ -386,12 +392,32 @@ def test_receipt_sum_only_accepts_a_complete_source(tmp_path: Path, monkeypatch)
     assert accepted["status"] == "calculated" and accepted["value"] == 5000
     assert accepted["index_generation"] == "gen-1"
     assert [field["chunk_id"] for field in accepted["operands"]] == ["0", "0"]
-    pinned = {"generation", "transaction"}
+    pinned = {"generation"}
     assert events == [("read", _CALLER, "field-0.md", pinned), ("related", "0", "source", 1, pinned)]
     siblings.append(object())
     fallback = call()
     assert fallback["status"] == "fallback" and fallback["reason_code"] == "receipt_ineligible"
     assert "Tea 3000" in fallback["user_message"]
+
+
+@requires_db
+def test_the_receipt_sum_answers_while_the_decision_ledger_writes(calibration_tenant: Any) -> None:  # noqa: F811 (takes the fixture's value)
+    """red_proofs.toml#receipt-mcp-ledger-in-read-only-transaction."""
+    tenant, manager = calibration_tenant
+    embedder = _CalibrationEmbedder()
+    generation = _ready(manager, embedder, b"Tea 3000\nBread 2000\nTOTAL 5000", "v1")
+    repository = CalibrationRepository(TEST_DSN, tenant, actor="pytest")
+    repository.publish(repository.calibrate(generation, _labels(), embedder).calibration_id)
+    manager.promote(generation, unsafe_development=True)
+    state = {"embedder": embedder, "settings": Settings.from_env({"RECALL_DECISION_LEDGER": "1"})}
+    with GenerationStore(TEST_DSN, embedder.dim, tenant=tenant) as store:
+        try:
+            answer = caller_model._whole_receipt_sum(state, store, None, "answer-total", "memo.md")
+        except psycopg.errors.InFailedSqlTransaction as exc:
+            answer = {"status": repr(exc)}
+        recorded = _audit_rows(store, SEARCH_DECISION_EVENT, "answer-total")
+    assert (answer["status"], answer.get("value")) == ("calculated", 5000)
+    assert len(recorded) == 1, "the search left no audit row"
 
 
 def test_receipt_sum_fallback_only_forwards_current_scoped_evidence() -> None:
