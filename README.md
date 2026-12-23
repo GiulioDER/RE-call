@@ -76,14 +76,26 @@ AGPL. A closed source product or a proprietary hosted service needs the
 
 ## Proof
 
-- **Agent Memory Leaderboard, Cycle 2** <!--@ aml/aml_cycle2_official_20261119.json # cycle -->**:** 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank --> in closed-source Multimodal and joint 5th <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.rank --> in open-source Coding
+- **ATM-Bench, personal memory across text, photos and video: first in evidence retrieval.** Recall@10
+  94.05 <!--@ atm/atm_board_20261223.json # recall_at_10.re_call -->, ahead of Memexa at 92.32 <!--@ atm/atm_board_20261223.json # recall_at_10.second_place -->, on the
+  [official board](https://atmbench.github.io/leaderboard.html) as of 2026-12-23. Hindsight scores
+  93.06 <!--@ amb/amb_harness_20261126.json # atm_bench.hindsight --> in the Agent Memory Benchmark's (AMB) own published run of the same test. The setup used hosted models and was
+  tuned on 300 <!--@ atm/atm_board_20261223.json # tuning_questions --> of the 1,013 <!--@ atm/atm_board_20261223.json # question_count --> questions; on the other 713 <!--@ amb/amb_harness_20261126.json # atm_bench.untuned_questions --> it scores
+  93.92 <!--@ amb/amb_harness_20261126.json # atm_bench.re_call_untuned --> against Hindsight's 92.82 <!--@ amb/amb_harness_20261126.json # atm_bench.hindsight_untuned -->. On answer quality it scores 70.85 <!--@ atm/atm_board_20261223.json # qs.re_call -->;
+  the board's best is 81.71 <!--@ atm/atm_board_20261223.json # qs.highest -->.
+- **LegalBench-RAG mini, passages from legal contracts: ahead of Hindsight at AMB's default setting.**
+  Character recall@5 89.50 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.re_call --> against 87.22 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.hindsight_default_names -->, with neutral file names. RE-call's
+  run has an LLM pick the final passages. Hindsight leads on three of the four document sets, and
+  scores 94.97 <!--@ amb/amb_harness_20261126.json # legalbench_rag_mini.hindsight_original_names --> with the original file names, a setting RE-call has not run.
+- **Does memory change what an agent does?** The same agent with the same `CLAUDE.md` repeated known
+  project mistakes in 0.000 <!--@ agent_ab/agent_ab_additive_2026-08-21.json # primary_trap_hit_rate_memory_only.on_mean --> of runs with RE-call and 0.525 <!--@ agent_ab/agent_ab_additive_2026-08-21.json # primary_trap_hit_rate_memory_only.off_mean --> without, over
+  40 <!--@ agent_ab/agent_ab_additive_2026-08-21.json # primary_trap_hit_rate_memory_only.n_pairs --> pairs. The author ran this small test: four mistakes, recommendations rather than
+  working code ([details and limits](docs/EVIDENCE.md)).
+- **Agent Memory Leaderboard, Cycle 2** <!--@ aml/aml_cycle2_official_20261119.json # cycle --> (289 <!--@ aml/aml_cycle2_official_20261119.json # track_entries_total --> entries across all tracks)**:** 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank --> of 10 <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.entries --> in closed-source Multimodal,
+  joint 5th <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.rank --> of 20 <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.entries --> in open-source Coding, and 22nd <!--@ aml/aml_cycle2_official_20261119.json # textual_open_source.rank --> of 89 <!--@ aml/aml_cycle2_official_20261119.json # textual_open_source.entries --> in open-source Textual
+  (59.11 <!--@ aml/aml_cycle2_official_20261119.json # textual_open_source.overall -->; first place 61.22 <!--@ aml/aml_cycle2_official_20261119.json # textual_open_source.first_place_overall -->)
   ([results](https://agentmemoryleaderboard.ai/results/cycle-2/), PostgreSQL service build).
-- **ATM-Bench:** Recall@10 94.05 <!--@ citation-pending: the vision re-rank row merged into the ATM-Bench board in atmbench/atmbench.github.io#15; evidence in that repository and the amb-results-20261125 release, not in results/ -->, highest on the
-  [official board](https://atmbench.github.io/leaderboard.html). Run through AMB's harness, it beats Hindsight's 93.06 <!--@ citation-pending: Hindsight's hindsight-kb run as AMB publishes it, reproduced in the amb-results-20261125 release README -->.
-  Benchmark-tuned on part of the questions; the board notes this.
-- **LegalBench-RAG mini, run through AMB's harness:** character recall@5 89.50 <!--@ citation-pending: RE-call's run in the amb-results-20261126-legalbench release, submitted to AMB in vectorize-io/agent-memory-benchmark#98 -->, above Hindsight's 87.22 <!--@ citation-pending: Hindsight's hindsight-no-filenames run as AMB publishes it -->
-  at AMB's default (neutral file names). Hindsight with the original file names scores 94.97 <!--@ citation-pending: Hindsight's hindsight-filenames run as AMB publishes it; not AMB's default setting -->.
-- **Submitted to AMB, not yet added:** both AMB harness results are in [vectorize-io/agent-memory-benchmark#98](https://github.com/vectorize-io/agent-memory-benchmark/issues/98),
+- **Submitted to AMB, not yet added:** both AMB harness results are in [hindsightai/agent-memory-benchmark#98](https://github.com/hindsightai/agent-memory-benchmark/issues/98),
   open since November with no reply. Result files and a rescoring script: [ATM-Bench](https://github.com/GiulioDER/RE-call/releases/tag/amb-results-20261125),
   [LegalBench-RAG](https://github.com/GiulioDER/RE-call/releases/tag/amb-results-20261126-legalbench).
 

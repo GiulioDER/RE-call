@@ -141,11 +141,18 @@ the harness also surfaced that the run depended on a `recall` field, `max_dense_
 never existed on `master`, which is the sharpest available evidence that a frozen script is not by
 itself a reproduction pointer.
 
+### ATM-Bench board and AMB harness results
+
+| artifact | backs |
+|---|---|
+| `atm/atm_board_20261223.json` | the README's and scorecard's ATM-Bench placing: **1st** on Recall@10 (94.05) among the board's 21 non-oracle rows, second place 92.32, and the QS values. RE-call's rows and the leading rows, copied from the board on 2026-12-23 with the board's commit |
+| `amb/amb_harness_20261126.json` | RE-call's ATM-Bench and LegalBench-RAG mini scores through AMB's harness, copied from the two public releases that rescore them, beside Hindsight's scores from AMB's own manifest |
+
 ### AML Cycle 2: the official placings, copied from the leaderboard
 
 | artifact | backs |
 |---|---|
-| `aml/aml_cycle2_official_20261119.json` | the README's Agent Memory Leaderboard line: **4th** on the closed-source Multimodal board and **joint 5th** (three rows share the rank) on the open-source Coding board, Cycle 2. A copy of RE-call's two rows from AML's public data file, released 2026-11-19, with its URL and the SHA-256 of the file as retrieved on 2026-12-04. It records the organisers' ranks and Overall scores (41.76 and 59.67), not a RE-call measurement, so nothing here can be regenerated; a reader re-checks it against the URL. |
+| `aml/aml_cycle2_official_20261119.json` | the README's Agent Memory Leaderboard line: **4th** of 10 on the closed-source Multimodal board, **joint 5th** of 20 (three rows share the rank) on the open-source Coding board and **22nd** of 89 on the open-source Textual board, Cycle 2, out of 289 entries. A copy of RE-call's three rows from AML's public data file, released 2026-11-19, with its URL and the SHA-256 of the file as retrieved on 2026-12-04. It records the organisers' ranks and Overall scores (41.76, 59.67 and 59.11), the board sizes and the first-place Textual score, not a RE-call measurement, so nothing here can be regenerated; a reader re-checks it against the URL. |
 
 ### Claude Code's auto memory load limit, copied from its documentation
 

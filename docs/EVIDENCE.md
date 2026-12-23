@@ -12,11 +12,16 @@ Can it prefer a declared correction? What does it do when the notes leave a ques
 [Lite](LITE.md) describes the shipped setup, and [the trust limits](PRODUCTION.md#what-this-does-not-do)
 describe the boundaries that matter in use.
 
-The [benchmark scorecard](BENCHMARKS.md) records each setup and metric. In particular,
-[agent-memory-bench `official-003`](BENCHMARKS.md#agent-memory-bench) measured coding-task execution
-with Claude Code, one model and a fixed, bulk-ingested corpus. It observed a tie with bare.
-Writing or correcting memory between sessions was outside the harness. A product trial measures
-that workflow, and the coding-task result remains the result of that run.
+The [benchmark scorecard](BENCHMARKS.md) records each setup and metric. For what memory changes in an
+agent's behavior, see the [paired agent test](../results/RESULTS.md): the same agent and the same
+`CLAUDE.md`, with and without RE-call. On four known project mistakes whose warning was only in
+memory, the agent repeated the mistake in 0.000 <!--@ agent_ab/agent_ab_additive_2026-08-21.json#primary_trap_hit_rate_memory_only.on_mean -->
+of runs with RE-call and 0.525 <!--@ agent_ab/agent_ab_additive_2026-08-21.json#primary_trap_hit_rate_memory_only.off_mean -->
+without, over 40 <!--@ agent_ab/agent_ab_additive_2026-08-21.json#primary_trap_hit_rate_memory_only.n_pairs --> pairs.
+Where `CLAUDE.md` already held the warning, both scored the same.
+
+That test is narrow. The author wrote and ran it, and its tasks asked for a recommendation, not for
+working code. A trial on your own project is the way to measure the effect on your coding tasks.
 
 Each experiment below measured a particular release, corpus and pipeline. Start with its linked
 record when comparing results or choosing a deployment configuration. For current behavior,
