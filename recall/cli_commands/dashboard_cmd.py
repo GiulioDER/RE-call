@@ -204,6 +204,7 @@ def _database(dsn_file: str, *, explicit_dsn: str | None = None) -> DashboardDB 
     general serving credential for those reads.
     """
     from recall.dashboard.db import DashboardDB
+    from recall.dsn_security import require_secure_dsn
     from recall.lite import is_lite_dsn
 
     if not dsn_file:
@@ -230,6 +231,12 @@ def _database(dsn_file: str, *, explicit_dsn: str | None = None) -> DashboardDB 
     if not dsn:
         print(f"recall dashboard: --db-dsn-file {path} is empty", file=sys.stderr)
         raise SystemExit(2)
+    if not is_lite_dsn(dsn):
+        try:
+            require_secure_dsn(dsn)
+        except PermissionError as exc:
+            print(f"recall dashboard: --db-dsn-file {path} is refused: {exc}", file=sys.stderr)
+            raise SystemExit(2) from exc
     return DashboardDB(dsn)
 
 

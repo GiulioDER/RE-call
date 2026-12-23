@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 EXPECT_VALUES = ("assertion", "did-not-raise")
 KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+CITATION = re.compile(r"red_proofs\.toml#([a-z0-9]+(?:-[a-z0-9]+)*)(?![a-z0-9-])")
 DEFAULT_TIMEOUT_SECONDS = 240
 
 _REQUIRED = {
@@ -222,6 +223,17 @@ def order_problems(rows: list[Row]) -> list[str]:
             problems.append(f"{row.id}: out of id order, after {previous}; move the row to its sorted place")
         previous = max(previous, row.id)
     return problems
+
+
+def citation_problems(rows: list[Row], root: Path) -> list[str]:
+    """Test files that cite a row the ledger does not hold. A family (`#row-*`, `#row-...`) is not checked."""
+    ids = {row.id for row in rows}
+    return [
+        f"{path.relative_to(root).as_posix()}: cites red_proofs.toml#{cited}, which is no row of the ledger"
+        for path in sorted([*root.glob("tests/**/*.py"), *root.glob("integrations/*/tests/**/*.py")])
+        for cited in dict.fromkeys(CITATION.findall(path.read_text(encoding="utf-8", errors="replace")))
+        if cited not in ids
+    ]
 
 
 def validate(rows: list[Row], root: Path) -> list[str]:

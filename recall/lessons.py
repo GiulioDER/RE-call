@@ -124,19 +124,24 @@ def _pairs(raw: Mapping[str, Any], key: str) -> tuple[tuple[str, str], ...]:
     return tuple(sorted({(k.strip(), v.strip()) for k, v in value.items()}))
 
 
-def _has_dimension_conflict(pairs: tuple[tuple[str, str], ...], field: str, *, indexed: bool) -> bool:
-    conflict = next((name for (previous, _), (name, _) in pairwise(pairs) if previous == name), None)
-    if conflict is not None and not indexed:
-        raise _DimensionConflictError(f"claim.{field} has conflicting values for {conflict!r}")
-    return conflict is not None
-
-
 def _nfc(value: Any) -> Any:
     return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
 
 
-def _nfc_pairs(pairs: tuple[tuple[str, str], ...]) -> set[tuple[str, str]]:
+def _nfc_pairs(pairs: Iterable[tuple[str, str]]) -> set[tuple[str, str]]:
     return {(_nfc(name), _nfc(value)) for name, value in pairs}
+
+
+def _conflicting_name(pairs: Iterable[tuple[str, str]]) -> str | None:
+    return next((name for (previous, _), (name, _) in pairwise(sorted(pairs)) if previous == name), None)
+
+
+def _has_dimension_conflict(pairs: tuple[tuple[str, str], ...], field: str, *, indexed: bool) -> bool:
+    conflict = _conflicting_name(pairs)
+    refused = conflict or _conflicting_name(_nfc_pairs(pairs))
+    if refused is not None and not indexed:
+        raise _DimensionConflictError(f"claim.{field} has conflicting values for {refused!r}")
+    return conflict is not None
 
 
 def _names(raw: Mapping[str, Any], key: str) -> tuple[str, ...]:
@@ -456,11 +461,13 @@ def rule_statuses(records: Mapping[str, ClaimRecord], k: int) -> dict[str, tuple
 
 
 def _in_scope(rule_scope: tuple[tuple[str, str], ...], scope: Mapping[str, str]) -> bool:
-    return all(name in scope and (value == ANY or scope[name] == value) for name, value in rule_scope)
+    task = _nfc_pairs(scope.items())
+    names = {name for name, _ in task}
+    return all(name in names if value == ANY else (name, value) in task for name, value in _nfc_pairs(rule_scope))
 
 
 def _shares_instance(instance: tuple[tuple[str, str], ...], task_instance: Mapping[str, str]) -> bool:
-    return any(task_instance.get(name) == value for name, value in instance)
+    return not _nfc_pairs(instance).isdisjoint(_nfc_pairs(task_instance.items()))
 
 
 def task_lessons(

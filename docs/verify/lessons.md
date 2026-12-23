@@ -40,6 +40,9 @@ The walk's report lists each block it ran with its exit code, and prints a faili
   name or value when an observation's `instance` is held against a rule's `scope`. A `value` mapping
   with two keys that are spellings of one name agrees only with a mapping that has the same keys as
   written; its values follow the same rule.
+- A task's `scope` and `instance` match a rule's `scope` and an observation's `instance` in any
+  Unicode spelling. A new claim whose `scope` or `instance` gives one name two values under two
+  spellings is refused; a `value` mapping is not checked for this.
 - A memo with a malformed claim is not an error at read time; it is in no block, the same as a
   memo with no claim.
 - Revision through the fact ledger needs no code here: a rule written with a `fact` and

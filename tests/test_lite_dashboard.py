@@ -305,6 +305,36 @@ def test_dashboard_cli_honors_the_selected_lite_store(tmp_path: Path, monkeypatc
     assert started[1].reports_tenants == ("environment",)
 
 
+@pytest.mark.parametrize(("host", "refused"), [("db.example.invalid", True), ("127.0.0.1", False)])
+def test_dashboard_cli_refuses_published_credentials_for_a_remote_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], host: str, refused: bool,
+) -> None:
+    """red_proofs.toml#dashboard-dsn-file-refuses-published-credentials"""
+    from recall.cli import main
+    from recall.dashboard import server
+
+    class _Started(Exception):
+        pass
+
+    def serve(_app: object) -> None:
+        raise _Started
+
+    monkeypatch.setattr(server, "serve", serve)
+    monkeypatch.delenv("RECALL_ALLOW_INSECURE_DSN", raising=False)
+    dsn_file = tmp_path / "dashboard.dsn"
+    dsn_file.write_text(f"postgresql://recall:recall@{host}:5432/recall", encoding="utf-8")
+    outcome: BaseException | None = None
+    try:
+        main(["dashboard", "--root", str(tmp_path), "--db-dsn-file", str(dsn_file), "--tenants", "", "--no-browser"])
+    except (SystemExit, _Started) as error:
+        outcome = error
+
+    assert (isinstance(outcome, SystemExit) and outcome.code == 2) is refused
+    err = capsys.readouterr().err
+    assert ("--db-dsn-file" in err) is refused
+    assert "recall:recall@" not in err
+
+
 def test_dashboard_cli_refuses_a_non_utf8_dsn_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:

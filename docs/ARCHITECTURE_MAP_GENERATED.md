@@ -600,7 +600,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.calibration_admin_cmd` | 3 | 132 |
 | `recall.cli_commands.calibration_cmd` | 14 | 317 |
 | `recall.cli_commands.calibration_reports_cmd` | 10 | 206 |
-| `recall.cli_commands.dashboard_cmd` | 4 | 304 |
+| `recall.cli_commands.dashboard_cmd` | 5 | 304 |
 | `recall.cli_commands.demo_code` | 6 | 227 |
 | `recall.cli_commands.doctor_cmd` | 1 | 298 |
 | `recall.cli_commands.erasure` | 13 | 234 |
