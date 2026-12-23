@@ -45,7 +45,7 @@ from recall.store import (
     resolve_supersession_graph,
     supersession_rows_sql,
 )
-from recall.supersession import SupersessionRecord
+from recall.supersession_hold import HeldSupersession, pg_with_held_claims
 from recall.supersession_records import pg_record_revision, pg_records
 from recall.support import COVERAGE_EVENT, latest_calibration_event
 from recall.types import Chunk
@@ -324,7 +324,7 @@ class GenerationStore(GenerationReader):
             graph: SupersessionGraph = cached[1]
             return graph.copy()
 
-        def _scan(conn: psycopg.Connection) -> tuple[list[Any], list[SupersessionRecord]]:
+        def _scan(conn: psycopg.Connection) -> SupersessionGraph:
             rows = conn.execute(
                 supersession_rows_sql(
                     self._table,
@@ -333,12 +333,16 @@ class GenerationStore(GenerationReader):
                 ),
                 (self._tenant, generation_id),
             ).fetchall()
-            return rows, pg_records(conn, self._tenant, self.record_scope)
+            return pg_with_held_claims(
+                conn,
+                resolve_supersession_graph(rows, pg_records(conn, self._tenant, self.record_scope), self._tenant),
+                self._table, source_column=self._SOURCE_COL,
+                scope="tenant_id = %s AND generation_id = %s", params=(self._tenant, generation_id),
+            )
 
-        rows, records = self._with_retry(_scan)
+        graph = self._with_retry(_scan)
         self._supersession_scans += 1
         METRICS.increment("recall_supersession_scans_total")
-        graph = resolve_supersession_graph(rows, records, self._tenant)
         self._supersession_cache = (identity, graph)
         return graph.copy()
 
@@ -477,6 +481,18 @@ class GenerationStore(GenerationReader):
         self, sources: list[str], chunks: list[Chunk], embeddings: list[list[float]]
     ) -> int:
         raise ImmutableGenerationError("active generations are read only")
+
+    def held_supersessions(self) -> list[HeldSupersession]:
+        """The declarations held in the active and READY generations."""
+        from recall.generation_validation import GenerationApprovals
+
+        return GenerationApprovals(self._dsn, self._tenant).held_supersessions()
+
+    def approve_supersession(self, claim: HeldSupersession, *, approved_by: str) -> None:
+        """Approve `claim` in every generation that holds it."""
+        from recall.generation_validation import GenerationApprovals
+
+        GenerationApprovals(self._dsn, self._tenant, actor=approved_by).approve_supersession(claim)
 
     def delete_sources(
         self, sources: list[str], *, withdraw: bool = False,

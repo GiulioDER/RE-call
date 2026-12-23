@@ -30,6 +30,9 @@ class _Store:
 
     tenant = "reader"
 
+    def held_supersessions(self) -> list[Any]:
+        return []
+
 
 def _store() -> Any:
     return _Store()
@@ -224,6 +227,27 @@ def test_the_receipt_counts_ambiguous_references(
         " 2 supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant."
     )
     assert result.ambiguous_references == found
+
+
+def test_a_failed_approval_check_does_not_fail_a_committed_index(
+    root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#supersession-hold-receipt-fails-a-committed-index"""
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store: [])
+
+    def broken(self: object) -> list[Any]:
+        raise RuntimeError("the store went away")
+
+    monkeypatch.setattr(_Store, "held_supersessions", broken)
+    result = failure = None
+    try:
+        result = _index_memory_unlocked(
+            _store(), HashingEmbedder(dim=8), str(root / "notes"), env={"RECALL_INDEX_ROOT": str(root)},
+        )
+    except RuntimeError as exc:
+        failure = exc
+    assert failure is None and result is not None, "an index that committed was reported as failed"
+    assert " Supersedes references were not checked (RuntimeError)." in result.message
 
 
 def test_a_malformed_budget_and_a_failed_walk_are_refused(root: Path) -> None:

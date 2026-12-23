@@ -70,6 +70,7 @@ from recall_mcp.server_common import (
     _runtime_settings_for,
     _tool_error_for_trust_refusal,
     _trust_policy_for,
+    shows_form,
 )
 
 
@@ -897,11 +898,7 @@ def _register_decide_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 "Append --store <database-file> and --memory <memo-root> if your terminal uses different defaults."
             ),
         }
-        capabilities = ctx.client_capabilities
-        elicitation = capabilities.elicitation if capabilities is not None else None
-        if elicitation is None or (
-            getattr(elicitation, "form", None) is None and getattr(elicitation, "url", None) is not None
-        ):
+        if not shows_form(ctx):
             return json.dumps({"decision": "not_asked", "reason": "this client shows no form dialog", **commands})
         answer = await ctx.elicit(
             f"Does {found.replacing} replace {found.stale}?\n\nolder: {found.stale_quote}\n"

@@ -12,11 +12,13 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from recall.dependency_invalidation import build_dependency_projection, write_dependency_projection, dependency_key
+from recall.frontmatter import SUPERSEDES, SUPERSEDES_HELD_KEY
 from recall.generation_lifecycle import (
     REBUILD_GRAPH,
     VALIDATE,
     GenerationState,
 )
+from recall.generation_repository import GenerationRepository
 from recall.generation_types import (
     GenerationError,
     GenerationRecord,
@@ -36,23 +38,36 @@ from recall.index_graph import (
     semantic_graph_marker as _semantic_graph_marker,
     write_semantic_graph,
 )
+from recall.supersession_hold import (
+    HeldSupersession,
+    SupersessionStanding,
+    held_claims,
+    hold_unapproved,
+    pg_approve,
+    standing_of,
+)
 from recall.supersession_records import pg_records
 from recall.supersession import resolve_supersession_graph, supersession_rows_sql
 from recall.types import Chunk
+from recall.uploads import in_upload_staging
 from recall.generation_types import _StepPrecondition, _failure
 
 
 class GenerationValidationMixin:
     if TYPE_CHECKING:
         tenant_id: str
+        actor: str
 
         def _connect(self) -> AbstractContextManager[psycopg.Connection]: ...
+
+        def _lock_tenant_state(self, conn: psycopg.Connection) -> tuple[Any, ...] | None: ...
+
+        @staticmethod
+        def _source_lock(conn: psycopg.Connection, tenant_id: str, source_uri: str) -> None: ...
 
         def _require_generation(
             self, conn: psycopg.Connection, generation_id: str, *, lock: bool = False
         ) -> GenerationRecord: ...
-
-        def _generation_chunks(self, conn: psycopg.Connection, generation_id: str) -> list[Chunk]: ...
 
         def _audit(
             self,
@@ -66,6 +81,23 @@ class GenerationValidationMixin:
         ) -> str: ...
 
         def fail(self, generation_id: str, reason: str) -> None: ...
+
+    def _generation_chunks(self, conn: psycopg.Connection, generation_id: str) -> list[Chunk]:
+        """Every chunk of one generation, in chunk-id order, as the graph builders read them.
+
+        One read for the build's graph step, validation and a graph rebuild: validation compares
+        its graph's fingerprint with the build's, so two copies of this read that decoded rows
+        differently would fail validation for nothing (CCA CODE-016).
+        """
+        rows = conn.execute(
+            "SELECT chunk_id, source_uri, text, metadata FROM recall_chunks_v1 "
+            "WHERE tenant_id = %s AND generation_id = %s ORDER BY chunk_id",
+            (self.tenant_id, generation_id),
+        ).fetchall()
+        return [
+            Chunk(str(row[0]), str(row[1]), str(row[2]), row[3] if isinstance(row[3], dict) else {})
+            for row in rows
+        ]
 
     def _persist_dependency_projection(
         self, conn: psycopg.Connection, generation_id: str,
@@ -257,6 +289,79 @@ class GenerationValidationMixin:
                 pass
             raise
 
+    def _hold_staged_supersession(self, generation_id: str) -> None:
+        """Hold what the uploads of this build declare and no person approved
+        (`recall.supersession_hold`), for rows built from text and rows reused alike.
+
+        A build has no write channel, so the upload path decides, and what is in effect already is
+        read from the active and READY generations. The tenant lock orders this with an approval:
+        one that commits first is read here, one that commits after finds these rows held and
+        approves them.
+        """
+        with self._connect() as conn, conn.transaction():
+            self._lock_tenant_state(conn)
+            staged = [
+                (str(chunk_id), str(source), metadata)
+                for chunk_id, source, metadata in conn.execute(
+                    "SELECT chunk_id, source_uri, metadata FROM recall_chunks_v1 "
+                    "WHERE tenant_id = %s AND generation_id = %s "
+                    f"AND (metadata ? '{SUPERSEDES}' OR metadata ? '{SUPERSEDES_HELD_KEY}')",
+                    (self.tenant_id, generation_id),
+                ).fetchall()
+                if in_upload_staging(str(source), self.tenant_id)
+            ]
+            if not staged:
+                return
+            sources = sorted({source for _chunk_id, source, _metadata in staged})
+            rows = conn.execute(
+                "SELECT c.source_uri, c.metadata FROM recall_chunks_v1 AS c "
+                "JOIN recall_generations AS g "
+                "  ON g.tenant_id = c.tenant_id AND g.generation_id = c.generation_id "
+                "WHERE c.tenant_id = %s AND g.state IN ('active', 'ready') AND c.source_uri = ANY(%s)",
+                (self.tenant_id, sources),
+            ).fetchall()
+            absent = sorted(set(sources) - {str(source) for source, _metadata in rows})
+            standing = standing_of(rows, pg_records(conn, self.tenant_id, "recall_chunks_v1", absent))
+            for chunk_id, source, metadata in staged:
+                before = dict(metadata)
+                hold_unapproved(metadata, standing.get(source, SupersessionStanding()), hold_new=True)
+                if metadata != before:
+                    conn.execute(
+                        "UPDATE recall_chunks_v1 SET metadata = %s "
+                        "WHERE tenant_id = %s AND generation_id = %s AND chunk_id = %s",
+                        (Jsonb(metadata), self.tenant_id, generation_id, chunk_id),
+                    )
+
+    def held_supersessions(self) -> list[HeldSupersession]:
+        """The declarations held in the active generation, and in a READY one an upload has built
+        and nobody has promoted yet, which is where a new upload's declaration waits first."""
+        with self._connect() as conn:
+            return held_claims(conn.execute(
+                "SELECT c.source_uri, c.metadata FROM recall_chunks_v1 AS c "
+                "JOIN recall_generations AS g "
+                "  ON g.tenant_id = c.tenant_id AND g.generation_id = c.generation_id "
+                f"WHERE c.tenant_id = %s AND g.state IN ('active', 'ready') AND c.metadata ? '{SUPERSEDES_HELD_KEY}'",
+                (self.tenant_id,),
+            ).fetchall())
+
+    def approve_supersession(self, claim: HeldSupersession) -> None:
+        """Put a held declaration into effect in every generation that holds it as shown, then
+        rebuild the semantic graph of each one that is or can be served."""
+        with self._connect() as conn, conn.transaction():
+            self._source_lock(conn, self.tenant_id, claim.source)
+            self._lock_tenant_state(conn)
+            changed = pg_approve(
+                conn, claim, tenant=self.tenant_id, table="recall_chunks_v1",
+                id_columns=("generation_id", "chunk_id"), source_column="source_uri", approved_by=self.actor,
+            )
+            generations = [str(row[0]) for row in conn.execute(
+                "SELECT generation_id FROM recall_generations WHERE tenant_id = %s "
+                "AND generation_id = ANY(%s) AND state IN ('active', 'ready') ORDER BY generation_id",
+                (self.tenant_id, sorted({str(generation_id) for generation_id, _chunk_id in changed})),
+            ).fetchall()]
+        for generation_id in generations:
+            self.rebuild_graph(generation_id)
+
     def rebuild_graph(self, generation_id: str) -> GraphReadiness:
         """Build only the deterministic semantic graph for an existing v1 generation."""
         with self._connect() as conn, conn.transaction():
@@ -312,3 +417,8 @@ class GenerationValidationMixin:
                 payload=summary["semantic_graph"],
             )
             return graph.readiness()
+
+
+class GenerationApprovals(GenerationRepository, GenerationValidationMixin):
+    """What `GenerationStore` needs to list and approve held supersession, without the build and
+    promotion engines of `GenerationManager`, which import the store."""

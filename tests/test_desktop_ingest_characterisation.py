@@ -50,6 +50,9 @@ class _Manager:
     def validate(self, generation_id: str) -> None:
         self.events.append(f"validate {generation_id}")
 
+    def held_supersessions(self) -> list[Any]:
+        return []
+
     def superseded_ready_generations(self, keep: str, **_kwargs: Any) -> list[str]:
         return ["gen-old"]
 

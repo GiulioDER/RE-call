@@ -70,6 +70,7 @@ from recall.application.models import (
     SearchHit,
     SearchResult,
 )
+from recall.application.response_shaping import HELD_SUPERSESSION_NOTE, _held_supersessions
 from recall.application.response_shaping import (  # re-exported: moved verbatim, same objects
     HISTORICAL_RECORD_NOTE as HISTORICAL_RECORD_NOTE,
     OUT_OF_SCOPE_ADVICE as OUT_OF_SCOPE_ADVICE,
@@ -551,6 +552,8 @@ def _search_advice_and_evidence(
     """The advice, the citable evidence, the answer check and the historical candidates."""
     evidence_enabled = run.evidence_enabled
     advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
+    if _held_supersessions(result.hits):
+        advice += HELD_SUPERSESSION_NOTE
     evidence = (
         _search_evidence(result, run.limit)
         if evidence_enabled and compact is None else None
@@ -611,6 +614,7 @@ def _search_result(
         query=query,
         decision_state=result.decision_state
         or decision_state_for(result.hits, gap_warning=result.gap_warning),
+        held_supersessions=_held_supersessions(result.hits),
         abstained=result.abstained,
         reason=result.reason,
         calibrated=result.calibrated,
@@ -887,6 +891,7 @@ def _evidence_result(
         decision_state=bundle.decision_state,
         decision=bundle.decision,
         reason_code=bundle.reason_code,
+        held_supersessions=_held_supersessions(result.hits),
         calibrated=bundle.calibrated,
         query_support=bundle.query_support,
         calibration_coverage=bundle.calibration_coverage,
@@ -979,6 +984,8 @@ def evidence_memory(
     prompt = render_evidence_prompt(bundle)
     items = [_evidence_item_model(item, related_ids) for item in bundle.items]
     advice = _evidence_advice(bundle) + ELIGIBILITY_NOTE
+    if _held_supersessions(result.hits):
+        advice += HELD_SUPERSESSION_NOTE
     check = answer_check(bundle.decision == "answer", bundle.query_support, bundle.calibration_coverage)
     if check == "unconfirmed":
         advice += UNCONFIRMED_ADVICE

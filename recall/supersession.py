@@ -207,6 +207,9 @@ class SupersessionGraph:
     #: one more reference the same way (`recall_resolve_reference`). Read-only; None for a graph
     #: built from parts.
     references: ReferenceIndex | None = field(default=None, compare=False, repr=False)
+    #: older file -> the files whose claim to supersede it waits for a person's approval
+    #: (`recall.supersession_hold`). They retire nothing; a reader shows them beside the hit.
+    held: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def from_parts(
@@ -249,6 +252,7 @@ class SupersessionGraph:
             self.collided,
             dict(self.ambiguous_claims),
             self.references,
+            dict(self.held),
         )
 
     def successor(
@@ -307,6 +311,7 @@ def as_supersession_graph(
             value.collided,
             value.ambiguous_claims,
             value.references,
+            value.held,
         )
     return SupersessionGraph.from_parts(value, unresolved, candidates)
 

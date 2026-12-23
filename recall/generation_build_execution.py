@@ -541,6 +541,7 @@ class GenerationBuildExecutionMixin(GenerationSourceBuildMixin, GenerationValida
         grouped_passages: bool,
     ) -> BuildStats:
         """Build the semantic graph, record the summary as VALIDATING, and refresh statistics."""
+        self._hold_staged_supersession(generation_id)
         run.report(run.total_objects, "building semantic graph")
         semantic_graph, dependency_marker = self._build_semantic_graph(generation_id, pipeline)
         summary = {

@@ -722,10 +722,19 @@ class AssistantMemos(MemoFolder):
                 named[name] = (file, found[file][0])
         return named
 
+    def _held(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """The unapproved supersession claims, by memo id; no key when there is none."""
+        held = payload.get("held_supersessions") or []
+        return {"held_supersessions": [
+            {"memo_id": self.memo_id(claim["source"]), "supersedes": self.memo_id(claim["supersedes"])}
+            for claim in held
+        ]} if held else {}
+
     def render_search(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         """`recall_search`'s answer in the compact view."""
         return {
             **{k: payload.get(k) for k in SEARCH_FIELDS},
+            **self._held(payload),
             "hits": [
                 {
                     "memo_id": self.memo_id(h["source"]),
@@ -747,6 +756,7 @@ class AssistantMemos(MemoFolder):
         prompts, which repeat the items inside a delimiter."""
         return {
             **{k: payload.get(k) for k in EVIDENCE_FIELDS},
+            **self._held(payload),
             "items": [
                 {
                     "chunk_id": i["chunk_id"],

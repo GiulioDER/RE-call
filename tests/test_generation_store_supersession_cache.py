@@ -28,6 +28,7 @@ class _Connection:
         self.rows = rows
         self.calls = 0
         self.record_reads = 0
+        self.held_scans = 0
 
     def execute(self, query, _params):
         if "recall_supersession_revisions" in query:
@@ -35,6 +36,9 @@ class _Connection:
         if "recall_audit_events" in query:
             self.record_reads += 1
             return _Result([(0,)] if "count(*)" in query else [])
+        if "supersedes_held" in query:
+            self.held_scans += 1
+            return _Result([])
         self.calls += 1
         return _Result(self.rows)
 
@@ -79,6 +83,9 @@ def test_generation_store_caches_supersession_scan_per_generation() -> None:
     FIX-004 (2026-10-26) replaces that history count with a bounded revision lookup. The stub
     now recognizes this deliberately changed query contract; the scan assertions remain intact.
     A cache-hit comparison mutation supplies the new fixture's required RED/GREEN receipt.
+
+    The references that wait for a person are one more scan of the same rows, cached with the rest:
+    ``red_proofs.toml#supersession-hold-scanned-on-every-request``.
     """
     connection = _Connection([("old.md", "new.md", None)])
     store = _Store(connection)
@@ -87,6 +94,7 @@ def test_generation_store_caches_supersession_scan_per_generation() -> None:
     second = store.supersession_all()
 
     assert first == second
+    assert connection.held_scans == 1, "the waiting references were scanned again on a cached read"
     assert connection.calls == 1
     assert store._supersession_scans == 1
 

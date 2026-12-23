@@ -50,6 +50,7 @@ from recall.lite.store_calibration import (  # noqa: F401  # re-exported: public
     LiteCalibrationMixin,
 )
 from recall.lite.store_chunks import LiteChunkReadsMixin, _parse_time
+from recall.frontmatter import SUPERSEDES_HELD_KEY
 from recall.lite.store_mutations import LiteChunkMutationsMixin, _bound_text as _bound_text, _now, _supersession_rows
 from recall.lite.store_query import (
     ENGLISH_STOP_WORDS as ENGLISH_STOP_WORDS,
@@ -77,6 +78,7 @@ from recall.supersession import (
     SupersessionGraph,
     resolve_supersession_graph,
 )
+from recall.supersession_hold import with_held_claims
 from recall.supersession_records import (
     sqlite_records,
 )
@@ -956,7 +958,11 @@ class LiteStore(
             # keys the records too.
             with self._lock:
                 records = sqlite_records(self._conn, self._table)
-            cached = (matrix.version, resolve_supersession_graph(rows, records, self._tenant))
+            graph = with_held_claims(
+                resolve_supersession_graph(rows, records, self._tenant),
+                [(row.metadata.get("file"), row.source, row.metadata.get(SUPERSEDES_HELD_KEY)) for row in matrix.rows],
+            )
+            cached = (matrix.version, graph)
             self._supersession_cache = cached
         return cached[1].copy()
 

@@ -18,6 +18,13 @@ from recall.lite.store_schema import _FREE_PAGES_ZEROED, _LAST_SOURCE_DELETION
 from recall.lite.store_sources import FORGOTTEN_EVENT, RESTORED_EVENT
 from recall.observability import get_logger
 from recall.supersession import chunk_supersedes_targets
+from recall.supersession_hold import (
+    APPROVED_EVENT,
+    HeldSupersession,
+    SupersessionNotHeld,
+    approval_payload,
+    approve_in,
+)
 from recall.supersession_records import sqlite_record_removals
 from recall.types import Chunk
 
@@ -82,6 +89,7 @@ class LiteChunkMutationsMixin:
         def _check_batch(self, chunks: Sequence[Chunk], embeddings: Sequence[Sequence[float]]) -> None: ...
         def _bump(self) -> None: ...
         def forgotten_sources(self, sources: Sequence[str]) -> set[str]: ...
+        def rebuild_semantic_graph(self) -> object: ...
         def append_audit_event(
             self,
             event_type: str,
@@ -254,6 +262,30 @@ class LiteChunkMutationsMixin:
                     (_LAST_SOURCE_DELETION,),
                 )
         return int(removed)
+
+    def approve_supersession(self, claim: HeldSupersession, *, approved_by: str) -> None:
+        """`PgVectorStore.approve_supersession` on the lite file, its semantic graph rebuilt."""
+        with self._write():
+            changed = 0
+            for rowid, raw in self._conn.execute(
+                "SELECT rowid, metadata FROM chunks WHERE source = ?", (claim.source,)
+            ).fetchall():
+                metadata = json.loads(raw)
+                if approve_in(metadata, claim):
+                    self._conn.execute(
+                        "UPDATE chunks SET metadata = ? WHERE rowid = ?", (json.dumps(metadata), rowid)
+                    )
+                    changed += 1
+            if not changed:
+                raise SupersessionNotHeld(claim)
+            self._conn.execute(
+                "INSERT INTO audit_events (event_id, event_type, actor, generation_id, source_uri, payload, created_at) "
+                "VALUES (?, ?, ?, NULL, ?, ?, ?)",
+                (f"evt_{uuid.uuid4().hex}", APPROVED_EVENT, approved_by, claim.source,
+                 json.dumps(approval_payload(claim, approved_by, self._table)), _now()),
+            )
+            self._bump()
+        self.rebuild_semantic_graph()
 
     def restore_forgotten(self, sources: Sequence[str]) -> None:
         """Clear the forgotten mark of `sources`: a person indexed each file by name."""

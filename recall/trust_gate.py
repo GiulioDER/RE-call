@@ -313,6 +313,8 @@ def _judge_hit(
         windows=windows,
         key=key,
     )
+    if key is not None and (claimants := resolved.held.get(key)):
+        validity = replace(validity, held_superseded_by=claimants)
     meta = hit.chunk.metadata
     authority: Authority = "unknown"
     dependencies: tuple[str, ...] = ()

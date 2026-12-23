@@ -10,9 +10,11 @@ from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from recall.chunk_records import FORGET_SOURCE_ALIASES, PRUNE_SOURCE_CHUNKS, sources_by_name
+from recall.frontmatter import SUPERSEDES_HELD_KEY
 from recall.lite.store_query import _json_text
 from recall.scope_predicates import FACET_METADATA_KEY, group_expression
 from recall.supersession import SupersessionRecord
+from recall.supersession_hold import HeldSupersession, SupersessionStanding, held_claims, standing_of
 from recall.supersession_records import erasure_subjects, records_matching, sqlite_records
 
 
@@ -84,6 +86,24 @@ class LiteSourceCatalogMixin:
             (json.dumps(list(sources)),),
         )
         return {source: str(via) for source, via in rows}
+
+    def supersession_standing(self, sources: Sequence[str]) -> dict[str, SupersessionStanding]:
+        """`PgVectorStore.supersession_standing` on the lite file."""
+        rows = [(str(source), json.loads(metadata)) for source, metadata in self._metadata_values(
+            "SELECT source, metadata FROM chunks WHERE source IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(sources)),),
+        )]
+        absent = sorted(set(sources) - {source for source, _metadata in rows})
+        with self._lock:
+            records = sqlite_records(self._conn, self._table, absent)
+        return standing_of(rows, records)
+
+    def held_supersessions(self) -> list[HeldSupersession]:
+        """`PgVectorStore.held_supersessions` on the lite file."""
+        return held_claims((str(source), json.loads(metadata)) for source, metadata in self._metadata_values(
+            "SELECT source, metadata FROM chunks WHERE json_extract(metadata, ?) IS NOT NULL",
+            (f"$.{SUPERSEDES_HELD_KEY}",),
+        ))
 
     def source_raw_hash(self, source: str) -> str | None:
         """`source_raw_hashes()[source]` for one source, by the `source` index; None when absent."""

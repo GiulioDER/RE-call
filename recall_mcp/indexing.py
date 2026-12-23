@@ -23,6 +23,7 @@ from recall.index import Chunker, Indexer, IndexStats, ShadowIndexTarget, candid
 from recall.observability import get_logger
 from recall.runtime_route import RouteConfigurationError, resolve_runtime_route
 from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.supersession_hold import held_note
 from recall.application.models import IndexResult
 from recall_mcp.settings import runtime_environment
 
@@ -448,11 +449,13 @@ def _index_receipt(
     # the index has committed by now, so a failure to check must not report the write as failed.
     try:
         ambiguous = ambiguous_references(store) if security_policy is None else []
+        waiting = held_note(store.held_supersessions()) if security_policy is None else ""
     except Exception as exc:  # noqa: BLE001  # BROAD-CATCH: fail-open; the index has committed, only the receipt is missing
-        ambiguous = []
+        ambiguous, waiting = [], ""
         message += f" Supersedes references were not checked ({type(exc).__name__})."
     if ambiguous:
         message += f" {len(ambiguous)} supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant."
+    message += waiting
     return IndexResult(
         files=stats.files,
         chunks=stats.chunks,

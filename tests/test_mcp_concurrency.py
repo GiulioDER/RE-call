@@ -64,6 +64,7 @@ ALL_TOOLS = ORIGINAL_TOOLS | {
     "recall_current_facts",
     "recall_apply_fact",
     "recall_observe_fact",
+    "recall_approve_supersession",
     "recall_source_status",
     "recall_inventory",
     "recall_resolve_reference",

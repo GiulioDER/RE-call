@@ -133,6 +133,8 @@ TOOLS: dict[str, tuple[str, str, dict]] = {
     ),
     # WRITE: it appends one row to the audit ledger. It never edits a memo or a verdict.
     "recall_report_use": (SCOPE_WRITE, "write", {"task": "fix the port", "effect": "no_difference"}),
+    # WRITE: it puts a held declaration into effect, on the answer the person gives in the dialog.
+    "recall_approve_supersession": (SCOPE_WRITE, "write", {"source": "f.md"}),
     "recall_ingest": (SCOPE_WRITE, "write", {"files": [{"name": "memo.md", "content_b64": "bWVtb3J5"}]}),
     "recall_calibration_run": (SCOPE_WRITE, "write", {}),
     # ADMIN, not write: publishing flips what the whole tenant serves. `run` stays write
@@ -144,6 +146,13 @@ TOOLS: dict[str, tuple[str, str, dict]] = {
     "recall_withdraw": (SCOPE_FORGET, "forget", {"sources": ["f.md"]}),
 }
 CASES = [pytest.param(name, id=name) for name in TOOLS]
+
+
+def _scopes_for(name: str) -> list[str]:
+    """The scopes an authorised call carries: the tool's own, and `recall:read` for the one tool
+    that also shows the caller's client a memory's text."""
+    return [TOOLS[name][0], *([SCOPE_READ] if name == "recall_approve_supersession" else [])]
+
 
 #: A scope that is never the right one for any tool, used to prove each refuses a wrong scope
 #: without depending on which other scopes a token happens to carry.
@@ -576,7 +585,7 @@ def test_a_tool_debits_its_own_budget_for_the_callers_own_tenant(name, monkeypat
     """
     _required, budget, _kwargs = TOOLS[name]
     registry, limiter = _Registry(), _Limiter()
-    token = _Token([TOOLS[name][0]], {"tenant": _CALLER})
+    token = _Token(_scopes_for(name), {"tenant": _CALLER})
 
     with pytest.raises(_ReachedService):
         _invoke(name, _state(registry, limiter), token, monkeypatch, stop_at_service=True)
@@ -591,6 +600,22 @@ def test_a_tool_debits_its_own_budget_for_the_callers_own_tenant(name, monkeypat
     assert limiter.debits == expected, (
         f"{name} debited {limiter.debits!r}; expected exactly {expected!r}"
     )
+
+
+def test_approval_needs_the_read_scope_too(monkeypatch) -> None:
+    """The dialog carries a memory's text to the caller's client.
+    `red_proofs.toml#supersession-approval-without-the-read-scope`."""
+    token = _Token([SCOPE_WRITE], {"tenant": _CALLER})
+    denied = False
+    try:
+        _invoke(
+            "recall_approve_supersession", _state(_Registry(), _Limiter()), token, monkeypatch, stop_at_service=True
+        )
+    except PermissionError as exc:
+        denied = SCOPE_READ in str(exc)
+    except _ReachedService:
+        denied = False
+    assert denied, "write permission alone reached a memory's text"
 
 
 def test_read_scope_alone_cannot_disclose_source_status(monkeypatch) -> None:
@@ -618,7 +643,7 @@ def test_a_tool_uses_the_store_require_handed_back(name, monkeypatch) -> None:
     28 tests.
     """
     registry = _Registry()
-    token = _Token([TOOLS[name][0]], {"tenant": _CALLER})
+    token = _Token(_scopes_for(name), {"tenant": _CALLER})
 
     with pytest.raises(_ReachedService) as excinfo:
         _invoke(name, _state(registry, _Limiter()), token, monkeypatch, stop_at_service=True)
@@ -656,7 +681,7 @@ def test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant(name,
     """
     required, _budget, _kwargs = TOOLS[name]
     registry = _Registry()
-    token = _Token([required], {"tenant": _CALLER})
+    token = _Token(_scopes_for(name), {"tenant": _CALLER})
 
     with pytest.raises(_ReachedService):
         _invoke(name, _state(registry, _Limiter()), token, monkeypatch, stop_at_service=True)

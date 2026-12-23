@@ -363,7 +363,7 @@ def _call_naming_tool(
         return run
 
     def indexed(*_args: object, **_kwargs: object) -> IndexResult:
-        committed = cast(Any, SimpleNamespace(tenant=backend.tenant))
+        committed = cast(Any, SimpleNamespace(tenant=backend.tenant, held_supersessions=list))
         return indexing._index_receipt(committed, HashingEmbedder(dim=DIM), {}, IndexStats(files=1, chunks=1), None)
 
     found = [AmbiguousReference(memo=MEMO, reference="old.md")]

@@ -24,6 +24,7 @@ from recall.security_policy import (
     SourceSecurityPolicy,
     refuse_foreign_context as _validate_security_context,
 )
+from recall.supersession_hold import HeldSupersession, claims_named
 from recall.uploads import delete_staged_sources
 from recall.memory_lifecycle_results import (
     CurrentStateRecordModel,
@@ -194,6 +195,11 @@ def _forget_retractions(
         ledger, store, shadow_store, named=requested, erased=to_delete, redactor=redactor,
         withdraw=withdraw,
     )
+
+
+def held_supersessions_named(store: PgVectorStore, name: str) -> list[HeldSupersession]:
+    """The `supersedes:` declarations of the source `name` spells that wait for a person."""
+    return claims_named(store.held_supersessions(), name)
 
 
 def forget_memory(

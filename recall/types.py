@@ -529,6 +529,9 @@ class Validity:
     #: instant (`recall.supersession.successor_path`), which is the terminal successor when every
     #: window is unknown; an absolute source for a path two roots hold.
     superseded_by: str | None
+    #: The memories that claim to replace this one while a person has not approved the claim
+    #: (`recall.supersession_hold`). They change no verdict.
+    held_superseded_by: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -21,6 +21,7 @@ from recall.supersession import (
     resolve_supersession_graph,
     supersession_rows_sql,
 )
+from recall.supersession_hold import pg_with_held_claims
 from recall.supersession_records import (
     PG_RECORD_REVISION_SQL,
     pg_records,
@@ -188,6 +189,9 @@ class SupersessionMixin:
             METRICS.increment("recall_supersession_scans_total")
             graph = resolve_supersession_graph(
                 rows, pg_records(conn, self._tenant, self.record_scope), self._tenant
+            )
+            graph = pg_with_held_claims(
+                conn, graph, self._table, source_column="source", scope="tenant_id = %s", params=(self._tenant,)
             )
             self._supersession_cache = (fingerprint, graph)
             return graph

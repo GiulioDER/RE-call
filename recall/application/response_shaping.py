@@ -17,14 +17,49 @@ from recall.evidence import (
 )
 from recall.frontmatter import INDEXED_VIA_KEY
 from recall.rule_scope import RULE_SCOPE_KEY
+from recall.supersession import reference_stem_key
+from recall.supersession_hold import held_targets
 from recall.types import EvidenceCard, TrustedHit, TrustedResult
 from recall.application.models import (
     EvidenceCardModel,
     EvidenceItemModel,
+    HeldSupersessionModel,
     ImageReference,
     SearchEvidence,
     SearchHit,
 )
+
+
+#: How many unapproved supersession claims an answer lists; `recall supersession list` has them all.
+HELD_LISTED = 10
+HELD_SUPERSESSION_NOTE = (
+    " NOTE: a memory here claims to replace another and no person has approved it, so both are "
+    "served. See `held_supersessions`, tell the user, and let them decide with "
+    "`recall_approve_supersession` or `recall supersession approve`."
+)
+
+
+def _held_supersessions(hits: Sequence[TrustedHit]) -> list[HeldSupersessionModel]:
+    """The unapproved claims these hits make or are the target of, each once.
+
+    From the older hit the claimant is known even when it was not retrieved; from the newer one
+    only the name as written is, which is left out when the older hit already gave the pair.
+    """
+    pairs = [
+        (claimant, hit.provenance.file or hit.chunk.source)
+        for hit in hits for claimant in hit.validity.held_superseded_by
+    ]
+    named = {(claimant, reference_stem_key(older)) for claimant, older in pairs}
+    for hit in hits:
+        claimant = hit.provenance.file or hit.chunk.source
+        pairs += [
+            (claimant, target) for target in held_targets(hit.chunk.metadata)
+            if (claimant, reference_stem_key(target)) not in named
+        ]
+    return [
+        HeldSupersessionModel(source=claimant, supersedes=older)
+        for claimant, older in list(dict.fromkeys(pairs))[:HELD_LISTED]
+    ]
 
 
 def _search_hit_model(

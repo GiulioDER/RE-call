@@ -37,6 +37,7 @@ from recall.security_policy import (
     SourceSecurityPolicy,
 )
 from recall.store import PgVectorStore
+from recall.supersession_hold import held_note
 
 from recall_mcp.indexing import IndexPreflightError
 from recall.application.models import IndexResult
@@ -373,6 +374,7 @@ def generation_ingest(
                 policy_source_root=policy_root,
             )
             manager.validate(generation.generation_id)
+            held = "" if security_policy is not None else held_note(manager.held_supersessions())
             refused = (
                 _certify_upload(store._dsn, store.tenant, generation.generation_id, embedder)
                 if manager.certification_required
@@ -396,10 +398,9 @@ def generation_ingest(
                         f"Indexed {stats.chunks} chunk(s) from {stats.objects} file(s) into "
                         f"generation {generation.generation_id}, built and validated but not live. "
                         f"It carries forward everything previously uploaded"
-                        + _vanished_note(vanished)
-                        + _restamped_note(restamped)
+                        + _vanished_note(vanished) + _restamped_note(restamped)
                         + (f"; {reclaimed} superseded build(s) released" if reclaimed else "")
-                        + f". {refused}"
+                        + f". {refused}" + held
                     ),
                 )
         except Exception as exc:  # BROAD-CATCH: fail-closed
@@ -413,8 +414,7 @@ def generation_ingest(
             message=(
                 f"Built and activated generation {generation.generation_id} with "
                 f"{stats.chunks} chunk(s) from {stats.objects} file(s)."
-                + _vanished_note(vanished)
-                + _restamped_note(restamped)
+                + _vanished_note(vanished) + _restamped_note(restamped) + held
             ),
         )
 

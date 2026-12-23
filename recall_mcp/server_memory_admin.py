@@ -14,6 +14,7 @@ from pathlib import PurePath
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
 
 from recall.backends import write_session
 from recall.embedding_core import profile_lineage_mismatch
@@ -27,13 +28,15 @@ from recall.lite.refresh import read_state as read_refresh_state
 from recall.observability import METRICS
 from recall.source_status import source_status
 from recall.store import PgVectorStore
+from recall.supersession_hold import HeldSupersession, SupersessionNotHeld
 from recall_mcp.assistant import WITHDRAW_DESCRIPTION, AssistantMemos, memo_ref
-from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ
+from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE
 from recall.memory_lifecycle import (
     defer_lite_erasure_upkeep,
     ErasureLockBusy,
     ErasurePreflightRefused,
     forget_memory,
+    held_supersessions_named,
     withdraw_memory,
     memory_inventory,
     memory_stats,
@@ -43,7 +46,14 @@ from recall.application.models import ForgetResult, WithdrawResult
 from recall_mcp.stores import StoreRegistry
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
-from recall_mcp.server_common import _META_REQUIRED_SCOPE, _ToolDeps, _mutation_fingerprint, _release_mutation_reservation
+from recall_mcp.server_common import (
+    _META_REQUIRED_SCOPE,
+    _ToolDeps,
+    _caller_may_read,
+    _mutation_fingerprint,
+    _release_mutation_reservation,
+    shows_form,
+)
 
 
 def _rows_erased(payload: str) -> bool:
@@ -306,6 +316,7 @@ async def _erase(
 def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _register_recall_forget(mcp, deps)
     _register_recall_withdraw(mcp, deps)
+    _register_recall_approve_supersession(mcp, deps)
     _register_recall_source_status(mcp, deps)
     _register_recall_inventory(mcp, deps)
     _register_recall_resolve_reference(mcp, deps)
@@ -402,6 +413,96 @@ def _register_recall_withdraw(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         return await _erase(
             deps, ctx, sources, idempotency_key, operation="recall_withdraw", tool="withdraw", eraser=withdraw_memory
         )
+
+
+class SupersessionApproval(BaseModel):
+    """What the person answers in `recall_approve_supersession`'s dialog."""
+
+    approve: bool = Field(description="Yes: the newer memory replaces the older one. No: keep both as they are.")
+
+
+#: How much of the claiming memory the dialog quotes.
+_APPROVAL_EXCERPT = 400
+
+
+def _approval_question(store: PgVectorStore, claims: list[HeldSupersession]) -> str:
+    """What the dialog asks, with the opening of the text the approval would put in force."""
+    shown = claims[-1]
+    excerpt = next((
+        text for text, metadata in store.texts_for_sources([shown.source])
+        if metadata.get("content_hash") == shown.revision
+    ), "")
+    older = ", ".join(dict.fromkeys(target for claim in claims for target in claim.targets))
+    return (
+        f"An agent wrote {shown.file}, which claims to replace: {older}\n\n"
+        f"{shown.file} says: {excerpt[:_APPROVAL_EXCERPT]}\n\n"
+        "If you approve, search stops serving the older memory as current."
+    )
+
+
+def _register_recall_approve_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    @mcp.tool(
+        name="recall_approve_supersession",
+        annotations=ToolAnnotations(
+            title="Ask the person to approve a memory that replaces another",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def recall_approve_supersession(source: str, ctx: Context[dict, object]) -> str:
+        """Ask the person whether a memory may replace the one its `supersedes:` names.
+
+        A `supersedes:` written through `recall_ingest` or `recall_index` has no effect until a
+        person approves it; search answers list it in `held_supersessions`. This opens a dialog and
+        the person answers, not you. If the client has no dialog, or the person declines, nothing
+        changes: give them the command in `person_runs`.
+
+        Args:
+            source: the memory that makes the claim, as `held_supersessions` or a hit names it.
+
+        Returns:
+            JSON of {decision: approved | not_approved | not_asked, source, supersedes}.
+        """
+        state = deps.state(ctx)
+        store, _replay = await deps.require_mutation(SCOPE_WRITE, ctx)
+        assert store is not None
+        if not _caller_may_read(state):
+            # The dialog reaches the caller's client with the memory's text in it.
+            raise PermissionError(f"this tool also needs the {SCOPE_READ!r} scope")
+        if state.get("source_security_policy") is not None:
+            raise ToolError(json.dumps({"error": "approval_unavailable_under_source_policy"}))
+        claims = await _to_thread(lambda: held_supersessions_named(store, source))
+        if not claims:
+            raise ToolError(json.dumps({"error": "no_held_supersession", "source": source}, sort_keys=True))
+        if len({claim.source for claim in claims}) > 1:
+            raise ToolError(json.dumps(
+                {"error": "ambiguous_source", "sources": sorted({claim.source for claim in claims})}, sort_keys=True
+            ))
+        asked = {
+            "source": claims[0].source,
+            "supersedes": sorted({target for claim in claims for target in claim.targets}),
+        }
+        person_runs = {"person_runs": f'recall supersession approve "{claims[0].source}"'}
+        if not shows_form(ctx):
+            return json.dumps({"decision": "not_asked", **asked, **person_runs})
+        reply = await ctx.elicit(await _to_thread(lambda: _approval_question(store, claims)), SupersessionApproval)
+        if reply.action != "accept" or not reply.data.approve:
+            return json.dumps({"decision": "not_approved", **asked, **person_runs})
+        client = getattr(getattr(ctx.session, "client_params", None), "client_info", None)
+        approved_by = f"person via {getattr(client, 'name', None) or 'MCP client'} dialog"
+
+        def approve() -> None:
+            with write_session(store, "approve"):
+                for claim in claims:
+                    store.approve_supersession(claim, approved_by=approved_by)
+
+        try:
+            await _to_thread(approve)
+        except SupersessionNotHeld as exc:
+            raise ToolError(json.dumps({"error": "no_longer_held", "reason": str(exc)}, sort_keys=True)) from exc
+        return json.dumps({"decision": "approved", **asked})
 
 
 def _register_recall_source_status(mcp: ToolRegistrar, deps: _ToolDeps) -> None:

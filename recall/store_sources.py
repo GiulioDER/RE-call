@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import psycopg
 
+from recall.frontmatter import SUPERSEDES_HELD_KEY
+from recall.supersession_hold import HeldSupersession, SupersessionStanding, held_claims, pg_approve, standing_of
 from recall.supersession_records import erasure_subjects, pg_records, records_matching
 from recall.types import IMAGE_RECORD_TYPE
 
@@ -199,6 +201,47 @@ class SourceCatalogMixin:
             ).fetchall()
         )
         return {str(source): str(via) for source, via in rows}
+
+    def supersession_standing(self, sources: Sequence[str]) -> dict[str, SupersessionStanding]:
+        """The `supersedes:` references in effect and held for the `sources` a write is about to
+        replace, which `Indexer._flush` keeps across it (`recall.supersession_hold`)."""
+        if not sources:
+            return {}
+        scope, scope_args = self._row_scope_args()
+
+        def _op(conn: psycopg.Connection) -> dict[str, SupersessionStanding]:
+            rows = conn.execute(
+                f"SELECT {self._SOURCE_COL}, metadata FROM {self._table} "
+                f"WHERE tenant_id = %s{scope} AND {self._SOURCE_COL} = ANY(%s)",
+                (self._tenant, *scope_args, list(sources)),
+            ).fetchall()
+            absent = sorted(set(sources) - {str(source) for source, _metadata in rows})
+            return standing_of(rows, pg_records(conn, self._tenant, self.record_scope, absent))
+
+        return self._with_retry(_op)
+
+    def held_supersessions(self) -> list[HeldSupersession]:
+        """Every `supersedes:` declaration of this tenant that waits for a person's approval."""
+        scope, scope_args = self._row_scope_args()
+        return held_claims(self._with_retry(
+            lambda conn: conn.execute(
+                f"SELECT {self._SOURCE_COL}, metadata FROM {self._table} "
+                f"WHERE tenant_id = %s{scope} AND metadata ? '{SUPERSEDES_HELD_KEY}'",
+                (self._tenant, *scope_args),
+            ).fetchall()
+        ))
+
+    def approve_supersession(self, claim: HeldSupersession, *, approved_by: str) -> None:
+        """Put `claim`'s declarations into effect; refuses when they are not held as shown."""
+
+        def _op(conn: psycopg.Connection) -> None:
+            with conn.transaction():
+                pg_approve(
+                    conn, claim, tenant=self._tenant, table=self._table, id_columns=("id",),
+                    source_column=self._SOURCE_COL, approved_by=approved_by,
+                )
+
+        self._with_retry(_op)
 
     def source_raw_hashes(self) -> dict[str, str]:
         """Raw content hashes by source, independent of embedding profile or context mode."""
