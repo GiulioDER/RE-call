@@ -2917,6 +2917,28 @@ tests = ["tests/test_search_outcome.py::TestCliListing::test_an_unconfirmed_answ
 recorded = "2026-12-03"
 
 [[proof]]
+id = "codex-install-hooks-unlocked"
+label = "the Codex hooks file is merged while another writer holds it"
+target = "recall/codex.py"
+symbol = "install_codex_hooks"
+find = "with configuration_lock(target):\n        _write_hook_config("
+replace = "if True:\n        _write_hook_config("
+tests = ["tests/test_codex_integration.py::test_an_install_writes_nothing_while_another_holds_the_file[hooks]"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "codex-install-marketplace-unlocked"
+label = "the Codex marketplace file is updated while another writer holds it"
+target = "recall/codex.py"
+symbol = "install_codex_integration"
+find = "with configuration_lock(marketplace):"
+replace = "if True:"
+tests = ["tests/test_codex_integration.py::test_an_install_writes_nothing_while_another_holds_the_file[marketplace]"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
 id = "compact-packing-runs-while-expanding"
 label = "compact packing runs beside related expansion instead of in its place"
 target = "recall/application/retrieval.py"
