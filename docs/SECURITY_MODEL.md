@@ -467,7 +467,9 @@ Because the credential is the boundary, the way to contain a stolen one is to gi
 credential that opens nothing else. [TENANT_DATABASES.md](TENANT_DATABASES.md) sets that up: one
 database, one set of login roles and one server process per tenant. PostgreSQL checks the right to
 connect before it runs any statement, so no session variable, role change or installed function gets a
-tenant's credential into another tenant's database.
+tenant's credential into another tenant's database. That holds as long as no superuser runs code from
+a tenant's database: whoever holds the owner credential can leave functions there, so the guide
+restores a dump as the tenant's owner and never as a superuser.
 
 | | Shared database (default) | One database per tenant |
 |---|---|---|

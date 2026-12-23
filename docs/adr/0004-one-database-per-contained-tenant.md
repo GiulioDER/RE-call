@@ -29,5 +29,8 @@ setup. The shared setup stays supported, with its limit unchanged.
 - PostgreSQL lets every role connect to a new database, and a dump does not carry that privilege. The
   boundary therefore depends on the setup and restore steps, so the guide ends each with a check, and
   the tests run the guide's own SQL.
+- A tenant's owner can put code in its database, and a restore as a superuser would run it with the
+  whole cluster in reach. The guide restores as the tenant's owner and keeps the superuser out of a
+  tenant's database after its creation, except for `pg_dump`.
 - A server process serves one tenant, and features that need several tenants in one database are not
   available in this setup.

@@ -27451,6 +27451,19 @@ db = true
 recorded = "2026-12-23"
 
 [[proof]]
+id = "tenant-boundary-check-hides-other-superusers"
+label = "the guide's second check lists only roles that can log in, so a superuser role behind another is hidden"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("AND (rolsuper", "AND rolcanlogin AND (rolsuper").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_check_lists_other_roles_that_reach_a_tenant",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "tenant-boundary-check-ignores-bypassrls"
 label = "the guide's check does not look at BYPASSRLS"
 target = "tests/test_tenant_databases.py"
@@ -27506,6 +27519,19 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "tenant-restore-runs-as-superuser"
+label = "the guide restores a tenant's dump as a superuser, which runs the owner's planted code"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_restore"
+find = '''backup = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''backup = GUIDE.read_text(encoding="utf-8").replace('--dbname="$RECALL_MIGRATION_DSN"', '--dbname="$ADMIN/recall_acme"').split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_restore_login_gives_planted_code_no_power",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "tenant-roles-created-as-superusers"
 label = "the guide creates the tenant roles as superusers"
 target = "tests/test_tenant_databases.py"
@@ -27528,7 +27554,9 @@ symbol = "guide_sql"
 find = '''section = GUIDE.read_text(encoding="utf-8").split('''
 replace = '''section = GUIDE.read_text(encoding="utf-8").replace("RESET ALL", "RESET work_mem").split('''
 tests = [
-    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults",
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[server]",
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[writer]",
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[owner]",
 ]
 db = true
 recorded = "2026-12-23"

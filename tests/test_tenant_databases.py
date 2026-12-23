@@ -28,7 +28,11 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 import recall.schema as schema_module
 from recall.embeddings import HashingEmbedder
 from recall.schema import apply_migrations, controller_grants, load_migrations, serving_grants
-from tests.conftest import TEST_DSN, require_db, requires_db
+from tests.conftest import TEST_DSN, _db_available, db_unreachable_reason, require_db, requires_db
+
+REQUIRED = os.environ.get("RECALL_TEST_REQUIRE_PG_DUMP") == "1"
+if REQUIRED and not _db_available():
+    raise RuntimeError(db_unreachable_reason())
 
 pytestmark = [requires_db, pytest.mark.timeout(300)]
 
@@ -103,9 +107,9 @@ def create_database(tenant: str) -> None:
 
 def boundary_problems(*tenants: str) -> list[str]:
     """The guide's check, limited to these tenants: other workers' databases share this cluster."""
-    ((statement,),) = guide_sql("5. Check the boundary")
+    (statement,), _ = guide_sql("5. Check the boundary")
     with as_admin() as conn:
-        rows = conn.execute(statement).fetchall()  # type: ignore[arg-type]
+        rows = conn.execute(statement).fetchall()
     own = tuple(f"recall_{tenant}" for tenant in tenants)
     return [
         f"{role} {problem}"
@@ -140,7 +144,7 @@ def plunder(role: str, victim: str) -> tuple[set[str], set[str]]:
             ).fetchall()
             for (table,) in tables:
                 try:
-                    rows = conn.execute(f'SELECT row_to_json(t)::text FROM public."{table}" t').fetchall()  # type: ignore[arg-type]
+                    rows = conn.execute(f'SELECT row_to_json(t)::text FROM public."{table}" t').fetchall()
                 except psycopg.errors.InsufficientPrivilege:
                     continue
                 read |= {row[0] for row in rows if secret(victim) in row[0]}
@@ -307,7 +311,7 @@ def test_a_stolen_credential_cannot_become_another_role(tenants: tuple[str, str]
     with psycopg.connect(login(f"recall_{thief}_{role}", f"recall_{thief}"), autocommit=True) as conn:
         for attempt in attempts:
             try:
-                conn.execute(attempt)  # type: ignore[arg-type]
+                conn.execute(attempt)
             except psycopg.errors.InsufficientPrivilege:
                 continue
             allowed.append(attempt)
@@ -361,14 +365,14 @@ def test_setup_never_opens_the_database_to_another_tenant(tenants: tuple[str, st
     reached = []
     try:
         create_roles(newcomer)
-        with as_admin() as conn:
-            for statement in guide_sql("3. Create the tenant's database", newcomer)[0]:
-                conn.execute(statement)  # type: ignore[arg-type]
-                try:
-                    psycopg.connect(login(f"recall_{thief}_server", f"recall_{newcomer}")).close()
-                    reached.append(statement)
-                except psycopg.OperationalError:
-                    continue
+        blocks = guide_sql("3. Create the tenant's database", newcomer)
+        for database, statements in zip(("postgres", f"recall_{newcomer}"), blocks, strict=True):
+            with as_admin(database) as conn:
+                for statement in statements:
+                    conn.execute(statement)
+                    with suppress(psycopg.OperationalError):
+                        psycopg.connect(login(f"recall_{thief}_server", f"recall_{newcomer}")).close()
+                        reached.append(statement)
         psycopg.connect(login(f"recall_{newcomer}_server", f"recall_{newcomer}")).close()
         assert reached == []
     finally:
@@ -399,8 +403,9 @@ def test_a_reopened_database_is_reported_and_its_rows_stay_closed() -> None:
         ("GRANT {v}_server TO {t}_server", "REVOKE {v}_server FROM {t}_server", "{t}_server is a member of {v}_server"),
         ("ALTER ROLE {t}_writer BYPASSRLS", "ALTER ROLE {t}_writer NOBYPASSRLS", "{t}_writer has an administrative attribute"),
         ("GRANT CONNECT ON DATABASE {v} TO {t}_owner", "REVOKE CONNECT ON DATABASE {v} FROM {t}_owner", "{t}_owner can connect to {v}"),
+        ("ALTER ROLE {t}_owner CONNECTION LIMIT -1", "ALTER ROLE {t}_owner CONNECTION LIMIT 5", "{t}_owner has no connection limit"),
     ],
-    ids=["membership", "bypassrls", "connect"],
+    ids=["membership", "bypassrls", "connect", "connection-limit"],
 )
 def test_the_guides_check_reports_a_role_that_reaches_further(
     tenants: tuple[str, str], change: str, undo: str, problem: str
@@ -408,12 +413,29 @@ def test_the_guides_check_reports_a_role_that_reaches_further(
     """red_proofs.toml#tenant-boundary-check-ignores-bypassrls."""
     names = {"t": f"recall_{tenants[0]}", "v": f"recall_{tenants[1]}"}
     with as_admin() as conn:
-        conn.execute(change.format(**names))  # type: ignore[arg-type]
+        conn.execute(change.format(**names))
         try:
             assert boundary_problems(*tenants) == [problem.format(**names)]
         finally:
-            conn.execute(undo.format(**names))  # type: ignore[arg-type]
+            conn.execute(undo.format(**names))
     assert boundary_problems(*tenants) == []
+
+
+def test_the_guides_check_lists_other_roles_that_reach_a_tenant(tenants: tuple[str, str]) -> None:
+    """red_proofs.toml#tenant-boundary-check-hides-other-superusers."""
+    _, (query,) = guide_sql("5. Check the boundary")
+    statement = query.replace("'^recall_'", f"'^recall_{tenants[0]}$'")
+    assert statement != query
+    superuser, guest = (f"{kind}_{uuid.uuid4().hex[:8]}" for kind in ("monitor", "guest"))
+    with as_admin() as conn, conn.transaction(force_rollback=True):
+        conn.execute(f"CREATE ROLE {superuser} SUPERUSER")
+        conn.execute(f"CREATE ROLE {guest} LOGIN")
+        before = {row[0] for row in conn.execute(statement).fetchall()}
+        conn.execute(f"GRANT CONNECT ON DATABASE recall_{tenants[0]} TO {guest}")
+        after = {row[0] for row in conn.execute(statement).fetchall()}
+    assert superuser in before
+    assert guest not in before
+    assert guest in after
 
 
 def test_the_boundary_holds_after_a_migration(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -450,15 +472,15 @@ def client_tools() -> tuple[str, str]:
         if found and int(found.group(1)) >= server:
             return dump, restore
     reason = f"no pg_dump and pg_restore for PostgreSQL {server} on PATH"
-    if os.environ.get("RECALL_TEST_REQUIRE_PG_DUMP") == "1":
+    if REQUIRED:
         pytest.fail(reason)
     pytest.skip(reason)
 
 
-def run_client(tool: str, *arguments: str, database: str, data: bytes | None = None) -> bytes:
-    target = conninfo_to_dict(TEST_DSN)
+def run_client(tool: str, *arguments: str, dsn: str, data: bytes | None = None) -> bytes:
+    target = conninfo_to_dict(dsn)
     password = str(target.pop("password", ""))
-    url = make_conninfo("", **{**target, "dbname": database})
+    url = make_conninfo("", **target)
     done = subprocess.run(
         [tool, *arguments, f"--dbname={url}"], input=data, capture_output=True,
         env={**os.environ, "PGPASSWORD": password}, check=False,
@@ -467,22 +489,87 @@ def run_client(tool: str, *arguments: str, database: str, data: bytes | None = N
     return done.stdout
 
 
+def guide_restore(tenant: str) -> tuple[list[str], str]:
+    """The options of the guide's `pg_restore`, and the login it uses."""
+    backup = GUIDE.read_text(encoding="utf-8").split("\n## Back up and restore\n", 1)[1]
+    command = re.search(r"^ *pg_restore (.*) --dbname=(\S+) recall_acme\.dump$", backup, re.MULTILINE)
+    assert command, "the guide has no pg_restore command"
+    logins = {
+        '"$RECALL_MIGRATION_DSN"': login(f"recall_{tenant}_owner", f"recall_{tenant}"),
+        '"$ADMIN/recall_acme"': make_conninfo(TEST_DSN, dbname=f"recall_{tenant}"),
+    }
+    return command[1].split(), logins[command[2]]
+
+
+def plant(tenant: str, table: str) -> None:
+    """As the tenant's stolen owner: a constraint that promotes the owner if a superuser runs it."""
+    owner = f"recall_{tenant}_owner"
+    with psycopg.connect(login(owner, f"recall_{tenant}"), autocommit=True) as conn:
+        conn.execute(f"""
+            CREATE FUNCTION public.planted(text) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
+                IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+                    ALTER ROLE {owner} SUPERUSER;
+                END IF;
+                RETURN true;
+            END $$""")
+        conn.execute(f"ALTER TABLE {table} ADD CHECK (public.planted(text))")
+
+
+def is_superuser(role: str) -> bool:
+    with as_admin() as conn:
+        return conn.execute("SELECT rolsuper FROM pg_roles WHERE rolname = %s", (role,)).fetchone() == (True,)
+
+
+def test_the_guides_restore_login_gives_planted_code_no_power() -> None:
+    """Loading a row runs the owner's constraint, so the login that loads it must not be a superuser.
+
+    red_proofs.toml#tenant-restore-runs-as-superuser.
+    """
+    with two_tenants() as (tenant, _):
+        with psycopg.connect(login(f"recall_{tenant}_owner", f"recall_{tenant}"), autocommit=True) as conn:
+            conn.execute("CREATE TABLE notes (text text)")
+        plant(tenant, "notes")
+        with psycopg.connect(guide_restore(tenant)[1], autocommit=True) as conn:
+            conn.execute("INSERT INTO notes VALUES ('a row from the dump')")
+        assert not is_superuser(f"recall_{tenant}_owner")
+
+
+def test_a_restored_dump_with_planted_code_gives_a_thief_nothing() -> None:
+    """The same dump makes the thief a superuser when a superuser restores it: the control."""
+    dump_tool, restore_tool = client_tools()
+    with two_tenants() as (tenant, _):
+        owner, database = f"recall_{tenant}_owner", f"recall_{tenant}"
+        plant(tenant, "chunks")
+        dump = run_client(dump_tool, "--format=custom", dsn=make_conninfo(TEST_DSN, dbname=database))
+        assert not is_superuser(owner), "pg_dump ran the planted function"
+
+        options, guide_login = guide_restore(tenant)
+        for restore_login, promoted in ((guide_login, False), (make_conninfo(TEST_DSN, dbname=database), True)):
+            with as_admin() as conn:
+                conn.execute(f"DROP DATABASE {database} WITH (FORCE)")
+            create_database(tenant)
+            run_client(restore_tool, *options, dsn=restore_login, data=dump)
+            assert is_superuser(owner) is promoted
+
+
 def test_the_boundary_holds_after_a_restore() -> None:
     """A plain restore opens the database to every tenant; the guide's restore does not."""
     dump_tool, restore_tool = client_tools()
     with two_tenants() as (thief, victim):
-        dump = run_client(dump_tool, "--format=custom", database=f"recall_{victim}")
+        admin_login = make_conninfo(TEST_DSN, dbname=f"recall_{victim}")
+        dump = run_client(dump_tool, "--format=custom", dsn=admin_login)
         with as_admin() as conn:
             conn.execute(f"ALTER DATABASE recall_{victim} RENAME TO recall_{victim}_old")
             conn.execute(f"CREATE DATABASE recall_{victim} OWNER recall_{victim}_owner")
-        run_client(restore_tool, "--exit-on-error", database=f"recall_{victim}", data=dump)
+        run_client(restore_tool, "--exit-on-error", dsn=admin_login, data=dump)
         assert f"recall_{victim}" in plunder(f"recall_{thief}_server", victim)[0], "the control"
         assert f"PUBLIC can connect to recall_{victim}" in boundary_problems(thief, victim)
         with as_admin() as conn:
             conn.execute(f"DROP DATABASE recall_{victim} WITH (FORCE)")
 
         create_database(victim)
-        run_client(restore_tool, "--exit-on-error", database=f"recall_{victim}", data=dump)
+        options, guide_login = guide_restore(victim)
+        run_client(restore_tool, *options, dsn=guide_login, data=dump)
         migrate_and_grant(victim)
         with as_admin() as conn:
             conn.execute(f"DROP DATABASE recall_{victim}_old WITH (FORCE)")
@@ -513,9 +600,9 @@ def test_the_cluster_step_closes_the_two_starting_databases(tenants: tuple[str, 
     server = f"recall_{tenants[0]}_server"
     hba, revokes = guide_sql("1. Prepare the cluster, once")
     with as_admin() as conn, conn.transaction(force_rollback=True):
-        conn.execute(hba[0])  # type: ignore[arg-type]
+        conn.execute(hba[0])
         for statement in revokes:
-            conn.execute(statement)  # type: ignore[arg-type]
+            conn.execute(statement)
         still_open = conn.execute(
             "SELECT datname FROM pg_database WHERE datname IN ('postgres', 'template1') "
             "AND has_database_privilege(%s, oid, 'CONNECT')", (server,),
@@ -523,19 +610,20 @@ def test_the_cluster_step_closes_the_two_starting_databases(tenants: tuple[str, 
     assert still_open == []
 
 
-def test_the_theft_steps_end_the_thiefs_session_and_defaults() -> None:
+@pytest.mark.parametrize("stolen", ROLES)
+def test_the_theft_steps_end_the_thiefs_session_and_defaults(stolen: str) -> None:
     """A thief can plant session defaults that outlive a new password; the guide's steps clear them.
 
     red_proofs.toml#tenant-theft-steps-keep-planted-defaults.
     """
     with two_tenants() as (tenant, _):
-        role, database = f"recall_{tenant}_server", f"recall_{tenant}"
+        role, database = f"recall_{tenant}_{stolen}", f"recall_{tenant}"
         thief = psycopg.connect(login(role, database), autocommit=True)
         thief.execute(f"ALTER ROLE {role} SET search_path = pg_temp")
         thief.execute(f"ALTER ROLE {role} IN DATABASE {database} SET statement_timeout = 1")
         with as_admin() as conn:
             for statement in guide_sql("If a tenant's credential is stolen", tenant)[0]:
-                conn.execute(statement)  # type: ignore[arg-type]
+                conn.execute(statement.replace("_server", f"_{stolen}"))
             planted = conn.execute(
                 "SELECT setconfig FROM pg_db_role_setting WHERE setrole = %s::regrole", (role,)
             ).fetchall()
