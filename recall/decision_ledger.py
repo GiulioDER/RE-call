@@ -47,6 +47,8 @@ import os
 import re
 from collections import Counter
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -122,6 +124,24 @@ class _AuditStore(Protocol):
         generation_id: str | None = ...,
         actor: str = ...,
     ) -> str: ...
+
+
+_DEFERRED_RECORDS: ContextVar[tuple[_AuditStore, list[Callable[[], str | None]]] | None] = ContextVar(
+    "decision_ledger_deferred_records", default=None,
+)
+
+
+@contextmanager
+def defer_decision_records(store: _AuditStore) -> Iterator[None]:
+    """Record decisions and refusals after the enclosed read snapshot releases its connection."""
+    pending: list[Callable[[], str | None]] = []
+    token = _DEFERRED_RECORDS.set((store, pending))
+    try:
+        yield
+    finally:
+        _DEFERRED_RECORDS.reset(token)
+        for write in pending:
+            write()
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -523,6 +543,10 @@ class DecisionLedger:
         search. Building outside this try was the bug: a broken `staleness` object would have
         raised out of the witness — the exact failure mode this class exists to rule out.
         """
+        deferred = _DEFERRED_RECORDS.get()
+        if deferred is not None and deferred[0] is self._store:
+            deferred[1].append(lambda: self._append(event_type, build))
+            return None
         try:
             payload, generation_id = build()
             event_id = self._store.append_audit_event(
@@ -586,7 +610,7 @@ class DecisionLedger:
         valid_time: datetime | None = None,
         known_as_of: datetime | None = None,
     ) -> str | None:
-        """Witness one completed decision. Returns the event id, or None if the write failed."""
+        """Witness one completed decision. Return the event id if it was written synchronously."""
         return self._append(
             REVIEW_DECISION_EVENT if self.query_review else SEARCH_DECISION_EVENT,
             lambda: (

@@ -20761,6 +20761,17 @@ tests = ["tests/test_caller_model_tools.py::test_receipt_sum_only_accepts_a_comp
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-mcp-completeness-during-erasure"
+label = "erasure between the seed and sibling reads makes a two-chunk receipt appear complete"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_whole_receipt_sum"
+find = 'with defer_decision_records(store), read_snapshot(), snapshot():'
+replace = 'with defer_decision_records(store), snapshot():'
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_checks_completeness_during_erasure"]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "receipt-mcp-default-off"
 label = "the receipt calculator is published without an operator opt-in"
 target = "recall_mcp/server_caller_model.py"
@@ -20801,12 +20812,26 @@ tests = ["tests/test_caller_model_tools.py::test_receipt_sum_fallback_only_forwa
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-mcp-ledger-in-read-only-transaction"
+label = "writing the audit row inside the read snapshot aborts the transaction"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_whole_receipt_sum"
+find = 'with defer_decision_records(store), read_snapshot(), snapshot():'
+replace = 'with read_snapshot(), snapshot():'
+tests = [
+    "tests/test_caller_model_tools.py::test_the_receipt_sum_answers_while_the_decision_ledger_writes[search_decision]",
+    "tests/test_caller_model_tools.py::test_the_receipt_sum_answers_while_the_decision_ledger_writes[search_review_decision]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "receipt-mcp-one-snapshot"
 label = "receipt evidence and the source check can read different corpus views"
 target = "recall_mcp/server_caller_model.py"
 symbol = "_whole_receipt_sum"
-find = "    with read_snapshot(), snapshot():"
-replace = "    with snapshot():"
+find = 'with defer_decision_records(store), read_snapshot(), snapshot():'
+replace = 'with defer_decision_records(store), read_snapshot():'
 tests = ["tests/test_caller_model_tools.py::test_receipt_sum_only_accepts_a_complete_source"]
 recorded = "2026-12-12"
 
