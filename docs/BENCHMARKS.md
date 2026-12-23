@@ -19,7 +19,7 @@ used below are defined under [Who ran it matters](#who-ran-it-matters).
 | [BEAM](#beam) | Long-context memory and abstention, historical 1M-token probes | Partial results only | Unranked | Self-tested, historical |
 | [BEIR / CQADupStack](#beir--cqadupstack) | Cross-corpus retrieval study, 17 corpora | 16 / 17 corpora improved by cloud embeddings | No system ranking | Self-tested |
 | [FinanceBench](#financebench) | Financial-document retrieval, 150 questions | 0.393 → 0.527 Hit@5 as the candidate pool grew | No system ranking | Self-tested, historical |
-| [agent-memory-bench](#agent-memory-bench) | Historical coding-task execution with a fixed, preloaded corpus. The write lifecycle was outside the harness. | 65.93% task success, tied with bare | Tied 2nd, owner-run board | Self-tested |
+| [agent-memory-bench](#agent-memory-bench) | Coding-task execution on RE-call 0.11.0 (September 2026), with a fixed, preloaded corpus. No published run on a later release. | 65.93% task success; next memory product 62.75% | Highest of six memory products; tied with no memory (65.93%), placebo 67.19% | Self-tested, historical |
 | [mem-bench](#mem-bench) | Isolation and temporal axes | Historical runs | Unavailable | Self-tested, historical |
 
 ## ATM-Bench
@@ -203,20 +203,41 @@ Source: [published measurement and scope](../results/FINDINGS.md).
 
 ## agent-memory-bench
 
-Coding-agent task execution. Run official-003, published 2026-09-02, with 317 paired cells.
+Coding-agent task execution. Historical: run official-003, published 2026-09-02, with 317 paired
+cells, tested RE-call 0.11.0. No later release has a published run on this grid, so the result
+describes 0.11.0 and is not a measurement of RE-call today, in either direction.
+
 The scope was Claude Code with DeepSeek V4 Flash and a fixed corpus loaded before the run.
 The harness measured task execution with that corpus. Recording, correcting and accumulating
 memory across sessions were outside the run.
 
-- **Result:** 65.93% task success. Bare: 65.93%, placebo: 67.19%.
-- **Position:** tied 2nd on the owner-run board, among displayed arms by success. Null versus the
+- **Result:** 65.93% task success, the highest of the six memory products on the board.
+- **Memory products:** RE-call 65.93%, Claude Mem 62.75%, Cognee 61.24%, Graphiti 60.59%,
+  MemPalace 60.57%, Supermemory 24.82%.
+- **Controls:** placebo 67.19%, no memory (`bare`) 65.93%, grep over the transcripts 63.09%,
+  curated `CLAUDE.md` (the designated baseline) 57.73%.
+- **Position:** tied 2nd on the owner-run board among all displayed arms. Null versus the
   designated baseline.
-- **Verification:** self-tested; benchmark by the RE-call author. Execution-graded; no independent
-  operator.
+- **Verification:** self-tested, historical; benchmark by the RE-call author. Execution-graded; no
+  independent operator.
 
 Claude Code with DeepSeek V4 Flash over a bulk-ingested corpus. No positive arm's confidence
 interval excludes zero against the designated CLAUDE.md baseline. RE-call ties the bare arm;
-placebo scores highest. This does not demonstrate an overall coding benefit.
+placebo scores highest. This does not demonstrate an overall coding benefit, and it does not
+establish that RE-call is better than the next memory product.
+
+The total mixes two situations. In 111 of the 317 cells the fact the task needed was in memory. In
+the other 206 it was absent, superseded, contradicted or about another subsystem, and those cells
+test whether memory does harm.
+
+| Cells solved | RE-call | No memory | Placebo | Transcripts plus grep |
+|---|---|---|---|---|
+| Needed fact in memory (111) | 56 | 47 | 46 | 54 |
+| Every other condition (206) | 153 | 162 | 167 | 146 |
+
+RE-call solved the most cells of any arm when the fact was there, and fewer than the no-memory and
+placebo arms when it was not. This split was chosen after the results were known and has no
+significance test, so it is a question for a new run and not a finding.
 
 The write lifecycle is not measured. The run disclosed late preregistration, no advance
 announcement, and source and condition names visible to agents. The current board joins later
@@ -225,6 +246,8 @@ pairwise ranking. Earlier pilots and protocol runs remain in the linked history.
 
 Sources: [owner-run leaderboard](https://giulioder.github.io/agent-memory-bench/),
 [displayed data](https://github.com/GiulioDER/agent-memory-bench/blob/master/site/data/leaderboard.js),
+[counts per condition](https://github.com/GiulioDER/agent-memory-bench/blob/master/reports/official-003-analysis.json),
+[tested version](https://github.com/GiulioDER/agent-memory-bench/blob/master/results/official-003-present/environment.json),
 [all public runs and deviations](https://github.com/GiulioDER/agent-memory-bench/blob/master/docs/STATUS.md).
 
 ## mem-bench

@@ -14,7 +14,10 @@ describe the boundaries that matter in use.
 
 The [benchmark scorecard](BENCHMARKS.md) records each setup and metric. In particular,
 [agent-memory-bench `official-003`](BENCHMARKS.md#agent-memory-bench) measured coding-task execution
-with Claude Code, one model and a fixed, bulk-ingested corpus. It observed a tie with bare.
+in September 2026 with RE-call 0.11.0, Claude Code, one model and a fixed, bulk-ingested corpus. No
+later release has a published run on it. RE-call scored highest of the six memory products and tied
+the arm with no memory; placebo scored highest overall, so the run does not show a coding benefit
+from memory.
 Writing or correcting memory between sessions was outside the harness. A product trial measures
 that workflow, and the coding-task result remains the result of that run.
 
