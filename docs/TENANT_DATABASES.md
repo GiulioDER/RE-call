@@ -260,15 +260,24 @@ ALTER ROLE recall_acme_server IN DATABASE recall_acme RESET ALL;
 Set a new password with `\password recall_acme_server`, then `ALTER ROLE recall_acme_server LOGIN`.
 
 **If it was the owner's credential,** new passwords are not enough. The thief may have left functions,
-triggers, grants and database settings behind, and these work without any password. Do the steps
-above for all three roles, then replace the database:
+triggers, grants and database settings behind, and these work without any password. A function of the
+owner's can even set the owner's new password to one the thief knows, so no tenant role may log in
+until the old database is closed:
 
-1. Do not open it as a superuser, and do not back it up to restore from.
-2. `ALTER DATABASE recall_acme RENAME TO recall_acme_old`.
-3. Set the new passwords and allow the logins again, then follow
-   [Back up and restore](#back-up-and-restore) with a dump from before the theft. Without one, run
-   steps 3 to 5 and index the tenant's sources again.
-4. Drop `recall_acme_old` when you no longer need it as evidence.
+1. Run the SQL block above for all three roles, and leave all three `NOLOGIN` until step 3. Do not open
+   the database as a superuser, and do not back it up to restore from.
+2. In `psql "$ADMIN/postgres"`, move the old database aside and close it. If the rename says that other
+   users are accessing the database, a session is still open: end it first.
+
+   ```text
+   ALTER DATABASE recall_acme RENAME TO recall_acme_old;
+   ALTER DATABASE recall_acme_old ALLOW_CONNECTIONS false;
+   ```
+
+3. Set the three new passwords and allow the logins again.
+4. Follow [Back up and restore](#back-up-and-restore) from its third step, with a dump from before the
+   theft. Without one, run steps 3 to 5 of this guide and index the tenant's sources again.
+5. Drop `recall_acme_old` when you no longer need it as evidence.
 
 ## What this does not cover
 
