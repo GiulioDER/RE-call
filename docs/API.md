@@ -577,6 +577,7 @@ profile and feature configuration. The API drift test checks this list against t
 | `recall_sql_plan` | Registered only when `RECALL_SQLITE_SNAPSHOT_ROOT` names a directory. Writes read-only SQLite SQL from trusted field notes with the calling agent as the model, in three calls: `plan` (returns the planning prompt), `write` (checks the agent's plan in the snapshot, returns the SQL prompt) and `validate` (compiles the agent's SQL under a read-only authorizer). No state is kept between calls; see [Snapshot-checked SQL planning](#snapshot-checked-sql-planning). `snapshot` is a file name inside `<root>/<tenant>/`; anything else is refused as `snapshot_not_allowed`, and a WAL database missing its `-wal` or `-shm` file as `snapshot_wal_files_missing`, since opening it would create them; a snapshot or `-wal` file that cannot be examined returns `sqlite_snapshot_unavailable`. The agent receives the schema of every ordinary table, up to three verified notes, whether the values of each equality filter in its plan are stored and whether each join's two fields share a stored value, and for at most three of the `code_fields` it names up to three stored values each. The server never runs the SQL. Scope `recall:read`. |
 | `recall_repair_checks` | Registered only when `RECALL_MCP_REPAIR_CHECKS` is on. The three phases of `recall repair-checks` (see [Repair check selection](#repair-check-selection)) with the calling agent as the selector: inputs are the CLI's JSON documents as text, outputs are its JSON. Reads no store or file. Scope `recall:read`. |
 | `recall_sum_receipt_items` | Registered only when `RECALL_MCP_RECEIPT_SUM` is on. Sums all item lines from one complete verified receipt in printed integer units. Requires an exact canonical source and `scope="whole_receipt"`. See [Receipt evidence fields](#receipt-evidence-fields). Scope `recall:read`. |
+| `recall_task_decisions` | Experimental. Registered only when `RECALL_TASK_DECISIONS` is on. Retrieves trusted memory for a task and asks a hosted model which past decisions govern it. Sends the task and the full text of each cited source to OpenRouter. See [Task decisions](#task-decisions). Scope `recall:read`. |
 | `recall_remember` | Assistant surface (`RECALL_ASSISTANT_MEMOS` names a memo folder inside `RECALL_INDEX_ROOT`): write ONE fact as one memo, with `valid_from` and `valid_until` (a date, read as a UTC day, or a date-time with its offset; a date-time without one is refused), `supersedes` (only a memo the assistant wrote: of this folder by its memo id, or of another assistant's memo folder under the same `RECALL_INDEX_ROOT` by the id search names it by, such as `agent-b/note-0001`; written into the memo as the target's path under the index root), an optional `scope` (where the fact's rule applies, written as the memo's [`scope:` line](#memo-scope); a bad one is refused and nothing is written; an empty or blank string means none) and an optional structured `fact`, and, on a lite store, index it before returning `{memo_id}` (on PostgreSQL the memo is left to the next build of the corpus, a receipt says `index_state` `pending`, and `settle` reads only what the served generation holds; a legacy call raises if indexing fails; with a receipt the failure is reported as `index_state`, see [Memo corrections](MEMO_CORRECTIONS.md)). Optional `request_id`, `expected_revision` and `include_receipt` provide recoverable corrections as described below. With `include_receipt` and a `fact`, the receipt's `fact_key` names the fact's key, its `state` (`current`, `contested`, `not_in_force`, `not_single_valued` or `unchecked`), the values `in_force` with their memos, and the `proposals` rule `deterministic.stated_key_successor` makes (each `requires_review`): of the memos stating one single-valued key, each supersedes the one of the latest earlier `valid_from`, whatever the value. Optional `settle` writes that proposal into the new memo as its `supersedes`, when the operator has set `RECALL_ASSISTANT_SETTLE_SUCCESSORS` (otherwise the call is refused): only when the writer named no `supersedes`, the caller has the read scope, no source security policy is configured, the memo is dated, RE-call's predicate table calls the predicate single-valued (spaces and hyphens in it read as underscores, so `phone number` is the table's `phone_number`), the one earlier memo it would supersede is the only memo holding the key, and that memo is an assistant memo file with no successor yet, indexed or not. The answer's `settle` is `{"settled": <memo id>}`, `{"settled": null}` (nothing to settle) or `{"declined": <reason>}` (`writer_named_supersedes`, `no_fact`, `unchecked`, `invalid`, `not_single_in_table`, `not_single_valued`, `undated`, `several_older_memos`, `other_memos_hold_key`, `not_assistant_memo`, `target_has_successor`, `target_missing`), and a declined call is written without the edge. Each settled memo is listed under `settled` in the folder's authorship ledger. With the surface on, `recall_search`, `recall_evidence`, `recall_current_facts` and `recall_apply_fact` answer in a compact view naming each hit by its memo id; the `assistant` preset serves exactly these six tools. Unset, none of this is registered. Scope `recall:write`. |
 | `recall_forget_memo` | Assistant surface: forget one memo of the memo folder by its id, retracting the facts whose only evidence it was and erasing their values from the fact ledger, then delete its file. `{deleted: 0}` for an id that names no memo there. Scope `recall:forget`. |
 
@@ -886,6 +887,61 @@ and `OPENROUTER_API_KEY`. It sends the query and passage text to OpenRouter.
 
 See [Memo corrections](MEMO_CORRECTIONS.md) for optional request identities, revision preconditions,
 write receipts, conflict behavior and legacy compatibility.
+
+## Task decisions
+
+`recall_task_decisions` is experimental and off by default. An agent calls it once, at the start of a
+task, with up to 32,768 characters of task text. `query` replaces the task as the search text. Supply
+a query of at most 4,096 characters when the task exceeds that search limit. The `source` filter
+works as in `recall_evidence`. The requested depth `k` defaults to 10 hits. The tool clamps it to the
+range from 1 to 50 and applies the profile's `returned_k` cap on non-legacy profiles. It uses that
+depth even when adaptive paged depth is enabled for `recall_evidence`.
+
+RE-call retrieves memory for the task under the ordinary trust gate. It then sends the task and the
+full text of cited sources within the memory limits to one hosted model on OpenRouter, in up to three
+paid calls. The model names the past decisions that govern the task. The tool changes no verdict,
+ranking or citable evidence.
+
+The reply is JSON:
+
+| Field | Meaning |
+|---|---|
+| `status` | See the next table. |
+| `reason_code` | Why retrieval gave no trusted evidence, as in `recall_evidence`; null when it gave some. |
+| `decisions` | Each `rule`, the reason it covers the task (`why`), its `source`, and the `chunk_ids` cited from that source. The ids show where the source was cited, not which passage states the rule. |
+| `lines` | The same decisions as text, one per line, or an empty string. |
+| `evidence` | The cited passages: `chunk_id`, `source` and `text`. |
+| `omitted_sources` | Cited sources excluded during source preparation or by memory limits. The list can be empty on `egress_not_allowed` or `unavailable`, including when the model receives no sources. |
+| `index_generation` | The index generation that was read. |
+
+| `status` | Meaning |
+|---|---|
+| `found` | At least one decision. |
+| `none` | The model named no decision. It does not prove that none exists. |
+| `no_evidence` | Memory was searched and gave nothing trusted, so nothing was sent. |
+| `egress_not_allowed` | A source policy keeps this memory on the host, so nothing was sent. |
+| `unavailable` | No usable answer within 45 seconds, over the call budget, four calls already running, or no cited source could be assembled because the sources disappeared or exceeded a memory limit. |
+
+A trust gate that cannot establish trust is a tool error, `trust_refusal`, and never an empty answer.
+The tool returns an `invalid_arguments` error if the task is blank or either text exceeds its limit.
+
+Limits to know before turning it on:
+
+- The gain was measured on transcripts of coding sessions. The effect on a collection of memos, which
+  is what most RE-call users have, is not measured.
+- A decision is a model's reading of a note. The model can miss one or name one that does not apply,
+  and a note can be wrong, out of date or planted. Check a rule against its evidence before relying on
+  it. See [the security model](SECURITY_MODEL.md#task-decisions-send-whole-sources-to-a-hosted-model).
+- Before assembling a source, the tool omits it if its eligible chunks total more than 240,000
+  characters, counting overlaps. The model receives at most 120,000 characters of assembled memory
+  across sources. The tool names sources omitted by either limit in `omitted_sources`.
+- With a source policy configured, the hosted answerability gate and task decisions model require
+  the `egress_allowed` claim, which stdio callers lack. Without the claim, the tool returns
+  `egress_not_allowed` before retrieval if hosted answerability admission is required. Otherwise,
+  it returns `no_evidence` on abstention, raises a `trust_refusal` tool error if trust cannot be
+  established, or returns `egress_not_allowed` if retrieval finds trusted evidence.
+
+The settings are in [ENVIRONMENT](ENVIRONMENT.md).
 
 ## Query answerability review
 

@@ -1001,3 +1001,16 @@ modules = ["recall/source_status.py", "recall_mcp/server_memory_admin.py#async d
 tests = ["tests/test_erasure_source_status.py", "tests/test_mcp_tool_authorization.py"]
 docs = ["docs/API.md"]
 change = ["docs/verify/source-status.md"]
+
+[[feature]]
+id = "task-decisions"
+area = "Read path"
+name = "Task decisions"
+summary = "Experimental, opt-in: retrieve trusted memory for a task and ask a hosted model which past decisions govern it."
+kind = "tool"
+verify = "docs/verify/task-decisions.md"
+mcp = ["recall_task_decisions"]
+modules = ["recall/task_decisions.py", "recall_mcp/server_task_decisions.py"]
+tests = ["tests/test_task_decisions.py", "tests/test_task_decisions_tool.py"]
+docs = ["docs/API.md"]
+change = ["docs/verify/task-decisions.md", "docs/SECURITY_MODEL.md", "tests/fixtures/mcp_task_decisions_tool_schema.json"]
