@@ -848,6 +848,16 @@ tests = ["tests/test_auditor_brief_hook.py::test_a_receipt_from_another_thread_d
 recorded = "2026-12-05"
 
 [[proof]]
+id = "auditor-brief-spy-earlier-thread"
+label = "the link spy records a thread that was running before it was installed"
+target = "tests/test_auditor_brief_hook.py"
+symbol = "_spy_link_following_calls"
+find = "        if threading.current_thread() not in earlier:\n"
+replace = "        if True:\n"
+tests = ["tests/test_auditor_brief_hook.py::test_the_link_spy_records_only_threads_started_after_it"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "auditor-brief-whole-file-budget"
 label = "a whole-file scope keeps the fixed character budget of one file"
 target = "recall_hooks/auditor_brief_render.py"
