@@ -223,9 +223,10 @@ what counts as trusted evidence, stored data formats, or a migration. When in do
 2. **A risky change is also reviewed by a different model** from the one that wrote it. The review
    names the model and the commit, and every finding gets an answer on the pull request. If the code
    changes after the review, the new part is reviewed before the merge.
-3. **A risky change stays open for at least 24 hours**, starting as a draft before its audit. Other
-   changes may merge as soon as the merge gate and any audit are finished. An urgent security fix may
-   skip the wait, and its pull request says so.
+3. **A risky change stays open for at least 24 hours**, starting as a draft before its audit. There
+   are two exceptions, and the pull request says which one applies: the fixes from a completed audit
+   run, which were audited before the pull request was opened, and an urgent security fix. Other
+   changes may merge as soon as the merge gate and any audit are finished.
 4. **Changes are kept small enough to read.** Aim for under 500 changed lines, not counting tests and
    generated files. A larger pull request says why it was not split.
 
