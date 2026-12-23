@@ -58,7 +58,7 @@ from recall.source_conditioning import (
     source_conditioning_shadow_policy as source_conditioning_shadow_policy,
 )
 from recall.task_decisions import DEFAULT_CALLS_PER_MIN as DEFAULT_TASK_DECISIONS_CALLS_PER_MIN
-from recall.task_decisions import resolve_task_decisions
+from recall.task_decisions import validate_task_decisions
 from recall.trust_policy import TrustPolicy, dependency_mode_from_env
 from recall.vision_rerank import DEFAULT_CALLS_PER_MIN as DEFAULT_VISION_RERANK_CALLS_PER_MIN
 from recall.vision_rerank import vision_reranker_for
@@ -408,7 +408,7 @@ def _validate_feature_options(source: Mapping[str, str]) -> None:
     dependency_mode_from_env(source)
     resolve_answerability_judge(source)
     answerability_mode(source)
-    resolve_task_decisions(source)
+    validate_task_decisions(source)
     vision_reranker_for(MULTIMODAL_TENANT, source, None)
     from recall.application.textual_evidence import evidence_encoding, textual_packing_config
 

@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 592
-Cross package edges: 423
+Cross package edges: 425
 
 ## Highest fan in modules
 
@@ -88,10 +88,10 @@ Cross package edges: 423
 | 19 | `recall.lite.refresh` |
 | 19 | `recall.wizard.headless_services` |
 | 19 | `recall_mcp.server_memory_admin` |
+| 19 | `recall_mcp.server_task_decisions` |
 | 18 | `recall.store` |
 | 18 | `recall_mcp.assistant` |
 | 18 | `recall_mcp.server_caller_model` |
-| 17 | `recall_mcp.server_task_decisions` |
 | 16 | `recall.application.semantic_graph_cache` |
 | 16 | `recall.application.supersession_proposals` |
 | 16 | `recall.calibration_v2` |
@@ -427,7 +427,9 @@ They are observations, not automatic failures.
 | `recall_mcp.server_search` | `recall.temporal_scope` |
 | `recall_mcp.server_search` | `recall.trust_policy` |
 | `recall_mcp.server_task_decisions` | `recall._env` |
+| `recall_mcp.server_task_decisions` | `recall.answerability` |
 | `recall_mcp.server_task_decisions` | `recall.application.retrieval` |
+| `recall_mcp.server_task_decisions` | `recall.compiled_graph.promotion` |
 | `recall_mcp.server_task_decisions` | `recall.embeddings` |
 | `recall_mcp.server_task_decisions` | `recall.evidence` |
 | `recall_mcp.server_task_decisions` | `recall.profiles` |
@@ -993,7 +995,7 @@ They are observations, not automatic failures.
 | `recall.supersession_records` | 1 | 11 |
 | `recall.support` | 2 | 2 |
 | `recall.support_model` | 0 | 0 |
-| `recall.task_decisions` | 5 | 147 |
+| `recall.task_decisions` | 6 | 147 |
 | `recall.temporal_scope` | 2 | 13 |
 | `recall.term_presence` | 2 | 3 |
 | `recall.timing` | 4 | 26 |
@@ -1117,7 +1119,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_memory_admin` | 19 | 295 |
 | `recall_mcp.server_reasoning` | 28 | 327 |
 | `recall_mcp.server_search` | 25 | 306 |
-| `recall_mcp.server_task_decisions` | 17 | 312 |
+| `recall_mcp.server_task_decisions` | 19 | 312 |
 | `recall_mcp.service` | 61 | 317 |
 | `recall_mcp.settings` | 23 | 200 |
 | `recall_mcp.stale_reports_api` | 5 | 186 |

@@ -890,14 +890,14 @@ write receipts, conflict behavior and legacy compatibility.
 ## Task decisions
 
 `recall_task_decisions` is experimental and off by default. An agent calls it once, at the start of a
-task, with the full task text. `query` replaces the task as the search text, and is needed when the task is
-longer than 4,096 characters, the limit on any search text. `source` and `k` work as in
-`recall_evidence`.
+task, with up to 32,768 characters of task text. `query` replaces the task as the search text. Supply
+a query of at most 4,096 characters when the task exceeds that search limit. `source` and `k` work as
+in `recall_evidence`.
 
-RE-call retrieves memory for the task under the ordinary trust gate. It then sends the task, and the
-full text of every source with a citable hit, to one hosted model on OpenRouter, in up to three paid
-calls. The model names the past decisions that govern the task. The tool changes no verdict, ranking
-or citable evidence.
+RE-call retrieves memory for the task under the ordinary trust gate. It then sends the task and the
+full text of cited sources within the memory limits to one hosted model on OpenRouter, in up to three
+paid calls. The model names the past decisions that govern the task. The tool changes no verdict,
+ranking or citable evidence.
 
 The reply is JSON:
 
@@ -920,7 +920,7 @@ The reply is JSON:
 | `unavailable` | No usable answer within 45 seconds, over the call budget, four calls already running, or no source small enough to send. |
 
 A trust gate that cannot establish trust is a tool error, `trust_refusal`, and never an empty answer.
-An empty task, or a search text over the limit, is refused as `invalid_arguments`.
+The tool returns an `invalid_arguments` error if the task is blank or either text exceeds its limit.
 
 Limits to know before turning it on:
 
@@ -929,10 +929,14 @@ Limits to know before turning it on:
 - A decision is a model's reading of a note. The model can miss one or name one that does not apply,
   and a note can be wrong, out of date or planted. Check a rule against its evidence before relying on
   it. See [the security model](SECURITY_MODEL.md#task-decisions-send-whole-sources-to-a-hosted-model).
-- At most 120,000 characters of memory are sent. A source that does not fit is left out whole and named
-  in `omitted_sources`.
-- With any source policy configured, the caller needs the `egress_allowed` claim. A stdio server has no
-  such claim to give, so there the tool always answers `egress_not_allowed`.
+- Before assembling a source, the tool omits it if its eligible chunks total more than 240,000
+  characters, counting overlaps. The model receives at most 120,000 characters of assembled memory
+  across sources. The tool names sources omitted by either limit in `omitted_sources`.
+- With a source policy configured, the hosted answerability gate and task decisions model require
+  the `egress_allowed` claim, which stdio callers lack. Without the claim, the tool returns
+  `egress_not_allowed` before retrieval if hosted answerability admission is required. Otherwise,
+  it returns `no_evidence` on abstention, raises a `trust_refusal` tool error if trust cannot be
+  established, or returns `egress_not_allowed` if retrieval finds trusted evidence.
 
 The settings are in [ENVIRONMENT](ENVIRONMENT.md).
 

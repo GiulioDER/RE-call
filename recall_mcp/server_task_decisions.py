@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 from mcp.server.mcpserver import Context
@@ -18,14 +18,16 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from recall._env import strict_bool
+from recall.answerability import answerability_mode
 from recall.application.retrieval import MAX_QUERY_CHARS, _retrieve_trusted
+from recall.compiled_graph.promotion import placements
 from recall.embeddings import Embedder
 from recall.evidence import EvidenceBundle, EvidencePolicy, build_evidence_bundle
 from recall.profiles import RetrievalOverloaded
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.source_scope import Scope
 from recall.store import PgVectorStore
-from recall.task_decisions import ENABLE_VARIABLE, SourceText, Transport, decide, render
+from recall.task_decisions import ENABLE_VARIABLE, MAX_MEMORY_CHARS, SourceText, Transport, decide, render
 from recall.trust_policy import TrustRefusal
 from recall.types import Chunk, metadata_ordinal
 from recall_mcp.auth import SCOPE_READ
@@ -41,11 +43,8 @@ from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 
 TASK_DECISIONS_TOOL = "recall_task_decisions"
-#: The chunker repeats at most this much of a piece at the head of the next one by default
-#: (`recall.chunking.DEFAULT_OVERLAP_CHARS`).
-_MAX_OVERLAP = 80
-#: A shorter match is a coincidence (a shared word, a full stop), not the chunker's overlap.
-_MIN_OVERLAP = 20
+MAX_TASK_CHARS = 32_768
+MAX_SOURCE_READ_CHARS = 2 * MAX_MEMORY_CHARS
 
 
 def task_decisions_off(env: Mapping[str, str]) -> frozenset[str]:
@@ -54,22 +53,47 @@ def task_decisions_off(env: Mapping[str, str]) -> frozenset[str]:
     return frozenset() if on else frozenset({TASK_DECISIONS_TOOL})
 
 
-def _label(chunk: Chunk) -> str:
-    """The source name an evidence item shows for this chunk."""
-    return str(chunk.metadata.get("file") or chunk.source)
-
-
 def _joined(chunks: Sequence[Chunk]) -> str:
-    """The chunks' text in reading order, without the overlap the chunker repeats."""
-    text = ""
-    for chunk in sorted(chunks, key=_reading_order):
-        longest = min(_MAX_OVERLAP, len(text), len(chunk.text))
-        repeated = next(
-            (n for n in range(longest, _MIN_OVERLAP - 1, -1) if text.endswith(chunk.text[:n])), 0
-        )
-        separator = "\n\n" if text and not repeated else ""
-        text += separator + chunk.text[repeated:]
-    return text
+    """Reassemble placed text, falling back to whole chunks when positions are incomplete."""
+    ordered = sorted(chunks, key=_reading_order)
+    runs: list[tuple[int, str]] = []
+    for chunk in ordered:
+        if not chunk.text:
+            continue
+        placed = _placed_runs(chunk)
+        if not placed:
+            return "\n\n".join(chunk.text for chunk in ordered if chunk.text)
+        runs.extend(placed)
+    return _join_placed(runs)
+
+
+def _placed_runs(chunk: Chunk) -> list[tuple[int, str]]:
+    """The chunk's positioned runs when they account for all text except joining newlines."""
+    runs: list[tuple[int, str]] = []
+    used = 0
+    for start, end, offset in sorted(placements(chunk), key=lambda span: span[2]):
+        stop = offset + end - start
+        if offset < used or stop > len(chunk.text) or chunk.text[used:offset].strip("\n"):
+            return []
+        runs.append((start, chunk.text[offset:stop]))
+        used = stop
+    return runs if not chunk.text[used:].strip("\n") else []
+
+
+def _join_placed(runs: list[tuple[int, str]]) -> str:
+    parts: list[str] = []
+    region_start = 0
+    region = ""
+    for start, run in sorted(runs, key=lambda run: run[0]):
+        offset = start - region_start
+        overlap = min(len(run), max(0, len(region) - offset))
+        if offset > len(region) or region[offset:offset + overlap] != run[:overlap]:
+            if region:
+                parts.append(region)
+            region_start, region = start, run
+        else:
+            region += run[overlap:]
+    return "\n\n".join([*parts, region])
 
 
 def _reading_order(chunk: Chunk) -> tuple[bool, int, str]:
@@ -82,77 +106,108 @@ def whole_sources(
     sources: Sequence[str],
     security_policy: SourceSecurityPolicy | None,
     access_context: AccessContext | None,
-) -> list[SourceText]:
-    """Each of `sources` whole, in the order given. A chunk the policy rejects is never returned."""
+) -> tuple[list[SourceText], bool]:
+    """Return policy-eligible sources in citation order and whether the read limit omitted one."""
     scope = Scope()
     if security_policy is not None:
         if access_context is None:
-            return []
+            return [], False
         scope = security_policy.scope_for(access_context)
+    # Trusted retrieval caps the number of cited sources at MAX_SEARCH_K.
     chunks: dict[str, list[Chunk]] = {source: [] for source in sources}
+    chars_by_source = dict.fromkeys(chunks, 0)
+    limited = False
     for chunk in store.iter_scoped_chunks(scope, sources=sources):
-        if security_policy is None or (
-            access_context is not None and security_policy.allows_stored_chunk(chunk, access_context)
+        source = chunk.source
+        read = chunks.get(source)
+        if read is None or (read and not chunk.text):
+            continue
+        if security_policy is not None and (
+            access_context is None or not security_policy.allows_stored_chunk(chunk, access_context)
         ):
-            chunks[chunk.source].append(chunk)
-    return [SourceText(_label(read[0]), _joined(read)) for read in chunks.values() if read]
+            continue
+        count = chars_by_source[source] + len(chunk.text)
+        if count > MAX_SOURCE_READ_CHARS:
+            del chunks[source]
+            limited = True
+            if not chunks:
+                break
+            continue
+        chars_by_source[source] = count
+        read.append(chunk)
+    return [SourceText(source, _joined(read)) for source, read in chunks.items() if read], limited
 
 
 @dataclass(frozen=True)
 class _Memory:
-    """What one retrieval found for a task, read in a single snapshot."""
+    """The result of one retrieval snapshot, with no bundle if retrieval was blocked."""
 
-    bundle: EvidenceBundle
+    bundle: EvidenceBundle | None
     trusted: bool
     may_leave: bool
     sources: tuple[SourceText, ...] = ()
+    source_by_chunk: dict[str, str] = field(default_factory=dict)
+    source_read_limited: bool = False
 
 
 def _read_memory(
     state: dict, store: PgVectorStore, access_context: AccessContext | None,
     query: str, source: str | None, k: int,
 ) -> _Memory:
-    _refresh_lite_evidence(state)
     policy = state.get("source_security_policy")
+    env = _runtime_env_for(state)
+    may_leave = policy is None or (access_context is not None and access_context.egress_allowed)
+    if not may_leave and answerability_mode(env) == "gate":
+        return _Memory(None, False, False)
+    _refresh_lite_evidence(state)
     # Not `read_snapshot`: retrieval may write its audit row, and on PostgreSQL that is a read-only transaction.
     with getattr(store, "snapshot", nullcontext)():
         retrieval = _retrieve_trusted(
             store, cast(Embedder, state["embedder"]), query, source, k, None,
-            _trust_policy_for(state), policy, access_context, _runtime_env_for(state),
+            _trust_policy_for(state), policy, access_context, env,
         )
         bundle = build_evidence_bundle(
             retrieval.result, policy=EvidencePolicy(max_items=retrieval.effective_k, include_cards=False)
         )
         trusted = bundle.decision == "answer" and bundle.trust_state == "trusted"
-        may_leave = policy is None or (access_context is not None and access_context.egress_allowed)
         if not trusted or not may_leave:
             return _Memory(bundle, trusted, may_leave)
         cited = {item.chunk_id for item in bundle.items}
-        names = dict.fromkeys(hit.chunk.source for hit in retrieval.result.hits if hit.chunk.id in cited)
-        return _Memory(bundle, trusted, may_leave, tuple(whole_sources(store, list(names), policy, access_context)))
+        source_by_chunk = {
+            hit.chunk.id: hit.chunk.source
+            for hit in retrieval.result.hits if hit.chunk.id in cited
+        }
+        names = list(dict.fromkeys(source_by_chunk.values()))
+        sources, limited = whole_sources(store, names, policy, access_context)
+        return _Memory(bundle, trusted, may_leave, tuple(sources), source_by_chunk, limited)
 
 
 def _answer(memory: _Memory, task: str, transport: Transport) -> dict[str, Any]:
     """The tool's reply. The model is called only for trusted memory that may leave the host."""
     bundle = memory.bundle
     reply: dict[str, Any] = {
-        "status": "no_evidence",
-        "reason_code": bundle.failure_code or bundle.reason_code,
+        "status": "egress_not_allowed" if bundle is None else "no_evidence",
+        "reason_code": (bundle.failure_code or bundle.reason_code) if bundle is not None else None,
         "decisions": [],
         "lines": "",
         "evidence": [],
         "omitted_sources": [],
-        "index_generation": bundle.index_generation,
+        "index_generation": bundle.index_generation if bundle is not None else None,
     }
-    if not memory.trusted:
+    if bundle is None or not memory.trusted:
         return reply
     reply["evidence"] = [
         {"chunk_id": item.chunk_id, "source": item.source, "text": item.text} for item in bundle.items
     ]
-    if not memory.may_leave or not memory.sources:
+    if not memory.may_leave or (not memory.sources and not memory.source_read_limited):
         return {**reply, "status": "egress_not_allowed"}
+    labels: dict[str, str] = {}
+    for item in bundle.items:
+        labels.setdefault(memory.source_by_chunk[item.chunk_id], item.source)
     read = {source.label for source in memory.sources}
-    unread = [name for name in dict.fromkeys(item.source for item in bundle.items) if name not in read]
+    unread = [label for source, label in labels.items() if source not in read]
+    if not memory.sources:
+        return {**reply, "status": "unavailable", "omitted_sources": unread}
     found = decide(task, memory.sources, transport)
     return {
         **reply,
@@ -161,13 +216,16 @@ def _answer(memory: _Memory, task: str, transport: Transport) -> dict[str, Any]:
             {
                 "rule": decision.rule,
                 "why": decision.why,
-                "source": decision.label,
-                "chunk_ids": [item.chunk_id for item in bundle.items if item.source == decision.label],
+                "source": labels[decision.label],
+                "chunk_ids": [
+                    item.chunk_id for item in bundle.items
+                    if memory.source_by_chunk[item.chunk_id] == decision.label
+                ],
             }
             for decision in found.decisions
         ],
-        "lines": render(found.decisions),
-        "omitted_sources": [*unread, *found.omitted],
+        "lines": render([replace(decision, label=labels[decision.label]) for decision in found.decisions]),
+        "omitted_sources": [*unread, *(labels[identity] for identity in found.omitted)],
     }
 
 
@@ -219,6 +277,9 @@ def _register_task_decision_tools(mcp: ToolRegistrar, deps: _ToolDeps, transport
             k: max hits to retrieve (default 10).
         """
         store = await deps.require(SCOPE_READ, ctx)
+        if len(task) > MAX_TASK_CHARS:
+            message = f"the task is {len(task)} characters, over the {MAX_TASK_CHARS} limit"
+            raise ToolError(json.dumps({"error": "invalid_arguments", "message": message}))
         if not task.strip():
             raise ToolError(json.dumps({"error": "invalid_arguments", "message": "task is empty"}))
         search_text = query or task

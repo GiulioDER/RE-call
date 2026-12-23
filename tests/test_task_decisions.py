@@ -8,9 +8,12 @@ import hashlib
 import json
 import threading
 import time
+from collections.abc import Callable
 from email.message import Message
 from io import BytesIO
+from types import SimpleNamespace
 from urllib.error import HTTPError
+from urllib.request import Request
 
 import pytest
 
@@ -25,6 +28,7 @@ from recall.task_decisions import (
     request_body,
     resolve_task_decisions,
 )
+from recall_mcp.settings import Settings
 
 TWO = [SourceText("a", "x"), SourceText("b", "y")]
 FOUND = json.dumps({"decisions": [{"session": 2, "rule": "Use tabs.", "why_it_covers_this_task": "It edits b."}]})
@@ -149,6 +153,32 @@ def test_no_attempt_starts_that_the_deadline_would_cut(monkeypatch: pytest.Monke
     assert len(fake.bodies) == 1, "a paid call was made after the caller had stopped waiting"
 
 
+def test_a_late_worker_cannot_begin_an_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#task-decisions-worker-rebases-deadline."""
+    now = 0.0
+
+    class LateThread:
+        def __init__(self, *, target: Callable[[], None], name: str, daemon: bool) -> None:
+            self.target = target
+
+        def start(self) -> None:
+            nonlocal now
+            now += 1.0
+            self.target()
+
+        def join(self, timeout: float | None = None) -> None:
+            return None
+
+    monkeypatch.setattr(task_decisions, "threading", SimpleNamespace(Thread=LateThread))
+    monkeypatch.setattr(task_decisions, "time", SimpleNamespace(monotonic=lambda: now))
+    fake = _Fake(FOUND)
+
+    result = decide("T", TWO, fake, timeout=0.5)
+
+    assert fake.bodies == [], "a late worker began an attempt"
+    assert result.status == "unavailable"
+
+
 def test_a_late_reply_is_unavailable_on_time() -> None:
     """red_proofs.toml#task-decisions-waits-past-deadline."""
     release = threading.Event()
@@ -216,6 +246,29 @@ def test_a_fifth_call_in_flight_is_refused() -> None:
     assert decide("T", TWO, fifth).status == "found", "a finished call kept its slot"
 
 
+def test_a_failed_worker_start_releases_its_permit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#task-decisions-start-failure-leaks-permit."""
+    monkeypatch.setattr(task_decisions, "_IN_FLIGHT", threading.BoundedSemaphore(1))
+    start_failure = RuntimeError("could not start a worker")
+    fake = _Fake(FOUND)
+
+    def refuse_start(worker: threading.Thread) -> None:
+        raise start_failure
+
+    with monkeypatch.context() as startup:
+        startup.setattr(threading.Thread, "start", refuse_start)
+        try:
+            failed = decide("T", TWO, fake)
+        except RuntimeError as exc:
+            assert exc is start_failure
+        else:
+            assert failed == TaskDecisions("unavailable")
+
+    assert fake.bodies == []
+    assert decide("T", TWO, fake).status == "found", "a failed start kept its slot"
+
+
+@pytest.mark.usefixtures("task_decision_rate_gate")
 def test_enabled_without_a_key_refuses() -> None:
     """red_proofs.toml#task-decisions-on-without-key."""
     on = {"RECALL_TASK_DECISIONS": "1"}
@@ -231,11 +284,112 @@ def test_enabled_without_a_key_refuses() -> None:
         )
 
 
+@pytest.fixture
+def task_decision_rate_gate(monkeypatch: pytest.MonkeyPatch) -> task_decisions.CallRateGate:
+    gate = task_decisions.CallRateGate(
+        task_decisions.RATE_VARIABLE, "task decisions", task_decisions.TaskDecisionsRateLimited
+    )
+    monkeypatch.setattr(task_decisions, "_RATE_GATE", gate)
+    monkeypatch.setattr("recall.model_http.time", SimpleNamespace(monotonic=lambda: 0.0))
+    return gate
+
+
+def test_settings_validation_preserves_the_live_rate_gate(
+    task_decision_rate_gate: task_decisions.CallRateGate,
+) -> None:
+    """red_proofs.toml#task-decisions-settings-reset-live-rate."""
+    env = {"RECALL_TASK_DECISIONS": "1", "OPENROUTER_API_KEY": "test-key"}
+    rate = task_decisions.RATE_VARIABLE
+    assert resolve_task_decisions({**env, rate: "1"}) is not None
+    task_decision_rate_gate.take()
+
+    snapshot = Settings.from_env({**env, rate: "2"})
+
+    assert snapshot.env[rate] == "2"
+    assert not task_decision_rate_gate.has_room(1), "settings validation reset the live call budget"
+
+
+def test_assembling_conflicting_live_rates_is_refused(
+    task_decision_rate_gate: task_decisions.CallRateGate,
+) -> None:
+    """red_proofs.toml#task-decisions-conflicting-runtime-rates."""
+    env = {"RECALL_TASK_DECISIONS": "1", "OPENROUTER_API_KEY": "test-key"}
+    rate = task_decisions.RATE_VARIABLE
+    assert resolve_task_decisions({**env, rate: "1"}) is not None
+    task_decision_rate_gate.take()
+    snapshot = Settings.from_env({**env, rate: "2"})
+
+    with pytest.raises(ValueError, match="one rate per process"):
+        resolve_task_decisions(snapshot.env)
+
+    assert not task_decision_rate_gate.has_room(1)
+
+
 class _Response(BytesIO):
     def __enter__(self) -> _Response:
         return self
 
 
+def test_request_preparation_cannot_spend_after_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#task-decisions-preparation-spends-after-deadline."""
+    now = 0.0
+    events: list[str] = []
+
+    def prepare(url: str, *, data: bytes, headers: dict[str, str], method: str) -> Request:
+        nonlocal now
+        now += 31.0
+        events.append("prepare")
+        return Request(url, data=data, headers=headers, method=method)
+
+    def open_request(req: Request, timeout: float) -> _Response:
+        events.append("open")
+        return _Response(json.dumps({"choices": [{"message": {"content": FOUND}}]}).encode())
+
+    monkeypatch.setattr(task_decisions, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(task_decisions, "request", SimpleNamespace(Request=prepare))
+    monkeypatch.setattr(task_decisions, "NO_REDIRECT_OPENER", SimpleNamespace(open=open_request))
+    monkeypatch.setattr(task_decisions, "_RATE_GATE", SimpleNamespace(take=lambda: events.append("debit")))
+
+    result = decide("T", TWO, task_decisions.openrouter_transport("test-key"), timeout=30.0)
+
+    assert events == ["prepare"], "an expired attempt debited or opened after request preparation"
+    assert result.status == "unavailable"
+
+
+def test_oversized_response_stops_before_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#task-decisions-response-exceeds-limit."""
+    reply = json.dumps({"choices": [{"message": {"content": FOUND}}]}).encode()
+    content = reply + b" " * 32
+    bytes_read = 0
+    parsed: list[str] = []
+
+    class Response(_Response):
+        def read1(self, size: int = -1) -> bytes:
+            nonlocal bytes_read
+            chunk = super().read1(8 if size < 0 else min(size, 8))
+            bytes_read += len(chunk)
+            return chunk
+
+    def open_request(req: Request, timeout: float) -> _Response:
+        return Response(content)
+
+    def loads(text: str) -> object:
+        parsed.append(text)
+        return json.loads(text)
+
+    monkeypatch.setattr(task_decisions, "MAX_RESPONSE_BYTES", len(reply), raising=False)
+    monkeypatch.setattr(task_decisions, "ATTEMPTS", 1)
+    monkeypatch.setattr(task_decisions, "NO_REDIRECT_OPENER", SimpleNamespace(open=open_request))
+    monkeypatch.setattr(task_decisions, "_RATE_GATE", SimpleNamespace(take=lambda: None))
+    monkeypatch.setattr(task_decisions, "json", SimpleNamespace(dumps=json.dumps, loads=loads))
+
+    result = decide("T", TWO, task_decisions.openrouter_transport("test-key"))
+
+    assert (result.status, parsed) == ("unavailable", [])
+    assert len(reply) < bytes_read < len(content), "reading continued after exceeding the limit"
+
+
+@pytest.mark.usefixtures("task_decision_rate_gate")
 def test_the_transport_counts_and_sends_each_call(monkeypatch: pytest.MonkeyPatch) -> None:
     """red_proofs.toml#task-decisions-call-not-debited."""
     sent = []
@@ -249,9 +403,6 @@ def test_the_transport_counts_and_sends_each_call(monkeypatch: pytest.MonkeyPatc
     env = {"RECALL_TASK_DECISIONS": "1", "OPENROUTER_API_KEY": "k"}
     transport = resolve_task_decisions({**env, "RECALL_TASK_DECISIONS_MAX_CALLS_PER_MIN": "1"})
     assert transport is not None
-    try:
-        assert decide("T", TWO, transport).status == "found"
-        assert decide("T", TWO, transport).status == "unavailable"
-    finally:
-        resolve_task_decisions({**env, "RECALL_TASK_DECISIONS_MAX_CALLS_PER_MIN": "off"})
+    assert decide("T", TWO, transport).status == "found"
+    assert decide("T", TWO, transport).status == "unavailable"
     assert sent == [("https://openrouter.ai/api/v1/chat/completions", "Bearer k", request_body("T", TWO))]

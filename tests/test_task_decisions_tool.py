@@ -11,6 +11,7 @@ import json
 import os
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +20,7 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
+import recall.task_decisions as task_decisions
 import recall_mcp.server as server
 import recall_mcp.server_task_decisions as tool
 from recall.application.retrieval import MAX_QUERY_CHARS
@@ -179,6 +181,39 @@ def test_the_tool_is_offered_only_when_turned_on(tmp_path: Path, monkeypatch: py
         bootstrap_settings({**env, "RECALL_TASK_DECISIONS": "1"})
 
 
+@pytest.mark.parametrize(
+    ("first_surface", "first_tools"),
+    [
+        pytest.param("search", {"recall_search", "recall_evidence"}, id="excluded"),
+        pytest.param("recall_calibration_publish", None, id="invalid"),
+    ],
+)
+def test_a_server_without_task_decisions_cannot_freeze_its_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first_surface: str, first_tools: set[str] | None,
+) -> None:
+    """red_proofs.toml#task-decisions-unused-server-freezes-rate."""
+    rate = task_decisions.RATE_VARIABLE
+    gate = task_decisions.CallRateGate(rate, "task decisions", task_decisions.TaskDecisionsRateLimited)
+    monkeypatch.setattr(task_decisions, "_RATE_GATE", gate)
+    env = {**_env(tmp_path), **ON}
+    first = {**env, rate: "2", "RECALL_MCP_TOOLS": first_surface}
+    if first_tools is None:
+        with pytest.raises(ToolSurfaceError, match="keeps no tool"):
+            _offered(first)
+    else:
+        assert _offered(first) == first_tools
+
+    offered = None
+    try:
+        offered = _offered({**env, rate: "1", "RECALL_MCP_TOOLS": "recall_task_decisions"})
+    except ValueError as exc:
+        assert str(exc) == f"{rate} must use one rate per process"
+
+    assert offered == {"recall_task_decisions"}, "a server without the tool froze its live rate"
+    gate.take()
+    assert not gate.has_room(1)
+
+
 def test_decisions_carry_their_source_and_citable_ids(call: _Tool) -> None:
     """red_proofs.toml#task-decisions-cites-every-source."""
     call.result = _result(("b1", "ok"), ("a0", "ok"), ("b0", "ok"))
@@ -198,14 +233,40 @@ def test_decisions_carry_their_source_and_citable_ids(call: _Tool) -> None:
     }
 
 
-def test_whole_source_is_read_in_order(call: _Tool) -> None:
-    """red_proofs.toml#task-decisions-source-order and red_proofs.toml#task-decisions-overlap-repeated.
-    See also red_proofs.toml#task-decisions-shared-word-dropped."""
-    overlap = "the shared words at the end of a piece"
+def test_decision_cites_only_its_numbered_source_with_a_shared_label(call: _Tool) -> None:
+    """red_proofs.toml#task-decisions-citations-join-display-label."""
+    result = _result(("b1", "ok"), ("a0", "ok"))
     call.chunks = [
-        _chunk("b2", "notes/b.md", "data tables.", 10),
-        _chunk("b1", "notes/b.md", f"{overlap} go on to the data", 2),
-        _chunk("b0", "notes/b.md", f"First, {overlap}", 0),
+        replace(hit.chunk, metadata={**hit.chunk.metadata, "file": "shared.md"})
+        for hit in result.hits
+    ]
+    call.result = replace(
+        result,
+        hits=[
+            replace(hit, chunk=chunk, provenance=replace(hit.provenance, file="shared.md"))
+            for hit, chunk in zip(result.hits, call.chunks, strict=True)
+        ],
+    )
+    call.model.reply = _reply(2)
+
+    decisions = call()["decisions"]
+    assert [(decision["source"], decision["chunk_ids"]) for decision in decisions] == [
+        ("shared.md", ["a0"]),
+    ]
+
+
+def test_whole_source_is_read_in_order(call: _Tool) -> None:
+    """red_proofs.toml#task-decisions-overlap-repeated."""
+    overlap = "the shared words at the end of a piece"
+    first = f"First, {overlap}"
+    middle = f"{overlap} go on to the data"
+    last = "data tables."
+    middle_start = len(first) - len(overlap)
+    last_start = middle_start + len(middle) + 2
+    call.chunks = [
+        _chunk("b2", "notes/b.md", last, 10, text_start=last_start, text_end=last_start + len(last)),
+        _chunk("b1", "notes/b.md", middle, 2, text_start=middle_start, text_end=middle_start + len(middle)),
+        _chunk("b0", "notes/b.md", first, 0, text_start=0, text_end=len(first)),
     ]
     call.result = _result(("b1", "ok"))
     call()
@@ -214,6 +275,41 @@ def test_whole_source_is_read_in_order(call: _Tool) -> None:
         f"First, {overlap} go on to the data\n\ndata tables."
         "\n</session>\n\n<task>\nEdit b.\n</task>"
     ]
+
+
+def test_source_reconstruction_uses_discontiguous_placements(call: _Tool) -> None:
+    """red_proofs.toml#task-decisions-source-order."""
+    header = "Header."
+    middle = "Middle section."
+    footer = "Footer."
+    body = "\n\n".join((header, middle, footer))
+    middle_start = len(header) + 2
+    footer_start = middle_start + len(middle) + 2
+    call.chunks = [
+        _chunk(
+            "b0", "notes/b.md", f"{header}\n\n{footer}", 0,
+            text_spans=[[0, len(header), 0], [footer_start, len(body), middle_start]],
+        ),
+        _chunk("b1", "notes/b.md", middle, 1, text_spans=[[middle_start, middle_start + len(middle), 0]]),
+    ]
+    call.result = _result(("b1", "ok"))
+    call()
+    assert f'<session number="1">\n{body}\n</session>' in call.model.messages[0]
+
+
+def test_source_reconstruction_preserves_repetition_at_distinct_positions(call: _Tool) -> None:
+    """red_proofs.toml#task-decisions-source-repetition-dropped."""
+    repeat = "This phrase appears in both sections."
+    first = f"Before. {repeat}"
+    second = f"{repeat} After."
+    body = f"{first}\n\n{second}"
+    call.chunks = [
+        _chunk("b0", "notes/b.md", first, 0, text_start=0, text_end=len(first)),
+        _chunk("b1", "notes/b.md", second, 1, text_start=len(first) + 2, text_end=len(body)),
+    ]
+    call.result = _result(("b1", "ok"))
+    call()
+    assert f'<session number="1">\n{body}\n</session>' in call.model.messages[0]
 
 
 def test_one_snapshot_covers_the_reads_and_not_the_model(call: _Tool) -> None:
@@ -230,6 +326,34 @@ def test_only_sources_with_an_ok_hit_are_read(call: _Tool) -> None:
     assert call.read == ["notes/a.md"]
     assert "A says tabs." in call.model.messages[0]
     assert not any(text in call.model.messages[0] for text in ("C was replaced", "D is a weak match"))
+
+
+def test_source_reconstruction_drops_a_source_before_joining_over_budget(
+    call: _Tool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#task-decisions-source-budget-after-materialization."""
+    monkeypatch.setattr(tool, "MAX_SOURCE_READ_CHARS", 12, raising=False)
+    call.chunks = [
+        _chunk("b0", "notes/b.md", "First.", 0),
+        _chunk("b1", "notes/b.md", "Second.", 1),
+        _chunk("a0", "notes/a.md", "Keep.", 0),
+        _chunk("b2", "notes/b.md", "Tail.", 2),
+    ]
+    joined = tool._joined
+    reassembled: list[list[str]] = []
+
+    def track_join(chunks: Sequence[Chunk]) -> str:
+        reassembled.append([chunk.id for chunk in chunks])
+        return joined(chunks)
+
+    monkeypatch.setattr(tool, "_joined", track_join)
+
+    reply = call()
+
+    assert reassembled == [["a0"]]
+    assert reply["status"] == "none"
+    assert reply["omitted_sources"] == ["notes/b.md"]
+    assert '<session number="1">\nKeep.\n</session>' in call.model.messages[0]
 
 
 def test_refusal_and_abstention_never_reach_the_model(call: _Tool) -> None:
@@ -261,6 +385,20 @@ def test_no_egress_means_no_call(call: _Tool) -> None:
         assert (reply["status"], reply["decisions"]) == ("egress_not_allowed", [])
         assert [item["chunk_id"] for item in reply["evidence"]] == ["b1", "a0"]
     assert call.model.messages == [] and call.read == []
+
+
+def test_hosted_admission_requires_egress_before_retrieval(
+    call: _Tool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#task-decisions-hosted-admission-before-egress."""
+    runtime_env = {
+        **ON, "RECALL_ANSWERABILITY_JUDGE": "1", "RECALL_ANSWERABILITY_JUDGE_MODE": "gate",
+    }
+    monkeypatch.setattr(tool, "_runtime_env_for", lambda state: runtime_env)
+    call.policy = POLICY
+    call.token = _Token([SCOPE_READ], {"tenant": _CALLER, "egress_allowed": False})
+
+    assert (call()["status"], call.events) == ("egress_not_allowed", [])
 
 
 def test_a_chunk_the_policy_rejects_is_never_sent(call: _Tool) -> None:
@@ -303,6 +441,17 @@ def test_a_long_task_needs_a_query_and_says_so(call: _Tool) -> None:
     assert call.events == []
     call(task=task, query="q")
     assert task in call.model.messages[0]
+
+
+def test_a_short_query_does_not_bypass_the_task_limit(
+    call: _Tool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#task-decisions-task-size-unchecked."""
+    monkeypatch.setattr(tool, "MAX_TASK_CHARS", 8, raising=False)
+
+    with pytest.raises(ToolError, match="invalid_arguments"):
+        call(task="Edit the note.", query="note")
+    assert call.events == []
 
 
 @requires_db

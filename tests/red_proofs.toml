@@ -350,6 +350,16 @@ tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_e
 recorded = "2026-12-02"
 
 [[proof]]
+id = "answerability-response-exceeds-limit"
+label = "the judge accepts a response over the byte limit"
+target = "recall/answerability.py"
+symbol = "openrouter_transport"
+find = "_read_by(response, deadline, max_bytes=MAX_RESPONSE_BYTES)"
+replace = "_read_by(response, deadline, max_bytes=MAX_RESPONSE_BYTES * 2)"
+tests = ["tests/test_answerability.py::test_oversized_judge_response_stops_before_parsing"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "apply-fact-card-permitted-admits-every-card"
 label = "under a source policy every cited card counts as the caller's"
 target = "recall/application/provenance.py"
@@ -27373,13 +27383,34 @@ tests = ["tests/test_task_decisions.py::test_the_transport_counts_and_sends_each
 recorded = "2026-12-23"
 
 [[proof]]
+id = "task-decisions-citations-join-display-label"
+label = "a decision cites a separate source with the same display name"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_answer"
+find = "memory.source_by_chunk[item.chunk_id] == decision.label"
+replace = "item.source == labels[decision.label]"
+tests = ["tests/test_task_decisions_tool.py::test_decision_cites_only_its_numbered_source_with_a_shared_label"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "task-decisions-cites-every-source"
 label = "a decision cites passages of other sources"
 target = "recall_mcp/server_task_decisions.py"
 symbol = "_answer"
-find = "for item in bundle.items if item.source == decision.label"
+find = "for item in bundle.items\n                    if memory.source_by_chunk[item.chunk_id] == decision.label"
 replace = "for item in bundle.items"
 tests = ["tests/test_task_decisions_tool.py::test_decisions_carry_their_source_and_citable_ids"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-conflicting-runtime-rates"
+label = "a second task decision transport can replace the live rate"
+target = "recall/task_decisions.py"
+symbol = "resolve_task_decisions"
+find = ", DEFAULT_CALLS_PER_MIN, fixed=True)"
+replace = ", DEFAULT_CALLS_PER_MIN)"
+tests = ["tests/test_task_decisions.py::test_assembling_conflicting_live_rates_is_refused"]
+expect = "did-not-raise"
 recorded = "2026-12-23"
 
 [[proof]]
@@ -27421,6 +27452,16 @@ symbol = "_ask"
 find = "return TaskDecisions(\"unavailable\")"
 replace = "return TaskDecisions(\"none\")"
 tests = ["tests/test_task_decisions.py::test_empty_list_is_none_and_bad_replies_are_unavailable"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-hosted-admission-before-egress"
+label = "the tool enters retrieval before checking egress permission for hosted admission"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "    if not may_leave and answerability_mode(env) == \"gate\":\n        return _Memory(None, False, False)\n"
+replace = ""
+tests = ["tests/test_task_decisions_tool.py::test_hosted_admission_requires_egress_before_retrieval"]
 recorded = "2026-12-23"
 
 [[proof]]
@@ -27489,7 +27530,7 @@ recorded = "2026-12-23"
 id = "task-decisions-on-without-key"
 label = "the feature turned on without a key stays silently off"
 target = "recall/task_decisions.py"
-symbol = "resolve_task_decisions"
+symbol = "_task_decisions_key"
 find = "raise ValueError(f\"{ENABLE_VARIABLE} is on but OPENROUTER_API_KEY is empty\")"
 replace = "return None"
 tests = ["tests/test_task_decisions.py::test_enabled_without_a_key_refuses"]
@@ -27500,9 +27541,9 @@ recorded = "2026-12-23"
 id = "task-decisions-overlap-repeated"
 label = "the chunker's overlap is sent twice"
 target = "recall_mcp/server_task_decisions.py"
-symbol = "_joined"
-find = "chunk.text[repeated:]"
-replace = "chunk.text"
+symbol = "_join_placed"
+find = "region += run[overlap:]"
+replace = "region += run"
 tests = ["tests/test_task_decisions_tool.py::test_whole_source_is_read_in_order"]
 recorded = "2026-12-23"
 
@@ -27517,12 +27558,22 @@ tests = ["tests/test_task_decisions.py::test_oversized_memory_drops_whole_source
 recorded = "2026-12-23"
 
 [[proof]]
+id = "task-decisions-preparation-spends-after-deadline"
+label = "request preparation starts a fresh call budget after the deadline"
+target = "recall/task_decisions.py"
+symbol = "openrouter_transport"
+find = "        if time.monotonic() >= deadline:\n            raise TimeoutError(\"task decisions deadline expired\")\n"
+replace = "        deadline = time.monotonic() + TIMEOUT_SECONDS\n"
+tests = ["tests/test_task_decisions.py::test_request_preparation_cannot_spend_after_the_deadline"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "task-decisions-reads-by-display-name"
 label = "sources are looked up by the name they display"
 target = "recall_mcp/server_task_decisions.py"
 symbol = "_read_memory"
-find = "dict.fromkeys(hit.chunk.source for hit"
-replace = "dict.fromkeys(_label(hit.chunk) for hit"
+find = "hit.chunk.id: hit.chunk.source"
+replace = 'hit.chunk.id: str(hit.chunk.metadata.get("file") or hit.chunk.source)'
 tests = ["tests/test_task_decisions_tool.py::test_a_certified_store_answers_and_an_uncertified_one_refuses"]
 recorded = "2026-12-23"
 
@@ -27531,8 +27582,8 @@ id = "task-decisions-reads-refused-sources"
 label = "a source with only a superseded or weak hit is read"
 target = "recall_mcp/server_task_decisions.py"
 symbol = "_read_memory"
-find = " for hit in retrieval.result.hits if hit.chunk.id in cited)"
-replace = " for hit in retrieval.result.hits)"
+find = "for hit in retrieval.result.hits if hit.chunk.id in cited"
+replace = "for hit in retrieval.result.hits"
 tests = ["tests/test_task_decisions_tool.py::test_only_sources_with_an_ok_hit_are_read"]
 recorded = "2026-12-23"
 
@@ -27568,6 +27619,16 @@ tests = ["tests/test_task_decisions.py::test_the_request_is_the_measured_one"]
 recorded = "2026-12-23"
 
 [[proof]]
+id = "task-decisions-response-exceeds-limit"
+label = "task decisions accepts a response over the byte limit"
+target = "recall/task_decisions.py"
+symbol = "openrouter_transport"
+find = "_read_by(response, deadline, max_bytes=MAX_RESPONSE_BYTES)"
+replace = "_read_by(response, deadline, max_bytes=MAX_RESPONSE_BYTES * 2)"
+tests = ["tests/test_task_decisions.py::test_oversized_response_stops_before_parsing"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "task-decisions-retries-payment-required"
 label = "a payment refusal is retried"
 target = "recall/task_decisions.py"
@@ -27582,8 +27643,8 @@ id = "task-decisions-retry-past-deadline"
 label = "a paid attempt starts after the caller stopped waiting"
 target = "recall/task_decisions.py"
 symbol = "_ask"
-find = " or time.monotonic() + wait >= deadline"
-replace = ""
+find = "    body = request_body(task, sources)"
+replace = "    body = request_body(task, sources)\n    deadline += RETRY_WAIT_SECONDS"
 tests = ["tests/test_task_decisions.py::test_no_attempt_starts_that_the_deadline_would_cut"]
 recorded = "2026-12-23"
 
@@ -27608,23 +27669,56 @@ tests = ["tests/test_task_decisions_tool.py::test_a_chunk_the_policy_rejects_is_
 recorded = "2026-12-23"
 
 [[proof]]
-id = "task-decisions-shared-word-dropped"
-label = "a word two pieces happen to share is dropped as overlap"
+id = "task-decisions-settings-reset-live-rate"
+label = "settings validation resets the live task decision budget"
+target = "recall/task_decisions.py"
+symbol = "validate_task_decisions"
+find = "parse_call_rate(RATE_VARIABLE, env.get(RATE_VARIABLE, \"\"), DEFAULT_CALLS_PER_MIN)"
+replace = "configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, \"\"), DEFAULT_CALLS_PER_MIN)"
+tests = ["tests/test_task_decisions.py::test_settings_validation_preserves_the_live_rate_gate"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-source-budget-after-materialization"
+label = "a source is reassembled after its chunks exceed the read budget"
 target = "recall_mcp/server_task_decisions.py"
-symbol = "_MIN_OVERLAP"
-find = "20"
-replace = "1"
-tests = ["tests/test_task_decisions_tool.py::test_whole_source_is_read_in_order"]
+symbol = "whole_sources"
+find = "if count > MAX_SOURCE_READ_CHARS:"
+replace = "if count > 2 * MAX_SOURCE_READ_CHARS:"
+tests = ["tests/test_task_decisions_tool.py::test_source_reconstruction_drops_a_source_before_joining_over_budget"]
 recorded = "2026-12-23"
 
 [[proof]]
 id = "task-decisions-source-order"
-label = "a source is joined in storage order"
+label = "discontiguous runs are joined in chunk order"
 target = "recall_mcp/server_task_decisions.py"
-symbol = "_joined"
-find = "sorted(chunks, key=_reading_order)"
-replace = "chunks"
-tests = ["tests/test_task_decisions_tool.py::test_whole_source_is_read_in_order"]
+symbol = "_join_placed"
+find = "sorted(runs, key=lambda run: run[0])"
+replace = "runs"
+tests = ["tests/test_task_decisions_tool.py::test_source_reconstruction_uses_discontiguous_placements"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-source-repetition-dropped"
+label = "matching text overrides the stored source position"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_join_placed"
+find = "offset = start - region_start"
+replace = """offset = next(
+            (len(region) - size for size in range(min(len(region), len(run)), 0, -1) if region.endswith(run[:size])),
+            start - region_start,
+        )"""
+tests = ["tests/test_task_decisions_tool.py::test_source_reconstruction_preserves_repetition_at_distinct_positions"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-start-failure-leaks-permit"
+label = "a worker that cannot start keeps its concurrency permit"
+target = "recall/task_decisions.py"
+symbol = "decide"
+find = "    except RuntimeError:\n        _IN_FLIGHT.release()\n        _log.warning(\"Task decisions skipped: worker could not start\")"
+replace = "    except RuntimeError:\n        _log.warning(\"Task decisions skipped: worker could not start\")"
+tests = ["tests/test_task_decisions.py::test_a_failed_worker_start_releases_its_permit"]
 recorded = "2026-12-23"
 
 [[proof]]
@@ -27632,9 +27726,20 @@ id = "task-decisions-startup-unchecked"
 label = "settings accept the feature turned on without a key"
 target = "recall_mcp/settings.py"
 symbol = "_validate_feature_options"
-find = "    resolve_task_decisions(source)\n"
+find = "    validate_task_decisions(source)\n"
 replace = ""
 tests = ["tests/test_task_decisions_tool.py::test_the_tool_is_offered_only_when_turned_on"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-task-size-unchecked"
+label = "a short query bypasses the task length limit"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "if len(task) > MAX_TASK_CHARS:"
+replace = "if len(query or task) > MAX_TASK_CHARS:"
+tests = ["tests/test_task_decisions_tool.py::test_a_short_query_does_not_bypass_the_task_limit"]
 expect = "did-not-raise"
 recorded = "2026-12-23"
 
@@ -27675,8 +27780,8 @@ id = "task-decisions-unread-source-hidden"
 label = "a cited source that was not read is not named"
 target = "recall_mcp/server_task_decisions.py"
 symbol = "_answer"
-find = "[*unread, *found.omitted]"
-replace = "[*found.omitted]"
+find = "[*unread, *(labels[identity] for identity in found.omitted)]"
+replace = "[labels[identity] for identity in found.omitted]"
 tests = ["tests/test_task_decisions_tool.py::test_a_chunk_the_policy_rejects_is_never_sent"]
 recorded = "2026-12-23"
 
@@ -27702,13 +27807,36 @@ expect = "did-not-raise"
 recorded = "2026-12-23"
 
 [[proof]]
+id = "task-decisions-unused-server-freezes-rate"
+label = "a server without the task decisions tool freezes the live call rate"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = "    verifier, auth_settings, token_registry = build_auth("
+replace = "    resolve_task_decisions(runtime_env)\n    verifier, auth_settings, token_registry = build_auth("
+tests = [
+    "tests/test_task_decisions_tool.py::test_a_server_without_task_decisions_cannot_freeze_its_rate[excluded]",
+    "tests/test_task_decisions_tool.py::test_a_server_without_task_decisions_cannot_freeze_its_rate[invalid]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "task-decisions-waits-past-deadline"
 label = "the caller waits for a late reply"
 target = "recall/task_decisions.py"
 symbol = "decide"
-find = "worker.join(timeout)"
+find = "worker.join(max(0.0, deadline - time.monotonic()))"
 replace = "worker.join()"
 tests = ["tests/test_task_decisions.py::test_a_late_reply_is_unavailable_on_time"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-worker-rebases-deadline"
+label = "a worker starts a fresh call budget after being scheduled late"
+target = "recall/task_decisions.py"
+symbol = "decide"
+find = "answer = _ask(task, shown, transport, deadline)"
+replace = "answer = _ask(task, shown, transport, time.monotonic() + timeout)"
+tests = ["tests/test_task_decisions.py::test_a_late_worker_cannot_begin_an_attempt"]
 recorded = "2026-12-23"
 
 [[proof]]

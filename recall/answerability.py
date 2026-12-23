@@ -47,6 +47,7 @@ _log = get_logger("answerability")
 __all__ = [
     "DEFAULT_CALLS_PER_MIN",
     "ENABLE_VARIABLE",
+    "MAX_RESPONSE_BYTES",
     "MODEL",
     "MODES",
     "MODE_VARIABLE",
@@ -81,6 +82,7 @@ MODEL = "deepseek/deepseek-v4-pro-0813"
 ENDPOINT = f"{OPENROUTER_BASE_URL}/chat/completions"
 #: Reasoning tokens count against `max_tokens`, so a smaller budget truncates the verdict.
 MAX_TOKENS = 8000
+MAX_RESPONSE_BYTES = 1024 * 1024
 #: The measurement allowed up to three calls until the strict parser accepted one.
 ATTEMPTS = 3
 #: The search waits at most this long for a verdict, over all attempts, then reports `failed`.
@@ -167,20 +169,29 @@ def openrouter_transport(api_key: str) -> Transport:
         req.add_unredirected_header("Authorization", f"Bearer {api_key}")
         deadline = time.monotonic() + timeout
         with NO_REDIRECT_OPENER.open(req, timeout=timeout) as response:
-            data = json.loads(_read_by(response, deadline).decode("utf-8"))
+            raw = _read_by(response, deadline, max_bytes=MAX_RESPONSE_BYTES)
+        data = json.loads(raw.decode("utf-8"))
         return str(data["choices"][0]["message"].get("content") or "")
 
     return call
 
 
-def _read_by(response: io.BufferedIOBase, deadline: float) -> bytes:
-    """The whole body, or TimeoutError at the first piece read after `deadline`.
+def _read_by(
+    response: io.BufferedIOBase, deadline: float, *, max_bytes: int = MAX_RESPONSE_BYTES
+) -> bytes:
+    """The whole body within the deadline and byte limit.
 
     `read1`, not `read(n)`: on an HTTP response `read(n)` waits for n bytes or the end of the
     body, so a short reply that trickles in would be read whole before the deadline is checked.
     """
+    if max_bytes <= 0:
+        raise ValueError("max_bytes must be positive")
     chunks: list[bytes] = []
-    while chunk := response.read1(_READ_BYTES):
+    remaining = max_bytes
+    while chunk := response.read1(min(_READ_BYTES, remaining + 1)):
+        remaining -= len(chunk)
+        if remaining < 0:
+            raise ValueError(f"the hosted model's reply exceeded {max_bytes} bytes")
         chunks.append(chunk)
         if time.monotonic() >= deadline:
             raise TimeoutError("the answerability judge's reply outlasted its deadline")

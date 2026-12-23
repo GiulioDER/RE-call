@@ -8,8 +8,8 @@ The system prompt, the message layout, the model and its limits are the configur
 measured on coding session transcripts, kept byte-identical because the result holds for them only.
 Its effect on a collection of memos is not measured.
 
-The names below come from `recall.answer_provider`, not from `recall.model_http` where they are now
-defined, so that a service pinned to an older RE-call can load this module.
+The MCP tool uses this module with the shared OpenRouter transport policy and bounded response
+reader from the same RE-call release.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from recall.answer_provider import (
     CallRateGate,
     configure_call_rate,
 )
-from recall.answerability import _read_by, parse_json_object
+from recall.answerability import MAX_RESPONSE_BYTES, _read_by, parse_json_object
 from recall.errors import RecallError
 from recall.observability import get_logger
 
@@ -41,6 +41,7 @@ __all__ = [
     "ENABLE_VARIABLE",
     "MAX_CONCURRENT_CALLS",
     "MAX_MEMORY_CHARS",
+    "MAX_RESPONSE_BYTES",
     "MODEL",
     "RATE_VARIABLE",
     "TIMEOUT_SECONDS",
@@ -55,6 +56,7 @@ __all__ = [
     "render",
     "request_body",
     "resolve_task_decisions",
+    "validate_task_decisions",
 ]
 
 ENABLE_VARIABLE = "RECALL_TASK_DECISIONS"
@@ -95,7 +97,7 @@ Answer with JSON only: {"decisions": [{"session": <number>, "rule": "...", "why_
 #: The opening bracket of a tag of the message's own layout, inside a task or a source.
 _LAYOUT_TAG = re.compile(r"<(?=[\s/]*(?:session|task)\b)", re.IGNORECASE)
 
-#: The request body and the seconds left, to the assistant's text.
+#: The request body and its absolute monotonic deadline, to the assistant's text.
 Transport = Callable[[dict[str, object], float], str]
 
 
@@ -203,8 +205,9 @@ def decide(
     """The decisions in `sources`, best ranked first, that govern `task`.
 
     With a blank task or no source nothing is sent. `unavailable` when no call gives a usable reply
-    within `timeout` seconds, when `MAX_CONCURRENT_CALLS` are already in flight, or when no source
-    fits `MAX_MEMORY_CHARS`. A call that outlasts `timeout` keeps its slot until it ends.
+    within `timeout` seconds, when `MAX_CONCURRENT_CALLS` are already in flight, when no source
+    fits `MAX_MEMORY_CHARS`, or when a worker cannot start. A call that outlasts `timeout` keeps
+    its slot until it ends.
     """
     if not task.strip() or not sources:
         return TaskDecisions("none")
@@ -216,18 +219,26 @@ def decide(
     if not _IN_FLIGHT.acquire(blocking=False):
         _log.warning("Task decisions skipped: %d calls already in flight", MAX_CONCURRENT_CALLS)
         return unavailable
+    deadline = time.monotonic() + timeout
     outcome: list[TaskDecisions] = []
 
     def run() -> None:
         try:
-            outcome.append(_ask(task, shown, transport, time.monotonic() + timeout))
+            answer = _ask(task, shown, transport, deadline)
+            if time.monotonic() < deadline:
+                outcome.append(answer)
         finally:
             _IN_FLIGHT.release()
 
     # Daemon, so a call still resolving a name or connecting never holds up interpreter exit.
     worker = threading.Thread(target=run, name="task-decisions", daemon=True)
-    worker.start()
-    worker.join(timeout)
+    try:
+        worker.start()
+    except RuntimeError:
+        _IN_FLIGHT.release()
+        _log.warning("Task decisions skipped: worker could not start")
+        return unavailable
+    worker.join(max(0.0, deadline - time.monotonic()))
     if not outcome:
         _log.warning("Task decisions gave no answer within %.0f s", timeout)
         return unavailable
@@ -254,8 +265,10 @@ def _within_limit(sources: Sequence[SourceText]) -> tuple[list[SourceText], tupl
 def _ask(task: str, sources: Sequence[SourceText], transport: Transport, deadline: float) -> TaskDecisions:
     body = request_body(task, sources)
     for attempt in range(1, ATTEMPTS + 1):
+        if time.monotonic() >= deadline:
+            break
         try:
-            found = parse_decisions(transport(body, deadline - time.monotonic()), sources)
+            found = parse_decisions(transport(body, deadline), sources)
         except Exception as exc:  # BROAD-CATCH: error-translation, a fault is never "no decision"
             _log.warning("Task decisions attempt %d failed (%s)", attempt, type(exc).__name__)
             refused = isinstance(exc, TaskDecisionsRateLimited) or (
@@ -271,27 +284,46 @@ def _ask(task: str, sources: Sequence[SourceText], transport: Transport, deadlin
 
 
 def openrouter_transport(api_key: str) -> Transport:
-    def call(body: dict[str, object], timeout: float) -> str:
-        # Debited before the call, so a refusal costs nothing.
-        _RATE_GATE.take()
+    def call(body: dict[str, object], deadline: float) -> str:
         req = request.Request(ENDPOINT, data=json.dumps(body).encode("utf-8"), method="POST",
                               headers={"Content-Type": "application/json"})
         # Unredirected as well as sent through the no-redirect opener: a 30x never carries the key.
         req.add_unredirected_header("Authorization", f"Bearer {api_key}")
-        deadline = time.monotonic() + timeout
+        if time.monotonic() >= deadline:
+            raise TimeoutError("task decisions deadline expired")
+        _RATE_GATE.take()
+        timeout = deadline - time.monotonic()
+        if timeout <= 0:
+            raise TimeoutError("task decisions deadline expired")
         with NO_REDIRECT_OPENER.open(req, timeout=timeout) as response:
-            data = json.loads(_read_by(response, deadline).decode("utf-8"))
+            raw = _read_by(response, deadline, max_bytes=MAX_RESPONSE_BYTES)
+        data = json.loads(raw.decode("utf-8"))
         return str(data["choices"][0]["message"].get("content") or "")
 
     return call
 
 
-def resolve_task_decisions(env: Mapping[str, str]) -> Transport | None:
-    """The transport when the feature is on, else None. On without a key is a startup error."""
+def _task_decisions_key(env: Mapping[str, str]) -> str | None:
     if not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):
         return None
     api_key = env.get("OPENROUTER_API_KEY", "").strip()
     if not api_key:
         raise ValueError(f"{ENABLE_VARIABLE} is on but OPENROUTER_API_KEY is empty")
-    configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, ""), DEFAULT_CALLS_PER_MIN)
+    return api_key
+
+
+def validate_task_decisions(env: Mapping[str, str]) -> None:
+    """Validate server settings without initializing the live call gate."""
+    if _task_decisions_key(env) is not None:
+        from recall.model_http import parse_call_rate
+
+        parse_call_rate(RATE_VARIABLE, env.get(RATE_VARIABLE, ""), DEFAULT_CALLS_PER_MIN)
+
+
+def resolve_task_decisions(env: Mapping[str, str]) -> Transport | None:
+    """Build the enabled transport and set the one task decision rate per process."""
+    api_key = _task_decisions_key(env)
+    if api_key is None:
+        return None
+    configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, ""), DEFAULT_CALLS_PER_MIN, fixed=True)
     return openrouter_transport(api_key)
