@@ -461,6 +461,27 @@ DSN as a full corpus disclosure, not a partial one.** RLS will not have containe
 about which tenants were "reachable" will understate the exposure. The security boundary is the
 credential. RLS is a correctness guard sitting behind that boundary, not a second one.
 
+### One database per tenant contains a stolen credential
+
+Because the credential is the boundary, the way to contain a stolen one is to give each tenant a
+credential that opens nothing else. [TENANT_DATABASES.md](TENANT_DATABASES.md) sets that up: one
+database, one set of login roles and one server process per tenant. PostgreSQL checks the right to
+connect before it runs any statement, so no session variable, role change or installed function gets a
+tenant's credential into another tenant's database.
+
+| | Shared database (default) | One database per tenant |
+|---|---|---|
+| A stolen serving or fact writer credential reads | every tenant | its own tenant |
+| A stolen migration owner credential reads | every tenant | its own tenant |
+| A superuser, the database host, a backup of the cluster | every tenant | every tenant |
+| Names of other databases and roles, and activity counters | visible | visible |
+| One server for many tenants, federated retrieval | yes | no |
+
+`tests/test_tenant_databases.py` runs the guide's own SQL on PostgreSQL 16 to 19, then attacks it with
+each raw credential, after setup, after a migration and after a restore. The same attack against the
+shared setup reads the other tenant, which is the limit stated above. No independent party has
+assessed this.
+
 ## Known gaps, tracked and open
 
 These are documented weaknesses, not undiscovered ones. They are recorded in

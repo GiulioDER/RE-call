@@ -34,6 +34,7 @@ notes](PRODUCTION.md#upgrade-to-0191).
 | [CALIBRATION.md](CALIBRATION.md) | Calibration workflow and generation-aware serving. |
 | [GENERATIONS.md](GENERATIONS.md) | Immutable generations: build, validate, promote, roll back. |
 | [MIGRATIONS.md](MIGRATIONS.md) | Migration roles, serving DSNs, and schema operations. |
+| [TENANT_DATABASES.md](TENANT_DATABASES.md) | One database per tenant, so a stolen credential reaches one tenant: setup, check, restore and limits. |
 | [OPERATING_MODES.md](OPERATING_MODES.md) | Local, production, quality, hosted, and evaluation operating modes. |
 | [ENVIRONMENT.md](ENVIRONMENT.md) | Full environment variable reference behind the root template. |
 | [DEPENDENCIES.md](DEPENDENCIES.md) | Dependency floors, ceilings, extras, and packaging rationale. |
