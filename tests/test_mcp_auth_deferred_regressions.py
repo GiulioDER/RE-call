@@ -292,7 +292,7 @@ def test_report_stale_reads_the_index_root_from_the_settings_snapshot(monkeypatc
 
     def report(store, **kwargs):
         seen.append(kwargs.get("env"))
-        return {"queued": True}
+        return {"queued": True, "stale_source": "a.md", "replacing_source": "b.md"}
 
     setattr_on_server(monkeypatch, "report_stale", report)
     state = {"store": SimpleNamespace(tenant="acme"), "stores": None, "embedder": None,

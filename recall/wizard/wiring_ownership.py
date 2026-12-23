@@ -3,22 +3,19 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePath
 
 
 def _project_keys(projects: dict[str, object], project_root: Path) -> tuple[str, ...]:
-    """Which `projects` keys this install belongs under, preferring the client's own spelling.
+    """Which `projects` keys this install belongs under: the client's own, then every other spelling.
 
-    ⚠️ **The client does NOT normalise this key, and one project can hold several spellings.**
-    Measured 2026-08-19 on a real config with 313 project keys: the same directory appeared as both
-    `C:\\Users\\...\\my project` and `C:/Users/.../my project`, which is
-    what a native launch and a Git Bash launch produce. A local-scope entry written under a spelling
-    the client does not use is invisible, with no error, which is the failure this whole change is
-    removing.
+    **The key Claude Code reads is always one of them, whether or not it exists yet.** An entry under
+    any other spelling is invisible to it, with no error. A key that already names this directory is
+    no evidence that the client reads it: a config can hold only a backslash key, from an older
+    client or an earlier recall, and 2.1.337 ignores that one.
 
-    So every existing key that resolves to this directory is used, rather than one invented one. A
-    project the user has never opened has no key at all, and only then is one invented from the
-    resolved path.
+    Existing spellings are still written, because a client that reads one of them may be installed
+    beside the current one: a config measured 2026-08-19 held the same directory in both styles.
 
     This runs under the configuration lock, so only keys whose last folder name matches this
     project's (as typed or as resolved, ignoring case) are resolved at all: resolving every key, one
@@ -33,7 +30,18 @@ def _project_keys(projects: dict[str, object], project_root: Path) -> tuple[str,
         for key in projects
         if (_final_component(key) in names or "" in names) and _resolves_to(key, root)
     ]
-    return tuple(matches) if matches else (str(root),)
+    return tuple(dict.fromkeys((_client_project_key(root), *matches)))
+
+
+def _client_project_key(resolved_root: PurePath) -> str:
+    """The key Claude Code looks a project up under: its resolved path, with forward slashes.
+
+    Measured 2026-12-23 on Windows with 2.1.337, by reading the key `claude mcp add` writes to an
+    empty config: the same from PowerShell, cmd and Git Bash, at the root of a git repository and in
+    a plain folder, through a junction and through a differently cased path. 2.1.341, 2.1.353 and
+    2.1.355 write it too.
+    """
+    return resolved_root.as_posix()
 
 
 def _final_component(key: str) -> str:

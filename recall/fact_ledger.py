@@ -192,7 +192,7 @@ class PostgresFactLedger:
         plan or runs first, and the application then finds the memo gone. Without it an
         assertion checked before a forget deleted its memo was appended after the forget's
         retraction, never retracted and its value never erased (STAKES-003, 2026-11-04 owner
-        decision). A session lock on a connection of its own, released when that closes; waits
+        decision). A session lock on a connection of its own, released before that closes; waits
         up to `ERASURE_LOCK_WAIT_S` and then raises, before anything is written.
         """
         with self._lock_session() as conn:
@@ -240,7 +240,12 @@ class PostgresFactLedger:
                 f"SET lock_timeout = {int(fact_pg.ERASURE_LOCK_WAIT_S * 1000)}; "
                 f"SET statement_timeout = {int(fact_pg.ERASURE_LOCK_WAIT_S * 1000) + 1000}"
             )
-            yield conn
+            try:
+                yield conn
+            finally:
+                # A closed session keeps its locks until its backend exits, after `close` has returned.
+                with suppress(psycopg.Error):
+                    conn.execute("SELECT pg_advisory_unlock_all()")
         finally:
             conn.close()
 

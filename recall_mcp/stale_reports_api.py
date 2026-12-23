@@ -131,7 +131,10 @@ def _record_served(
             raise StaleReportRefused(str(exc)) from exc
     if stale == replacing:
         raise StaleReportRefused("a memo cannot supersede itself")
-    for field, quote, source in (("stale_quote", stale_quote, stale), ("current_quote", current_quote, replacing)):
+    # A refusal names what the caller wrote (`resolve_sources`): no receipt check sees a source in its text.
+    for field, quote, source, named in (
+        ("stale_quote", stale_quote, stale, stale_source), ("current_quote", current_quote, replacing, replacing_source),
+    ):
         text = served_text(store, source) if rows is None else "\n".join(
             chunk.text for chunk in sorted(
                 rows[source], key=_chunk_order
@@ -140,10 +143,10 @@ def _record_served(
         if text is None:
             if checked_locally:
                 continue
-            raise StaleReportRefused(f"{field} cannot be checked against the served text of {source} on this server")
+            raise StaleReportRefused(f"{field} cannot be checked against the served text of {named} on this server")
         if not grounded(quote, text):
             raise StaleReportRefused(
-                f"{field} is not verbatim in {source} as search served it "
+                f"{field} is not verbatim in {named} as search served it "
                 f"(at least {MIN_QUOTE_CHARS} characters, copied exactly)"
             )
     key = claim_key("supersedes", stale, replacing)
@@ -215,6 +218,9 @@ def _report_result(
         "status": "pending",
         "message": "Queued for a person to review. Nothing in memory changed.",
     }
+    if report is not None and served is not None:
+        # The queue names a memo by its file; a forget deletes the answer's receipt by stored source.
+        result["stored_sources"] = list(served)
     if event_id is not None:
         result["event_id"] = event_id
     if ledger_refusal is not None:

@@ -306,7 +306,7 @@ def register_local_scope(
     target = target.resolve()
     if not target.parent.is_dir():
         return LocalScopeRegistration(
-            config_path=target, skipped_reason=f"no Claude Code config at {target}"
+            config_path=target, skipped_reason=_missing_config_reason(target)
         )
     with ExitStack() as locks:
         try:
@@ -320,6 +320,14 @@ def register_local_scope(
         )
 
 
+def _missing_config_reason(target: Path) -> str:
+    """Why nothing was registered when Claude Code has never run, and what to do about it."""
+    return (
+        f"no Claude Code config at {target}; to use recall in Claude Code, open Claude Code once "
+        "so it creates that file, then run this setup again"
+    )
+
+
 def _register_local_scope_locked(
     blocks: tuple[ServerBlock, ...], *, project_root: Path, target: Path,
     interpreter: str | None,
@@ -327,6 +335,10 @@ def _register_local_scope_locked(
     try:
         raw = target.read_text(encoding="utf-8")
         document = json.loads(raw)
+    except FileNotFoundError:
+        return LocalScopeRegistration(
+            config_path=target, skipped_reason=_missing_config_reason(target)
+        )
     except OSError as exc:
         return LocalScopeRegistration(
             config_path=target,

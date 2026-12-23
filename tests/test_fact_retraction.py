@@ -457,7 +457,7 @@ def test_erased_source_aliases_do_not_rescan_resolved_names(monkeypatch: pytest.
     names_of = {
         "/memos/first.md": ["first.md", "shared.md", "z/first.md"],
         "/memos/second.md": ["second.md", "shared.md"],
-        "/memos/unnamed.md": [],
+        "/memos/unnamed.md": ["/memos/unnamed.md"],
     }
 
     def prepare(unrelated: int, erased: list[str]) -> int:
