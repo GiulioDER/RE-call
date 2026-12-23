@@ -17803,6 +17803,147 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "prompt-time-ambiguous-replacement-hidden"
+label = "a reference that fits two memos leaves both looking current"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "            elif f\"{hit}.md\" in graph.unresolved:"
+replace = "            elif False:"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_reference_that_fits_two_memos_is_reported_not_guessed",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-cache-keyed-by-bare-name"
+label = "two memos with one file name share a cache entry"
+target = "recall_hooks/prompt_time.py"
+symbol = "read_store"
+find = "        file = path.relative_to(store).as_posix()"
+replace = "        file = path.name"
+tests = [
+    "tests/test_prompt_time_store.py::test_two_memos_with_one_name_in_two_folders_are_both_kept",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-failed-replacement-check-is-silent"
+label = "memos are listed as current when the check failed"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "        return dict.fromkeys(hits, \"whether a later record supersedes this could not be checked\")"
+replace = "        return {}"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_failed_check_keeps_the_memos_and_says_so",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-follows-a-linked-folder"
+label = "the prompt hook walks through a linked folder"
+target = "recall_hooks/prompt_time.py"
+symbol = "_listing"
+find = "                if entry.is_dir(follow_symlinks=False):\n                    if entry.name not in EXCLUDED_DIRS and not _is_junction(entry):"
+replace = "                if entry.is_dir():\n                    if entry.name not in EXCLUDED_DIRS:"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_linked_folder_is_not_followed",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-ignores-the-successor-window"
+label = "a successor dated in the future already replaces its memo"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "graph.successor(f\"{hit}.md\", now=now)"
+replace = "graph.successor(f\"{hit}.md\")"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_successor_not_yet_valid_replaces_nothing",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-reads-folders-the-index-skips"
+label = "the prompt hook reads hidden and dependency folders"
+target = "recall_hooks/prompt_time.py"
+symbol = "_listing"
+find = "            if entry.name.startswith(\".\"):\n                continue\n            try:\n                if entry.is_dir(follow_symlinks=False):\n                    if entry.name not in EXCLUDED_DIRS and not _is_junction(entry):"
+replace = "            try:\n                if entry.is_dir(follow_symlinks=False):\n                    if not _is_junction(entry):"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_folder_the_index_skips_is_not_read[.recall]",
+    "tests/test_prompt_time_store.py::test_a_folder_the_index_skips_is_not_read[node_modules]",
+    "tests/test_prompt_time_store.py::test_a_folder_the_index_skips_is_not_read[venv]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-replaced-memo-ranked-first"
+label = "a replaced memo keeps its place above its successor"
+target = "recall_hooks/prompt_time.py"
+symbol = "render"
+find = "    hits = sorted(hits, key=lambda hit: replaced.get(hit[0], \"\").startswith(\"SUPERSEDED\"))"
+replace = "    hits = list(hits)"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[path]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[stem]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[wikilink]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[list]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-replaced-memo-shown-as-current"
+label = "a replaced memo is listed without its successor"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "            if successor is not None:"
+replace = "            if False:"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[path]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[stem]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[wikilink]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[list]",
+    "tests/test_prompt_time_store.py::test_a_successor_that_does_not_match_the_prompt_is_still_named",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-resolver-loaded-on-every-prompt"
+label = "any supersedes claim in the store loads the resolver"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "folded(hit.rsplit(\"/\", 1)[-1]) in head"
+replace = "True"
+tests = [
+    "tests/test_prompt_time_store.py::test_the_resolver_is_not_loaded_when_no_match_is_replaced",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-skipped-folders-drift"
+label = "the hook's skipped folders differ from the index's"
+target = "recall_hooks/prompt_time.py"
+symbol = "EXCLUDED_DIRS"
+find = "    {\".git\", \".hg\", \".svn\", \".venv\", \"venv\", \"node_modules\", \"site-packages\", \"__pycache__\"}"
+replace = "    {\".git\", \".hg\", \".svn\", \".venv\", \"venv\", \"node_modules\", \"__pycache__\"}"
+tests = [
+    "tests/test_prompt_time_store.py::test_the_skipped_folders_are_the_ones_the_index_skips",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-subfolders-not-read"
+label = "the prompt hook lists only the top level of the store"
+target = "recall_hooks/prompt_time.py"
+symbol = "_listing"
+find = "                        pending.append(folder / entry.name)"
+replace = "                        continue"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_memo_in_a_subfolder_is_found",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "prompt-time-valid-from-instant-kept-as-written"
 label = "the prompt hook shows an instant valid_from as its written date"
 target = "recall_hooks/prompt_time.py"

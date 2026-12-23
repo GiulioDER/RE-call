@@ -100,7 +100,8 @@ import stat
 import sys
 import tempfile
 import time
-from datetime import date, datetime, tzinfo
+import unicodedata
+from datetime import date, datetime, timezone, tzinfo
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -110,6 +111,11 @@ from .config import LITE_DSN_PREFIX, claude_config_home, load_config, project_co
 #: The four hub and sub-index files. They are pointers to memos rather than memos, they repeat
 #: every memo's hook line, and in the first prototype they out-scored the memos they point at.
 INDEX_STEMS = frozenset({"MEMORY", "feedback_index", "project_index", "reference_index"})
+#: The folders the index never enters (`recall.index_discovery`), restated because importing it
+#: costs over a second; `tests/test_prompt_time_store.py` pins the two sets equal.
+EXCLUDED_DIRS = frozenset(
+    {".git", ".hg", ".svn", ".venv", "venv", "node_modules", "site-packages", "__pycache__"}
+)
 
 #: How many memos to name. Three one-line descriptions is a few hundred tokens; the cost of a
 #: wrong hit is one line the reader dismisses, and the cost of a miss is the whole complaint this
@@ -132,15 +138,16 @@ MAX_QUERY_CHARS = 4096
 #: The parsed-memo cache, one file per store, beside `auditor_brief`'s under the hook config home.
 CACHE_PREFIX = "recall-prompt-time-memos-"
 #: Bumped whenever what an entry holds changes; `_cache_tag` also covers edits to this module.
-CACHE_FORMAT = 1
+CACHE_FORMAT = 2
 #: A cache past this is neither read nor written, and the store is read in full as before.
 #: Measured 2026-11-04: the 1,354-memo, 5.6 MB store that motivated it makes a 4.4 MB cache, so
 #: this is about seven times that (re-measure: the size of `cache_path(store)` after one call).
 MAX_CACHE_BYTES = 32 * 1024 * 1024
 #: A temporary file left by a killed write is removed by the next write past this age.
 _STALE_TEMP_SECONDS = 60.0
-#: `(st_mtime_ns, st_size, summary, tokens joined on single spaces)`, per memo file name.
-_CacheEntry = tuple[int, int, str, str]
+#: `(st_mtime_ns, st_size, summary, tokens joined on single spaces, claim)`, per memo path under the
+#: store. `claim` is the frontmatter of a memo that declares `supersedes:`, else "".
+_CacheEntry = tuple[int, int, str, str, str]
 
 BM25_K1 = 1.2
 BM25_B = 0.75
@@ -152,6 +159,7 @@ TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{2,}")
 #: Spaces and tabs only after the colon: `\s` crossed the newline, so an empty description took
 #: the NEXT line as its value.
 DESCRIPTION_RE = re.compile(r"^description:[ \t]*(.*)$", re.MULTILINE)
+SUPERSEDES_RE = re.compile(r"^[ \t]*supersedes[ \t]*:", re.MULTILINE)
 #: YAML block-scalar indicators, whose value is the indented lines that follow.
 BLOCK_SCALARS = {"|", "|-", "|+", ">", ">-", ">+"}
 
@@ -357,10 +365,10 @@ def _read_cache(path: Path, tag: str) -> dict[str, _CacheEntry]:
         if not isinstance(document, dict) or document.get("tag") != tag:
             return {}
         entries: dict[str, _CacheEntry] = {}
-        for name, (mtime_ns, size, summary, tokens) in document["entries"].items():
-            if not (isinstance(summary, str) and isinstance(tokens, str)):
+        for name, (mtime_ns, size, summary, tokens, claim) in document["entries"].items():
+            if not (isinstance(summary, str) and isinstance(tokens, str) and isinstance(claim, str)):
                 raise ValueError("not a cache entry")
-            entries[str(name)] = (int(mtime_ns), int(size), summary, tokens)
+            entries[str(name)] = (int(mtime_ns), int(size), summary, tokens, claim)
         return entries
     except Exception:  # BROAD-CATCH: fail-open  (an unreadable cache is a cold cache, never an error)
         return {}
@@ -397,34 +405,63 @@ def _write_cache(path: Path, tag: str, entries: dict[str, _CacheEntry]) -> None:
         pass
 
 
-def _listing(store: Path) -> list[tuple[Path, os.stat_result]]:
-    """The `*.md` entries of `store` in `sorted(store.glob("*.md"))` order, each with its lstat.
+def _is_junction(entry: os.DirEntry[str]) -> bool:
+    """Whether `entry` is a Windows junction, which `is_dir(follow_symlinks=False)` calls a folder."""
 
-    One `os.scandir` rather than a glob and a stat per file: on Windows a directory entry already
-    carries the size and mtime, and the per-file `lstat` was 278 ms of a 1,500-memo store's warm
-    load (2026-11-04). `fnmatch` applies the platform's case rule, as the glob did. NTFS updates a
-    directory entry's size and mtime when the writer closes the file, so a memo still open for
-    writing is seen as it was; the next prompt after the write ends reads it.
+    mount_point = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
+    tag = getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0)
+    return mount_point is not None and tag == mount_point
+
+
+def _listing(store: Path) -> list[tuple[Path, os.stat_result]]:
+    """The `*.md` entries of `store` and its subfolders in path order, each with its lstat.
+
+    The folders the index reads: none that is hidden or in `EXCLUDED_DIRS`, and no linked one, so
+    a memo the assistant tools write to a subfolder is found here as it is by search.
+
+    One `os.scandir` per folder rather than a glob and a stat per file: on Windows a directory
+    entry already carries the size and mtime, and the per-file `lstat` was 278 ms of a 1,500-memo
+    store's warm load (2026-11-04). `fnmatch` applies the platform's case rule, as the glob did.
+    NTFS updates a directory entry's size and mtime when the writer closes the file, so a memo
+    still open for writing is seen as it was; the next prompt after the write ends reads it.
     """
 
     found: list[tuple[Path, os.stat_result]] = []
-    try:
-        with os.scandir(store) as entries:
-            for entry in entries:
-                if not fnmatch.fnmatch(entry.name, "*.md"):
-                    continue
-                try:
-                    found.append((store / entry.name, entry.stat(follow_symlinks=False)))
-                except OSError:
-                    continue
-    except OSError:
-        # A store that is not a readable directory has no memos, as the glob returned none.
-        return []
+    pending = [store]
+    while pending:
+        folder = pending.pop()
+        try:
+            with os.scandir(folder) as listing:
+                entries = list(listing)
+        except OSError:
+            # A folder that cannot be listed has no memos, as the glob returned none.
+            continue
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name not in EXCLUDED_DIRS and not _is_junction(entry):
+                        pending.append(folder / entry.name)
+                elif fnmatch.fnmatch(entry.name, "*.md"):
+                    found.append((folder / entry.name, entry.stat(follow_symlinks=False)))
+            except OSError:
+                continue
     return sorted(found, key=lambda row: row[0])
 
 
 def load_memos(store: Path) -> list[tuple[str, str, list[str]]]:
-    """`(stem, one-line summary, tokens)` per memo. Index files are skipped, see INDEX_STEMS.
+    """`(name, one-line summary, tokens)` per memo, as `read_store` finds them."""
+
+    return read_store(store)[0]
+
+
+def read_store(store: Path) -> tuple[list[tuple[str, str, list[str]]], dict[str, str]]:
+    """Every memo as `(name, one-line summary, tokens)`, and the frontmatter of each that declares
+    `supersedes:`, by name. Index files are skipped, see INDEX_STEMS.
+
+    A memo's name is its path under `store` without the suffix: its stem at the top level, and
+    `handoffs/note-0001` in a subfolder, where stems repeat.
 
     A memo whose name, `st_mtime_ns` and `st_size` match its entry in `cache_path(store)` is not
     read; any other is read and tokenized, and the cache is rewritten when anything changed. The
@@ -437,16 +474,21 @@ def load_memos(store: Path) -> list[tuple[str, str, list[str]]]:
     current: dict[str, _CacheEntry] = {}
     changed = False
     memos: list[tuple[str, str, list[str]]] = []
+    claims: dict[str, str] = {}
     for path, found in _listing(store):
         if path.stem in INDEX_STEMS:
             continue
         # A regular file and not a symlink: what `is_file()` and not `is_symlink()` decided.
         if not stat.S_ISREG(found.st_mode):
             continue
-        entry = cached.get(path.name)
+        file = path.relative_to(store).as_posix()
+        name = file[: -len(".md")]
+        entry = cached.get(file)
         if entry is not None and entry[:2] == (found.st_mtime_ns, found.st_size):
-            current[path.name] = entry
-            memos.append((path.stem, entry[2], entry[3].split()))
+            current[file] = entry
+            memos.append((name, entry[2], entry[3].split()))
+            if entry[4]:
+                claims[name] = entry[4]
             continue
         try:
             raw = path.read_text(encoding="utf-8", errors="replace")
@@ -456,14 +498,59 @@ def load_memos(store: Path) -> list[tuple[str, str, list[str]]]:
         summary = _description(raw)
         title = path.stem.replace("-", " ")
         tokens = tokenize(title) * FIELD_WEIGHT + tokenize(summary) * FIELD_WEIGHT + tokenize(raw)
+        head = FRONTMATTER_RE.search(raw)
+        claim = head.group(1) if head and SUPERSEDES_RE.search(head.group(1)) else ""
         # Joined on spaces, which no token contains (TOKEN_RE): a string parses far faster than
         # a list of a million short ones.
-        current[path.name] = (found.st_mtime_ns, found.st_size, summary or title, " ".join(tokens))
+        current[file] = (found.st_mtime_ns, found.st_size, summary or title, " ".join(tokens), claim)
         changed = True
-        memos.append((path.stem, summary or title, tokens))
+        memos.append((name, summary or title, tokens))
+        if claim:
+            claims[name] = claim
     if changed or current.keys() != cached.keys():
         _write_cache(cache_file, tag, current)
-    return memos
+    return memos, claims
+
+
+def replacements(names: list[str], claims: dict[str, str], hits: list[str], store: Path) -> dict[str, str]:
+    """What the hook says about each of `hits` that a later memo replaces, by name.
+
+    Search's own resolver decides (`recall.supersession`), so the hook and `recall_search` agree on
+    folders, chains, ambiguous names and a successor's validity window. It is imported only when a
+    claim mentions a hit, because the import costs most of a second.
+    """
+
+    def folded(text: str) -> str:
+        return unicodedata.normalize("NFC", text).casefold()
+
+    heads = [folded(claim) for claim in claims.values()]
+    # A backslash can hide a name behind an escape, so such a claim is left to the resolver.
+    if not any("\\" in head or folded(hit.rsplit("/", 1)[-1]) in head for head in heads for hit in hits):
+        return {}
+    try:
+        from recall.frontmatter import parse_frontmatter, supersedes_targets
+        from recall.supersession import resolve_supersession_graph
+
+        rows: list[tuple[object, ...]] = [(f"{name}.md", None, None) for name in names if name not in claims]
+        for name, claim in claims.items():
+            meta, _ = parse_frontmatter(f"---\n{claim}\n---\n")
+            window = (meta.get("valid_from"), meta.get("valid_until"))
+            rows.extend(
+                (f"{name}.md", target, None, None, *window)
+                for target in supersedes_targets(meta.get("supersedes")) or (None,)
+            )
+        graph = resolve_supersession_graph(rows)
+        now = datetime.now(timezone.utc)
+        found: dict[str, str] = {}
+        for hit in hits:
+            successor = graph.successor(f"{hit}.md", now=now)
+            if successor is not None:
+                found[hit] = f"SUPERSEDED by {store / successor}"
+            elif f"{hit}.md" in graph.unresolved:
+                found[hit] = "may be superseded: a later record's reference fits more than one memo"
+        return found
+    except Exception:  # noqa: BLE001 - the memos still help, and the reader is told what is unknown  # BROAD-CATCH: fail-open
+        return dict.fromkeys(hits, "whether a later record supersedes this could not be checked")
 
 
 def _description(raw: str) -> str:
@@ -685,7 +772,10 @@ def provenance(path: Path) -> str:
 
 
 def render(
-    hits: list[tuple[str, str, float]], store: Path, today: date | None = None
+    hits: list[tuple[str, str, float]],
+    store: Path,
+    today: date | None = None,
+    replaced: dict[str, str] | None = None,
 ) -> str:
     """The injected text.
 
@@ -697,9 +787,13 @@ def render(
     Each hit leads with its `provenance` stamp, and the block states today's date, which is the
     `question_date` half of RE-call's dated reader contract (`recall.evidence.DATED_READER_CONTRACT`):
     a date is only useful beside the date it is compared with.
+
+    A hit in `replaced` (see `replacements`) says so on its own line and comes after the others.
     """
 
     today = today or date.today()
+    replaced = replaced or {}
+    hits = sorted(hits, key=lambda hit: replaced.get(hit[0], "").startswith("SUPERSEDED"))
     lines = [
         "Project memory was searched with this prompt before you saw it. "
         f"{len(hits)} prior record(s) came back. Most searches return nothing that applies, so "
@@ -715,9 +809,12 @@ def render(
         "is to be re-measured before it is relied on.",
         "",
     ]
+    if replaced:
+        lines += ["Never answer from a record marked SUPERSEDED: read the one that replaced it.", ""]
     for stem, summary, score in hits:
         path = store / (stem + ".md")
-        lines.append(f"- {provenance(path)} {stem} (score {score:.1f})")
+        note = f"; {replaced[stem]}" if stem in replaced else ""
+        lines.append(f"- {provenance(path)} {stem} (score {score:.1f}){note}")
         lines.append(f"  {summary[:SUMMARY_CHARS]}")
         lines.append(f"  {path}")
     return "\n".join(lines)
@@ -813,7 +910,9 @@ def user_prompt_submit(payload: dict[str, Any]) -> int:
             # Unconfigured is silent BY DESIGN: a project with no memory store must behave
             # exactly as it would without this hook.
             return 0
-        hits = rank(load_memos(store), prompt, options["k"])
+        memos, claims = read_store(store)
+        hits = rank(memos, prompt, options["k"])
+        replaced = replacements([memo[0] for memo in memos], claims, [hit[0] for hit in hits], store)
         extra = config.get("server_env") if override else None
         queue_env = {**os.environ, **extra} if isinstance(extra, dict) and all(
             isinstance(value, str) for value in extra.values()
@@ -827,7 +926,7 @@ def user_prompt_submit(payload: dict[str, Any]) -> int:
                 "hookSpecificOutput": {
                     "hookEventName": "UserPromptSubmit",
                     "additionalContext": "\n\n".join(
-                        part for part in (render(hits, store) if hits else "", proposals) if part
+                        part for part in (render(hits, store, replaced=replaced) if hits else "", proposals) if part
                     ),
                 }
             }
@@ -845,7 +944,9 @@ __all__ = [
     "project_slug",
     "provenance",
     "rank",
+    "read_store",
     "render",
+    "replacements",
     "settings",
     "tokenize",
     "user_prompt_submit",
