@@ -997,8 +997,12 @@ def test_reconnect_does_not_swallow_a_statement_timeout(make_store):
     """
     store = make_store(3)
     store._with_retry(lambda c: c.execute("SET statement_timeout = '150ms'"))
-    with pytest.raises(psycopg.errors.QueryCanceled):
-        store._with_retry(lambda c: c.execute("SELECT pg_sleep(0.5)"))
+    try:
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            store._with_retry(lambda c: c.execute("SELECT pg_sleep(0.5)"))
+    finally:
+        # `make_store` drops the table over this same connection.
+        store._with_retry(lambda c: c.execute("RESET statement_timeout"))
 
 
 @requires_db
