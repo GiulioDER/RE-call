@@ -11494,6 +11494,16 @@ tests = ["tests/test_generation_cmd_output.py::test_validation_recalibrates_befo
 recorded = "2026-12-13"
 
 [[proof]]
+id = "gk-claim-lock-writes-before-locking"
+label = "a caller writes to a new lock file before it holds the lock"
+target = "recall_hooks/general_knowledge.py"
+symbol = "_claim_lock"
+find = "        deadline = time.monotonic() + timeout\n"
+replace = "        if handle.tell() == 0:\n            handle.write(b\"0\")\n            handle.flush()\n        deadline = time.monotonic() + timeout\n"
+tests = ["tests/test_general_knowledge_cca_regressions.py::test_the_claim_lock_writes_nothing_and_a_second_caller_waits"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "gk-claim-unserialized"
 label = "two claims of one session read and write the state without the session lock"
 target = "recall_hooks/general_knowledge.py"
