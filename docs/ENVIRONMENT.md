@@ -111,7 +111,7 @@ Two keys of the hook config file decide where the hooks act, and both are absolu
   only for an event inside that project, and falls back to the event project's own store
   elsewhere. `prompt_time.store` is its deprecated alias, used only when `memory_root` is unset.
   A store that is itself a symbolic link or a junction is refused by prompt-time search and the
-  hosted sync.
+  hosted sync. Prompt-time search reads its subfolders, except hidden, linked and dependency folders.
 
 A general knowledge entry scoped `project:<name>` matches the origin remote's `owner/name`
 (for example `project:GiulioDER/RE-call`, spelled exactly as the remote is). A checkout with no origin
