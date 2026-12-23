@@ -110,7 +110,7 @@ import recall.sqlite_planning as planning
 import recall_mcp.server_caller_model as caller_model
 from recall.calibration_v2 import CalibrationRepository
 from recall.cli import main
-from recall.decision_ledger import SEARCH_DECISION_EVENT
+from recall.decision_ledger import REVIEW_DECISION_EVENT, SEARCH_DECISION_EVENT
 from recall.evidence import EvidenceBundle, EvidenceItem
 from recall.generation_store import GenerationStore
 from recall_mcp.auth import SCOPE_READ
@@ -121,6 +121,7 @@ from tests.conftest import TEST_DSN, requires_db
 from tests.server_modules import setattr_on_server
 from tests.test_calibration_v2 import _CalibrationEmbedder, _labels, _ready, calibration_tenant  # noqa: F401 (the fixture)
 from tests.test_decision_ledger import _audit_rows
+from tests.test_generations import _manifest, _pipeline, _reader
 from tests.test_lite_mcp import _env
 from tests.test_mcp_tool_authorization import _ALL_SCOPES, _CALLER, _OTHER, _Limiter, _Registry, _state, _Token
 
@@ -375,6 +376,7 @@ def test_receipt_sum_only_accepts_a_complete_source(tmp_path: Path, monkeypatch)
     class Registry(_Registry):
         def get(self, tenant):
             store = super().get(tenant)
+            store.read_snapshot = lambda: snapshot("transaction")
             store.snapshot = lambda: snapshot("generation")
             store.related_chunks = related
             return store
@@ -392,7 +394,7 @@ def test_receipt_sum_only_accepts_a_complete_source(tmp_path: Path, monkeypatch)
     assert accepted["status"] == "calculated" and accepted["value"] == 5000
     assert accepted["index_generation"] == "gen-1"
     assert [field["chunk_id"] for field in accepted["operands"]] == ["0", "0"]
-    pinned = {"generation"}
+    pinned = {"generation", "transaction"}
     assert events == [("read", _CALLER, "field-0.md", pinned), ("related", "0", "source", 1, pinned)]
     siblings.append(object())
     fallback = call()
@@ -401,7 +403,10 @@ def test_receipt_sum_only_accepts_a_complete_source(tmp_path: Path, monkeypatch)
 
 
 @requires_db
-def test_the_receipt_sum_answers_while_the_decision_ledger_writes(calibration_tenant: Any) -> None:  # noqa: F811 (takes the fixture's value)
+@pytest.mark.parametrize("event_type", [SEARCH_DECISION_EVENT, REVIEW_DECISION_EVENT])
+def test_the_receipt_sum_answers_while_the_decision_ledger_writes(
+    calibration_tenant: Any, event_type: str,  # noqa: F811 (takes the fixture's value)
+) -> None:
     """red_proofs.toml#receipt-mcp-ledger-in-read-only-transaction."""
     tenant, manager = calibration_tenant
     embedder = _CalibrationEmbedder()
@@ -409,15 +414,59 @@ def test_the_receipt_sum_answers_while_the_decision_ledger_writes(calibration_te
     repository = CalibrationRepository(TEST_DSN, tenant, actor="pytest")
     repository.publish(repository.calibrate(generation, _labels(), embedder).calibration_id)
     manager.promote(generation, unsafe_development=True)
-    state = {"embedder": embedder, "settings": Settings.from_env({"RECALL_DECISION_LEDGER": "1"})}
+    env = {"RECALL_QUERY_REVIEW_TENANTS": tenant} if event_type == REVIEW_DECISION_EVENT else {
+        "RECALL_DECISION_LEDGER": "1",
+    }
+    state = {"embedder": embedder, "settings": Settings.from_env(env)}
     with GenerationStore(TEST_DSN, embedder.dim, tenant=tenant) as store:
         try:
             answer = caller_model._whole_receipt_sum(state, store, None, "answer-total", "memo.md")
         except psycopg.errors.InFailedSqlTransaction as exc:
             answer = {"status": repr(exc)}
-        recorded = _audit_rows(store, SEARCH_DECISION_EVENT, "answer-total")
+        recorded = _audit_rows(store, event_type, "answer-total")
     assert (answer["status"], answer.get("value")) == ("calculated", 5000)
     assert len(recorded) == 1, "the search left no audit row"
+
+
+@requires_db
+def test_receipt_sum_checks_completeness_during_erasure(calibration_tenant, monkeypatch):  # noqa: F811 (takes the fixture's value)
+    """red_proofs.toml#receipt-mcp-completeness-during-erasure."""
+    tenant, manager = calibration_tenant
+    embedder = _CalibrationEmbedder()
+    receipt = "Tea 3000\nBread 2000\nTOTAL 5000"
+    data = f"{receipt}\n\nSecond receipt page".encode()
+    manifest = _manifest(tenant, data)
+    generation = manager.create(manifest, _pipeline(embedder.name)).generation_id
+    manager.build(generation, _reader(manifest, data), embedder, lambda text: text.split("\n\n"))
+    manager.validate(generation)
+    manager.promote(generation, unsafe_development=True)
+    source = manifest.objects[0].uri
+    state = {"embedder": embedder, "settings": Settings.from_env({})}
+    with GenerationStore(TEST_DSN, embedder.dim, tenant=tenant) as store:
+        hits = store.query_dense(embedder.embed([receipt])[0], k=2, source=source)
+        seed = next(hit.chunk for hit in hits if hit.chunk.text == receipt)
+        bundle = _bundle(receipt)
+        evidence = replace(bundle, index_generation=generation, items=(
+            replace(bundle.items[0], chunk_id=seed.id, source=source),
+        ))
+        monkeypatch.setattr(caller_model, "_trusted_evidence_bundle", lambda *_: evidence)
+        related = store.related_chunks
+        execute = store._with_retry
+
+        def check_while_erasing(*args):
+            with monkeypatch.context() as during_check:
+                def read_seed_then_erase(op):
+                    result = execute(op)
+                    during_check.setattr(store, "_with_retry", execute)
+                    assert manager.forget(source).chunks_removed == 2
+                    return result
+
+                during_check.setattr(store, "_with_retry", read_seed_then_erase)
+                return related(*args)
+
+        monkeypatch.setattr(store, "related_chunks", check_while_erasing)
+        answer = caller_model._whole_receipt_sum(state, store, None, "answer-total", source)
+    assert (answer["status"], answer.get("reason_code")) == ("fallback", "receipt_ineligible")
 
 
 def test_receipt_sum_fallback_only_forwards_current_scoped_evidence() -> None:
