@@ -3728,6 +3728,16 @@ tests = ["tests/test_lite_dashboard.py::test_dashboard_cli_refuses_a_non_utf8_ds
 recorded = "2026-12-13"
 
 [[proof]]
+id = "dashboard-dsn-file-refuses-published-credentials"
+label = "the dashboard reads a remote database with the published credentials"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_database"
+find = "            require_secure_dsn(dsn)\n"
+replace = "            pass\n"
+tests = ["tests/test_lite_dashboard.py::test_dashboard_cli_refuses_published_credentials_for_a_remote_database[db.example.invalid-True]"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "dashboard-dsn-file-requires-utf8"
 label = "dashboard lets an invalid DSN file encoding escape its usage diagnostic"
 target = "recall/cli_commands/dashboard_cmd.py"
@@ -6124,6 +6134,16 @@ tests = [
     "tests/test_fact_retraction.py::test_every_exported_erasure_entry_point_takes_a_redactor",
 ]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "fact-erasure-failed-remaining-lookup-is-retried"
+label = "a lookup that failed after the deletion is remembered, so a retry fails too"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.__post_init__"
+find = "self.remaining = cache(partial("
+replace = "self.remaining = _settled(partial("
+tests = ["tests/test_fact_erasure_steps.py::test_a_lookup_that_failed_after_the_deletion_is_asked_again"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "fact-erasure-remaining-lists-a-source-once"
@@ -11004,6 +11024,16 @@ tests = ["tests/test_cli_input_diagnostics.py::test_generation_auto_recalibrates
 recorded = "2026-12-13"
 
 [[proof]]
+id = "generation-build-refuses-empty-s3-manifest"
+label = "an S3 manifest with no objects reaches the embedder and the writer"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_read_manifest"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: base_reader, required_scheme=\"s3\",\n        )\n"
+replace = "        reader = base_reader\n"
+tests = ["tests/test_generation_build_assembly.py::test_generation_build_refuses_empty_s3_manifest_before_provider_or_writer"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "generation-build-reports-invalid-manifest"
 label = "generation build leaks manifest decoding exceptions"
 target = "recall/cli_commands/generation_cmd.py"
@@ -13707,7 +13737,7 @@ id = "lessons-normalized-dimension-values-agree"
 label = "claim authoring refuses aliases that normalize to conflicting dimension values"
 target = "recall/lessons.py"
 symbol = "_has_dimension_conflict"
-find = "    if conflict is not None and not indexed:\n        raise _DimensionConflictError(f\"claim.{field} has conflicting values for {conflict!r}\")\n"
+find = "    if refused is not None and not indexed:\n        raise _DimensionConflictError(f\"claim.{field} has conflicting values for {refused!r}\")\n"
 replace = ""
 tests = ["tests/test_lessons.py::test_conflicting_dimensions_refuse_new_claims_but_allow_matching_replay"]
 recorded = "2026-12-20"
@@ -13822,6 +13852,19 @@ find = "        pending.extend(further)\n"
 replace = ""
 tests = ["tests/test_lessons.py::test_a_contradiction_corrected_twice_is_dropped[live_link]", "tests/test_lessons.py::test_a_contradiction_corrected_twice_is_dropped[expired_link]"]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-respelled-conflict-refuses-a-new-claim"
+label = "a new claim may give one name two values under two Unicode spellings"
+target = "recall/lessons.py"
+symbol = "_has_dimension_conflict"
+find = "    refused = conflict or _conflicting_name(_nfc_pairs(pairs))\n"
+replace = "    refused = conflict\n"
+tests = [
+    "tests/test_lessons.py::test_one_name_in_two_spellings_with_different_values_refuses_a_new_claim[scope]",
+    "tests/test_lessons.py::test_one_name_in_two_spellings_with_different_values_refuses_a_new_claim[instance]",
+]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "lessons-respelled-instance-conflict-is-ambiguous"
@@ -14020,6 +14063,59 @@ tests = ["tests/test_lessons.py::test_an_observation_finds_a_rule_key_spelled_in
 recorded = "2026-12-22"
 
 [[proof]]
+id = "lessons-task-case-instance-compares-in-nfc"
+label = "a case is matched on the spelling its instance was written in"
+target = "recall/lessons.py"
+symbol = "_shares_instance"
+find = "_nfc_pairs(instance).isdisjoint"
+replace = "set(instance).isdisjoint"
+tests = [
+    "tests/test_lessons.py::test_a_task_finds_a_case_whose_instance_is_spelled_in_another_unicode_form[nfc_name]",
+    "tests/test_lessons.py::test_a_task_finds_a_case_whose_instance_is_spelled_in_another_unicode_form[nfc_value]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "lessons-task-instance-compares-in-nfc"
+label = "a case is matched on the spelling the task gives its instance in"
+target = "recall/lessons.py"
+symbol = "_shares_instance"
+find = "_nfc_pairs(task_instance.items())"
+replace = "set(task_instance.items())"
+tests = [
+    "tests/test_lessons.py::test_a_task_finds_a_case_whose_instance_is_spelled_in_another_unicode_form[nfd_name]",
+    "tests/test_lessons.py::test_a_task_finds_a_case_whose_instance_is_spelled_in_another_unicode_form[nfd_value]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "lessons-task-rule-scope-compares-in-nfc"
+label = "a rule is matched on the spelling its scope was written in"
+target = "recall/lessons.py"
+symbol = "_in_scope"
+find = "for name, value in _nfc_pairs(rule_scope))"
+replace = "for name, value in rule_scope)"
+tests = [
+    "tests/test_lessons.py::test_a_task_finds_a_rule_whose_scope_is_spelled_in_another_unicode_form[nfc_name]",
+    "tests/test_lessons.py::test_a_task_finds_a_rule_whose_scope_is_spelled_in_another_unicode_form[nfc_value]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "lessons-task-scope-compares-in-nfc"
+label = "a rule is matched on the spelling the task gives its scope in"
+target = "recall/lessons.py"
+symbol = "_in_scope"
+find = "    task = _nfc_pairs(scope.items())\n"
+replace = "    task = set(scope.items())\n"
+tests = [
+    "tests/test_lessons.py::test_a_task_finds_a_rule_whose_scope_is_spelled_in_another_unicode_form[nfd_name]",
+    "tests/test_lessons.py::test_a_task_finds_a_rule_whose_scope_is_spelled_in_another_unicode_form[nfd_value]",
+    "tests/test_lessons.py::test_a_task_finds_a_wildcard_scope_name_spelled_in_another_unicode_form",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "lessons-unclassed-is-not-a-rule"
 label = "a memo with a malformed claim is in no block"
 target = "recall/lessons.py"
@@ -14072,6 +14168,16 @@ find = "    return _in_snapshot(\n        store, lambda generation_id: read(_pro
 replace = "    from recall.current_state import project_current_state\n\n    return read(project_current_state(store, as_of=instant))"
 tests = ["tests/test_lessons.py::test_claim_and_status_stay_on_the_same_generation_during_promotion"]
 recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-value-cycles-end"
+label = "a value that contains itself is compared without end"
+target = "recall/lessons.py"
+symbol = "_same_value"
+find = "        if (id(one), id(other)) in compared:\n            continue\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_values_that_contain_themselves_are_compared_once"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "lessons-value-keys-compare-in-nfc"
@@ -20583,6 +20689,26 @@ find = "if records_read_snapshot(store) is None:"
 replace = "if not callable(getattr(store, \"snapshot\", None)):"
 tests = ["tests/test_records_cli.py::test_fix_selection_accepts_the_legacy_read_snapshot"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "red-proof-citation-covers-integrations"
+label = "an integration's test may cite a proof row that does not exist"
+target = "scripts/red_proof/rows.py"
+symbol = "citation_problems"
+find = ', *root.glob("integrations/*/tests/**/*.py")'
+replace = ""
+tests = ["tests/test_red_proof_rows.py::test_an_integration_test_that_cites_a_missing_row_is_a_problem"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "red-proof-citation-names-a-row"
+label = "a test may cite a proof row that does not exist"
+target = "scripts/red_proof/rows.py"
+symbol = "citation_problems"
+find = "        if cited not in ids\n"
+replace = "        if cited in ()\n"
+tests = ["tests/test_red_proof_rows.py::test_a_test_that_cites_a_missing_row_is_a_problem"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "redaction-marker-fact-built-twice"
@@ -28860,6 +28986,16 @@ find = "`--headless` needs `--config <file>`"
 replace = "`--headless` needs `--config`"
 tests = ["tests/test_wizard_cli_transcript.py::test_headless_without_a_config_is_refused"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-transcript-insecure-dsn"
+label = "the wizard stops checking the config's migration DSN"
+target = "recall/cli_commands/wizard_cmd.py"
+symbol = "_run_wizard_config"
+find = "            (\"migration_dsn\", wizard_config.migration_dsn),\n"
+replace = ""
+tests = ["tests/test_wizard_cli_transcript.py::test_an_insecure_migration_dsn_is_refused_before_the_probe"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "wizard-transcript-interview-cancelled"

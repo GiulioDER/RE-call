@@ -4,7 +4,8 @@ Proofs: red_proofs.toml#rows-anchor-found-twice, red_proofs.toml#rows-anchor-run
 red_proofs.toml#rows-anchor-trailing-newline, red_proofs.toml#rows-backslash-node-accepted,
 red_proofs.toml#rows-unparsable-target-reported-valid, red_proofs.toml#rows-out-of-order-accepted,
 red_proofs.toml#rows-bare-parametrized-node-accepted,
-red_proofs.toml#rows-module-assignment-unresolved, red_proofs.toml#rows-annotated-assignment-unresolved.
+red_proofs.toml#rows-module-assignment-unresolved, red_proofs.toml#rows-annotated-assignment-unresolved,
+red_proofs.toml#red-proof-citation-names-a-row, red_proofs.toml#red-proof-citation-covers-integrations.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.red_proof.rows import LedgerError, Row, load_ledger, order_problems, symbol_span, validate
+from scripts.red_proof.rows import LedgerError, Row, citation_problems, load_ledger, order_problems, symbol_span, validate
 
 MODULE = """\
 import functools
@@ -101,6 +102,30 @@ def test_a_valid_row_has_no_problems(root: Path) -> None:
         recorded="2026-11-28",
     )
     assert validate(rows, root) == []
+
+
+def test_a_test_that_cites_a_missing_row_is_a_problem(root: Path) -> None:
+    """red_proofs.toml#red-proof-citation-names-a-row"""
+    rows = load_ledger(_write_ledger(root))
+    (root / "tests").mkdir()
+    cited = "red_proofs.toml#"
+    (root / "tests" / "test_a.py").write_text(
+        f'"""{cited}first-adds-one, {cited}gone. Families: {cited}first-*, {cited}first-..., {cited}<id>"""\n',
+        encoding="utf-8",
+    )
+    assert citation_problems(rows, root) == [f"tests/test_a.py: cites {cited}gone, which is no row of the ledger"]
+
+
+def test_an_integration_test_that_cites_a_missing_row_is_a_problem(root: Path) -> None:
+    """red_proofs.toml#red-proof-citation-covers-integrations"""
+    rows = load_ledger(_write_ledger(root))
+    tests = root / "integrations" / "hermes" / "tests"
+    tests.mkdir(parents=True)
+    cited = "red_proofs.toml#"
+    (tests / "test_b.py").write_text(f'"""{cited}first-adds-one, {cited}gone"""\n', encoding="utf-8")
+    assert citation_problems(rows, root) == [
+        f"integrations/hermes/tests/test_b.py: cites {cited}gone, which is no row of the ledger"
+    ]
 
 
 def test_an_anchor_found_twice_is_a_problem(root: Path) -> None:

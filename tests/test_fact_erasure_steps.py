@@ -386,6 +386,30 @@ def test_prepare_on_a_store_that_keeps_no_records_records_nothing() -> None:
     ]
 
 
+def test_a_lookup_that_failed_after_the_deletion_is_asked_again() -> None:
+    """red_proofs.toml#fact-erasure-failed-remaining-lookup-is-retried"""
+    answers: list[Any] = [TimeoutError("timed out"), {"a.md": ["/r/a.md"]}]
+
+    class _Flaky:
+        def sources_for_identifiers(self, names: list[str]) -> dict[str, list[str]]:
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    prepared = fact_retraction._PreparedErasure(
+        ledger=None, events=(), store=_Flaky(), shadow_store=None, redactor=None, withdraw=False, names=["a.md"],
+        known={"a.md"}, touched_names=set(), erased_chunks=set(), pruned={}, forgotten=set(), targets=[], present=set,
+    )
+    seen: list[Any] = []
+    for _ in range(2):
+        try:
+            seen.append(prepared.remaining())
+        except TimeoutError:
+            seen.append("timed out")
+    assert seen == ["timed out", {"a.md": ["/r/a.md"]}]
+
+
 def test_a_source_both_stores_still_serve_is_listed_once_after_the_deletion() -> None:
     """red_proofs.toml#fact-erasure-remaining-lists-a-source-once"""
     log: list[tuple[Any, ...]] = []

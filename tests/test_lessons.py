@@ -262,6 +262,25 @@ def test_an_observation_finds_a_rule_key_spelled_in_another_unicode_form() -> No
     assert [_agreement("sum", "sum", *keys) for keys in spelled] == [(True, False)] * 2
 
 
+class _CountedList(list[Any]):
+    """A list that fails the test when a comparison keeps coming back to it."""
+
+    lookups = 0
+
+    def __len__(self) -> int:
+        self.lookups += 1
+        assert self.lookups < 100, "the comparison went round the cycle again"
+        return super().__len__()
+
+
+def test_values_that_contain_themselves_are_compared_once() -> None:
+    """red_proofs.toml#lessons-value-cycles-end"""
+    one, other = _CountedList(), _CountedList()
+    one.append(one)
+    other.append(other)
+    assert lessons._same_value(one, other)
+
+
 def test_mapping_keys_that_share_one_nfc_spelling_agree_only_when_equal_as_written() -> None:
     """red_proofs.toml#lessons-colliding-value-keys-compare-as-written"""
     colliding = {_NFC: "sum", _NFD: "average"}
@@ -712,6 +731,55 @@ def test_an_observation_from_another_instance_is_in_no_block() -> None:
     assert lessons.rules == () and lessons.candidates == ()
 
 
+_SPELLED = pytest.mark.parametrize(("stored", "task"), [
+    ({_NFC: "x"}, {_NFD: "x"}),
+    ({_NFD: "x"}, {_NFC: "x"}),
+    ({"repo": _NFC}, {"repo": _NFD}),
+    ({"repo": _NFD}, {"repo": _NFC}),
+], ids=["nfd_name", "nfc_name", "nfd_value", "nfc_value"])
+
+
+def _blocks(
+    rule_scope: dict[str, str], case_instance: dict[str, str], **task: dict[str, str],
+) -> tuple[list[str], list[str]]:
+    """The rules and cases a task is shown from one established rule and one observation."""
+    store = Store({
+        "o1": _obs("ep-1", "2026-12-01"),
+        "o2": _obs("ep-2", "2026-12-02"),
+        "r": _rule("2026-12-03", ["o1", "o2"], scope=rule_scope),
+        "case": _obs("ep-3", "2026-12-04", instance=case_instance),
+    })
+    shown = task_lessons(store, store.result("r", "case"), as_of=NOW, **task)
+    return [lesson.source for lesson in shown.rules], [lesson.source for lesson in shown.cases]
+
+
+@_SPELLED
+def test_a_task_finds_a_rule_whose_scope_is_spelled_in_another_unicode_form(
+    stored: dict[str, str], task: dict[str, str],
+) -> None:
+    """red_proofs.toml#lessons-task-scope-compares-in-nfc, red_proofs.toml#lessons-task-rule-scope-compares-in-nfc"""
+    assert _blocks(stored, {}, scope=task, instance={})[0] == ["m/r.md"]
+
+
+def test_a_task_finds_a_wildcard_scope_name_spelled_in_another_unicode_form() -> None:
+    """red_proofs.toml#lessons-task-scope-compares-in-nfc"""
+    assert _blocks({_NFC: "*"}, {}, scope={_NFD: "x"}, instance={})[0] == ["m/r.md"]
+
+
+@_SPELLED
+def test_a_task_finds_a_case_whose_instance_is_spelled_in_another_unicode_form(
+    stored: dict[str, str], task: dict[str, str],
+) -> None:
+    """red_proofs.toml#lessons-task-instance-compares-in-nfc, red_proofs.toml#lessons-task-case-instance-compares-in-nfc"""
+    assert _blocks({}, stored, scope={}, instance=task)[1] == ["m/case.md"]
+
+
+def test_control_another_name_or_value_is_still_no_match() -> None:
+    """A control: it holds before and after tasks were compared in NFC, so it has no ledger row."""
+    for task in ({_NFD: "y"}, {"repo": "x"}, {}):
+        assert _blocks({_NFC: "x"}, {_NFC: "x"}, scope=task, instance=task) == ([], [])
+
+
 def test_an_unclassed_memo_is_never_a_rule() -> None:
     """red_proofs.toml#lessons-unclassed-is-not-a-rule"""
     store = Store({"plain": None, "broken": {"class": "rule", "at": "2026-12-01"}})
@@ -930,6 +998,20 @@ def test_conflicting_dimensions_refuse_new_claims_but_allow_matching_replay(tmp_
     assert list(folder.folder.glob("*.md")) == [memo]
     assert memo.read_bytes() == memo_bytes
     assert folder.ledger_path.read_bytes() == ledger_bytes
+
+
+@pytest.mark.parametrize("dimension", ["scope", "instance"])
+def test_one_name_in_two_spellings_with_different_values_refuses_a_new_claim(tmp_path: Path, dimension: str) -> None:
+    """red_proofs.toml#lessons-respelled-conflict-refuses-a-new-claim"""
+    def claim(first: str, second: str) -> dict[str, Any]:
+        named = {dimension: {_NFC: first, _NFD: second}}
+        return _rule("2026-12-03", ["o1"], **named) if dimension == "scope" else _obs("ep-1", "2026-12-01", **named)
+
+    folder = MemoFolder(tmp_path / "assistant", index_root=tmp_path)
+    refusal = f"claim is not a valid claim: claim.{dimension} has conflicting values for {_NFC!r}"
+    assert folder.write("Fees.", claim=claim("x", "y")) == {"refused": refusal}
+    assert not folder.folder.exists()
+    assert "memo_id" in folder.write("Fees.", claim=claim(_NFC, _NFD))
 
 
 def test_indexed_ambiguous_instances_preserve_only_contradictions() -> None:
