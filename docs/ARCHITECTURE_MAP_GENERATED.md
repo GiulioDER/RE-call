@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 590
-Cross package edges: 410
+Cross package edges: 411
 
 ## Highest fan in modules
 
@@ -87,10 +87,10 @@ Cross package edges: 410
 | 19 | `recall.fact_retraction` |
 | 19 | `recall.lite.refresh` |
 | 19 | `recall.wizard.headless_services` |
+| 19 | `recall_mcp.server_caller_model` |
 | 19 | `recall_mcp.server_memory_admin` |
 | 18 | `recall.store` |
 | 18 | `recall_mcp.assistant` |
-| 18 | `recall_mcp.server_caller_model` |
 | 16 | `recall.application.semantic_graph_cache` |
 | 16 | `recall.application.supersession_proposals` |
 | 16 | `recall.calibration_v2` |
@@ -324,6 +324,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_caller_model` | `recall._env` |
 | `recall_mcp.server_caller_model` | `recall.application.retrieval` |
 | `recall_mcp.server_caller_model` | `recall.confinement` |
+| `recall_mcp.server_caller_model` | `recall.decision_ledger` |
 | `recall_mcp.server_caller_model` | `recall.embeddings` |
 | `recall_mcp.server_caller_model` | `recall.evidence` |
 | `recall_mcp.server_caller_model` | `recall.paged_evidence` |
@@ -1095,7 +1096,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_assistant` | 10 | 294 |
 | `recall_mcp.server_auth` | 5 | 204 |
 | `recall_mcp.server_calibration` | 6 | 306 |
-| `recall_mcp.server_caller_model` | 18 | 310 |
+| `recall_mcp.server_caller_model` | 19 | 310 |
 | `recall_mcp.server_common` | 11 | 290 |
 | `recall_mcp.server_facts` | 7 | 293 |
 | `recall_mcp.server_ingest` | 21 | 325 |

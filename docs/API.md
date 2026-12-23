@@ -77,7 +77,8 @@ items from that source in the bundle, or an ineligible receipt returns `None`.
 The opt-in MCP tool `recall_sum_receipt_items(query, source, scope)` requires
 `scope="whole_receipt"` and the exact canonical source. Its read-scoped response
 includes the value, operand spans and index generation when calculated. A source
-with multiple indexed chunks gets `status="fallback"`. A fallback with current
+with multiple indexed chunks gets `status="fallback"`. The evidence and source
+completeness checks share a read snapshot. A fallback with current
 trusted evidence includes its scoped reader prompt, so the caller can continue
 without another retrieval. Trust failures use the server's standard refusal.
 
