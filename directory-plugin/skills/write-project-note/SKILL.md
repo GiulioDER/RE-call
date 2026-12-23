@@ -51,8 +51,16 @@ scope: PostgreSQL production database; the small test database does not show it
 
 - Put one fact in each file, and make the title the fact itself, not the topic.
 - Use the words someone would search for when they hit the problem: the command, the error text.
-- State only what the user said or what was observed in this session. Where a cause is a guess,
-  write that it is a guess. Ask for a missing fact instead of inventing it.
+- Give every sentence a source: the user's words, a file, or output seen in this session.
+- Fill **Why** only with what such a source gives. For a decision, that is the reason the user
+  stated. For a failure, it is how the cause led to it: "the deploy failed because the disk was
+  full" is the **Fact**, and how a full disk stops the deploy needs its own source. With no source,
+  write "Not known yet." there and ask the user.
+- Put a likely explanation that nobody has confirmed on a separate line of the note, **Possible
+  cause, not checked.** A caution given only in the chat is lost once the file is saved.
+
+Then read the draft once more and replace every cause, number or event that has no source with
+"Not known yet." **What to do** may follow from the fact itself: here, free the disk space.
 
 ## 4. Show it, then save it
 
