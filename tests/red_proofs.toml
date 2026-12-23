@@ -27353,6 +27353,343 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "task-decisions-blank-task-sent"
+label = "a blank task is sent to the model"
+target = "recall/task_decisions.py"
+symbol = "decide"
+find = "if not task.strip() or not sources:"
+replace = "if not sources:"
+tests = ["tests/test_task_decisions.py::test_no_sources_or_blank_task_sends_nothing"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-call-not-debited"
+label = "a paid call is not counted against the ceiling"
+target = "recall/task_decisions.py"
+symbol = "openrouter_transport"
+find = "        _RATE_GATE.take()\n"
+replace = ""
+tests = ["tests/test_task_decisions.py::test_the_transport_counts_and_sends_each_call"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-cites-every-source"
+label = "a decision cites passages of other sources"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_answer"
+find = "for item in bundle.items if item.source == decision.label"
+replace = "for item in bundle.items"
+tests = ["tests/test_task_decisions_tool.py::test_decisions_carry_their_source_and_citable_ids"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-degraded-trust-is-sent"
+label = "memory the gate could not certify reaches the model"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = " and bundle.trust_state == \"trusted\""
+replace = ""
+tests = ["tests/test_task_decisions_tool.py::test_refusal_and_abstention_never_reach_the_model"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-empty-task-reads-as-none"
+label = "an empty task is answered instead of refused"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "        if not task.strip():"
+replace = "        if task is None:"
+tests = ["tests/test_task_decisions_tool.py::test_an_empty_task_is_refused"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-failure-drops-evidence"
+label = "a failed call returns no evidence"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_answer"
+find = "        **reply,\n        \"status\": found.status,"
+replace = "        **(reply if found.decisions else {**reply, \"evidence\": []}),\n        \"status\": found.status,"
+tests = ["tests/test_task_decisions_tool.py::test_a_failed_call_still_returns_the_evidence"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-fault-reads-as-none"
+label = "a failed call reports that no decision applies"
+target = "recall/task_decisions.py"
+symbol = "_ask"
+find = "return TaskDecisions(\"unavailable\")"
+replace = "return TaskDecisions(\"none\")"
+tests = ["tests/test_task_decisions.py::test_empty_list_is_none_and_bad_replies_are_unavailable"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-ignores-egress"
+label = "memory leaves the host for a caller without egress permission"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "may_leave = policy is None or (access_context is not None and access_context.egress_allowed)"
+replace = "may_leave = True"
+tests = ["tests/test_task_decisions_tool.py::test_no_egress_means_no_call"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-in-flight-unbounded"
+label = "a fifth call runs beside four in flight"
+target = "recall/task_decisions.py"
+symbol = "_IN_FLIGHT"
+find = "BoundedSemaphore(MAX_CONCURRENT_CALLS)"
+replace = "BoundedSemaphore(MAX_CONCURRENT_CALLS + 1)"
+tests = ["tests/test_task_decisions.py::test_a_fifth_call_in_flight_is_refused"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-memory-closes-block"
+label = "a source's text keeps the tags that delimit the message"
+target = "recall/task_decisions.py"
+symbol = "_inert"
+find = "return _LAYOUT_TAG.sub(\"&lt;\", text)"
+replace = "return text"
+tests = ["tests/test_task_decisions.py::test_memory_text_cannot_close_its_block"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-nothing-fits-reads-as-none"
+label = "memory too large to send reports that no decision applies"
+target = "recall/task_decisions.py"
+symbol = "decide"
+find = "none of %d sources fits the limit\", len(sources))\n        return unavailable"
+replace = "none of %d sources fits the limit\", len(sources))\n        return TaskDecisions(\"none\", omitted=omitted)"
+tests = ["tests/test_task_decisions.py::test_memory_too_large_to_send_is_not_an_empty_answer"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-on-without-key"
+label = "the feature turned on without a key stays silently off"
+target = "recall/task_decisions.py"
+symbol = "resolve_task_decisions"
+find = "raise ValueError(f\"{ENABLE_VARIABLE} is on but OPENROUTER_API_KEY is empty\")"
+replace = "return None"
+tests = ["tests/test_task_decisions.py::test_enabled_without_a_key_refuses"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-overlap-repeated"
+label = "the chunker's overlap is sent twice"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_joined"
+find = "chunk.text[repeated:]"
+replace = "chunk.text"
+tests = ["tests/test_task_decisions_tool.py::test_whole_source_is_read_in_order"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-oversized-memory-sent"
+label = "memory past the limit is sent"
+target = "recall/task_decisions.py"
+symbol = "_within_limit"
+find = "> MAX_MEMORY_CHARS"
+replace = "> 2 * MAX_MEMORY_CHARS"
+tests = ["tests/test_task_decisions.py::test_oversized_memory_drops_whole_sources"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-reads-by-display-name"
+label = "sources are looked up by the name they display"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "dict.fromkeys(hit.chunk.source for hit"
+replace = "dict.fromkeys(_label(hit.chunk) for hit"
+tests = ["tests/test_task_decisions_tool.py::test_a_certified_store_answers_and_an_uncertified_one_refuses"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-reads-refused-sources"
+label = "a source with only a superseded or weak hit is read"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = " for hit in retrieval.result.hits if hit.chunk.id in cited)"
+replace = " for hit in retrieval.result.hits)"
+tests = ["tests/test_task_decisions_tool.py::test_only_sources_with_an_ok_hit_are_read"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-reads-unpinned"
+label = "the sources are read outside the retrieval's generation pin"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "with read_snapshot(), snapshot():"
+replace = "with read_snapshot():"
+tests = ["tests/test_task_decisions_tool.py::test_one_snapshot_covers_the_reads_and_not_the_model"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-refusal-reads-as-empty"
+label = "a refused trust gate reads as no evidence"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "            raise _tool_error_for_trust_refusal(exc) from exc"
+replace = "            return json.dumps({\"status\": \"no_evidence\"})"
+tests = ["tests/test_task_decisions_tool.py::test_refusal_and_abstention_never_reach_the_model"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-request-as-measured"
+label = "the request lets the provider keep the data"
+target = "recall/task_decisions.py"
+symbol = "request_body"
+find = "\"data_collection\": \"deny\""
+replace = "\"data_collection\": \"allow\""
+tests = ["tests/test_task_decisions.py::test_the_request_is_the_measured_one"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-retries-payment-required"
+label = "a payment refusal is retried"
+target = "recall/task_decisions.py"
+symbol = "_ask"
+find = "exc.code == _PAYMENT_REQUIRED"
+replace = "exc.code != _PAYMENT_REQUIRED"
+tests = ["tests/test_task_decisions.py::test_a_refusal_that_cannot_heal_is_not_retried"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-retry-past-deadline"
+label = "a paid attempt starts after the caller stopped waiting"
+target = "recall/task_decisions.py"
+symbol = "_ask"
+find = " or time.monotonic() + wait >= deadline"
+replace = ""
+tests = ["tests/test_task_decisions.py::test_no_attempt_starts_that_the_deadline_would_cut"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-rule-breaks-line"
+label = "a rule keeps its line breaks in the block"
+target = "recall/task_decisions.py"
+symbol = "_one_line"
+find = "return \" \".join(part for line in text.splitlines() if (part := line.strip()))"
+replace = "return text"
+tests = ["tests/test_task_decisions.py::test_render_is_the_measured_block"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-sends-rejected-chunks"
+label = "a chunk the source policy rejects is sent"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "whole_sources"
+find = "security_policy.allows_stored_chunk(chunk, access_context)"
+replace = "chunk.text"
+tests = ["tests/test_task_decisions_tool.py::test_a_chunk_the_policy_rejects_is_never_sent"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-shared-word-dropped"
+label = "a word two pieces happen to share is dropped as overlap"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_MIN_OVERLAP"
+find = "20"
+replace = "1"
+tests = ["tests/test_task_decisions_tool.py::test_whole_source_is_read_in_order"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-source-order"
+label = "a source is joined in storage order"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_joined"
+find = "sorted(chunks, key=_reading_order)"
+replace = "chunks"
+tests = ["tests/test_task_decisions_tool.py::test_whole_source_is_read_in_order"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-startup-unchecked"
+label = "settings accept the feature turned on without a key"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    resolve_task_decisions(source)\n"
+replace = ""
+tests = ["tests/test_task_decisions_tool.py::test_the_tool_is_offered_only_when_turned_on"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-tool-default-off"
+label = "a surface holding only the tool starts a server with no tools"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "task_decisions_off"
+find = "return frozenset() if on else frozenset({TASK_DECISIONS_TOOL})"
+replace = "return frozenset()"
+tests = ["tests/test_task_decisions_tool.py::test_the_tool_is_offered_only_when_turned_on"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-tool-schema-drift"
+label = "the tool is published under another title"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "title=\"Find past decisions that govern a task\""
+replace = "title=\"Find past decisions for a task\""
+tests = ["tests/test_task_decisions_tool.py::test_the_tool_matches_its_golden_schema"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-tool-unauthorised"
+label = "the tool asks for a scope other than read"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "deps.require(SCOPE_READ, ctx)"
+replace = "deps.require(\"recall:write\", ctx)"
+tests = ["tests/test_task_decisions_tool.py::test_the_tool_needs_read_scope"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-unread-source-hidden"
+label = "a cited source that was not read is not named"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_answer"
+find = "[*unread, *found.omitted]"
+replace = "[*found.omitted]"
+tests = ["tests/test_task_decisions_tool.py::test_a_chunk_the_policy_rejects_is_never_sent"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-unshown-session-kept"
+label = "session number 0 is read as the last source"
+target = "recall/task_decisions.py"
+symbol = "_decision"
+find = "not 1 <= number <= len(sources)"
+replace = "number > len(sources)"
+tests = ["tests/test_task_decisions.py::test_parse_keeps_only_decisions_that_name_a_shown_session"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-unusable-reply-is-none"
+label = "a reply whose every decision is unusable reads as no decision"
+target = "recall/task_decisions.py"
+symbol = "parse_decisions"
+find = "    if found and not kept:"
+replace = "    if found is None:"
+tests = ["tests/test_task_decisions.py::test_parse_keeps_only_decisions_that_name_a_shown_session"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-waits-past-deadline"
+label = "the caller waits for a late reply"
+target = "recall/task_decisions.py"
+symbol = "decide"
+find = "worker.join(timeout)"
+replace = "worker.join()"
+tests = ["tests/test_task_decisions.py::test_a_late_reply_is_unavailable_on_time"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "temporal-question-joins-image-tenant"
 label = "a temporal question asked without an image joins the image tenant"
 target = "recall_mcp/server_search.py"

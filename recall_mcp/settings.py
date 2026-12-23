@@ -57,6 +57,8 @@ from recall.source_conditioning import (
     DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY as DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY,
     source_conditioning_shadow_policy as source_conditioning_shadow_policy,
 )
+from recall.task_decisions import DEFAULT_CALLS_PER_MIN as DEFAULT_TASK_DECISIONS_CALLS_PER_MIN
+from recall.task_decisions import resolve_task_decisions
 from recall.trust_policy import TrustPolicy, dependency_mode_from_env
 from recall.vision_rerank import DEFAULT_CALLS_PER_MIN as DEFAULT_VISION_RERANK_CALLS_PER_MIN
 from recall.vision_rerank import vision_reranker_for
@@ -238,6 +240,8 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_REASONING_ANSWER_REVISION", "Answer provider", "answer provider revision", "unpinned"),
     EnvironmentSpec("RECALL_ANSWERABILITY_JUDGE", "Answerability judge", "send cited passages to OpenRouter for a judge's query_support verdict; needs OPENROUTER_API_KEY", "0"),
     EnvironmentSpec("RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN", "Answerability judge", "judge call budget", f"{DEFAULT_JUDGE_CALLS_PER_MIN:g}"),
+    EnvironmentSpec("RECALL_TASK_DECISIONS", "Task decisions", "experimental: serve recall_task_decisions, which sends the task and whole cited sources to OpenRouter; needs OPENROUTER_API_KEY", "0"),
+    EnvironmentSpec("RECALL_TASK_DECISIONS_MAX_CALLS_PER_MIN", "Task decisions", "task decision call budget", f"{DEFAULT_TASK_DECISIONS_CALLS_PER_MIN:g}"),
     EnvironmentSpec("RECALL_REASONING_PROOF_ENABLED", "Proof provider", "enable evidence proof mode", "0"),
     EnvironmentSpec("RECALL_REASONING_PROOF_PROVIDER", "Proof provider", "proof provider; only openrouter", "openrouter"),
     EnvironmentSpec("RECALL_REASONING_PROOF_MODEL", "Proof provider", "proof model; required when enabled"),
@@ -404,6 +408,7 @@ def _validate_feature_options(source: Mapping[str, str]) -> None:
     dependency_mode_from_env(source)
     resolve_answerability_judge(source)
     answerability_mode(source)
+    resolve_task_decisions(source)
     vision_reranker_for(MULTIMODAL_TENANT, source, None)
     from recall.application.textual_evidence import evidence_encoding, textual_packing_config
 
