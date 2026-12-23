@@ -159,19 +159,6 @@
         <div class="benchmark-sources"><a href="https://github.com/GiulioDER/RE-call/blob/master/results/FINDINGS.md">Published measurement and scope</a></div>
       </details>
     </li>
-    <li class="benchmark-row" id="agent-memory-bench">
-      <div><h2>agent-memory-bench</h2><p>Coding-agent task execution</p><p class="benchmark-note">Historical: RE-call 0.11.0, September 2026 · official-003 · 317 paired cells</p></div>
-      <dl><dt>Result</dt><dd><span class="benchmark-score">65.93%</span><p>Task success</p><p class="benchmark-note">Next memory product: 62.75% · No memory: 65.93% · Placebo: 67.19%</p></dd></dl>
-      <dl><dt>Position</dt><dd><span class="benchmark-position">Highest of six memory products</span><p class="benchmark-note">Tied 2nd among all displayed arms on the owner-run board, level with no memory and behind placebo. Null versus the designated baseline.</p></dd></dl>
-      <dl><dt>Verification</dt><dd><span class="benchmark-status">Self-tested · historical</span><p>Benchmark by the RE-call author</p><p class="benchmark-note">Execution-graded; no independent operator.</p></dd></dl>
-      <details class="benchmark-detail"><summary>Method, limits and sources</summary>
-        <p>This run tested RE-call 0.11.0. No later release has a published run on this grid, so the result is not a measurement of RE-call today, in either direction.</p>
-        <p>Claude Code with DeepSeek V4 Flash over a bulk-ingested corpus. No positive arm's confidence interval excludes zero against the designated CLAUDE.md baseline. RE-call ties the bare arm; placebo scores highest. This does not demonstrate an overall coding benefit, and it does not establish that RE-call is better than the next memory product.</p>
-        <p>When the fact the task needed was in memory (111 cells), RE-call solved 56, transcripts plus grep 54, no memory 47 and placebo 46. In the other 206 cells, where the fact was absent, superseded, contradicted or about another subsystem, RE-call solved 153, transcripts plus grep 146, no memory 162 and placebo 167. This split was chosen after the results were known and has no significance test.</p>
-        <p>The write lifecycle is not measured. The run disclosed late preregistration, no advance announcement, and source and condition names visible to agents. The current board joins later vendor runs with different admitted cell counts, so its descriptive order is not a controlled pairwise ranking. Earlier pilots and protocol runs remain in the linked history.</p>
-        <div class="benchmark-sources"><a href="https://giulioder.github.io/agent-memory-bench/">Owner-run leaderboard</a><a href="https://github.com/GiulioDER/agent-memory-bench/blob/master/site/data/leaderboard.js">Displayed data</a><a href="https://github.com/GiulioDER/agent-memory-bench/blob/master/reports/official-003-analysis.json">Counts per condition</a><a href="https://github.com/GiulioDER/agent-memory-bench/blob/master/docs/STATUS.md">All public runs and deviations</a></div>
-      </details>
-    </li>
     <li class="benchmark-row" id="mem-bench">
       <div><h2>mem-bench</h2><p>Isolation and temporal axes</p><p class="benchmark-note">Earlier author-built benchmark</p></div>
       <dl><dt>Result</dt><dd><span class="benchmark-position">Historical runs</span><p class="benchmark-note">No current score promoted here.</p></dd></dl>
