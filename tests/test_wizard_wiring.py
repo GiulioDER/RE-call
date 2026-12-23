@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -220,7 +220,7 @@ def test_registering_preserves_servers_this_wizard_knows_nothing_about(tmp_path:
             {
                 "someOtherSetting": {"kept": True},
                 "projects": {
-                    str(tmp_path): {
+                    tmp_path.as_posix(): {
                         "someProjectSetting": 7,
                         "mcpServers": {
                             "someone-elses": {"type": "http", "url": "https://example.invalid/mcp"},
@@ -245,7 +245,7 @@ def test_registering_preserves_servers_this_wizard_knows_nothing_about(tmp_path:
     assert result.conflicts == (), "our own previous install is not a stranger"
     document = json.loads(client.read_text(encoding="utf-8"))
     written = _registered(client, tmp_path)
-    assert document["projects"][str(tmp_path)]["someProjectSetting"] == 7, (
+    assert document["projects"][tmp_path.as_posix()]["someProjectSetting"] == 7, (
         "the rest of this project's entry must survive"
     )
     assert document["projects"]["C:\\elsewhere"] == {"mcpServers": {"theirs": {"type": "stdio"}}}, (
@@ -283,7 +283,7 @@ def test_an_entry_with_no_cwd_is_left_alone_because_this_wizard_did_not_write_it
     client = tmp_path / ".claude.json"
     theirs = {"type": "stdio", "command": "their-own-thing"}
     client.write_text(
-        json.dumps({"projects": {str(tmp_path): {"mcpServers": {"default-docs": theirs}}}}),
+        json.dumps({"projects": {tmp_path.as_posix(): {"mcpServers": {"default-docs": theirs}}}}),
         encoding="utf-8",
     )
 
@@ -372,7 +372,7 @@ def test_a_project_the_client_has_never_opened_gets_one_invented_key(tmp_path: P
 
     result = register_local_scope(_blocks(tmp_path), project_root=tmp_path, config_path=client)
 
-    assert result.project_keys == (str(tmp_path.resolve()),)
+    assert result.project_keys == (tmp_path.resolve().as_posix(),)
     assert set(_registered(client, tmp_path)) == {
         "default-docs",
         "default-code",
@@ -393,7 +393,7 @@ def test_a_name_belonging_to_another_install_is_refused_not_repointed(tmp_path: 
         json.dumps(
             {
                 "projects": {
-                    str(tmp_path): {
+                    tmp_path.as_posix(): {
                         "mcpServers": {"default-docs": {"type": "stdio", "cwd": elsewhere}}
                     }
                 }
@@ -477,7 +477,7 @@ def test_partial_registration_is_an_incomplete_install(tmp_path: Path) -> None:
 
     client = _client(tmp_path)
     foreign = {"cwd": str(tmp_path / "elsewhere"), "type": "stdio"}
-    client.write_text(json.dumps({"projects": {str(tmp_path): {
+    client.write_text(json.dumps({"projects": {tmp_path.as_posix(): {
         "mcpServers": {"default-docs": foreign}}}}), encoding="utf-8")
     registration = register_local_scope(_blocks(tmp_path), project_root=tmp_path, config_path=client)
     report = HeadlessReport(registration=registration)
@@ -960,6 +960,49 @@ def test_an_unwritable_project_root_reports_rather_than_discarding_the_install(
         "written outside both roots, so an unreported one is an unfindable one"
     )
     assert report.ok is False, "an install nobody can reach is not complete"
+
+
+def test_the_invented_project_key_uses_the_client_s_forward_slashes() -> None:
+    """Claude Code looks a project up under forward slashes on Windows, from every shell, so a
+    backslash key is never read. A `PureWindowsPath` makes that observable on every platform.
+
+    Red proof: `red_proofs.toml#wiring-client-project-key-keeps-backslashes`."""
+    from recall.wizard.wiring_ownership import _client_project_key
+
+    assert _client_project_key(PureWindowsPath(r"C:\work\my project")) == "C:/work/my project"
+
+
+def test_the_key_the_client_reads_is_written_beside_another_spelling(tmp_path: Path) -> None:
+    """A key that names this project in another spelling is not the one the client reads, so its
+    presence must not stand in for that one: Claude Code 2.1.337 ignores a backslash-only key.
+    The `.` spelling differs from the client's on POSIX too, where a backslash one cannot.
+
+    Red proof: `red_proofs.toml#wiring-existing-spelling-replaces-the-client-key`."""
+    client = tmp_path / ".claude.json"
+    project = tmp_path / "proj"
+    project.mkdir()
+    other = os.path.join(str(tmp_path), ".", "proj")
+    client.write_text(json.dumps({"projects": {other: {}}}), encoding="utf-8")
+
+    result = register_local_scope(_blocks(tmp_path), project_root=project, config_path=client)
+
+    assert result.project_keys == (project.resolve().as_posix(), other)
+    projects = json.loads(client.read_text(encoding="utf-8"))["projects"]
+    assert all(projects[key]["mcpServers"] for key in result.project_keys)
+
+
+@pytest.mark.parametrize("config", ["absent.json", "absent-folder/.claude.json"])
+def test_a_missing_client_config_says_what_to_do_next(tmp_path: Path, config: str) -> None:
+    """Claude Code installed but never opened has no config yet; the refusal must name the way out.
+
+    Red proof: `red_proofs.toml#wiring-missing-config-names-no-next-step`."""
+    result = register_local_scope(
+        _blocks(tmp_path), project_root=tmp_path, config_path=tmp_path / config
+    )
+
+    assert not result.recorded
+    assert "open Claude Code once" in result.skipped_reason, result.skipped_reason
+    assert "run this setup again" in result.skipped_reason, result.skipped_reason
 
 
 def test_registration_refuses_rather_than_inventing_a_client_config(tmp_path: Path) -> None:

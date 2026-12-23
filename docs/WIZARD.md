@@ -189,18 +189,19 @@ With `project_root` set:
   Three consequences worth stating.
 
   **The entry is keyed by PATH**, so moving or renaming the project orphans it silently. The report
-  names the key it registered under. Re-run the wizard after a move. Claude Code does not normalise
-  that key either, and one project can carry several spellings of it; every existing key that
-  resolves to the project directory is written, so a native launch and a Git Bash launch both find
-  the servers.
+  names the key it registered under. Re-run the wizard after a move. On Windows, Claude Code looks a
+  project up under its path with forward slashes (`C:/work/project`), whichever shell started it, so
+  that key is always written, including for a project never opened in Claude Code. A configuration
+  can also carry other spellings of the same project; every existing key that resolves to the
+  project directory is written too.
 
   **A server name already registered by something else is refused, not repointed**: names are
   `{project}-{kind}`, so a second install under the same `project` would silently aim the first
   one's servers at a different corpus. Use a distinct `project`.
 
   **The wizard will not create `~/.claude.json` if it is absent**, because inventing another
-  application's configuration file is not an installer's business; start Claude Code once and
-  re-run. In the refusal cases the report says so, and the install is reported incomplete unless
+  application's configuration file is not an installer's business; the report says to open Claude
+  Code once and run setup again. In the refusal cases the report says so, and the install is reported incomplete unless
   Codex got the servers (below), since servers no client can see are the whole failure this step
   exists to prevent.
 

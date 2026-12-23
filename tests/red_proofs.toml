@@ -28608,6 +28608,43 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "wiring-client-project-key-keeps-backslashes"
+label = "the project key written for Claude Code keeps Windows backslashes"
+target = "recall/wizard/wiring_ownership.py"
+symbol = "_client_project_key"
+find = "return resolved_root.as_posix()"
+replace = "return str(resolved_root)"
+tests = [
+    "tests/test_wizard_wiring.py::test_the_invented_project_key_uses_the_client_s_forward_slashes",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "wiring-existing-spelling-replaces-the-client-key"
+label = "an existing spelling of the project stands in for the key Claude Code reads"
+target = "recall/wizard/wiring_ownership.py"
+symbol = "_project_keys"
+find = "return tuple(dict.fromkeys((_client_project_key(root), *matches)))"
+replace = "return tuple(matches) if matches else (_client_project_key(root),)"
+tests = [
+    "tests/test_wizard_wiring.py::test_the_key_the_client_reads_is_written_beside_another_spelling",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "wiring-missing-config-names-no-next-step"
+label = "a missing Claude Code config is reported without what to do next"
+target = "recall/wizard/client_config.py"
+symbol = "_missing_config_reason"
+find = "; to use recall in Claude Code, open Claude Code once \"\n        \"so it creates that file, then run this setup again\""
+replace = "\""
+tests = [
+    "tests/test_wizard_wiring.py::test_a_missing_client_config_says_what_to_do_next[absent.json]",
+    "tests/test_wizard_wiring.py::test_a_missing_client_config_says_what_to_do_next[absent-folder/.claude.json]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "withdraw-assistant-description-states-the-fact-rule"
 label = "the assistant's recall_withdraw says only a fact the memo alone supported is withdrawn"
 target = "recall_mcp/assistant.py"
