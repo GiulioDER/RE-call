@@ -34,6 +34,9 @@
       this pull request?
 - [ ] If this changes calibration, retrieval quality, or the trust layer — `make eval` was re-run
       and the result reviewed, not assumed unchanged
+- [ ] If this is a risky change (see "How a pull request is reviewed" in `CONTRIBUTING.md`): it was
+      opened as a draft, the audit and the different-model review are posted here, and it has been
+      open for 24 hours. The maintainer completes this line
 
 ## Evaluation impact (if applicable)
 
