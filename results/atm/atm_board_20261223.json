@@ -1,0 +1,27 @@
+{
+  "_source": {
+    "kind": "third-party leaderboard, copied without edit; RE-call's own rows were submitted by its author",
+    "publisher": "ATM-Bench",
+    "results_page": "https://atmbench.github.io/leaderboard.html",
+    "board_commit": "33fa6738888ef855ffed97174b730ea6e92b2266",
+    "page_sha256": "273655976b2ddfd712c7bc40c51849e68c53f55bde1346307feea9abb95c98e5",
+    "retrieved": "2026-12-23",
+    "note": "Rows of the full ATM-Bench tab, which the page builds with JavaScript. Ranks are computed here over the non-oracle rows; the page prints none. The board notes that the RE-call vision re-rank row was tuned on 300 of the 1,013 questions."
+  },
+  "question_count": 1013,
+  "tuning_questions": 300,
+  "non_oracle_rows": 21,
+  "recall_at_10": {
+    "rank": 1,
+    "re_call": 94.05,
+    "second_place": 92.32,
+    "second_place_system": "Memexa v2",
+    "re_call_august_2026": 90.1
+  },
+  "qs": {
+    "re_call": 70.85,
+    "highest": 81.71,
+    "highest_system": "Graphon V1",
+    "re_call_august_2026": 67.93
+  }
+}

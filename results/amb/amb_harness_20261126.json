@@ -1,0 +1,52 @@
+{
+  "_source": {
+    "kind": "RE-call runs through a third party's harness, self-reported; Hindsight's overall scores are copied from the harness's published manifest",
+    "harness": "https://github.com/hindsightai/agent-memory-benchmark",
+    "harness_commit_run": "01bd83f",
+    "hindsight_manifest": "results-manifest.json at f98e7c5a78f61a1f63fbfde71189f4d21dfcfbf2, retrieved 2026-12-23, runs hindsight-kb, hindsight-no-filenames and hindsight-filenames",
+    "re_call_commit": "d308c3fe574c7f0935f04e5f9eb8769dc53cb4e7",
+    "releases": [
+      "https://github.com/GiulioDER/RE-call/releases/tag/amb-results-20261125",
+      "https://github.com/GiulioDER/RE-call/releases/tag/amb-results-20261126-legalbench"
+    ],
+    "note": "RE-call's values, and both systems' values on question subsets, are copied from the README of each release, whose verify.py recomputes them. Submitted to the harness's board in issue 98; not added as of 2026-12-23."
+  },
+  "atm_bench": {
+    "metric": "Recall@10, percent",
+    "questions": 1013,
+    "re_call": 94.0547,
+    "hindsight": 93.0634,
+    "untuned_questions": 713,
+    "re_call_untuned": 93.92,
+    "hindsight_untuned": 92.82
+  },
+  "legalbench_rag_mini": {
+    "metric": "character recall@5, percent",
+    "questions": 776,
+    "tuning_questions": 194,
+    "re_call": 89.4954,
+    "hindsight_default_names": 87.2241,
+    "hindsight_original_names": 94.9662,
+    "untuned_questions": 582,
+    "re_call_untuned": 90.15,
+    "hindsight_untuned": 87.56,
+    "by_set": {
+      "privacy_qa": {
+        "re_call": 96.67,
+        "hindsight": 98.93
+      },
+      "contractnli": {
+        "re_call": 75.77,
+        "hindsight": 81.91
+      },
+      "maud": {
+        "re_call": 90.13,
+        "hindsight": 72.08
+      },
+      "cuad": {
+        "re_call": 95.41,
+        "hindsight": 95.98
+      }
+    }
+  }
+}
