@@ -1133,6 +1133,48 @@ tests = ["tests/test_production_resilience.py::test_backup_restore_requires_conf
 recorded = "2026-12-13"
 
 [[proof]]
+id = "bare-name-decides-no-recorded-memo"
+label = "a file name decides no pruned memo, even one no other memo shares it with"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = "return name in asked and set(resolved.get(name, ())) | under[name] == {record.source}"
+replace = "return False"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[pg-withdraw]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "bare-name-ignores-the-pruned-namesakes"
+label = "a pruned memo no card cites does not make its file name ambiguous"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = "(\"sources_forgotten_as\", \"sources_pruned_as\")"
+replace = "(\"sources_forgotten_as\",)"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-withdraw-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-withdraw-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-withdraw-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-withdraw-declares]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "base-any-base-result-is-broken"
 label = "a row the base kills is still reported broken on base"
 target = "scripts/red_proof/base.py"
@@ -18643,6 +18685,33 @@ tests = ["tests/test_provenance_controller_split.py::test_the_moved_modules_neve
 recorded = "2026-12-07"
 
 [[proof]]
+id = "prune-record-keeps-no-file-name"
+label = "a prune records chunk ids but not the file names the memo carried"
+target = "recall/application/index_pruning.py"
+symbol = "_IndexPruning._append_chunk_records"
+find = "sorted(names.get(source, ()))"
+replace = "[]"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-withdraw-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-withdraw-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-withdraw-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-withdraw-declares]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "prune-throttle-reads-stamp-mtime"
 label = "the cleanup throttle trusts a stamp mtime that runs ahead of time.time() and reruns the cleanup"
 target = "recall_hooks/general_knowledge.py"
@@ -18662,6 +18731,30 @@ replace = "        journal_root = Path(key_root).resolve() if key_root is not No
 tests = ["tests/test_fact_retraction_hunt_cca.py::test_prune_validates_controller_before_erasing_request_journal"]
 recorded = "2026-12-13"
 expect = "assertion"
+
+[[proof]]
+id = "pruned-names-read-forget-records"
+label = "the lite store reads names from records of every kind"
+target = "recall/lite/store_sources.py"
+symbol = "LiteSourceCatalogMixin._sources_recorded_as"
+find = "\"WHERE audit_events.event_type = ? \"\n            \"AND recorded.value"
+replace = "\"WHERE ? IS NOT NULL \"\n            \"AND recorded.value"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_names_a_prune_recorded_are_read_by_name[lite]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "pruned-names-read-forget-records-postgres"
+label = "the PostgreSQL store reads names from records of every kind"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin._sources_recorded_as"
+find = "\"WHERE tenant_id = %s AND event_type = %s \"\n                \"AND payload->%s::text"
+replace = "\"WHERE tenant_id = %s AND %s::text IS NOT NULL \"\n                \"AND payload->%s::text"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_names_a_prune_recorded_are_read_by_name[pg]",
+]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "publish-warning-retains-invalid-policy"
@@ -25518,8 +25611,8 @@ id = "shortened-memo-record-names-its-source"
 label = "a record of removed chunk ids names no memo a forget can reach"
 target = "recall/application/index_pruning.py"
 symbol = "_IndexPruning._append_chunk_records"
-find = "{\"chunk_ids\": sorted(removed[source])}, source_uri=source\n"
-replace = "{\"chunk_ids\": sorted(removed[source])}, source_uri=source + \"#lost\"\n"
+find = "source_uri=source,"
+replace = "source_uri=source + '#lost',"
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_control_forgetting_the_shortened_memo_erases_its_lost_chunks_fact[served-absolute]",
     "tests/test_fact_retraction_shortened_memo.py::test_control_forgetting_the_shortened_memo_erases_its_lost_chunks_fact[served-relative]",
@@ -29031,6 +29124,32 @@ tests = [
     "tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "withdrawal-that-deleted-rows-warns-of-its-facts"
+label = "a withdrawal that deleted the memo's rows says a fact could not be traced"
+target = "recall/memory_lifecycle.py"
+symbol = "_untraced_facts_note"
+find = " or outcome.chunks_removed or outcome.facts_retracted"
+replace = " or outcome.facts_retracted"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_that_traced_no_fact_says_so[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_that_traced_no_fact_says_so[pg]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "withdrawal-that-traced-no-fact-reports-success"
+label = "a withdrawal that found no row and no fact says only that it withdrew the memo"
+target = "recall/memory_lifecycle.py"
+symbol = "_erasure_message"
+find = "        + _untraced_facts_note(targets, outcome, withdraw)\n"
+replace = ""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_that_traced_no_fact_says_so[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_that_traced_no_fact_says_so[pg]",
+]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "wizard-config-escape-hint-dropped"

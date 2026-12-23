@@ -9,7 +9,7 @@ import threading
 from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
-from recall.chunk_records import FORGET_SOURCE_ALIASES, sources_by_name
+from recall.chunk_records import FORGET_SOURCE_ALIASES, PRUNE_SOURCE_CHUNKS, sources_by_name
 from recall.lite.store_query import _json_text
 from recall.scope_predicates import FACET_METADATA_KEY, group_expression
 from recall.supersession import SupersessionRecord
@@ -253,12 +253,21 @@ class LiteSourceCatalogMixin:
     def sources_forgotten_as(self, names: Sequence[str]) -> dict[str, set[str]]:
         """`{name: {source, ...}}`: the sources a forget recorded under each of these card names
         (`forget_source_aliases`), so a name still stands for a memo forgotten under it."""
+        return self._sources_recorded_as(names, FORGET_SOURCE_ALIASES, "$.aliases")
+
+    def sources_pruned_as(self, names: Sequence[str]) -> dict[str, set[str]]:
+        """`{name: {source, ...}}`: the sources the indexer recorded removing chunks of while they
+        carried each of these file names (`prune_source_chunks`). A record written before the names
+        were kept answers nothing."""
+        return self._sources_recorded_as(names, PRUNE_SOURCE_CHUNKS, "$.names")
+
+    def _sources_recorded_as(self, names: Sequence[str], event_type: str, path: str) -> dict[str, set[str]]:
         if not names:
             return {}
         rows = self._metadata_values(
-            "SELECT alias.value, audit_events.source_uri "
-            "FROM audit_events, json_each(audit_events.payload, '$.aliases') AS alias "
+            "SELECT recorded.value, audit_events.source_uri "
+            "FROM audit_events, json_each(audit_events.payload, ?) AS recorded "
             "WHERE audit_events.event_type = ? "
-            "AND alias.value IN (SELECT value FROM json_each(?))", (FORGET_SOURCE_ALIASES, json.dumps(list(names))),
+            "AND recorded.value IN (SELECT value FROM json_each(?))", (path, event_type, json.dumps(list(names))),
         )
         return sources_by_name(rows)

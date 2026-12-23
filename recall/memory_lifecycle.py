@@ -1048,6 +1048,7 @@ def _erasure_message(
     Without `name_rescue_roots`, host paths go to the server log and the message counts them."""
     return (
         _erasure_summary(targets, outcome, did)
+        + _untraced_facts_note(targets, outcome, withdraw)
         + _cleanup_notes(outcome, withdraw)
         + _compiled_graph_notes(store, outcome, name_rescue_roots)
         + _rescue_notes(store, outcome, roots, name_rescue_roots)
@@ -1065,6 +1066,17 @@ def _erasure_summary(targets: _ErasureTargets, outcome: _ErasureOutcome, did: st
     if targets.found:
         return f"{did} {outcome.chunks_removed} chunk(s) from {source_count} source(s)."
     return f"No matching source(s) found — nothing deleted: {', '.join(targets.not_found)}."
+
+
+def _untraced_facts_note(targets: _ErasureTargets, outcome: _ErasureOutcome, withdraw: bool) -> str:
+    """The note for a withdrawal that found its memo only by a record and took back no fact: with no
+    rows left, a path is tied to the memo's cards only by the records of a prune or a forget."""
+    if not withdraw or not targets.found or outcome.chunks_removed or outcome.facts_retracted or outcome.facts_redacted:
+        return ""
+    return (
+        " No chunk was left, and a fact could not be traced to it: if this memo stated one, "
+        "recall_current_facts may still list it."
+    )
 
 
 def _cleanup_notes(outcome: _ErasureOutcome, withdraw: bool) -> str:

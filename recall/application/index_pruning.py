@@ -33,34 +33,41 @@ class _IndexPruning:
         A forget decides which facts it may retract for good; a memo merely pruned is a state, so
         a card of its chunk survives a later forget of another memo, and that is told from a memo
         forgotten earlier only by this positive record (owner decision 2026-11-06, CCA STAKES-001
-        of run 20261105T225204Z). Ids only, never text, read in one query per store. A generation
-        store keeps the name rule.
+        of run 20261105T225204Z). Ids and file names only, never text. A generation store keeps the
+        name rule.
         """
         self._append_chunk_records(self._held_chunk_ids(vanished))
 
     def _held_chunk_ids(self, sources: list[str]) -> dict[str, set[str]]:
         """The chunk ids each source holds in the store and the shadow; none where the stores
         cannot read or record them (`_record_pruned_chunks`)."""
-        from recall.fact_retraction import chunk_targets
-
-        targets = [
-            target for target in chunk_targets(self._store, self._shadow.store if self._shadow is not None else None)
-            if callable(getattr(target, "chunk_ids_for_sources", None))
-        ]
         if not callable(getattr(self._store, "append_audit_event", None)):
             return {}
+        return self._read_by_source("chunk_ids_for_sources", sources)
+
+    def _read_by_source(self, method: str, sources: list[str]) -> dict[str, set[str]]:
+        """What `method` answers for each source in the store and the shadow, joined."""
+        from recall.fact_retraction import chunk_targets
+
         found: dict[str, set[str]] = {}
-        for target in targets:
-            for source, ids in target.chunk_ids_for_sources(sorted(sources)).items():
-                found.setdefault(source, set()).update(ids)
+        for target in chunk_targets(self._store, self._shadow.store if self._shadow is not None else None):
+            read = getattr(target, method, None)
+            if callable(read):
+                for source, values in read(sorted(sources)).items():
+                    found.setdefault(source, set()).update(values)
         return found
 
     def _append_chunk_records(self, removed: dict[str, set[str]]) -> None:
+        """Record the chunk ids each source loses, and the file names its rows carry: once they are
+        gone, only this tells that a bare name also stood for this memo (`sources_pruned_as`)."""
         from recall.chunk_records import PRUNE_SOURCE_CHUNKS
 
+        names = self._read_by_source("erasure_subjects", list(removed))
         for source in sorted(removed):
             self._store.append_audit_event(
-                PRUNE_SOURCE_CHUNKS, {"chunk_ids": sorted(removed[source])}, source_uri=source
+                PRUNE_SOURCE_CHUNKS,
+                {"chunk_ids": sorted(removed[source]), "names": sorted(names.get(source, ()))},
+                source_uri=source,
             )
 
     @contextmanager

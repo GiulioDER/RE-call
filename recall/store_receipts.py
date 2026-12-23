@@ -183,16 +183,23 @@ class ReceiptsAuditMixin:
 
     def sources_forgotten_as(self, names: Sequence[str]) -> dict[str, set[str]]:
         """`LiteStore.sources_forgotten_as` for this tenant."""
+        return self._sources_recorded_as(names, FORGET_SOURCE_ALIASES, "aliases")
+
+    def sources_pruned_as(self, names: Sequence[str]) -> dict[str, set[str]]:
+        """`LiteStore.sources_pruned_as` for this tenant."""
+        return self._sources_recorded_as(names, PRUNE_SOURCE_CHUNKS, "names")
+
+    def _sources_recorded_as(self, names: Sequence[str], event_type: str, key: str) -> dict[str, set[str]]:
         if not names:
             return {}
 
         def _op(conn: "psycopg.Connection") -> list[tuple[str, str]]:
             return conn.execute(
-                "SELECT alias, source_uri FROM recall_audit_events, "
-                "jsonb_array_elements_text(payload->'aliases') AS alias "
+                "SELECT recorded, source_uri FROM recall_audit_events, "
+                "jsonb_array_elements_text(payload->%s::text) AS recorded "
                 "WHERE tenant_id = %s AND event_type = %s "
-                "AND payload->'aliases' ?| %s::text[] AND alias = ANY(%s)",
-                (self._tenant, FORGET_SOURCE_ALIASES, list(names), list(names)),
+                "AND payload->%s::text ?| %s::text[] AND recorded = ANY(%s)",
+                (key, self._tenant, event_type, key, list(names), list(names)),
             ).fetchall()
 
         return sources_by_name(self._with_retry(_op))

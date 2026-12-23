@@ -89,6 +89,8 @@ class ErasureStore(Protocol):
 
     def sources_forgotten_as(self, names: Sequence[str]) -> dict[str, set[str]]: ...
 
+    def sources_pruned_as(self, names: Sequence[str]) -> dict[str, set[str]]: ...
+
     def forgotten_source_aliases(self, sources: Sequence[str]) -> set[str]: ...
 
     def forgotten_source_chunks(self, sources: Sequence[str]) -> set[str]: ...
@@ -302,7 +304,9 @@ def _pruned_and_decided(
 
     A call names a pruned memo by its absolute source, or by its root-relative name when that
     name names this memo and no other: no memo the store serves under it, no other pruned memo
-    carrying it, and no memo a forget recorded under it (`forget_source_aliases`). A namesake
+    carrying it, and no memo a forget recorded under it (`forget_source_aliases`). A pruned memo
+    that no card cites is seen by the names its prune recorded (`sources_pruned_as`), so one pruned
+    before those were kept is not. A namesake
     under an unrelated root is never forgotten by a bare name, a forget run again after its memo
     is gone included (owner decision 2026-11-07); `resolved` is what each card name served before
     the deletion."""
@@ -315,17 +319,18 @@ def _pruned_and_decided(
     )
     pruned = {chunk: record for chunk, record in latest.items() if record.kind == PRUNE_SOURCE_CHUNKS}
     # The memos each card name stood for besides what it serves now (`resolved`, joined in
-    # `names_it`): the memos pruned under it, and those a forget recorded under it, whose cards
-    # are redacted and so cite nothing.
+    # `names_it`): the memos pruned under it, those the indexer recorded under it, which a card need
+    # not cite, and those a forget recorded under it, whose cards are redacted and so cite nothing.
     under: dict[str, set[str]] = {}
     for name, chunk_id in references:
         record = pruned.get(chunk_id)
         if record is not None:
             under.setdefault(name, set()).add(record.source)
-    forgotten_as = getattr(reader, "sources_forgotten_as", None)
-    if callable(forgotten_as) and under:
-        for name, sources in forgotten_as(sorted(under)).items():
-            under.setdefault(name, set()).update(sources)
+    for recorded_as in ("sources_forgotten_as", "sources_pruned_as"):
+        read = getattr(reader, recorded_as, None)
+        if callable(read) and under:
+            for name, sources in read(sorted(under)).items():
+                under.setdefault(name, set()).update(sources)
 
     def names_it(name: str, record: ChunkRecord) -> bool:
         if record.source in asked or record.source in gone_sources:
