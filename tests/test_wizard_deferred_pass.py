@@ -253,7 +253,7 @@ def test_project_keys_resolve_only_keys_named_like_the_project(
 
     project = tmp_path / "proj"
     project.mkdir()
-    spellings = {str(project), os.path.join(str(tmp_path), ".", "proj")}
+    spellings = {str(project), project.as_posix(), os.path.join(str(tmp_path), ".", "proj")}
     unrelated = [str(tmp_path / "elsewhere" / "other"), str(tmp_path / "share" / "offline")]
     projects: dict[str, object] = {key: {} for key in [*spellings, *unrelated]}
 

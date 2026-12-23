@@ -62,6 +62,10 @@ register `recall-memory` with Claude Code and Codex. It prints the store path, c
 registration results, and configured doctor and dashboard commands. Check the report for any
 registration conflicts before restarting the client in the same project.
 
+The project does not need to have been opened in Claude Code before. If Claude Code itself has never
+been opened, it has no configuration file yet and setup reports `NOT registered`: open Claude Code
+once, then run the same setup command again.
+
 Add `.recall/` to the project's `.gitignore`: the database contains memo text and vectors, and its
 SQLite sidecars and refresh state belong outside version control too. Keep your original notes in
 their own backup or version control policy.
