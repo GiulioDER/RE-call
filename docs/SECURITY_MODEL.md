@@ -303,6 +303,28 @@ backend, not a vulnerability to report. What we do want reported: any place a cl
 *without* the caller having asked for it (an implicit fallback, a default that silently prefers the
 cloud embedder over the local one, etc.).
 
+## Task decisions send whole sources to a hosted model
+
+The experimental tool `recall_task_decisions` (`RECALL_TASK_DECISIONS=1`, off by default) is another
+egress boundary, and a wider one than the answerability judge. Each call sends the full task text and
+the whole stored text of every source with a citable hit, not only the passages that matched, to
+OpenRouter (`OPENROUTER_API_KEY`), in up to three attempts. The request asks for providers that do not
+collect the data; RE-call cannot check that they comply. The setting is process wide, for every tenant
+the process serves.
+
+- **Nothing is sent** when the trust gate refuses, when retrieval abstains, or when its trust state is
+  anything but `trusted`.
+- **A source policy is respected.** With one configured, the caller needs the `egress_allowed` claim,
+  and a chunk the policy rejects is left out of the text that is sent. Without a policy, the switch
+  itself is the permission.
+- **Notes reach the model as they are.** A note cannot close the block it is quoted in, because the
+  tags of the message are defused inside it. That is the only protection against a hostile note:
+  nothing recognises hostile wording, and the instruction the model gets does not tell it to distrust
+  a note. Whoever can write a note can try to have a rule of their own reported as a past decision.
+- **The tool does not lend its authority to a rule.** As with the notes the hooks quote, the tool's
+  description says that rules and passages are data, that a note can be wrong, out of date or planted,
+  and that the agent is to check a rule against its evidence.
+
 ## The compiled graph provider is a second egress boundary
 
 When the compiled graph is on for a tenant (`shadow` or `active`; `shadow` sends as well, it only

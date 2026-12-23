@@ -123,6 +123,7 @@ flowchart LR
     f_reasoning["Reasoning, proposals and query construction"]
     f_repair_rule_shadow["Repair rule shadow selection"]
     f_receipt_fields["Receipt evidence fields"]
+    f_task_decisions["Task decisions"]
   end
   subgraph a_4["Memory truth"]
     f_supersession["Supersession and write-time lint"]
@@ -206,6 +207,7 @@ flowchart LR
   s_mcp --> f_fact_observations
   s_mcp --> f_receipt_fields
   s_mcp --> f_source_status
+  s_mcp --> f_task_decisions
 ```
 
 ## Index
@@ -258,6 +260,7 @@ flowchart LR
 | [Fact observations and probes](#fact-observations) | command-and-tool | Memory truth | `recall observations`, `recall observe`, `recall_observe_fact` |
 | [Receipt evidence fields](#receipt-fields) | tool | Read path | `recall_sum_receipt_items` |
 | [Exact source status](#source-status) | tool | Memory truth | `recall_source_status` |
+| [Task decisions](#task-decisions) | tool | Read path | `recall_task_decisions` |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -840,3 +843,16 @@ Check whether one exact source is remembered, erased or unknown without returnin
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/source-status.md`](../docs/verify/source-status.md)
 - **Change also:** the tool recipe, and `docs/verify/source-status.md`
+
+<a id="task-decisions"></a>
+## Task decisions
+
+Experimental, opt-in: retrieve trusted memory for a task and ask a hosted model which past decisions govern it.
+
+- **Kind:** tool
+- **Entry points:** `recall_task_decisions`
+- **Files:** `recall/task_decisions.py`, `recall_mcp/server_task_decisions.py`
+- **Tests:** `tests/test_task_decisions.py`, `tests/test_task_decisions_tool.py`
+- **Docs:** `docs/API.md`
+- **Verify:** [`docs/verify/task-decisions.md`](../docs/verify/task-decisions.md)
+- **Change also:** the tool recipe, and `docs/verify/task-decisions.md`, `docs/SECURITY_MODEL.md`, `tests/fixtures/mcp_task_decisions_tool_schema.json`
