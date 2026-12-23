@@ -1399,10 +1399,12 @@ build.
   empty field before the next one (`password=;dbname=recall`) stays readable.
 * The install report shows a variable whose name ends in `_PASSWD` as set, never by value.
 
-* orjson is no longer installed with RE-call. It came in only through langsmith (with the
-  `langchain` extra), which works without it, and every orjson release up to 3.13.0 carries
-  PYSEC-2026-4403, PYSEC-2026-4405 and PYSEC-2026-4406. A `pip install "recall-rag[langchain]"`
-  still pulls it, because langsmith declares it; the uv lock and the audited dependency set do not.
+* orjson is no longer in the uv lock or the audited dependency set. It came in only through langsmith
+  (with the `langchain` and `voyage` extras), which works without it, and every orjson release up to
+  3.13.0 carries PYSEC-2026-4403, PYSEC-2026-4405 and PYSEC-2026-4406. A new `pip install` of either
+  extra does not pull it, because langsmith 0.16.11 and later depend on `meteorjson` instead. An
+  environment with langsmith 0.16.10 or earlier still holds it: upgrade langsmith, then uninstall
+  orjson if nothing else needs it.
 
 * A forget that erases something now clears every delivery error of the tenant in
   `recall_fact_materialization_outbox`, on PostgreSQL and SQLite. It cleared only the errors of the
