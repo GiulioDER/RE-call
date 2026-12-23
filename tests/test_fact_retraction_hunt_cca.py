@@ -322,8 +322,8 @@ def test_env001_activation_records_stated_facts_through_the_managers_environment
 
 
 def _prune(store: LiteStore, root: str) -> None:
-    """What `recall.index.Indexer._prune_vanished` does to root `root`'s memo gone from disk: its
-    chunk ids recorded (`prune_source_chunks`), then its rows deleted."""
+    """Prune root `root`'s memo as a version before prune records held names did: its chunk ids
+    recorded (`prune_source_chunks`) without `aliases`, then its rows deleted."""
     store.append_audit_event("prune_source_chunks", {"chunk_ids": [f"chunk-{root}"]}, source_uri=f"/{root}/x.md")
     store.delete_sources([f"/{root}/x.md"])
 

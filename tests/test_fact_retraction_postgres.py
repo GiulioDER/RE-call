@@ -280,7 +280,7 @@ def test_owner_sources_forgotten_as_reads_this_tenants_alias_records(
     Owner decision 2026-11-07: a bare name forgets a pruned memo only when nothing else, a memo a
     forget recorded under it included, carries that name. `ReceiptsAuditMixin.sources_forgotten_as`
     maps each name to the sources this tenant forgot under it, never another tenant's. Red,
-    mutation of `sources_forgotten_as` (recall/store_receipts.py: `tenant_id = %s` replaced by
+    mutation of the SQL now in `_sources_recorded_as` (recall/store_receipts.py: `tenant_id = %s` replaced by
     `(tenant_id = %s OR TRUE)`, CI run 42376218427): fails on "another tenant's forget stood for
     this tenant's name".
     """
@@ -292,6 +292,21 @@ def test_owner_sources_forgotten_as_reads_this_tenants_alias_records(
     found = mine.sources_forgotten_as(["x.md", "y.md"])
 
     assert found == {"x.md": {"/A/x.md"}}, f"another tenant's forget stood for this tenant's name: {found}"
+
+
+def test_sources_pruned_as_reads_this_tenants_prune_records(
+    make_store: Callable[[int], PgVectorStore],
+) -> None:
+    """red_proofs.toml#pruned-names-read-per-tenant, red_proofs.toml#pruned-names-are-not-forgotten-names"""
+    mine = _pg(make_store, f"pruned-{uuid4().hex[:8]}")
+    other = PgVectorStore(TEST_DSN, dim=DIM, table=mine.table, tenant=f"pruned-{uuid4().hex[:8]}")
+    mine.append_audit_event("prune_source_chunks", {"chunk_ids": ["c1"], "aliases": ["x.md"]}, source_uri="/A/x.md")
+    mine.append_audit_event("prune_source_chunks", {"chunk_ids": ["c2"]}, source_uri="/B/x.md")
+    mine.append_audit_event("forget_source_aliases", {"aliases": ["x.md"]}, source_uri="/D/x.md")
+    other.append_audit_event("prune_source_chunks", {"chunk_ids": ["c3"], "aliases": ["x.md"]}, source_uri="/C/x.md")
+
+    assert mine.sources_pruned_as(["x.md", "y.md"]) == {"x.md": {"/A/x.md"}}
+    assert mine.sources_forgotten_as(["x.md"]) == {"x.md": {"/D/x.md"}}
 
 
 def test_perf002_present_chunk_ids_reads_this_tenants_chunks_only(

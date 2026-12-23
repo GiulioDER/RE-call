@@ -183,6 +183,13 @@ class ReceiptsAuditMixin:
 
     def sources_forgotten_as(self, names: Sequence[str]) -> dict[str, set[str]]:
         """`LiteStore.sources_forgotten_as` for this tenant."""
+        return self._sources_recorded_as(FORGET_SOURCE_ALIASES, names)
+
+    def sources_pruned_as(self, names: Sequence[str]) -> dict[str, set[str]]:
+        """`LiteStore.sources_pruned_as` for this tenant."""
+        return self._sources_recorded_as(PRUNE_SOURCE_CHUNKS, names)
+
+    def _sources_recorded_as(self, event_type: str, names: Sequence[str]) -> dict[str, set[str]]:
         if not names:
             return {}
 
@@ -192,7 +199,7 @@ class ReceiptsAuditMixin:
                 "jsonb_array_elements_text(payload->'aliases') AS alias "
                 "WHERE tenant_id = %s AND event_type = %s "
                 "AND payload->'aliases' ?| %s::text[] AND alias = ANY(%s)",
-                (self._tenant, FORGET_SOURCE_ALIASES, list(names), list(names)),
+                (self._tenant, event_type, list(names), list(names)),
             ).fetchall()
 
         return sources_by_name(self._with_retry(_op))

@@ -89,6 +89,8 @@ class ErasureStore(Protocol):
 
     def sources_forgotten_as(self, names: Sequence[str]) -> dict[str, set[str]]: ...
 
+    def sources_pruned_as(self, names: Sequence[str]) -> dict[str, set[str]]: ...
+
     def forgotten_source_aliases(self, sources: Sequence[str]) -> set[str]: ...
 
     def forgotten_source_chunks(self, sources: Sequence[str]) -> set[str]: ...
@@ -273,12 +275,14 @@ class FactErasure:
     after `retract()`, answers whether a statement of the memos it touches is withdrawn: by a
     `withdrawn` event it appended, or one an earlier withdrawal of them appended, whose restate
     may have failed or been cut short. Only that gives back a value the withdrawn statement had
-    replaced.
+    replaced. `ambiguous` is the asked names that left a cited pruned chunk undecided, because each
+    stands for more than one memo (`_pruned_and_decided`).
     """
 
     retract: Callable[[], int]
     redact: Callable[[], int]
     withdrew: Callable[[], bool] = lambda: False
+    ambiguous: tuple[str, ...] = ()
 
 
 def chunk_targets(store: ErasureStore, shadow_store: ErasureStore | None) -> list[ErasureStore]:
@@ -296,16 +300,18 @@ def chunk_targets(store: ErasureStore, shadow_store: ErasureStore | None) -> lis
 def _pruned_and_decided(
     references: set[tuple[str, str]], targets: list[ErasureStore], erased_chunks: set[str], asked: set[str],
     gone_sources: set[str], resolved: Mapping[str, list[str]],
-) -> tuple[dict[str, ChunkRecord], dict[str, set[str]]]:
-    """The cited chunks whose latest record is the indexer's prune, and of those the ones this call
-    decides by naming their memo, grouped by its absolute source (`prepare_fact_erasure`).
+) -> tuple[dict[str, ChunkRecord], dict[str, set[str]], tuple[str, ...]]:
+    """The cited chunks whose latest record is the indexer's prune, of those the ones this call
+    decides by naming their memo, grouped by its absolute source (`prepare_fact_erasure`), and the
+    asked names of the cited chunks it leaves undecided, sorted.
 
     A call names a pruned memo by its absolute source, or by its root-relative name when that
     name names this memo and no other: no memo the store serves under it, no other pruned memo
-    carrying it, and no memo a forget recorded under it (`forget_source_aliases`). A namesake
-    under an unrelated root is never forgotten by a bare name, a forget run again after its memo
-    is gone included (owner decision 2026-11-07); `resolved` is what each card name served before
-    the deletion."""
+    carrying it, cited or not (owner decision 2026-12-23), and no memo a forget recorded under it
+    (`forget_source_aliases`). A namesake under an unrelated root is never forgotten by a bare name,
+    a forget run again after its memo is gone included (owner decision 2026-11-07); `resolved` is
+    what each card name served before the deletion. An uncited memo pruned by a version before
+    prune records held names is not seen."""
     candidates = sorted({chunk_id for _, chunk_id in references if chunk_id} - erased_chunks)
     # One read: the stores of one tenant share its audit records, and the prune and the forget
     # write theirs to the primary store (CCA PERF-003 of run 20261106T212835Z).
@@ -322,10 +328,11 @@ def _pruned_and_decided(
         record = pruned.get(chunk_id)
         if record is not None:
             under.setdefault(name, set()).add(record.source)
-    forgotten_as = getattr(reader, "sources_forgotten_as", None)
-    if callable(forgotten_as) and under:
-        for name, sources in forgotten_as(sorted(under)).items():
-            under.setdefault(name, set()).update(sources)
+    for lookup in ("sources_forgotten_as", "sources_pruned_as"):
+        recorded_as = getattr(reader, lookup, None)
+        if callable(recorded_as) and under:
+            for name, sources in recorded_as(sorted(under)).items():
+                under.setdefault(name, set()).update(sources)
 
     def names_it(name: str, record: ChunkRecord) -> bool:
         if record.source in asked or record.source in gone_sources:
@@ -337,7 +344,11 @@ def _pruned_and_decided(
         record = pruned.get(chunk_id)
         if record is not None and names_it(name, record):
             decided.setdefault(record.source, set()).add(chunk_id)
-    return pruned, decided
+    undecided = {
+        name for name, chunk_id in references
+        if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())
+    }
+    return pruned, decided, tuple(sorted(undecided))
 
 
 def _named_and_pruned(
@@ -345,8 +356,8 @@ def _named_and_pruned(
 ) -> set[str]:
     """The absolute sources in `named` that serve nothing now and whose own latest record is the
     indexer's prune, cited by a card or not (CCA FA-1-5 of run 20261222T093725Z). A root-relative
-    name decides none of them: a memo only pruned may leave no record of the name it had, so a
-    namesake cannot be ruled out (CCA FA-2-1)."""
+    name decides none of them: a memo pruned by a version before prune records held
+    names left no record of its name, so a namesake cannot be ruled out (CCA FA-2-1)."""
     reader = next((target for target in targets if callable(getattr(target, "latest_source_records", None))), None)
     unserved = sorted(name for name in named if not resolved.get(name))
     if reader is None or not unserved:
@@ -429,7 +440,9 @@ def prepare_fact_erasure(
     # Only what the call names counts, never `touched_names`: that also holds every name a memo
     # this call erases is served under, so forgetting /A/x.md would decide a pruned /B/x.md (CCA
     # BUG-001 of run 20261106T212835Z).
-    pruned, decided = _pruned_and_decided(references, targets, erased_chunks, set(named), gone_sources, resolved)
+    pruned, decided, ambiguous = _pruned_and_decided(
+        references, targets, erased_chunks, set(named), gone_sources, resolved
+    )
     named_pruned = _named_and_pruned(named, targets, resolved)
     _record_decided(store, append, references, decided, erased_chunks=erased_chunks, pruned=pruned)
     # The absolute sources this erasure removes: a tool's receipt (report_use, report_stale, forget)
@@ -446,7 +459,9 @@ def prepare_fact_erasure(
         names=names, known=set(names), touched_names=touched_names, erased_chunks=erased_chunks, pruned=pruned,
         forgotten=forgotten, targets=targets, present=present,
     )
-    return FactErasure(retract=prepared.retract, redact=prepared.redact, withdrew=prepared.withdrew)
+    return FactErasure(
+        retract=prepared.retract, redact=prepared.redact, withdrew=prepared.withdrew, ambiguous=ambiguous,
+    )
 
 
 def _card_references(events: Sequence[FactEvent], redactor: FactRedactor | None) -> set[tuple[str, str]]:
