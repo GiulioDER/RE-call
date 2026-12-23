@@ -21,8 +21,7 @@ without, over 40 <!--@ agent_ab/agent_ab_additive_2026-08-21.json#primary_trap_h
 Where `CLAUDE.md` already held the warning, both scored the same.
 
 That test is narrow. The author wrote and ran it, and its tasks asked for a recommendation, not for
-working code. RE-call has not been shown to improve overall coding-task success. A trial on your own
-project is the way to measure that.
+working code. A trial on your own project is the way to measure the effect on your coding tasks.
 
 Each experiment below measured a particular release, corpus and pipeline. Start with its linked
 record when comparing results or choosing a deployment configuration. For current behavior,
