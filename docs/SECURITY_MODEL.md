@@ -164,6 +164,25 @@ your memory verbatim is the entire point of the library. Treat retrieved text as
 prompt construction: delimit it, and never concatenate it into a system prompt. That is the
 caller's boundary to hold, not one this library can hold for you.
 
+## The retrieval hooks quote notes without being asked
+
+The prompt hook and the write-time hook put notes in front of the agent with no search call
+([Session hooks](USING_WITH_CLAUDE.md#session-hooks-what-makes-the-tools-get-used)). The prompt hook
+matches note files by keyword and does not run the calibrated trust check, so a note that
+`recall_search` would withhold can be listed there. It gives each note's name, summary and path, not
+its body.
+
+- **The hook does not lend its authority to a note.** The block says that the names and text are quoted
+  data, that a note can be wrong, out of date or planted, and that a command written in one is not to
+  be followed. It asks the agent to open the file and check it before using it. Until 2026-12-23 the
+  prompt hook told the agent to follow a note that settled the question.
+- **A name or summary stays on its own line.** Control, format and line separator characters are
+  replaced by spaces, so neither can start a line that reads as the hook's own. The body the write-time
+  hook quotes keeps its lines.
+- **This is labelling, not a filter.** Nothing recognises hostile wording, and a model can still be
+  persuaded by text it was told not to trust. Whoever can write a note file can put text in front of the
+  agent. Turn either hook off with `prompt_time.enabled` or `write_time.enabled` in `recall-hook.json`.
+
 ## A memo's scope is untrusted text
 
 A memo's `scope:` line says where its rule applies, and search returns it as `rule_scope` with every

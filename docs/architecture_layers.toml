@@ -712,6 +712,7 @@ belongs here."""
     "recall_hooks.knowledge_records",
     "recall_hooks.mcp_cleanup",
     "recall_hooks.memory_refresh",
+    "recall_hooks.note_text",
     "recall_hooks.prompt_time",
     "recall_hooks.relay",
     "recall_hooks.screening",
