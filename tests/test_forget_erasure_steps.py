@@ -205,7 +205,10 @@ def steps(monkeypatch: pytest.MonkeyPatch, log: list[tuple[Any, ...]]) -> Steps:
 
     steps = Steps(log)
 
-    def plan(store: Any, shadow: Any, requested: list[str], to_delete: list[str], withdraw: bool = False) -> Any:
+    def plan(
+        store: Any, shadow: Any, requested: list[str], to_delete: list[str], withdraw: bool = False,
+        ledger: Any = None,
+    ) -> Any:
         log.append(("plan", tuple(requested), tuple(to_delete), withdraw))
         if isinstance(steps.plan, Exception):
             raise steps.plan

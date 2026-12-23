@@ -5235,6 +5235,20 @@ tests = ["tests/test_withdraw_retry_by_name.py::test_w7_a_rerun_by_relative_name
 recorded = "2026-12-04"
 
 [[proof]]
+id = "erasure-resolves-its-ledger-twice"
+label = "a forget or withdrawal resolves and verifies its fact ledger again under the erasure lock"
+target = "recall/memory_lifecycle.py"
+symbol = "_forget_retractions"
+find = "    if ledger is None:\n        ledger = _fact_ledger_for(store)\n    if ledger is None:\n"
+replace = "    ledger = _fact_ledger_for(store)\n    if ledger is None:\n"
+tests = [
+    "tests/test_fact_retraction_postgres.py::test_one_erasure_verifies_each_fact_write_target_once_per_operation[forget]",
+    "tests/test_fact_retraction_postgres.py::test_one_erasure_verifies_each_fact_write_target_once_per_operation[withdraw]",
+]
+db = true
+recorded = "2026-12-22"
+
+[[proof]]
 id = "erasure-trace-patch-undone"
 label = "the definition site is patched before the CLI copy is first imported"
 target = "tests/test_erasure_leaves_no_trace.py"
@@ -6125,6 +6139,30 @@ recorded = "2026-12-16"
 db = true
 
 [[proof]]
+id = "fact-erasure-entry-point-without-redactor"
+label = "the module exports an erasure entry point that cannot be given a redactor"
+target = "recall/fact_retraction.py"
+symbol = "__all__"
+find = "__all__ = [\n"
+replace = "def prepare_retraction(ledger: Any, store: Any, *, named: Collection[str], erased: Collection[str]) -> Callable[[], int]:\n    return prepare_fact_erasure(ledger, store, None, named=named, erased=erased).retract\n\n\n__all__ = [\n    \"prepare_retraction\",\n"
+tests = [
+    "tests/test_fact_retraction.py::test_every_exported_erasure_entry_point_takes_a_redactor",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "fact-erasure-remaining-lists-a-source-once"
+label = "after the deletion a source both stores still serve is listed twice under its name"
+target = "recall/fact_retraction.py"
+symbol = "_resolve_names"
+find = "            bucket.extend(value for value in values if value not in bucket)"
+replace = "            bucket.extend(values)"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_source_both_stores_still_serve_is_listed_once_after_the_deletion",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "fact-erasure-step-plan-everything"
 label = "a tenant erase keeps the cards of a pruned chunk, so it erases nothing a pruned memo supplied"
 target = "recall/fact_redaction.py"
@@ -6201,9 +6239,9 @@ recorded = "2026-12-09"
 id = "fact-erasure-step-prepare-remaining-reads-shadow"
 label = "after the deletion a name only the shadow serves counts as gone"
 target = "recall/fact_retraction.py"
-symbol = "_PreparedErasure.remaining"
-find = "            if self.shadow_store is not None and self.names:"
-replace = "            if False:"
+symbol = "_PreparedErasure.__post_init__"
+find = "        self.remaining = cache(partial(_resolve_names, self.store, self.shadow_store, self.names))"
+replace = "        self.remaining = cache(partial(_resolve_names, self.store, None, self.names))"
 tests = [
     "tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store",
 ]
@@ -6213,9 +6251,9 @@ recorded = "2026-12-09"
 id = "fact-erasure-step-prepare-shadow-resolution"
 label = "the names the shadow store serves are not resolved before the deletion"
 target = "recall/fact_retraction.py"
-symbol = "_resolve_before_deletion"
-find = "    if shadow_store is not None and asked:"
-replace = "    if False:"
+symbol = "prepare_fact_erasure"
+find = "    resolved = _resolve_names(store, shadow_store, asked)"
+replace = "    resolved = _resolve_names(store, None, asked)"
 tests = [
     "tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store",
 ]
@@ -6280,6 +6318,32 @@ tests = [
     "tests/test_fact_erasure_steps.py::test_a_plain_store_answers_presence_once_and_fails_open",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-store-lookup-undeclared"
+label = "an erasure looks up an audit method by a name its store type does not declare, so recording is silently skipped"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "append = getattr(store, \"append_audit_event\", None)"
+replace = "append = getattr(store, \"append_event\", None)"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_the_erasure_store_type_declares_every_name_looked_up_by_string",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "fact-erasure-store-type-names-no-backend-method"
+label = "the erasure's store type declares a record lookup that no backend defines"
+target = "recall/fact_retraction.py"
+symbol = "ErasureStore.forgotten_source_aliases"
+find = "def forgotten_source_aliases(self"
+replace = "def recorded_source_aliases(self"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_every_backend_defines_every_name_an_erasure_uses[LiteStore]",
+    "tests/test_fact_erasure_steps.py::test_every_backend_defines_every_name_an_erasure_uses[PgVectorStore]",
+    "tests/test_fact_erasure_steps.py::test_every_backend_defines_every_name_an_erasure_uses[GenerationStore]",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "fact-ledger-card-store-binds-its-own-tenant"
@@ -9236,6 +9300,54 @@ tests = [
 recorded = "2026-12-17"
 
 [[proof]]
+id = "fact-retraction-erased-aliases-indexed-once"
+label = "each erased source triggers a separate pass over every resolved name"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "sorted(names_of.get(source, ()))"
+replace = "sorted(name for name, values in resolved.items() if source in values)"
+tests = [
+    "tests/test_fact_retraction.py::test_erased_source_aliases_do_not_rescan_resolved_names",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "fact-retraction-erased-aliases-rebuild-the-index"
+label = "each erased source rebuilds the index of names by source"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "sorted(names_of.get(source, ()))"
+replace = "sorted(_names_by_source(resolved).get(source, ()))"
+tests = [
+    "tests/test_fact_retraction.py::test_erased_source_aliases_do_not_rescan_resolved_names",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "fact-retraction-erased-aliases-scan-for-named-sources"
+label = "each erased source that a name resolves to triggers a pass over every resolved name"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "sorted(names_of.get(source, ()))"
+replace = "sorted(name for name, values in resolved.items() if source in values) if source in names_of else []"
+tests = [
+    "tests/test_fact_retraction.py::test_erased_source_aliases_do_not_rescan_resolved_names",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "fact-retraction-erased-aliases-scan-sets-of-sources"
+label = "each erased source is looked up in the set of sources of every resolved name"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "    names_of = _names_by_source(resolved)\n    for source in sorted(gone_sources):\n        _record_aliases(store, append, source, sorted(names_of.get(source, ())) or [source])\n"
+replace = "    names_of = {name: set(values) for name, values in resolved.items()}\n    for source in sorted(gone_sources):\n        _record_aliases(store, append, source, sorted(name for name, values in names_of.items() if source in values) or [source])\n"
+tests = [
+    "tests/test_fact_retraction.py::test_erased_source_aliases_do_not_rescan_resolved_names",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "fact-retraction-forgets-a-statement-kept-for-a-repeat"
 label = "a statement kept for a repeat stays listed once the memo of the repeat is forgotten"
 target = "recall/fact_projection.py"
@@ -9316,6 +9428,18 @@ tests = [
     "tests/test_gc_retraction.py::test_gc_of_a_replaced_value_counts_no_fact_and_keeps_it_off_the_list",
 ]
 recorded = "2026-12-17"
+
+[[proof]]
+id = "fact-retraction-named-or-erased-union-per-reference"
+label = "each pruned reference builds the union of the named and erased sources again"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = "if record.source in asked or record.source in gone_sources:"
+replace = "if record.source in asked | gone_sources:"
+tests = [
+    "tests/test_fact_retraction.py::test_pruned_references_do_not_rebuild_the_named_and_erased_union",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "fact-retraction-replaced-duplicate-counts-as-support"
@@ -10494,8 +10618,8 @@ id = "forget-lock-body-timeout-reported-as-busy"
 label = "a lock timeout after the erasure lock is taken reads as nothing deleted"
 target = "recall/memory_lifecycle.py"
 symbol = "_erasure_lock"
-find = "            held.enter_context(erasure_lock_for(_fact_ledger_for(store), shared=False))\n"
-replace = "            held.enter_context(erasure_lock_for(_fact_ledger_for(store), shared=False))\n            yield\n            return\n"
+find = "            held.enter_context(erasure_lock_for(ledger, shared=False))\n"
+replace = "            held.enter_context(erasure_lock_for(ledger, shared=False))\n            yield ledger\n            return\n"
 tests = ["tests/test_fact_lock_waits_cca.py::test_only_the_wait_for_the_erasure_lock_is_reported_as_busy"]
 recorded = "2026-12-16"
 
@@ -13287,6 +13411,33 @@ tests = ["tests/test_store.py::test_a_legacy_forget_waits_for_an_uncommitted_spa
 recorded = "2026-12-17"
 
 [[proof]]
+id = "lessons-block-limits-checked-without-hits"
+label = "a bad block limit is refused only when some hit has verdict ok"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = '''
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+            raise ValueError(f"{name} must be a non-negative int")
+'''
+replace = '''
+        if any(hit.verdict == "ok" for hit in result.hits) and (
+            isinstance(limit, bool) or not isinstance(limit, int) or limit < 0
+        ):
+            raise ValueError(f"{name} must be a non-negative int")
+'''
+tests = [
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_rules-negative-no_ok_hits]",
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_rules-bool-no_ok_hits]",
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_rules-float-no_ok_hits]",
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_rules-none-no_ok_hits]",
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_cases-negative-no_ok_hits]",
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_cases-bool-no_ok_hits]",
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_cases-float-no_ok_hits]",
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_cases-none-no_ok_hits]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-cases-need-shared-instance"
 label = "an observation reaches a task only through a shared instance key"
 target = "recall/lessons.py"
@@ -13325,6 +13476,16 @@ find = "        return _claim_for_storage(claim), None\n"
 replace = "        return claim, None\n"
 tests = ["tests/test_lessons.py::test_memo_write_refuses_claims_that_cannot_round_trip_as_json"]
 recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-colliding-value-keys-compare-as-written"
+label = "a value mapping with two keys that share one NFC spelling loses one of them when it is compared"
+target = "recall/lessons.py"
+symbol = "_same_value"
+find = "if len(fields) < len(one) or len(other_fields) < len(other):"
+replace = "if False:"
+tests = ["tests/test_lessons.py::test_mapping_keys_that_share_one_nfc_spelling_agree_only_when_equal_as_written"]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "lessons-conflict-with-a-live-replacement-is-dropped"
@@ -13367,11 +13528,21 @@ tests = ["tests/test_lessons.py::test_a_contradiction_before_the_rule_is_history
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lessons-deep-values-compare-without-recursion"
+label = "comparing a deeply nested value recurses past Python's limit"
+target = "recall/lessons.py"
+symbol = "_same_value"
+find = "            pending.extend(zip(one, other, strict=True))"
+replace = "            if not all(map(_same_value, one, other)):\n                return False"
+tests = ["tests/test_lessons.py::test_a_deeply_nested_value_is_compared"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-differing-stated-values-contest"
 label = "a later observation whose stated value differs on the rule's key contests the rule"
 target = "recall/lessons.py"
 symbol = "_contradicts"
-find = "return failed_follower or observation.value != rule.value"
+find = "return failed_follower or not _same_value(observation.value, rule.value)"
 replace = "return failed_follower"
 tests = ["tests/test_lessons.py::test_differing_stated_values_contest"]
 recorded = "2026-12-22"
@@ -13397,6 +13568,47 @@ tests = ["tests/test_lessons.py::test_a_failed_follower_contests_without_stating
 recorded = "2026-12-22"
 
 [[proof]]
+id = "lessons-flag-is-not-a-number"
+label = "true agrees with 1, and false with 0"
+target = "recall/lessons.py"
+symbol = "_same_value"
+find = "isinstance(one, bool) is not isinstance(other, bool) or "
+replace = ""
+tests = [
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_values[false_0-colliding_keys]",
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_values[false_0-list]",
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_values[false_0-mapping]",
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_values[false_0-plain]",
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_values[true_1-colliding_keys]",
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_values[true_1-list]",
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_values[true_1-mapping]",
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_values[true_1-plain]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-flag-key-beside-colliding-keys-is-not-a-number-key"
+label = "beside two keys that share one NFC spelling, a mapping key true agrees with a mapping key 1"
+target = "recall/lessons.py"
+symbol = "_same_value"
+find = "(isinstance(key, bool), key)"
+replace = "key"
+tests = [
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_keys_beside_colliding_keys",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-flag-key-is-not-a-number-key"
+label = "a mapping key true agrees with a mapping key 1"
+target = "recall/lessons.py"
+symbol = "_same_value"
+find = "(isinstance(key, bool), _nfc(key))"
+replace = "_nfc(key)"
+tests = ["tests/test_lessons.py::test_a_flag_and_a_number_are_different_mapping_keys"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-follows-names-are-stemmed"
 label = "a failure's follows name reaches its rule in any spelling of the rule's file name"
 target = "recall/lessons.py"
@@ -13417,22 +13629,45 @@ tests = ["tests/test_lessons.py::test_task_lessons_skips_stale_hits_before_picki
 recorded = "2026-12-20"
 
 [[proof]]
+id = "lessons-in-scope-observation-counts"
+label = "an observation that states a scoped name with the allowed value is treated as outside the scope"
+target = "recall/lessons.py"
+symbol = "_outside_scope"
+find = "stated.get(name, value) != value"
+replace = "name in stated"
+tests = ["tests/test_lessons.py::test_an_observation_not_outside_the_rules_scope_still_counts[in_scope]"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-index-contradiction-candidates"
 label = "rule evaluation compares observations that could contradict the rule"
 target = "recall/lessons.py"
 symbol = "rule_statuses"
-find = "same_key = keyed.get(rule.rule_key, ()) if rule.rule_key is not None else ()"
+find = "same_key = keyed.get(_nfc(rule.rule_key), ()) if rule.rule_key is not None else ()"
 replace = "same_key = ((index, False) for index in range(len(observations)))"
 tests = ["tests/test_lessons.py::test_rule_statuses_only_compares_possible_contradictions"]
 recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-later-chunk-hit-is-kept"
+label = "a hit on a later chunk of a recorded memo is not collected"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = "if chunk.id in hit_ids:"
+replace = "if chunk.id in hit_ids and key_for(chunk) not in records:"
+tests = [
+    "tests/test_lessons.py::test_a_memos_claim_is_parsed_once_and_a_hit_on_a_later_chunk_is_served",
+    "tests/test_lessons.py::test_task_lessons_skips_stale_hits_before_picking_the_best_current_chunk",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "lessons-later-failure-contests"
 label = "a later failed episode that followed a rule contests it"
 target = "recall/lessons.py"
 symbol = "_contradicts"
-find = "return failed_follower or observation.value != rule.value"
-replace = "return observation.value != rule.value"
+find = "return failed_follower or not _same_value(observation.value, rule.value)"
+replace = "return not _same_value(observation.value, rule.value)"
 tests = ["tests/test_lessons.py::test_a_later_failure_that_followed_the_rule_contests_it", "tests/test_lessons.py::test_only_established_rules_in_scope_are_rules_and_candidates_only_on_request"]
 recorded = "2026-12-10"
 
@@ -13455,6 +13690,32 @@ find = "source = key_for(hit.chunk)"
 replace = "source = str(hit.chunk.metadata.get(\"file\") or hit.chunk.source)"
 tests = ["tests/test_lessons.py::test_a_hit_finds_its_claim_by_the_current_state_projections_file_rule", "tests/test_lessons.py::test_a_hit_finds_its_own_roots_claim"]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "lessons-negative-max-cases-refused"
+label = "a negative max_cases is served as a slice end instead of refused"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "not isinstance(limit, int) or limit < 0:"
+replace = "not isinstance(limit, int) or (limit < 0 and name != \"max_cases\"):"
+tests = [
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_cases-negative-hits]",
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_cases-negative-no_ok_hits]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-negative-max-rules-refused"
+label = "a negative max_rules is served as a slice end instead of refused"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "not isinstance(limit, int) or limit < 0:"
+replace = "not isinstance(limit, int) or (limit < 0 and name != \"max_rules\"):"
+tests = [
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_rules-negative-hits]",
+    "tests/test_lessons.py::test_a_block_limit_that_is_not_a_non_negative_int_is_refused[max_rules-negative-no_ok_hits]",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "lessons-no-scan-without-trusted-hits"
@@ -13517,6 +13778,57 @@ tests = ["tests/test_lessons.py::test_an_observation_outside_its_window_still_co
 recorded = "2026-12-22"
 
 [[proof]]
+id = "lessons-outside-scope-does-not-contest"
+label = "an observation outside a rule's scope contests the rule"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "    if _outside_scope(observation, rule):\n        return False\n    return failed_follower"
+replace = "    return failed_follower"
+tests = [
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_contest_it[follows-one_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_contest_it[follows-second_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_contest_it[follows-stored_conjunction]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_contest_it[rule_key-one_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_contest_it[rule_key-second_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_contest_it[rule_key-stored_conjunction]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-outside-scope-does-not-support"
+label = "an observation outside a rule's scope supports the rule"
+target = "recall/lessons.py"
+symbol = "_supports"
+find = "    if _outside_scope(observation, rule):\n        return False\n    return ("
+replace = "    return ("
+tests = [
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_support_it[one_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_support_it[second_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_support_it[stored_conjunction]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-parses-each-memos-claim-once"
+label = "every later chunk of a recorded memo has its claim parsed and discarded"
+target = "recall/lessons.py"
+symbol = "_named_claims"
+find = """
+            if source in records:
+                continue
+            claim = _claim_of(chunk, indexed=True)
+            if claim is None:
+"""
+replace = """
+            claim = _claim_of(chunk, indexed=True)
+            if claim is None or source in records:
+"""
+tests = [
+    "tests/test_lessons.py::test_a_memos_claim_is_parsed_once_and_a_hit_on_a_later_chunk_is_served",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-removed-correction-still-replaces"
 label = "a correction since forgotten or pruned no longer replaces a contradiction"
 target = "recall/lessons.py"
@@ -13537,6 +13849,52 @@ tests = ["tests/test_lessons.py::test_a_contradiction_corrected_twice_is_dropped
 recorded = "2026-12-22"
 
 [[proof]]
+id = "lessons-respelled-instance-conflict-is-ambiguous"
+label = "an instance that states one name in two Unicode spellings with different values is not ambiguous"
+target = "recall/lessons.py"
+symbol = "_parse_claim"
+find = "ambiguous_instance or respelled_conflict"
+replace = "ambiguous_instance"
+tests = [
+    "tests/test_lessons.py::test_one_instance_name_in_two_spellings_with_different_values_is_ambiguous[follows]",
+    "tests/test_lessons.py::test_one_instance_name_in_two_spellings_with_different_values_is_ambiguous[rule_key]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-respelled-instance-conflict-is-not-outside"
+label = "an ambiguous instance is read as outside the scope"
+target = "recall/lessons.py"
+symbol = "_outside_scope"
+find = "    if observation._ambiguous_instance:\n        return False\n"
+replace = ""
+tests = [
+    "tests/test_lessons.py::test_one_instance_name_in_two_spellings_with_different_values_is_ambiguous[follows]",
+    "tests/test_lessons.py::test_one_instance_name_in_two_spellings_with_different_values_is_ambiguous[rule_key]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-rule-key-index-compares-in-nfc"
+label = "an observation's rule key is indexed as written, so a rule key in another Unicode form misses it"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "keyed.setdefault(_nfc(observation.rule_key), [])"
+replace = "keyed.setdefault(observation.rule_key, [])"
+tests = ["tests/test_lessons.py::test_an_observation_finds_a_rule_key_spelled_in_another_unicode_form"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-rule-key-lookup-compares-in-nfc"
+label = "a rule looks up its rule key as written, so an observation in another Unicode form is missed"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "keyed.get(_nfc(rule.rule_key), ())"
+replace = "keyed.get(rule.rule_key, ())"
+tests = ["tests/test_lessons.py::test_an_observation_finds_a_rule_key_spelled_in_another_unicode_form"]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-rule-needs-evidence"
 label = "a rule that cites no observation is refused"
 target = "recall/lessons.py"
@@ -13554,6 +13912,46 @@ symbol = "_contradicts"
 find = " and _declares_value(rule)"
 replace = ""
 tests = ["tests/test_lessons.py::test_a_rule_that_states_no_value_is_not_contested_by_a_stated_one[value]"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-scope-names-compare-in-nfc"
+label = "an instance name spelled in another Unicode form is read as a name the scope does not fix"
+target = "recall/lessons.py"
+symbol = "_nfc_pairs"
+find = "(_nfc(name), _nfc(value))"
+replace = "(name, _nfc(value))"
+tests = [
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_contest_it[follows-nfc_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_contest_it[follows-nfd_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_contest_it[rule_key-nfc_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_contest_it[rule_key-nfd_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_support_it[nfc_name]",
+    "tests/test_lessons.py::test_an_observation_outside_the_rules_scope_does_not_support_it[nfd_name]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-scope-values-compare-in-nfc"
+label = "an instance value spelled in another Unicode form is read as outside the scope"
+target = "recall/lessons.py"
+symbol = "_nfc_pairs"
+find = "(_nfc(name), _nfc(value))"
+replace = "(_nfc(name), value)"
+tests = [
+    "tests/test_lessons.py::test_an_observation_not_outside_the_rules_scope_still_counts[nfc_value]",
+    "tests/test_lessons.py::test_an_observation_not_outside_the_rules_scope_still_counts[nfd_value]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-scope-wildcard-allows-any-value"
+label = "a wildcard scope treats every stated value as outside the scope"
+target = "recall/lessons.py"
+symbol = "_outside_scope"
+find = "value != ANY and stated.get"
+replace = "stated.get"
+tests = ["tests/test_lessons.py::test_an_observation_not_outside_the_rules_scope_still_counts[wildcard]"]
 recorded = "2026-12-22"
 
 [[proof]]
@@ -13621,8 +14019,8 @@ id = "lessons-support-compares-missing-values-as-null"
 label = "support treats a missing value as null when it compares an observation with a rule"
 target = "recall/lessons.py"
 symbol = "_supports"
-find = " or observation.value == rule.value"
-replace = " or not _declares_value(observation) or observation.value == rule.value"
+find = "        or _same_value(observation.value, rule.value)"
+replace = "        or not _declares_value(observation)\n        or _same_value(observation.value, rule.value)"
 tests = ["tests/test_lessons.py::test_a_missing_value_still_supports_only_a_rule_whose_value_is_missing_or_null"]
 recorded = "2026-12-22"
 
@@ -13635,6 +14033,16 @@ find = "            cited.claim.episode for name in rule.evidence"
 replace = "            cited.source for name in rule.evidence"
 tests = ["tests/test_lessons.py::test_the_same_episode_twice_does_not_establish_a_rule"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-support-rule-key-compares-in-nfc"
+label = "support compares rule keys as written, so a disagreeing value under another Unicode form supports the rule"
+target = "recall/lessons.py"
+symbol = "_supports"
+find = "_nfc(observation.rule_key) != _nfc(rule.rule_key)"
+replace = "observation.rule_key != rule.rule_key"
+tests = ["tests/test_lessons.py::test_an_observation_finds_a_rule_key_spelled_in_another_unicode_form"]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "lessons-unclassed-is-not-a-rule"
@@ -13657,6 +14065,20 @@ tests = ["tests/test_lessons.py::test_a_contradiction_with_no_live_replacement_s
 recorded = "2026-12-22"
 
 [[proof]]
+id = "lessons-unstated-scope-name-still-counts"
+label = "an instance that does not state a name the scope fixes is treated as outside the scope"
+target = "recall/lessons.py"
+symbol = "_outside_scope"
+find = "stated.get(name, value) != value"
+replace = "stated.get(name) != value"
+tests = [
+    "tests/test_lessons.py::test_an_ambiguous_instance_still_contests_a_scoped_rule_and_never_supports_it[follows]",
+    "tests/test_lessons.py::test_an_ambiguous_instance_still_contests_a_scoped_rule_and_never_supports_it[rule_key]",
+    "tests/test_lessons.py::test_an_observation_not_outside_the_rules_scope_still_counts[missing_name]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
 id = "lessons-untrusted-hit-dropped"
 label = "a hit without verdict ok is never a lesson"
 target = "recall/lessons.py"
@@ -13675,6 +14097,46 @@ find = "    return _in_snapshot(\n        store, lambda generation_id: read(_pro
 replace = "    from recall.current_state import project_current_state\n\n    return read(project_current_state(store, as_of=instant))"
 tests = ["tests/test_lessons.py::test_claim_and_status_stay_on_the_same_generation_during_promotion"]
 recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-value-keys-compare-in-nfc"
+label = "two Unicode spellings of one value mapping key disagree"
+target = "recall/lessons.py"
+symbol = "_same_value"
+find = "(isinstance(key, bool), _nfc(key))"
+replace = "(isinstance(key, bool), key)"
+tests = ["tests/test_lessons.py::test_two_unicode_spellings_of_a_mapping_key_are_the_same_value"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-value-strings-compare-in-nfc"
+label = "two Unicode spellings of one string value disagree"
+target = "recall/lessons.py"
+symbol = "_same_value"
+find = "_nfc(one) != _nfc(other)"
+replace = "one != other"
+tests = [
+    "tests/test_lessons.py::test_two_unicode_spellings_of_one_string_are_the_same_value[colliding_keys]",
+    "tests/test_lessons.py::test_two_unicode_spellings_of_one_string_are_the_same_value[list]",
+    "tests/test_lessons.py::test_two_unicode_spellings_of_one_string_are_the_same_value[mapping]",
+    "tests/test_lessons.py::test_two_unicode_spellings_of_one_string_are_the_same_value[plain]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-values-under-colliding-keys-keep-the-rule"
+label = "values under two keys that share one NFC spelling compare with plain equality, which recurses"
+target = "recall/lessons.py"
+symbol = "_same_value"
+find = "            if len(fields) < len(one) or len(other_fields) < len(other):\n                fields, other_fields = (\n                    {(isinstance(key, bool), key): value for key, value in mapping.items()} for mapping in (one, other)\n                )\n            if fields.keys() != other_fields.keys():\n                return False\n            pending.extend((value, other_fields[key]) for key, value in fields.items())\n"
+replace = "            if len(fields) < len(one) or len(other_fields) < len(other):\n                if one != other:\n                    return False\n            elif fields.keys() != other_fields.keys():\n                return False\n            else:\n                pending.extend((value, other_fields[key]) for key, value in fields.items())\n"
+tests = [
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_values[false_0-colliding_keys]",
+    "tests/test_lessons.py::test_a_flag_and_a_number_are_different_values[true_1-colliding_keys]",
+    "tests/test_lessons.py::test_two_unicode_spellings_of_one_string_are_the_same_value[colliding_keys]",
+    "tests/test_lessons.py::test_a_deeply_nested_value_under_colliding_keys_is_compared",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "lifecycle-abandon-allows-any-state"
@@ -14327,6 +14789,26 @@ find = "        if stage != ATOMIC_RESCUE:\n"
 replace = "        if stage:\n"
 tests = ["tests/test_cli_command_branches.py::test_lite_index_refuses_by_message_when_the_rescue_artifact_fails"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-lane-head-poll-slow"
+label = "the waiter at the head of the queue polls every half second"
+target = "recall/lite/writer_lock.py"
+symbol = "POLL_HEAD_S"
+find = "POLL_HEAD_S = 0.01"
+replace = "POLL_HEAD_S = 0.5"
+tests = ["tests/test_lite_writer_lock.py::test_the_lane_passes_to_the_next_waiter_promptly"]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "lite-lane-successor-backs-off"
+label = "the first waiter behind a live holder backs off like the rest of the queue"
+target = "recall/lite/writer_lock.py"
+symbol = "_acquire"
+find = "POLL_HEAD_S if position == 1 or (position == 2 and holder is not None)"
+replace = "POLL_HEAD_S if position == 1"
+tests = ["tests/test_lite_writer_lock.py::test_the_lane_passes_to_the_next_waiter_promptly"]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "lite-legacy-report-under-publication-lock"
@@ -17808,6 +18290,147 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "prompt-time-ambiguous-replacement-hidden"
+label = "a reference that fits two memos leaves both looking current"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "            elif f\"{hit}.md\" in graph.unresolved:"
+replace = "            elif False:"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_reference_that_fits_two_memos_is_reported_not_guessed",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-cache-keyed-by-bare-name"
+label = "two memos with one file name share a cache entry"
+target = "recall_hooks/prompt_time.py"
+symbol = "read_store"
+find = "        file = path.relative_to(store).as_posix()"
+replace = "        file = path.name"
+tests = [
+    "tests/test_prompt_time_store.py::test_two_memos_with_one_name_in_two_folders_are_both_kept",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-failed-replacement-check-is-silent"
+label = "memos are listed as current when the check failed"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "        return dict.fromkeys(hits, \"whether a later record supersedes this could not be checked\")"
+replace = "        return {}"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_failed_check_keeps_the_memos_and_says_so",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-follows-a-linked-folder"
+label = "the prompt hook walks through a linked folder"
+target = "recall_hooks/prompt_time.py"
+symbol = "_listing"
+find = "                if entry.is_dir(follow_symlinks=False):\n                    if entry.name not in EXCLUDED_DIRS and not _is_junction(entry):"
+replace = "                if entry.is_dir():\n                    if entry.name not in EXCLUDED_DIRS:"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_linked_folder_is_not_followed",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-ignores-the-successor-window"
+label = "a successor dated in the future already replaces its memo"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "graph.successor(f\"{hit}.md\", now=now)"
+replace = "graph.successor(f\"{hit}.md\")"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_successor_not_yet_valid_replaces_nothing",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-reads-folders-the-index-skips"
+label = "the prompt hook reads hidden and dependency folders"
+target = "recall_hooks/prompt_time.py"
+symbol = "_listing"
+find = "            if entry.name.startswith(\".\"):\n                continue\n            try:\n                if entry.is_dir(follow_symlinks=False):\n                    if entry.name not in EXCLUDED_DIRS and not _is_junction(entry):"
+replace = "            try:\n                if entry.is_dir(follow_symlinks=False):\n                    if not _is_junction(entry):"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_folder_the_index_skips_is_not_read[.recall]",
+    "tests/test_prompt_time_store.py::test_a_folder_the_index_skips_is_not_read[node_modules]",
+    "tests/test_prompt_time_store.py::test_a_folder_the_index_skips_is_not_read[venv]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-replaced-memo-ranked-first"
+label = "a replaced memo keeps its place above its successor"
+target = "recall_hooks/prompt_time.py"
+symbol = "render"
+find = "    hits = sorted(hits, key=lambda hit: replaced.get(hit[0], \"\").startswith(\"SUPERSEDED\"))"
+replace = "    hits = list(hits)"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[path]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[stem]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[wikilink]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[list]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-replaced-memo-shown-as-current"
+label = "a replaced memo is listed without its successor"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "            if successor is not None:"
+replace = "            if False:"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[path]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[stem]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[wikilink]",
+    "tests/test_prompt_time_store.py::test_a_replaced_memo_names_its_successor_and_comes_after_it[list]",
+    "tests/test_prompt_time_store.py::test_a_successor_that_does_not_match_the_prompt_is_still_named",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-resolver-loaded-on-every-prompt"
+label = "any supersedes claim in the store loads the resolver"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "folded(hit.rsplit(\"/\", 1)[-1]) in head"
+replace = "True"
+tests = [
+    "tests/test_prompt_time_store.py::test_the_resolver_is_not_loaded_when_no_match_is_replaced",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-skipped-folders-drift"
+label = "the hook's skipped folders differ from the index's"
+target = "recall_hooks/prompt_time.py"
+symbol = "EXCLUDED_DIRS"
+find = "    {\".git\", \".hg\", \".svn\", \".venv\", \"venv\", \"node_modules\", \"site-packages\", \"__pycache__\"}"
+replace = "    {\".git\", \".hg\", \".svn\", \".venv\", \"venv\", \"node_modules\", \"__pycache__\"}"
+tests = [
+    "tests/test_prompt_time_store.py::test_the_skipped_folders_are_the_ones_the_index_skips",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-subfolders-not-read"
+label = "the prompt hook lists only the top level of the store"
+target = "recall_hooks/prompt_time.py"
+symbol = "_listing"
+find = "                        pending.append(folder / entry.name)"
+replace = "                        continue"
+tests = [
+    "tests/test_prompt_time_store.py::test_a_memo_in_a_subfolder_is_found",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "prompt-time-valid-from-instant-kept-as-written"
 label = "the prompt hook shows an instant valid_from as its written date"
 target = "recall_hooks/prompt_time.py"
@@ -19977,8 +20600,8 @@ id = "receipt-naming-a-withdrawn-pruned-memo-is-stored"
 label = "the withdrawal of a memo with no rows left records no erased source"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = "aliases or [source]"
-replace = "aliases"
+find = "sorted(names_of.get(source, ())) or [source]"
+replace = "sorted(names_of.get(source, ()))"
 tests = [
     "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused[lite-file]",
     "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused[lite-source]",
@@ -20636,6 +21259,45 @@ tests = [
     "tests/test_related_evidence.py::test_related_memory_carries_the_trust_state_to_the_tool_result",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "relation-check-keeps-the-driver-text-out"
+label = "a failed relation check repeats the driver's message, with the host and password in it"
+target = "recall/fact_retraction.py"
+symbol = "fact_write_targets"
+find = "relations for {side} ({type(exc).__name__}).\""
+replace = "relations for {side} ({type(exc).__name__}: {exc}).\""
+tests = [
+    "tests/test_provenance_cli_controller_preflight.py::test_a_failed_relation_check_names_the_connection_that_failed[serving]",
+    "tests/test_provenance_cli_controller_preflight.py::test_a_failed_relation_check_names_the_connection_that_failed[writer]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "relation-check-names-the-error-class"
+label = "a failed relation check does not say which kind of error stopped it"
+target = "recall/fact_retraction.py"
+symbol = "fact_write_targets"
+find = "relations for {side} ({type(exc).__name__}).\""
+replace = "relations for {side}.\""
+tests = [
+    "tests/test_provenance_cli_controller_preflight.py::test_a_failed_relation_check_names_the_connection_that_failed[serving]",
+    "tests/test_provenance_cli_controller_preflight.py::test_a_failed_relation_check_names_the_connection_that_failed[writer]",
+]
+recorded = "2026-12-22"
+
+[[proof]]
+id = "relation-check-names-the-failed-side"
+label = "a failed relation check blames the other connection's setting"
+target = "recall/fact_retraction.py"
+symbol = "fact_write_targets"
+find = "((\"the serving DSN\", serving_dsn), (FACT_WRITE_DSN_ENV, controller_dsn))"
+replace = "((FACT_WRITE_DSN_ENV, serving_dsn), (\"the serving DSN\", controller_dsn))"
+tests = [
+    "tests/test_provenance_cli_controller_preflight.py::test_a_failed_relation_check_names_the_connection_that_failed[serving]",
+    "tests/test_provenance_cli_controller_preflight.py::test_a_failed_relation_check_names_the_connection_that_failed[writer]",
+]
+recorded = "2026-12-22"
 
 [[proof]]
 id = "relation-time-without-offset-read-as-utc"

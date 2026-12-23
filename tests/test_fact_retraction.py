@@ -24,13 +24,17 @@ then restored and green; the node ids and failure lines are in each test's docst
 
 from __future__ import annotations
 
+import inspect
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
+from recall import fact_retraction
 from recall.application import provenance
+from recall.chunk_records import PRUNE_SOURCE_CHUNKS, ChunkRecord
 from recall.fact_retraction import served_sources
 from recall.lite import LiteStore
 from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
@@ -107,7 +111,7 @@ def test_r2_a_fact_stays_while_any_of_its_memos_survives(store: LiteStore) -> No
 
     Red, mutation of `plan_retractions` (recall/fact_ledger.py): the surviving-evidence test
     removed (`all(gone(card) ...)` dropped, so a touched fact is retracted), fails on "a fact with
-    a surviving memo was retracted". Red, mutation of `prepare_retraction`
+    a surviving memo was retracted". Red, mutation of `prepare_fact_erasure`
     (recall/fact_retraction.py; `_forget_retractions` in recall_mcp/lifecycle.py before the prune
     follow-up): a card counted as gone only when this call names its source
     (`gone=lambda card: touched(card) and card.source in touched_names`), fails on "the fact outlived
@@ -182,7 +186,7 @@ def test_r5_forgetting_a_successor_does_not_revive_what_it_superseded(store: Lit
 def test_r6_a_rerun_completes_a_failed_retraction(store: LiteStore, monkeypatch: pytest.MonkeyPatch) -> None:
     """Node tests/test_fact_retraction.py::test_r6_a_rerun_completes_a_failed_retraction.
 
-    Red, mutation of `prepare_retraction` (recall/fact_retraction.py; `_forget_retractions` in
+    Red, mutation of `prepare_fact_erasure` (recall/fact_retraction.py; `_forget_retractions` in
     recall_mcp/lifecycle.py before the prune follow-up): `touched` matching only the sources this
     call deletes (the requested names dropped), so a re-run, which deletes nothing,
     touches nothing: fails on "the re-run did not retract the fact".
@@ -417,3 +421,112 @@ def test_expired_admitted_cycle_does_not_retire_its_starting_fact(
         "a cycle let a memo retire its own starting fact"
     )
     assert failures == []
+
+
+def test_every_exported_erasure_entry_point_takes_a_redactor() -> None:
+    """A caller that prepares an erasure can always have the forgotten values redacted.
+
+    red_proofs.toml#fact-erasure-entry-point-without-redactor
+    """
+    entry_points = [name for name in fact_retraction.__all__ if name.startswith("prepare")]
+    assert entry_points, "the module exports no erasure entry point"
+    without = [
+        name for name in entry_points
+        if "redactor" not in inspect.signature(getattr(fact_retraction, name)).parameters
+    ]
+    assert without == [], f"erasure entry points that cannot redact: {without}"
+
+
+def test_erased_source_aliases_do_not_rescan_resolved_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#fact-retraction-erased-aliases-indexed-once,
+    red_proofs.toml#fact-retraction-erased-aliases-rebuild-the-index,
+    red_proofs.toml#fact-retraction-erased-aliases-scan-for-named-sources and
+    red_proofs.toml#fact-retraction-erased-aliases-scan-sets-of-sources"""
+
+    class CountingSource(str):
+        lookups = 0
+
+        def __hash__(self) -> int:
+            type(self).lookups += 1
+            return str.__hash__(self)
+
+        def __eq__(self, other: object) -> bool:
+            type(self).lookups += 1
+            return str.__eq__(self, other)
+
+    names_of = {
+        "/memos/first.md": ["first.md", "shared.md", "z/first.md"],
+        "/memos/second.md": ["second.md", "shared.md"],
+        "/memos/unnamed.md": ["/memos/unnamed.md"],
+    }
+
+    def prepare(unrelated: int, erased: list[str]) -> int:
+        """How often preparing hashes or compares a source, once the aliases it records are checked."""
+        first, second = CountingSource("/memos/first.md"), CountingSource("/memos/second.md")
+        resolved: dict[str, list[str]] = {
+            "z/first.md": [first],
+            "shared.md": [second, first],
+            "first.md": [first, first],
+            "second.md": [second],
+            **{f"unrelated_{n}.md": [CountingSource(f"/memos/unrelated_{n}.md")] for n in range(unrelated)},
+        }
+        written: list[tuple[str, list[str]]] = []
+
+        def record_aliases(_store: object, _append: object, source: str, aliases: list[str]) -> None:
+            written.append((source, aliases))
+
+        monkeypatch.setattr(fact_retraction, "_record_aliases", record_aliases)
+        store = SimpleNamespace(sources_for_identifiers=lambda _: resolved, chunk_ids_for_sources=lambda _: {})
+        sources = [CountingSource(source) for source in erased]
+        CountingSource.lookups = 0
+        fact_retraction.prepare_fact_erasure(
+            SimpleNamespace(events=()), store, None, named=["/memos/first.md"], erased=sources,
+        )
+        lookups = CountingSource.lookups
+        assert written == [(source, names_of[source]) for source in sorted(erased)]
+        return lookups
+
+    def growth(erased: list[str]) -> int:
+        return prepare(50, erased) - prepare(1, erased)
+
+    one = growth(["/memos/first.md"])
+    three = growth(["/memos/unnamed.md", "/memos/second.md", "/memos/first.md"])
+    assert one > 0, "the counter saw no lookup of a resolved source"
+    assert three == one, "the hash and equality work per resolved name depends on how many sources are erased"
+
+
+def test_pruned_references_do_not_rebuild_the_named_and_erased_union() -> None:
+    """red_proofs.toml#fact-retraction-named-or-erased-union-per-reference"""
+
+    class CountingSource(str):
+        comparisons = 0
+
+        def __eq__(self, other: object) -> bool:
+            type(self).comparisons += 1
+            return str.__eq__(self, other)
+
+        __hash__ = str.__hash__
+
+    def comparisons_for(references: int) -> int:
+        """How often preparing compares the source both named and erased with its equal copy:
+        once each time the two sets are merged."""
+        latest = {
+            f"chunk-{i}": ChunkRecord(PRUNE_SOURCE_CHUNKS, "/memos/pruned.md") for i in range(references)
+        }
+        store = SimpleNamespace(
+            sources_for_identifiers=lambda _: {},
+            chunk_ids_for_sources=lambda _: {},
+            latest_chunk_records=lambda _: latest,
+        )
+        redactor = Mock(card_references=lambda: {("pruned.md", chunk_id) for chunk_id in latest})
+        CountingSource.comparisons = 0
+        fact_retraction.prepare_fact_erasure(
+            SimpleNamespace(events=()), store, None,
+            named=[CountingSource("/memos/erased.md")], erased=[CountingSource("/memos/erased.md")],
+            redactor=redactor,
+        )
+        return CountingSource.comparisons
+
+    one_reference = comparisons_for(1)
+    assert one_reference > 0, "the counter saw no merge of the named and erased sources"
+    assert comparisons_for(20) == one_reference, "each pruned reference merged the named and erased sources again"

@@ -28,9 +28,18 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 - A superseded observation does not support a rule. The replacement supports it only if the rule's
   `evidence` names the replacement. An observation that is only expired or not yet valid still
   counts.
+- An observation outside a rule's `scope` neither supports nor contests it: its `instance` gives, for
+  a name the scope fixes, a value the scope does not allow. The value `*` allows every value. An
+  instance that does not state a name the scope fixes is not outside, so it still counts. One stored
+  with conflicting values for a name is not outside either: it still contests, and never supports.
 - A superseded observation stops contesting a rule once its chain of corrections reaches a valid one
   that nothing supersedes at that time. A correction since forgotten or pruned counts; a withdrawn
   one does not. Failures that only supersede each other reach none, so the rule stays `contested`.
+- `true` and `1` are different values, as are `false` and `0`, while `1` and `1.0` are the same. Two
+  Unicode spellings of one string, or of one `rule_key`, are the same. So are two spellings of a
+  name or value when an observation's `instance` is held against a rule's `scope`. A `value` mapping
+  with two keys that are spellings of one name agrees only with a mapping that has the same keys as
+  written; its values follow the same rule.
 - A memo with a malformed claim is not an error at read time; it is in no block, the same as a
   memo with no claim.
 - Revision through the fact ledger needs no code here: a rule written with a `fact` and

@@ -145,8 +145,9 @@ def _fact_ledger_for(store: object) -> Any | None:
 
 
 @contextmanager
-def _erasure_lock(store: PgVectorStore) -> Iterator[None]:
-    """The fact ledger's erasure lock, held exclusively for a whole forget or withdraw.
+def _erasure_lock(store: PgVectorStore) -> Iterator[Any | None]:
+    """The fact ledger's erasure lock, held exclusively for a whole forget or withdraw. Yields the
+    ledger it resolved, or None for a store with none.
 
     Every fact application holds it shared from its card checks to its append
     (`recall.fact_ledger.PostgresFactLedger.erasure_lock`), so an assertion is either in this
@@ -158,12 +159,13 @@ def _erasure_lock(store: PgVectorStore) -> Iterator[None]:
 
     with ExitStack() as held:
         try:
-            held.enter_context(erasure_lock_for(_fact_ledger_for(store), shared=False))
+            ledger = _fact_ledger_for(store)
+            held.enter_context(erasure_lock_for(ledger, shared=False))
         except psycopg.errors.LockNotAvailable as exc:
             raise ErasureLockBusy(
                 "a fact application or another erasure of this tenant did not end in time"
             ) from exc
-        yield
+        yield ledger
 
 
 def _forget_retractions(
@@ -172,16 +174,19 @@ def _forget_retractions(
     requested: list[str],
     to_delete: list[str],
     withdraw: bool = False,
+    ledger: Any | None = None,
 ) -> FactErasure | None:
     """Prepare, before any chunk is deleted, the retraction and redaction this forget owes the
     fact ledger (with `withdraw`, a withdrawal in place of the retraction).
 
     None for a store with no ledger; otherwise `recall.fact_retraction.prepare_fact_erasure`,
     which states the rule, with the redactor `recall.fact_redaction.fact_redactor_for` resolves
-    from the same environment.
+    from the same environment. `ledger` is the one `_erasure_lock` yielded; without it, the store's
+    is resolved here, so a caller that passes none still retracts.
     """
     from recall.fact_redaction import fact_redactor_for
-    ledger = _fact_ledger_for(store)
+    if ledger is None:
+        ledger = _fact_ledger_for(store)
     if ledger is None:
         return None
     redactor = fact_redactor_for(store, runtime_environment())
@@ -239,10 +244,10 @@ def forget_memory(
     _preflight_erasure(store, sources, security_policy, security_context, verb="deletion")
     erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
-    with write_session(store, "forget"), _erasure_lock(store), erasing, pending as scrub_pending:
+    with write_session(store, "forget"), _erasure_lock(store) as ledger, erasing, pending as scrub_pending:
         result = _forget_memory_unlocked(
             store, sources, shadow_store, scrub_pending, security_policy, security_context,
-            erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
+            erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots, ledger=ledger,
         )
     message = _with_checkpoint_note(store, result.message)
     if result.chunks_removed:
@@ -380,11 +385,11 @@ def withdraw_memory(
     erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
     erasures: list[FactErasure] = []
-    with write_session(store, "forget"), _erasure_lock(store), erasing, pending as scrub_pending:
+    with write_session(store, "forget"), _erasure_lock(store) as ledger, erasing, pending as scrub_pending:
         result = _forget_memory_unlocked(
             store, sources, shadow_store, scrub_pending, security_policy, security_context,
             withdraw=True, erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
-            erasures=erasures,
+            erasures=erasures, ledger=ledger,
         )
     freed = any(erasure.withdrew() for erasure in erasures)
     if withdrew is not None:
@@ -683,11 +688,15 @@ def _erasure_targets(
 
 
 def _prepared_fact_erasure(
-    store: PgVectorStore, shadow_store: PgVectorStore | None, targets: _ErasureTargets, withdraw: bool
+    store: PgVectorStore,
+    shadow_store: PgVectorStore | None,
+    targets: _ErasureTargets,
+    withdraw: bool,
+    ledger: Any | None,
 ) -> FactErasure | None:
     """`_forget_retractions` for `targets`, which raises, before any chunk is deleted, when it fails."""
     try:
-        return _forget_retractions(store, shadow_store, targets.requested, targets.to_delete, withdraw)
+        return _forget_retractions(store, shadow_store, targets.requested, targets.to_delete, withdraw, ledger)
     except Exception:  # BROAD-CATCH: error-translation
         _log.exception(
             "fact retraction plan failed before chunk deletion for tenant %r",
@@ -952,16 +961,18 @@ def _forget_memory_unlocked(
     erase_memo_requests: bool = True,
     name_rescue_roots: bool = True,
     erasures: list[FactErasure] | None = None,
+    ledger: Any | None = None,
 ) -> ForgetResult:
     """`forget_memory` (or with `withdraw`, `withdraw_memory`) without the lite store's write
-    lane; call one of those. `erasures` receives the fact erasure it ran, if any."""
+    lane; call one of those. `erasures` receives the fact erasure it ran, if any; `ledger` is
+    `_forget_retractions`'s."""
     from recall.rescue_build import RescueStore
 
     verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
     targets = _erasure_targets(
         store, sources, shadow_store, security_policy, security_context, withdraw=withdraw, verb=verb
     )
-    erasure = _prepared_fact_erasure(store, shadow_store, targets, withdraw)
+    erasure = _prepared_fact_erasure(store, shadow_store, targets, withdraw, ledger)
     if erasures is not None and erasure is not None:
         erasures.append(erasure)
     rescue_store = store if isinstance(store, RescueStore) else None

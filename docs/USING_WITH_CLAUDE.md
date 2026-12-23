@@ -303,6 +303,9 @@ off survives a later `recall hooks upgrade`.
 
 When `recall setup` scaffolds `memory/`, it writes that folder as the hook config's `memory_root`,
 so prompt-time search reads the memos the scaffolded `CLAUDE.md` tells the agent to write there.
+It reads the subfolders the index reads too, so a memo `recall_remember` saves in a subfolder is
+found. A record that a later one replaces is listed last, marked `SUPERSEDED by` with the path of
+the record that replaced it.
 
 ⚠️ **Only one of the two has a measured benefit, and it did not reach the bar its own
 pre-registration set**: the write-time hook rescued 6 tasks and regressed 1 at p = 0.125 on a

@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 589
-Cross package edges: 409
+Cross package edges: 410
 
 ## Highest fan in modules
 
@@ -152,6 +152,7 @@ They are observations, not automatic failures.
 | `recall_hooks.prompt_time` | `recall.application.supersession_proposals` |
 | `recall_hooks.prompt_time` | `recall.frontmatter` |
 | `recall_hooks.prompt_time` | `recall.lite` |
+| `recall_hooks.prompt_time` | `recall.supersession` |
 | `recall_hooks.screening` | `recall_rules` |
 | `recall_interop.memory_benchmarks` | `recall.calibration` |
 | `recall_interop.memory_benchmarks` | `recall.embeddings` |
@@ -1062,7 +1063,7 @@ They are observations, not automatic failures.
 | `recall_hooks.legacy_search` | 1 | 3 |
 | `recall_hooks.mcp_cleanup` | 0 | 0 |
 | `recall_hooks.memory_refresh` | 4 | 214 |
-| `recall_hooks.prompt_time` | 5 | 197 |
+| `recall_hooks.prompt_time` | 6 | 197 |
 | `recall_hooks.relay` | 3 | 5 |
 | `recall_hooks.screening` | 1 | 1 |
 | `recall_hooks.write_time` | 3 | 6 |

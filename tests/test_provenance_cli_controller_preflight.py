@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
+from psycopg import OperationalError
 from psycopg.conninfo import conninfo_to_dict
+from psycopg.errors import ConnectionTimeout
 
 from recall import cli, dsn_security, fact_current, fact_redaction, fact_retraction, store
 from recall.fact_retraction import FACT_WRITE_DSN_ENV
@@ -131,3 +133,47 @@ def test_the_fact_writer_accepts_published_credentials_when_allowed(
     assert relations_checked == [serving, controller]
     assert conninfo_to_dict(writer)["user"] == "recall"
     assert conninfo_to_dict(reader)["user"] == "reader"
+
+
+@pytest.mark.parametrize(
+    ("failing", "error", "named", "not_named"),
+    [
+        ("reader", ConnectionTimeout, "serving DSN", FACT_WRITE_DSN_ENV),
+        ("writer", OperationalError, FACT_WRITE_DSN_ENV, "serving DSN"),
+    ],
+    ids=["serving", "writer"],
+)
+def test_a_failed_relation_check_names_the_connection_that_failed(
+    monkeypatch: pytest.MonkeyPatch, failing: str, error: type[OperationalError], named: str, not_named: str,
+) -> None:
+    """red_proofs.toml#relation-check-names-the-failed-side
+    red_proofs.toml#relation-check-names-the-error-class
+    red_proofs.toml#relation-check-keeps-the-driver-text-out"""
+    connected: list[str] = []
+
+    def connect(dsn: str, **_options: object) -> MagicMock:
+        user = str(conninfo_to_dict(dsn)["user"])
+        connected.append(user)
+        if user == failing:
+            raise error(f"connection failed: {dsn}")
+        connection = MagicMock()
+        connection.__enter__.return_value.execute.return_value.fetchone.return_value = (True,)
+        return connection
+
+    for name in ("PGSERVICE", "PGHOSTADDR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("psycopg.connect", connect)
+    serving = "postgresql://reader:fixture-reader-password@db.example.com:5432/facts"
+    controller = "postgresql://writer:fixture-writer-password@db.example.com:5432/facts"
+
+    with pytest.raises(ValueError, match="could not verify public fact relations") as refused:
+        fact_retraction.fact_write_targets(serving, {FACT_WRITE_DSN_ENV: controller})
+
+    assert connected == ["reader", "writer"][: 1 if failing == "reader" else 2]
+    message = str(refused.value)
+    assert named in message
+    assert not_named not in message
+    assert error.__name__ in message
+    assert refused.value.__suppress_context__
+    for private in ("db.example.com", "fixture-reader-password", "fixture-writer-password", "reader:", "writer:"):
+        assert private not in message

@@ -102,7 +102,7 @@ def test_broken_proposal_queue_preserves_ranked_context(hook_env, monkeypatch, c
 
 @pytest.mark.parametrize(
     "breakage",
-    ["load_memos", "rank", "render", "find_store", "settings"],
+    ["read_store", "replacements", "rank", "render", "find_store", "settings"],
 )
 def test_any_internal_failure_is_silence_not_an_exception(hook_env, monkeypatch, capsys, breakage):
     """A hook that raises is charged to the client, and this one raises into the user's message."""
@@ -203,7 +203,7 @@ def test_a_short_prompt_reads_no_files(hook_env, monkeypatch, capsys):
     """"ok" must not cost a scan of the whole store."""
 
     write_config(hook_env, store=str(make_store(hook_env, CORPUS)))
-    monkeypatch.setattr(prompt_time, "load_memos", lambda store: pytest.fail("read the store"))
+    monkeypatch.setattr(prompt_time, "read_store", lambda store: pytest.fail("read the store"))
 
     assert prompt_time.user_prompt_submit({"prompt": "ok"}) == 0
     assert capsys.readouterr().out == ""
@@ -211,7 +211,7 @@ def test_a_short_prompt_reads_no_files(hook_env, monkeypatch, capsys):
 
 def test_disabled_means_disabled(hook_env, monkeypatch, capsys):
     write_config(hook_env, enabled=False, store=str(make_store(hook_env, CORPUS)))
-    monkeypatch.setattr(prompt_time, "load_memos", lambda store: pytest.fail("read the store"))
+    monkeypatch.setattr(prompt_time, "read_store", lambda store: pytest.fail("read the store"))
 
     assert prompt_time.user_prompt_submit({"prompt": "should we run embedding on this workstation"}) == 0
     assert capsys.readouterr().out == ""
@@ -227,9 +227,9 @@ def test_a_long_filler_prompt_reads_no_memos(hook_env, monkeypatch, capsys):
 
     def read_memos(store):
         reads.append(store)
-        return []
+        return [], {}
 
-    monkeypatch.setattr(prompt_time, "load_memos", read_memos)
+    monkeypatch.setattr(prompt_time, "read_store", read_memos)
     assert prompt_time.user_prompt_submit({"prompt": "yes please do this when you can"}) == 0
     assert reads == [], "an ineligible prompt must not scan the memo store"
     assert capsys.readouterr().out == ""

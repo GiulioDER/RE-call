@@ -16,8 +16,8 @@ RESULT_TOO_LARGE_MESSAGE = (
 )
 
 
-#: Operation recorded for, and matched by, a receipt written without one: it skips the
-#: operation conflict check, so only callers that cannot name their operation use it.
+#: A lookup that asks for this matches a receipt of any operation. A receipt stored under it
+#: matches only such a lookup: one that names an operation is refused as a conflict.
 ANY_OPERATION = "legacy"
 
 

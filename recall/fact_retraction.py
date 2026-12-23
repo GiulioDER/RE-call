@@ -1,4 +1,4 @@
-"""The facts whose memos are gone: retracted by `recall_forget`, hidden while a memo is absent.
+"""The facts whose memos are gone: retracted or withdrawn by a decision, hidden while a memo is absent.
 
 A fact applied with `recall_apply_fact` cites evidence cards, and each card names the memo it came
 from. Two things take a memo away, and they are treated differently on purpose:
@@ -6,12 +6,17 @@ from. Two things take a memo away, and they are treated differently on purpose:
 - `recall_forget` is a DECISION. The memo is erased from every generation, so the facts it was
   the only evidence for get a permanent `retracted` event (`prepare_fact_erasure`, rule in
   `recall.fact_ledger.plan_retractions`), and the values it supplied are then erased from the
-  ledger (`recall.fact_redaction`).
+  ledger (`recall.fact_redaction`). `recall_withdraw` is the same decision about a mistaken memo:
+  it appends `withdrawn` events instead, which also undo the supersessions those facts made.
 - A memo deleted from disk, pruned by the indexer, or left out of a promoted generation is a
   STATE. A rollback, a restored file or a repaired sync brings it back, so nothing is written to
   the fact ledger: the projections hide a fact none of whose memos the store serves now
   (`served_sources`, rule in `recall.provenance_controller.absent_fact_ids`), and show it again
-  when a memo returns. The indexer leaves an audit record (`prune_source_chunks`) of the chunks it
+  when a memo returns. For a memo left out of a promoted generation this lasts while any
+  generation still holds it: once generation gc deletes the last one that does, gc appends a
+  permanent `retracted` event for the facts it was the only evidence for
+  (`retract_collected_facts` in `recall.application.generation_facts`).
+  The indexer leaves an audit record (`prune_source_chunks`) of the chunks it
   prunes, or that a memo loses when indexed again, so a later forget of another memo keeps their
   cards as evidence rather than reading the memo as forgotten; a memo left out of a promoted
   generation has no such record, and a forget still reads it by name. A lite
@@ -27,7 +32,7 @@ from datetime import datetime
 from functools import cache, partial
 import hashlib
 import json
-from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, ParamSpec, Protocol, TypeVar
 
 from recall.chunk_records import (
     FORGET_SOURCE_ALIASES,
@@ -41,8 +46,11 @@ from recall.supersession import SupersessionGraph, store_supersession_graph, win
 
 if TYPE_CHECKING:
     from recall.fact_events import FactEvent
+    from recall.fact_ledger import PostgresFactLedger
     from recall.fact_redaction import FactRedactor
+    from recall.generation_store import GenerationStore
     from recall.lite import LiteStore
+    from recall.lite.facts import LiteFactLedger
     from recall.provenance_controller import ServedSources
     from recall.stating_rule import StatingRule
     from recall.store import PgVectorStore
@@ -57,6 +65,60 @@ FACT_WRITE_DSN_ENV = "RECALL_FACT_WRITE_DSN"
 
 
 FactOperation = Literal["ledger", "projection", "redaction"]
+
+
+class ErasureStore(Protocol):
+    """What preparing a fact erasure reads from and records in a store.
+
+    The audit records' methods are looked up by name, so a store that keeps no records is served
+    without them; every backend has them all (`_ERASURE_STORES`).
+    """
+
+    @property
+    def tenant(self) -> str: ...
+
+    def sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]: ...
+
+    def chunk_ids_for_sources(self, sources: Sequence[str]) -> dict[str, list[str]]: ...
+
+    def present_chunk_ids(self, chunk_ids: Sequence[str]) -> set[str]: ...
+
+    def latest_chunk_records(self, chunk_ids: Sequence[str]) -> dict[str, ChunkRecord]: ...
+
+    def latest_source_records(self, sources: Sequence[str]) -> dict[str, ChunkRecord]: ...
+
+    def sources_forgotten_as(self, names: Sequence[str]) -> dict[str, set[str]]: ...
+
+    def forgotten_source_aliases(self, sources: Sequence[str]) -> set[str]: ...
+
+    def forgotten_source_chunks(self, sources: Sequence[str]) -> set[str]: ...
+
+    def append_audit_event(
+        self, event_type: str, payload: dict[str, Any], *, source_uri: str | None = None, event_id: str | None = None,
+    ) -> str: ...
+
+
+class ErasureLedger(Protocol):
+    """What a fact erasure reads from and appends to a fact ledger."""
+
+    @property
+    def events(self) -> tuple[FactEvent, ...]: ...
+
+    def retract_forgotten(
+        self, *, tenant_id: str, touched: Callable[[EvidenceCard], bool], gone: Callable[[EvidenceCard], bool],
+        plans: list[RetractionPlan] | None = None,
+    ) -> tuple[FactEvent, ...]: ...
+
+    def withdraw_forgotten(
+        self, *, tenant_id: str, touched: Callable[[EvidenceCard], bool], gone: Callable[[EvidenceCard], bool],
+    ) -> tuple[FactEvent, ...]: ...
+
+
+if TYPE_CHECKING:
+    # Static conformance: a lite store reaches an erasure through a cast to `PgVectorStore`
+    # (`recall.backends.open_legacy_store`), so no call site checks it.
+    _ERASURE_STORES: tuple[type[ErasureStore], ...] = (LiteStore, PgVectorStore, GenerationStore)
+    _ERASURE_LEDGERS: tuple[type[ErasureLedger], ...] = (LiteFactLedger, PostgresFactLedger)
 
 
 def _fact_relations_in_public(dsn: str, *, operation: FactOperation = "ledger") -> bool:
@@ -109,6 +171,16 @@ def fact_write_targets(
     verify that both connections resolve the managed fact schema in the same PostgreSQL
     database and bind both DSNs to that schema. A writer `require_secure_dsn` refuses raises
     `PermissionError` before any connection, in words that carry no part of its DSN.
+
+    On both connections, every managed fact relation that exists must resolve by its bare name to
+    the one in `public`, because the returned DSNs pin the search path to `pg_catalog, public,
+    pg_temp`. `operation` selects the relations that must exist: `ledger`, the ledger and evidence
+    card tables; `projection`, also the three current facts tables; `redaction`, those of `ledger`
+    and the outbox, redactions and receipts tables.
+
+    `ValueError` is raised when the two targets cannot be verified or are not the same database,
+    when a connection or its relation check fails (naming the side and the error class), and when
+    a required relation is missing or any does not resolve in `public`.
     """
     import os
 
@@ -136,13 +208,14 @@ def fact_write_targets(
         ) from None
     if not same_target:
         raise ValueError(f"the serving DSN and {FACT_WRITE_DSN_ENV} must identify the same PostgreSQL database.")
-    try:
-        same_relations = (
-            _fact_relations_in_public(serving_dsn, operation=operation)
-            and _fact_relations_in_public(controller_dsn, operation=operation)
-        )
-    except Error:
-        raise ValueError(f"could not verify public fact relations for {FACT_WRITE_DSN_ENV}.") from None
+    same_relations = True
+    for side, dsn in (("the serving DSN", serving_dsn), (FACT_WRITE_DSN_ENV, controller_dsn)):
+        try:
+            same_relations = same_relations and _fact_relations_in_public(dsn, operation=operation)
+        except Error as exc:
+            raise ValueError(
+                f"could not verify public fact relations for {side} ({type(exc).__name__})."
+            ) from None
     if not same_relations:
         raise ValueError(f"the serving DSN and {FACT_WRITE_DSN_ENV} must resolve fact relations in public.")
     return _public_fact_dsn(controller_dsn), _public_fact_dsn(serving_dsn)
@@ -187,21 +260,6 @@ def fact_ledger_for(store: object, env: Mapping[str, str] | None = None) -> Any 
     return None
 
 
-def prepare_retraction(
-    ledger: Any,
-    store: Any,
-    shadow_store: Any | None,
-    *,
-    named: Collection[str],
-    erased: Collection[str],
-    withdraw: bool = False,
-) -> Callable[[], int]:
-    """The retraction half of `prepare_fact_erasure`: a callable answering `FactErasure.retract`."""
-    return prepare_fact_erasure(
-        ledger, store, shadow_store, named=named, erased=erased, withdraw=withdraw
-    ).retract
-
-
 @dataclass
 class FactErasure:
     """What a deletion owes the fact ledger, prepared while the memos' rows still exist.
@@ -223,7 +281,7 @@ class FactErasure:
     withdrew: Callable[[], bool] = lambda: False
 
 
-def chunk_targets(store: Any, shadow_store: Any | None) -> list[Any]:
+def chunk_targets(store: ErasureStore, shadow_store: ErasureStore | None) -> list[ErasureStore]:
     """The stores whose chunks a forget erases and a prune records, by chunk id: `store` and the
     shadow, never a generation store, which reads chunks one generation at a time and keeps the
     name rule. One choice for both (CCA CODE-004 of run 20261106T212835Z)."""
@@ -236,8 +294,8 @@ def chunk_targets(store: Any, shadow_store: Any | None) -> list[Any]:
 
 
 def _pruned_and_decided(
-    references: set[tuple[str, str]], targets: list[Any], erased_chunks: set[str], asked: set[str], gone_sources: set[str],
-    resolved: Mapping[str, list[str]],
+    references: set[tuple[str, str]], targets: list[ErasureStore], erased_chunks: set[str], asked: set[str],
+    gone_sources: set[str], resolved: Mapping[str, list[str]],
 ) -> tuple[dict[str, ChunkRecord], dict[str, set[str]]]:
     """The cited chunks whose latest record is the indexer's prune, and of those the ones this call
     decides by naming their memo, grouped by its absolute source (`prepare_fact_erasure`).
@@ -270,7 +328,7 @@ def _pruned_and_decided(
             under.setdefault(name, set()).update(sources)
 
     def names_it(name: str, record: ChunkRecord) -> bool:
-        if record.source in asked | gone_sources:
+        if record.source in asked or record.source in gone_sources:
             return True
         return name in asked and set(resolved.get(name, ())) | under[name] == {record.source}
 
@@ -282,7 +340,9 @@ def _pruned_and_decided(
     return pruned, decided
 
 
-def _named_and_pruned(named: Collection[str], targets: list[Any], resolved: Mapping[str, list[str]]) -> set[str]:
+def _named_and_pruned(
+    named: Collection[str], targets: list[ErasureStore], resolved: Mapping[str, list[str]],
+) -> set[str]:
     """The absolute sources in `named` that serve nothing now and whose own latest record is the
     indexer's prune, cited by a card or not (CCA FA-1-5 of run 20261222T093725Z). A root-relative
     name decides none of them: a memo only pruned may leave no record of the name it had, so a
@@ -296,9 +356,9 @@ def _named_and_pruned(named: Collection[str], targets: list[Any], resolved: Mapp
 
 
 def prepare_fact_erasure(
-    ledger: Any,
-    store: Any,
-    shadow_store: Any | None,
+    ledger: ErasureLedger,
+    store: ErasureStore,
+    shadow_store: ErasureStore | None,
     *,
     named: Collection[str],
     erased: Collection[str],
@@ -341,7 +401,7 @@ def prepare_fact_erasure(
     # alias of the source it erases: a re-run by a root-relative name finds no rows, and that record
     # leads it back to the source, its chunks and its other names (issue 1616).
     asked = sorted(cited | set(named))
-    resolved = _resolve_before_deletion(store, shadow_store, asked)
+    resolved = _resolve_names(store, shadow_store, asked)
     gone_sources = set(erased)
     touched_names = set(named) | gone_sources
     touched_names.update(name for name, values in resolved.items() if set(values) & gone_sources)
@@ -361,9 +421,9 @@ def prepare_fact_erasure(
     # to here (a memo withdrawn after its prune) is recorded under itself, so that a receipt naming
     # it is refused.
     append = getattr(store, "append_audit_event", None)
+    names_of = _names_by_source(resolved)
     for source in sorted(gone_sources):
-        aliases = sorted(name for name, values in resolved.items() if source in values)
-        _record_aliases(store, append, source, aliases or [source])
+        _record_aliases(store, append, source, sorted(names_of.get(source, ())) or [source])
     targets = chunk_targets(store, shadow_store)
     erased_chunks = _record_erased_chunks(targets, append, gone_sources, recalled)
     # Only what the call names counts, never `touched_names`: that also holds every name a memo
@@ -405,7 +465,7 @@ def _card_references(events: Sequence[FactEvent], redactor: FactRedactor | None)
 
 
 def _record_decided(
-    store: Any, append: Any, references: set[tuple[str, str]], decided: Mapping[str, set[str]], *,
+    store: ErasureStore, append: Any, references: set[tuple[str, str]], decided: Mapping[str, set[str]], *,
     erased_chunks: set[str], pruned: dict[str, ChunkRecord],
 ) -> None:
     """Record each pruned memo this call decides as forgotten, and move its chunks from `pruned`
@@ -440,15 +500,25 @@ def _record_decided(
             pruned.pop(chunk_id, None)
 
 
-def _resolve_before_deletion(store: Any, shadow_store: Any | None, asked: list[str]) -> dict[str, list[str]]:
-    """What each name resolves to in `store` and the shadow while the rows still exist, each
-    source once per name."""
+def _resolve_names(
+    store: ErasureStore, shadow_store: ErasureStore | None, asked: list[str],
+) -> dict[str, list[str]]:
+    """What each name resolves to now in `store` and the shadow, each source once per name."""
     resolved: dict[str, list[str]] = dict(store.sources_for_identifiers(asked)) if asked else {}
     if shadow_store is not None and asked:
         for name, values in shadow_store.sources_for_identifiers(asked).items():
             bucket = resolved.setdefault(name, [])
             bucket.extend(value for value in values if value not in bucket)
     return resolved
+
+
+def _names_by_source(resolved: Mapping[str, list[str]]) -> dict[str, set[str]]:
+    """The names each source is resolved from, each once though a name lists the source twice."""
+    names: dict[str, set[str]] = {}
+    for name, sources in resolved.items():
+        for source in sources:
+            names.setdefault(source, set()).add(name)
+    return names
 
 
 def _recorded_sources(forgotten_as: Any, latest_of: Any, under: Collection[str]) -> set[str]:
@@ -466,7 +536,7 @@ def _recorded_sources(forgotten_as: Any, latest_of: Any, under: Collection[str])
     return found
 
 
-def _record_aliases(store: Any, append: Any, source: str, aliases: list[str]) -> None:
+def _record_aliases(store: ErasureStore, append: Any, source: str, aliases: list[str]) -> None:
     """Record `aliases` as names of `source`, through the store's `append` (None where it keeps no
     audit records); the event id hashes them, so a retry with the same names adds no second record."""
     if aliases and callable(append):
@@ -478,7 +548,7 @@ def _record_aliases(store: Any, append: Any, source: str, aliases: list[str]) ->
 
 
 def _record_erased_chunks(
-    targets: list[Any], append: Any, gone_sources: set[str], recalled: list[str],
+    targets: list[ErasureStore], append: Any, gone_sources: set[str], recalled: list[str],
 ) -> set[str]:
     """The chunk ids this deletion erases, each source's recorded before its rows vanish, and
     those an earlier erasure recorded under the `recalled` names.
@@ -517,10 +587,10 @@ class _PreparedErasure:
     deleted. `names` are the card names known before the deletion; `pruned` the cited chunks
     whose latest record is the indexer's prune and that this call did not decide."""
 
-    ledger: Any
+    ledger: ErasureLedger
     events: tuple[FactEvent, ...]
-    store: Any
-    shadow_store: Any | None
+    store: ErasureStore
+    shadow_store: ErasureStore | None
     redactor: FactRedactor | None
     withdraw: bool
     names: list[str]
@@ -529,10 +599,15 @@ class _PreparedErasure:
     erased_chunks: set[str]
     pruned: dict[str, ChunkRecord]
     forgotten: set[str]
-    targets: list[Any]
+    targets: list[ErasureStore]
     present: Callable[[], set[str]]
-    remaining_cache: list[dict[str, list[str]]] = field(default_factory=list)
+    remaining: Callable[[], dict[str, list[str]]] = field(init=False)
     withdrawals: list[FactEvent] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        # Look again after deletion. Concurrent forgets may each have observed the other's memo
+        # before either deletion; the last committer must see that both are now gone.
+        self.remaining = cache(partial(_resolve_names, self.store, self.shadow_store, self.names))
 
     def chunk_gone(self, chunk_id: str) -> bool:
         return chunk_id in self.erased_chunks and chunk_id not in self.present()
@@ -541,17 +616,6 @@ class _PreparedErasure:
         # A card whose own chunk this deletion erases is touched by it even when its name, stamped
         # under another root, no longer resolves (CCA SEC-001 of run 20261106T121445Z).
         return card.source in self.touched_names or self.chunk_gone(card.chunk_id)
-
-    def remaining(self) -> dict[str, list[str]]:
-        # Look again after deletion. Concurrent forgets may each have observed the other's memo
-        # before either deletion; the last committer must see that both are now gone.
-        if not self.remaining_cache:
-            found = dict(self.store.sources_for_identifiers(self.names)) if self.names else {}
-            if self.shadow_store is not None and self.names:
-                for name, values in self.shadow_store.sources_for_identifiers(self.names).items():
-                    found.setdefault(name, []).extend(values)
-            self.remaining_cache.append(found)
-        return self.remaining_cache[0]
 
     def gone_name(self, name: str) -> bool:
         return name in self.known and not self.remaining().get(name)
@@ -926,6 +990,5 @@ __all__ = [
     "fact_ledger_for",
     "fact_write_dsn_for",
     "prepare_fact_erasure",
-    "prepare_retraction",
     "served_sources",
 ]

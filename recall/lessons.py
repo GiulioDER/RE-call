@@ -12,9 +12,9 @@ served memos alone: a rule is `established` only when `k` distinct episodes supp
 `contested` once a later observation contradicts it, `retired` once the store no longer holds it
 current, and a `candidate` otherwise. `task_lessons` then splits a trusted search into three
 blocks: established rules in the task's scope, candidates only when asked for, and observations
-only from episodes that share one of the task's instance keys. A memo with no claim, or a
-malformed one, is in no block, so nothing reaches a task as a general rule without being shown
-to be one.
+only from episodes that have at least one instance key with the same value as the task. A memo
+with no claim, or a malformed one, is in no block, so nothing reaches a task as a general rule
+without being shown to be one.
 
 The design record is private (2026-12-10); this module serves the RuleShift experiment's
 harness-injected arm, which reads it in process.
@@ -22,6 +22,7 @@ harness-injected arm, which reads it in process.
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -130,6 +131,14 @@ def _has_dimension_conflict(pairs: tuple[tuple[str, str], ...], field: str, *, i
     return conflict is not None
 
 
+def _nfc(value: Any) -> Any:
+    return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
+
+
+def _nfc_pairs(pairs: tuple[tuple[str, str], ...]) -> set[tuple[str, str]]:
+    return {(_nfc(name), _nfc(value)) for name, value in pairs}
+
+
 def _names(raw: Mapping[str, Any], key: str) -> tuple[str, ...]:
     value = raw.get(key, [])
     if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
@@ -178,11 +187,13 @@ def _parse_claim(raw: object, *, indexed: bool = False) -> Claim:
     instance = _pairs(raw, "instance")
     follows = _names(raw, "follows")
     ambiguous_instance = _has_dimension_conflict(instance, "instance", indexed=indexed)
+    spelled = _nfc_pairs(instance)
+    respelled_conflict = len(dict(spelled)) < len(spelled)
     # A conflict does not erase the observation's independent evidence against a rule.
     return Claim("observation", at, episode=episode, instance=() if ambiguous_instance else instance,
                  outcome=cast("Outcome | None", outcome), follows=follows,
                  rule_key=rule_key, value=raw.get("value"), _at_fraction=at_fraction,
-                 _ambiguous_instance=ambiguous_instance, _null_value_declared=null_declared)
+                 _ambiguous_instance=ambiguous_instance or respelled_conflict, _null_value_declared=null_declared)
 
 
 def _claim_declaration(chunk: Chunk) -> object:
@@ -252,8 +263,10 @@ def _named_claims(
             if chunk.id in hit_ids:
                 chunks[chunk.source, chunk.id] = chunk
             source = key_for(chunk)
+            if source in records:
+                continue
             claim = _claim_of(chunk, indexed=True)
-            if claim is None or source in records:
+            if claim is None:
                 continue
             state = states.get(source)
             superseded = state is not None and (
@@ -275,7 +288,8 @@ def claim_records(store: StateStore, as_of: datetime | None = None) -> dict[str,
     """Readable indexed claims keyed by root-relative file, or by absolute source for shared paths.
 
     This preserves stored scope predicates and keeps observations with conflicting instance
-    aliases for contradiction checks, while withholding their case matches and support.
+    aliases for contradiction checks, while withholding their case matches and support. Different
+    values under two Unicode spellings of one name withhold only the support.
     """
     return _named_claims(store, as_of)[0]
 
@@ -311,18 +325,70 @@ def _declares_value(claim: Claim) -> bool:
     return claim.value is not None or claim._null_value_declared
 
 
+def _outside_scope(observation: Claim, rule: Claim) -> bool:
+    """Whether the observation's instance gives a name the rule's scope fixes a value the scope does not allow."""
+    if observation._ambiguous_instance:
+        return False
+    stated = dict(_nfc_pairs(observation.instance))
+    return any(value != ANY and stated.get(name, value) != value for name, value in _nfc_pairs(rule.scope))
+
+
+def _same_value(left: Any, right: Any) -> bool:
+    """Whether two claim values, or the values nested in them, are the same.
+
+    A bool equals only a bool, and strings and mapping keys compare in NFC; anything else compares
+    with `==`, so 1 equals 1.0. A mapping with two keys that share one NFC spelling equals only a
+    mapping with the same keys as written, and its values follow the same rule. The walk keeps its
+    own stack, because a stored value may nest lists and mappings deeper than Python recurses, and
+    compares each pair of objects once, so a cycle of them ends.
+    """
+    pending = [(left, right)]
+    compared: set[tuple[int, int]] = set()
+    while pending:
+        one, other = pending.pop()
+        if (id(one), id(other)) in compared:
+            continue
+        compared.add((id(one), id(other)))
+        if isinstance(one, list) and isinstance(other, list):
+            if len(one) != len(other):
+                return False
+            pending.extend(zip(one, other, strict=True))
+        elif isinstance(one, Mapping) and isinstance(other, Mapping):
+            fields, other_fields = (
+                {(isinstance(key, bool), _nfc(key)): value for key, value in mapping.items()} for mapping in (one, other)
+            )
+            if len(fields) < len(one) or len(other_fields) < len(other):
+                fields, other_fields = (
+                    {(isinstance(key, bool), key): value for key, value in mapping.items()} for mapping in (one, other)
+                )
+            if fields.keys() != other_fields.keys():
+                return False
+            pending.extend((value, other_fields[key]) for key, value in fields.items())
+        elif isinstance(one, bool) is not isinstance(other, bool) or _nfc(one) != _nfc(other):
+            return False
+    return True
+
+
 def _contradicts(observation: Claim, rule: Claim, failed_follower: bool) -> bool:
     if not _is_later(observation, rule):
         return False
     if not failed_follower and not (_declares_value(observation) and _declares_value(rule)):
         return False
-    return failed_follower or observation.value != rule.value
+    if _outside_scope(observation, rule):
+        return False
+    return failed_follower or not _same_value(observation.value, rule.value)
 
 
 def _supports(observation: Claim, rule: Claim) -> bool:
     if observation.outcome == "fail" or observation._ambiguous_instance:
         return False
-    return rule.rule_key is None or observation.rule_key != rule.rule_key or observation.value == rule.value
+    if _outside_scope(observation, rule):
+        return False
+    return (
+        rule.rule_key is None
+        or _nfc(observation.rule_key) != _nfc(rule.rule_key)
+        or _same_value(observation.value, rule.value)
+    )
 
 
 def _validate_support_threshold(k: int) -> None:
@@ -339,6 +405,12 @@ def rule_statuses(records: Mapping[str, ClaimRecord], k: int) -> dict[str, tuple
     A superseded observation does not support a rule. It still contradicts one unless it is
     `replaced` (`ClaimRecord`), so failures that only supersede each other keep the rule contested.
     An observation that is only expired or not yet valid still counts.
+    An observation outside the rule's `scope` neither supports nor contradicts it: its `instance`
+    gives, for a name the scope fixes, a value the scope does not allow. `ANY` allows every value.
+    An instance that does not state a name the scope fixes is not outside, so it still counts. One
+    with conflicting values for a name is not outside either: it still contradicts, and never supports.
+    A `rule_key`, and the names and values of a `scope` and an `instance`, match here in any Unicode
+    spelling, and `_same_value` says when two values agree.
     """
     _validate_support_threshold(k)
     stems = _by_stem(records.values())
@@ -353,7 +425,7 @@ def rule_statuses(records: Mapping[str, ClaimRecord], k: int) -> dict[str, tuple
             for followed_stem in dict.fromkeys(map(_stem, observation.follows)):
                 followed.setdefault(followed_stem, []).append((index, True))
         if observation.rule_key is not None:
-            keyed.setdefault(observation.rule_key, []).append((index, False))
+            keyed.setdefault(_nfc(observation.rule_key), []).append((index, False))
 
     statuses: dict[str, tuple[RuleStatus, int]] = {}
     for source, record in records.items():
@@ -370,7 +442,7 @@ def rule_statuses(records: Mapping[str, ClaimRecord], k: int) -> dict[str, tuple
             statuses[source] = ("retired", support)
             continue
         failures = followed.get(_stem(source), ())
-        same_key = keyed.get(rule.rule_key, ()) if rule.rule_key is not None else ()
+        same_key = keyed.get(_nfc(rule.rule_key), ()) if rule.rule_key is not None else ()
         # Merge in observation order. On overlap the failed-follower entry comes first.
         candidates = merge(failures, same_key, key=itemgetter(0))
         if any(
@@ -406,8 +478,13 @@ def task_lessons(
     """The rules, candidates and cases a new task may be shown, in `result`'s ranked order.
 
     A hit is eligible if its verdict is `ok` and it still matches the indexed chunk. Each memo
-    appears at most once, by its best ranked eligible chunk.
+    appears at most once, by its best ranked eligible chunk. An observation is a case only if it
+    has at least one `instance` key with the same value as the task's `instance`. `max_rules` limits
+    the rules and the candidates, each on its own, and `max_cases` the cases; 0 gives an empty block.
     """
+    for name, limit in (("max_rules", max_rules), ("max_cases", max_cases)):
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+            raise ValueError(f"{name} must be a non-negative int")
     hits = tuple(hit for hit in result.hits if hit.verdict == "ok")
     if not hits:
         _validate_support_threshold(k)
