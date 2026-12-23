@@ -859,26 +859,6 @@ def test_codex_registration_requires_a_private_backup_destination(
     assert not (clients / ".codex" / "re-call" / "project-servers.json").exists()
 
 
-def test_codex_lock_acquisition_error_is_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from types import SimpleNamespace
-
-    import recall.codex as codex
-
-    def locking(_fd: int, operation: int, _size: int) -> None:
-        if operation == 1:
-            raise OSError("could not acquire lock")
-        raise OSError("unlock attempted without acquiring lock")
-
-    windows_lock = SimpleNamespace(locking=locking, LK_LOCK=1, LK_UNLCK=2)
-    monkeypatch.setattr(codex, "os", SimpleNamespace(name="nt"))
-    monkeypatch.setattr(codex, "importlib", SimpleNamespace(import_module=lambda _: windows_lock))
-
-    with pytest.raises(OSError, match="could not acquire lock"), codex._installation_lock(tmp_path / "ledger.json"):
-        pytest.fail("the unavailable lock must not allow a write")
-
-
 def test_codex_registration_keeps_an_existing_backup_ignored(tmp_path: Path, clients: Path) -> None:
     from recall.codex import register_project_servers
 

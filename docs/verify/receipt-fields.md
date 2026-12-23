@@ -35,7 +35,9 @@ to disable the tool and restart the server to apply the change.
 
 The tests check exact character spans, the scope of the subtotal, and the trusted bundle requirement.
 The MCP checks cover opt-in registration, read authorization, and fallback when a source has
-multiple chunks. The source completeness and evidence checks share a read snapshot.
+multiple chunks. The evidence and completeness checks share a read snapshot, including when
+erasure commits during the checks. The decision ledger records the search after that snapshot
+closes.
 
 ## Gotchas
 
