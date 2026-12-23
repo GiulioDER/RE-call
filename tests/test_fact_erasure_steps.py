@@ -15,19 +15,23 @@ audit write, which a forget depends on: what it records must commit before the r
 
 from __future__ import annotations
 
+import ast
+import inspect
 import itertools
 from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, get_type_hints
 
 import pytest
 
 from recall import fact_retraction, stating_rule
 from recall.fact_redaction import LedgerRow, RedactionPlan, plan_redaction
 from recall.fact_retraction import prepare_fact_erasure, served_sources
+from recall.generation_store import GenerationStore
 from recall.lite import LiteStore
 from recall.provenance_listing import ServedState
+from recall.store import PgVectorStore
 from recall.types import AtomicFact
 from tests import fact_fixtures
 
@@ -382,6 +386,24 @@ def test_prepare_on_a_store_that_keeps_no_records_records_nothing() -> None:
     ]
 
 
+def test_a_source_both_stores_still_serve_is_listed_once_after_the_deletion() -> None:
+    """red_proofs.toml#fact-erasure-remaining-lists-a-source-once"""
+    log: list[tuple[Any, ...]] = []
+    store = _Store(log, "store", before={}, after={"a.md": ["/r/a.md"]}, chunks={})
+    shadow = _Store(log, "shadow", before={}, after={"a.md": ["/r/a.md", "/s/a.md"]}, chunks={})
+    store.deleted = shadow.deleted = True
+    prepared = fact_retraction._PreparedErasure(
+        ledger=None, events=(), store=store, shadow_store=shadow, redactor=None, withdraw=False, names=["a.md"],
+        known={"a.md"}, touched_names=set(), erased_chunks=set(), pruned={}, forgotten=set(), targets=[], present=set,
+    )
+    assert log == [], "the lookup ran before it was asked for"
+    assert prepared.remaining() == {"a.md": ["/r/a.md", "/s/a.md"]}
+    prepared.remaining()
+    assert [call[:2] for call in log] == [
+        ("store", "sources_for_identifiers"), ("shadow", "sources_for_identifiers"),
+    ]
+
+
 # ------------------------------------------------------------------------------------ served_sources
 
 
@@ -553,3 +575,33 @@ def test_a_supersession_cycle_retires_only_through_an_admitted_claimant_valid_no
     names = frozenset({"a", "x", "q"})
     assert state.superseded(names, datetime(2026, 6, 1, tzinfo=UTC)) == frozenset({"x"})
     assert state.superseded(names) == frozenset({"a", "x"})
+
+
+def _declared_store_members() -> set[str]:
+    """The public names the type of `prepare_fact_erasure`'s `store` declares."""
+    hints = get_type_hints(prepare_fact_erasure, localns={"FactRedactor": object})
+    return {name for name in vars(hints["store"]) if not name.startswith("_")}
+
+
+def test_the_erasure_store_type_declares_every_name_looked_up_by_string() -> None:
+    """`fact_backend_for` and `served_sources` look up on a store of any kind, not on an erasure's.
+    red_proofs.toml#fact-erasure-store-lookup-undeclared"""
+    module = ast.parse(inspect.getsource(fact_retraction))
+    looked_up = {
+        call.args[1].value
+        for step in module.body
+        if not (isinstance(step, ast.FunctionDef) and step.name in {"fact_backend_for", "served_sources"})
+        for call in ast.walk(step)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "getattr"
+        and isinstance(call.args[1], ast.Constant)
+    }
+    assert looked_up, "the erasure looks nothing up by name; this test reads the wrong source"
+    assert looked_up - _declared_store_members() == set()
+
+
+@pytest.mark.parametrize("backend", [LiteStore, PgVectorStore, GenerationStore])
+def test_every_backend_defines_every_name_an_erasure_uses(backend: type) -> None:
+    """red_proofs.toml#fact-erasure-store-type-names-no-backend-method"""
+    declared = _declared_store_members()
+    assert declared, "the erasure's store parameter declares no member"
+    assert {name for name in declared if not hasattr(backend, name)} == set()

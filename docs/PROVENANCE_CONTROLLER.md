@@ -215,8 +215,10 @@ the generated controller grants. This protects the table boundary; the controlle
 trusted deployment credential and must be kept separate from model-facing serving credentials.
 MCP fact tools use the validated settings captured by the server. With a separate fact writer DSN,
 MCP verifies that both connections resolve the managed fact schema in the same PostgreSQL database
-before opening the fact backends. Use a single explicit target in each DSN, with matching host or
-host address, port, and database name. Use explicit connection fields in place of a libpq service.
+before opening the fact backends. On both connections, every managed fact relation that exists
+must resolve in the `public` schema; a deployment that keeps them in another schema is refused.
+Use a single explicit target in each DSN, with matching host or host address, port, and database
+name. Use explicit connection fields in place of a libpq service.
 
 The headless wizard also accepts an optional `fact_write_dsn` config key. When it is present, the
 wizard verifies that it reaches the same database through a distinct controller role, requires the

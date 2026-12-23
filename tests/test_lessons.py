@@ -6,7 +6,7 @@ Each behaviour test cites its row in `tests/red_proofs.toml`.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from recall import lessons
 from recall.frontmatter import parse_frontmatter
 from recall.index import Indexer
 from recall.lessons import claim_records, parse_claim, rule_statuses, task_lessons
@@ -204,6 +205,116 @@ def test_a_missing_value_still_supports_only_a_rule_whose_value_is_missing_or_nu
         ("null", "none"): 1, ("null", "null"): 1, ("null", "sum"): 0,
         ("sum", "none"): 0, ("sum", "null"): 0, ("sum", "sum"): 1,
     }
+
+
+_NFC, _NFD = "caf\u00e9", "cafe\u0301"
+
+
+def _agreement(rule_value: Any, stated: Any, key: str = "fees", stated_key: str = "fees") -> tuple[bool, bool]:
+    """Whether an observation supports the rule when cited, and whether it contests the rule when later."""
+    store = Store({
+        "o1": _obs("ep-1", "2026-12-01", rule_key=stated_key, value=stated),
+        "cites": _rule("2026-12-03", ["o1"], rule_key=key, value=rule_value),
+        "o2": _obs("ep-2", "2026-12-04", rule_key=stated_key, value=stated),
+    })
+    status, support = rule_statuses(claim_records(store, NOW), 1)["m/cites.md"]
+    return support == 1, status == "contested"
+
+
+_NESTED = pytest.mark.parametrize("nest", [
+    lambda value: value,
+    lambda value: ["x", value],
+    lambda value: {"x": [{"y": value}]},
+    lambda value: {_NFC: "x", _NFD: [value]},
+], ids=["plain", "list", "mapping", "colliding_keys"])
+
+
+@_NESTED
+@pytest.mark.parametrize(("flag", "number"), [(True, 1), (False, 0)], ids=["true_1", "false_0"])
+def test_a_flag_and_a_number_are_different_values(flag: bool, number: int, nest: Any) -> None:
+    """red_proofs.toml#lessons-flag-is-not-a-number,
+    red_proofs.toml#lessons-values-under-colliding-keys-keep-the-rule"""
+    assert [_agreement(nest(number), nest(flag)), _agreement(nest(flag), nest(number))] == [(False, True)] * 2
+
+
+def test_a_flag_and_a_number_are_different_mapping_keys() -> None:
+    """red_proofs.toml#lessons-flag-key-is-not-a-number-key"""
+    assert _agreement({1: "sum"}, {True: "sum"}) == (False, True)
+
+
+@_NESTED
+def test_two_unicode_spellings_of_one_string_are_the_same_value(nest: Any) -> None:
+    """red_proofs.toml#lessons-value-strings-compare-in-nfc,
+    red_proofs.toml#lessons-values-under-colliding-keys-keep-the-rule"""
+    assert _agreement(nest(_NFC), nest(_NFD)) == (True, False)
+
+
+def test_two_unicode_spellings_of_a_mapping_key_are_the_same_value() -> None:
+    """red_proofs.toml#lessons-value-keys-compare-in-nfc"""
+    assert _agreement([{_NFC: "sum"}], [{_NFD: "sum"}]) == (True, False)
+
+
+def test_an_observation_finds_a_rule_key_spelled_in_another_unicode_form() -> None:
+    """red_proofs.toml#lessons-rule-key-index-compares-in-nfc, red_proofs.toml#lessons-rule-key-lookup-compares-in-nfc,
+    red_proofs.toml#lessons-support-rule-key-compares-in-nfc"""
+    spelled = [(_NFC, _NFD), (_NFD, _NFC)]
+    assert [_agreement("sum", "average", *keys) for keys in spelled] == [(False, True)] * 2
+    assert [_agreement("sum", "sum", *keys) for keys in spelled] == [(True, False)] * 2
+
+
+def test_mapping_keys_that_share_one_nfc_spelling_agree_only_when_equal_as_written() -> None:
+    """red_proofs.toml#lessons-colliding-value-keys-compare-as-written"""
+    colliding = {_NFC: "sum", _NFD: "average"}
+    assert _agreement(colliding, dict(colliding)) == (True, False)
+    assert _agreement(colliding, {_NFC: "average", _NFD: "sum"}) == (False, True)
+    assert _agreement(colliding, {_NFC: "average"}) == _agreement({_NFC: "average"}, colliding) == (False, True)
+
+
+def test_a_flag_and_a_number_are_different_keys_beside_colliding_keys() -> None:
+    """red_proofs.toml#lessons-flag-key-beside-colliding-keys-is-not-a-number-key"""
+    colliding = {_NFC: "sum", _NFD: "average"}
+    assert _agreement({**colliding, 1: "sum"}, {**colliding, True: "sum"}) == (False, True)
+
+
+def _deep_agreements(wrap: Callable[[Any], Any]) -> list[tuple[bool, bool]]:
+    """`_agreement` of a deep value with an equal one and with one whose leaf differs; empty when it recurses too far."""
+    def nested(leaf: str) -> Any:
+        value: Any = leaf
+        for _ in range(100_000):
+            value = [value]
+        return wrap(value)
+
+    pairs = [(nested("sum"), nested(stated)) for stated in ("sum", "average")]
+    try:
+        return [_agreement(*pair) for pair in pairs]
+    except RecursionError:
+        return []
+
+
+def test_a_deeply_nested_value_is_compared() -> None:
+    """red_proofs.toml#lessons-deep-values-compare-without-recursion"""
+    assert _deep_agreements(lambda value: value) == [(True, False), (False, True)]
+
+
+def test_a_deeply_nested_value_under_colliding_keys_is_compared() -> None:
+    """red_proofs.toml#lessons-values-under-colliding-keys-keep-the-rule"""
+    assert _deep_agreements(lambda value: {_NFC: "x", _NFD: value}) == [(True, False), (False, True)]
+
+
+@pytest.mark.parametrize(("rule_value", "stated", "same"), [
+    (1, 1.0, True),
+    ([1], [1.0], True),
+    (date(2026, 12, 1), date(2026, 12, 1), True),
+    (date(2026, 12, 1), date(2026, 12, 2), False),
+    (True, True, True),
+    (["a"], ["a", "b"], False),
+    ({"a": 1}, {"a": 1, "b": 2}, False),
+    ({"a": 1}, {"b": 1}, False),
+    ([], {}, False),
+], ids=["int_float", "nested_int_float", "date", "other_date", "flag", "longer_list", "extra_key", "other_key", "kinds"])
+def test_control_other_values_compare_as_before(rule_value: Any, stated: Any, same: bool) -> None:
+    """A control: green before and after the change to how values compare."""
+    assert _agreement(rule_value, stated) == (same, not same)
 
 
 def test_rule_contradiction_uses_full_timestamp_precision() -> None:
@@ -451,6 +562,87 @@ def test_an_observation_outside_its_window_still_counts(window: dict[str, str]) 
     assert rule_statuses(records, 2) == {"m/r.md": ("established", 2), "m/followed.md": ("contested", 2)}
 
 
+_CONTRADICTIONS = {
+    "follows": {"outcome": "fail", "follows": ["r"]},
+    "rule_key": {"rule_key": "fees", "value": "average"},
+}
+
+
+def _scoped_status(
+    scope: dict[str, str], *, cited: dict[str, str] | None = None, later: dict[str, Any] | None = None,
+) -> tuple[str, int]:
+    """A scoped rule's status, given the instance of one cited observation and a later observation's fields."""
+    store = Store({
+        "o1": _obs("ep-1", "2026-12-01"),
+        "o2": _obs("ep-2", "2026-12-02", instance=cited or {}),
+        "r": _rule("2026-12-03", ["o1", "o2"], scope=scope, rule_key="fees", value="sum"),
+        "o3": _obs("ep-3", "2026-12-04", **(later or {})),
+    })
+    return rule_statuses(claim_records(store, NOW), 2)["m/r.md"]
+
+
+_OUTSIDE = pytest.mark.parametrize(("scope", "instance"), [
+    ({"repo": "x"}, {"repo": "y"}),
+    ({"repo": "x", "team": "pay"}, {"repo": "x", "team": "ops"}),
+    ({" repo ": "*", "repo": "x"}, {"repo": "y"}),
+    ({_NFC: "x"}, {_NFD: "y"}),
+    ({_NFD: "x"}, {_NFC: "y"}),
+], ids=["one_name", "second_name", "stored_conjunction", "nfd_name", "nfc_name"])
+
+
+@_OUTSIDE
+def test_an_observation_outside_the_rules_scope_does_not_support_it(
+    scope: dict[str, str], instance: dict[str, str],
+) -> None:
+    """red_proofs.toml#lessons-outside-scope-does-not-support, red_proofs.toml#lessons-scope-names-compare-in-nfc"""
+    assert _scoped_status(scope, cited=instance) == ("candidate", 1)
+
+
+@_OUTSIDE
+@pytest.mark.parametrize("route", _CONTRADICTIONS)
+def test_an_observation_outside_the_rules_scope_does_not_contest_it(
+    route: str, scope: dict[str, str], instance: dict[str, str],
+) -> None:
+    """red_proofs.toml#lessons-outside-scope-does-not-contest, red_proofs.toml#lessons-scope-names-compare-in-nfc"""
+    assert _scoped_status(scope, later={"instance": instance, **_CONTRADICTIONS[route]}) == ("established", 2)
+
+
+@pytest.mark.parametrize(("scope", "instance"), [
+    ({"repo": "x"}, {"repo": "x", "team": "ops"}),
+    ({"repo": "*"}, {"repo": "y"}),
+    ({"repo": "x"}, {"team": "ops"}),
+    ({"repo": _NFC}, {"repo": _NFD}),
+    ({"repo": _NFD}, {"repo": _NFC}),
+    ({_NFC: _NFC}, {_NFC: _NFC, _NFD: _NFD}),
+], ids=["in_scope", "wildcard", "missing_name", "nfd_value", "nfc_value", "one_pair_in_two_spellings"])
+def test_an_observation_not_outside_the_rules_scope_still_counts(
+    scope: dict[str, str], instance: dict[str, str],
+) -> None:
+    """red_proofs.toml#lessons-in-scope-observation-counts, red_proofs.toml#lessons-scope-wildcard-allows-any-value,
+    red_proofs.toml#lessons-unstated-scope-name-still-counts, red_proofs.toml#lessons-scope-values-compare-in-nfc"""
+    contested = [_scoped_status(scope, later={"instance": instance, **fields}) for fields in _CONTRADICTIONS.values()]
+    assert (_scoped_status(scope, cited=instance), contested) == (("established", 2), [("contested", 2)] * 2)
+
+
+@pytest.mark.parametrize("route", _CONTRADICTIONS)
+def test_an_ambiguous_instance_still_contests_a_scoped_rule_and_never_supports_it(route: str) -> None:
+    """red_proofs.toml#lessons-unstated-scope-name-still-counts"""
+    ambiguous = {" repo ": "x", "repo": "y"}
+    assert _scoped_status({"repo": "x"}, later={"instance": ambiguous, **_CONTRADICTIONS[route]}) == ("contested", 2)
+    assert _scoped_status({"repo": "x"}, cited=ambiguous) == ("candidate", 1)
+
+
+@pytest.mark.parametrize("route", _CONTRADICTIONS)
+def test_one_instance_name_in_two_spellings_with_different_values_is_ambiguous(route: str) -> None:
+    """red_proofs.toml#lessons-respelled-instance-conflict-is-ambiguous,
+    red_proofs.toml#lessons-respelled-instance-conflict-is-not-outside"""
+    for values in (("y", "z"), ("x", "y"), ("y", "x")):
+        ambiguous = dict(zip((_NFC, _NFD), values, strict=True))
+        later = {"instance": ambiguous, **_CONTRADICTIONS[route]}
+        assert _scoped_status({_NFC: "x"}, later=later) == ("contested", 2)
+        assert _scoped_status({_NFC: "x"}, cited=ambiguous) == ("candidate", 1)
+
+
 def test_claim_and_status_stay_on_the_same_generation_during_promotion() -> None:
     """red_proofs.toml#lessons-use-one-store-snapshot"""
     before = Store({"memo": _obs("before", "2026-12-01")})
@@ -575,6 +767,48 @@ def test_task_lessons_skips_store_reads_without_trusted_hits() -> None:
             task_lessons(store, result, scope={}, instance={}, k=0, as_of=NOW)
 
     assert store.scans == 0
+
+
+def _two_of_each_block() -> Store:
+    return Store({
+        "o1": _obs("ep-1", "2026-12-01", instance={"merchant": "Acme"}),
+        "o2": _obs("ep-2", "2026-12-02", instance={"merchant": "Acme"}),
+        "r1": _rule("2026-12-03", ["o1", "o2"]),
+        "r2": _rule("2026-12-03", ["o1", "o2"]),
+        "c1": _rule("2026-12-03", ["o1"]),
+        "c2": _rule("2026-12-03", ["o1"]),
+    })
+
+
+def _limited(verdict: str, **limits: Any) -> Any:
+    store = _two_of_each_block()
+    result = store.result("r1", "r2", "c1", "c2", "o1", "o2", verdict=verdict)
+    return task_lessons(store, result, scope={}, instance={"merchant": "Acme"}, include_candidates=True,
+                        as_of=NOW, **limits)
+
+
+@pytest.mark.parametrize("verdict", ["ok", "low_confidence"], ids=["hits", "no_ok_hits"])
+@pytest.mark.parametrize("limit", [-1, True, 1.5, None], ids=["negative", "bool", "float", "none"])
+@pytest.mark.parametrize("name", ["max_rules", "max_cases"])
+def test_a_block_limit_that_is_not_a_non_negative_int_is_refused(name: str, limit: Any, verdict: str) -> None:
+    """red_proofs.toml#lessons-negative-max-rules-refused, red_proofs.toml#lessons-negative-max-cases-refused,
+    red_proofs.toml#lessons-block-limits-checked-without-hits"""
+    try:
+        _limited(verdict, **{name: limit})
+    except (TypeError, ValueError) as exc:
+        refusal = f"{type(exc).__name__}: {exc}"
+    else:
+        refusal = "served"
+    assert refusal == f"ValueError: {name} must be a non-negative int"
+
+
+@pytest.mark.parametrize("limit", [0, 1])
+def test_control_zero_empties_a_block_and_a_positive_limit_cuts_it(limit: int) -> None:
+    """A control: green before and after the block limits were checked."""
+    rules = _limited("ok", max_rules=limit)
+    assert (len(rules.rules), len(rules.candidates), len(rules.cases)) == (limit, limit, 2)
+    cases = _limited("ok", max_cases=limit)
+    assert (len(cases.rules), len(cases.candidates), len(cases.cases)) == (2, 2, limit)
 
 
 def test_memo_write_refuses_a_non_string_claim_key(tmp_path: Path) -> None:
@@ -831,6 +1065,25 @@ def test_task_lessons_skips_stale_hits_before_picking_the_best_current_chunk() -
     ]
 
     assert shown == [[(tail.id, tail.text)]] * len(stale_hits)
+
+
+def test_a_memos_claim_is_parsed_once_and_a_hit_on_a_later_chunk_is_served(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#lessons-parses-each-memos-claim-once, red_proofs.toml#lessons-later-chunk-hit-is-kept"""
+    store = Store({"case": _obs("ep-1", "2026-12-01", instance={"merchant": "Acme"})})
+    head = store._chunks[0]
+    tails = [replace(head, id=f"c-case-{n}", text=f"continuation {n}") for n in (1, 2)]
+    store._chunks += tails
+    parsed: list[object] = []
+    parse = lessons._parse_claim
+
+    def counted(raw: object, *, indexed: bool = False) -> lessons.Claim:
+        parsed.append(raw)
+        return parse(raw, indexed=indexed)
+
+    monkeypatch.setattr(lessons, "_parse_claim", counted)
+    served = task_lessons(store, _hits(tails[-1]), scope={}, instance={"merchant": "Acme"}, as_of=NOW)
+
+    assert ([lesson.chunk_id for lesson in served.cases], len(parsed)) == (["c-case-2"], 1)
 
 
 def _rule_under_two_roots() -> list[Chunk]:

@@ -22,6 +22,7 @@ from uuid import uuid4
 
 import pytest
 
+from recall import fact_retraction
 from recall.fact_ledger import PostgresFactLedger
 from recall.lite import LiteStore
 from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
@@ -29,7 +30,7 @@ from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import DecisionCode, FactApplicationRequest, ProvenanceController
 from recall.store import PgVectorStore
 from recall.types import AtomicFact, Chunk
-from recall.memory_lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, evidence_card
 
@@ -91,6 +92,39 @@ def test_p1_forgetting_a_facts_only_memo_retracts_it_on_postgres(make_store: Cal
         assert listed == [], f"the fact outlived its forgotten memo: {listed} ({result.message})"
         assert result.facts_retracted == 1
         assert [e.decision_code for e in ledger.events if e.event_type == "retracted"] == [DecisionCode.SOURCE_FORGOTTEN]
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("operation", ["forget", "withdraw"])
+def test_one_erasure_verifies_each_fact_write_target_once_per_operation(
+    make_store: Callable[[int], PgVectorStore], monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    """red_proofs.toml#erasure-resolves-its-ledger-twice"""
+    tenant = f"retract-targets-{uuid4().hex}"
+    store = _pg(make_store, tenant)
+    try:
+        _remember(store, "door.md")
+        ledger = PostgresFactLedger(TEST_DSN, tenant_id=tenant)
+        assert _apply(store, PostgresEvidenceCardStore(TEST_DSN, tenant_id=tenant), ledger, "door.md", "r1") == "APPLIED"
+        monkeypatch.setenv(fact_retraction.FACT_WRITE_DSN_ENV, TEST_DSN)
+        real = fact_retraction._fact_relations_in_public
+        verified: list[str] = []
+
+        def counted(dsn: str, *, operation: fact_retraction.FactOperation = "ledger") -> bool:
+            verified.append(operation)
+            return real(dsn, operation=operation)
+
+        monkeypatch.setattr(fact_retraction, "_fact_relations_in_public", counted)
+
+        if operation == "forget":
+            changed = forget_memory(store, ["door.md"]).facts_retracted
+        else:
+            changed = withdraw_memory(store, ["door.md"], withdrew=[]).facts_withdrawn
+
+        assert changed == 1
+        assert ledger.current(tenant_id=tenant, now=NOW) == ()
+        assert verified == ["ledger", "ledger", "redaction", "redaction"]
     finally:
         store.close()
 
