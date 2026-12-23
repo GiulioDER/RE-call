@@ -306,7 +306,8 @@ def test_report_use_accepts_an_idempotency_key_where_the_limiter_requires_one(mo
     the production limiter raises IdempotencyKeyRequired.
     """
     limiter = _IdempotentLimiter()
-    setattr_on_server(monkeypatch, "report_use", lambda store, **kwargs: {"recorded": True})
+    recorded = {"recorded": True, "used": [], "wrong": []}
+    setattr_on_server(monkeypatch, "report_use", lambda store, **kwargs: recorded)
     out = _run(
         "recall_report_use",
         _authenticated(_Registry(), limiter),
@@ -316,7 +317,7 @@ def test_report_use_accepts_an_idempotency_key_where_the_limiter_requires_one(mo
         effect="helped",
         idempotency_key="key-1",
     )
-    assert json.loads(out) == {"recorded": True}
+    assert json.loads(out) == recorded
     assert [c.get("idempotency_key") for c in limiter.checked] == ["key-1"]
     assert limiter.stored == [("acme", "key-1")]
 

@@ -221,7 +221,7 @@ def test_the_receipt_counts_ambiguous_references(
 
     assert result.message.endswith(
         " Stated facts: 2 stated, 0 malformed."
-        " 2 supersedes reference(s) name more than one memo; see ambiguous_references."
+        " 2 supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant."
     )
     assert result.ambiguous_references == found
 

@@ -126,6 +126,13 @@ class GenerationReader(_GenerationQueries):
     def _row_scope_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]:
         return f" AND {alias}generation_id = %s", (self._generation_id(),)
 
+    def _served_memo_scope(self, alias: str) -> tuple[str, tuple[Any, ...]]:
+        """With no readable generation this store serves no memo, so the scope matches no row."""
+        try:
+            return super()._served_memo_scope(alias)
+        except NoActiveGeneration:
+            return " AND false", ()
+
     def _hit_first_write(self, alias: str = "") -> str:
         """A generation row's `indexed_at` is the build that wrote or copied it (`_first_write_sql`)."""
         return _first_write_sql(alias)

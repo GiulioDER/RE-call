@@ -695,6 +695,7 @@ class LiteStore(
         ordinary_erasure_fingerprint: str | None = None,
         now: datetime | None = None,
         held_ids: Sequence[str] = (),
+        held_sources: Sequence[str] = (),
     ) -> bool:
         """Keep a completed mutation's response, as `PgVectorStore.record_operation_receipt`."""
         from recall.lite.receipts import record_receipt
@@ -702,6 +703,7 @@ class LiteStore(
         return record_receipt(
             self, idempotency_key, result, operation=operation, request_fingerprint=request_fingerprint,
             ordinary_erasure_fingerprint=ordinary_erasure_fingerprint, now=now, held_ids=held_ids,
+            held_sources=held_sources,
         )
 
     # ------------------------------------------------------------------ retrieval

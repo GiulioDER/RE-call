@@ -42,8 +42,11 @@ class ReceiptsAuditMixin:
     if TYPE_CHECKING:  # what this mixin uses of the store it is mixed into
         _tenant: str
         _table: str
+        _SOURCE_COL: str
         _supersession_cache: tuple | None
         _supersession_scans: int
+
+        def _row_scope_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]: ...
 
         def _with_retry(self, op: Callable[["psycopg.Connection"], _T]) -> _T: ...
 
@@ -304,6 +307,24 @@ class ReceiptsAuditMixin:
                 if not row or row[0] is not True:
                     _log.error("PostgreSQL reported a hosted operation lock was not held")
 
+    def _served_memo_scope(self, alias: str) -> tuple[str, tuple[Any, ...]]:
+        """The predicate that confines the receipt check to the rows this store serves."""
+        return self._row_scope_args(alias)
+
+    def _forgotten_memo_query(self, sources: Sequence[str]) -> tuple[str, tuple[Any, ...]]:
+        """The statement that finds a row when a forget recorded one of `sources` and no row this
+        store serves holds it."""
+        scope, scope_args = self._served_memo_scope("memo.")
+        # CASE fixes the order: a name no forget recorded never reads the chunk table.
+        return (
+            "SELECT 1 FROM unnest(%s::text[]) AS held(name) WHERE CASE WHEN EXISTS ("  # noqa: S608  # the store's own table and column names, values bound
+            "SELECT 1 FROM recall_audit_events AS event WHERE event.tenant_id = %s "
+            "AND event.source_uri = held.name AND event.event_type = %s) "
+            f"THEN NOT EXISTS (SELECT 1 FROM {self._table} AS memo WHERE memo.tenant_id = %s{scope} "
+            f"AND memo.{self._SOURCE_COL} = held.name) ELSE false END LIMIT 1",
+            (list(sources), self._tenant, FORGET_SOURCE_ALIASES, self._tenant, *scope_args),
+        )
+
     def record_operation_receipt(
         self,
         idempotency_key: str,
@@ -312,17 +333,23 @@ class ReceiptsAuditMixin:
         operation: str = ANY_OPERATION,
         request_fingerprint: str | None = None,
         held_ids: Sequence[str] = (),
+        held_sources: Sequence[str] = (),
     ) -> bool:
         """Persist a completed mutation response before any cache response is attempted.
 
         `held_ids` are the fact event and evidence card ids `result` names, which hash a fact's
         value. An erasure replaces them, so when one is gone, or an erasure is running, nothing is
         stored and this returns False: a receipt written then would outlive the erasure.
+        `held_sources` are the stored sources of the memos `result` names. Nothing is stored either
+        when a forget recorded one (`forget_source_aliases`) and the store does not serve it now. A
+        name no forget recorded is kept, since a tool can name a file that was never indexed.
         """
         if request_fingerprint is None:
             request_fingerprint = ""
         check_result_size(result)
         key_hash = self._operation_receipt_event_id(idempotency_key, operation)
+        checked = bool(held_ids or held_sources)
+        forgotten = self._forgotten_memo_query(held_sources) if held_sources else None
 
         def _held(conn: "psycopg.Connection") -> bool:
             locked = conn.execute(
@@ -331,17 +358,18 @@ class ReceiptsAuditMixin:
             ).fetchone()
             if locked is None or not locked[0]:
                 return False
-            gone = conn.execute(
+            if held_ids and conn.execute(
                 "SELECT 1 FROM unnest(%s::text[]) AS held(id) WHERE NOT EXISTS ("
                 "SELECT 1 FROM recall_fact_ledger_events WHERE tenant_id = %s AND event_id = held.id) "
                 "AND NOT EXISTS (SELECT 1 FROM recall_evidence_cards WHERE tenant_id = %s AND card_id = held.id) "
                 "LIMIT 1",
                 (list(held_ids), self._tenant, self._tenant),
-            ).fetchone()
-            return gone is None
+            ).fetchone():
+                return False
+            return forgotten is None or conn.execute(*forgotten).fetchone() is None
 
         def _op(conn: "psycopg.Connection") -> bool:
-            if held_ids and not _held(conn):
+            if checked and not _held(conn):
                 return False
             conn.execute(
                 "DELETE FROM recall_idempotency_receipts "
@@ -364,6 +392,6 @@ class ReceiptsAuditMixin:
             )
             return True
 
-        # Read committed, in one transaction: the ids are read after the lock is held, and the lock
-        # is held until the receipt commits.
-        return self._with_read_committed_transaction(_op) if held_ids else self._with_retry(_op)
+        # Read committed, in one transaction: the ids and memos are read after the lock is held, and
+        # the lock is held until the receipt commits.
+        return self._with_read_committed_transaction(_op) if checked else self._with_retry(_op)

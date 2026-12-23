@@ -352,6 +352,16 @@ The erasure then follows these rules:
   card ids it names and, on PostgreSQL, no erasure is running. Otherwise the caller gets its answer,
   no receipt or Redis copy is kept, and the same `request_id` can be sent again. A refusal the ledger
   did not record keeps no receipt at all, because no event of its own says whether its fact was erased.
+- A receipt of `recall_report_use` or `recall_report_stale` that names a memo is stored only while
+  no forget or withdrawal has recorded that memo (by its stored source), unless the store serves it
+  again, and, on PostgreSQL, while no erasure of the tenant is running. Otherwise the caller gets
+  its answer, no receipt or Redis copy is kept, and the same key can be sent again. A stale report
+  that only the local queue took names its memos by file, so the check for a forgotten memo can miss
+  it, and its receipt is then kept unless, on PostgreSQL, an erasure is running. If writing the
+  receipt fails with an error, nothing is cached and a reserved key stays reserved until its
+  reservation expires. [API.md](API.md) says what a retry does in each case.
+- The receipts of `recall_index` and `recall_ingest` leave `ambiguous_references`, the list that
+  names memos, empty. They are therefore stored without this check, also while an erasure runs.
 - The materialized current facts are rebuilt from the rewritten ledger in the same transaction.
   A PostgreSQL tenant erase with no ledger or card rewrites may keep the existing projection.
   Under the exclusive tenant lock, it derives the projection from the ledger, compares every filed

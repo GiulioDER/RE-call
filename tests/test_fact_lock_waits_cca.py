@@ -7,6 +7,7 @@ line's message for a lock or a statement that ran out of time.
 from __future__ import annotations
 
 import json
+from contextlib import suppress
 from types import SimpleNamespace
 
 import psycopg
@@ -20,7 +21,7 @@ from recall.types import Chunk
 from recall import memory_lifecycle as lifecycle
 from recall_mcp.auth import SCOPE_FORGET
 from tests.conftest import TEST_DSN, requires_db
-from tests.test_fact_application_lock_cca import _erasure_lock, _held, _ledger, _ledger_with_paris
+from tests.test_fact_application_lock_cca import _erasure_lock, _free, _held, _ledger, _ledger_with_paris
 from tests.test_fact_current import PARIS
 from tests.test_mcp_auth_deferred_regressions import _authenticated, _ReleasingLimiter, _run, _Token
 
@@ -121,3 +122,46 @@ def test_a_command_stopped_by_a_time_limit_is_not_sent_to_check_its_connection(
     message = str(stopped.value.code)
     assert "time limit" in message and "Try again" in message
     assert "synthetic transport detail" not in message
+
+
+@requires_db
+@pytest.mark.parametrize("fails", [False, True], ids=["erased", "refused"])
+def test_the_erasure_lock_is_free_as_soon_as_the_erasure_ends(
+    monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    """PostgreSQL frees a closed session's locks when its backend exits, which is after `close`
+    returns: a receipt stored right after a forget was refused as if the forget still ran. Here the
+    backend never exits (`red_proofs.toml#erasure-lock-outlives-the-erasure`)."""
+    ledger = _ledger()
+    session = ledger._connect()
+    close = session.close
+    monkeypatch.setattr(session, "close", lambda: None)
+    monkeypatch.setattr(ledger, "_connect", lambda: session)
+    try:
+        with suppress(ValueError), ledger.erasure_lock(shared=False):
+            assert not _free(_erasure_lock, ledger.tenant_id), "the erasure does not hold its lock"
+            if fails:
+                raise ValueError("the erasure is refused")
+        assert _free(_erasure_lock, ledger.tenant_id), "the lock outlived the erasure"
+    finally:
+        close()
+
+
+def test_an_interrupt_while_the_erasure_lock_is_released_still_closes_its_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ctrl-C during the release: the closed session is what frees the lock then
+    (`red_proofs.toml#erasure-lock-session-left-open-by-an-interrupt`)."""
+    closed: list[bool] = []
+
+    def execute(statement: str, *_args: object) -> None:
+        if "unlock" in statement:
+            raise KeyboardInterrupt
+
+    ledger = _ledger()
+    monkeypatch.setattr(
+        ledger, "_connect", lambda: SimpleNamespace(execute=execute, close=lambda: closed.append(True))
+    )
+    with suppress(KeyboardInterrupt), ledger.erasure_lock(shared=False):
+        pass
+    assert closed == [True], "the session that holds the lock was left open"

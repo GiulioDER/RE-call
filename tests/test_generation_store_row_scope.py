@@ -39,6 +39,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 
 from recall import generation_store as generation_store_mod
@@ -113,6 +114,7 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> tuple[GenerationStore, list[tup
 #: because its statement is sent only when it is first advanced.
 CALLS: dict[str, Callable[[GenerationStore], object]] = {
     "_cosines_for": lambda s: s._cosines_for(["c1"], VEC),
+    "_forgotten_memo_query": lambda s: s._connect().execute(*s._forgotten_memo_query(["a.md"])),
     "_iter_chunks_with_times": lambda s: list(s._iter_chunks_with_times(10, include_text=False)),
     "_query_dense_exact": lambda s: s._query_dense_exact(VEC, 5, "a.md"),
     "_scoped_chunk_rows": lambda s: list(s.iter_scoped_chunks_with_times(
@@ -207,6 +209,8 @@ def test_every_inherited_chunk_table_read_is_checked_or_exempt() -> None:
 def test_inherited_reads_bind_the_pinned_generation(
     name: str, recorded: tuple[GenerationStore, list[tuple[str, Any]]], monkeypatch
 ) -> None:
+    """Each statement carries the generation predicate and binds the pinned generation; the receipt check's
+    case is `red_proofs.toml#receipt-check-reads-every-generation`."""
     store, log = recorded
     monkeypatch.setenv(generation_store_mod.GENERATION_DENSE_SEARCH_ENV, "hnsw")
     (CALLS | EXTRA_CALLS)[name](store)
@@ -219,6 +223,25 @@ def test_inherited_reads_bind_the_pinned_generation(
         )
         bound = params.values() if isinstance(params, dict) else params
         assert GENERATION in list(bound), f"{name} did not bind the pinned generation: {params}"
+
+
+def test_the_receipt_check_raises_a_failure_to_read_the_generation(
+    recorded: tuple[GenerationStore, list[tuple[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a missing generation reads as serving nothing: a lost connection is raised
+    (`red_proofs.toml#receipt-check-swallows-a-lost-connection`)."""
+    store, _ = recorded
+
+    def lost() -> str:
+        raise psycopg.OperationalError("connection lost")
+
+    monkeypatch.setattr(store, "_generation_id", lost)
+    raised = ""
+    try:
+        store._forgotten_memo_query(["a.md"])
+    except psycopg.OperationalError as exc:
+        raised = str(exc)
+    assert raised == "connection lost", "a lost connection was read as a store that serves no memo"
 
 
 def test_erasure_resolution_includes_exact_manifest_match_alongside_alias(

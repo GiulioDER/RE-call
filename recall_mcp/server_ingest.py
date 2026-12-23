@@ -341,6 +341,12 @@ async def _discard_failed_ingest_staging(state: dict, root: Path) -> None:
         await _to_thread(lambda: discard_staging(root))
 
 
+def _receipt_of(answer: str) -> str:
+    """An index answer as its receipt keeps it: with no `ambiguous_references`, which name memos by
+    file and as authored, while a forget deletes receipts by stored source."""
+    return json.dumps({**json.loads(answer), "ambiguous_references": []}, indent=2)
+
+
 def _record_ingest_job(
     state: dict, tenant: str, job_id: str, category: str, result: IndexResult
 ) -> str:
@@ -446,7 +452,7 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             state,
             store.tenant,
             idempotency_key,
-            payload,
+            _receipt_of(payload),
             idempotency_operation=operation,
             idempotency_fingerprint=fingerprint,
         )
@@ -576,7 +582,7 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             state,
             store.tenant,
             idempotency_key,
-            response,
+            _receipt_of(response),
             idempotency_operation=operation,
             idempotency_fingerprint=fingerprint,
         )
