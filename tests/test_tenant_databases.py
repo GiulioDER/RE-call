@@ -303,7 +303,7 @@ def test_a_stolen_credential_cannot_become_another_role(tenants: tuple[str, str]
         "CREATE EXTENSION dblink",
         "CREATE EXTENSION postgres_fdw",
         "SELECT pg_read_file('PG_VERSION')",
-        "COPY (SELECT 1) TO PROGRAM 'true'",
+        "COPY (SELECT 1) TO PROGRAM 'cat >/dev/null'",
     ]
     allowed = []
     with psycopg.connect(login(f"recall_{thief}_{role}", f"recall_{thief}"), autocommit=True) as conn:
