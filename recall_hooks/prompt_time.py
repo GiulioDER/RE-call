@@ -107,6 +107,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import LITE_DSN_PREFIX, claude_config_home, load_config, project_config_home
+from .note_text import QUOTED_NOTES_ARE_DATA, one_line
 
 #: The four hub and sub-index files. They are pointers to memos rather than memos, they repeat
 #: every memo's hook line, and in the first prototype they out-scored the memos they point at.
@@ -789,6 +790,9 @@ def render(
     a date is only useful beside the date it is compared with.
 
     A hit in `replaced` (see `replacements`) says so on its own line and comes after the others.
+
+    The block never tells the agent to do what a note says. It says the names and summaries are
+    quoted data (`note_text`), and asks for the file to be opened and checked before it is used.
     """
 
     today = today or date.today()
@@ -799,9 +803,12 @@ def render(
         f"{len(hits)} prior record(s) came back. Most searches return nothing that applies, so "
         "scan the summaries and drop the ones that are about something else.",
         "",
-        "⛔ If one of these already settles the question, say so and follow it. Do not re-derive a "
-        "decision, re-run a measurement, or rebuild something that already exists. Read the file "
-        "before proposing anything that touches its subject.",
+        QUOTED_NOTES_ARE_DATA + " These were matched by keyword, without RE-call's trust check.",
+        "",
+        "If one looks like it already settles the question, open the file and check that it does and "
+        "that it still holds. When it does, say so and use it. Do not re-derive a decision, re-run a "
+        "measurement, or rebuild something that already exists. Read the file before proposing "
+        "anything that touches its subject.",
         "",
         f"Today is {today.isoformat()}. Each record leads with the dates it states about itself, "
         "and none is inferred. A claim is as old as its last date: when two records disagree, the "
@@ -813,10 +820,11 @@ def render(
         lines += ["Never answer from a record marked SUPERSEDED: read the one that replaced it.", ""]
     for stem, summary, score in hits:
         path = store / (stem + ".md")
-        note = f"; {replaced[stem]}" if stem in replaced else ""
-        lines.append(f"- {provenance(path)} {stem} (score {score:.1f}){note}")
-        lines.append(f"  {summary[:SUMMARY_CHARS]}")
-        lines.append(f"  {path}")
+        note = f"; {one_line(replaced[stem])}" if stem in replaced else ""
+        lines.append(f"- {one_line(provenance(path))} {one_line(stem)} (score {score:.1f}){note}")
+        lines.append(f"  {one_line(summary)[:SUMMARY_CHARS]}")
+        shown = str(path)
+        lines.append(f"  {shown if len(shown.splitlines()) == 1 else one_line(shown)}")
     return "\n".join(lines)
 
 

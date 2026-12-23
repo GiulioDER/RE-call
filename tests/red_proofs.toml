@@ -18408,6 +18408,18 @@ tests = [
 recorded = "2026-12-23"
 
 [[proof]]
+id = "prompt-time-block-obeys-notes"
+label = "the prompt hook tells the agent to follow a note that seems to settle the question"
+target = "recall_hooks/prompt_time.py"
+symbol = "render"
+find = "QUOTED_NOTES_ARE_DATA + \" These were matched by keyword, without RE-call's trust check.\","
+replace = "\"If one of these already settles the question, say so and follow it.\","
+tests = [
+    "tests/test_prompt_time_hook.py::test_the_block_never_tells_the_agent_to_obey_a_note",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "prompt-time-cache-keyed-by-bare-name"
 label = "two memos with one file name share a cache entry"
 target = "recall_hooks/prompt_time.py"
@@ -18452,6 +18464,18 @@ find = "graph.successor(f\"{hit}.md\", now=now)"
 replace = "graph.successor(f\"{hit}.md\")"
 tests = [
     "tests/test_prompt_time_store.py::test_a_successor_not_yet_valid_replaces_nothing",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-path-tidied"
+label = "the printed path is tidied like prose and no longer opens"
+target = "recall_hooks/prompt_time.py"
+symbol = "render"
+find = "{shown if len(shown.splitlines()) == 1 else one_line(shown)}"
+replace = "{one_line(shown)}"
+tests = [
+    "tests/test_prompt_time_hook.py::test_the_path_is_printed_as_it_is_on_disk",
 ]
 recorded = "2026-12-23"
 
@@ -18533,6 +18557,18 @@ find = "                        pending.append(folder / entry.name)"
 replace = "                        continue"
 tests = [
     "tests/test_prompt_time_store.py::test_a_memo_in_a_subfolder_is_found",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-summary-breaks-line"
+label = "a line break in a note's summary starts a line of the hook's block"
+target = "recall_hooks/prompt_time.py"
+symbol = "render"
+find = "{one_line(summary)[:SUMMARY_CHARS]}"
+replace = "{summary[:SUMMARY_CHARS]}"
+tests = [
+    "tests/test_prompt_time_hook.py::test_a_note_cannot_start_a_line_of_its_own",
 ]
 recorded = "2026-12-23"
 
@@ -29537,3 +29573,15 @@ tests = [
     "tests/test_lite_calibration_split_characterisation.py::test_a_retry_of_a_journalled_request_that_cannot_complete_is_refused",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "write-time-notes-unlabelled"
+label = "the write hook prints note text without saying it is quoted data"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "    lines.append(QUOTED_NOTES_ARE_DATA)\n"
+replace = ""
+tests = [
+    "tests/test_write_time_hook.py::test_the_write_hook_says_its_notes_are_quoted_data",
+]
+recorded = "2026-12-23"

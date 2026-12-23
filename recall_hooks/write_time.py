@@ -95,6 +95,7 @@ from .legacy_search import (
 )
 
 from .config import claude_config_home, load_config
+from .note_text import QUOTED_NOTES_ARE_DATA, one_line
 
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 COMMAND_TOOLS = ("Bash", "BashOutput")
@@ -265,8 +266,9 @@ def render(hits: list[tuple[str, str, float, str | None]]) -> str:
             " A `Scope:` line is the author's statement of where that memo applies: check it before "
             "applying the memo elsewhere."
         )
+    lines.append(QUOTED_NOTES_ARE_DATA)
     for (name, text, score, _), scope in zip(hits, scopes):
-        stem = name[:-3] if name.endswith(".md") else name
+        stem = one_line(name[:-3] if name.endswith(".md") else name)
         stated = f"Scope: {scope}\n" if scope else ""
         lines.append(f"\n--- {stem} (score {score:.3f}) ---\n{stated}{text.strip()[:SNIPPET_CHARS]}")
     return "\n".join(lines)
