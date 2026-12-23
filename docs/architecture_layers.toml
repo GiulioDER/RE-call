@@ -522,6 +522,7 @@ belongs here."""
     "recall.derived_block",
     "recall.fix",
     "recall.lint",
+    "recall.task_decisions",
 ]
 "6.25" = [
     "recall.generation_state_changes",
@@ -760,6 +761,7 @@ belongs here."""
     "recall_mcp.server_memory_admin",
     "recall_mcp.server_reasoning",
     "recall_mcp.server_search",
+    "recall_mcp.server_task_decisions",
     "recall_mcp.service",
     "recall_mcp.settings",
     "recall_mcp.stale_reports_api",

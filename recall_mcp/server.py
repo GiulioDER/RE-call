@@ -33,6 +33,7 @@ from recall_mcp.assistant import (
     assistant_memos_from_env,
 )
 from recall.store import PgVectorStore
+from recall.task_decisions import activate_task_decisions
 from recall.version import __version__
 from recall_mcp.access_log import caller_identity, record_access
 from recall_mcp.auth import (
@@ -145,6 +146,11 @@ from recall_mcp.server_memory_admin import (  # re-exported: moved out of this m
     _register_memory_admin_tools as _register_memory_admin_tools,
 )
 from recall_mcp.server_caller_model import _register_caller_model_tools, caller_model_tools_off
+from recall_mcp.server_task_decisions import (
+    TASK_DECISIONS_TOOL,
+    _register_task_decision_tools,
+    task_decisions_off,
+)
 from recall_mcp.server_assistant import (  # re-exported: moved out of this module
     _HeldTools as _HeldTools,
     _caller_may_read as _caller_may_read,
@@ -560,7 +566,7 @@ def _served_tool_surface(
     runtime_env: Mapping[str, str],
     serving_dsn: str,
     assistant: object | None,
-    caller_model_off: frozenset[str],
+    opt_in_off: frozenset[str],
 ) -> frozenset[str]:
     """The tools this server registers: the configured surface less every tool it cannot serve."""
     surface = resolve_tool_surface(runtime_env)
@@ -570,12 +576,12 @@ def _served_tool_surface(
         surface = surface - LITE_ONLY_TOOLS
     if assistant is None:
         surface = surface - ASSISTANT_TOOLS
-    surface = surface - caller_model_off
+    surface = surface - opt_in_off
     if not surface:
         raise ToolSurfaceError(
             f"{TOOL_SURFACE_ENV} keeps no tool once the tools this server does not serve are removed: "
             "those a lite store never serves, the assistant tools without RECALL_ASSISTANT_MEMOS, and "
-            "opt-in caller-model tools without their settings. Name a tool it serves, or "
+            "opt-in tools without their settings. Name a tool it serves, or "
             f"unset {TOOL_SURFACE_ENV}."
         )
     return surface
@@ -592,7 +598,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     runtime_env = dict(runtime_settings.env)
     # Before anything is built: a half-configured assistant surface refuses to start.
     assistant = assistant_memos_from_env(runtime_env)
-    caller_model_off = caller_model_tools_off(runtime_env)
+    opt_in_off = caller_model_tools_off(runtime_env) | task_decisions_off(runtime_env)
     verifier, auth_settings, token_registry = build_auth(
         runtime_settings.transport, env=runtime_env
     )
@@ -621,7 +627,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
         assistant=assistant,
     )
     surface = _served_tool_surface(
-        runtime_env, runtime_settings.serving_dsn, assistant, caller_model_off
+        runtime_env, runtime_settings.serving_dsn, assistant, opt_in_off
     )
     registrar = FilteredToolRegistrar(mcp, surface)
     # With the assistant surface on, four tools are registered in another form by
@@ -635,6 +641,8 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     _register_memory_admin_tools(held, deps)
     _register_caller_model_tools(held, deps)
     _register_assistant_tools(registrar, deps, held)
+    if TASK_DECISIONS_TOOL in surface:
+        _register_task_decision_tools(held, deps, activate_task_decisions(runtime_env))
     return mcp
 
 
