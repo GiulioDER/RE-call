@@ -76,7 +76,9 @@ AGPL. A closed source product or a proprietary hosted service needs the
 
 ## Proof
 
-- **Agent Memory Leaderboard, Cycle 2** <!--@ aml/aml_cycle2_official_20261119.json # cycle -->**:** 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank --> in closed-source Multimodal and joint 5th <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.rank --> in open-source Coding
+- **Agent Memory Leaderboard, Cycle 2** <!--@ aml/aml_cycle2_official_20261119.json # cycle --> (289 <!--@ aml/aml_cycle2_official_20261119.json # track_entries_total --> entries across all tracks)**:** 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank --> of 10 <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.entries --> in closed-source Multimodal,
+  joint 5th <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.rank --> of 20 <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.entries --> in open-source Coding, and 22nd <!--@ aml/aml_cycle2_official_20261119.json # textual_open_source.rank --> of 89 <!--@ aml/aml_cycle2_official_20261119.json # textual_open_source.entries --> in open-source Textual
+  (59.11 <!--@ aml/aml_cycle2_official_20261119.json # textual_open_source.overall -->; first place 61.22 <!--@ aml/aml_cycle2_official_20261119.json # textual_open_source.first_place_overall -->)
   ([results](https://agentmemoryleaderboard.ai/results/cycle-2/), PostgreSQL service build).
 - **ATM-Bench:** Recall@10 94.05 <!--@ citation-pending: the vision re-rank row merged into the ATM-Bench board in atmbench/atmbench.github.io#15; evidence in that repository and the amb-results-20261125 release, not in results/ -->, highest on the
   [official board](https://atmbench.github.io/leaderboard.html). Run through AMB's harness, it beats Hindsight's 93.06 <!--@ citation-pending: Hindsight's hindsight-kb run as AMB publishes it, reproduced in the amb-results-20261125 release README -->.
