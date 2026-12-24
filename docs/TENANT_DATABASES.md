@@ -255,17 +255,22 @@ stops with an error rather than leave rows out. Keep PostgreSQL and `pg_dump` on
 release: older ones had defects that let a database's owner run code during a dump
 ([CVE-2024-7348](https://www.postgresql.org/support/security/CVE-2024-7348/)).
 
-For a routine online snapshot, run the `pg_dump` command below on its own. A dump does not include
-writes committed after its snapshot begins.
+A dump holds all of the tenant's data in one file, so only the account that takes it may read it. For
+a routine online snapshot, run the `umask` and `pg_dump` lines below on their own. A dump does not
+include writes committed after its snapshot begins.
 
 For a planned replacement, stop the tenant's server, background jobs and all other database
 clients. Disable automatic reconnects and let outstanding transactions finish before the final
 dump. Keep the clients paused until the replacement passes the boundary check and is ready to
-serve. Run this block from the administrator's shell to confirm that the old database has no
-sessions before taking the final dump:
+serve. Run this block from the administrator's shell. It refuses new connections from every role but
+a superuser, so no client can write after the dump, and it confirms that the old database has no
+sessions before it takes the final dump:
 
 ```bash
 (
+  umask 077
+  psql -Xq -v ON_ERROR_STOP=1 "$ADMIN/postgres" \
+    -c "ALTER DATABASE recall_acme CONNECTION LIMIT 0" || exit 1
   if ! sessions=$(psql -XAt -v ON_ERROR_STOP=1 "$ADMIN/postgres" \
       -c "SELECT count(*) FROM pg_stat_activity WHERE datname = 'recall_acme'") ||
       [ "$sessions" != 0 ]; then
@@ -275,6 +280,9 @@ sessions before taking the final dump:
   pg_dump --format=custom --file=recall_acme.dump "$ADMIN/recall_acme"
 )
 ```
+
+If you keep the old database in service after all, lift the limit first, in `psql "$ADMIN/postgres"`:
+`ALTER DATABASE recall_acme CONNECTION LIMIT -1`.
 
 ⚠️ **The dump does not carry the boundary.** It holds the tenant's tables and their grants. It does
 not hold the roles, which belong to the cluster, and `pg_restore` leaves out the right to connect
@@ -290,8 +298,8 @@ last, after all the data has loaded. So restore into a database made by step 3:
    `pg_stat_activity` from that same connection and wait for every session on `recall_acme` to end.
    Run `ALTER DATABASE recall_acme RENAME TO recall_acme_old` with the chosen rollback name.
    If the rename fails, stop the restore. If `recall_acme` still names the original database and
-   it is safe to resume service, have the administrator reenable its connections before restarting
-   clients. Keep any renamed rollback copy closed while you retain it.
+   it is safe to resume service, have the administrator reenable its connections and lift the
+   connection limit before restarting clients. Keep any renamed rollback copy closed while you retain it.
 2. On a new cluster, run steps 1 and 2 first.
 3. Run [step 3](#3-create-the-tenants-database), both blocks.
 4. Load the dump as the tenant's owner, never as a superuser. Loading rows runs any function the

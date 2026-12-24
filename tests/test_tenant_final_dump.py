@@ -15,39 +15,55 @@ def _final_dump_command() -> str:
     return command
 
 
-def test_final_dump_runs_only_after_tenant_sessions_are_gone() -> None:
-    """A planned dump requires drained tenant sessions.
-
-    red_proofs.toml#tenant-final-dump-skips-drain-check.
-    """
-    command = _final_dump_command()
-    stubs = """
+def _run_final_dump(sessions: int) -> subprocess.CompletedProcess[str]:
+    """Run the guide's block with a `psql` that reports `sessions` and a `pg_dump` that reports its setting."""
+    stubs = f"""
     ADMIN=postgresql://test@example.invalid
-    psql() { printf '%s\\n' "$SESSION_COUNT"; }
-    pg_dump() { printf 'dump invoked\\n'; }
+    LIMIT=none
+    psql() {{
+      case "$*" in
+        *"CONNECTION LIMIT 0"*) LIMIT=0 ;;
+        *) printf '%s\\n' {sessions} ;;
+      esac
+    }}
+    pg_dump() {{ printf 'dump invoked, limit %s, umask %s\\n' "$LIMIT" "$(umask)"; }}
     """
     bash = "bash"
     if sys.platform == "win32":
         from benchmarks.agent_ab.checkers._run import git_bash
 
         bash = str(git_bash())
-
-    active = subprocess.run(
-        [bash, "--noprofile", "--norc", "-c", f"SESSION_COUNT=1\n{stubs}\n{command}"],
+    return subprocess.run(
+        [bash, "--noprofile", "--norc", "-c", f"umask 022\n{stubs}\n{_final_dump_command()}"],
         capture_output=True,
         check=False,
         text=True,
         timeout=10,
     )
+
+
+def test_final_dump_runs_only_after_tenant_sessions_are_gone() -> None:
+    """A planned dump requires drained tenant sessions.
+
+    red_proofs.toml#tenant-final-dump-skips-drain-check.
+    """
+    active = _run_final_dump(sessions=1)
     assert "dump invoked" not in active.stdout, "the final dump started with a tenant session open"
     assert active.returncode == 1, active.stderr
 
-    drained = subprocess.run(
-        [bash, "--noprofile", "--norc", "-c", f"SESSION_COUNT=0\n{stubs}\n{command}"],
-        capture_output=True,
-        check=False,
-        text=True,
-        timeout=10,
-    )
+    drained = _run_final_dump(sessions=0)
     assert drained.returncode == 0, drained.stderr
     assert "dump invoked" in drained.stdout
+
+
+def test_final_dump_runs_with_the_tenant_database_closed_to_clients() -> None:
+    """A client that reconnects after the dump would write rows the replacement never gets.
+
+    red_proofs.toml#tenant-final-dump-leaves-clients-able-to-connect.
+    """
+    assert "limit 0," in _run_final_dump(sessions=0).stdout
+
+
+def test_final_dump_file_is_readable_by_its_owner_only() -> None:
+    """The dump holds every row of the tenant. red_proofs.toml#tenant-final-dump-leaves-the-file-readable."""
+    assert "umask 0077" in _run_final_dump(sessions=0).stdout

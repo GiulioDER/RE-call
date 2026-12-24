@@ -27519,6 +27519,26 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "tenant-final-dump-leaves-clients-able-to-connect"
+label = "the final tenant dump leaves the database open to clients"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return command.replace("CONNECTION LIMIT 0", "CONNECTION LIMIT -1")'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_runs_with_the_tenant_database_closed_to_clients"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "tenant-final-dump-leaves-the-file-readable"
+label = "the final tenant dump is written readable by other accounts"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return command.replace("umask 077", "umask 022")'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_file_is_readable_by_its_owner_only"]
+recorded = "2026-12-24"
+
+[[proof]]
 id = "tenant-final-dump-skips-drain-check"
 label = "the final tenant dump starts without checking that sessions have drained"
 target = "tests/test_tenant_final_dump.py"
