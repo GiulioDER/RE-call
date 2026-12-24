@@ -397,7 +397,7 @@ def test_a_long_value_is_redacted_in_linear_time(unit: str) -> None:
     from recall_mcp.config_report import redact_value
 
     started = time.process_time()
-    redact_value(unit * 12000)
+    redact_value(unit * 24000)
     assert time.process_time() - started < 1.0
 
 
