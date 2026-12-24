@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 592
-Cross package edges: 426
+Cross package edges: 430
 
 ## Highest fan in modules
 
@@ -78,8 +78,8 @@ Cross package edges: 426
 | 22 | `recall.index` |
 | 22 | `recall.lite.store` |
 | 22 | `recall_mcp.indexing` |
+| 22 | `recall_mcp.server_ingest` |
 | 21 | `recall.rewrite` |
-| 21 | `recall_mcp.server_ingest` |
 | 20 | `recall.doctor` |
 | 20 | `recall.generations` |
 | 19 | `recall.cli_commands.graph_cmd` |
@@ -319,6 +319,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server` | `recall.version` |
 | `recall_mcp.server_assistant` | `recall.lite` |
 | `recall_mcp.server_assistant` | `recall.lite.refresh` |
+| `recall_mcp.server_assistant` | `recall.memory_lifecycle` |
 | `recall_mcp.server_assistant` | `recall.observability` |
 | `recall_mcp.server_assistant` | `recall.store` |
 | `recall_mcp.server_auth` | `recall.observability` |
@@ -337,7 +338,9 @@ They are observations, not automatic failures.
 | `recall_mcp.server_caller_model` | `recall.store` |
 | `recall_mcp.server_caller_model` | `recall.trust_policy` |
 | `recall_mcp.server_common` | `recall.idempotency_receipts` |
+| `recall_mcp.server_common` | `recall.index_lock` |
 | `recall_mcp.server_common` | `recall.lineage` |
+| `recall_mcp.server_common` | `recall.lite` |
 | `recall_mcp.server_common` | `recall.observability` |
 | `recall_mcp.server_common` | `recall.security_policy` |
 | `recall_mcp.server_common` | `recall.store` |
@@ -351,6 +354,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_ingest` | `recall.embeddings` |
 | `recall_mcp.server_ingest` | `recall.errors` |
 | `recall_mcp.server_ingest` | `recall.index` |
+| `recall_mcp.server_ingest` | `recall.index_lock` |
 | `recall_mcp.server_ingest` | `recall.lite` |
 | `recall_mcp.server_ingest` | `recall.model_factories` |
 | `recall_mcp.server_ingest` | `recall.observability` |
@@ -1109,13 +1113,13 @@ They are observations, not automatic failures.
 | `recall_mcp.related_api` | 8 | 150 |
 | `recall_mcp.rescue_builder` | 7 | 96 |
 | `recall_mcp.server` | 30 | 355 |
-| `recall_mcp.server_assistant` | 10 | 295 |
+| `recall_mcp.server_assistant` | 11 | 295 |
 | `recall_mcp.server_auth` | 5 | 205 |
 | `recall_mcp.server_calibration` | 6 | 307 |
 | `recall_mcp.server_caller_model` | 19 | 311 |
-| `recall_mcp.server_common` | 11 | 291 |
+| `recall_mcp.server_common` | 13 | 291 |
 | `recall_mcp.server_facts` | 7 | 294 |
-| `recall_mcp.server_ingest` | 21 | 326 |
+| `recall_mcp.server_ingest` | 22 | 326 |
 | `recall_mcp.server_lifespan` | 34 | 310 |
 | `recall_mcp.server_memory_admin` | 19 | 295 |
 | `recall_mcp.server_reasoning` | 28 | 327 |

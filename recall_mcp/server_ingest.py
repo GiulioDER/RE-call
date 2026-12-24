@@ -22,6 +22,7 @@ from mcp.types import ToolAnnotations
 from recall.embeddings import Embedder
 from recall.errors import RecallError
 from recall.index import chunk_code, chunk_text
+from recall.index_lock import ConcurrentIndex
 from recall.observability import METRICS
 from recall.runtime_route import RuntimeRoute
 from recall.security_policy import AccessContext, SourceSecurityPolicy
@@ -42,6 +43,7 @@ from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import (
     _ToolDeps,
+    _busy_refusal,
     _check_limiter_async,
     _mutation_fingerprint,
     _release_mutation_reservation,
@@ -441,13 +443,15 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             await _release_mutation_reservation(state, store.tenant, idempotency_key)
             # Re-raises the ORIGINAL exception unchanged. `from` would overwrite its own __cause__.
             raise exc.cause  # noqa: B904
-        except (IndexPreflightError, LiteWriterBusy):
+        except (IndexPreflightError, ConcurrentIndex, LiteWriterBusy) as refused:
             # The service marks path, security, filesystem, and size refusals that occur before
             # the indexer's first write. Runtime, database, and later file-read failures remain
-            # reconciliation-required because they may follow a partial commit. A lite store's
-            # busy write lane refuses before the lane is held, so before any write too.
+            # reconciliation-required because they may follow a partial commit. Another run holding
+            # the writer's lock refuses before the lock is held, so before any write too.
             await _release_mutation_reservation(state, store.tenant, idempotency_key)
-            raise
+            if isinstance(refused, IndexPreflightError):
+                raise
+            raise _busy_refusal("index_busy", refused, "indexed nothing") from refused
         await _record_mutation_result(
             state,
             store.tenant,
@@ -567,13 +571,15 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                         **({"source_namespace": source_namespace} if source_namespace is not None else {}),
                     )
                 )
-        except (IndexPreflightError, LiteWriterBusy):
-            # Refused before any write (a preflight refusal, or the lite store's write lane busy),
-            # so nothing was indexed: drop the staged files and the reservation, so a retry can
-            # run instead of being told the mutation may have committed.
+        except (IndexPreflightError, ConcurrentIndex, LiteWriterBusy) as refused:
+            # Refused before any write (a preflight refusal, or another run holding the writer's
+            # lock), so nothing was indexed: drop the staged files and the reservation, so a retry
+            # can run instead of being told the mutation may have committed.
             await _to_thread(lambda: discard_staging(root))
             await _release_mutation_reservation(state, store.tenant, idempotency_key)
-            raise
+            if isinstance(refused, IndexPreflightError):
+                raise
+            raise _busy_refusal("index_busy", refused, "indexed nothing") from refused
         except Exception:  # BROAD-CATCH: fail-closed
             await _discard_failed_ingest_staging(state, root)
             raise

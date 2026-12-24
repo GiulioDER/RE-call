@@ -1418,6 +1418,23 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "busy-refusal-names-the-other-process"
+label = "a busy refusal tells the client whose process and host holds the lock"
+target = "recall_mcp/server_common.py"
+symbol = "_busy_refusal"
+find = "so this call {outcome}. Retry when it finishes.\""
+replace = "so this call {outcome}. Retry when it finishes. {busy}\""
+tests = [
+    "tests/test_assistant_surface.py::test_a_busy_forget_memo_deletes_nothing_and_does_not_name_the_other_process",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
 id = "calibration-admin-lite-export-not-flagged"
 label = "a lite export through the admin seam is not flagged artifact-only"
 target = "recall/lite/calibration_admin.py"
@@ -10823,6 +10840,19 @@ tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_forget_uses_curre
 recorded = "2026-12-02"
 
 [[proof]]
+id = "forget-memo-hides-a-busy-erasure-lock"
+label = "recall_forget_memo lets a busy erasure lock out as a crash"
+target = "recall_mcp/server_assistant.py"
+symbol = "_register_assistant_tools"
+find = "        except ErasureLockBusy as busy:\n"
+replace = "        except ErasureLockBusy as busy:\n            raise\n"
+tests = [
+    "tests/test_assistant_postgres.py::test_a_forget_memo_that_gives_up_on_the_erasure_lock_says_so_and_deletes_nothing",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
 id = "forget-misses-late-committed-generation-text"
 label = "a generation forget erases only the text it read before the delete, not what the delete committed"
 target = "recall/memory_lifecycle.py"
@@ -13404,6 +13434,62 @@ find = "        summary_error = exc\n"
 replace = "        raise\n"
 tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_after_the_summary_write_fails"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "index-tool-hides-a-busy-writer"
+label = "recall_index lets a busy writer's lock error out as a crash"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_index"
+find = "            raise _busy_refusal(\"index_busy\", refused, \"indexed nothing\") from refused\n        await _record_mutation_result(\n"
+replace = "            raise\n        await _record_mutation_result(\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "index-tool-keeps-the-key-of-a-busy-write"
+label = "recall_index keeps the idempotency key of a refused write"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_index"
+find = "            # the writer's lock refuses before the lock is held, so before any write too.\n            await _release_mutation_reservation(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+replace = "            # the writer's lock refuses before the lock is held, so before any write too.\n            if isinstance(refused, IndexPreflightError):\n                await _release_mutation_reservation(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "ingest-tool-hides-a-busy-writer"
+label = "recall_ingest lets a busy writer's lock error out as a crash"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "            raise _busy_refusal(\"index_busy\", refused, \"indexed nothing\") from refused\n        except Exception:  # BROAD-CATCH: fail-closed\n"
+replace = "            raise\n        except Exception:  # BROAD-CATCH: fail-closed\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "ingest-tool-keeps-the-key-of-a-busy-write"
+label = "recall_ingest keeps the idempotency key of a refused write"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "            await _to_thread(lambda: discard_staging(root))\n            await _release_mutation_reservation(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+replace = "            await _to_thread(lambda: discard_staging(root))\n            if isinstance(refused, IndexPreflightError):\n                await _release_mutation_reservation(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+]
+db = true
+recorded = "2026-12-24"
 
 [[proof]]
 id = "ingest-tools-register-out-of-order"
