@@ -446,7 +446,7 @@ def test_secret_rule_scans_a_long_run_without_a_scheme_in_linear_time() -> None:
     text = "a." * 20000
     started = time.perf_counter()
     assert _redact("secret", text) == text
-    assert time.perf_counter() - started < 2.0
+    assert time.perf_counter() - started < 1.0
 
 
 @pytest.mark.parametrize(
