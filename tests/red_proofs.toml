@@ -27519,6 +27519,39 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "tenant-final-dump-skips-drain-check"
+label = "the final tenant dump starts without checking that sessions have drained"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return next(line.strip() for line in command.splitlines() if line.strip().startswith("pg_dump "))'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_runs_only_after_tenant_sessions_are_gone"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-restore-client-accepts-older-pg-restore"
+label = "the restore prerequisite accepts an older pg_restore than pg_dump"
+target = "tests/test_tenant_databases.py"
+symbol = "client_tools"
+find = '''        probes = (
+            subprocess.run([tool, "--version"], capture_output=True, text=True, check=False)
+            for tool in (dump, restore)
+        )
+        dump_version, restore_version = (
+            re.search(r"\) (\d+)", probe.stdout) if probe.returncode == 0 else None
+            for probe in probes
+        )
+        if dump_version and restore_version and int(restore_version[1]) >= int(dump_version[1]) >= server:'''
+replace = '''        version = subprocess.run([dump, "--version"], capture_output=True, text=True, check=True).stdout
+        found = re.search(r"\) (\d+)", version)
+        if found and int(found.group(1)) >= server:'''
+tests = [
+    "tests/test_tenant_databases.py::test_client_tools_rejects_restore_older_than_dump",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "tenant-restore-runs-as-superuser"
 label = "the guide restores a tenant's dump as a superuser, which runs the owner's planted code"
 target = "tests/test_tenant_databases.py"

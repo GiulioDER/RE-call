@@ -22,10 +22,19 @@ The example tenant is `acme`. Keep the names in this pattern, because the check 
 | Serving role | `recall_acme_server` | `RECALL_SERVING_DSN`, in this tenant's server |
 | Fact writer role | `recall_acme_writer` | `RECALL_FACT_WRITE_DSN`, in this tenant's server |
 
-You need PostgreSQL 16 or later with pgvector, `psql`, `pg_dump` and `pg_restore` of the server's
-major version or newer, and a superuser. Use a cluster that holds only tenant databases built this
-way: PostgreSQL lets every role connect to a new database unless someone revokes that, so any other
-database on the cluster starts open to every tenant's credentials.
+You need PostgreSQL 16 or later with pgvector 0.8.0 or later, `psql`, `pg_dump` and `pg_restore` of
+the server's major version or newer, and a superuser. Use a cluster that holds only tenant databases
+built this way: PostgreSQL lets every role connect to a new database unless someone revokes that,
+so any other database on the cluster starts open to every tenant's credentials.
+
+The examples use FastEmbed. Install `recall-rag[fastembed,mcp,aws]` for production HTTP serving,
+`recall-rag[fastembed,mcp]` for stdio serving, or `recall-rag[fastembed]` in separate environments
+that only run schema migrations or build a local corpus. For a separate builder that reads from S3,
+install `recall-rag[fastembed,s3]`. Production HTTP requires Redis for rate limiting.
+The `aws` extra supplies the Redis client. Set `RECALL_RATE_LIMIT_BACKEND=redis` and
+`RECALL_REDIS_URL` using the [rate limit settings](AUTH.md#limits-of-the-static-token-scheme).
+If you choose another embedder, install its dependencies and configure its credentials where
+required. Keep the `mcp` extra for serving and the `aws` extra for production HTTP.
 
 The commands below read the administrator's address from `ADMIN`. Keep passwords in a
 [password file](https://www.postgresql.org/docs/current/libpq-pgpass.html), not in the command.
@@ -48,14 +57,20 @@ superuser does, the thief gets the whole cluster. Do everything else as the tena
 Every role must prove its password. A `trust` rule lets whoever reaches it log in as any role, the
 superuser included, and then nothing below holds. The official PostgreSQL container ships `trust`
 rules for connections from inside the container; start it with
-`POSTGRES_INITDB_ARGS="--auth-local=scram-sha-256 --auth-host=scram-sha-256"` to avoid them. In
-`psql "$ADMIN/postgres"`, this must return no rows:
+`POSTGRES_INITDB_ARGS="--auth-local=scram-sha-256 --auth-host=scram-sha-256"` to avoid them. To check
+the authentication rules on disk, run this query in `psql "$ADMIN/postgres"`. It must return no rows.
 
 ```sql
 SELECT line_number, type, database, user_name, address, auth_method
 FROM pg_hba_file_rules
 WHERE auth_method = 'trust' OR error IS NOT NULL;
 ```
+
+On Unix-like systems, reload PostgreSQL or restart the service after editing the running
+cluster's authentication file. PostgreSQL on Windows applies edits automatically to new
+connections. Check the server logs and resolve any authentication file loading errors before
+proceeding. See
+[PostgreSQL's authentication file documentation](https://www.postgresql.org/docs/current/auth-pg-hba-conf.html).
 
 Then close the two databases every cluster starts with. If another role, such as a monitoring agent,
 connects to `postgres`, grant it `CONNECT` by name.
@@ -84,10 +99,13 @@ logs it:
 \password recall_acme_writer
 ```
 
-The connection limits stop one tenant from taking every connection on the cluster, as long as the
-limits of all tenants together stay below `max_connections` (100 by default, so two tenants with
-these limits). Raise them if you raise `RECALL_POOL_SIZE` (8 by default) or run more than one server
-for the tenant.
+Budget the sum of all tenant role limits against `max_connections` minus both
+`reserved_connections` and `superuser_reserved_connections`. Leave room in that budget for
+administration, monitoring and other clients that use ordinary slots. With 100 total slots and
+the default reserves, ordinary roles can use 97 slots. Two tenants with the limits above can use
+up to 70 slots. Recheck the budget if you increase `RECALL_POOL_SIZE` (8 by default) or run more
+than one server for a tenant. See
+[PostgreSQL's connection settings](https://www.postgresql.org/docs/16/runtime-config-connection.html#RUNTIME-CONFIG-CONNECTION-SETTINGS).
 
 Never grant a tenant role membership in another role, and never reuse a role for two tenants.
 
@@ -113,14 +131,22 @@ GRANT CONNECT ON DATABASE recall_acme TO recall_acme_server, recall_acme_writer;
 
 ## 4. Create the schema and grant the roles
 
-Run the migration as the tenant's owner, then apply the grants the installed version prints. Choose
-the embedder the tenant will use, because it sets the vector dimension.
+Run the migration as the tenant's owner, then apply the grants the installed version prints. The
+embedder sets the schema's vector dimension. Use the same `RECALL_EMBEDDER` and, if you use a
+registered profile, the same `RECALL_EMBED_PROFILE` for migrations, generation commands and the
+tenant's server.
 
 ```bash
 export RECALL_MIGRATION_DSN=postgresql://recall_acme_owner@db.example.com:5432/recall_acme
-recall --embedder fastembed schema apply
-recall schema grants --role recall_acme_server --strict | psql -v ON_ERROR_STOP=1 "$RECALL_MIGRATION_DSN"
-recall schema grants --role recall_acme_writer --controller | psql -v ON_ERROR_STOP=1 "$RECALL_MIGRATION_DSN"
+export RECALL_EMBEDDER=fastembed
+(
+  set -o pipefail
+  recall schema apply &&
+    recall schema grants --role recall_acme_server --strict |
+      psql -v ON_ERROR_STOP=1 "$RECALL_MIGRATION_DSN" &&
+    recall schema grants --role recall_acme_writer --controller |
+      psql -v ON_ERROR_STOP=1 "$RECALL_MIGRATION_DSN"
+)
 ```
 
 ## 5. Check the boundary
@@ -175,26 +201,38 @@ psql "postgresql://recall_globex_server@db.example.com:5432/recall_acme" -c "SEL
 
 ## 6. Run the tenant's own server
 
-One process serves one tenant. Give it that tenant's credentials and nothing that reaches further:
+One process serves one tenant. Set `PGPASSFILE` for the tenant's service account to a password file
+containing only its serving and writer credentials. Add one entry for each role, matching the
+host, port and database in the example. Give only the service account access to the file, with
+mode `0600` on Unix. See [PostgreSQL's password file documentation](https://www.postgresql.org/docs/current/libpq-pgpass.html).
 
 ```bash
 export RECALL_ENV=production
 export RECALL_TENANT=acme
+export RECALL_EMBEDDER=fastembed
 export PGSSLROOTCERT=/etc/recall/db-ca.crt
-export RECALL_SERVING_DSN='postgresql://recall_acme_server:<password>@db.example.com:5432/recall_acme?sslmode=verify-full'
-export RECALL_FACT_WRITE_DSN='postgresql://recall_acme_writer:<password>@db.example.com:5432/recall_acme?sslmode=verify-full'
+export PGPASSFILE=/etc/recall/acme.pgpass
+export RECALL_SERVING_DSN='postgresql://recall_acme_server@db.example.com:5432/recall_acme?sslmode=verify-full'
+export RECALL_FACT_WRITE_DSN='postgresql://recall_acme_writer@db.example.com:5432/recall_acme?sslmode=verify-full'
 ```
 
-Building, calibrating and promoting the corpus works as in
-[FIRST_CALIBRATION.md](FIRST_CALIBRATION.md), and HTTP authentication as in [AUTH.md](AUTH.md), with
-this tenant's credentials. A stolen database credential is contained by the steps above. A stolen
+Follow the [generation lifecycle](GENERATIONS.md#lifecycle) to build and validate the generation
+using this tenant's credentials and the same embedder as its server. For a local manifest in
+production, set `RECALL_LOCAL_ALLOWLIST` to this tenant's corpus root and pass both
+`--manifest-sha256` and `--manifest-size` to `recall generation build`. Use the `file_sha256` and
+`size` values printed by `recall manifest create` or `recall manifest verify`.
+
+In production, publish the generation's certified calibration before promoting it. Configure HTTP
+authentication for this tenant as described in [AUTH.md](AUTH.md).
+
+A stolen database credential is contained by the steps above. A stolen
 **process** gives up everything it can read, so check each of these too:
 
 | Setting or store | Keep it to one tenant |
 |---|---|
 | `RECALL_MIGRATION_DSN`, the superuser's password | Never in a server. Only the migration job holds them. |
 | `RECALL_FACT_WRITE_DSN` | This tenant's writer role. RE-call refuses a fact operation when it names another database than the serving DSN. |
-| `RECALL_OIDC_TENANTS`, `RECALL_AUTH_TOKENS_FILE` | Name this tenant only. |
+| `RECALL_OIDC_TENANTS` | For production HTTP, allow only this tenant in the OIDC configuration. |
 | `RECALL_REDIS_URL` | Its own Redis, or a Redis user limited to its own keys, which start with `RECALL_RATE_LIMIT_KEY_PREFIX`: give each tenant its own prefix. A shared one lets a stolen URL read and replace stored results of other tenants' keyed calls and spend their budgets. |
 | `RECALL_EMBED_CACHE`, `RECALL_INDEX_ROOT`, ledgers and other files | Run each server as its own operating system user or container, with its own paths. |
 | Object storage, secret store, embedding provider key | An identity that reads this tenant's objects and secrets only; a provider key of its own if its usage or logs matter. |
@@ -206,9 +244,9 @@ A migration runs once per tenant database. For each tenant, repeat
 [step 5](#5-check-the-boundary). Upgrade a tenant's database before you start its new server: RE-call
 refuses to serve a schema at another version.
 
-To upgrade pgvector, back up and [restore](#back-up-and-restore) into a new database, which gets the
-installed version. `ALTER EXTENSION vector UPDATE` needs a superuser in a database that the tenant's
-owner has already used.
+To upgrade pgvector, take a final dump and [restore](#back-up-and-restore) into a new database,
+which gets the installed version. `ALTER EXTENSION vector UPDATE` needs a superuser in a database
+that the tenant's owner has already used.
 
 ## Back up and restore
 
@@ -217,8 +255,25 @@ stops with an error rather than leave rows out. Keep PostgreSQL and `pg_dump` on
 release: older ones had defects that let a database's owner run code during a dump
 ([CVE-2024-7348](https://www.postgresql.org/support/security/CVE-2024-7348/)).
 
+For a routine online snapshot, run the `pg_dump` command below on its own. A dump does not include
+writes committed after its snapshot begins.
+
+For a planned replacement, stop the tenant's server, background jobs and all other database
+clients. Disable automatic reconnects and let outstanding transactions finish before the final
+dump. Keep the clients paused until the replacement passes the boundary check and is ready to
+serve. Run this block from the administrator's shell to confirm that the old database has no
+sessions before taking the final dump:
+
 ```bash
-pg_dump --format=custom --file=recall_acme.dump "$ADMIN/recall_acme"
+(
+  if ! sessions=$(psql -XAt -v ON_ERROR_STOP=1 "$ADMIN/postgres" \
+      -c "SELECT count(*) FROM pg_stat_activity WHERE datname = 'recall_acme'") ||
+      [ "$sessions" != 0 ]; then
+    printf '%s\n' 'The session check must report zero before the final dump.' >&2
+    exit 1
+  fi
+  pg_dump --format=custom --file=recall_acme.dump "$ADMIN/recall_acme"
+)
 ```
 
 ⚠️ **The dump does not carry the boundary.** It holds the tenant's tables and their grants. It does
@@ -227,8 +282,16 @@ unless you pass `--create`. Restored into a database made with a plain `CREATE D
 without an error and every other tenant's credential can connect. With `--create`, the revoke runs
 last, after all the data has loaded. So restore into a database made by step 3:
 
-1. If the old database is still there, move it aside:
-   `ALTER DATABASE recall_acme RENAME TO recall_acme_old`. The check reports it until you drop it.
+1. If the old database is still there, keep the tenant's server and other clients stopped.
+   In `psql "$ADMIN/postgres"`, check `pg_database` for the rollback name before closing the original.
+   If `recall_acme_old` is taken, choose an unused rollback name and preserve all existing copies.
+   Use the chosen name wherever these restore steps refer to `recall_acme_old`.
+   Run `ALTER DATABASE recall_acme ALLOW_CONNECTIONS false` to prevent new sessions, then check
+   `pg_stat_activity` from that same connection and wait for every session on `recall_acme` to end.
+   Run `ALTER DATABASE recall_acme RENAME TO recall_acme_old` with the chosen rollback name.
+   If the rename fails, stop the restore. If `recall_acme` still names the original database and
+   it is safe to resume service, have the administrator reenable its connections before restarting
+   clients. Keep any renamed rollback copy closed while you retain it.
 2. On a new cluster, run steps 1 and 2 first.
 3. Run [step 3](#3-create-the-tenants-database), both blocks.
 4. Load the dump as the tenant's owner, never as a superuser. Loading rows runs any function the
@@ -240,6 +303,11 @@ last, after all the data has loaded. So restore into a database made by step 3:
    export RECALL_MIGRATION_DSN=postgresql://recall_acme_owner@db.example.com:5432/recall_acme
    pg_restore --exit-on-error --no-comments --dbname="$RECALL_MIGRATION_DSN" recall_acme.dump
    ```
+
+   If `pg_restore` fails, it can leave a partially loaded database. Keep tenant clients stopped
+   and any `recall_acme_old` rollback copy closed and intact. Have the administrator confirm
+   that `recall_acme` is the incomplete replacement, remove only that database, and repeat steps 3
+   and 4. Continue to step 5 only after `pg_restore` succeeds.
 
 5. Run [step 4](#4-create-the-schema-and-grant-the-roles), then the check in
    [step 5](#5-check-the-boundary), before you start the server.
@@ -257,27 +325,43 @@ ALTER ROLE recall_acme_server RESET ALL;
 ALTER ROLE recall_acme_server IN DATABASE recall_acme RESET ALL;
 ```
 
-Set a new password with `\password recall_acme_server`, then `ALTER ROLE recall_acme_server LOGIN`.
+Repeat the block for `recall_acme_writer`. Keep both roles `NOLOGIN` while you check for sessions
+from `psql "$ADMIN/postgres"`:
+
+```text
+SELECT pid, usename FROM pg_stat_activity
+WHERE usename IN ('recall_acme_server', 'recall_acme_writer');
+```
+
+The termination request can return before the session exits. If rows remain, request termination
+again for the listed sessions and repeat the check. Once it returns no rows, set a new password
+for each role with `\password`. Update both entries in the service account's protected
+`PGPASSFILE`, then restore `LOGIN` for both roles. Before resuming the service, verify that each
+role can open a fresh connection from the service account using its configured DSN and password
+file.
 
 **If it was the owner's credential,** new passwords are not enough. The thief may have left functions,
 triggers, grants and database settings behind, and these work without any password. A function of the
 owner's can even set the owner's new password to one the thief knows, so no tenant role may log in
 until the old database is closed:
 
-1. Run the SQL block above for all three roles, and leave all three `NOLOGIN` until step 3. Do not open
+1. Run the SQL block above for all three roles and add `recall_acme_owner` to the session check.
+   Wait for the check to return no rows and leave all three roles `NOLOGIN` until step 3. Do not open
    the database as a superuser, and do not back it up to restore from.
-2. In `psql "$ADMIN/postgres"`, move the old database aside and close it. If the rename says that other
-   users are accessing the database, a session is still open: end it first.
-
-   ```text
-   ALTER DATABASE recall_acme RENAME TO recall_acme_old;
-   ALTER DATABASE recall_acme_old ALLOW_CONNECTIONS false;
-   ```
-
-3. Set the three new passwords and allow the logins again.
+2. In `psql "$ADMIN/postgres"`, record the original database's `oid` from `pg_database`.
+   Use the first step of [Back up and restore](#back-up-and-restore) to choose an unused rollback name,
+   disable connections, drain sessions and rename the database. In `pg_database`, verify that the
+   recorded `oid` has the chosen name with `datallowconn` set to false and that no database is
+   named `recall_acme`. If any operation or check fails, stop recovery and keep all three roles
+   `NOLOGIN`. Leave connections disabled on the affected database once it is closed.
+3. After those checks pass, set the three new passwords. Update both runtime entries in the service
+   account's `PGPASSFILE` and the owner entry in the migration job's separate password file. Then
+   restore `LOGIN` for all three roles.
 4. Follow [Back up and restore](#back-up-and-restore) from its third step, with a dump from before the
    theft. Without one, run steps 3 to 5 of this guide and index the tenant's sources again.
-5. Drop `recall_acme_old` when you no longer need it as evidence.
+   Verify each runtime role's fresh login from the service account and the owner's fresh login
+   from the migration environment before resuming the service.
+5. Keep the affected database closed under the chosen name while you retain it as evidence.
 
 ## What this does not cover
 
@@ -298,7 +382,7 @@ connections. Connection limits bound only the last of these.
 **What it costs to run:**
 
 - One server process and one connection pool per tenant: 8 connections each by default, plus short
-  separate connections for some operations. PostgreSQL allows 100 in total by default.
+  separate connections for some operations. Use the [connection budget in step 2](#2-create-the-tenants-roles).
 - One migration, one backup and one check per tenant. An empty migrated database took 9.7 MB on disk
   (PostgreSQL 18, pgvector 0.8.7, 2026-12-23).
 - Nothing that needs several tenants in one database: one server for many tenants, and

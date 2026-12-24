@@ -17,8 +17,9 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
@@ -464,14 +465,41 @@ def client_tools() -> tuple[str, str]:
     with as_admin() as conn:
         server = conn.info.server_version // 10000
     if dump and restore:
-        version = subprocess.run([dump, "--version"], capture_output=True, text=True, check=True).stdout
-        found = re.search(r"\) (\d+)", version)
-        if found and int(found.group(1)) >= server:
+        probes = (
+            subprocess.run([tool, "--version"], capture_output=True, text=True, check=False)
+            for tool in (dump, restore)
+        )
+        dump_version, restore_version = (
+            re.search(r"\) (\d+)", probe.stdout) if probe.returncode == 0 else None
+            for probe in probes
+        )
+        if dump_version and restore_version and int(restore_version[1]) >= int(dump_version[1]) >= server:
             return dump, restore
     reason = f"no pg_dump and pg_restore for PostgreSQL {server} on PATH"
     if REQUIRED:
         pytest.fail(reason)
     pytest.skip(reason)
+
+
+def test_client_tools_rejects_restore_older_than_dump(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The selected restore client must read the dump. red_proofs.toml#tenant-restore-client-accepts-older-pg-restore."""
+    versions = {"pg_dump": "17.0", "pg_restore": "17.0"}
+    server = SimpleNamespace(info=SimpleNamespace(server_version=170000))
+
+    def run_version(args: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        tool, flag = args
+        assert flag == "--version"
+        return subprocess.CompletedProcess(args, 0, stdout=f"{tool} (PostgreSQL) {versions[tool]}\n")
+
+    monkeypatch.setattr(sys.modules[__name__], "as_admin", lambda: nullcontext(server))
+    monkeypatch.setattr(sys.modules[__name__], "REQUIRED", False)
+    monkeypatch.setattr(shutil, "which", lambda tool: tool)
+    monkeypatch.setattr(subprocess, "run", run_version)
+
+    assert client_tools() == ("pg_dump", "pg_restore")
+    versions["pg_restore"] = "16.0"
+    with pytest.raises(pytest.skip.Exception):
+        client_tools()
 
 
 def run_client(tool: str, *arguments: str, dsn: str, data: bytes | None = None) -> bytes:
