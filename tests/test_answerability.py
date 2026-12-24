@@ -129,6 +129,7 @@ from recall.cli_commands._shared import EXIT_ABSTAINED
 from recall.evidence import AnswerSlot, EvidencePolicy, EvidenceValidationError, build_evidence_bundle
 from recall.reasoning_expansion import merge_trusted_results
 from recall.reasoning_response import reasoning_response_from_dict
+from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.support import QuerySupport
 from recall.trust_verdicts import NOT_STATED_REASON
 from recall.types import EvidenceCard, TrustedResult
@@ -1037,3 +1038,60 @@ def test_a40_recall_search_applies_gate_mode(opener, monkeypatch, capsys) -> Non
         assert exc.code == EXIT_ABSTAINED, "a search the gate left with no ok hit must exit as an abstention"
     assert len(fake.bodies) == 1, f"{len(fake.bodies)} judge calls"
     assert NOT_STATED_REASON in capsys.readouterr().out, "recall search answered from withheld hits"
+
+
+SOURCE_POLICY = SourceSecurityPolicy((SourceRule("notes"),))
+
+
+@pytest.mark.parametrize("env", [ON, GATE], ids=["annotate", "gate"])
+@pytest.mark.parametrize(
+    "caller", [None, AccessContext("alice", "t")], ids=["unidentified", "no-egress"],
+)
+def test_a41_a_policy_keeps_passages_from_the_judge_without_egress(opener, env, caller) -> None:
+    """A41: with a source policy, a caller who may not send content off the host is answered on the
+    threshold alone: nothing reaches the judge, and the reply says the evidence is not checked.
+    red_proofs.toml#answerability-judge-ignores-caller-egress-bundle and
+    red_proofs.toml#answerability-judge-ignores-caller-egress-gate"""
+    not_stated = '{"stated": false, "confidence": 90}'
+    fake = opener(not_stated, not_stated)
+    search, evidence = _both(["ok", "ok"], env=env, security_policy=SOURCE_POLICY, access_context=caller)
+    assert fake.bodies == [], f"{len(fake.bodies)} judge calls carried passages off the host"
+    for reply in (search, evidence):
+        assert (reply.query_support.status, reply.answer_check) == ("not_checked", "unconfirmed")
+        assert "answerability_judge" not in reply.stage_ms, "the reply times a judge that never ran"
+    assert [hit.verdict for hit in search.hits] == ["ok", "ok"] and evidence.decision == "answer"
+
+
+@pytest.mark.parametrize("env", [ON, GATE], ids=["annotate", "gate"])
+def test_a42_a_policy_lets_a_caller_with_egress_be_judged(opener, env) -> None:
+    """A42: red_proofs.toml#answerability-judge-refuses-every-policy-caller"""
+    fake = opener('{"stated": true, "confidence": 90}', '{"stated": true, "confidence": 90}')
+    caller = AccessContext("alice", "t", egress_allowed=True)
+    search, evidence = _both(["ok", "ok"], env=env, security_policy=SOURCE_POLICY, access_context=caller)
+    assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
+    assert search.query_support.status == evidence.query_support.status == "stated"
+
+
+@pytest.mark.parametrize("env", [ON, GATE], ids=["annotate", "gate"])
+def test_a43_recall_search_asks_the_operator_context_before_judging(opener, monkeypatch, capsys, env) -> None:
+    """A43: with a source policy, `recall search` sends passages to the judge only under
+    `RECALL_EGRESS_ALLOWED=1`. red_proofs.toml#answerability-judge-ignores-cli-egress"""
+    _quiet_environment(monkeypatch)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("RECALL_EGRESS_ALLOWED", raising=False)
+    monkeypatch.setattr(search_cmd, "_make_embedder",
+                        lambda *_a, **_k: test_search_evidence._Embedder())
+    monkeypatch.setattr(search_cmd, "open_legacy_store", lambda *_a, **_k: _CliStore())
+    monkeypatch.setattr(search_cmd, "_cli_trust", lambda *_a, **_k: (None, None))
+    monkeypatch.setattr(search_cmd, "load_source_policy", lambda *_a, **_k: SOURCE_POLICY)
+    monkeypatch.setattr(search_cmd, "_lite_search_environment", lambda *_a, **_k: None)
+    monkeypatch.setattr(search_cmd, "trusted_search",
+                        lambda *_a, **_k: _result(["ok", "ok"]))
+    fake = opener('{"stated": true, "confidence": 90}', '{"stated": true, "confidence": 90}')
+    search_cmd._cmd_search(_cli_args())
+    assert fake.bodies == [], "recall search sent passages off the host without egress permission"
+    assert "query support: stated" not in capsys.readouterr().out
+    monkeypatch.setenv("RECALL_EGRESS_ALLOWED", "1")
+    search_cmd._cmd_search(_cli_args())
+    assert len(fake.bodies) == 1 and "query support: stated" in capsys.readouterr().out

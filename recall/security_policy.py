@@ -614,6 +614,14 @@ def load_source_policy(env: dict[str, str] | None = None) -> SourceSecurityPolic
     )
 
 
+def may_leave_host(policy: SourceSecurityPolicy | None, context: AccessContext | None) -> bool:
+    """Whether text this caller retrieved may be sent to a hosted model.
+
+    With no source policy, the operator's switch for the hosted feature is the permission.
+    """
+    return policy is None or (context is not None and context.egress_allowed)
+
+
 def access_context_from_environment(
     tenant: str, env: dict[str, str] | None = None, *, purpose: str = "retrieval"
 ) -> AccessContext:
@@ -649,6 +657,7 @@ __all__ = [
     "contains_token",
     "credential_value",
     "load_source_policy",
+    "may_leave_host",
     "personal_spans",
     "refuse_foreign_context",
     "source_policy_configured",
