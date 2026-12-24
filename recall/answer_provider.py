@@ -21,6 +21,7 @@ from recall.model_http import (
     NO_REDIRECT_OPENER,
     OPENROUTER_BASE_URL,
     CallRateGate as CallRateGate,
+    client_is_local,
     configure_call_rate as configure_call_rate,
 )
 from recall.provider_metadata import ProviderMetadata
@@ -95,6 +96,10 @@ class OllamaAnswerProvider:
         self._last_metadata = initial_metadata
         self._metadata_local = threading.local()
         self._metadata_local.value = initial_metadata
+
+    @property
+    def is_local(self) -> bool:
+        return client_is_local(self.client)
 
     def __call__(self, system: str, user: str) -> str:
         # Debited before the call, so a refusal costs nothing and is not recorded as latency.

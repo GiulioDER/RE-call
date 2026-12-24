@@ -5,7 +5,9 @@ import math
 import threading
 import time
 from collections import deque
+from ipaddress import ip_address
 from urllib import request
+from urllib.parse import urlparse
 
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -127,6 +129,16 @@ def parse_call_rate(variable: str, raw: str, default: float) -> float | None:
 def configure_call_rate(gate: CallRateGate, raw: str, default: float, *, fixed: bool = False) -> None:
     """Set `gate` from its variable's raw value."""
     gate.configure(parse_call_rate(gate.variable, raw, default), fixed=fixed)
+
+
+def client_is_local(client: object) -> bool:
+    """Whether a model client's address is this host. An address it does not expose is not."""
+    url = getattr(client, "endpoint", None) or getattr(client, "base_url", None) or ""
+    host = urlparse(str(url)).hostname or ""
+    try:
+        return host == "localhost" or ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class _NoRedirect(request.HTTPRedirectHandler):

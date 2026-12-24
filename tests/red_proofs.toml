@@ -19881,6 +19881,23 @@ tests = ["tests/test_ops_health.py::test_in_flight_readiness_does_not_publish_ac
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-answer-ignores-caller-egress"
+label = "reasoning sends evidence to a hosted answer model for a caller without egress"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "allowed_answer = caller_provider(answer_provider, security_policy, access_context)"
+replace = "allowed_answer = answer_provider"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[openrouter-unidentified]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[openrouter-no-egress]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[openai-unidentified]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[openai-no-egress]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[remote-ollama-unidentified]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[remote-ollama-no-egress]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
 id = "reasoning-answer-normalization-unreported"
 label = "a reasoning answer whose citations were normalized reports them as unchanged"
 target = "recall/reasoning.py"
@@ -19889,6 +19906,33 @@ find = "    return envelope, envelope.citations != raw.citations, grounded\n"
 replace = "    return envelope, False, grounded\n"
 tests = ["tests/test_reasoning_exit_table.py::test_each_reasoning_exit_carries_its_own_fields[citations normalized]"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-answer-refuses-a-local-model"
+label = "an answer model on this host is treated as hosted"
+target = "recall/answer_provider.py"
+symbol = "OllamaAnswerProvider.is_local"
+find = "return client_is_local(self.client)"
+replace = "return False"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[ollama-ipv4]",
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[ollama-localhost]",
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[openai-ipv6]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "reasoning-answer-refuses-every-hosted-model"
+label = "no caller reaches a hosted answer model"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "allowed_answer = caller_provider(answer_provider, security_policy, access_context)"
+replace = "allowed_answer = None"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_permitted_caller_reaches_the_hosted_answer_model[no-policy]",
+    "tests/test_reasoning_egress.py::test_a_permitted_caller_reaches_the_hosted_answer_model[egress]",
+]
+recorded = "2026-12-24"
 
 [[proof]]
 id = "reasoning-audit-reads-three-generations"
@@ -20375,6 +20419,33 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "reasoning-expansion-ignores-caller-egress"
+label = "query expansion sends evidence to a hosted model for a caller without egress"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "if expand_retrieval else None, security_policy, access_context"
+replace = "if expand_retrieval else None, None, None"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_expansion_model[unidentified]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_expansion_model[no-egress]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "reasoning-expansion-refuses-every-model"
+label = "query expansion never calls its model"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "resolve_expansion_provider() if expand_retrieval else None, security_policy, access_context"
+replace = "None, security_policy, access_context"
+tests = [
+    "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[no-policy]",
+    "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[egress]",
+    "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[local-model]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
 id = "reasoning-graph-cycle-diagnostic-from-canonical-rotation"
 label = "a cycle diagnostic is built from the walk's view of the cycle, so its id, edge order and message depend on where the walk entered it"
 target = "recall/reasoning_graph.py"
@@ -20449,6 +20520,32 @@ find = "        chunk_reader=partial(_policy_graph_chunks, store, security_polic
 replace = "        chunk_reader=tuple,\n"
 tests = ["tests/test_mcp_graph_projection_cache.py::test_reasoning_projection_reads_the_authorized_corpus"]
 recorded = "2026-12-17"
+
+[[proof]]
+id = "reasoning-proof-ignores-caller-egress"
+label = "evidence proof sends evidence to a hosted model for a caller without egress"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_proof_response"
+find = "provider = caller_provider(configured, state.get(\"source_security_policy\"), access_context)"
+replace = "provider = configured"
+tests = [
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[unidentified]",
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[no-egress]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "reasoning-proof-refuses-every-caller"
+label = "evidence proof never calls its model"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_proof_response"
+find = "provider = caller_provider(configured, state.get(\"source_security_policy\"), access_context)"
+replace = "provider = None"
+tests = [
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[egress]",
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[no-policy]",
+]
+recorded = "2026-12-24"
 
 [[proof]]
 id = "reasoning-proposal-stop-drops-failures"

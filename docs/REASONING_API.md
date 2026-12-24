@@ -74,9 +74,14 @@ Provider ports:
    `RECALL_REASONING_ANSWER_PROVIDER` selects (ollama by default, openrouter for a hosted
    endpoint) when `RECALL_REASONING_ANSWER_ENABLED=1`,
    and passes nothing otherwise, so the tool abstains with `refusal_reason="no_answer_provider"`
-   exactly as before. `recall_reasoning_audit` never supplies one: it reports what the
+   exactly as before. With a source policy, a hosted model is not called for a caller not allowed
+   egress: the run abstains with `refusal_reason="egress_not_allowed"` and keeps its evidence. A
+   model whose base URL is `localhost` or a loopback address is on this host and needs no egress;
+   a provider object of your own counts as hosted unless its `is_local` is `True`.
+   `recall_reasoning_audit` never supplies one: it reports what the
    deterministic layer refuses and must not spend a model call to do it.
-5. `expansion_provider`: optional, returns bounded untrusted retrieval proposals.
+5. `expansion_provider`: optional, returns bounded untrusted retrieval proposals. The egress rule of
+   `answer_provider` applies; a withheld provider leaves only the depth pass.
 6. `expansion_retriever`: optional, executes proposals and must preserve tenant, generation, trust,
    and calibration binding.
 7. `graph_expansion_provider`: required when `policy.graph_expansion` is `one_hop`; without it the

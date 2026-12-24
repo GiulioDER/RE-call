@@ -13,7 +13,7 @@ import time
 from typing import Any, Literal, Protocol
 from urllib.parse import urlparse
 
-from recall.model_http import CallRateGate, configure_call_rate
+from recall.model_http import CallRateGate, client_is_local, configure_call_rate
 from recall.errors import RecallError
 from recall.provider_metadata import ProviderMetadata
 from recall.reasoning_proposals import ProviderFailure
@@ -181,6 +181,10 @@ class OpenAIExpansionProvider:
             model_revision=revision,
             prompt_digest=EXPANSION_PROMPT_DIGEST,
         )
+
+    @property
+    def is_local(self) -> bool:
+        return client_is_local(self.client)
 
     def __call__(self, request: ExpansionRequest) -> ExpansionReport:
         user = json.dumps(

@@ -292,6 +292,15 @@ egress: the `egress_allowed` claim over MCP, which stdio callers lack, or `RECAL
 for `recall search`. Any other caller is answered on the calibrated threshold alone, in `gate` mode
 too, and the reply reports `query_support` as `not_checked`.
 
+The opt-in models of `recall_reasoning_query` follow the same rule: the answer provider
+(`RECALL_REASONING_ANSWER_ENABLED=1`), query expansion (`RECALL_REASONING_EXPANSION=1`) and evidence
+proof (`RECALL_REASONING_PROOF_ENABLED=1`) each send the query and retrieved passages to the
+configured endpoint. With a source policy, a caller not allowed egress reaches only a model whose
+base URL is `localhost` or a loopback address; any other address, a private network one included,
+counts as leaving the host. RE-call cannot see where a local proxy or tunnel forwards to. When the
+model is withheld, the answer and the proof report `egress_not_allowed`, and expansion makes no model
+call. `recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
+
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with
 chunk text. This is the default. The MCP server's lifespan (`recall_mcp/server_lifespan.py`) now accepts the same

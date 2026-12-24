@@ -67,6 +67,7 @@ from recall.reasoning_proposals import (
 from recall.security_policy import (
     AccessContext,
     SourceSecurityPolicy,
+    caller_provider,
 )
 from recall.source_conditioning import SourceConditioningArtifactError, source_conditioning_mode
 from recall.store import PgVectorStore
@@ -829,7 +830,10 @@ def _execute_reasoning_query(
         graph_expansion=graph_expansion,
         generation=generation,
     )
-    expansion_provider = resolve_expansion_provider() if expand_retrieval else None
+    expansion_provider = caller_provider(
+        resolve_expansion_provider() if expand_retrieval else None, security_policy, access_context
+    )
+    allowed_answer = caller_provider(answer_provider, security_policy, access_context)
     request = ReasoningRequest(
         query=query,
         tenant_id=store.tenant,
@@ -841,7 +845,8 @@ def _execute_reasoning_query(
             expansion_provider=expansion_provider,
             expansion_retriever=providers.expansion_retriever,
             graph_expansion_provider=providers.graph_expansion_provider,
-            answer_provider=answer_provider,
+            answer_provider=allowed_answer,
+            answer_withheld=answer_provider is not None and allowed_answer is None,
         ),
         policy=reasoning_policy,
         budget=budget,

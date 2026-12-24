@@ -8,7 +8,7 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Literal, TypeVar, get_args
 
 from recall._env import strict_bool
 from recall.source_scope import Scope, _normalize_path
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from recall.types import Chunk
 
 Classification = Literal["public", "internal", "confidential", "restricted"]
+_Provider = TypeVar("_Provider")
 
 
 @dataclass(frozen=True)
@@ -622,6 +623,17 @@ def may_leave_host(policy: SourceSecurityPolicy | None, context: AccessContext |
     return policy is None or (context is not None and context.egress_allowed)
 
 
+def caller_provider(
+    provider: _Provider | None, policy: SourceSecurityPolicy | None, context: AccessContext | None
+) -> _Provider | None:
+    """The model that may read this caller's text: one on this host, or any with egress.
+
+    A provider that does not declare `is_local` counts as hosted.
+    """
+    local = getattr(provider, "is_local", False) is True
+    return provider if local or may_leave_host(policy, context) else None
+
+
 def access_context_from_environment(
     tenant: str, env: dict[str, str] | None = None, *, purpose: str = "retrieval"
 ) -> AccessContext:
@@ -654,6 +666,7 @@ __all__ = [
     "SourceSecurityPolicy",
     "access_context_from_environment",
     "contains_credential",
+    "caller_provider",
     "contains_token",
     "credential_value",
     "load_source_policy",
