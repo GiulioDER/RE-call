@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.19.1"
+__version__ = "0.19.2"
 
 #: Derived from ``__version__`` so the comparable form cannot drift from the published version.
 _major, _minor, _patch = (int(part) for part in __version__.split("."))

@@ -208,12 +208,12 @@ def test_the_constructor_is_wired_to_the_guard(monkeypatch: pytest.MonkeyPatch) 
     the DEFAULT model unregistered, which drives the derived branch through the real constructor
     without a 1.3 GB download.
     """
-    import recall.embedding_registry as registry
+    import recall.embedding_profiles as profiles
 
     default = FastEmbedEmbedder()
     assert embedding_profile_id(default) == "bge-small-symmetric-v1"
 
-    monkeypatch.setattr(registry, "find_registered_profile", lambda profile_id: None)
+    monkeypatch.setattr(profiles, "find_profile_spec", lambda profile_id: None)
     derived = FastEmbedEmbedder()
     resolved = embedding_profile_id(derived)
     assert resolved != "bge-small-symmetric-v1"

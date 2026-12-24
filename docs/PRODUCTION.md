@@ -178,6 +178,22 @@ for the Python `3.11.5` minimum, changes to accepted CLI flags, and FastEmbed li
 when the runtime dependencies move. Use the same version to retry a Lite erasure across the
 [`0.16.1` upgrade](../CHANGELOG.md#0161-2026-11-23).
 
+### Upgrade to 0.19.2
+
+If you already run 0.19.1 or 0.19.0, upgrade the package in the serving environment and restart the
+MCP server and its clients. The patch adds no database migration and needs no re-index.
+
+- **Published credentials.** A `RECALL_FACT_WRITE_DSN` or a dashboard `--db-dsn-file` that points
+  `recall:recall` at a non-local host is refused before connecting. While the fact writer is refused,
+  a forget stops with nothing deleted. Set a real password before upgrading.
+- **Connection services.** `recall dashboard` refuses a DSN file that names a connection service
+  unless it can check the credentials.
+- **Imports.** Code that imported an internal module by its old path must import it from the module
+  that defines it.
+
+See the [0.19.2 release notes](../CHANGELOG.md#0192-2026-12-24) for the exceptions and the list of
+modules.
+
 ### Upgrade to 0.19.1
 
 If you already run 0.19.0, upgrade the package in the serving environment and restart the MCP server

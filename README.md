@@ -10,14 +10,14 @@ Save a project decision and find it with its source in a fresh Claude Code, Code
 
 [Memory for AI agents](https://re-call.dev/why.html) · [Local SQLite quickstart](#quickstart) · [Latest release](https://github.com/GiulioDER/RE-call/releases/latest)
 
-RE-call 0.19.1 lets erasure operators check whether an exact source is remembered, erased, or unknown.
-Strict Lite MCP searches also wait for a current index before serving evidence. See the [release
-notes](CHANGELOG.md#0191-2026-12-20).
+RE-call 0.19.2 makes the agent hooks quote notes as data to check, not instructions to follow, and
+fixes setup on Windows for projects Claude Code had not opened before. See the [release
+notes](CHANGELOG.md#0192-2026-12-24).
 
 ## Quickstart
 
 ```bash
-python -m pip install "recall-rag[fastembed,mcp]>=0.19.1"
+python -m pip install "recall-rag[fastembed,mcp]>=0.19.2"
 recall setup --lite --memory ./notes
 ```
 
