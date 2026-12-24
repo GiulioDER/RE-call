@@ -11669,6 +11669,16 @@ tests = ["tests/test_graph_function_branches.py::test_a_queued_claim_against_a_s
 recorded = "2026-12-10"
 
 [[proof]]
+id = "graph-branches-reference-to-unreadable-memo"
+label = "a reference to a memo that is listed but cannot be read is drawn"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "        if target in nodes:\n"
+replace = "        if target in known:\n"
+tests = ["tests/test_graph_function_branches.py::test_a_reference_to_a_memo_that_cannot_be_read_draws_nothing"]
+recorded = "2026-12-24"
+
+[[proof]]
 id = "graph-compile-dry-run-skips-embedder"
 label = "graph dry run constructs the embedder before estimating"
 target = "recall/cli_commands/graph_cmd.py"

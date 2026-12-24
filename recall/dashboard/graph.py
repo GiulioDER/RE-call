@@ -180,7 +180,7 @@ def _memo_references(
 
 
 def _read_memos(root: Path, now: datetime, edges: _Edges) -> dict[str, dict[str, Any]]:
-    """A node for every readable memo under `root`, drawing what each one names into `edges`."""
+    """A node for every readable memo under `root`, drawing the readable memos each one names into `edges`."""
     files = memo_files(root)
     # Stand-ins for names that are not UTF-8, as the editor uses: a raw surrogate breaks the page encode.
     names = [encodable_name(path.relative_to(root).as_posix()) for path in files]
@@ -194,6 +194,7 @@ def _read_memos(root: Path, now: datetime, edges: _Edges) -> dict[str, dict[str,
 
     known = frozenset(names)
     nodes: dict[str, dict[str, Any]] = {}
+    references: list[tuple[str, str, str]] = []
     for path, name in zip(files, names, strict=True):
         try:
             text = path.read_text(encoding="utf-8-sig", errors="replace")
@@ -202,8 +203,10 @@ def _read_memos(root: Path, now: datetime, edges: _Edges) -> dict[str, dict[str,
             continue  # unreadable or gone since the listing: one such file must not break every page
         meta = parse_document(text).meta
         nodes[name] = _memo_node(name, text, meta, stem=path.stem, born=born, now=now)
-        for target, kind in _memo_references(root, path, text, meta, known, resolve):
-            edges.add(name, target, kind)
+        references += ((name, target, kind) for target, kind in _memo_references(root, path, text, meta, known, resolve))
+    for source, target, kind in references:
+        if target in nodes:
+            edges.add(source, target, kind)
     return nodes
 
 
