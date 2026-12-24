@@ -25511,6 +25511,32 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "serving-grants-chunks-read-only"
+label = "the serving role is granted no writes on the chunk table"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = '''f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {role};",'''
+replace = '''f"GRANT SELECT ON {table} TO {role};",'''
+tests = [
+    "tests/test_tenant_databases.py::test_each_tenants_server_reads_and_writes_its_own_records",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "serving-grants-name-public"
+label = "the serving grants name PUBLIC, so any role that can connect reads the tables"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = "role, table = _quoted_grantee(role), _chunk_table(table)"
+replace = '''role, table = "PUBLIC", _chunk_table(table)'''
+tests = [
+    "tests/test_tenant_databases.py::test_a_reopened_database_is_reported_and_its_rows_stay_closed",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "serving-grants-table-identifier"
 label = "serving_grants emits the table as typed instead of folding it with _chunk_table"
 target = "recall/schema.py"
@@ -27951,6 +27977,77 @@ expect = "did-not-raise"
 recorded = "2026-12-06"
 
 [[proof]]
+id = "tenant-attack-names-no-victim"
+label = "the shared attack leaves the session tenant unset, so it would find nothing anywhere"
+target = "tests/test_tenant_databases.py"
+symbol = "plunder"
+find = '''(victim,))
+            tables = conn.execute('''
+replace = '''("",))
+            tables = conn.execute('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_same_attack_reads_the_other_tenant_in_the_shared_setup",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-boundary-check-hides-other-superusers"
+label = "the guide's second check lists only roles that can log in, so a superuser role behind another is hidden"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("AND (rolsuper", "AND rolcanlogin AND (rolsuper").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_check_lists_other_roles_that_reach_a_tenant",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-boundary-check-ignores-bypassrls"
+label = "the guide's check does not look at BYPASSRLS"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("rolsuper OR rolbypassrls", "rolsuper").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_check_reports_a_role_that_reaches_further[bypassrls]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-cluster-step-leaves-databases-open"
+label = "the guide's cluster step revokes nothing"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("REVOKE CONNECT, TEMPORARY", "-- ").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_cluster_step_closes_the_two_starting_databases",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-database-setup-skips-the-revoke"
+label = "the guide's database step leaves PUBLIC able to connect"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("REVOKE ALL ON DATABASE", "-- ").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_a_stolen_credential_reads_no_other_tenant[server]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_reads_no_other_tenant[writer]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_reads_no_other_tenant[owner]",
+    "tests/test_tenant_databases.py::test_setup_never_opens_the_database_to_another_tenant",
+    "tests/test_tenant_databases.py::test_the_boundary_holds_after_a_migration",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "tenant-erase-with-an-empty-plan-keeps-receipts-lite"
 label = "a tenant erase with nothing to redact stops before the receipts in a lite file"
 target = "recall/fact_redaction.py"
@@ -27961,6 +28058,103 @@ tests = [
     "tests/test_fact_erase_receipts.py::test_a_tenant_erase_with_nothing_to_redact_deletes_the_receipts[lite]",
 ]
 recorded = "2026-12-18"
+
+[[proof]]
+id = "tenant-final-dump-leaves-clients-able-to-connect"
+label = "the final tenant dump leaves the database open to clients"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return command.replace("CONNECTION LIMIT 0", "CONNECTION LIMIT -1")'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_runs_with_the_tenant_database_closed_to_clients"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "tenant-final-dump-leaves-the-file-readable"
+label = "the final tenant dump is written readable by other accounts"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return command.replace("umask 077", "umask 022")'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_file_is_readable_by_its_owner_only"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "tenant-final-dump-skips-drain-check"
+label = "the final tenant dump starts without checking that sessions have drained"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return next(line.strip() for line in command.splitlines() if line.strip().startswith("pg_dump "))'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_runs_only_after_tenant_sessions_are_gone"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-restore-client-accepts-older-pg-restore"
+label = "the restore prerequisite accepts an older pg_restore than pg_dump"
+target = "tests/test_tenant_databases.py"
+symbol = "client_tools"
+find = '''        probes = (
+            subprocess.run([tool, "--version"], capture_output=True, text=True, check=False)
+            for tool in (dump, restore)
+        )
+        dump_version, restore_version = (
+            re.search(r"\) (\d+)", probe.stdout) if probe.returncode == 0 else None
+            for probe in probes
+        )
+        if dump_version and restore_version and int(restore_version[1]) >= int(dump_version[1]) >= server:'''
+replace = '''        version = subprocess.run([dump, "--version"], capture_output=True, text=True, check=True).stdout
+        found = re.search(r"\) (\d+)", version)
+        if found and int(found.group(1)) >= server:'''
+tests = [
+    "tests/test_tenant_databases.py::test_client_tools_rejects_restore_older_than_dump",
+]
+db = true
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-restore-runs-as-superuser"
+label = "the guide restores a tenant's dump as a superuser, which runs the owner's planted code"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_restore"
+find = '''backup = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''backup = GUIDE.read_text(encoding="utf-8").replace('--dbname="$RECALL_MIGRATION_DSN"', '--dbname="$ADMIN/recall_acme"').split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_restore_login_gives_planted_code_no_power",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-roles-created-as-superusers"
+label = "the guide creates the tenant roles as superusers"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("NOSUPERUSER", "SUPERUSER").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_a_stolen_credential_cannot_become_another_role[server]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_cannot_become_another_role[writer]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_cannot_become_another_role[owner]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-theft-steps-keep-planted-defaults"
+label = "the guide's theft steps do not reset the role's session defaults"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("RESET ALL", "RESET work_mem").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[server]",
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[writer]",
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[owner]",
+]
+db = true
+recorded = "2026-12-23"
 
 [[proof]]
 id = "textless-batch-size-current-state"
