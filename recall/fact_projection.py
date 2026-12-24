@@ -497,6 +497,86 @@ def windowed_successors(events: Sequence[FactEvent]) -> frozenset[str]:
     return frozenset(read | stand_ins)
 
 
+@dataclass(frozen=True)
+class _SuccessorClaims:
+    """Every successor of a history as a claim, its place in `_assertions_and_successors`' order.
+
+    A withdrawn assertion contributes no window of its own, but passes on the windows
+    hiding it. An unpaired receipt for an erased assertion inherits through its holder too.
+    Claims are indexed by that logical child so all aliases enter and publish together; no dense
+    assertion/successor fallback is needed when a history contains withdrawals.
+    """
+
+    by_fact: Mapping[str, Sequence[FactEvent]]  # each fact's applied assertions
+    children: Sequence[FactEvent | None]  # the assertion each claim inherits through
+    own_windows: Sequence[tuple[Interval, ...]]
+    by_child: Mapping[str, Sequence[int]]
+    by_event: Mapping[str, int]
+    targets: Sequence[Mapping[str, int]]  # the facts each claim names, with their place in it
+    indexes: Mapping[str, _FactSuccessorIndex]
+
+    @classmethod
+    def of(cls, events: Sequence[FactEvent]) -> _SuccessorClaims:
+        withdrawn = withdrawn_event_ids(events)
+        by_fact, successors = _assertions_and_successors(events)
+        events_by_id = {event.event_id: event for event in events}
+        children: list[FactEvent | None] = []
+        own_windows: list[tuple[Interval, ...]] = []
+        by_child: dict[str, list[int]] = {}
+        claims: dict[str, list[int]] = {}
+        targets: list[dict[str, int]] = []
+        for claim, (successor, window) in enumerate(successors):
+            holder = _withdrawn_for(successor, withdrawn)
+            child = successor if successor.event_type == "asserted" else events_by_id.get(holder or "")
+            children.append(child)
+            own_windows.append((_span(window),) if holder is None else ())
+            if child is not None:
+                by_child.setdefault(child.event_id, []).append(claim)
+            positions: dict[str, int] = {}
+            for position, fact_id in enumerate(successor.supersedes_fact_ids):
+                if fact_id not in positions:
+                    positions[fact_id] = position
+                    claims.setdefault(fact_id, []).append(claim)
+            targets.append(positions)
+        indexes = {
+            fact_id: _FactSuccessorIndex(group, successors, children, own_windows)
+            for fact_id, group in claims.items()
+            if fact_id in by_fact
+        }
+        by_event = {event.event_id: claim for claim, (event, _window) in enumerate(successors)}
+        return cls(by_fact, children, own_windows, by_child, by_event, targets, indexes)
+
+    def roots(self) -> list[FactEvent]:
+        """The assertions with a successor, by the first pair each is eligible in: the successor's
+        position, the target's position within it, then the assertion's within its fact's."""
+        roots: list[tuple[int, int, int, FactEvent]] = []
+        for fact_id, assertions in self.by_fact.items():
+            index = self.indexes.get(fact_id)
+            if index is None:
+                continue
+            for position, assertion in enumerate(assertions):
+                first_eligible = index.first_claim(
+                    _as_utc(assertion.created_at), self.by_event.get(assertion.event_id)
+                )
+                if first_eligible is not None:
+                    roots.append((first_eligible, self.targets[first_eligible][fact_id], position, assertion))
+        return [root for *_order, root in sorted(roots, key=lambda item: item[:3])]
+
+    def enter(self, event: FactEvent) -> None:
+        for claim in self.by_child.get(event.event_id, ()):
+            for fact_id in self.targets[claim]:
+                if fact_id in self.indexes:
+                    self.indexes[fact_id].enter(claim)
+
+    def publish(self, event: FactEvent, hidden: tuple[Interval, ...]) -> None:
+        """Pass what hides `event` on to the facts it supersedes, with its own window."""
+        for claim in self.by_child.get(event.event_id, ()):
+            impact = _merge((*self.own_windows[claim], *hidden))
+            for fact_id in self.targets[claim]:
+                if fact_id in self.indexes:
+                    self.indexes[fact_id].publish(claim, impact)
+
+
 def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
     """The successors of every assertion in events, in original ledger traversal order.
 
@@ -509,86 +589,29 @@ def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
     unions, navigation, updates and queries take logarithmic work per recorded claim; disjoint
     interval output can itself grow. A legacy tie never selects a dense fallback.
     """
-    withdrawn = withdrawn_event_ids(events)
-    by_fact, successors = _assertions_and_successors(events)
-
-    # A withdrawn assertion contributes no window of its own, but passes on the windows
-    # hiding it. An unpaired receipt for an erased assertion inherits through its holder too.
-    # Index claims by that logical child so all aliases enter and publish together; no dense
-    # assertion/successor fallback is needed when a history contains withdrawals.
-    events_by_id = {event.event_id: event for event in events}
-    children: list[FactEvent | None] = []
-    own_windows: list[tuple[Interval, ...]] = []
-    claims_by_child: dict[str, list[int]] = {}
-    for claim, (successor, window) in enumerate(successors):
-        holder = _withdrawn_for(successor, withdrawn)
-        child = successor if successor.event_type == "asserted" else events_by_id.get(holder or "")
-        children.append(child)
-        own_windows.append((_span(window),) if holder is None else ())
-        if child is not None:
-            claims_by_child.setdefault(child.event_id, []).append(claim)
-
-    claims: dict[str, list[int]] = {}
-    target_positions: list[dict[str, int]] = []
-    successor_by_event = {event.event_id: claim for claim, (event, _window) in enumerate(successors)}
-    for claim, (successor, _window) in enumerate(successors):
-        positions: dict[str, int] = {}
-        for position, fact_id in enumerate(successor.supersedes_fact_ids):
-            if fact_id not in positions:
-                positions[fact_id] = position
-                claims.setdefault(fact_id, []).append(claim)
-        target_positions.append(positions)
-    indexes = {
-        fact_id: _FactSuccessorIndex(group, successors, children, own_windows)
-        for fact_id, group in claims.items()
-        if fact_id in by_fact
-    }
-    # The old nested loop inserted a root at its first eligible pair: successor position,
-    # target position within that successor, then assertion position in that fact's bucket.
-    roots: list[tuple[int, int, int, FactEvent]] = []
-    for fact_id, assertions in by_fact.items():
-        index = indexes.get(fact_id)
-        if index is None:
-            continue
-        for position, assertion in enumerate(assertions):
-            first_eligible = index.first_claim(
-                _as_utc(assertion.created_at), successor_by_event.get(assertion.event_id)
-            )
-            if first_eligible is not None:
-                roots.append((first_eligible, target_positions[first_eligible][fact_id], position, assertion))
-
-    def enter(event: FactEvent) -> None:
-        for claim in claims_by_child.get(event.event_id, ()):
-            for fact_id in target_positions[claim]:
-                if fact_id in indexes:
-                    indexes[fact_id].enter(claim)
-
+    claims = _SuccessorClaims.of(events)
     resolved: dict[str, tuple[Interval, ...]] = {}
-    for _claim, _target_position, _assertion_position, root in sorted(roots, key=lambda item: item[:3]):
+    for root in claims.roots():
         if root.event_id in resolved:
             continue
         stack = [root]
-        enter(root)
+        claims.enter(root)
         while stack:
             event = stack[-1]
-            index = indexes.get(event.fact_id) if event.fact_id is not None else None
+            index = claims.indexes.get(event.fact_id) if event.fact_id is not None else None
             written = _as_utc(event.created_at)
             next_claim = index.next_assertion(written) if index is not None else None
             if next_claim is not None:
-                next_event = children[next_claim]
+                next_event = claims.children[next_claim]
                 assert next_event is not None  # only claims with a child are navigable
-                enter(next_event)
+                claims.enter(next_event)
                 stack.append(next_event)
                 continue
-            own = successor_by_event.get(event.event_id)
+            own = claims.by_event.get(event.event_id)
             hidden = index.hidden(written, own) if index is not None else ()
             resolved[event.event_id] = hidden
             stack.pop()
-            for claim in claims_by_child.get(event.event_id, ()):
-                impact = _merge((*own_windows[claim], *hidden))
-                for fact_id in target_positions[claim]:
-                    if fact_id in indexes:
-                        indexes[fact_id].publish(claim, impact)
+            claims.publish(event, hidden)
     return FactSupersession(resolved)
 
 
@@ -715,39 +738,44 @@ def _surviving(events: Sequence[FactEvent], gone: Callable[[EvidenceCard], bool]
     ]
 
 
-def _episode_survives(
-    events: Sequence[FactEvent], statements: Collection[tuple[str, int]], surviving: Sequence[int]
-) -> set[tuple[str, int]]:
-    """The ones of `statements`, each a fact and the place of an assertion of it, that share an
-    episode with one of the `surviving` places.
+#: The questions a walk over the history answers, by the later place of each: the earlier place, and
+#: the statement (a fact and a place) that is kept when the earlier was still in force there.
+_Questions = dict[int, list[tuple[int, tuple[str, int]]]]
 
-    Two statements share one when the earlier was still in force as the later was recorded, read
-    from the history before the later, so withdrawals plan the same in any order. An episode is an
-    unbroken run, so the nearest surviving statement on each side decides, and mostly the next
-    successor of the earlier one answers alone (`settled`). For the rest, a successor hides a fact's
-    first n applications, withdrawn or not: one walk finds each n (`reach`), and a second answers while
-    it adds and removes the successors' windows, clipped to the fact's own. An answer merges only the
-    unions it needs that no earlier one left up to date, each as long as its disjoint windows.
-    """
-    owner: dict[str, int] = {}  # each assertion's application: itself, or the one a DUPLICATE repeats
-    latest: dict[str, int] = {}
-    replaced: defaultdict[str, list[int]] = defaultdict(list)  # where a fact is superseded by name
-    ended: dict[str, int] = {}  # where an assertion is withdrawn
-    for at, event in enumerate(events):
-        if event.event_type == "asserted":
-            if asserts_fact(event):
-                latest[str(event.fact_id)] = at
-            owner[event.event_id] = latest.get(str(event.fact_id), at)
-        elif event.event_type == "withdrawn":
-            ended[event.request_id.removeprefix(WITHDRAWAL_REQUEST_PREFIX)] = at
-        if event.event_type in ("asserted", "superseded"):
-            for name in event.supersedes_fact_ids:
-                replaced[name].append(at)
 
-    def settled(fact_id: str, first: int, last: int) -> bool | None:
+@dataclass(frozen=True)
+class _StatementHistory:
+    """The application each statement stands on, and where facts are replaced and assertions withdrawn."""
+
+    events: Sequence[FactEvent]
+    owner: Mapping[str, int]  # each assertion's application: itself, or the one a DUPLICATE repeats
+    replaced: Mapping[str, Sequence[int]]  # where a fact is superseded by name
+    ended: Mapping[str, int]  # where an assertion is withdrawn
+
+    @classmethod
+    def of(cls, events: Sequence[FactEvent]) -> _StatementHistory:
+        owner: dict[str, int] = {}
+        latest: dict[str, int] = {}
+        replaced: dict[str, list[int]] = {}
+        ended: dict[str, int] = {}
+        for at, event in enumerate(events):
+            if event.event_type == "asserted":
+                if asserts_fact(event):
+                    latest[str(event.fact_id)] = at
+                owner[event.event_id] = latest.get(str(event.fact_id), at)
+            elif event.event_type == "withdrawn":
+                ended[event.request_id.removeprefix(WITHDRAWAL_REQUEST_PREFIX)] = at
+            if event.event_type in ("asserted", "superseded"):
+                for name in event.supersedes_fact_ids:
+                    replaced.setdefault(name, []).append(at)
+        return cls(events, owner, replaced, ended)
+
+    def settled(self, fact_id: str, first: int, last: int) -> bool | None:
         """Whether the statement at `first` was in force as `last` was recorded, when nothing had
         replaced it or the next value had, at every instant and still; None when it takes the walk."""
-        event, later, begun = events[first], replaced[fact_id], owner[events[first].event_id]
+        events, ended = self.events, self.ended
+        event, later = events[first], self.replaced.get(fact_id, ())
+        begun = self.owner[event.event_id]
         following = bisect_right(later, begun)
         hidden: tuple[Interval, ...] = ()
         if following < len(later) and later[following] < last:
@@ -759,31 +787,40 @@ def _episode_survives(
             return False
         return None if hidden else True
 
+
+def _settled_statements(
+    history: _StatementHistory, statements: Collection[tuple[str, int]], surviving: Sequence[int]
+) -> tuple[set[tuple[str, int]], _Questions]:
+    """The `statements` that a nearest `surviving` one keeps without a walk, and the questions left."""
     remaining: dict[str, list[int]] = {}
     for place in surviving:
-        remaining.setdefault(str(events[place].fact_id), []).append(place)
-    asked: dict[int, list[tuple[int, tuple[str, int]]]] = {}
-    successors: dict[str, list[tuple[int, int, Interval]]] = {}
+        remaining.setdefault(str(history.events[place].fact_id), []).append(place)
+    asked: _Questions = {}
     kept: set[tuple[str, int]] = set()
     for fact_id, place in statements:
         others = remaining.get(fact_id, [])
         at = bisect_left(others, place)
         pairs = [(min(place, other), max(place, other)) for other in others[max(at - 1, 0) : at + 1]]
-        answers = [settled(fact_id, first, last) for first, last in pairs]
+        answers = [history.settled(fact_id, first, last) for first, last in pairs]
         if True in answers:
             kept.add((fact_id, place))
             continue
         for (first, last), answer in zip(pairs, answers, strict=True):
             if answer is None:
                 asked.setdefault(last, []).append((first, (fact_id, place)))
-                successors[fact_id] = []
-    if not asked:
-        return kept
-    held = {
-        fact_id: _span(fact_window(fact))
-        for first, (fact_id, _place) in (pair for pairs in asked.values() for pair in pairs)
-        if (fact := events[first].fact) is not None
-    }
+    return kept, asked
+
+
+def _hiding_successors(
+    events: Sequence[FactEvent], facts: Iterable[str], held: Mapping[str, Interval]
+) -> tuple[dict[str, list[tuple[int, int, Interval]]], dict[int, int]]:
+    """The successors of each of `facts`, and how many applications of its fact each assertion follows.
+
+    A successor is (how many of the fact's applications it hides, its place, its window clipped to
+    the fact's own, which is in `held`), and each fact's are sorted. The count is by the assertion's
+    place and includes the assertion's own application.
+    """
+    successors: dict[str, list[tuple[int, int, Interval]]] = {fact_id: [] for fact_id in facts}
     reach: defaultdict[str, Counter[str]] = defaultdict(Counter)
     rank: dict[int, int] = {}
     paired: set[str] = set()
@@ -806,13 +843,28 @@ def _episode_survives(
             if clipped[0] < clipped[1]:
                 successors[hidden_fact].append((applied, at, clipped))
             paired.add(event.request_id + SUPERSESSION_REQUEST_SUFFIX)
+    for found in successors.values():
+        found.sort()
+    return successors, rank
+
+
+def _walked_statements(history: _StatementHistory, asked: _Questions) -> set[tuple[str, int]]:
+    """The statements in `asked` whose earlier place was still in force as the later was recorded."""
+    events, owner, ended = history.events, history.owner, history.ended
+    questions = [question for at_place in asked.values() for question in at_place]
+    held = {
+        fact_id: _span(fact_window(fact))
+        for first, (fact_id, _place) in questions
+        if (fact := events[first].fact) is not None
+    }
+    successors, rank = _hiding_successors(events, (fact_id for _first, (fact_id, _place) in questions), held)
     trees: dict[str, _WindowTree] = {}
     leaves: dict[int, list[tuple[_WindowTree, int, Interval]]] = {}
     for fact_id, found in successors.items():
-        found.sort()
         trees[fact_id] = _WindowTree([()] * len(found))
         for position, (_applied, at, clipped) in enumerate(found):
             leaves.setdefault(at, []).append((trees[fact_id], position, clipped))
+    kept: set[tuple[str, int]] = set()
     live: defaultdict[int, set[str]] = defaultdict(set)  # each application's statements not withdrawn
     for at, event in enumerate(events):
         for first, (fact_id, place) in asked.get(at, ()):
@@ -829,6 +881,26 @@ def _episode_survives(
         for tree, position, clipped in leaves.get(source, ()):
             tree.put(position, (clipped,) if live[source] else ())
     return kept
+
+
+def _episode_survives(
+    events: Sequence[FactEvent], statements: Collection[tuple[str, int]], surviving: Sequence[int]
+) -> set[tuple[str, int]]:
+    """The ones of `statements`, each a fact and the place of an assertion of it, that share an
+    episode with one of the `surviving` places.
+
+    Two statements share one when the earlier was still in force as the later was recorded, read
+    from the history before the later, so withdrawals plan the same in any order. An episode is an
+    unbroken run, so the nearest surviving statement on each side decides, and mostly the next
+    successor of the earlier one answers alone (`_StatementHistory.settled`). For the rest, a
+    successor hides a fact's first n applications, withdrawn or not: one walk finds each n
+    (`_hiding_successors`), and a second answers while it adds and removes the successors' windows,
+    clipped to the fact's own (`_walked_statements`). An answer merges only the unions it needs that
+    no earlier one left up to date, each as long as its disjoint windows.
+    """
+    history = _StatementHistory.of(events)
+    kept, asked = _settled_statements(history, statements, surviving)
+    return kept | _walked_statements(history, asked) if asked else kept
 
 
 def plan_withdrawals(
