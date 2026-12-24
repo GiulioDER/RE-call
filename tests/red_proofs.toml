@@ -27549,6 +27549,7 @@ tests = [
     "tests/test_tenant_databases.py::test_client_tools_rejects_restore_older_than_dump",
 ]
 db = true
+expect = "did-not-raise"
 recorded = "2026-12-23"
 
 [[proof]]
