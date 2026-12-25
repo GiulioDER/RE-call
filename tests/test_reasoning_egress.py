@@ -28,7 +28,7 @@ from recall.proof_provider import resolve_proof_provider
 from recall.reasoning import ReasoningPolicy
 from recall.reasoning_expansion import OpenAIExpansionProvider, resolve_expansion_provider
 from recall.reasoning_planner import ReasoningBudget
-from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceRule, SourceSecurityPolicy
 from recall.trust_policy import TrustPolicy
 from tests import test_mcp_evidence_proof as proof_tool
 from tests.server_modules import setattr_on_server
@@ -41,9 +41,15 @@ HOSTED = "https://openrouter.ai/api/v1"
 REPLY = json.dumps({"answer": "Ada.", "citations": ["c1"], "insufficient_evidence": False})
 
 without_egress = pytest.mark.parametrize("caller", [None, NO_EGRESS], ids=["unidentified", "no-egress"])
+policy_not_passed = pytest.mark.parametrize("caller", [None, EGRESS], ids=["unidentified", "egress"])
 allowed = pytest.mark.parametrize(
     ("policy", "caller"), [(None, None), (POLICY, EGRESS)], ids=["no-policy", "egress"]
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_configured_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(SOURCE_POLICY_ENV, raising=False)
 
 
 @pytest.fixture
@@ -108,6 +114,20 @@ def test_a_policy_keeps_evidence_from_a_hosted_answer_model(monkeypatch, sent, n
     assert [item.chunk_id for item in response.trusted_evidence.items] == ["c1"]
 
 
+@policy_not_passed
+def test_a_configured_policy_not_passed_keeps_evidence_from_a_hosted_answer_model(
+    monkeypatch, sent, caller
+) -> None:
+    """red_proofs.toml#reasoning-ignores-unapplied-policy"""
+    monkeypatch.setenv(SOURCE_POLICY_ENV, "policy.json")
+    response = _ask(monkeypatch, None, caller, answer=_provider("openrouter", HOSTED))
+    assert sent == [], f"evidence left the host for {sent}"
+    assert (response.outcome, response.answer, response.refusal_reason) == (
+        "abstained", None, "egress_not_allowed",
+    )
+    assert [item.chunk_id for item in response.trusted_evidence.items] == ["c1"]
+
+
 @allowed
 def test_a_permitted_caller_reaches_the_hosted_answer_model(monkeypatch, sent, policy, caller) -> None:
     """red_proofs.toml#reasoning-answer-refuses-every-hosted-model"""
@@ -151,6 +171,27 @@ def test_a_policy_keeps_evidence_from_a_hosted_expansion_model(monkeypatch, call
     prompts = _expansion(monkeypatch, HOSTED)
     _ask(monkeypatch, POLICY, caller, expand=True)
     assert prompts == [], f"{len(prompts)} expansion calls carried evidence off the host"
+
+
+@policy_not_passed
+def test_a_configured_policy_not_passed_keeps_evidence_from_a_hosted_expansion_model(
+    monkeypatch, caller
+) -> None:
+    """red_proofs.toml#reasoning-ignores-unapplied-policy"""
+    monkeypatch.setenv(SOURCE_POLICY_ENV, "policy.json")
+    prompts = _expansion(monkeypatch, HOSTED)
+    _ask(monkeypatch, None, caller, expand=True)
+    assert prompts == [], f"{len(prompts)} expansion calls carried evidence off the host"
+
+
+def test_a_configured_policy_not_passed_still_allows_models_on_this_host(monkeypatch, sent) -> None:
+    """red_proofs.toml#reasoning-unapplied-policy-refuses-a-local-model"""
+    monkeypatch.setenv(SOURCE_POLICY_ENV, "policy.json")
+    response = _ask(monkeypatch, None, None, answer=_provider("ollama", "http://127.0.0.1:11434"))
+    assert (len(sent), response.outcome, response.answer) == (1, "answered", "Ada.")
+    prompts = _expansion(monkeypatch, "http://127.0.0.1:8000/v1")
+    _ask(monkeypatch, None, None, expand=True)
+    assert len(prompts) == 1 and "The owner is Ada." in prompts[0]
 
 
 @pytest.mark.parametrize(

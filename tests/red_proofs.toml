@@ -405,8 +405,8 @@ recorded = "2026-12-24"
 [[proof]]
 id = "answerability-judge-ignores-unapplied-policy"
 label = "the judge reads passages for a caller that did not pass the configured source policy"
-target = "recall/answerability.py"
-symbol = "caller_judge"
+target = "recall/security_policy.py"
+symbol = "caller_may_egress"
 find = "if policy is None and source_policy_configured(env):"
 replace = "if False:"
 tests = [
@@ -20554,6 +20554,21 @@ tests = ["tests/test_reasoning_graph.py::test_graph_identity_pins_each_kind_of_a
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-ignores-unapplied-policy"
+label = "reasoning sends evidence to a hosted model for a caller that did not pass the configured source policy"
+target = "recall/security_policy.py"
+symbol = "caller_provider"
+find = "caller_may_egress(os.environ, policy, context)"
+replace = "may_leave_host(policy, context)"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_keeps_evidence_from_a_hosted_answer_model[unidentified]",
+    "tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_keeps_evidence_from_a_hosted_answer_model[egress]",
+    "tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_keeps_evidence_from_a_hosted_expansion_model[unidentified]",
+    "tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_keeps_evidence_from_a_hosted_expansion_model[egress]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "reasoning-local-expansion-drops-the-certificate-settings"
 label = "an expansion model on this host is reached without the certificate settings of the environment"
 target = "recall/reasoning_expansion.py"
@@ -20774,6 +20789,16 @@ replace = "opener = DIRECT_OPENER"
 tests = [
     "tests/test_reasoning_egress.py::test_a_model_on_another_host_is_reached_through_the_proxy[openai]",
 ]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-unapplied-policy-refuses-a-local-model"
+label = "a configured source policy the caller did not pass withholds evidence from a model on this host"
+target = "recall/security_policy.py"
+symbol = "caller_provider"
+find = "return provider if local or caller_may_egress(os.environ, policy, context) else None"
+replace = "return provider if caller_may_egress(os.environ, policy, context) else None"
+tests = ["tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_still_allows_models_on_this_host"]
 recorded = "2026-12-25"
 
 [[proof]]

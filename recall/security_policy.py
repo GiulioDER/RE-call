@@ -623,15 +623,24 @@ def may_leave_host(policy: SourceSecurityPolicy | None, context: AccessContext |
     return policy is None or (context is not None and context.egress_allowed)
 
 
+def caller_may_egress(
+    env: Mapping[str, str], policy: SourceSecurityPolicy | None, context: AccessContext | None
+) -> bool:
+    """`may_leave_host`, and False when `env` configures a source policy the caller did not pass."""
+    if policy is None and source_policy_configured(env):
+        return False
+    return may_leave_host(policy, context)
+
+
 def caller_provider(
     provider: _Provider | None, policy: SourceSecurityPolicy | None, context: AccessContext | None
 ) -> _Provider | None:
-    """The model that may read this caller's text: one on this host, or any with egress.
+    """The model that may read this caller's text: one on this host, or any if it may egress.
 
     A provider that does not declare `is_local` counts as hosted.
     """
     local = getattr(provider, "is_local", False) is True
-    return provider if local or may_leave_host(policy, context) else None
+    return provider if local or caller_may_egress(os.environ, policy, context) else None
 
 
 def access_context_from_environment(
@@ -665,6 +674,7 @@ __all__ = [
     "SOURCE_POLICY_ENV",
     "SourceSecurityPolicy",
     "access_context_from_environment",
+    "caller_may_egress",
     "contains_credential",
     "caller_provider",
     "contains_token",
