@@ -546,7 +546,7 @@ They are observations, not automatic failures.
 | `recall._voyage_http` | 1 | 1 |
 | `recall.anchors` | 0 | 0 |
 | `recall.answer_provider` | 4 | 9 |
-| `recall.answerability` | 8 | 144 |
+| `recall.answerability` | 9 | 144 |
 | `recall.application` | 0 | 0 |
 | `recall.application.calibration_files` | 7 | 160 |
 | `recall.application.evidence_cards` | 9 | 138 |

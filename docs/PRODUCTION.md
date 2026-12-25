@@ -89,7 +89,10 @@ Stated plainly, because the failure mode this library exists to prevent is confi
   diagnostics and when they are available. The optional answerability judge
   (`RECALL_ANSWERABILITY_JUDGE=1`) reads the passages and reports whether they state the answer; in
   `gate` mode search abstains when they do not. It is off by default: it sends the question and the
-  passages to a hosted model. Its measured accuracy is in [EVIDENCE.md](EVIDENCE.md).
+  passages to a hosted model. With a source policy configured, a search by a caller not allowed
+  egress is never judged, so even in `gate` mode it answers on the calibrated threshold alone: see
+  [the security model](SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).
+  The judge's measured accuracy is in [EVIDENCE.md](EVIDENCE.md).
 - **Validity and supersession depend on explicit records.** Memos can declare validity windows
   and successors. Local Lite can propose a supersession for a person to review, and a decision
   applies to the memo versions shown. Lint still flags ambiguous prose for review. See
