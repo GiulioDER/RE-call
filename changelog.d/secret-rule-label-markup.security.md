@@ -1,0 +1,8 @@
+* **The `secret` redaction rule reads a label through its Markdown or HTML marks.** In
+  `**Password:** x` the rule took the closing `**` for the value: the stored text said
+  `[REDACTED:secret]` and still held `x`, for readers and for a hosted embedder. Bold, italic, code
+  and strikethrough marks, and `<b>`, `<strong>`, `<i>`, `<em>`, `<u>` and `<code>`, around a
+  credential name or `Authorization` are no longer read as its value. A code label followed by prose
+  (`` `API_KEY`: without it ``) now loses the word after it, as `API_KEY: without it` already did.
+  The redaction rules version is now 4, so the next index run redacts again the files a policy
+  governs. A value sent to a hosted provider before this release should be rotated.

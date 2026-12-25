@@ -49,6 +49,7 @@ source rules. Each rule names a source prefix, classification, allowed principal
 redaction names such as `email`, `phone`, or `secret`, and whether egress requires explicit
 permission. `secret` hides credential assignments (`API_KEY=...`, `passwd=...`, a JSON
 `"password"` field; a value may start with `,` or `;`, while `Password=;Server=db` is an empty field),
+also when Markdown or HTML marks wrap the name (`**Password:** ...`, `<b>Token</b>: ...`),
 the credential of an `Authorization` header of any scheme, and the userinfo of a URI; `phone`
 keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated

@@ -17762,6 +17762,19 @@ tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credentia
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-authorization-label-may-be-marked"
+label = "a marked Authorization label is not read"
+target = "recall/security_policy.py"
+symbol = "_MARKED_LABEL"
+find = "_CREDENTIAL_NAME_START + r\"|authorization)(?P<inner>\""
+replace = "_CREDENTIAL_NAME_START + r\")(?P<inner>\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-authorization]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscored-authorization]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-build-digest-follows-the-rules-version"
 label = "the policy build digest ignores the redaction rules version"
 target = "recall/security_policy.py"
@@ -17776,6 +17789,18 @@ tests = [
 ]
 db = true
 recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-code-label-needs-a-token-shaped-value"
+label = "a code label in prose costs the word after it"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "if group == \"outer\" and \"`\" in mark and not _CODE_LABEL_VALUE.match(text, label.end()):"
+replace = "if False:"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_markup[code-label-in-prose]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "policy-content-digest-follows-the-rules"
@@ -17884,6 +17909,18 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "policy-label-markup-needs-its-opener"
+label = "a mark nothing opened is blanked"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "mark is None or (f\"<{mark[2:-1].lower()}\" if mark[0] == \"<\" else mark[::-1]) not in before:"
+replace = "mark is None:"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_markup[masked-value]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-passwd-path-is-no-credential"
 label = "the passwd file or command before a colon is a credential name"
 target = "recall/security_policy.py"
@@ -17961,17 +17998,29 @@ tests = ["tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_numb
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-rules-version-covers-label-markup"
+label = "the label markup reading ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 4"
+replace = "_REDACTION_RULES_VERSION = 3"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 3"
+find = "_REDACTION_RULES_VERSION = 4"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[passwd=hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[password=,hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=;hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=secret=]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[password=,hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=;hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=secret=]",
 ]
 recorded = "2026-12-15"
 
@@ -17988,9 +18037,34 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[passwd=hunter22]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[passwd]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[prefixed-passwd]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[passwd=hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-secret-rule-reads-through-label-markup"
+label = "the marks around a label are read as its value"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "    for reading in {text, _without_label_marks(text)}:\n"
+replace = "    for reading in {text}:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-authorization]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-italic]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-label]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-label-and-colon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-opens-before-the-name]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[code-label]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[code-label-and-colon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[html-bold]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[html-strong]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[italic]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[quoted-value]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[struck-through]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscored-authorization]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscores]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "policy-secret-rule-reads-userinfo"
@@ -18083,7 +18157,7 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[empty-assignment-then-comma]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[empty-assignment-then-last-comma]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-is-an-empty-assignment]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=secret=]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=secret=]",
 ]
 recorded = "2026-12-15"
 
@@ -18107,8 +18181,8 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[comma-then-quoted]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-starts-with-comma]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-starts-with-semicolon]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[password=,hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=;hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[password=,hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=;hunter22]",
 ]
 recorded = "2026-12-15"
 

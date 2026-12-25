@@ -249,9 +249,49 @@ def _userinfo_spans(text: str) -> Iterator[tuple[int, int]]:
             yield start, at
 
 
+#: Marks that end Markdown or HTML emphasis or code around a label: `**Password:** x`,
+#: `` `api_key`: x ``, `<b>Token</b>: x`.
+_CLOSING_MARK = r"(?:[*_~`]{1,6}|</(?:b|strong|i|em|code|u)>)"
+_MARKED_LABEL = re.compile(
+    r"(?i)\b(?P<lead>_*+)(?:" + _CREDENTIAL_NAME_START + r"|authorization)(?P<inner>"
+    + _CLOSING_MARK + r")?[\"']?[ \t]*[:=](?P<outer>" + _CLOSING_MARK + r")?"
+)
+#: How far back on its line a label's opening mark may stand.
+_OPENING_MARK_REACH = 200
+#: `` `token=` parameter `` is prose about a name, so after a code mark that closes past the
+#: separator only a quoted or token shaped word is a value.
+_CODE_LABEL_VALUE = re.compile(r"[ \t]*(?:[\"'`]|(?=[^\s,;]{0,40}[0-9=])[^\s,;]{8}|[^\s,;]{24})")
+
+
+def _without_label_marks(text: str) -> str:
+    """`text` with the marks around each credential label blanked, every offset unchanged.
+
+    A mark counts only when the same one opens earlier on the line, so a masked `password=***`
+    keeps its value.
+    """
+
+    def blank(label: re.Match[str]) -> str:
+        name = label.end("lead")
+        before = text[max(0, name - _OPENING_MARK_REACH) : name].rpartition("\n")[2].lower()
+        plain = label.group()
+        for group in ("inner", "outer"):
+            mark = label.group(group)
+            if mark is None or (f"<{mark[2:-1].lower()}" if mark[0] == "<" else mark[::-1]) not in before:
+                continue
+            if group == "outer" and "`" in mark and not _CODE_LABEL_VALUE.match(text, label.end()):
+                continue
+            start = label.start(group) - label.start()
+            plain = plain[:start] + " " * len(mark) + plain[start + len(mark) :]
+        lead = len(label["lead"])
+        return plain if plain == label.group() else " " * lead + plain[lead:]
+
+    return _MARKED_LABEL.sub(blank, text)
+
+
 def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
-    yield from (match.span() for match in _SECRET_ASSIGNMENT.finditer(text))
-    yield from _authorization_spans(text)
+    for reading in {text, _without_label_marks(text)}:
+        yield from (match.span() for match in _SECRET_ASSIGNMENT.finditer(reading))
+        yield from _authorization_spans(reading)
     yield from _userinfo_spans(text)
 
 
@@ -287,7 +327,8 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: 2: the phone rule keeps dates, the secret rule reads any authorization scheme and URI userinfo.
 #: 3: the secret rule reads `passwd`, a value starting with `,` or `;`, and an empty assignment
 #: as a value.
-_REDACTION_RULES_VERSION = 3
+#: 4: the secret rule reads a label through the Markdown or HTML marks around it.
+_REDACTION_RULES_VERSION = 4
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.
