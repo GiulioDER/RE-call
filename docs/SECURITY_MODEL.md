@@ -17,8 +17,9 @@ Pre-1.0, only the current `0.x` line gets fixes. There is no LTS branch.
 ## Source policy operation purposes
 
 Rules may restrict `retrieval`, `indexing`, `erasure`, or `compile` independently through their
-`purposes` array; `compile` admits a source to the compiled graph's hosted model (see "The compiled
-graph provider is a second egress boundary" below). The policy is enforced by legacy and generation CLI paths as well as MCP search, related,
+`purposes` array; `erasure` does not cover the rows an index run removes for files gone from disk
+(see "Deletion is exposed" below); `compile` admits a source to the compiled graph's hosted model
+(see "The compiled graph provider is a second egress boundary" below). The policy is enforced by legacy and generation CLI paths as well as MCP search, related,
 reasoning, inventory, indexing, ingest, and forget operations. Enterprise operators must set the
 policy before serving; malformed booleans and non string arrays are refused at load time.
 
@@ -594,10 +595,32 @@ dry-run by default — pass `--yes` to actually delete) and into the `recall_for
 tenant-scoped like every other write path. That closes the original gap — there is a supported
 way to make the system forget an indexed memory.
 
-Erasure has a second, automatic path: re-indexing removes rows for files that are **gone from
-disk**, so deleting a memo and re-syncing erases it without a separate `forget` call. The same
-mechanism handles the per-chunk case — a source's rows are replaced wholesale on re-index, so
-editing a paragraph out of a file and re-indexing removes exactly that chunk. Deleting a single
+Indexed rows have a second, automatic way out: re-indexing removes rows for files that are **gone
+from disk**, so a deleted memo stops being served without a separate `forget` call. This is not a
+forget. Values that applied facts took from the memo, evidence cards that cite it, cached vectors of
+its text and other data derived from it can remain.
+
+To erase those too, run `recall forget <source> --yes` while the memo's rows are still indexed,
+because `forget` finds the cached vectors through the rows. The order depends on the store:
+
+* On a Lite store, forget the memo first, then delete the file. A forgotten file stays out of later
+  folder refreshes, while an automatic refresh could remove the rows before the forget runs.
+* On PostgreSQL, delete the file first, then forget the memo before the next index run. An index run
+  between a forget and the deletion would index the file again.
+
+After an index run has removed the rows, `forget` with the memo's absolute source still erases the
+fact values and the cards, but not the cached vectors. A value that another remaining memo also
+states is kept.
+
+An index run does not check the `erasure` purpose for these rows. When a folder is indexed, and
+within the guard described below, it removes the rows of files gone from disk under that folder,
+even when the policy does not grant the caller `erasure` or denies them that source. A denied file
+that is still on disk can make the policy refuse the run before anything is removed. The purpose
+governs `forget` and `withdraw`. An index run does not delete the file: whoever can delete files
+under that folder decides what the next run removes.
+
+The same mechanism handles the per-chunk case — a source's rows are replaced wholesale on re-index,
+so editing a paragraph out of a file and re-indexing removes exactly that chunk. Deleting a single
 chunk while leaving the file untouched is still not possible, and is not planned: the file is the
 record, and an index that disagreed with it would be the more dangerous state.
 
