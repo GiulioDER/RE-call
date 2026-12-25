@@ -8,17 +8,25 @@ from __future__ import annotations
 
 import io
 import json
+import runpy
+import ssl
+import sys
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from typing import Any
+from urllib import request
 
 import pytest
 
-from recall import answer_provider
+from recall import answer_provider, model_http
 from recall.application import reasoning_engine
 from recall.application import retrieval as retrieval_module
 from recall.proof_provider import resolve_proof_provider
 from recall.reasoning import ReasoningPolicy
-from recall.reasoning_expansion import OpenAIExpansionProvider
+from recall.reasoning_expansion import OpenAIExpansionProvider, resolve_expansion_provider
 from recall.reasoning_planner import ReasoningBudget
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.trust_policy import TrustPolicy
@@ -49,17 +57,19 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return io.BytesIO(json.dumps({"message": message, "choices": [{"message": message}]}).encode())
 
     monkeypatch.setattr(answer_provider, "NO_REDIRECT_OPENER", SimpleNamespace(open=respond))
+    monkeypatch.setattr(answer_provider, "DIRECT_OPENER", SimpleNamespace(open=respond))
     monkeypatch.setattr(answer_provider.request, "urlopen", respond)
     return urls
 
 
-def _provider(name: str, base_url: str) -> Any:
+def _provider(name: str, base_url: str, **settings: str) -> Any:
     return answer_provider.resolve_answer_provider({
         "RECALL_REASONING_ANSWER_ENABLED": "1",
         "RECALL_REASONING_ANSWER_PROVIDER": name,
         "RECALL_REASONING_ANSWER_MODEL": "m",
         "RECALL_REASONING_ANSWER_BASE_URL": base_url,
         "RECALL_REASONING_ANSWER_API_KEY": "test-key",
+        **settings,
     })
 
 
@@ -153,6 +163,162 @@ def test_expansion_runs_when_evidence_may_go_there(monkeypatch, policy, caller, 
     prompts = _expansion(monkeypatch, base_url)
     _ask(monkeypatch, policy, caller, expand=True)
     assert len(prompts) == 1 and "The owner is Ada." in prompts[0]
+
+
+@contextmanager
+def _listener(delay: float = 0) -> Iterator[SimpleNamespace]:
+    """A loopback server that records the address each chat request asks for, and answers it after
+    `delay` seconds unless the block has ended by then."""
+    received: list[str] = []
+    arrived = threading.Event()
+    ended = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802 - name fixed by BaseHTTPRequestHandler
+            self.rfile.read(int(self.headers["Content-Length"]))
+            received.append(self.path)
+            arrived.set()
+            if ended.wait(delay):
+                return
+            message = {"role": "assistant", "content": REPLY}
+            body = json.dumps({"message": message, "choices": [{"message": message}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            """Keep the access log out of the test output."""
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = False  # so that server_close joins the request threads
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        yield SimpleNamespace(
+            url=f"http://127.0.0.1:{server.server_port}", received=received, arrived=arrived,
+        )
+    finally:
+        ended.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+@pytest.fixture
+def proxied(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[SimpleNamespace, SimpleNamespace]]:
+    """The proxy the environment names, and a model on this host.
+
+    An opener reads the proxy variables when it is built, so the openers are built again here, as
+    a process started with these variables builds them.
+    """
+    with _listener() as proxy, _listener() as model:
+        for name in ("NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"):
+            monkeypatch.delenv(name, raising=False)
+        for name in ("HTTP_PROXY", "http_proxy"):
+            monkeypatch.setenv(name, proxy.url)
+        monkeypatch.setattr(request, "_opener", None)
+        for name, value in runpy.run_path(model_http.__file__).items():
+            if isinstance(value, request.OpenerDirector):
+                monkeypatch.setattr(answer_provider, name, value)
+        yield proxy, model
+
+
+def _reach(monkeypatch: pytest.MonkeyPatch, name: str, base_url: str, caller: AccessContext) -> None:
+    if name != "expansion":
+        _ask(monkeypatch, POLICY, caller, answer=_provider(name, base_url))
+        return
+    pytest.importorskip("openai")
+    monkeypatch.setenv("RECALL_REASONING_EXPANSION", "1")
+    monkeypatch.setenv("RECALL_REASONING_EXPANSION_MODEL", "m")
+    monkeypatch.setenv("RECALL_REASONING_EXPANSION_API_KEY", "test-key")
+    monkeypatch.setenv("RECALL_REASONING_EXPANSION_BASE_URL", base_url)
+    _ask(monkeypatch, POLICY, caller, expand=True)
+
+
+every_client = pytest.mark.parametrize(
+    ("name", "path"),
+    [("ollama", "/api/chat"), ("openai", "/v1/chat/completions"), ("expansion", "/v1/chat/completions")],
+    ids=["ollama", "openai", "expansion"],
+)
+
+
+@every_client
+def test_a_model_on_this_host_is_reached_without_the_proxy(monkeypatch, proxied, name, path) -> None:
+    """red_proofs.toml#reasoning-local-ollama-uses-the-proxy,
+    red_proofs.toml#reasoning-local-openai-uses-the-proxy and
+    red_proofs.toml#reasoning-local-opener-reads-the-proxy"""
+    proxy, model = proxied
+    _reach(monkeypatch, name, f"{model.url}/v1", NO_EGRESS)
+    assert proxy.received == [], f"the proxy received {proxy.received}"
+    assert model.received == [path]
+
+
+@every_client
+def test_a_model_on_another_host_is_reached_through_the_proxy(monkeypatch, proxied, name, path) -> None:
+    """red_proofs.toml#reasoning-remote-ollama-skips-the-proxy and
+    red_proofs.toml#reasoning-remote-openai-skips-the-proxy"""
+    proxy, model = proxied
+    _reach(monkeypatch, name, "http://models.invalid/v1", EGRESS)
+    assert (proxy.received, model.received) == ([f"http://models.invalid{path}"], [])
+
+
+@pytest.mark.parametrize("name", ["ollama", "openai"])
+def test_a_silent_model_on_this_host_times_out(name) -> None:
+    """red_proofs.toml#reasoning-local-ollama-drops-its-timeout and
+    red_proofs.toml#reasoning-local-openai-drops-its-timeout"""
+    with _listener(delay=2) as model:
+        provider = _provider(name, f"{model.url}/v1", RECALL_REASONING_ANSWER_TIMEOUT="0.3")
+        with pytest.raises(TimeoutError):
+            provider("system", "user")
+        assert model.arrived.wait(5), "the listener received no request"
+        assert len(model.received) == 1
+
+
+@pytest.mark.parametrize(
+    ("base_url", "local"),
+    [("http://127.0.0.1:8000/v1", True), ("http://192.0.2.7:8000/v1", False), (HOSTED, False)],
+    ids=["local", "remote", "hosted"],
+)
+def test_only_a_local_expansion_client_ignores_the_proxy(monkeypatch, base_url, local) -> None:
+    """red_proofs.toml#reasoning-local-expansion-uses-the-proxy,
+    red_proofs.toml#reasoning-local-expansion-reads-the-environment,
+    red_proofs.toml#reasoning-local-expansion-drops-the-certificate-settings and
+    red_proofs.toml#reasoning-remote-expansion-skips-the-proxy"""
+    built: list[SimpleNamespace] = []
+
+    class Client(SimpleNamespace):
+        def __init__(self, **options: Any) -> None:
+            super().__init__(**options)
+            built.append(self)
+
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=Client, DefaultHttpxClient=dict))
+    resolve_expansion_provider({
+        "RECALL_REASONING_EXPANSION": "1",
+        "RECALL_REASONING_EXPANSION_MODEL": "m",
+        "RECALL_REASONING_EXPANSION_API_KEY": "test-key",
+        "RECALL_REASONING_EXPANSION_BASE_URL": base_url,
+    })
+    assert len(built) == 1, f"{len(built)} clients were built"
+    transport = getattr(built[0], "http_client", None) or {}
+    assert (transport.get("trust_env"), type(transport.get("verify"))) == (
+        (False, ssl.SSLContext) if local else (None, type(None))
+    )
+    assert built[0].timeout == 30
+
+
+def test_an_unusable_proxy_does_not_stop_a_local_expansion_model(monkeypatch) -> None:
+    """red_proofs.toml#reasoning-local-expansion-reads-the-environment"""
+    for name in ("HTTP_PROXY", "http_proxy"):
+        monkeypatch.setenv(name, "ftp://bad")
+    refused = None
+    with _listener() as model:
+        try:
+            _reach(monkeypatch, "expansion", f"{model.url}/v1", NO_EGRESS)
+        except ValueError as exc:
+            refused = str(exc)
+    assert (refused, model.received) == (None, ["/v1/chat/completions"])
 
 
 @pytest.mark.parametrize(

@@ -20554,6 +20554,101 @@ tests = ["tests/test_reasoning_graph.py::test_graph_identity_pins_each_kind_of_a
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-local-expansion-drops-the-certificate-settings"
+label = "an expansion model on this host is reached without the certificate settings of the environment"
+target = "recall/reasoning_expansion.py"
+symbol = "_direct_http_client"
+find = ", verify=ssl.create_default_context()"
+replace = ""
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[local]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-expansion-reads-the-environment"
+label = "an expansion model on this host is reached by a transport that reads the proxy variables"
+target = "recall/reasoning_expansion.py"
+symbol = "_direct_http_client"
+find = "trust_env=False, "
+replace = ""
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[local]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-expansion-uses-the-proxy"
+label = "an expansion model on this host is reached through the proxy of the environment"
+target = "recall/reasoning_expansion.py"
+symbol = "_direct_http_client"
+find = "if not client_is_local(SimpleNamespace(base_url=base_url)):"
+replace = "if True:"
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[local]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-ollama-drops-its-timeout"
+label = "a silent Ollama model on this host is waited for without a limit"
+target = "recall/answer_provider.py"
+symbol = "_NativeOllamaClient.chat"
+find = "DIRECT_OPENER.open(req, timeout=self.timeout)"
+replace = "DIRECT_OPENER.open(req)"
+tests = ["tests/test_reasoning_egress.py::test_a_silent_model_on_this_host_times_out[ollama]"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-ollama-uses-the-proxy"
+label = "an Ollama model on this host is reached through the proxy of the environment"
+target = "recall/answer_provider.py"
+symbol = "_NativeOllamaClient.chat"
+find = "            if client_is_local(self)\n            else request.urlopen"
+replace = "            if False\n            else request.urlopen"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_is_reached_without_the_proxy[ollama]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-openai-drops-its-timeout"
+label = "a silent OpenAI compatible answer model on this host is waited for without a limit"
+target = "recall/answer_provider.py"
+symbol = "_OpenRouterClient.chat"
+find = "opener.open(req, timeout=self.timeout)"
+replace = "opener.open(req)"
+tests = ["tests/test_reasoning_egress.py::test_a_silent_model_on_this_host_times_out[openai]"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-openai-uses-the-proxy"
+label = "an OpenAI compatible answer model on this host is reached through the proxy of the environment"
+target = "recall/answer_provider.py"
+symbol = "_OpenRouterClient.chat"
+find = "opener = DIRECT_OPENER if client_is_local(self) else NO_REDIRECT_OPENER"
+replace = "opener = NO_REDIRECT_OPENER"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_is_reached_without_the_proxy[openai]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-opener-reads-the-proxy"
+label = "the opener for a model on this host reads the proxy variables of the environment"
+target = "recall/model_http.py"
+symbol = "DIRECT_OPENER"
+find = "request.build_opener(request.ProxyHandler({}), _NoRedirect)"
+replace = "request.build_opener(_NoRedirect)"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_is_reached_without_the_proxy[ollama]",
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_is_reached_without_the_proxy[openai]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "reasoning-projection-keeps-authorized-supersession-dates"
 label = "the scoped graph omits the first write times of authorized rows"
 target = "recall/reasoning_graph.py"
@@ -20643,6 +20738,43 @@ find = "description=None if deps.assistant is None else REPORT_USE_DESCRIPTION,"
 replace = "description=None,"
 tests = ["tests/test_mcp_reasoning_registration.py::test_the_reasoning_tools_register_in_order_with_their_declarations"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-remote-expansion-skips-the-proxy"
+label = "an expansion model on another host is reached without the proxy of the environment"
+target = "recall/reasoning_expansion.py"
+symbol = "_direct_http_client"
+find = "if not client_is_local(SimpleNamespace(base_url=base_url)):"
+replace = "if False:"
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[remote]",
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[hosted]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-remote-ollama-skips-the-proxy"
+label = "an Ollama model on another host is reached without the proxy of the environment"
+target = "recall/answer_provider.py"
+symbol = "_NativeOllamaClient.chat"
+find = "            if client_is_local(self)\n            else request.urlopen"
+replace = "            if True\n            else request.urlopen"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_another_host_is_reached_through_the_proxy[ollama]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-remote-openai-skips-the-proxy"
+label = "an OpenAI compatible answer model on another host is reached without the proxy of the environment"
+target = "recall/answer_provider.py"
+symbol = "_OpenRouterClient.chat"
+find = "opener = DIRECT_OPENER if client_is_local(self) else NO_REDIRECT_OPENER"
+replace = "opener = DIRECT_OPENER"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_another_host_is_reached_through_the_proxy[openai]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "recall-check-caches-corpus-names"

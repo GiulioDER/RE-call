@@ -301,7 +301,8 @@ The opt-in models of `recall_reasoning_query` follow the same rule: the answer p
 proof (`RECALL_REASONING_PROOF_ENABLED=1`) each send the query and retrieved passages to the
 configured endpoint. With a source policy, a caller not allowed egress reaches only a model whose
 base URL is `localhost` or a loopback address; any other address, a private network one included,
-counts as leaving the host. RE-call cannot see where a local proxy or tunnel forwards to. When the
+counts as leaving the host. A model on this host is reached directly, without the proxy variables of
+the environment. RE-call cannot see where a local proxy or tunnel forwards to. When the
 model is withheld, the answer and the proof report `egress_not_allowed`, and expansion makes no model
 call. `recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
 

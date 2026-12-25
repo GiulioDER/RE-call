@@ -19,6 +19,7 @@ from recall.errors import RecallError
 from recall.evidence import AnswerProfile
 from recall.model_http import (
     ANSWER_RATE_OFF as ANSWER_RATE_OFF,
+    DIRECT_OPENER,
     NO_REDIRECT_OPENER,
     OPENROUTER_BASE_URL,
     CallRateGate as CallRateGate,
@@ -440,7 +441,11 @@ class _NativeOllamaClient:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with request.urlopen(req, timeout=self.timeout) as response:
+        with (
+            DIRECT_OPENER.open(req, timeout=self.timeout)
+            if client_is_local(self)
+            else request.urlopen(req, timeout=self.timeout)
+        ) as response:
             raw = json.loads(response.read().decode("utf-8"))
         message = raw.get("message") or {}
         usage = SimpleNamespace(
@@ -488,7 +493,8 @@ class _OpenRouterClient:
             method="POST",
         )
         req.add_unredirected_header("Authorization", f"Bearer {self.api_key}")
-        with NO_REDIRECT_OPENER.open(req, timeout=self.timeout) as response:
+        opener = DIRECT_OPENER if client_is_local(self) else NO_REDIRECT_OPENER
+        with opener.open(req, timeout=self.timeout) as response:
             raw = json.loads(response.read().decode("utf-8"))
         choices = raw.get("choices") or []
         first = choices[0] if choices else {}

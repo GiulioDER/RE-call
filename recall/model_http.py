@@ -154,3 +154,6 @@ class _NoRedirect(request.HTTPRedirectHandler):
 
 
 NO_REDIRECT_OPENER = request.build_opener(_NoRedirect)
+
+#: For a client that `client_is_local`: the environment's proxy variables do not apply to it.
+DIRECT_OPENER = request.build_opener(request.ProxyHandler({}), _NoRedirect)

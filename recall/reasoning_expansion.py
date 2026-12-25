@@ -9,7 +9,9 @@ import hashlib
 import json
 import math
 import os
+import ssl
 import time
+from types import SimpleNamespace
 from typing import Any, Literal, Protocol
 from urllib.parse import urlparse
 
@@ -288,6 +290,14 @@ class OpenAIExpansionProvider:
         return self._last_metadata
 
 
+def _direct_http_client(openai: Any, base_url: str) -> Any:
+    """A transport without the environment's proxy for a model on this host, else ``None``, the
+    SDK's own. The explicit context still reads ``SSL_CERT_FILE`` and ``SSL_CERT_DIR``."""
+    if not client_is_local(SimpleNamespace(base_url=base_url)):
+        return None
+    return openai.DefaultHttpxClient(trust_env=False, verify=ssl.create_default_context())
+
+
 def resolve_expansion_provider(
     env: Mapping[str, str] | None = None,
 ) -> OpenAIExpansionProvider | None:
@@ -370,14 +380,15 @@ def resolve_expansion_provider(
         DEFAULT_EXPANSION_CALLS_PER_MIN,
     )
     try:
-        from openai import OpenAI
+        import openai
     except ImportError as exc:
         raise ValueError("the openai extra is required for reasoning expansion") from exc
-    client = OpenAI(
+    client = openai.OpenAI(
         api_key=key,
         base_url=base_url,
         max_retries=0,
         timeout=timeout,
+        http_client=_direct_http_client(openai, base_url),
     )
     return OpenAIExpansionProvider(
         client,
