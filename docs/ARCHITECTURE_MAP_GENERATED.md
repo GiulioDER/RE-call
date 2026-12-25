@@ -873,7 +873,7 @@ They are observations, not automatic failures.
 | `recall.memory_lifecycle_results` | 0 | 0 |
 | `recall.migration` | 1 | 46 |
 | `recall.migrations` | 0 | 0 |
-| `recall.model_factories` | 8 | 30 |
+| `recall.model_factories` | 8 | 34 |
 | `recall.model_http` | 0 | 0 |
 | `recall.multimodal` | 5 | 8 |
 | `recall.multimodal_media` | 2 | 2 |
@@ -937,7 +937,7 @@ They are observations, not automatic failures.
 | `recall.records_files` | 5 | 49 |
 | `recall.related` | 10 | 146 |
 | `recall.repair_checks` | 1 | 1 |
-| `recall.rerank` | 7 | 24 |
+| `recall.rerank` | 8 | 28 |
 | `recall.rerank_base` | 1 | 4 |
 | `recall.rerank_cross_encoder` | 3 | 20 |
 | `recall.rerank_late_interaction` | 2 | 13 |
@@ -963,7 +963,7 @@ They are observations, not automatic failures.
 | `recall.semantic_lint` | 9 | 172 |
 | `recall.served_gap` | 0 | 0 |
 | `recall.setup` | 13 | 285 |
-| `recall.setup_choices` | 3 | 26 |
+| `recall.setup_choices` | 3 | 30 |
 | `recall.setup_files` | 7 | 183 |
 | `recall.source_conditioning` | 1 | 1 |
 | `recall.source_identity` | 1 | 5 |
@@ -999,7 +999,7 @@ They are observations, not automatic failures.
 | `recall.task_decisions` | 6 | 147 |
 | `recall.temporal_scope` | 2 | 13 |
 | `recall.term_presence` | 2 | 3 |
-| `recall.timing` | 4 | 26 |
+| `recall.timing` | 4 | 30 |
 | `recall.timing_stats` | 0 | 0 |
 | `recall.translation` | 2 | 2 |
 | `recall.trust` | 27 | 162 |
@@ -1021,7 +1021,7 @@ They are observations, not automatic failures.
 | `recall.unknown_terms` | 3 | 143 |
 | `recall.uploads` | 3 | 4 |
 | `recall.version` | 0 | 0 |
-| `recall.vision_rerank` | 9 | 31 |
+| `recall.vision_rerank` | 9 | 35 |
 | `recall.wizard` | 0 | 0 |
 | `recall.wizard.client_config` | 4 | 180 |
 | `recall.wizard.config_lock` | 0 | 0 |
@@ -1036,7 +1036,7 @@ They are observations, not automatic failures.
 | `recall.wizard.inventory` | 1 | 18 |
 | `recall.wizard.llm` | 5 | 289 |
 | `recall.wizard.pipeline` | 12 | 184 |
-| `recall.wizard.probe` | 3 | 27 |
+| `recall.wizard.probe` | 3 | 31 |
 | `recall.wizard.projects` | 4 | 303 |
 | `recall.wizard.queryset` | 6 | 50 |
 | `recall.wizard.questions` | 1 | 177 |
@@ -1095,7 +1095,7 @@ They are observations, not automatic failures.
 | `recall_mcp.compat` | 0 | 0 |
 | `recall_mcp.config_report` | 3 | 201 |
 | `recall_mcp.desktop_ingest` | 16 | 283 |
-| `recall_mcp.factories` | 1 | 31 |
+| `recall_mcp.factories` | 1 | 35 |
 | `recall_mcp.federation_adapter` | 13 | 213 |
 | `recall_mcp.generation_admin` | 8 | 284 |
 | `recall_mcp.graph_first_api` | 16 | 215 |

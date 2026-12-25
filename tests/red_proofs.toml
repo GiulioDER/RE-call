@@ -405,8 +405,8 @@ recorded = "2026-12-24"
 [[proof]]
 id = "answerability-judge-ignores-unapplied-policy"
 label = "the judge reads passages for a caller that did not pass the configured source policy"
-target = "recall/answerability.py"
-symbol = "caller_judge"
+target = "recall/security_policy.py"
+symbol = "caller_may_egress"
 find = "if policy is None and source_policy_configured(env):"
 replace = "if False:"
 tests = [
@@ -22323,6 +22323,61 @@ tests = [
 expect = "did-not-raise"
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "rerank-hosted-ignores-caller-egress"
+label = "the hosted re-ranker reads passages of a caller without egress permission"
+target = "recall/trust.py"
+symbol = "_run_trusted_stages"
+find = "caller_reranker(reranker, environment_source, security_policy, access_context)"
+replace = "reranker"
+tests = [
+    "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[no-egress]",
+    "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[policy-not-passed]",
+    "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[policy-not-passed-egress]",
+    "tests/test_rerank_egress.py::test_a_hosted_reranker_without_a_local_one_leaves_the_order_alone",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "rerank-hosted-ignores-unapplied-policy"
+label = "the hosted re-ranker reads passages for a caller that did not pass the configured source policy"
+target = "recall/security_policy.py"
+symbol = "caller_may_egress"
+find = "if policy is None and source_policy_configured(env):"
+replace = "if False:"
+tests = [
+    "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[policy-not-passed]",
+    "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[policy-not-passed-egress]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "rerank-hosted-refuses-every-caller"
+label = "the hosted re-ranker is off for a caller allowed egress and without a source policy"
+target = "recall/rerank.py"
+symbol = "caller_reranker"
+find = "return reranker if caller_may_egress(env, policy, context) else _on_host(reranker)"
+replace = "return _on_host(reranker)"
+tests = [
+    "tests/test_rerank_egress.py::test_the_hosted_reranker_reads_only_what_the_caller_may[no-policy]",
+    "tests/test_rerank_egress.py::test_the_hosted_reranker_reads_only_what_the_caller_may[egress-allowed]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "rerank-local-fallback-dropped"
+label = "a caller kept from the hosted re-ranker loses the local one too"
+target = "recall/rerank.py"
+symbol = "_on_host"
+find = "return _on_host(reranker.fallback)"
+replace = "return None"
+tests = [
+    "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[no-egress]",
+    "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[policy-not-passed]",
+    "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[policy-not-passed-egress]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "rerun-chunk-ignores-reindex"

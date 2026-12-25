@@ -296,6 +296,17 @@ too, and the reply reports `query_support` as `not_checked`. While `RECALL_SOURC
 is set, a caller that does not pass the loaded policy to the search (a library caller, for example)
 is never judged either, whatever `RECALL_EGRESS_ALLOWED` says.
 
+The hosted text re-ranker (`RECALL_RERANK=1` with `RECALL_RERANK_MODEL=voyage` or `voyage:<model>`)
+is a fourth. It sends the query and the full text of every candidate of a search, more passages than
+the response returns, to Voyage (`VOYAGE_API_KEY`). It is process wide and off by default. The rule is
+the judge's: without a source policy the setting is the permission; with one, only a caller allowed
+egress is sent, and the candidates are only those that caller may read. Any other search, including
+one made without passing the policy `RECALL_SOURCE_POLICY_FILE` names, is ordered by the local
+cross-encoder that also covers a Voyage outage. `recall.trust.trusted_search` applies the rule, so it
+holds for a `VoyageReranker` a library caller passes too; with no local re-ranker beside it, that
+search keeps its fused order. A re-ranker class an application wrote itself is not recognised as
+hosted: whether it may send passages is the application's decision.
+
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with
 chunk text. This is the default. The MCP server's lifespan (`recall_mcp/server_lifespan.py`) now accepts the same

@@ -56,7 +56,7 @@ from recall.embedding_core import profile_lineage_mismatch
 from recall.embeddings import Embedder, embed_query, embedding_profile_id
 from recall.guards import DEFAULT_GAP_THRESHOLD
 from recall.observability import get_logger
-from recall.rerank import Reranker
+from recall.rerank import Reranker, caller_reranker
 from recall.retriever import (
     DEFAULT_CANDIDATE_K,
     DocumentExpansionPolicy,
@@ -1133,7 +1133,7 @@ def _run_trusted_stages(
         gate,
         atomic_scope_is_empty=atomic_scope_is_empty,
         gap_threshold=cal.threshold,
-        reranker=reranker,
+        reranker=caller_reranker(reranker, environment_source, security_policy, access_context),
         candidate_k=candidate_k,
         retrieval_profile=retrieval_profile,
         index_generation=index_generation,

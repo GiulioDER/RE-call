@@ -1,0 +1,11 @@
+* **The hosted text re-ranker respects a caller's egress permission.** With a source policy
+  configured, `RECALL_RERANK=1` and `RECALL_RERANK_MODEL=voyage` or `voyage:<model>`, every search
+  through the re-ranker sent the query and the text of all its candidates to Voyage, including for a
+  caller the operator had not allowed to send content off the host. The candidates were limited to
+  the sources that caller may read, except for a search made without passing the configured policy,
+  which sent candidates from the whole tenant. Both are now sent only for a caller with
+  `egress_allowed`, and never when the configured policy was not passed. Any other search is ordered
+  by the local cross-encoder that already covers a Voyage outage, or keeps its fused order when an
+  application supplied a `VoyageReranker` alone. MCP over stdio carries no such claim, so there the
+  local cross-encoder is used once a source policy is configured. Without a source policy nothing
+  changes. See [the security model](docs/SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).

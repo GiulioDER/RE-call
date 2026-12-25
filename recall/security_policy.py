@@ -622,6 +622,15 @@ def may_leave_host(policy: SourceSecurityPolicy | None, context: AccessContext |
     return policy is None or (context is not None and context.egress_allowed)
 
 
+def caller_may_egress(
+    env: Mapping[str, str], policy: SourceSecurityPolicy | None, context: AccessContext | None
+) -> bool:
+    """`may_leave_host`, and False when `env` configures a source policy the caller did not pass."""
+    if policy is None and source_policy_configured(env):
+        return False
+    return may_leave_host(policy, context)
+
+
 def access_context_from_environment(
     tenant: str, env: dict[str, str] | None = None, *, purpose: str = "retrieval"
 ) -> AccessContext:
@@ -653,6 +662,7 @@ __all__ = [
     "SOURCE_POLICY_ENV",
     "SourceSecurityPolicy",
     "access_context_from_environment",
+    "caller_may_egress",
     "contains_credential",
     "contains_token",
     "credential_value",
