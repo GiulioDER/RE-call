@@ -690,8 +690,10 @@ provide an idempotency key, and reusing a key with a different category or file 
 See `docs/ENVIRONMENT.md` for the upload limits.
 
 When another run is writing the same memory and does not finish within the wait, `recall_index` and
-`recall_ingest` fail with the error code `index_busy`. The call indexed nothing and its idempotency
-key is free again, so retry with the same key once that run ends.
+`recall_ingest` fail with the error code `index_busy`. The wait is a fixed 20 seconds on PostgreSQL;
+on Lite it is `RECALL_LITE_WRITE_WAIT` seconds, 300 by default (see
+[ENVIRONMENT.md](ENVIRONMENT.md)). The call indexed nothing and its idempotency key is free again,
+so retry with the same key once that run ends.
 
 The CLI accepts the same additive presentation option, for example:
 

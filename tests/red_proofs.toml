@@ -1507,6 +1507,31 @@ db = true
 recorded = "2026-12-24"
 
 [[proof]]
+id = "busy-refusal-prints-a-missing-purpose"
+label = "a busy refusal prints None for a holder that recorded no purpose"
+target = "recall_mcp/server_common.py"
+symbol = "_busy_refusal"
+find = "str(busy.holder.get(\"purpose\") or \"\")"
+replace = "str(busy.holder.get(\"purpose\"))"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_refusal_names_the_operation_without_its_queue_key[missing]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-refusal-prints-the-queue-key"
+label = "a busy refusal prints the coalescing key of the refresh that holds the lane"
+target = "recall_mcp/server_common.py"
+symbol = "_busy_refusal"
+find = ".partition(\":\")[0]\n        if operation:"
+replace = "\n        if operation:"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_refusal_names_the_operation_without_its_queue_key[coalescing]",
+    "tests/test_index_busy_tools.py::test_a_busy_refusal_names_the_operation_without_its_queue_key[explicit]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "calibration-admin-lite-export-not-flagged"
 label = "a lite export through the admin seam is not flagged artifact-only"
 target = "recall/lite/calibration_admin.py"

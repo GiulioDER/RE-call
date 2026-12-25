@@ -24,6 +24,8 @@ from recall.embeddings import HashingEmbedder
 from recall.generations import ConcurrentIngest, GenerationManager
 from recall.index_lock import ENV_ALLOW_CONCURRENT, ConcurrentIndex, single_writer
 from recall.lite import LiteStore, LiteWriterBusy
+from recall.lite.refresh import _refresh_queue_purpose
+from recall.lite.writer_lock import lanes_dir
 from recall.store import PgVectorStore
 from recall_mcp.server import build_server
 from recall_mcp.settings import Settings
@@ -136,6 +138,49 @@ def test_a_busy_index_is_refused_with_a_reason_and_can_be_retried(
 
     assert json.loads(call())["chunks"] == 1
     assert store.count() == 1
+
+
+@pytest.mark.parametrize(
+    ("coalesce", "recorded"), [(True, True), (False, True), (True, False)],
+    ids=["coalescing", "explicit", "missing"],
+)
+def test_a_busy_refusal_names_the_operation_without_its_queue_key(
+    coalesce: bool, recorded: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """red_proofs.toml#busy-refusal-prints-a-missing-purpose
+    red_proofs.toml#busy-refusal-prints-the-queue-key
+    """
+    for name in ("RECALL_ENV", "RECALL_INDEX_MODE", "RECALL_SERVING_DSN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RECALL_INDEX_ROOT", str(tmp_path))
+    monkeypatch.setenv("RECALL_LITE_WRITE_WAIT", "0")
+    settings = Settings.from_env({"RECALL_TRANSPORT": "stdio", "RECALL_INDEX_ROOT": str(tmp_path)})
+    fn = {t.name: t for t in build_server(settings)._tool_manager.list_tools()}["recall_ingest"].fn
+    files = [{"name": "memo.md", "content_b64": base64.b64encode(b"The rotor is serviced.").decode()}]
+    purpose = _refresh_queue_purpose([tmp_path], HashingEmbedder(dim=DIM), coalesce, None, None)
+    operation, _, queue_key = purpose.partition(":")
+    assert queue_key
+    with LiteStore(tmp_path / "memory.db", dim=DIM) as lite:
+        state = {
+            "embedder": HashingEmbedder(dim=DIM), "store": lite, "stores": None, "limiter": _Limiter(),
+            "settings": settings,
+        }
+        ctx = SimpleNamespace(request_context=SimpleNamespace(lifespan_context=state))
+        with write_session(lite, purpose):
+            if not recorded:
+                holder = lanes_dir(lite.path) / "write.holder"
+                record = json.loads(holder.read_text(encoding="utf-8"))
+                del record["purpose"]
+                holder.write_text(json.dumps(record), encoding="utf-8")
+            with pytest.raises(ToolError) as refused:
+                asyncio.run(fn(ctx=ctx, idempotency_key="retry-" + uuid.uuid4().hex, files=files))
+    message = json.loads(str(refused.value))["message"]
+    run = f"another run ({operation})" if recorded else "another run"
+    assert message.startswith(f"{run} is writing this memory"), message
+    assert queue_key not in message
+    if recorded:
+        assert f"held by {purpose} (pid {os.getpid()}" in caplog.text, "the server log lost the holder"
 
 
 @requires_db

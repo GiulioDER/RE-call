@@ -145,7 +145,9 @@ def _busy_refusal(
     """The answer to a write refused before it began: what to do, not whose process or host it is."""
     run = "another run"
     if isinstance(busy, LiteWriterBusy) and busy.holder:
-        run += f" ({busy.holder.get('purpose')})"
+        operation = str(busy.holder.get("purpose") or "").partition(":")[0]
+        if operation:
+            run += f" ({operation})"
     return ToolError(json.dumps({
         "error": error,
         "message": f"{run} is writing this memory, so this call {outcome}. Retry when it finishes.",
