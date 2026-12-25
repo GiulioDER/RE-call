@@ -20,6 +20,7 @@ from recall.index_budget import DEFAULT_MAX_INDEX_FILES as DEFAULT_MAX_INDEX_FIL
 from recall.index_budget import budget_from_env, budget_refusal
 from recall.errors import RecallError
 from recall.index import Chunker, Indexer, IndexStats, ShadowIndexTarget, candidate_files, chunk_text
+from recall.index_lock import ConcurrentIndex
 from recall.observability import get_logger
 from recall.runtime_route import RouteConfigurationError, resolve_runtime_route
 from recall.security_policy import AccessContext, SourceSecurityPolicy
@@ -111,6 +112,7 @@ def index_memory(
     """
     from recall.backends import write_session
     from recall.index_lock import single_writer
+    from recall.lite import LiteWriterBusy
 
     if source_namespace is not None:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", source_namespace):
@@ -121,15 +123,19 @@ def index_memory(
                 "use a reviewed source manifest instead"
             )
 
-    with write_session(store, lane_purpose):
-        guard = single_writer(store, env=env) if source_namespace is not None and not _is_lite(store) else nullcontext()
-        with guard:
-            return _index_memory_unlocked(
-                store, embedder, path, on_measured, shadow_store, shadow_embedder, control_plane, glob,
-                chunker, security_policy, security_context, env, candidate_files_fn,
-                lane_purpose=lane_purpose,
-                _publication_namespace=source_namespace,
-            )
+    try:
+        with write_session(store, lane_purpose):
+            guard = single_writer(store, env=env) if source_namespace is not None and not _is_lite(store) else nullcontext()
+            with guard:
+                return _index_memory_unlocked(
+                    store, embedder, path, on_measured, shadow_store, shadow_embedder, control_plane, glob,
+                    chunker, security_policy, security_context, env, candidate_files_fn,
+                    lane_purpose=lane_purpose,
+                    _publication_namespace=source_namespace,
+                )
+    except (ConcurrentIndex, LiteWriterBusy) as busy:
+        _log.warning("index of %r failed: %s", path, busy)
+        raise
 
 
 def _index_memory_unlocked(
@@ -388,6 +394,8 @@ def _run_indexer(
                 files=files,
                 key_root=key_root,
             )
+    except ConcurrentIndex:
+        raise  # `index_memory` logs it, wherever the lock was refused.
     except (RuntimeError, OSError, ValueError) as exc:
         _log.warning("index of %r failed: %s", path, exc)
         scrubbed = _scrub_paths(str(exc), target, root)

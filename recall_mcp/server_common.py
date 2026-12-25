@@ -17,6 +17,7 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
+from recall.generation_types import ConcurrentIngest
 from recall.idempotency_receipts import ANY_OPERATION
 from recall.index_lock import ConcurrentIndex
 from recall.lite import LiteWriterBusy
@@ -138,7 +139,9 @@ async def _record_mutation_result(
             _log.warning("idempotency replay cache write failed; durable receipt retained")
 
 
-def _busy_refusal(error: str, busy: ConcurrentIndex | LiteWriterBusy, outcome: str) -> ToolError:
+def _busy_refusal(
+    error: str, busy: ConcurrentIndex | ConcurrentIngest | LiteWriterBusy, outcome: str
+) -> ToolError:
     """The answer to a write refused before it began: what to do, not whose process or host it is."""
     run = "another run"
     if isinstance(busy, LiteWriterBusy) and busy.holder:

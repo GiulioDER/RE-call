@@ -21,9 +21,10 @@ from mcp.types import ToolAnnotations
 
 from recall.embeddings import Embedder
 from recall.errors import RecallError
+from recall.generation_types import ConcurrentIngest
 from recall.index import chunk_code, chunk_text
 from recall.index_lock import ConcurrentIndex
-from recall.observability import METRICS
+from recall.observability import METRICS, get_logger
 from recall.runtime_route import RuntimeRoute
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.lite import LiteWriterBusy
@@ -49,6 +50,8 @@ from recall_mcp.server_common import (
     _release_mutation_reservation,
     _runtime_env_for,
 )
+
+_log = get_logger("mcp")
 
 
 class _MutationPreflightFailure(RuntimeError, RecallError):
@@ -571,14 +574,16 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                         **({"source_namespace": source_namespace} if source_namespace is not None else {}),
                     )
                 )
-        except (IndexPreflightError, ConcurrentIndex, LiteWriterBusy) as refused:
+        except (IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy) as refused:
             # Refused before any write (a preflight refusal, or another run holding the writer's
-            # lock), so nothing was indexed: drop the staged files and the reservation, so a retry
-            # can run instead of being told the mutation may have committed.
+            # lock or the tenant's ingest lock), so nothing was indexed: drop the staged files and
+            # the reservation, so a retry can run instead of being told the mutation may have committed.
             await _to_thread(lambda: discard_staging(root))
             await _release_mutation_reservation(state, store.tenant, idempotency_key)
             if isinstance(refused, IndexPreflightError):
                 raise
+            if isinstance(refused, ConcurrentIngest):
+                _log.warning("recall_ingest refused as busy: %s", refused)
             raise _busy_refusal("index_busy", refused, "indexed nothing") from refused
         except Exception:  # BROAD-CATCH: fail-closed
             await _discard_failed_ingest_staging(state, root)

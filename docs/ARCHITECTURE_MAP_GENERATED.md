@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 592
-Cross package edges: 430
+Cross package edges: 432
 
 ## Highest fan in modules
 
@@ -70,6 +70,7 @@ Cross package edges: 430
 | 25 | `recall_mcp.server_search` |
 | 23 | `recall.application.provenance` |
 | 23 | `recall.application.reasoning_engine` |
+| 23 | `recall_mcp.server_ingest` |
 | 23 | `recall_mcp.settings` |
 | 22 | `recall` |
 | 22 | `recall.application.trusted_retrieval` |
@@ -78,7 +79,6 @@ Cross package edges: 430
 | 22 | `recall.index` |
 | 22 | `recall.lite.store` |
 | 22 | `recall_mcp.indexing` |
-| 22 | `recall_mcp.server_ingest` |
 | 21 | `recall.rewrite` |
 | 20 | `recall.doctor` |
 | 20 | `recall.generations` |
@@ -337,6 +337,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_caller_model` | `recall.sqlite_planning` |
 | `recall_mcp.server_caller_model` | `recall.store` |
 | `recall_mcp.server_caller_model` | `recall.trust_policy` |
+| `recall_mcp.server_common` | `recall.generation_types` |
 | `recall_mcp.server_common` | `recall.idempotency_receipts` |
 | `recall_mcp.server_common` | `recall.index_lock` |
 | `recall_mcp.server_common` | `recall.lineage` |
@@ -353,6 +354,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_ingest` | `recall.desktop.uploads` |
 | `recall_mcp.server_ingest` | `recall.embeddings` |
 | `recall_mcp.server_ingest` | `recall.errors` |
+| `recall_mcp.server_ingest` | `recall.generation_types` |
 | `recall_mcp.server_ingest` | `recall.index` |
 | `recall_mcp.server_ingest` | `recall.index_lock` |
 | `recall_mcp.server_ingest` | `recall.lite` |
@@ -1117,9 +1119,9 @@ They are observations, not automatic failures.
 | `recall_mcp.server_auth` | 5 | 205 |
 | `recall_mcp.server_calibration` | 6 | 307 |
 | `recall_mcp.server_caller_model` | 19 | 311 |
-| `recall_mcp.server_common` | 13 | 291 |
+| `recall_mcp.server_common` | 14 | 291 |
 | `recall_mcp.server_facts` | 7 | 294 |
-| `recall_mcp.server_ingest` | 22 | 326 |
+| `recall_mcp.server_ingest` | 23 | 326 |
 | `recall_mcp.server_lifespan` | 34 | 310 |
 | `recall_mcp.server_memory_admin` | 19 | 295 |
 | `recall_mcp.server_reasoning` | 28 | 327 |

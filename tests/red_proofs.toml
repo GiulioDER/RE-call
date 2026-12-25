@@ -1418,6 +1418,77 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "busy-generation-upload-is-refused-without-a-log"
+label = "a busy generation upload leaves no server log naming the tenant"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "            if isinstance(refused, ConcurrentIngest):\n                _log.warning(\"recall_ingest refused as busy: %s\", refused)\n"
+replace = ""
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_generation_ingest_is_refused_and_leaves_nothing_behind",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-index-is-logged-by-the-indexer-too"
+label = "the indexer logs a busy index that index_memory logs as well"
+target = "recall_mcp/indexing.py"
+symbol = "_run_indexer"
+find = "    except ConcurrentIndex:\n        raise  # `index_memory` logs it, wherever the lock was refused.\n"
+replace = ""
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-index-is-logged-twice"
+label = "the tool logs a busy index that index_memory already logged"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "if isinstance(refused, ConcurrentIngest):"
+replace = "if not isinstance(refused, IndexPreflightError):"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-legacy-index-is-refused-without-a-log"
+label = "a busy PostgreSQL index leaves no server log naming the holder"
+target = "recall_mcp/indexing.py"
+symbol = "index_memory"
+find = "except (ConcurrentIndex, LiteWriterBusy) as busy:"
+replace = "except LiteWriterBusy as busy:"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest-namespace]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-lite-index-is-refused-without-a-log"
+label = "a busy Lite index leaves no server log naming the holder"
+target = "recall_mcp/indexing.py"
+symbol = "index_memory"
+find = "except (ConcurrentIndex, LiteWriterBusy) as busy:"
+replace = "except ConcurrentIndex as busy:"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest-namespace]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
 id = "busy-refusal-names-the-other-process"
 label = "a busy refusal tells the client whose process and host holds the lock"
 target = "recall_mcp/server_common.py"
@@ -1426,6 +1497,7 @@ find = "so this call {outcome}. Retry when it finishes.\""
 replace = "so this call {outcome}. Retry when it finishes. {busy}\""
 tests = [
     "tests/test_assistant_surface.py::test_a_busy_forget_memo_deletes_nothing_and_does_not_name_the_other_process",
+    "tests/test_index_busy_tools.py::test_a_busy_generation_ingest_is_refused_and_leaves_nothing_behind",
     "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
     "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
     "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
@@ -13459,6 +13531,19 @@ replace = "            # the writer's lock refuses before the lock is held, so b
 tests = [
     "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
     "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "ingest-tool-hides-a-busy-generation-upload"
+label = "recall_ingest lets another upload's generation lock error out as a crash"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "        except (IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy) as refused:\n"
+replace = "        except (IndexPreflightError, ConcurrentIndex, LiteWriterBusy) as refused:\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_generation_ingest_is_refused_and_leaves_nothing_behind",
 ]
 db = true
 recorded = "2026-12-24"
