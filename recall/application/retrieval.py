@@ -46,9 +46,9 @@ from recall.vision_rerank import POOL, VisionReranker, vision_reranker_for
 from recall.store import PgVectorStore
 from recall.answerability import (
     Transport,
+    caller_judge,
     judged,
     judged_bundle,
-    resolve_answerability_judge,
 )
 from recall.support_model import ELIGIBILITY_NOTE, UNCONFIRMED_ADVICE, AnswerCheck, answer_check
 from recall.trust import decision_state_for, trusted_search as trusted_search
@@ -439,7 +439,7 @@ def _run_pipeline(
         expand_related=expand_related,
         assembly_started=assembly_started,
         limit=limit,
-        judge=resolve_answerability_judge(values) if evidence else None,
+        judge=caller_judge(values, security_policy, access_context) if evidence else None,
         read_related=read_related,
         related=related,
         related_diagnostics=related_diagnostics,

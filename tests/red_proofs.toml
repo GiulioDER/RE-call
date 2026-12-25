@@ -160,6 +160,48 @@ tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_measured_coverage_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "answer-legacy-address-needs-https"
+label = "the legacy key goes to its own address over plain http"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "        if not _is_this_machine(server[1]):"
+replace = "        if False:"
+tests = ["tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://gateway.example/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://192.168.1.20/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://localhost.example/v1]"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answer-legacy-address-stays-local"
+label = "the legacy address on this machine is refused over plain http"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "        if not _is_this_machine(server[1]):"
+replace = "        if True:"
+tests = ["tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[localhost]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv4]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv6]"]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answer-legacy-key-brings-its-address"
+label = "the legacy key goes to the default address instead of its own"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "        if api_key:\n            legacy_url ="
+replace = "        if False:\n            legacy_url ="
+tests = ["tests/test_answer_provider.py::test_the_legacy_key_brings_its_own_address_and_timeout"]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answer-legacy-key-stays-on-its-server"
+label = "the legacy key is sent to another server than its own"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "if legacy_url and server != _server(\"RECALL_REASONING_BASE_URL\", legacy_url):"
+replace = "if False:"
+tests = ["tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings0]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings1]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings2]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings3]", "tests/test_proof_provider.py::test_the_legacy_key_is_not_sent_to_the_proof_default"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
 id = "answerability-admit-bundle-judged-once"
 label = "recall_evidence judges again the passages admit mode judged"
 target = "recall/answerability.py"
@@ -214,8 +256,8 @@ id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
 target = "recall/application/trusted_retrieval.py"
 symbol = "_served_retrieval"
-find = 'if mode != "annotate":'
-replace = "if False:"
+find = 'if mode != "annotate" else None'
+replace = "if False else None"
 tests = ["tests/test_answerability.py::test_a33_removed_admit_mode_refuses_and_gate_judges_once_each"]
 recorded = "2026-12-01"
 
@@ -318,6 +360,73 @@ find = 'if veto and support.status == "not_stated":'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a36_not_stated_withholds_the_ok_hits_it_read"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-judge-ignores-caller-egress-bundle"
+label = "the judge reads the cited passages of a caller without egress permission"
+target = "recall/application/retrieval.py"
+symbol = "_run_pipeline"
+find = "judge=caller_judge(values, security_policy, access_context)"
+replace = "judge=caller_judge(values, None, None)"
+tests = [
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[unidentified-annotate]",
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[unidentified-gate]",
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[no-egress-annotate]",
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[no-egress-gate]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "answerability-judge-ignores-caller-egress-gate"
+label = "gate mode sends the top hits of a caller without egress permission"
+target = "recall/application/trusted_retrieval.py"
+symbol = "_served_retrieval"
+find = "judge = caller_judge(values, security_policy, access_context)"
+replace = "judge = caller_judge(values, None, None)"
+tests = [
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[unidentified-gate]",
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[no-egress-gate]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "answerability-judge-ignores-cli-egress"
+label = "recall search judges passages without the operator allowing egress"
+target = "recall/cli_commands/search_cmd.py"
+symbol = "_cmd_search"
+find = "if not may_leave_host(source_security_policy, source_access_context):"
+replace = "if False:"
+tests = [
+    "tests/test_answerability.py::test_a43_recall_search_asks_the_operator_context_before_judging[annotate]",
+    "tests/test_answerability.py::test_a43_recall_search_asks_the_operator_context_before_judging[gate]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "answerability-judge-ignores-unapplied-policy"
+label = "the judge reads passages for a caller that did not pass the configured source policy"
+target = "recall/answerability.py"
+symbol = "caller_judge"
+find = "if policy is None and source_policy_configured(env):"
+replace = "if False:"
+tests = [
+    "tests/test_answerability.py::test_a44_a_caller_that_did_not_pass_the_configured_policy_is_not_judged[annotate]",
+    "tests/test_answerability.py::test_a44_a_caller_that_did_not_pass_the_configured_policy_is_not_judged[gate]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answerability-judge-refuses-every-policy-caller"
+label = "a source policy switches the judge off for a caller allowed egress"
+target = "recall/security_policy.py"
+symbol = "may_leave_host"
+find = "return policy is None or (context is not None and context.egress_allowed)"
+replace = "return policy is None"
+tests = [
+    "tests/test_answerability.py::test_a42_a_policy_lets_a_caller_with_egress_be_judged[annotate]",
+    "tests/test_answerability.py::test_a42_a_policy_lets_a_caller_with_egress_be_judged[gate]",
+]
+recorded = "2026-12-24"
 
 [[proof]]
 id = "answerability-judged-bundle-logs-a-disagreement"
@@ -2925,6 +3034,16 @@ find = "    except (psycopg.errors.LockNotAvailable, psycopg.errors.QueryCancele
 replace = "    except psycopg.errors.DeadlockDetected:\n"
 tests = ["tests/test_fact_lock_waits_cca.py::test_a_command_stopped_by_a_time_limit_is_not_sent_to_check_its_connection[LockNotAvailable]", "tests/test_fact_lock_waits_cca.py::test_a_command_stopped_by_a_time_limit_is_not_sent_to_check_its_connection[QueryCanceled]"]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "cli-unconfirmed-hint-names-egress"
+label = "the unconfirmed hint omits the egress setting a source policy requires"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = ", and RECALL_EGRESS_ALLOWED=1 when a source policy is configured. \"\n              \"It sends"
+replace = " and sends"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_the_unconfirmed_hint_names_the_egress_setting"]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "cli-unconfirmed-listing"
@@ -27634,7 +27753,7 @@ id = "task-decisions-ignores-egress"
 label = "memory leaves the host for a caller without egress permission"
 target = "recall_mcp/server_task_decisions.py"
 symbol = "_read_memory"
-find = "may_leave = policy is None or (access_context is not None and access_context.egress_allowed)"
+find = "may_leave = may_leave_host(policy, access_context)"
 replace = "may_leave = True"
 tests = ["tests/test_task_decisions_tool.py::test_no_egress_means_no_call"]
 recorded = "2026-12-23"

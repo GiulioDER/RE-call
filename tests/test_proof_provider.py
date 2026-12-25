@@ -59,3 +59,15 @@ def test_a_bad_answer_ceiling_is_reported_under_the_name_the_operator_set() -> N
     env = {**_env(), "RECALL_REASONING_ANSWER_MAX_CALLS_PER_MIN": "0"}
     with pytest.raises(ValueError, match="^RECALL_REASONING_ANSWER_MAX_CALLS_PER_MIN must be"):
         resolve_proof_provider(env)
+
+
+def test_the_legacy_key_is_not_sent_to_the_proof_default() -> None:
+    """Red proof: `red_proofs.toml#answer-legacy-key-stays-on-its-server`."""
+    env = _env()
+    for name in ("RECALL_REASONING_PROOF_API_KEY", "OPENROUTER_API_KEY"):
+        env.pop(name, None)
+    env["RECALL_REASONING_API_KEY"] = "gateway-key"
+    env["RECALL_REASONING_BASE_URL"] = "https://gateway.example/v1"
+
+    with pytest.raises(ValueError, match="set RECALL_REASONING_PROOF_API_KEY"):
+        resolve_proof_provider(env)
