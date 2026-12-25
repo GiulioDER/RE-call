@@ -799,6 +799,8 @@ correct. Callers must establish support for each claim from the eligible passage
 With the opt-in answerability judge off (the default) it is `not_checked` with `method` and `model`
 null, on certified, degraded and empty results alike. It is also `not_checked` on `recall_search`
 while `RECALL_SEARCH_EVIDENCE=off`: that response cites no passages, so the judge is not called.
+With a source policy configured it is `not_checked` for a caller not allowed egress as well, because
+the judge is hosted: see [the security model](SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).
 With `RECALL_ANSWERABILITY_JUDGE=1` the judge reads the passages the response cites and `status` is
 its verdict, `stated` or `not_stated`, or `failed` (the call raised, timed out or was refused by the
 judge's limits) or `unparsed` (no reply passed the strict parser) when it gave none; `method` is
@@ -881,7 +883,9 @@ an `answer check:` line and each `ok` hit as `ok?`. Verdicts, `evidence.citable`
 items and the rendered prompt do not change, so a client that ignores the field reads the response
 as before; one that omitted it reads `not_applicable`. `recall search --evidence` adds the same
 `answer_check` to its JSON. The optional answerability judge requires `RECALL_ANSWERABILITY_JUDGE=1`
-and `OPENROUTER_API_KEY`. It sends the query and passage text to OpenRouter.
+and `OPENROUTER_API_KEY`. When a source policy is configured, `recall search` and
+`RecallAgentMemory` also require `RECALL_EGRESS_ALLOWED=1`, and an MCP caller the `egress_allowed`
+claim. The judge sends the query and passage text to OpenRouter.
 
 ## Assistant memo corrections
 

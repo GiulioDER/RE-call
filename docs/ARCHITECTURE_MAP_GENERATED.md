@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 592
-Cross package edges: 426
+Cross package edges: 427
 
 ## Highest fan in modules
 
@@ -121,6 +121,7 @@ They are observations, not automatic failures.
 | `recall_agent.memory` | `recall.memory_lifecycle` |
 | `recall_agent.memory` | `recall.model_factories` |
 | `recall_agent.memory` | `recall.observability` |
+| `recall_agent.memory` | `recall.security_policy` |
 | `recall_agent.memory` | `recall.store` |
 | `recall_agent.memory` | `recall.trust_policy` |
 | `recall_agent.memory` | `recall_mcp.indexing` |
@@ -546,7 +547,7 @@ They are observations, not automatic failures.
 | `recall._voyage_http` | 1 | 1 |
 | `recall.anchors` | 0 | 0 |
 | `recall.answer_provider` | 4 | 9 |
-| `recall.answerability` | 8 | 144 |
+| `recall.answerability` | 9 | 144 |
 | `recall.application` | 0 | 0 |
 | `recall.application.calibration_files` | 7 | 160 |
 | `recall.application.evidence_cards` | 9 | 138 |
@@ -1050,7 +1051,7 @@ They are observations, not automatic failures.
 | `recall_agent` | 1 | 288 |
 | `recall_agent._descriptions` | 0 | 0 |
 | `recall_agent._sdk` | 2 | 287 |
-| `recall_agent.memory` | 13 | 287 |
+| `recall_agent.memory` | 14 | 287 |
 | `recall_agent.rendering` | 2 | 86 |
 | `recall_consistency` | 0 | 0 |
 | `recall_consistency.__main__` | 8 | 168 |
