@@ -386,3 +386,72 @@ def test_the_sdk_client_path_also_carries_the_word_json() -> None:
         sent_system = kwargs["messages"][0]["content"]
         assert sent_system == system
         assert "json" in sent_system.casefold(), f"{renderer}: system message never says JSON"
+
+
+_LEGACY_ENDPOINT = {
+    "RECALL_REASONING_API_KEY": "gateway-key",
+    "RECALL_REASONING_BASE_URL": "https://gateway.example/v1",
+    "RECALL_REASONING_TIMEOUT": "5",
+}
+
+
+def _resolved_client(**settings: str) -> answer_provider._OpenRouterClient:
+    provider = resolve_answer_provider(
+        {
+            "RECALL_REASONING_ANSWER_ENABLED": "1",
+            "RECALL_REASONING_ANSWER_PROVIDER": "openai",
+            "RECALL_REASONING_ANSWER_MODEL": "a-model",
+            **settings,
+        }
+    )
+    assert isinstance(provider, OpenRouterAnswerProvider)
+    client = provider.client
+    assert isinstance(client, answer_provider._OpenRouterClient)
+    return client
+
+
+def test_the_legacy_key_brings_its_own_address_and_timeout() -> None:
+    """Red proof: `red_proofs.toml#answer-legacy-key-brings-its-address`."""
+    client = _resolved_client(**_LEGACY_ENDPOINT)
+
+    assert client.endpoint == "https://gateway.example/v1/chat/completions"
+    assert client.timeout == 5
+    assert client.api_key == "gateway-key"
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"RECALL_REASONING_ANSWER_PROVIDER": "openrouter"},
+        {"RECALL_REASONING_ANSWER_BASE_URL": "https://other.example/v1"},
+        {"RECALL_REASONING_ANSWER_BASE_URL": "https://gateway.example:8443/v1"},
+        {"RECALL_REASONING_ANSWER_BASE_URL": "http://gateway.example/v1"},
+    ],
+)
+def test_the_legacy_key_is_refused_for_another_server(settings: dict[str, str]) -> None:
+    """Red proof: `red_proofs.toml#answer-legacy-key-stays-on-its-server`."""
+    with pytest.raises(ValueError, match="RECALL_REASONING_API_KEY belongs to the server"):
+        _resolved_client(**_LEGACY_ENDPOINT, **settings)
+
+
+@pytest.mark.parametrize("provider", ["openai", "openrouter"])
+def test_an_answer_key_ignores_the_legacy_endpoint(provider: str) -> None:
+    client = _resolved_client(
+        **_LEGACY_ENDPOINT,
+        RECALL_REASONING_ANSWER_PROVIDER=provider,
+        RECALL_REASONING_ANSWER_API_KEY="answer-key",
+    )
+
+    assert (client.api_key, client.endpoint, client.timeout) == (
+        "answer-key", f"{answer_provider.OPENROUTER_BASE_URL}/chat/completions", 60,
+    )
+
+
+def test_the_legacy_key_alone_still_reaches_the_configured_address() -> None:
+    client = _resolved_client(
+        RECALL_REASONING_API_KEY="legacy-key",
+        RECALL_REASONING_ANSWER_BASE_URL="https://gateway.example/v1",
+    )
+
+    assert client.api_key == "legacy-key"
+    assert client.endpoint == "https://gateway.example/v1/chat/completions"

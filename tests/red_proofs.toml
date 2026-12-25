@@ -160,6 +160,27 @@ tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_measured_coverage_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "answer-legacy-key-brings-its-address"
+label = "the legacy key goes to the default address instead of its own"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "        if api_key:\n            legacy_url ="
+replace = "        if False:\n            legacy_url ="
+tests = ["tests/test_answer_provider.py::test_the_legacy_key_brings_its_own_address_and_timeout"]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answer-legacy-key-stays-on-its-server"
+label = "the legacy key is sent to another server than its own"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "if legacy_url and server != _server(\"RECALL_REASONING_BASE_URL\", legacy_url):"
+replace = "if False:"
+tests = ["tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings0]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings1]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings2]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings3]", "tests/test_proof_provider.py::test_the_legacy_key_is_not_sent_to_the_proof_default"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
 id = "answerability-admit-bundle-judged-once"
 label = "recall_evidence judges again the passages admit mode judged"
 target = "recall/answerability.py"
