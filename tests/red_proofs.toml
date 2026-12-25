@@ -25167,6 +25167,7 @@ replace = ""
 tests = [
     "tests/test_search_upcoming.py::test_an_invalid_value_refuses_startup",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-25"
 
 [[proof]]

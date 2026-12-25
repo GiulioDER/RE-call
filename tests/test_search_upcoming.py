@@ -76,12 +76,11 @@ def test_disabling_search_evidence_disables_upcoming() -> None:
 
 def test_an_invalid_value_refuses_before_retrieval() -> None:
     """red_proofs.toml#search-upcoming-validated-after-retrieval"""
-    retrieve = Mock()
+    retrieve = Mock(side_effect=AssertionError("retrieval ran before the switch was checked"))
     store: Any = _Store()
     embedder: Any = _Embedder()
     with pytest.raises(ValueError, match="RECALL_UPCOMING_EVIDENCE"):
         retrieval.search_memory(store, embedder, "q", env={"RECALL_UPCOMING_EVIDENCE": "maybe"}, retrieve=retrieve)
-    retrieve.assert_not_called()
 
 
 def test_an_invalid_value_refuses_startup() -> None:
