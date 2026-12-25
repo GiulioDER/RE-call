@@ -21529,6 +21529,16 @@ tests = ["tests/test_redis_limiter_check_characterisation.py::test_used_key_with
 recorded = "2026-12-10"
 
 [[proof]]
+id = "redis-replay-ignores-the-stored-fingerprint"
+label = "a stored result replays to a request with another fingerprint"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter._decode_idempotency_result"
+find = "if envelope.get(\"request_fingerprint\") != request_fingerprint:"
+replace = "if False:"
+tests = ["tests/test_production_resilience.py::test_redis_replay_rejects_a_different_request_fingerprint"]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "reference-advice-withheld-under-source-policy"
 label = "the reference resolver returns write advice under source policy"
 target = "recall/memory_inspection.py"
