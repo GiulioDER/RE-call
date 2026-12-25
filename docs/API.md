@@ -893,9 +893,9 @@ an `answer check:` line and each `ok` hit as `ok?`. Verdicts, `evidence.citable`
 items and the rendered prompt do not change, so a client that ignores the field reads the response
 as before; one that omitted it reads `not_applicable`. `recall search --evidence` adds the same
 `answer_check` to its JSON. The optional answerability judge requires `RECALL_ANSWERABILITY_JUDGE=1`
-and `OPENROUTER_API_KEY`. When a source policy is configured, `recall search` also requires
-`RECALL_EGRESS_ALLOWED=1`, and an MCP caller the `egress_allowed` claim. The judge sends the query
-and passage text to OpenRouter.
+and `OPENROUTER_API_KEY`. When a source policy is configured, `recall search` and
+`RecallAgentMemory` also require `RECALL_EGRESS_ALLOWED=1`, and an MCP caller the `egress_allowed`
+claim. The judge sends the query and passage text to OpenRouter.
 
 ## Assistant memo corrections
 
