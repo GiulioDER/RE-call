@@ -511,10 +511,11 @@ def _denied_by_a_recorded_name(
     security_policy: SourceSecurityPolicy,
     security_context: AccessContext,
 ) -> list[str]:
-    """Those of `sources`, absolute ones the policy allows, that have no row and a recorded name it
-    denies (`recall.chunk_records.names_by_source`), or a supersession record with one. With a row its
-    names decide (`authorize_erasure_sources`), so losing it to a prune must not lift that denial. A
-    source that is its own recorded name denies nothing where a rule allows it."""
+    """Those of `sources`, absolute ones the caller may name by their path or a file name, that have no
+    row and a recorded name the policy denies (`recall.chunk_records.names_by_source`), or a
+    supersession record with one. With a row its names decide (`authorize_erasure_sources`), so losing
+    it to a prune must not lift that denial. A source that is its own recorded name denies nothing
+    here: it refuses a path no rule allows (`denied_erasure_requests`), never a file name."""
     targets = [target for target in (store, shadow_store) if target is not None]
     held = {row[0] for target in targets if sources for row in target._erasure_subject_rows(sources)}
     gone = [source for source in sources if source not in held]
@@ -527,7 +528,7 @@ def _denied_by_a_recorded_name(
                 names.setdefault(source, set()).update(found)
     return [
         source for source, known_as in names.items()
-        if any(not security_policy.decide(name, security_context).allowed for name in known_as)
+        if any(not security_policy.decide(name, security_context).allowed for name in known_as - {source})
     ]
 
 
@@ -618,8 +619,11 @@ def authorize_erasure_sources(
     supersession record's. One whose records hold none, or with no record at all (resolved from a
     build's manifest), is decided by its own name, whether the caller asked for that source or a shared
     name reached it. A `requested` source that `resolved` does not hold has no row to go, but its facts
-    may still be erased, so its recorded names must be allowed as well.
+    may still be erased, so its recorded names must be allowed as well. So must those of the memo a
+    `requested` file name stands for by its records alone (`recall.fact_retraction.sole_recorded_sources`).
     """
+    from recall.fact_retraction import chunk_targets, sole_recorded_sources
+
     to_delete = sorted({source for sources in resolved.values() for source in sources})
     subjects: dict[str, set[str]] = {}
     rows_by_target = [
@@ -660,9 +664,13 @@ def authorize_erasure_sources(
             for source, _file, digest in rows
         ):
             raise ErasureNotAuthorized("source identity must be verified before erasure; reindex under the current policy")
-    rowless = [source for source in requested if source not in to_delete and (anchored(source) or "://" in source)]
-    for source in _denied_by_a_recorded_name(store, shadow_store, rowless, security_policy, security_context):
-        raise _refused_as_named(source)
+    sole = sole_recorded_sources(
+        chunk_targets(store, shadow_store), [name for name in requested if name not in resolved]
+    )
+    rowless = {source: name for name, source in sole.items()}
+    rowless.update({name: name for name in requested if name not in to_delete and (anchored(name) or "://" in name)})
+    for source in _denied_by_a_recorded_name(store, shadow_store, list(rowless), security_policy, security_context):
+        raise _refused_as_named(rowless[source])
 
 
 def _preflight_erasure(
@@ -742,8 +750,11 @@ def resolve_erasure_sources(
     The one resolution `recall forget` previews and `forget_memory` and `withdraw_memory` erase by:
     a name matches a row's `source` or its root-relative `file`, which is what a search hit shows.
     A withdrawal also finds a memo with no rows by its supersession record, and then every other
-    memo recorded under that name, so that `refuse_ambiguous_names` sees them all.
+    memo recorded under that name, so that `refuse_ambiguous_names` sees them all. A file name no
+    stored memo has finds the memo stored under another one, when the records say it alone had it.
     """
+    from recall.fact_retraction import chunk_targets, sole_recorded_sources
+
     resolved = store.sources_for_identifiers(requested)
     if shadow_store is not None:
         shadow_resolved = shadow_store.sources_for_identifiers(requested)
@@ -771,6 +782,11 @@ def resolve_erasure_sources(
                     continue
                 for identifier, sources in read(shared).items():
                     resolved[identifier].extend(sorted(sources - set(resolved[identifier])))
+    targets = chunk_targets(store, shadow_store)
+    sole = sole_recorded_sources(targets, [name for name in requested if name not in resolved])
+    renamed = sorted(set(sole.values()))
+    stored = {source for target in targets if renamed for source in target.chunk_ids_for_sources(renamed)}
+    resolved.update({name: [source] for name, source in sole.items() if source in stored})
     return resolved
 
 
@@ -1296,8 +1312,9 @@ def _untraced_facts_note(outcome: _ErasureOutcome) -> str:
 
 
 def _shared_names_note(outcome: _ErasureOutcome, withdraw: bool) -> str:
-    """The note for names that left a fact in place because more than one memo had them."""
-    if not outcome.shared_names:
+    """The note for names that left a fact in place because more than one memo had them. None when the
+    fact step failed: its warning asks for a repeat, which says it."""
+    if not outcome.shared_names or min(outcome.facts_retracted, outcome.facts_redacted) < 0:
         return ""
     call = "withdraw" if withdraw else "forget"
     return (

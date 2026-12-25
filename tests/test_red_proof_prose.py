@@ -39,7 +39,7 @@ def test_a_line_naming_a_ledger_row_is_not_counted(tmp_path: Path) -> None:
     tests = tmp_path / "tests"
     tests.mkdir()
     (tests / "test_row.py").write_text(
-        "# RED PROOF in prose\n# red proof: see red_proofs.toml#row-1\nx = 1\n", encoding="utf-8"
+        "# RED PROOF in prose\n# red proof: see red_proofs.toml#<id>\nx = 1\n", encoding="utf-8"
     )
     (tests / "test_none.py").write_text("x = 1\n", encoding="utf-8")
     assert prose_counts(tmp_path) == {"tests/test_row.py": 1}

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from scripts.red_proof.rows import load_ledger, order_problems, validate
+from scripts.red_proof.rows import citation_problems, load_ledger, order_problems, validate
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -16,3 +16,4 @@ def test_the_repository_ledger_is_valid() -> None:
     rows = load_ledger(ROOT / "tests/red_proofs.toml")
     assert validate(rows, ROOT) == []
     assert order_problems(rows) == []
+    assert citation_problems(rows, ROOT) == []

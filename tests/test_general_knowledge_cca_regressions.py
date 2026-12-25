@@ -120,6 +120,19 @@ def test_concurrent_claims_never_duplicate_or_lose_ids(tmp_path, monkeypatch, se
     assert set(saved) == {"x", second_id}, "concurrent callers lost a successful claim"
 
 
+def test_the_claim_lock_writes_nothing_and_a_second_caller_waits(tmp_path):
+    """A caller that finds the lock held waits for it, and fails only by timing out.
+
+    On Windows a write to a byte another caller has locked is refused, so two callers that both saw a
+    new, empty lock file could end with PermissionError instead of a wait. Ledger row:
+    red_proofs.toml#gk-claim-lock-writes-before-locking.
+    """
+    with gk._claim_lock(tmp_path, "k"):
+        assert (tmp_path / ".state-locks" / "k.lock").stat().st_size == 0, "the lock file was written to"
+        with pytest.raises(TimeoutError), gk._claim_lock(tmp_path, "k", timeout=0.05):
+            pass
+
+
 def test_oversized_index_is_declined(tmp_path):
     """PERF-001: a valid index exceeding the 1 MiB input budget is declined.
 

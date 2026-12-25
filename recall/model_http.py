@@ -105,25 +105,28 @@ class CallRateGate:
         )
 
 
-def configure_call_rate(gate: CallRateGate, raw: str, default: float, *, fixed: bool = False) -> None:
-    """Set `gate` from its variable's raw value: empty is `default`, `off` removes it."""
+def parse_call_rate(variable: str, raw: str, default: float) -> float | None:
+    """Parse a rate without configuring a gate. Empty uses the default and `off` removes it."""
     value = raw.strip().lower()
     if value == ANSWER_RATE_OFF:
-        gate.configure(None, fixed=fixed)
-        return
+        return None
     if not value:
-        gate.configure(default, fixed=fixed)
-        return
+        return default
     try:
         limit = float(value)
     except ValueError:
-        raise ValueError(f"{gate.variable} must be a number or '{ANSWER_RATE_OFF}'") from None
+        raise ValueError(f"{variable} must be a number or '{ANSWER_RATE_OFF}'") from None
     if not math.isfinite(limit) or limit <= 0:
         raise ValueError(
-            f"{gate.variable} must be finite and positive, or "
+            f"{variable} must be finite and positive, or "
             f"'{ANSWER_RATE_OFF}' to remove the ceiling"
         )
-    gate.configure(limit, fixed=fixed)
+    return limit
+
+
+def configure_call_rate(gate: CallRateGate, raw: str, default: float, *, fixed: bool = False) -> None:
+    """Set `gate` from its variable's raw value."""
+    gate.configure(parse_call_rate(gate.variable, raw, default), fixed=fixed)
 
 
 class _NoRedirect(request.HTTPRedirectHandler):

@@ -312,10 +312,12 @@ The erasure then follows these rules:
 - A pruned memo that no card cites is named only by its absolute source: forgetting it so deletes the
   stored tool receipts naming that source. One a card cites is named by its root-relative name too,
   when no other memo is served under that name, was forgotten under it, or was pruned, erased or
-  renamed while it had it, cited or not (owner decision 2026-11-07). A name that two memos no longer
+  renamed while it had it, cited or not (owner decision 2026-11-07). Any of its recorded names will do,
+  not only the one the card cites. A name that two memos no longer
   served carried erases the facts of neither: use the absolute source. The message says that a fact
   was left in place, as it does when a served memo with that name is erased and the fact of one no longer
-  served stays, and when a repeat completes that erasure. Under a source
+  served stays, and when a repeat completes that erasure; a call whose fact step failed asks for a repeat
+  instead. Under a source
   policy that may deny the caller one of the memos that had the name, the message is the one for an
   unknown name, since the note would tell that the memo exists. A withdrawal refuses such a
   name when either memo declared `supersedes:`. It says the name is ambiguous and lists both sources,
@@ -323,7 +325,9 @@ The erasure then follows these rules:
   that the name is not authorized (see [SECURITY_MODEL.md](SECURITY_MODEL.md)). A withdrawal that failed
   after the deletion can be refused by that name when it is repeated: use the absolute source. A name a served
   memo carries stands for that memo, whose facts are erased; a withdrawal still refuses it when a memo
-  no longer served that declared `supersedes:` also had it. A memo pruned or erased by a release that
+  no longer served that declared `supersedes:` also had it. A name a served memo had before an index
+  renamed it erases that memo, when no other memo had the name; when another did, it erases neither, and
+  a card of a chunk still stored stays evidence. A memo pruned or erased by a release that
   did not record file names counts only when a card cites it or a forget recorded that name.
 - A withdrawal of a memo whose rows are gone, with no record of its chunks, cannot find a fact that
   cites it under a name the call did not use. Its message names each such memo as the caller did,

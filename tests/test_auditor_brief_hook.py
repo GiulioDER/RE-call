@@ -1377,26 +1377,36 @@ def _spy_link_following_calls(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str
     """Record every path given to a call that follows links, and every path given to `lstat`.
 
     `lstat` follows every component but the last, so it may name a link but nothing beneath one.
+    The patches are process wide, and an earlier test may have abandoned a daemon thread that is
+    still resolving paths (`auditor_brief._Background`), so a thread already running here is not
+    recorded. A thread the code under test starts is.
     """
     import os
+    import threading
 
     following: list[str] = []
     lstats: list[str] = []
+    earlier = set(threading.enumerate()) - {threading.current_thread()}
+
+    def record(paths: list[str], path: str) -> None:
+        if threading.current_thread() not in earlier:
+            paths.append(path)
+
     real_stat, real_lstat = os.stat, os.lstat
     real = {name: getattr(Path, name) for name in ("resolve", "stat", "is_file", "exists", "read_text", "open")}
 
     def spy_os_stat(path: Any, *args: Any, follow_symlinks: bool = True, **kwargs: Any) -> Any:
-        (following if follow_symlinks else lstats).append(os.fspath(path))
+        record(following if follow_symlinks else lstats, os.fspath(path))
         return real_stat(path, *args, follow_symlinks=follow_symlinks, **kwargs)
 
     def spy_os_lstat(path: Any, *args: Any, **kwargs: Any) -> Any:
-        lstats.append(os.fspath(path))
+        record(lstats, os.fspath(path))
         return real_lstat(path, *args, **kwargs)
 
     def method(name: str) -> Callable[..., Any]:
         def spy(self: Path, *args: Any, **kwargs: Any) -> Any:
             if kwargs.get("follow_symlinks", True):
-                following.append(str(self))
+                record(following, str(self))
             return real[name](self, *args, **kwargs)
 
         return spy
@@ -1406,6 +1416,35 @@ def _spy_link_following_calls(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str
     for name in real:
         monkeypatch.setattr(Path, name, method(name))
     return following, lstats
+
+
+def test_the_link_spy_records_only_threads_started_after_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A thread an earlier test abandoned does not add its paths to this test's; one the code under
+    test starts does (`red_proofs.toml#auditor-brief-spy-earlier-thread`)."""
+    import os
+    import threading
+
+    installed = threading.Event()
+    before, after = str(tmp_path / "before"), str(tmp_path / "after")
+
+    def look_up(path: str) -> None:
+        installed.wait(30)
+        Path(path).exists()
+        os.path.lexists(path)
+
+    earlier = threading.Thread(target=look_up, args=(before,), daemon=True)
+    earlier.start()
+    following, lstats = _spy_link_following_calls(monkeypatch)
+    later = threading.Thread(target=look_up, args=(after,), daemon=True)
+    later.start()
+    installed.set()
+    earlier.join(30)
+    later.join(30)
+
+    assert after in following
+    assert before not in following + lstats, "a path from an earlier test's thread was recorded"
 
 
 def _through(link: Path, paths: list[str]) -> list[str]:

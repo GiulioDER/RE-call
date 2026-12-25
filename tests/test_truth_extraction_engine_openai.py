@@ -403,7 +403,7 @@ def test_a_non_numeric_timeout_names_the_variable():
 
 @pytest.mark.parametrize("timeout", ["inf", "-inf", "nan"])
 def test_a_nonfinite_timeout_is_rejected(monkeypatch, timeout):
-    """Cites red_proofs.toml#extraction-timeout-rejects-nonfinite."""
+    """Cites red_proofs.toml#truth-extraction-timeout-rejects-nonfinite."""
     import sys
     from types import ModuleType
 

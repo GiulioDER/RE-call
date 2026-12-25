@@ -11,16 +11,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import importlib
 import os
 import shutil
 import stat
 import sys
 import tomllib
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from typing import Any, Callable, cast
 
 from recall_hooks.config import SESSION_END_TIMEOUT_SECONDS as SESSION_END_TIMEOUT_SECONDS
@@ -86,33 +84,6 @@ def _copy_plugin(source: Path, destination: Path) -> None:
         raise ValueError(f"Codex plugin destination must not be a symlink: {destination}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, destination, dirs_exist_ok=True)
-
-
-@contextmanager
-def _installation_lock(path: Path) -> Iterator[None]:
-    """Serialize installer merges without adding a platform-specific dependency."""
-    lock_path = path.with_name(f"{path.name}.lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a+b") as handle:
-        if os.name == "nt":
-            msvcrt = importlib.import_module("msvcrt")
-
-            handle.seek(0)
-            handle.write(b"0")
-            handle.flush()
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            fcntl = importlib.import_module("fcntl")
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            if os.name == "nt":
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _marketplace_document(path: Path) -> dict[str, Any]:
@@ -305,7 +276,8 @@ def install_codex_hooks(
     """
     root = (project_root or Path.cwd()).resolve()
     target = hooks_path or codex_home() / "hooks.json"
-    with _installation_lock(target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with configuration_lock(target):
         _write_hook_config(
             dsn=dsn,
             tenant=tenant,
@@ -318,7 +290,6 @@ def install_codex_hooks(
             memory_root=memory_root,
             server_env=server_env,
         )
-        target.parent.mkdir(parents=True, exist_ok=True)
         settings: dict[str, Any] = {}
         if target.exists():
             raw = target.read_text(encoding="utf-8")
@@ -353,9 +324,9 @@ def install_codex_integration(
 
     marketplace = marketplace_path or personal_marketplace_path()
     destination = plugin_destination or marketplace.parent / ".codex" / "plugins" / CODEX_PLUGIN_NAME
-    with _installation_lock(marketplace):
+    marketplace.parent.mkdir(parents=True, exist_ok=True)
+    with configuration_lock(marketplace):
         _copy_plugin(source, destination)
-        marketplace.parent.mkdir(parents=True, exist_ok=True)
         _update_marketplace(marketplace, destination)
     target = install_codex_hooks(**{**hook_options, "project_root": root})
     print_fn(

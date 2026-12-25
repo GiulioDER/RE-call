@@ -1,11 +1,9 @@
-* On a lite store or the legacy PostgreSQL table, forgetting or withdrawing a memo by its file name no longer
-  erases the fact of another memo that had the same name. When two memos indexed from different folders shared a name such as `x.md` and both files were gone from
-  disk, the name was taken to mean only the one a fact cited. The file names of a memo are now recorded when an
-  index removes its chunks, when the memo is erased, and when it is indexed again from another folder. A name that
-  two memos no longer indexed carried erases the facts of neither: use the full path. Forgetting a
-  name an indexed memo carries still erases that memo. A memo pruned or erased before this release
-  counts only when a fact cites it or a forget recorded that name, so a name it shared can still be taken for
-  the other's.
+* On a lite store or the legacy PostgreSQL table, RE-call 0.19.2 stopped a file name such as `x.md` from erasing
+  the fact of one of two memos an index had removed. It did so only when an index removed the other memo. The file
+  names of a memo are now also recorded when the memo is erased and when it is indexed again from another folder,
+  so a name that any two memos no longer indexed carried erases the facts of neither: use the full path. A memo
+  erased or renamed before this release, or removed before 0.19.2, counts only when a fact cites it or a forget
+  recorded that name, so a name it shared can still be taken for the other's.
   A generation store is unchanged: it decides facts by memo name, so once no stored memo has a name, erasing by it
   erases the facts of every memo that had it, and a full path does not separate them.
 * Withdrawing by a file name that two memos no longer indexed had is now refused, with both full paths listed,
@@ -21,9 +19,8 @@
   memo no longer indexed holds, nor the paths of memos sharing a name that the caller may not all erase by path.
   It names what the caller typed. `recall forget` and `recall withdraw` without `--yes` now refuse a path that
   `--yes` refuses, instead of reporting it as not found.
-* On a lite store or the legacy table, forgetting or withdrawing by such a shared name now says that it left in place
-  a fact of a memo no longer indexed under that name, and that forgetting or withdrawing that memo takes its full path. Until now the answer was the one for a name no memo ever had. Under a source
-  policy it says so only to a caller who may erase every memo that had the name.
+* The note that a shared name left a fact in place is reworded. Under a source policy it is now shown only to a
+  caller who may erase every memo that had the name; to others it told that such a memo exists.
 * `recall_withdraw` now names each memo it found only by an old record that does not say which chunks the memo had,
   since a fact that cites it may still be listed, instead of reporting only success. It says so when other memos of
   the same call were withdrawn in full, and again each time the call is repeated. It never says so for a memo

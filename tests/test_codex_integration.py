@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import json
 import io
+import itertools
+from types import SimpleNamespace
 
 import pytest
 
 import recall
 
 from recall.codex import install_codex_integration
+from recall.wizard import config_lock
 
 # Every variable the cleanup path and the Codex adapter read to decide which session owns a
 # transport. A client exports these into the environment a test run inherits, and each one
@@ -369,6 +372,34 @@ def test_codex_mcp_launcher_refuses_missing_configuration(tmp_path, monkeypatch,
 
     assert main() == 2
     assert "cannot read" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("held", ["marketplace", "hooks"])
+def test_an_install_writes_nothing_while_another_holds_the_file(tmp_path, monkeypatch, held) -> None:
+    """An install waits for another writer of the same file, and gives up without writing to it.
+
+    Both files use the client configuration lock, which writes nothing before it holds the lock: the
+    lock this replaced did, and Windows refused that write to a second install. Ledger rows:
+    red_proofs.toml#codex-install-marketplace-unlocked and red_proofs.toml#codex-install-hooks-unlocked.
+    """
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    files = {"marketplace": tmp_path / "agents" / "marketplace.json", "hooks": tmp_path / "codex" / "hooks.json"}
+    plugin = tmp_path / "agents" / "recall"
+    files[held].parent.mkdir(parents=True)
+    with config_lock.configuration_lock(files[held]):
+        clock = itertools.count(step=31.0)
+        monkeypatch.setattr(config_lock, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda _: None))
+        with pytest.raises(OSError, match="configuration is busy"):
+            install_codex_integration(
+                dsn="postgresql://example/recall",
+                hooks_path=files["hooks"],
+                marketplace_path=files["marketplace"],
+                plugin_destination=plugin,
+                python_executable="python-test",
+                print_fn=lambda *args, **kwargs: None,
+            )
+    assert not files[held].exists(), "the install wrote the file another writer held"
+    assert plugin.exists() == (held == "hooks"), "the plugin is copied under the marketplace lock"
 
 
 def test_codex_mcp_launcher_uses_installed_config_over_inherited_environment(

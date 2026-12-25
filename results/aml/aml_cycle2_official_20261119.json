@@ -7,7 +7,8 @@
     "data_file_sha256": "e78d4476c9a806967bbf886a0dadefd293769def49612059beea588aacebe712",
     "retrieved": "2026-12-04",
     "release_date": "2026-11-19",
-    "note": "Each block below copies one RE-call row of the data file: its board id, row id, rank and the Overall column (D). tied_rows_at_rank counts the rows on that board that share the rank. The data file names the open-source methods division `academic`; the README calls that board open-source."
+    "note": "Each block below copies one RE-call row of the data file: its board id, row id, rank and the Overall column (D). tied_rows_at_rank counts the rows on that board that share the rank. The data file names the open-source methods division `academic`; the README calls that board open-source.",
+    "added": "2026-12-23, from the same data file (same SHA-256): textual_open_source, and entries, the number of rows on each board. track_entries_total counts the open-source and closed-source boards; the publisher counts commercial products inside the closed-source boards."
   },
   "cycle": 2,
   "multimodal_closed": {
@@ -15,7 +16,8 @@
     "row_id": "closed-multimodal-4",
     "rank": 4,
     "overall": 41.76,
-    "tied_rows_at_rank": 1
+    "tied_rows_at_rank": 1,
+    "entries": 10
   },
   "coding_open_source": {
     "board_id": "academic-coding",
@@ -23,6 +25,18 @@
     "version": "v0.14.0",
     "rank": 5,
     "overall": 59.67,
-    "tied_rows_at_rank": 3
+    "tied_rows_at_rank": 3,
+    "entries": 20
+  },
+  "track_entries_total": 289,
+  "textual_open_source": {
+    "board_id": "academic-textual",
+    "row_id": "academic-textual-22",
+    "version": "v0.14.0",
+    "rank": 22,
+    "overall": 59.11,
+    "tied_rows_at_rank": 1,
+    "entries": 89,
+    "first_place_overall": 61.22
   }
 }

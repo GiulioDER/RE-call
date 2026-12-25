@@ -371,6 +371,16 @@ tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_e
 recorded = "2026-12-02"
 
 [[proof]]
+id = "answerability-response-exceeds-limit"
+label = "the judge accepts a response over the byte limit"
+target = "recall/answerability.py"
+symbol = "openrouter_transport"
+find = "_read_by(response, deadline, max_bytes=MAX_RESPONSE_BYTES)"
+replace = "_read_by(response, deadline, max_bytes=MAX_RESPONSE_BYTES * 2)"
+tests = ["tests/test_answerability.py::test_oversized_judge_response_stops_before_parsing"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "apply-fact-card-permitted-admits-every-card"
 label = "under a source policy every cited card counts as the caller's"
 target = "recall/application/provenance.py"
@@ -857,6 +867,16 @@ find = ' and receipt.get("session") == session:'
 replace = ":"
 tests = ["tests/test_auditor_brief_hook.py::test_a_receipt_from_another_thread_does_not_decide"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "auditor-brief-spy-earlier-thread"
+label = "the link spy records a thread that was running before it was installed"
+target = "tests/test_auditor_brief_hook.py"
+symbol = "_spy_link_following_calls"
+find = "        if threading.current_thread() not in earlier:\n"
+replace = "        if True:\n"
+tests = ["tests/test_auditor_brief_hook.py::test_the_link_spy_records_only_threads_started_after_it"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "auditor-brief-whole-file-budget"
@@ -3005,6 +3025,28 @@ tests = ["tests/test_search_outcome.py::TestCliListing::test_an_unconfirmed_answ
 recorded = "2026-12-03"
 
 [[proof]]
+id = "codex-install-hooks-unlocked"
+label = "the Codex hooks file is merged while another writer holds it"
+target = "recall/codex.py"
+symbol = "install_codex_hooks"
+find = "with configuration_lock(target):\n        _write_hook_config("
+replace = "if True:\n        _write_hook_config("
+tests = ["tests/test_codex_integration.py::test_an_install_writes_nothing_while_another_holds_the_file[hooks]"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "codex-install-marketplace-unlocked"
+label = "the Codex marketplace file is updated while another writer holds it"
+target = "recall/codex.py"
+symbol = "install_codex_integration"
+find = "with configuration_lock(marketplace):"
+replace = "if True:"
+tests = ["tests/test_codex_integration.py::test_an_install_writes_nothing_while_another_holds_the_file[marketplace]"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
 id = "compact-packing-runs-while-expanding"
 label = "compact packing runs beside related expansion instead of in its place"
 target = "recall/application/retrieval.py"
@@ -3816,6 +3858,16 @@ tests = ["tests/test_lite_dashboard.py::test_dashboard_cli_refuses_a_non_utf8_ds
 recorded = "2026-12-13"
 
 [[proof]]
+id = "dashboard-dsn-file-refuses-published-credentials"
+label = "the dashboard reads a remote database with the published credentials"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_database"
+find = "            require_secure_dsn(dsn)\n"
+replace = "            pass\n"
+tests = ["tests/test_lite_dashboard.py::test_dashboard_cli_refuses_published_credentials_for_a_remote_database[db.example.invalid-True]"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "dashboard-dsn-file-requires-utf8"
 label = "dashboard lets an invalid DSN file encoding escape its usage diagnostic"
 target = "recall/cli_commands/dashboard_cmd.py"
@@ -4054,6 +4106,91 @@ tests = [
     "tests/test_declared_keys.py::test_only_a_listing_marked_ok_counts_as_checked[unknown]",
 ]
 recorded = "2026-12-19"
+
+[[proof]]
+id = "declined-bare-name-is-reported"
+label = "an erasure keeps a cited pruned memo's fact and never says the name was declined"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "withdrew=prepared.withdrew, shared_names=shared,"
+replace = "withdrew=prepared.withdrew,"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_forget_says_which_bare_name_it_declined",
+    "tests/test_fact_retraction_shortened_memo.py::test_a_withdrawal_that_finds_only_the_namesake_says_the_name_was_declined",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-hidden-by-another-name"
+label = "a declined name goes unreported when another name decides a different chunk of the same memo"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = "if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
+replace = "if name in asked and chunk_id in pruned and pruned[chunk_id].source not in decided"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_name_declined_for_one_chunk_is_reported_though_another_name_decides_the_memo",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-hidden-when-a-namesake-is-erased"
+label = "a declined name goes unreported when the same call erased a served memo of that name"
+target = "recall/memory_lifecycle.py"
+symbol = "_shared_names_note"
+find = "if not outcome.shared_names or min(outcome.facts_retracted, outcome.facts_redacted) < 0:"
+replace = "if not outcome.shared_names or outcome.chunks_removed or min(outcome.facts_retracted, outcome.facts_redacted) < 0:"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_forget_that_erases_a_served_namesake_says_the_name_was_declined",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-note-says-withdraw"
+label = "the note of a withdrawal tells the caller to forget the memo"
+target = "recall/memory_lifecycle.py"
+symbol = "_shared_names_note"
+find = "    call = \"withdraw\" if withdraw else \"forget\"\n    return (\n        f\" NOTE: under a name"
+replace = "    call = \"forget\"\n    return (\n        f\" NOTE: under a name"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_withdrawal_that_finds_only_the_namesake_says_the_name_was_declined",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-reported-after-a-failure"
+label = "an erasure whose fact cleanup failed still says which facts it kept"
+target = "recall/memory_lifecycle.py"
+symbol = "_shared_names_note"
+find = "if not outcome.shared_names or min(outcome.facts_retracted, outcome.facts_redacted) < 0:"
+replace = "if not outcome.shared_names:"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_failed_retraction_reports_no_declined_name",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-reported-though-decided"
+label = "a bare name is reported declined though the same call decided its memo by its absolute source"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = "if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
+replace = "if name in asked and chunk_id in pruned"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_forget_by_absolute_source_reports_no_declined_name[cited-and-bare]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "declined-name-reported-unasked"
+label = "a name the caller never gave is reported declined"
+target = "recall/fact_retraction.py"
+symbol = "_pruned_and_decided"
+find = "if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
+replace = "if chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_forget_by_absolute_source_reports_no_declined_name[uncited]",
+]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "deferred-lint-advisory-retains-case-distinct-paths"
@@ -5275,6 +5412,18 @@ tests = ["tests/test_env_loader.py::test_a_key_loaded_here_does_not_outlive_its_
 recorded = "2026-12-05"
 
 [[proof]]
+id = "erased-chunk-stored-again-keeps-an-old-card"
+label = "a card of an erased memo survives because another memo reuses its chunk id"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.kept_chunk"
+find = "chunk_id not in self.erased_chunks and chunk_id in self.present()"
+replace = "chunk_id in self.present()"
+tests = [
+    "tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "erasure-authorization-skips-recorded-names"
 label = "a withdrawal decides a memo with no rows by its last name only"
 target = "recall/memory_lifecycle.py"
@@ -5286,6 +5435,21 @@ tests = [
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_name_is_refused_when_the_memo_once_had_a_denied_name[pg]",
 ]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "erasure-by-name-ignores-a-denied-recorded-name"
+label = "an allowed file name erases a gone memo that also had a denied one"
+target = "recall/memory_lifecycle.py"
+symbol = "authorize_erasure_sources"
+find = "rowless = {source: name for name, source in sole.items()}"
+replace = "rowless: dict[str, str] = {}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_erase_a_gone_memo_that_also_had_a_denied_one[lite-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_erase_a_gone_memo_that_also_had_a_denied_one[lite-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_erase_a_gone_memo_that_also_had_a_denied_one[pg-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_erase_a_gone_memo_that_also_had_a_denied_one[pg-recall_withdraw]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "erasure-clearance-refusal-keeps-reservation"
@@ -5314,6 +5478,21 @@ tests = [
     "tests/test_store.py::test_an_erasure_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row[replace]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "erasure-ignores-0-19-2-names"
+label = "a denied name release 0.19.2 recorded refuses nothing"
+target = "recall/chunk_records.py"
+symbol = "names_by_source"
+find = "names or (source, *(aliases or ()))"
+replace = "names or (source,)"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_memo_release_0_19_2_pruned_is_decided_by_every_name_it_recorded[lite-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_memo_release_0_19_2_pruned_is_decided_by_every_name_it_recorded[lite-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_memo_release_0_19_2_pruned_is_decided_by_every_name_it_recorded[pg-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_memo_release_0_19_2_pruned_is_decided_by_every_name_it_recorded[pg-recall_withdraw]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "erasure-lock-outlives-the-erasure"
@@ -5469,7 +5648,7 @@ id = "erasure-path-ignores-a-nameless-record"
 label = "a removal record that kept no name adds none to its source"
 target = "recall/chunk_records.py"
 symbol = "names_by_source"
-find = "names or (source,)"
+find = "names or (source, *(aliases or ()))"
 replace = "names or ()"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_pruned_memo_whose_record_kept_no_name_is_refused_by_its_path[lite-recall_forget]",
@@ -5560,7 +5739,7 @@ id = "erasure-path-refusal-carries-denied-subjects"
 label = "the refusal of a path with no rows lists it as a denied subject, so the CLI words it another way"
 target = "recall/memory_lifecycle.py"
 symbol = "authorize_erasure_sources"
-find = "        raise _refused_as_named(source)\n"
+find = "        raise _refused_as_named(rowless[source])\n"
 replace = "        raise ErasureNotAuthorized(f\"source {source!r} is not authorized for erasure\", denied_subjects=(source,))\n"
 tests = [
     "tests/test_erasure_by_file_name.py::test_the_cli_preview_refuses_a_path_as_the_erasure_does[forget-lite]",
@@ -5624,7 +5803,7 @@ id = "erasure-path-rule-lifts-a-denied-recorded-name"
 label = "a rule that allows the path erases a pruned memo whose recorded name the policy denies"
 target = "recall/memory_lifecycle.py"
 symbol = "authorize_erasure_sources"
-find = "    for source in _denied_by_a_recorded_name(store, shadow_store, rowless, security_policy, security_context):\n"
+find = "    for source in _denied_by_a_recorded_name(store, shadow_store, list(rowless), security_policy, security_context):\n"
 replace = "    for source in ():\n"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_rule_that_allows_the_path_does_not_lift_a_denial_on_a_recorded_name[lite-recall_forget]",
@@ -5667,6 +5846,21 @@ tests = [
     "tests/test_erasure_by_file_name.py::test_a_rule_that_denies_the_path_is_not_undone_by_an_allowed_name[pg-recall_withdraw]",
 ]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "erasure-path-trusts-0-19-2-names"
+label = "the names release 0.19.2 recorded count as verified"
+target = "recall/chunk_records.py"
+symbol = "names_by_source"
+find = "names or (source, *(aliases or ()))"
+replace = "names or aliases or (source,)"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_memo_release_0_19_2_pruned_is_decided_by_every_name_it_recorded[lite-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_memo_release_0_19_2_pruned_is_decided_by_every_name_it_recorded[lite-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_memo_release_0_19_2_pruned_is_decided_by_every_name_it_recorded[pg-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_memo_release_0_19_2_pruned_is_decided_by_every_name_it_recorded[pg-recall_withdraw]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "erasure-path-trusts-a-recorded-unverified-name"
@@ -6689,6 +6883,16 @@ tests = [
     "tests/test_fact_retraction.py::test_every_exported_erasure_entry_point_takes_a_redactor",
 ]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "fact-erasure-failed-remaining-lookup-is-retried"
+label = "a lookup that failed after the deletion is remembered, so a retry fails too"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.__post_init__"
+find = "self.remaining = cache(partial("
+replace = "self.remaining = _settled(partial("
+tests = ["tests/test_fact_erasure_steps.py::test_a_lookup_that_failed_after_the_deletion_is_asked_again"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "fact-erasure-remaining-lists-a-source-once"
@@ -11632,6 +11836,16 @@ tests = ["tests/test_cli_input_diagnostics.py::test_generation_auto_recalibrates
 recorded = "2026-12-13"
 
 [[proof]]
+id = "generation-build-refuses-empty-s3-manifest"
+label = "an S3 manifest with no objects reaches the embedder and the writer"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_read_manifest"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: base_reader, required_scheme=\"s3\",\n        )\n"
+replace = "        reader = base_reader\n"
+tests = ["tests/test_generation_build_assembly.py::test_generation_build_refuses_empty_s3_manifest_before_provider_or_writer"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "generation-build-reports-invalid-manifest"
 label = "generation build leaks manifest decoding exceptions"
 target = "recall/cli_commands/generation_cmd.py"
@@ -11968,6 +12182,16 @@ find = "    if mode is AutoCalibrationMode.AUTO:\n        try:"
 replace = "    if mode is AutoCalibrationMode.AUTO:\n        print(report.format())\n        try:"
 tests = ["tests/test_generation_cmd_output.py::test_validation_recalibrates_before_writing_to_stdout[drift-report]"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "gk-claim-lock-writes-before-locking"
+label = "a caller writes to a new lock file before it holds the lock"
+target = "recall_hooks/general_knowledge.py"
+symbol = "_claim_lock"
+find = "        deadline = time.monotonic() + timeout\n"
+replace = "        if handle.tell() == 0:\n            handle.write(b\"0\")\n            handle.flush()\n        deadline = time.monotonic() + timeout\n"
+tests = ["tests/test_general_knowledge_cca_regressions.py::test_the_claim_lock_writes_nothing_and_a_second_caller_waits"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "gk-claim-unserialized"
@@ -14335,7 +14559,7 @@ id = "lessons-normalized-dimension-values-agree"
 label = "claim authoring refuses aliases that normalize to conflicting dimension values"
 target = "recall/lessons.py"
 symbol = "_has_dimension_conflict"
-find = "    if conflict is not None and not indexed:\n        raise _DimensionConflictError(f\"claim.{field} has conflicting values for {conflict!r}\")\n"
+find = "    if refused is not None and not indexed:\n        raise _DimensionConflictError(f\"claim.{field} has conflicting values for {refused!r}\")\n"
 replace = ""
 tests = ["tests/test_lessons.py::test_conflicting_dimensions_refuse_new_claims_but_allow_matching_replay"]
 recorded = "2026-12-20"
@@ -14450,6 +14674,19 @@ find = "        pending.extend(further)\n"
 replace = ""
 tests = ["tests/test_lessons.py::test_a_contradiction_corrected_twice_is_dropped[live_link]", "tests/test_lessons.py::test_a_contradiction_corrected_twice_is_dropped[expired_link]"]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "lessons-respelled-conflict-refuses-a-new-claim"
+label = "a new claim may give one name two values under two Unicode spellings"
+target = "recall/lessons.py"
+symbol = "_has_dimension_conflict"
+find = "    refused = conflict or _conflicting_name(_nfc_pairs(pairs))\n"
+replace = "    refused = conflict\n"
+tests = [
+    "tests/test_lessons.py::test_one_name_in_two_spellings_with_different_values_refuses_a_new_claim[scope]",
+    "tests/test_lessons.py::test_one_name_in_two_spellings_with_different_values_refuses_a_new_claim[instance]",
+]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "lessons-respelled-instance-conflict-is-ambiguous"
@@ -14648,6 +14885,59 @@ tests = ["tests/test_lessons.py::test_an_observation_finds_a_rule_key_spelled_in
 recorded = "2026-12-22"
 
 [[proof]]
+id = "lessons-task-case-instance-compares-in-nfc"
+label = "a case is matched on the spelling its instance was written in"
+target = "recall/lessons.py"
+symbol = "_shares_instance"
+find = "_nfc_pairs(instance).isdisjoint"
+replace = "set(instance).isdisjoint"
+tests = [
+    "tests/test_lessons.py::test_a_task_finds_a_case_whose_instance_is_spelled_in_another_unicode_form[nfc_name]",
+    "tests/test_lessons.py::test_a_task_finds_a_case_whose_instance_is_spelled_in_another_unicode_form[nfc_value]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "lessons-task-instance-compares-in-nfc"
+label = "a case is matched on the spelling the task gives its instance in"
+target = "recall/lessons.py"
+symbol = "_shares_instance"
+find = "_nfc_pairs(task_instance.items())"
+replace = "set(task_instance.items())"
+tests = [
+    "tests/test_lessons.py::test_a_task_finds_a_case_whose_instance_is_spelled_in_another_unicode_form[nfd_name]",
+    "tests/test_lessons.py::test_a_task_finds_a_case_whose_instance_is_spelled_in_another_unicode_form[nfd_value]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "lessons-task-rule-scope-compares-in-nfc"
+label = "a rule is matched on the spelling its scope was written in"
+target = "recall/lessons.py"
+symbol = "_in_scope"
+find = "for name, value in _nfc_pairs(rule_scope))"
+replace = "for name, value in rule_scope)"
+tests = [
+    "tests/test_lessons.py::test_a_task_finds_a_rule_whose_scope_is_spelled_in_another_unicode_form[nfc_name]",
+    "tests/test_lessons.py::test_a_task_finds_a_rule_whose_scope_is_spelled_in_another_unicode_form[nfc_value]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "lessons-task-scope-compares-in-nfc"
+label = "a rule is matched on the spelling the task gives its scope in"
+target = "recall/lessons.py"
+symbol = "_in_scope"
+find = "    task = _nfc_pairs(scope.items())\n"
+replace = "    task = set(scope.items())\n"
+tests = [
+    "tests/test_lessons.py::test_a_task_finds_a_rule_whose_scope_is_spelled_in_another_unicode_form[nfd_name]",
+    "tests/test_lessons.py::test_a_task_finds_a_rule_whose_scope_is_spelled_in_another_unicode_form[nfd_value]",
+    "tests/test_lessons.py::test_a_task_finds_a_wildcard_scope_name_spelled_in_another_unicode_form",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "lessons-unclassed-is-not-a-rule"
 label = "a memo with a malformed claim is in no block"
 target = "recall/lessons.py"
@@ -14700,6 +14990,16 @@ find = "    return _in_snapshot(\n        store, lambda generation_id: read(_pro
 replace = "    from recall.current_state import project_current_state\n\n    return read(project_current_state(store, as_of=instant))"
 tests = ["tests/test_lessons.py::test_claim_and_status_stay_on_the_same_generation_during_promotion"]
 recorded = "2026-12-20"
+
+[[proof]]
+id = "lessons-value-cycles-end"
+label = "a value that contains itself is compared without end"
+target = "recall/lessons.py"
+symbol = "_same_value"
+find = "        if (id(one), id(other)) in compared:\n            continue\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_values_that_contain_themselves_are_compared_once"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "lessons-value-keys-compare-in-nfc"
@@ -15923,6 +16223,21 @@ tests = [
     "tests/test_erasure_by_file_name.py::test_a_memo_written_while_a_prune_is_recorded_is_named_by_its_source[pg]",
 ]
 recorded = "2026-12-24"
+
+[[proof]]
+id = "lost-chunks-record-misses-a-rename"
+label = "the record of lost chunks holds only the names read before its chunk ids"
+target = "recall/application/index_pruning.py"
+symbol = "_IndexPruning._append_chunk_records"
+find = "names = _joined([names, self._read_by_source(\"names_to_record\", list(removed))])"
+replace = "names = _joined([names])"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_holds_the_name_another_writer_gave_meanwhile[lite-shortened]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_holds_the_name_another_writer_gave_meanwhile[lite-pruned]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_holds_the_name_another_writer_gave_meanwhile[pg-shortened]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_holds_the_name_another_writer_gave_meanwhile[pg-pruned]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "low-confidence-threshold-guard-is-disabled"
@@ -17524,12 +17839,36 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "once-named-skips-0-19-2-records"
+label = "the lite store does not find a memo by the names release 0.19.2 recorded"
+target = "recall/lite/store_sources.py"
+symbol = "LiteSourceCatalogMixin._sources_recorded_as"
+find = "json_extract(audit_events.payload, '$.aliases')"
+replace = "NULL"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_names_release_0_19_2_recorded_are_read_too[lite]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "once-named-skips-0-19-2-records-postgres"
+label = "the PostgreSQL store does not find a memo by the names release 0.19.2 recorded"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin._sources_recorded_as"
+find = "AND COALESCE(payload->'names', payload->'aliases') ?|"
+replace = "AND payload->'names' ?|"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_names_release_0_19_2_recorded_are_read_too[pg]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "once-named-skips-forget-records"
 label = "the lite store does not read the names a forget recorded"
 target = "recall/lite/store_sources.py"
 symbol = "LiteSourceCatalogMixin.sources_once_named"
-find = "(names, NAME_RECORDS,"
-replace = "(names, NAME_RECORDS[::2],"
+find = "(names, NAME_RECORDS)"
+replace = "(names, NAME_RECORDS[::2])"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_a_served_memo_is_erased_by_path[lite-forget-plain]",
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_a_served_memo_is_erased_by_path[lite-forget-declares]",
@@ -17543,8 +17882,8 @@ id = "once-named-skips-forget-records-postgres"
 label = "the PostgreSQL store does not read the names a forget recorded"
 target = "recall/store_receipts.py"
 symbol = "ReceiptsAuditMixin.sources_once_named"
-find = "(names, NAME_RECORDS,"
-replace = "(names, NAME_RECORDS[::2],"
+find = "(names, NAME_RECORDS)"
+replace = "(names, NAME_RECORDS[::2])"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_a_served_memo_is_erased_by_path[pg-forget-plain]",
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_a_served_memo_is_erased_by_path[pg-forget-declares]",
@@ -18948,6 +19287,18 @@ tests = [
 recorded = "2026-12-23"
 
 [[proof]]
+id = "prompt-time-block-obeys-notes"
+label = "the prompt hook tells the agent to follow a note that seems to settle the question"
+target = "recall_hooks/prompt_time.py"
+symbol = "render"
+find = "QUOTED_NOTES_ARE_DATA + \" These were matched by keyword, without RE-call's trust check.\","
+replace = "\"If one of these already settles the question, say so and follow it.\","
+tests = [
+    "tests/test_prompt_time_hook.py::test_the_block_never_tells_the_agent_to_obey_a_note",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "prompt-time-cache-keyed-by-bare-name"
 label = "two memos with one file name share a cache entry"
 target = "recall_hooks/prompt_time.py"
@@ -18992,6 +19343,18 @@ find = "graph.successor(f\"{hit}.md\", now=now)"
 replace = "graph.successor(f\"{hit}.md\")"
 tests = [
     "tests/test_prompt_time_store.py::test_a_successor_not_yet_valid_replaces_nothing",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-path-tidied"
+label = "the printed path is tidied like prose and no longer opens"
+target = "recall_hooks/prompt_time.py"
+symbol = "render"
+find = "{shown if len(shown.splitlines()) == 1 else one_line(shown)}"
+replace = "{one_line(shown)}"
+tests = [
+    "tests/test_prompt_time_hook.py::test_the_path_is_printed_as_it_is_on_disk",
 ]
 recorded = "2026-12-23"
 
@@ -19073,6 +19436,18 @@ find = "                        pending.append(folder / entry.name)"
 replace = "                        continue"
 tests = [
     "tests/test_prompt_time_store.py::test_a_memo_in_a_subfolder_is_found",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "prompt-time-summary-breaks-line"
+label = "a line break in a note's summary starts a line of the hook's block"
+target = "recall_hooks/prompt_time.py"
+symbol = "render"
+find = "{one_line(summary)[:SUMMARY_CHARS]}"
+replace = "{summary[:SUMMARY_CHARS]}"
+tests = [
+    "tests/test_prompt_time_hook.py::test_a_note_cannot_start_a_line_of_its_own",
 ]
 recorded = "2026-12-23"
 
@@ -19312,6 +19687,7 @@ tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-forget-declares]",
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-withdraw-plain]",
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-withdraw-declares]",
+    "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_never_decides_a_cited_pruned_memo_with_an_uncited_namesake",
 ]
 recorded = "2026-12-23"
 
@@ -19371,6 +19747,16 @@ replace = "        journal_root = Path(key_root).resolve() if key_root is not No
 tests = ["tests/test_fact_retraction_hunt_cca.py::test_prune_validates_controller_before_erasing_request_journal"]
 recorded = "2026-12-13"
 expect = "assertion"
+
+[[proof]]
+id = "pruned-names-read-per-tenant"
+label = "another tenant's record stands for this tenant's name"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin._sources_recorded_as"
+find = "AS recorded \"\n                \"WHERE tenant_id = %s AND event_type = ANY(%s) \""
+replace = "AS recorded \"\n                \"WHERE (tenant_id = %s OR TRUE) AND event_type = ANY(%s) \""
+tests = ["tests/test_fact_retraction_postgres.py::test_sources_once_named_reads_this_tenants_records"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "publish-warning-retains-invalid-policy"
@@ -21139,6 +21525,17 @@ tests = ["tests/test_caller_model_tools.py::test_receipt_sum_only_accepts_a_comp
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-mcp-completeness-during-erasure"
+label = "erasure between the seed and sibling reads makes a two-chunk receipt appear complete"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_whole_receipt_sum"
+find = 'with defer_decision_records(store), read_snapshot(), snapshot():'
+replace = 'with defer_decision_records(store), snapshot():'
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_checks_completeness_during_erasure"]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "receipt-mcp-default-off"
 label = "the receipt calculator is published without an operator opt-in"
 target = "recall_mcp/server_caller_model.py"
@@ -21179,12 +21576,26 @@ tests = ["tests/test_caller_model_tools.py::test_receipt_sum_fallback_only_forwa
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-mcp-ledger-in-read-only-transaction"
+label = "writing the audit row inside the read snapshot aborts the transaction"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_whole_receipt_sum"
+find = 'with defer_decision_records(store), read_snapshot(), snapshot():'
+replace = 'with read_snapshot(), snapshot():'
+tests = [
+    "tests/test_caller_model_tools.py::test_the_receipt_sum_answers_while_the_decision_ledger_writes[search_decision]",
+    "tests/test_caller_model_tools.py::test_the_receipt_sum_answers_while_the_decision_ledger_writes[search_review_decision]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "receipt-mcp-one-snapshot"
 label = "receipt evidence and the source check can read different corpus views"
 target = "recall_mcp/server_caller_model.py"
 symbol = "_whole_receipt_sum"
-find = "    with read_snapshot(), snapshot():"
-replace = "    with snapshot():"
+find = 'with defer_decision_records(store), read_snapshot(), snapshot():'
+replace = 'with defer_decision_records(store), read_snapshot():'
 tests = ["tests/test_caller_model_tools.py::test_receipt_sum_only_accepts_a_complete_source"]
 recorded = "2026-12-12"
 
@@ -21520,6 +21931,65 @@ tests = [
 recorded = "2026-12-22"
 
 [[proof]]
+id = "recorded-name-decides-an-uncited-memo"
+label = "a file name decides the one memo recorded under it though no card cites it"
+target = "recall/fact_retraction.py"
+symbol = "_named_by_a_record"
+find = "if source in cited and name not in shared"
+replace = "if name not in shared"
+tests = [
+    "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_keeps_an_uncited_pruned_memos_receipts[forgotten-emptied]",
+    "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_keeps_an_uncited_pruned_memos_receipts[forgotten-unlinked]",
+    "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_keeps_an_uncited_pruned_memos_receipts[superseding-unlinked]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "recorded-name-decides-no-memo"
+label = "a file name recorded for one gone memo does not decide it"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "named = {*named, *_named_by_a_record(named, references, targets, resolved)}"
+replace = "named = {*named}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_pruned_memo_erases_its_fact[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_pruned_memo_erases_its_fact[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_pruned_memo_erases_its_fact[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_pruned_memo_erases_its_fact[pg-withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "recorded-name-finds-no-served-memo"
+label = "the earlier name of a served memo finds nothing to erase"
+target = "recall/memory_lifecycle.py"
+symbol = "resolve_erasure_sources"
+find = "for name, source in sole.items() if source in stored"
+replace = "for name, source in sole.items() if False"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_served_memo_erases_the_memo[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_served_memo_erases_the_memo[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_served_memo_erases_the_memo[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_served_memo_erases_the_memo[pg-withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "recorded-name-ignores-a-cited-namesake"
+label = "a recorded name decides its memo though a card cites it for another"
+target = "recall/fact_retraction.py"
+symbol = "_named_by_a_record"
+find = "if source in cited and name not in shared"
+replace = "if source in cited"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_recorded_name_is_ambiguous_beside_a_cited_memo_whose_record_kept_none[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_recorded_name_is_ambiguous_beside_a_cited_memo_whose_record_kept_none[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_recorded_name_is_ambiguous_beside_a_cited_memo_whose_record_kept_none[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_recorded_name_is_ambiguous_beside_a_cited_memo_whose_record_kept_none[pg-withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "recorded-sources-keep-pruned-ones"
 label = "a bare name reads an earlier forget of a namesake pruned since as this erasure's evidence and withdraws its fact"
 target = "recall/fact_retraction.py"
@@ -21603,6 +22073,26 @@ find = "if records_read_snapshot(store) is None:"
 replace = "if not callable(getattr(store, \"snapshot\", None)):"
 tests = ["tests/test_records_cli.py::test_fix_selection_accepts_the_legacy_read_snapshot"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "red-proof-citation-covers-integrations"
+label = "an integration's test may cite a proof row that does not exist"
+target = "scripts/red_proof/rows.py"
+symbol = "citation_problems"
+find = ', *root.glob("integrations/*/tests/**/*.py")'
+replace = ""
+tests = ["tests/test_red_proof_rows.py::test_an_integration_test_that_cites_a_missing_row_is_a_problem"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "red-proof-citation-names-a-row"
+label = "a test may cite a proof row that does not exist"
+target = "scripts/red_proof/rows.py"
+symbol = "citation_problems"
+find = "        if cited not in ids\n"
+replace = "        if cited in ()\n"
+tests = ["tests/test_red_proof_rows.py::test_a_test_that_cites_a_missing_row_is_a_problem"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "redaction-marker-fact-built-twice"
@@ -22444,8 +22934,8 @@ id = "renamed-memo-name-is-not-read"
 label = "the lite store does not read the name a memo lost when it was indexed from another root"
 target = "recall/lite/store_sources.py"
 symbol = "LiteSourceCatalogMixin.sources_once_named"
-find = '(names, NAME_RECORDS,'
-replace = '(names, NAME_RECORDS[:2],'
+find = '(names, NAME_RECORDS)'
+replace = '(names, NAME_RECORDS[:2])'
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_lost_to_an_index_from_another_root_stays_ambiguous[lite-forget]",
     "tests/test_erasure_by_file_name.py::test_a_name_lost_to_an_index_from_another_root_stays_ambiguous[lite-withdraw]",
@@ -22457,8 +22947,8 @@ id = "renamed-memo-name-is-not-read-postgres"
 label = "the PostgreSQL store does not read the name a memo lost when it was indexed from another root"
 target = "recall/store_receipts.py"
 symbol = "ReceiptsAuditMixin.sources_once_named"
-find = '(names, NAME_RECORDS,'
-replace = '(names, NAME_RECORDS[:2],'
+find = '(names, NAME_RECORDS)'
+replace = '(names, NAME_RECORDS[:2])'
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_lost_to_an_index_from_another_root_stays_ambiguous[pg-forget]",
     "tests/test_erasure_by_file_name.py::test_a_name_lost_to_an_index_from_another_root_stays_ambiguous[pg-withdraw]",
@@ -22652,10 +23142,25 @@ id = "rerun-skips-recorded-sources"
 label = "a re-run by the name a search shows recovers nothing the first attempt recorded, so a card naming the stored source keeps its fact"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = "recalled = sorted(set(named) | recorded_sources(named))"
+find = "recalled = sorted(set(named) | gone_sources | recorded_sources(named))"
 replace = "recalled = sorted(named)"
 tests = ["tests/test_withdraw_retry_by_name.py::test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "rerun-skips-the-erased-source"
+label = "an erasure does not recall what an earlier one recorded for the source it erases"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "set(named) | gone_sources | recorded_sources(named)"
+replace = "set(named) | recorded_sources(named)"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_cut_erasure_is_completed_by_the_name_a_later_index_gave_the_memo[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_cut_erasure_is_completed_by_the_name_a_later_index_gave_the_memo[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_cut_erasure_is_completed_by_the_name_a_later_index_gave_the_memo[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_cut_erasure_is_completed_by_the_name_a_later_index_gave_the_memo[pg-withdraw]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "rescue-build-generation-forget-during-write-does-not-raise"
@@ -25943,6 +26448,32 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "serving-grants-chunks-read-only"
+label = "the serving role is granted no writes on the chunk table"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = '''f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {role};",'''
+replace = '''f"GRANT SELECT ON {table} TO {role};",'''
+tests = [
+    "tests/test_tenant_databases.py::test_each_tenants_server_reads_and_writes_its_own_records",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "serving-grants-name-public"
+label = "the serving grants name PUBLIC, so any role that can connect reads the tables"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = "role, table = _quoted_grantee(role), _chunk_table(table)"
+replace = '''role, table = "PUBLIC", _chunk_table(table)'''
+tests = [
+    "tests/test_tenant_databases.py::test_a_reopened_database_is_reported_and_its_rows_stay_closed",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "serving-grants-table-identifier"
 label = "serving_grants emits the table as typed instead of folding it with _chunk_table"
 target = "recall/schema.py"
@@ -26315,7 +26846,7 @@ id = "shared-name-note-for-an-erased-fact"
 label = "a name is reported as shared though the call erased the fact under it"
 target = "recall/fact_retraction.py"
 symbol = "_pruned_and_decided"
-find = " and pruned[chunk_id].source not in decided"
+find = " and chunk_id not in decided.get(pruned[chunk_id].source, ())"
 replace = ""
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_no_fact_behind_is_not_reported_as_shared[lite-forget]",
@@ -27307,6 +27838,21 @@ tests = [
 recorded = "2026-12-07"
 
 [[proof]]
+id = "stored-chunk-reads-as-gone"
+label = "a card of a chunk still stored reads as gone because no memo has its name"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.kept_chunk"
+find = "return chunk_id in self.pruned or chunk_id not in self.erased_chunks and chunk_id in self.present()"
+replace = "return chunk_id in self.pruned"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[pg-withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "successor-expansion-keeps-the-scope"
 label = "the successor fetch searches the successor source alone and drops the caller's folder"
 target = "recall/trust.py"
@@ -27968,6 +28514,502 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "task-decisions-blank-task-sent"
+label = "a blank task is sent to the model"
+target = "recall/task_decisions.py"
+symbol = "decide"
+find = "if not task.strip() or not sources:"
+replace = "if not sources:"
+tests = ["tests/test_task_decisions.py::test_no_sources_or_blank_task_sends_nothing"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-call-not-debited"
+label = "a paid call is not counted against the ceiling"
+target = "recall/task_decisions.py"
+symbol = "openrouter_transport"
+find = "        _RATE_GATE.take()\n"
+replace = ""
+tests = ["tests/test_task_decisions.py::test_the_transport_counts_and_sends_each_call"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-citations-join-display-label"
+label = "a decision cites a separate source with the same display name"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_answer"
+find = "memory.source_by_chunk[item.chunk_id] == decision.label"
+replace = "item.source == labels[decision.label]"
+tests = ["tests/test_task_decisions_tool.py::test_decision_cites_only_its_numbered_source_with_a_shared_label"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-cites-every-source"
+label = "a decision cites passages of other sources"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_answer"
+find = "for item in bundle.items\n                    if memory.source_by_chunk[item.chunk_id] == decision.label"
+replace = "for item in bundle.items"
+tests = ["tests/test_task_decisions_tool.py::test_decisions_carry_their_source_and_citable_ids"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-conflicting-runtime-rates"
+label = "a second task decision transport can replace the live rate"
+target = "recall/task_decisions.py"
+symbol = "activate_task_decisions"
+find = ", DEFAULT_CALLS_PER_MIN, fixed=True)"
+replace = ", DEFAULT_CALLS_PER_MIN)"
+tests = ["tests/test_task_decisions.py::test_assembling_conflicting_live_rates_is_refused"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-degraded-trust-is-sent"
+label = "memory the gate could not certify reaches the model"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = " and bundle.trust_state == \"trusted\""
+replace = ""
+tests = ["tests/test_task_decisions_tool.py::test_refusal_and_abstention_never_reach_the_model"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-empty-task-reads-as-none"
+label = "an empty task is answered instead of refused"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "        if not task.strip():"
+replace = "        if task is None:"
+tests = ["tests/test_task_decisions_tool.py::test_an_empty_task_is_refused"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-failure-drops-evidence"
+label = "a failed call returns no evidence"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_answer"
+find = "        **reply,\n        \"status\": found.status,"
+replace = "        **(reply if found.decisions else {**reply, \"evidence\": []}),\n        \"status\": found.status,"
+tests = ["tests/test_task_decisions_tool.py::test_a_failed_call_still_returns_the_evidence"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-fault-reads-as-none"
+label = "a failed call reports that no decision applies"
+target = "recall/task_decisions.py"
+symbol = "_ask"
+find = "return TaskDecisions(\"unavailable\")"
+replace = "return TaskDecisions(\"none\")"
+tests = ["tests/test_task_decisions.py::test_empty_list_is_none_and_bad_replies_are_unavailable"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-hosted-admission-before-egress"
+label = "the tool enters retrieval before checking egress permission for hosted admission"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "    if not may_leave and answerability_mode(env) == \"gate\":\n        return _Memory(None, False, False)\n"
+replace = ""
+tests = ["tests/test_task_decisions_tool.py::test_hosted_admission_requires_egress_before_retrieval"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-ignores-egress"
+label = "memory leaves the host for a caller without egress permission"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "may_leave = policy is None or (access_context is not None and access_context.egress_allowed)"
+replace = "may_leave = True"
+tests = ["tests/test_task_decisions_tool.py::test_no_egress_means_no_call"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-in-flight-unbounded"
+label = "a fifth call runs beside four in flight"
+target = "recall/task_decisions.py"
+symbol = "_IN_FLIGHT"
+find = "BoundedSemaphore(MAX_CONCURRENT_CALLS)"
+replace = "BoundedSemaphore(MAX_CONCURRENT_CALLS + 1)"
+tests = ["tests/test_task_decisions.py::test_a_fifth_call_in_flight_is_refused"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-ledger-in-read-only-transaction"
+label = "the retrieval runs in a read-only transaction, so its audit row fails"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "with getattr(store, \"snapshot\", nullcontext)():"
+replace = "with getattr(store, \"read_snapshot\", nullcontext)():"
+tests = ["tests/test_task_decisions_tool.py::test_the_decision_ledger_can_write_during_the_read"]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-long-task-unexplained"
+label = "a task too long to search with fails with no reason"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "if len(search_text) > MAX_QUERY_CHARS:"
+replace = "if len(search_text) > 2 * MAX_QUERY_CHARS:"
+tests = ["tests/test_task_decisions_tool.py::test_a_long_task_needs_a_query_and_says_so"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-memory-closes-block"
+label = "a source's text keeps the tags that delimit the message"
+target = "recall/task_decisions.py"
+symbol = "_inert"
+find = "return _LAYOUT_TAG.sub(\"&lt;\", text)"
+replace = "return text"
+tests = ["tests/test_task_decisions.py::test_memory_text_cannot_close_its_block"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-missing-source-reads-as-egress-refusal"
+label = "missing cited source data is reported as an egress refusal"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "whole_sources"
+find = "return assembled, policy_filtered and not assembled and not limited"
+replace = "return assembled, (policy_filtered or bool(sources)) and not assembled and not limited"
+tests = ["tests/test_task_decisions_tool.py::test_a_missing_cited_source_is_unavailable"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-nothing-fits-reads-as-none"
+label = "memory too large to send reports that no decision applies"
+target = "recall/task_decisions.py"
+symbol = "decide"
+find = "none of %d sources fits the limit\", len(sources))\n        return unavailable"
+replace = "none of %d sources fits the limit\", len(sources))\n        return TaskDecisions(\"none\", omitted=omitted)"
+tests = ["tests/test_task_decisions.py::test_memory_too_large_to_send_is_not_an_empty_answer"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-on-without-key"
+label = "the task decisions tool can start without a key"
+target = "recall/task_decisions.py"
+symbol = "_task_decisions_key"
+find = "raise ValueError(f\"{ENABLE_VARIABLE} is on but OPENROUTER_API_KEY is empty\")"
+replace = "return \"\""
+tests = ["tests/test_task_decisions.py::test_enabled_without_a_key_refuses"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-overlap-repeated"
+label = "the chunker's overlap is sent twice"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_join_placed"
+find = "region += run[overlap:]"
+replace = "region += run"
+tests = ["tests/test_task_decisions_tool.py::test_whole_source_is_read_in_order"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-oversized-memory-sent"
+label = "memory past the limit is sent"
+target = "recall/task_decisions.py"
+symbol = "_within_limit"
+find = "> MAX_MEMORY_CHARS"
+replace = "> 2 * MAX_MEMORY_CHARS"
+tests = ["tests/test_task_decisions.py::test_oversized_memory_drops_whole_sources"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-preparation-spends-after-deadline"
+label = "request preparation starts a fresh call budget after the deadline"
+target = "recall/task_decisions.py"
+symbol = "openrouter_transport"
+find = "        if time.monotonic() >= deadline:\n            raise TimeoutError(\"task decisions deadline expired\")\n"
+replace = "        deadline = time.monotonic() + TIMEOUT_SECONDS\n"
+tests = ["tests/test_task_decisions.py::test_request_preparation_cannot_spend_after_the_deadline"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-reads-by-display-name"
+label = "sources are looked up by the name they display"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "hit.chunk.id: hit.chunk.source"
+replace = 'hit.chunk.id: str(hit.chunk.metadata.get("file") or hit.chunk.source)'
+tests = ["tests/test_task_decisions_tool.py::test_a_certified_store_answers_and_an_uncertified_one_refuses"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-reads-refused-sources"
+label = "a source with only a superseded or weak hit is read"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "for hit in retrieval.result.hits if hit.chunk.id in cited"
+replace = "for hit in retrieval.result.hits"
+tests = ["tests/test_task_decisions_tool.py::test_only_sources_with_an_ok_hit_are_read"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-reads-unpinned"
+label = "the sources are read outside the retrieval's generation pin"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_read_memory"
+find = "with getattr(store, \"snapshot\", nullcontext)():"
+replace = "with nullcontext():"
+tests = ["tests/test_task_decisions_tool.py::test_one_snapshot_covers_the_reads_and_not_the_model"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-refusal-reads-as-empty"
+label = "a refused trust gate reads as no evidence"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "            raise _tool_error_for_trust_refusal(exc) from exc"
+replace = "            return json.dumps({\"status\": \"no_evidence\"})"
+tests = ["tests/test_task_decisions_tool.py::test_refusal_and_abstention_never_reach_the_model"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-registration-rechecks-enablement"
+label = "registration rechecks task decisions enablement after selecting the tool"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = "    if TASK_DECISIONS_TOOL in surface:\n        _register_task_decision_tools(held, deps, activate_task_decisions(runtime_env))\n"
+replace = "    if TASK_DECISIONS_TOOL in surface:\n        from recall.task_decisions import resolve_task_decisions\n\n        transport = resolve_task_decisions(runtime_env)\n        if transport is not None:\n            _register_task_decision_tools(held, deps, transport)\n"
+tests = ["tests/test_task_decisions_tool.py::test_registration_uses_the_validated_task_decisions_surface"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-request-as-measured"
+label = "the request lets the provider keep the data"
+target = "recall/task_decisions.py"
+symbol = "request_body"
+find = "\"data_collection\": \"deny\""
+replace = "\"data_collection\": \"allow\""
+tests = ["tests/test_task_decisions.py::test_the_request_is_the_measured_one"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-response-exceeds-limit"
+label = "task decisions accepts a response over the byte limit"
+target = "recall/task_decisions.py"
+symbol = "openrouter_transport"
+find = "_read_by(response, deadline, max_bytes=MAX_RESPONSE_BYTES)"
+replace = "_read_by(response, deadline, max_bytes=MAX_RESPONSE_BYTES * 2)"
+tests = ["tests/test_task_decisions.py::test_oversized_response_stops_before_parsing"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-retries-payment-required"
+label = "a payment refusal is retried"
+target = "recall/task_decisions.py"
+symbol = "_ask"
+find = "exc.code == _PAYMENT_REQUIRED"
+replace = "exc.code != _PAYMENT_REQUIRED"
+tests = ["tests/test_task_decisions.py::test_a_refusal_that_cannot_heal_is_not_retried"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-retry-past-deadline"
+label = "a paid attempt starts after the caller stopped waiting"
+target = "recall/task_decisions.py"
+symbol = "_ask"
+find = "    body = request_body(task, sources)"
+replace = "    body = request_body(task, sources)\n    deadline += RETRY_WAIT_SECONDS"
+tests = ["tests/test_task_decisions.py::test_no_attempt_starts_that_the_deadline_would_cut"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-rule-breaks-line"
+label = "a rule keeps its line breaks in the block"
+target = "recall/task_decisions.py"
+symbol = "_one_line"
+find = "return \" \".join(part for line in text.splitlines() if (part := line.strip()))"
+replace = "return text"
+tests = ["tests/test_task_decisions.py::test_render_is_the_measured_block"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-sends-rejected-chunks"
+label = "a chunk the source policy rejects is sent"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "whole_sources"
+find = "security_policy.allows_stored_chunk(chunk, access_context)"
+replace = "chunk.text"
+tests = ["tests/test_task_decisions_tool.py::test_a_chunk_the_policy_rejects_is_never_sent"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-settings-reset-live-rate"
+label = "settings validation resets the live task decision budget"
+target = "recall/task_decisions.py"
+symbol = "validate_task_decisions"
+find = "parse_call_rate(RATE_VARIABLE, env.get(RATE_VARIABLE, \"\"), DEFAULT_CALLS_PER_MIN)"
+replace = "configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, \"\"), DEFAULT_CALLS_PER_MIN)"
+tests = ["tests/test_task_decisions.py::test_settings_validation_preserves_the_live_rate_gate"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-source-budget-after-materialization"
+label = "a source is reassembled after its chunks exceed the read budget"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "whole_sources"
+find = "if count > MAX_SOURCE_READ_CHARS:"
+replace = "if count > 2 * MAX_SOURCE_READ_CHARS:"
+tests = ["tests/test_task_decisions_tool.py::test_source_reconstruction_drops_a_source_before_joining_over_budget"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-source-order"
+label = "discontiguous runs are joined in chunk order"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_join_placed"
+find = "sorted(runs, key=lambda run: run[0])"
+replace = "runs"
+tests = ["tests/test_task_decisions_tool.py::test_source_reconstruction_uses_discontiguous_placements"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-source-repetition-dropped"
+label = "matching text overrides the stored source position"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_join_placed"
+find = "offset = start - region_start"
+replace = """offset = next(
+            (len(region) - size for size in range(min(len(region), len(run)), 0, -1) if region.endswith(run[:size])),
+            start - region_start,
+        )"""
+tests = ["tests/test_task_decisions_tool.py::test_source_reconstruction_preserves_repetition_at_distinct_positions"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-start-failure-leaks-permit"
+label = "a worker that cannot start keeps its concurrency permit"
+target = "recall/task_decisions.py"
+symbol = "decide"
+find = "    except RuntimeError:\n        _IN_FLIGHT.release()\n        _log.warning(\"Task decisions skipped: worker could not start\")"
+replace = "    except RuntimeError:\n        _log.warning(\"Task decisions skipped: worker could not start\")"
+tests = ["tests/test_task_decisions.py::test_a_failed_worker_start_releases_its_permit"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-startup-unchecked"
+label = "settings accept the feature turned on without a key"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    validate_task_decisions(source)\n"
+replace = ""
+tests = ["tests/test_task_decisions_tool.py::test_the_tool_is_offered_only_when_turned_on"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-task-size-unchecked"
+label = "a short query bypasses the task length limit"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "if len(task) > MAX_TASK_CHARS:"
+replace = "if len(query or task) > MAX_TASK_CHARS:"
+tests = ["tests/test_task_decisions_tool.py::test_a_short_query_does_not_bypass_the_task_limit"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-tool-default-off"
+label = "the server registers a disabled task decisions tool"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "task_decisions_off"
+find = "return frozenset() if on else frozenset({TASK_DECISIONS_TOOL})"
+replace = "return frozenset()"
+tests = ["tests/test_task_decisions_tool.py::test_the_tool_is_offered_only_when_turned_on"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-tool-schema-drift"
+label = "the tool is published under another title"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "title=\"Find past decisions that govern a task\""
+replace = "title=\"Find past decisions for a task\""
+tests = ["tests/test_task_decisions_tool.py::test_the_tool_matches_its_golden_schema"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-tool-unauthorised"
+label = "the tool asks for a scope other than read"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_register_task_decision_tools"
+find = "deps.require(SCOPE_READ, ctx)"
+replace = "deps.require(\"recall:write\", ctx)"
+tests = ["tests/test_task_decisions_tool.py::test_the_tool_needs_read_scope"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-unread-source-hidden"
+label = "a cited source that was not read is not named"
+target = "recall_mcp/server_task_decisions.py"
+symbol = "_answer"
+find = "[*unread, *(labels[identity] for identity in found.omitted)]"
+replace = "[labels[identity] for identity in found.omitted]"
+tests = ["tests/test_task_decisions_tool.py::test_a_chunk_the_policy_rejects_is_never_sent"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-unshown-session-kept"
+label = "session number 0 is read as the last source"
+target = "recall/task_decisions.py"
+symbol = "_decision"
+find = "not 1 <= number <= len(sources)"
+replace = "number > len(sources)"
+tests = ["tests/test_task_decisions.py::test_parse_keeps_only_decisions_that_name_a_shown_session"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-unusable-reply-is-none"
+label = "a reply whose every decision is unusable reads as no decision"
+target = "recall/task_decisions.py"
+symbol = "parse_decisions"
+find = "    if found and not kept:"
+replace = "    if found is None:"
+tests = ["tests/test_task_decisions.py::test_parse_keeps_only_decisions_that_name_a_shown_session"]
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-unused-server-freezes-rate"
+label = "a server without the task decisions tool freezes the live call rate"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = "    verifier, auth_settings, token_registry = build_auth("
+replace = "    if TASK_DECISIONS_TOOL not in opt_in_off:\n        activate_task_decisions(runtime_env)\n    verifier, auth_settings, token_registry = build_auth("
+tests = [
+    "tests/test_task_decisions_tool.py::test_a_server_without_task_decisions_cannot_freeze_its_rate[excluded]",
+    "tests/test_task_decisions_tool.py::test_a_server_without_task_decisions_cannot_freeze_its_rate[invalid]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-waits-past-deadline"
+label = "the caller waits for a late reply"
+target = "recall/task_decisions.py"
+symbol = "decide"
+find = "worker.join(max(0.0, deadline - time.monotonic()))"
+replace = "worker.join()"
+tests = ["tests/test_task_decisions.py::test_a_late_reply_is_unavailable_on_time"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "task-decisions-worker-rebases-deadline"
+label = "a worker starts a fresh call budget after being scheduled late"
+target = "recall/task_decisions.py"
+symbol = "decide"
+find = "answer = _ask(task, shown, transport, deadline)"
+replace = "answer = _ask(task, shown, transport, time.monotonic() + timeout)"
+tests = ["tests/test_task_decisions.py::test_a_late_worker_cannot_begin_an_attempt"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "temporal-question-joins-image-tenant"
 label = "a temporal question asked without an image joins the image tenant"
 target = "recall_mcp/server_search.py"
@@ -28025,6 +29067,77 @@ expect = "did-not-raise"
 recorded = "2026-12-06"
 
 [[proof]]
+id = "tenant-attack-names-no-victim"
+label = "the shared attack leaves the session tenant unset, so it would find nothing anywhere"
+target = "tests/test_tenant_databases.py"
+symbol = "plunder"
+find = '''(victim,))
+            tables = conn.execute('''
+replace = '''("",))
+            tables = conn.execute('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_same_attack_reads_the_other_tenant_in_the_shared_setup",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-boundary-check-hides-other-superusers"
+label = "the guide's second check lists only roles that can log in, so a superuser role behind another is hidden"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("AND (rolsuper", "AND rolcanlogin AND (rolsuper").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_check_lists_other_roles_that_reach_a_tenant",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-boundary-check-ignores-bypassrls"
+label = "the guide's check does not look at BYPASSRLS"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("rolsuper OR rolbypassrls", "rolsuper").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_check_reports_a_role_that_reaches_further[bypassrls]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-cluster-step-leaves-databases-open"
+label = "the guide's cluster step revokes nothing"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("REVOKE CONNECT, TEMPORARY", "-- ").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_cluster_step_closes_the_two_starting_databases",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-database-setup-skips-the-revoke"
+label = "the guide's database step leaves PUBLIC able to connect"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("REVOKE ALL ON DATABASE", "-- ").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_a_stolen_credential_reads_no_other_tenant[server]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_reads_no_other_tenant[writer]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_reads_no_other_tenant[owner]",
+    "tests/test_tenant_databases.py::test_setup_never_opens_the_database_to_another_tenant",
+    "tests/test_tenant_databases.py::test_the_boundary_holds_after_a_migration",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "tenant-erase-with-an-empty-plan-keeps-receipts-lite"
 label = "a tenant erase with nothing to redact stops before the receipts in a lite file"
 target = "recall/fact_redaction.py"
@@ -28035,6 +29148,103 @@ tests = [
     "tests/test_fact_erase_receipts.py::test_a_tenant_erase_with_nothing_to_redact_deletes_the_receipts[lite]",
 ]
 recorded = "2026-12-18"
+
+[[proof]]
+id = "tenant-final-dump-leaves-clients-able-to-connect"
+label = "the final tenant dump leaves the database open to clients"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return command.replace("CONNECTION LIMIT 0", "CONNECTION LIMIT -1")'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_runs_with_the_tenant_database_closed_to_clients"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "tenant-final-dump-leaves-the-file-readable"
+label = "the final tenant dump is written readable by other accounts"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return command.replace("umask 077", "umask 022")'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_file_is_readable_by_its_owner_only"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "tenant-final-dump-skips-drain-check"
+label = "the final tenant dump starts without checking that sessions have drained"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return next(line.strip() for line in command.splitlines() if line.strip().startswith("pg_dump "))'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_runs_only_after_tenant_sessions_are_gone"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-restore-client-accepts-older-pg-restore"
+label = "the restore prerequisite accepts an older pg_restore than pg_dump"
+target = "tests/test_tenant_databases.py"
+symbol = "client_tools"
+find = '''        probes = (
+            subprocess.run([tool, "--version"], capture_output=True, text=True, check=False)
+            for tool in (dump, restore)
+        )
+        dump_version, restore_version = (
+            re.search(r"\) (\d+)", probe.stdout) if probe.returncode == 0 else None
+            for probe in probes
+        )
+        if dump_version and restore_version and int(restore_version[1]) >= int(dump_version[1]) >= server:'''
+replace = '''        version = subprocess.run([dump, "--version"], capture_output=True, text=True, check=True).stdout
+        found = re.search(r"\) (\d+)", version)
+        if found and int(found.group(1)) >= server:'''
+tests = [
+    "tests/test_tenant_databases.py::test_client_tools_rejects_restore_older_than_dump",
+]
+db = true
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-restore-runs-as-superuser"
+label = "the guide restores a tenant's dump as a superuser, which runs the owner's planted code"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_restore"
+find = '''backup = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''backup = GUIDE.read_text(encoding="utf-8").replace('--dbname="$RECALL_MIGRATION_DSN"', '--dbname="$ADMIN/recall_acme"').split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_restore_login_gives_planted_code_no_power",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-roles-created-as-superusers"
+label = "the guide creates the tenant roles as superusers"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("NOSUPERUSER", "SUPERUSER").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_a_stolen_credential_cannot_become_another_role[server]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_cannot_become_another_role[writer]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_cannot_become_another_role[owner]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-theft-steps-keep-planted-defaults"
+label = "the guide's theft steps do not reset the role's session defaults"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("RESET ALL", "RESET work_mem").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[server]",
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[writer]",
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[owner]",
+]
+db = true
+recorded = "2026-12-23"
 
 [[proof]]
 id = "textless-batch-size-current-state"
@@ -29998,8 +31208,8 @@ id = "withdrawal-name-counts-namesakes-of-a-served-memo"
 label = "a pruned namesake makes the name of a served memo ambiguous"
 target = "recall/memory_lifecycle.py"
 symbol = "resolve_erasure_sources"
-find = "[name for name in requested if name not in resolved]"
-replace = "list(requested)"
+find = "        unserved = [name for name in requested if name not in resolved]"
+replace = "        unserved = list(requested)"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_served_memo_is_withdrawn_by_its_name_beside_a_pruned_namesake[lite]",
     "tests/test_erasure_by_file_name.py::test_a_served_memo_is_withdrawn_by_its_name_beside_a_pruned_namesake[pg]",
@@ -30375,6 +31585,16 @@ tests = ["tests/test_wizard_cli_transcript.py::test_headless_without_a_config_is
 recorded = "2026-12-09"
 
 [[proof]]
+id = "wizard-transcript-insecure-dsn"
+label = "the wizard stops checking the config's migration DSN"
+target = "recall/cli_commands/wizard_cmd.py"
+symbol = "_run_wizard_config"
+find = "            (\"migration_dsn\", wizard_config.migration_dsn),\n"
+replace = ""
+tests = ["tests/test_wizard_cli_transcript.py::test_an_insecure_migration_dsn_is_refused_before_the_probe"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "wizard-transcript-interview-cancelled"
 label = "a cancelled interview loses its leading newline"
 target = "recall/cli_commands/wizard_cmd.py"
@@ -30536,3 +31756,15 @@ tests = [
     "tests/test_lite_calibration_split_characterisation.py::test_a_retry_of_a_journalled_request_that_cannot_complete_is_refused",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "write-time-notes-unlabelled"
+label = "the write hook prints note text without saying it is quoted data"
+target = "recall_hooks/write_time.py"
+symbol = "render"
+find = "    lines.append(QUOTED_NOTES_ARE_DATA)\n"
+replace = ""
+tests = [
+    "tests/test_write_time_hook.py::test_the_write_hook_says_its_notes_are_quoted_data",
+]
+recorded = "2026-12-23"

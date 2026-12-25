@@ -117,6 +117,7 @@ import threading
 import time
 from dataclasses import asdict, replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -353,6 +354,32 @@ def test_a13_a_trickling_reply_is_abandoned_at_the_deadline(opener, monkeypatch)
     opener(_trickling_response(clock, '{"stated": true, "confidence": 90}'))
     assert _judge(["ok"]).status == "failed", "a trickling reply was read past the deadline"
     assert clock.now < answerability.TIMEOUT_SECONDS + 25.0, "the read went on after the deadline"
+
+
+def test_oversized_judge_response_stops_before_parsing(opener, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#answerability-response-exceeds-limit."""
+    reply = _reply('{"stated": true, "confidence": 90}')
+    content = reply + b" " * 32
+    bytes_read = 0
+    parsed: list[str] = []
+
+    class Response(io.BytesIO):
+        def read1(self, size: int = -1) -> bytes:
+            nonlocal bytes_read
+            chunk = super().read1(8 if size < 0 else min(size, 8))
+            bytes_read += len(chunk)
+            return chunk
+
+    def loads(text: str) -> object:
+        parsed.append(text)
+        return json.loads(text)
+
+    opener(Response(content))
+    monkeypatch.setattr(answerability, "MAX_RESPONSE_BYTES", len(reply), raising=False)
+    monkeypatch.setattr(answerability, "json", SimpleNamespace(dumps=json.dumps, loads=loads))
+
+    assert (_judge(["ok"]).status, parsed) == ("failed", [])
+    assert bytes_read == len(reply) + 1, "the judge read beyond the first byte over the limit"
 
 
 def test_a14_the_search_waits_no_longer_than_the_deadline(opener, monkeypatch) -> None:

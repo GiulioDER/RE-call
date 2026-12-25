@@ -1,0 +1,38 @@
+{
+  "_provenance": {
+    "generation": "post-#81/#84",
+    "status": "current",
+    "note": "The optional answerability judge (RECALL_ANSWERABILITY_JUDGE=1) on 600 fresh questions over the maintainer's private memory notes, measured 2026-11-28 with the evidence production search returned (8 hits each). Labels come from two blind model auditors; the 21 questions they disagreed on are left out. Counts only: the questions and notes are private, so an outside reader cannot rerun this. Predictions were committed before the first judge call, in the maintainer's private research archive, result commit 13044123, score file sha256 prefix 87ae12d2. The same record holds a random subset of 100 on which the judge and Claude Opus 5.5 each matched the labels 97 times."
+  },
+  "config": {
+    "model": "deepseek/deepseek-v4-pro-0813",
+    "reasoning": true,
+    "hits_per_question": 8,
+    "default_install": "off; needs RECALL_ANSWERABILITY_JUDGE=1 and an OpenRouter key"
+  },
+  "questions": 600,
+  "labels_agreed": 579,
+  "labels_disputed": 21,
+  "answerable": {
+    "n": 358,
+    "passed": 340,
+    "wrongly_rejected": 18,
+    "wrongly_rejected_percent": 5.0
+  },
+  "answerable_written_as_near_miss": {
+    "n": 69,
+    "passed": 54,
+    "wrongly_rejected": 15
+  },
+  "near_miss": {
+    "n": 221,
+    "rejected": 208,
+    "wrongly_accepted": 13,
+    "rejected_percent": 94.1
+  },
+  "balanced_accuracy": 0.945,
+  "cost": {
+    "usd_per_question": 0.0039,
+    "seconds_median": 1.85
+  }
+}

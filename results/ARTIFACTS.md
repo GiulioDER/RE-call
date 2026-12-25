@@ -114,6 +114,7 @@ in the same file scores as a miss.
 | artifact | backs |
 |---|---|
 | `atm/atm_bench_full_20260821.json` | [`docs/ATM_BENCH.md`](../docs/ATM_BENCH.md), the README's ATM-Bench row and the ATM row in `docs/EVIDENCE.md`. QS **68.4264** and the three per-type accuracies are the official evaluator's own `atm_openai_gpt-5-mini_summary.json`, copied without edit; the retrieval figures (**92.8924**, under the key `recall_at_10`, and Recall@10GT 86.9694) are recomputed from the run's `retrieval.jsonl` against the released ground truth and reproduce the submitted values to four decimals. 🔁 **Corrected 2026-10-04: that key is mislabelled.** `retrieval.recall_at_10` is Hit@10, the share of questions with at least one gold item in the top 10, and was published and submitted as Recall@10 until that day; the board's Recall@10 is in the next artifact. ⚠️ **Three limits travel with these numbers and are recorded inside the file.** The judge kept the official prompt and the `gpt-5-mini` identity but ran over an **OpenRouter transport** (`judge.transport_is_official` stays `false`, because the field records what ran, not what was permitted); it was disclosed and **accepted by the maintainers on 2026-08-23**, when the leaderboard row was merged. The QS column is **not answer-model-matched** to the published baselines, and acceptance did not change that: it is the one limit of the three that survives being on the board. |
+| `answerability_judge/memory_questions_20261128.json` | The answerability judge row in `docs/EVIDENCE.md` and the judge sentence in `README.md`. Counts from 600 private memory questions, 2026-11-28; no question or note text |
 | `atm/atm_recall_rescore_20261004.json` | [`docs/ATM_BENCH.md`](../docs/ATM_BENCH.md), the ATM row in `docs/EVIDENCE.md` and the ATM-Bench line on `site/index.html`. The same frozen run rescored on 2026-10-04 by the benchmark's own retrieval evaluator (`comprehensive_eval.py`, `compute_metrics`): **Recall@10 90.0995**, the mean over questions of the fraction of gold items in the top 10, with per-type values. No retrieval was re-run; both input hashes are recorded and match the run package and `data_sha256` above, and `cross_check` reproduces Hit@10 and Recall@10GT from the same inputs exactly. |
 
 | `atm/atm_answer_diagnosis_20260822.json` | [`docs/ATM_BENCH.md`](../docs/ATM_BENCH.md) section 5, the answer-side decomposition. Produced by `benchmarks/atm_answer_diagnosis.py` from the archived package with **zero provider calls**, by aggregating the official evaluator's own per-question judgements, so unlike the run above it can be regenerated at any time rather than trusted. The script **refuses to write this file unless the replay reproduces the published QS**, because a decomposition that does not reproduce the score is describing a different run. Abstention and tokenisation come from the evaluator's own normalizer, never a local reimplementation. Aggregates only: no question text, no gold answer, no model answer, no per-question row, because the corpus is third-party data. 🔁 **Its modality-floor figure supersedes a published 1.97 QS over 20 questions**, which counted two questions whose token coverage is *unmeasurable* as coverage 0.0 through `(cov or 0)`; the corrected figure is 1.78 over 18, and the retraction is registered in `WITHDRAWN.json`. |
@@ -141,11 +142,18 @@ the harness also surfaced that the run depended on a `recall` field, `max_dense_
 never existed on `master`, which is the sharpest available evidence that a frozen script is not by
 itself a reproduction pointer.
 
+### ATM-Bench board and AMB harness results
+
+| artifact | backs |
+|---|---|
+| `atm/atm_board_20261223.json` | the README's and scorecard's ATM-Bench placing: **1st** on Recall@10 (94.05) among the board's 21 non-oracle rows, second place 92.32, and the QS values. RE-call's rows and the leading rows, copied from the board on 2026-12-23 with the board's commit |
+| `amb/amb_harness_20261126.json` | RE-call's ATM-Bench and LegalBench-RAG mini scores through AMB's harness, copied from the two public releases that rescore them, beside Hindsight's scores from AMB's own manifest |
+
 ### AML Cycle 2: the official placings, copied from the leaderboard
 
 | artifact | backs |
 |---|---|
-| `aml/aml_cycle2_official_20261119.json` | the README's Agent Memory Leaderboard line: **4th** on the closed-source Multimodal board and **joint 5th** (three rows share the rank) on the open-source Coding board, Cycle 2. A copy of RE-call's two rows from AML's public data file, released 2026-11-19, with its URL and the SHA-256 of the file as retrieved on 2026-12-04. It records the organisers' ranks and Overall scores (41.76 and 59.67), not a RE-call measurement, so nothing here can be regenerated; a reader re-checks it against the URL. |
+| `aml/aml_cycle2_official_20261119.json` | the README's Agent Memory Leaderboard line: **4th** of 10 on the closed-source Multimodal board, **joint 5th** of 20 (three rows share the rank) on the open-source Coding board and **22nd** of 89 on the open-source Textual board, Cycle 2, out of 289 entries. A copy of RE-call's three rows from AML's public data file, released 2026-11-19, with its URL and the SHA-256 of the file as retrieved on 2026-12-04. It records the organisers' ranks and Overall scores (41.76, 59.67 and 59.11), the board sizes and the first-place Textual score, not a RE-call measurement, so nothing here can be regenerated; a reader re-checks it against the URL. |
 
 ### Claude Code's auto memory load limit, copied from its documentation
 

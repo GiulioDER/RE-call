@@ -2,7 +2,7 @@
   "name": "recall-rag-notes",
   "displayName": "RE-call Notes",
   "description": "Two skills for the Markdown notes in your project: check earlier decisions and failures before a risky step, and write, correct or retire a note when you ask. Skills only, nothing else to set up.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": {
     "name": "Giulio D'Erme",
     "url": "https://github.com/GiulioDER"

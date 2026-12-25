@@ -18,7 +18,7 @@ import pytest
 from recall.index import Indexer
 from recall.lite import LiteStore
 from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
-from recall.memory_lifecycle import forget_memory
+from recall.memory_lifecycle import forget_memory, withdraw_memory
 from recall.provenance_controller import DecisionCode, FactApplicationRequest, ProvenanceController
 from recall.types import Chunk
 from tests.fact_fixtures import NOW, evidence_card
@@ -57,10 +57,10 @@ def _last_chunk(store: LiteStore, path: Path) -> str:
     ).id
 
 
-def _apply(store: LiteStore, path: Path, request_id: str) -> str:
-    """Apply DOOR with one card citing `path`'s last chunk; answers that chunk's id."""
+def _apply(store: LiteStore, path: Path, request_id: str, name: str = "") -> str:
+    """Apply DOOR with one card citing `path`'s last chunk as `name`, or its file name; answers that chunk's id."""
     chunk = _last_chunk(store, path)
-    card = evidence_card(DOOR, tenant=store.tenant, generation="g1", chunk=chunk, source=path.name)
+    card = evidence_card(DOOR, tenant=store.tenant, generation="g1", chunk=chunk, source=name or path.name)
     cards = LiteEvidenceCardStore(store)
     cards.put((card,))
     decision = ProvenanceController(
@@ -311,8 +311,9 @@ def test_a_bare_name_keeps_an_uncited_pruned_memos_receipts(store: LiteStore, fo
 def test_a_bare_name_two_pruned_memos_carried_keeps_both_receipts(store: LiteStore, tmp_path: Path) -> None:
     """red_proofs.toml#named-pruned-memo-only-by-its-source
 
-    /B/x.md was forgotten, written again and pruned; /A/x.md was only pruned, so no record holds
-    its bare name."""
+    /B/x.md was forgotten, written again and pruned; /A/x.md was only pruned. Both prune records
+    hold the name `x.md`, yet a pruned memo no card cites loses its receipts only when the call names
+    its absolute source (`_named_and_pruned`)."""
     b = _root(store, tmp_path / "B", SHORT)
     _written_again(store, b)
     _drop(store, b, "unlinked")
@@ -323,6 +324,149 @@ def test_a_bare_name_two_pruned_memos_carried_keeps_both_receipts(store: LiteSto
     forget_memory(store, ["x.md"])
 
     assert _receipts(store, a, b) == [True, True], "a bare name two memos carried forgot a pruned one"
+
+
+def test_a_bare_name_never_decides_a_cited_pruned_memo_with_an_uncited_namesake(
+    store: LiteStore, tmp_path: Path
+) -> None:
+    """red_proofs.toml#prune-record-keeps-no-file-name
+
+    Both roots' `x.md` are pruned and only /B's is cited, so /A's record alone says the name stood for two."""
+    b = _root(store, tmp_path / "B", SHORT)
+    a = _root(store, tmp_path / "A", SHORT)
+    chunk = _apply(store, b, "r1")
+    _drop(store, a, "unlinked")
+    _drop(store, b, "unlinked")
+
+    result = forget_memory(store, ["x.md"])
+
+    assert store.latest_chunk_records([chunk])[chunk].kind == "prune_source_chunks", "a bare name forgot one of two memos"
+    assert (result.facts_retracted, _retracted(store), _value_kept(store)) == (0, 0, True), result.message
+
+    assert forget_memory(store, [str(b)]).facts_retracted == 1, "the absolute source no longer names the memo"
+
+
+def _cited_with_an_uncited_namesake(store: LiteStore, tmp_path: Path, uncited: str = SHORT) -> tuple[Path, Path]:
+    """The pruned `x.md` a card cites, under /B, and the pruned one no card cites, under /A, holding `uncited`."""
+    b, a = _root(store, tmp_path / "B", SHORT), _root(store, tmp_path / "A", uncited)
+    _apply(store, b, "r1")
+    for memo in (a, b):
+        _drop(store, memo, "unlinked")
+    return b, a
+
+
+def _forget_its_names(store: LiteStore, memo: Path) -> None:
+    """Leave the records of `memo` as a release before 0.19.2 wrote them, with no name."""
+    with store._lock:
+        store._conn.execute(
+            "UPDATE audit_events SET payload = json_remove(payload, '$.names') WHERE source_uri = ?", (str(memo),)
+        )
+        store._conn.commit()
+
+
+def _kept_note(verb: str) -> str:
+    return (
+        " NOTE: under a name that more than one memo had ('x.md'), "
+        f"this {verb} left in place a fact of a memo no longer indexed under it; to {verb} that memo, "
+        "repeat with its full source path."
+    )
+
+
+def test_a_forget_says_which_bare_name_it_declined(store: LiteStore, tmp_path: Path) -> None:
+    """red_proofs.toml#declined-bare-name-is-reported"""
+    b, a = _cited_with_an_uncited_namesake(store, tmp_path)
+
+    message = forget_memory(store, ["x.md", "typo.md"]).message
+
+    assert _kept_note("forget") in message, f"the forget did not say it kept the cited memo's fact: {message}"
+    assert str(a) not in message and str(b) not in message, "the note names a path the caller did not give"
+
+
+def test_a_withdrawal_that_finds_only_the_namesake_says_the_name_was_declined(store: LiteStore, tmp_path: Path) -> None:
+    """red_proofs.toml#declined-bare-name-is-reported, red_proofs.toml#declined-name-note-says-withdraw
+
+    Only /A's memo left a supersession record, and an older release removed /B's without its name, so
+    the name resolves to /A's alone."""
+    b, a = _cited_with_an_uncited_namesake(store, tmp_path, "---\nname: x\nsupersedes: keep\n---\n" + SHORT)
+    _forget_its_names(store, b)
+    assert store.recorded_sources_for_identifiers(["x.md"]) == {"x.md": [str(a)]}
+
+    result = withdraw_memory(store, ["x.md"])
+
+    assert (result.sources_withdrawn, result.facts_withdrawn, _value_kept(store)) == (["x.md"], 0, True)
+    assert _kept_note("withdraw") in result.message, f"the withdrawal hid the fact it kept: {result.message}"
+
+
+def test_a_forget_that_erases_a_served_namesake_says_the_name_was_declined(store: LiteStore, tmp_path: Path) -> None:
+    """red_proofs.toml#declined-name-hidden-when-a-namesake-is-erased"""
+    b, a = _root(store, tmp_path / "B", SHORT), _root(store, tmp_path / "A", SHORT)
+    _apply(store, b, "r1")
+    _drop(store, b, "unlinked")
+
+    result = forget_memory(store, ["x.md"])
+
+    assert result.sources_removed == ["x.md"] and not store.chunk_ids_for_sources([str(a)])
+    assert (result.facts_retracted, _value_kept(store)) == (0, True), result.message
+    assert _kept_note("forget") in result.message, f"the forget hid the pruned namesake's fact: {result.message}"
+
+
+def test_a_name_declined_for_one_chunk_is_reported_though_another_name_decides_the_memo(
+    store: LiteStore, tmp_path: Path
+) -> None:
+    """red_proofs.toml#declined-name-hidden-by-another-name
+
+    /P/B/x.md was indexed from /P/B, then shortened and indexed from /P: a card cites its lost chunk
+    as `x.md`, which /A's memo carried too, and another its last chunk as `B/x.md`. An older release
+    removed it without its names, or `B/x.md` would decide the whole memo."""
+    (tmp_path / "P").mkdir()
+    b = _root(store, tmp_path / "P" / "B", LONG)
+    lost = _apply(store, b, "r1")
+    b.write_text(SHORT, encoding="utf-8")
+    _index(store, tmp_path / "P")
+    assert {chunk.metadata["file"] for chunk in store.iter_chunks() if chunk.source == str(b)} == {"B/x.md"}
+    last = _apply(store, b, "r2", name="B/x.md")
+    b.unlink()
+    _index(store, tmp_path / "P")
+    _forget_its_names(store, b)
+    _drop(store, _root(store, tmp_path / "A", SHORT), "unlinked")
+
+    result = forget_memory(store, ["B/x.md", "x.md"])
+
+    kinds = {chunk: record.kind for chunk, record in store.latest_chunk_records([lost, last]).items()}
+    assert kinds == {lost: "prune_source_chunks", last: "forget_source_chunks"}, result.message
+    assert (result.facts_retracted, _value_kept(store)) == (0, True), result.message
+    assert _kept_note("forget") in result.message, f"the forget hid the chunk it left undecided: {result.message}"
+
+    by_source = forget_memory(store, [str(b)])
+    assert by_source.facts_retracted == 1 and "NOTE: under a name" not in by_source.message, by_source.message
+
+
+@pytest.mark.parametrize("named", ["cited", "cited-and-bare", "uncited"])
+def test_a_forget_by_absolute_source_reports_no_declined_name(store: LiteStore, tmp_path: Path, named: str) -> None:
+    """red_proofs.toml#declined-name-reported-though-decided, red_proofs.toml#declined-name-reported-unasked"""
+    b, a = _cited_with_an_uncited_namesake(store, tmp_path)
+    names = {"cited": [str(b)], "cited-and-bare": ["x.md", str(b)], "uncited": [str(a)]}[named]
+
+    result = forget_memory(store, names)
+
+    assert result.facts_retracted == (0 if named == "uncited" else 1), result.message
+    assert "NOTE: under a name" not in result.message, f"a name nobody was left to decide was reported: {result.message}"
+
+
+def test_a_failed_retraction_reports_no_declined_name(
+    store: LiteStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#declined-name-reported-after-a-failure"""
+    _cited_with_an_uncited_namesake(store, tmp_path)
+
+    def down(*args: object, **kwargs: object) -> object:
+        raise RuntimeError("fact ledger unavailable")
+
+    monkeypatch.setattr(LiteFactLedger, "retract_forgotten", down)
+    message = forget_memory(store, ["x.md"]).message
+
+    assert "retracting the facts these sources supported failed" in message
+    assert "NOTE: under a name" not in message, f"a failed erasure claimed what it kept: {message}"
 
 
 def test_a_corrupt_supersession_record_does_not_stop_a_forget(store: LiteStore, folder: Path) -> None:

@@ -207,6 +207,36 @@ the description of your first pull request or in a comment on it:
 A pull request from a contributor who has not agreed is not merged. If any part of a contribution
 is not your own work, say so in the pull request and name its source and license.
 
+## How a pull request is reviewed
+
+RE-call has one maintainer, so most changes have no independent human reviewer. The maintainer runs
+AI audits instead, and these rules put that work where a reader can check it. They add to the merge
+gate and replace none of it. They apply to pull requests opened from 2026-12-24.
+
+**A risky change** touches authentication or authorization, tenant isolation, credentials, erasure,
+what counts as trusted evidence, stored data formats, or a migration. When in doubt, it is risky.
+
+1. **Audit results are posted on the pull request.** The comment names the commit that was audited
+   and lists what was found, what was fixed, and what was rejected or postponed, with the reason. It
+   begins "AI audit, run by the maintainer". An AI audit is never described as an independent or
+   human review.
+2. **A risky change is also reviewed by a different model** from the one that wrote it. The review
+   names the model and the commit, and every finding gets an answer on the pull request. If the code
+   changes after the review, the new part is reviewed before the merge.
+3. **A risky change stays open for at least 24 hours**, starting as a draft before its audit. There
+   are two exceptions, and the pull request says which one applies: the fixes from a completed audit
+   run, which were audited before the pull request was opened, and an urgent security fix. Other
+   changes may merge as soon as the merge gate and any audit are finished.
+4. **Changes are kept small enough to read.** Aim for under 500 changed lines, not counting tests and
+   generated files. A larger pull request says why it was not split.
+
+Do not post details of a vulnerability that is not fixed in a release yet. The comment says that a
+security finding was withheld, and the details follow once the fix is released. Reports go through
+[SECURITY.md](SECURITY.md).
+
+A review from a person outside the project is welcome on any pull request, and most useful on a
+risky one.
+
 ## Before opening a PR
 
 - `ruff check .`, `pytest -v` and `python scripts/check` pass locally. The last command checks

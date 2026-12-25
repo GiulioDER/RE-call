@@ -5,7 +5,8 @@ from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple
 
 #: The audit record the indexer leaves: the chunk ids of a memo gone from disk, or lost when it was
-#: re-indexed, and the file names it was indexed under (absent from a record written before they were kept).
+#: re-indexed, and the file names it was indexed under. RE-call 0.19.2 kept those as `aliases`, without
+#: saying who verified them; an earlier release kept none.
 PRUNE_SOURCE_CHUNKS = "prune_source_chunks"
 #: The audit record a forget leaves: the chunk ids of a memo it erased, and the file names it was
 #: indexed under (absent from a record written before they were kept).
@@ -13,7 +14,7 @@ FORGET_SOURCE_CHUNKS = "forget_source_chunks"
 #: The audit record the indexer leaves for a memo indexed again under another file name: the names it
 #: no longer has. It removes no chunk, so it is never a memo's latest prune or forget record.
 RENAME_SOURCE = "rename_source"
-#: The records whose `names` say which file names a source once had (`sources_once_named`), and hold
+#: The records that say which file names a source once had (`sources_once_named`). Their `names` hold
 #: the source itself when no source policy's index gave one (`names_to_record` of each store).
 NAME_RECORDS = (PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, RENAME_SOURCE)
 #: The audit record a forget leaves: the card names that stood for a memo it erased.
@@ -57,17 +58,18 @@ def sources_by_name(rows: Iterable[Sequence[Any]]) -> dict[str, set[str]]:
 
 def names_by_source(rows: Iterable[Sequence[Any]]) -> dict[str, set[str]]:
     """`{source: {name, ...}}`: the names that decide a memo with no row, from `(source, event_type,
-    names)` rows of its `NAME_RECORDS` records in the order they were appended. The one rule, which
-    both stores' `names_once_recorded` apply.
+    names, aliases)` rows of its `NAME_RECORDS` records in the order they were appended. The one rule,
+    which both stores' `names_once_recorded` apply.
 
     When the last record is a forget that kept names, they decide alone: they are the ones that erasure
     was decided by, so who could make it can repeat it. Otherwise every name of every record counts, so
     a prune or a rename after a forget brings them all back. A record that kept no name gives the source
-    itself, the name a policy decides a row with no `file` by."""
+    itself, the name a policy decides a row with no `file` by, and so does one with `aliases`, beside
+    them: it does not say whether a source policy's index gave them."""
     found: dict[str, set[str]] = {}
     last_forget: dict[str, set[str]] = {}
-    for source, kind, names in rows:
-        found.setdefault(str(source), set()).update(map(str, names or (source,)))
+    for source, kind, names, aliases in rows:
+        found.setdefault(str(source), set()).update(map(str, names or (source, *(aliases or ()))))
         last_forget.pop(str(source), None)
         if kind == FORGET_SOURCE_CHUNKS and names:
             last_forget[str(source)] = set(map(str, names))

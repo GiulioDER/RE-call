@@ -20,6 +20,7 @@ from pydantic import TypeAdapter
 
 from recall._env import strict_bool
 from recall.confinement import confined
+from recall.decision_ledger import defer_decision_records
 from recall.embeddings import Embedder
 from recall.evidence import EvidenceBundle, EvidencePolicy, build_evidence_bundle, render_evidence_prompt
 from recall.profiles import RetrievalOverloaded
@@ -212,7 +213,7 @@ def _whole_receipt_sum(
     _refresh_lite_evidence(state)
     read_snapshot = getattr(store, "read_snapshot", nullcontext)
     snapshot = getattr(store, "snapshot", nullcontext)
-    with read_snapshot(), snapshot():
+    with defer_decision_records(store), read_snapshot(), snapshot():
         bundle = _trusted_evidence_bundle(state, store, access_context, query, source, None)
         result = sum_receipt_item_totals(bundle, source=source)
         if result is not None:

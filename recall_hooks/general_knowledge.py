@@ -664,14 +664,12 @@ def _claim_lock(home: Path, key: str, timeout: float = CLAIM_LOCK_TIMEOUT_SECOND
     """Serialize one session's read/update, with a bounded wait and automatic OS unlock.
 
     Lock files remain in a separate directory: unlinking a lock file while another process has
-    it open could create two independently locked inodes for the same session.
+    it open could create two independently locked inodes for the same session. Nothing is written to
+    one: Windows locks a byte of an empty file, and refuses a write to a byte another caller locked.
     """
     directory = home / ".state-locks"
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / f"{key}.lock").open("a+b") as handle:
-        if handle.tell() == 0:
-            handle.write(b"0")
-            handle.flush()
         deadline = time.monotonic() + timeout
         while True:
             try:

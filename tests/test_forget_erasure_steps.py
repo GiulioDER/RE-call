@@ -8,7 +8,7 @@ stores' erasure is covered by the DB and lite tests this file sits beside (`test
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -120,6 +120,9 @@ class RescueFake(_Rescue, _Rows):
 class LiteFake(_Rescue, _Rows, LiteStore):
     def __init__(self) -> None:
         pass
+
+    def _sources_recorded_as(self, names: Sequence[str], event_types: Sequence[str]) -> dict[str, set[str]]:
+        return {}
 
 
 class GenerationFake(_Rescue, _Rows, GenerationStore):

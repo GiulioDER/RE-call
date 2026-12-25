@@ -564,6 +564,116 @@ def test_the_names_a_removal_recorded_are_read_by_name(backend: Backend) -> None
     assert backend.store.sources_once_named([]) == {}
 
 
+def test_the_names_release_0_19_2_recorded_are_read_too(backend: Backend) -> None:
+    """Its prune records keep the names as `aliases`, without saying who verified them, so the source
+    stands beside them as an unverified name does (`red_proofs.toml#once-named-skips-0-19-2-records`,
+    `red_proofs.toml#once-named-skips-0-19-2-records-postgres`)."""
+    append = backend.store.append_audit_event
+    append("prune_source_chunks", {"chunk_ids": ["c1"], "aliases": ["n/x.md", "x.md"]}, source_uri="/A/x.md")
+
+    assert backend.store.sources_once_named(["x.md"]) == {"x.md": {"/A/x.md"}}
+    assert backend.store.names_once_recorded(["/A/x.md"]) == {"/A/x.md": {"/A/x.md", "n/x.md", "x.md"}}
+
+
+@ERASERS
+def test_an_earlier_name_of_a_pruned_memo_erases_its_fact(
+    backend: Backend, tmp_path: Path, erase: Callable[..., Any]
+) -> None:
+    """The fact cites `n/x.md`, the first name; the call gives the last one (CCA FA-1-16 of run
+    20261223T123329Z, `red_proofs.toml#recorded-name-decides-no-memo`)."""
+    source = _nested(backend, tmp_path / "a", "door_code: 4512\n")
+    _state_door(backend, source, cited="n/x.md")
+    _index_from_subfolder(backend, source, "the door_code: 4512\n")
+    Path(source).unlink()
+    _index(backend, Path(source).parent)
+    assert backend.store.sources_present([source]) == set(), "the memo was not pruned"
+
+    erase(backend.store, ["x.md"])
+
+    assert _values(backend) == [], "the memo's fact survived under its earlier name"
+
+
+@ERASERS
+def test_an_earlier_name_of_a_served_memo_erases_the_memo(
+    backend: Backend, tmp_path: Path, erase: Callable[..., Any]
+) -> None:
+    """No other memo had the name, so it stands for the one served under a new one, and its fact never
+    goes while the memo stays (`red_proofs.toml#recorded-name-finds-no-served-memo`)."""
+    source = _nested(backend, tmp_path / "a", "door_code: 4512\n")
+    _state_door(backend, source, cited="n/x.md")
+    _index_from_subfolder(backend, source, "the door_code: 4512\n")
+
+    erase(backend.store, ["n/x.md"])
+
+    assert (backend.store.sources_present([source]), _values(backend)) == (set(), [])
+
+
+@ERASERS
+def test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another(
+    backend: Backend, tmp_path: Path, erase: Callable[..., Any]
+) -> None:
+    """a/n/x.md, now served as `x.md`, states the fact under `n/x.md`; b/n/x.md is gone. The name erases
+    neither, so the fact of the served memo stays (`red_proofs.toml#stored-chunk-reads-as-gone`)."""
+    source = _nested(backend, tmp_path / "a", "door_code: 4512\n")
+    _state_door(backend, source, cited="n/x.md")
+    _index_from_subfolder(backend, source, "door_code: 4512\n\nedited\n")
+    held = set(backend.store.chunk_ids_for_sources([source])[source])
+    cited = {card.chunk_id for event in backend.ledger().events for card in event.evidence_cards}
+    if not cited & held:
+        backend.store.upsert(
+            [Chunk(next(iter(cited)), source, "door_code: 4512", {"file": "x.md"})], [[1.0] * backend.store._dim]
+        )
+    gone = _nested(backend, tmp_path / "b", "text of B\n")
+    Path(gone).unlink()
+    _index(backend, tmp_path / "b")
+
+    erase(backend.store, ["n/x.md"])
+
+    assert backend.store.sources_present([source]) == {source}
+    assert _values(backend) == ["4512"], "a memo still served lost its fact to a name it shared"
+
+
+@ERASERS
+def test_a_recorded_name_is_ambiguous_beside_a_cited_memo_whose_record_kept_none(
+    backend: Backend, tmp_path: Path, erase: Callable[..., Any]
+) -> None:
+    """An older release pruned a/x.md without its name, but the fact cites it under that name, so
+    `x.md` never stood for b/x.md alone (`red_proofs.toml#recorded-name-ignores-a-cited-namesake`)."""
+    older = _write(backend, tmp_path / "a", "city: Oslo\n")
+    _state_door(backend, older, fact=CITY)
+    held = sorted(backend.store.chunk_ids_for_sources([older])[older])
+    backend.store.append_audit_event("prune_source_chunks", {"chunk_ids": held}, source_uri=older)
+    backend.store.delete_sources([older])
+    stated = _write(backend, tmp_path / "b", "door_code: 4512\n")
+    _state_door(backend, stated)
+    _prune(backend, tmp_path / "b")
+    before = _values(backend)
+
+    erase(backend.store, ["x.md"])
+
+    assert _values(backend) == before, "a name two memos had erased a fact"
+
+
+@ERASERS
+def test_a_cut_erasure_is_completed_by_the_name_a_later_index_gave_the_memo(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, erase: Callable[..., Any]
+) -> None:
+    """The memo is erased as `n/x.md` with the fact step cut, then indexed again as `x.md` with other
+    text. What the first call recorded is found by the source itself (CCA FA-3-6 of run
+    20261223T123329Z, `red_proofs.toml#rerun-skips-the-erased-source`)."""
+    source = _nested(backend, tmp_path / "a", "door_code: 4512\n")
+    _state_door(backend, source, cited="n/x.md")
+    cut = _cut_after_the_records(monkeypatch, lambda: str(erase(backend.store, ["n/x.md"])))
+    assert _values(backend) == ["4512"], cut
+    if backend.name == "lite":
+        backend.store.restore_forgotten([source])
+    _index_from_subfolder(backend, source, "another text\n")
+
+    erase(backend.store, ["x.md"])
+
+    assert _values(backend) == [], "the first erasure's fact was left for good"
+
+
 def _rule(prefix: str, *principals: str) -> SourceRule:
     return SourceRule(prefix, principals=frozenset(principals), purposes=frozenset({"indexing", "erasure"}))
 
@@ -952,6 +1062,52 @@ def test_a_pruned_memo_whose_record_kept_no_name_is_refused_by_its_path(
 
 
 @TOOLS
+def test_a_memo_release_0_19_2_pruned_is_decided_by_every_name_it_recorded(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    """Route: the MCP tool. User: alice. The record says nothing of who verified `notes/x.md`, so the
+    path is refused and the name is not, unless the record holds a denied one as well
+    (`red_proofs.toml#erasure-path-trusts-0-19-2-names`, `red_proofs.toml#erasure-ignores-0-19-2-names`)."""
+    stated = _policed_memo(backend, tmp_path / "b", "door_code: 4512\n")
+    _state_door(backend, stated, cited="notes/x.md")
+    held = sorted(backend.store.chunk_ids_for_sources([stated])[stated])
+
+    def pruned(*aliases: str) -> None:
+        backend.store.append_audit_event(
+            "prune_source_chunks", {"chunk_ids": held, "aliases": list(aliases)}, source_uri=stated
+        )
+
+    pruned("notes/x.md")
+    backend.store.delete_sources([stated])
+    by_path = _call_tool(backend, monkeypatch, tool, "alice", stated)
+    assert (by_path, _values(backend)) == (_refusal(stated), ["4512"])
+
+    pruned("hr/x.md", "notes/x.md")
+    by_name = _call_tool(backend, monkeypatch, tool, "alice", "notes/x.md")
+    assert (by_name, _values(backend)) == (f"REFUSED: {_not_by_that_name('notes/x.md')}", ["4512"])
+
+    owner = _call_tool(backend, monkeypatch, tool, "owner", "notes/x.md")
+    assert _values(backend) == [], f"the owner could not erase the memo by its name: {owner}"
+
+
+@TOOLS
+def test_an_allowed_name_does_not_erase_a_gone_memo_that_also_had_a_denied_one(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    """Route: the MCP tool. Users: alice, allowed the memo's last name and denied its first, and the
+    owner (CCA FA-1-14 of run 20261223T123329Z,
+    `red_proofs.toml#erasure-by-name-ignores-a-denied-recorded-name`)."""
+    _renamed_from_hr(backend, tmp_path, "door_code: 4512\n")
+
+    refused = _call_tool(backend, monkeypatch, tool, "alice", "notes/x.md")
+    assert _values(backend) == ["4512"], f"an allowed name erased a memo that had a denied one: {refused}"
+    assert refused == f"REFUSED: {_not_by_that_name('notes/x.md')}"
+
+    erased = _call_tool(backend, monkeypatch, tool, "owner", "notes/x.md")
+    assert _values(backend) == [], f"the owner could not erase the memo by its name: {erased}"
+
+
+@TOOLS
 def test_a_served_memo_is_erased_by_its_path_only_when_its_name_was_verified(
     backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
 ) -> None:
@@ -1234,8 +1390,9 @@ def test_the_record_of_lost_chunks_keeps_the_name_of_a_memo_deleted_meanwhile(
 def test_a_memo_written_while_a_prune_is_recorded_is_named_by_its_source(
     backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Its chunk ids are read and its names were not, so the record refuses its path as one of unknown
-    name (`red_proofs.toml#lost-chunks-record-has-no-name`)."""
+    """Its rows come after the first read of the names and go before the second, so only its chunk ids
+    are known, and the record refuses its path as one of unknown name
+    (`red_proofs.toml#lost-chunks-record-has-no-name`)."""
     source = _policed_memo(backend, tmp_path / "b", "text of B\n")
     row = Chunk("theirs", source, "text", {"file": "notes/x.md"})
     backend.store.delete_sources([source])
@@ -1243,11 +1400,41 @@ def test_a_memo_written_while_a_prune_is_recorded_is_named_by_its_source(
         backend, monkeypatch, "_erasure_subject_rows",
         lambda: backend.store.upsert([row], [[1.0] * backend.store._dim]),
     )
+    _after_a_read_under_the_lock(
+        backend, monkeypatch, "chunk_ids_for_sources", lambda: backend.store.delete_sources([source])
+    )
     indexer = Indexer(backend.store, HashingEmbedder(dim=backend.store._dim), env={"RECALL_EMBED_CACHE": "off"})
     with provenance_controller.erasure_lock_for(backend.ledger(), shared=True):
         indexer._record_pruned_chunks([source])
 
     assert _records(backend, source) == [("prune_source_chunks", {"chunk_ids": ["theirs"], "names": [source]})]
+
+
+@pytest.mark.parametrize("pruned", [False, True], ids=["shortened", "pruned"])
+def test_the_record_of_lost_chunks_holds_the_name_another_writer_gave_meanwhile(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pruned: bool
+) -> None:
+    """Another writer renames the memo between the read of its names and the read of its chunk ids, so
+    the ids recorded are those of a memo of both names (CCA FA-3-5 of run 20261223T123329Z,
+    `red_proofs.toml#lost-chunks-record-misses-a-rename`)."""
+    long = "\n\n".join(f"{word} " * 170 for word in ("alpha", "bravo", "charlie"))
+    source = _policed_memo(backend, tmp_path / "b", long)
+    row = Chunk("theirs", source, "text", {"file": "hr/x.md", "security_policy_digest": NOTES_POLICY.digest})
+
+    def rename() -> None:
+        backend.store.delete_sources([source])
+        backend.store.upsert([row], [[1.0] * backend.store._dim])
+
+    _after_a_read_under_the_lock(backend, monkeypatch, "_erasure_subject_rows", rename)
+    if pruned:
+        Path(source).unlink()
+    else:
+        Path(source).write_text("short text\n", encoding="utf-8")
+    _index_as_owner(backend, tmp_path / "b", NOTES_POLICY)
+
+    assert _records(backend, source) == [
+        ("prune_source_chunks", {"chunk_ids": ["theirs"], "names": ["hr/x.md", "notes/x.md"]})
+    ]
 
 
 def _path_rule_policy(root: Path) -> SourceSecurityPolicy:
@@ -1564,7 +1751,7 @@ def test_a_repeat_by_a_shared_name_that_completes_an_erasure_says_what_it_left(
         f"{_not_found('x.md')}{note} {did} 1 fact(s) that no other memo currently supports. "
         "Erased the values of 1 fact(s) from the fact ledger."
     )
-    assert note in cut, cut
+    assert "NOTE: under a name" not in cut, f"the failure asks for a repeat, which says it: {cut}"
 
 
 @ERASERS

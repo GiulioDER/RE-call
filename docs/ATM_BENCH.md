@@ -1,5 +1,9 @@
 # ATM-Bench: personal memory QA, scored by the benchmark's own evaluator
 
+> **Newer result.** This page documents the August 2026 run. RE-call's November run scores
+> 94.05 <!--@ atm/atm_board_20261223.json # recall_at_10.re_call --> Recall@10, first on the board as of 2026-12-23: see the
+> [scorecard](BENCHMARKS.md#atm-bench).
+
 > **The one-line summary: the official evaluator scores this run at QS 68.4264 <!--@ atm/atm_bench_full_20260821.json # official_score.qs_percent -->
 > and Recall@10 90.0995 <!--@ atm/atm_recall_rescore_20261004.json # official_evaluator.recall_at_10_percent --> on the full 1,013 <!--@ atm/atm_bench_full_20260821.json # question_count -->-question split, which is first on both columns of the public
 > board as merged on 2026-10-04. The row is merged: [pull request #2](https://github.com/atmbench/atmbench.github.io/pull/2)

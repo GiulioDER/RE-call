@@ -17,7 +17,7 @@ On Windows PowerShell:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install "recall-rag[fastembed,mcp]>=0.19.1"
+python -m pip install "recall-rag[fastembed,mcp]>=0.19.2"
 ```
 
 On macOS or Linux:
@@ -25,7 +25,7 @@ On macOS or Linux:
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install "recall-rag[fastembed,mcp]>=0.19.1"
+python -m pip install "recall-rag[fastembed,mcp]>=0.19.2"
 ```
 
 To run unreleased changes instead, install from a clone of the repository with the same extras:
@@ -412,7 +412,7 @@ directory with `python -m pip install --upgrade ".[fastembed,mcp]"`. Record the 
 with `git rev-parse HEAD` when you need reproducibility. Read the [release notes](../CHANGELOG.md)
 and [production upgrade guide](PRODUCTION.md#upgrading) before switching versions.
 
-The first refresh after upgrading through 0.19.0, including a direct upgrade to 0.19.1, reads each
+The first refresh after upgrading through 0.19.0, including a direct upgrade to a later 0.19 release, reads each
 memo folder once to pick up `scope:`.
 Unchanged memos with scope are re-indexed. Keep earlier writers stopped when reopening the store,
 because an earlier refresh can drop the stored scope. See the [0.19.0 upgrade notes](../CHANGELOG.md#0190-2026-12-20).

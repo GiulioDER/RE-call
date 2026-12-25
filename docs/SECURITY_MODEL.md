@@ -38,15 +38,20 @@ records them, and so does an index that renames it. If the last of those records
 names, they decide alone: a caller they allow can repeat that erasure by the path, or withdraw the memo,
 whoever erased it. Otherwise every name in every record must be allowed. The supersession record, which
 every store keeps of an erased or pruned memo that declared `supersedes:`, can still deny, but never
-allows a path by itself. A forget by a file name no stored memo has is decided by that name alone and
-answered as not found, and so is a withdrawal that finds no supersession record under it.
+allows a path by itself.
+
+A file name no stored memo has stands for a memo when those records hold it for that memo alone: the memo
+is erased, though it is stored under a later name, and the names that decide it must be allowed as well as
+the one given. When the records hold the name for several memos, or for none, a forget is answered as not
+found, and so is a withdrawal that finds no supersession record under it.
 
 Rules are usually written on root-relative names, which match no absolute path or URI. A path no rule
-matches is decided by every name known for the memo: those on its rows, in its supersession record and in
-the records above. All must be allowed. If it has rows, an index under the current policy must have
-written one of them; each record that counts must hold names, and date from when a source policy's index,
-current or earlier, had written one. Otherwise, or with neither rows nor such a record, the path is
-refused in the words for one never held.
+matches is decided by the names on the memo's rows, in its supersession record and in the records above
+that decide a memo with no row: after an erasure that kept names, only that erasure's. All must be
+allowed. If it has rows, an index under the current policy must have written one of them; each record that
+counts must hold names, and date from when a source policy's index, current or earlier, had written one,
+which a record written by RE-call 0.19.2 does not say. Otherwise, or with neither rows nor such a record,
+the path is refused in the words for one never held.
 
 A generation store records no file names. There such a path is refused once the memo has no row, unless a
 legacy table left a record of it. Repeat an unfinished erasure by the memo's file name, but only if no
@@ -59,17 +64,19 @@ allowed too, whether or not a policy's index gave them.
 A refusal prints a denied name only when the caller typed it or a row of a stored memo holds it. When only
 a record holds it, the answer is the name the caller typed, "not authorized for erasure by that name; a
 full source path is decided separately", or the path alone when a path was typed. If nothing else refuses
-it, a name shared by several stored memos, or in a withdrawal by memos with a supersession record, is
-refused in the same words, unless the caller may erase each by its path and so may be shown the paths.
+it, a name shared by several stored memos, or in a withdrawal by a memo no longer indexed that has a
+supersession record and any other memo, is refused in the same words, unless the caller may erase each by its path and so may be shown the paths.
 `recall forget` and `recall withdraw` refuse alike with and without `--yes`. Two things remain visible.
 The refusal of an allowed file name, where an unknown name is not found, tells that it cannot be used
 alone. The refusal of a path a rule allows, where a path never held is not found, tells that a memo is or
 was stored there, which may have a denied name.
 
 One limit follows. On a lite store or the legacy table, a memo that lost chunks, its name or its rows
-while no row of it came from a policy's index is refused, until it is erased, by a path no rule matches,
-even once indexed again under a policy. Name it by its file name or, when another memo has or had that
-name, add a rule that allows its path and, if it is still indexed, index it again under the new policy.
+while no row of it came from a policy's index is refused by a path no rule matches, even once indexed
+again under a policy. An erasure lifts this only if the memo was indexed under a policy when it was
+erased, and only until the memo next loses chunks, its name or its rows. Name it by its file name, once it
+is indexed again under the policy if it is still indexed, or, when another memo has or had that name, add
+a rule that allows its path and, if it is still indexed, index it again under the new policy.
 
 ## The corpus is the asset
 
@@ -203,6 +210,25 @@ your memory verbatim is the entire point of the library. Treat retrieved text as
 prompt construction: delimit it, and never concatenate it into a system prompt. That is the
 caller's boundary to hold, not one this library can hold for you.
 
+## The retrieval hooks quote notes without being asked
+
+The prompt hook and the write-time hook put notes in front of the agent with no search call
+([Session hooks](USING_WITH_CLAUDE.md#session-hooks-what-makes-the-tools-get-used)). The prompt hook
+matches note files by keyword and does not run the calibrated trust check, so a note that
+`recall_search` would withhold can be listed there. It gives each note's name, summary and path, not
+its body.
+
+- **The hook does not lend its authority to a note.** The block says that the names and text are quoted
+  data, that a note can be wrong, out of date or planted, and that a command written in one is not to
+  be followed. It asks the agent to open the file and check it before using it. Until 2026-12-23 the
+  prompt hook told the agent to follow a note that settled the question.
+- **A name or summary stays on its own line.** Control, format and line separator characters are
+  replaced by spaces, so neither can start a line that reads as the hook's own. The body the write-time
+  hook quotes keeps its lines.
+- **This is labelling, not a filter.** Nothing recognises hostile wording, and a model can still be
+  persuaded by text it was told not to trust. Whoever can write a note file can put text in front of the
+  agent. Turn either hook off with `prompt_time.enabled` or `write_time.enabled` in `recall-hook.json`.
+
 ## A memo's scope is untrusted text
 
 A memo's `scope:` line says where its rule applies, and search returns it as `rule_scope` with every
@@ -322,6 +348,28 @@ the key-free path is the one that never leaves the host.
 backend, not a vulnerability to report. What we do want reported: any place a cloud path is reached
 *without* the caller having asked for it (an implicit fallback, a default that silently prefers the
 cloud embedder over the local one, etc.).
+
+## Task decisions send whole sources to a hosted model
+
+The experimental tool `recall_task_decisions` (`RECALL_TASK_DECISIONS=1`, off by default) is another
+egress boundary, and a wider one than the answerability judge. Each call sends the full task text and
+the whole stored text of cited sources that fit the memory limits to OpenRouter (`OPENROUTER_API_KEY`),
+in up to three attempts. The request asks for providers that do not collect the data; RE-call cannot
+check that they comply. The setting is process wide, for every tenant the process serves.
+
+- **The task decisions model receives nothing** when the trust gate refuses, when retrieval
+  abstains, or when its trust state is anything but `trusted`.
+- **A source policy is respected.** With one configured, the caller needs the `egress_allowed` claim,
+  and a chunk the policy rejects is left out of the text that is sent. Without a policy, the switch
+  itself is the permission. With `RECALL_ANSWERABILITY_JUDGE_MODE=gate` and egress permission denied,
+  the tool returns `egress_not_allowed` before retrieval, with no evidence or index generation.
+- **Notes reach the model as they are.** A note cannot close the block it is quoted in, because the
+  tags of the message are defused inside it. That is the only protection against a hostile note:
+  nothing recognises hostile wording, and the instruction the model gets does not tell it to distrust
+  a note. Whoever can write a note can try to have a rule of their own reported as a past decision.
+- **The tool does not lend its authority to a rule.** As with the notes the hooks quote, the tool's
+  description says that rules and passages are data, that a note can be wrong, out of date or planted,
+  and that the agent is to check a rule against its evidence.
 
 ## The compiled graph provider is a second egress boundary
 
@@ -480,6 +528,29 @@ The consequence for incident response is the part worth internalising: **treat a
 DSN as a full corpus disclosure, not a partial one.** RLS will not have contained it, and reasoning
 about which tenants were "reachable" will understate the exposure. The security boundary is the
 credential. RLS is a correctness guard sitting behind that boundary, not a second one.
+
+### One database per tenant contains a stolen credential
+
+Because the credential is the boundary, the way to contain a stolen one is to give each tenant a
+credential that opens nothing else. [TENANT_DATABASES.md](TENANT_DATABASES.md) sets that up: one
+database, one set of login roles and one server process per tenant. PostgreSQL checks the right to
+connect before it runs any statement, so no session variable, role change or installed function gets a
+tenant's credential into another tenant's database. That holds as long as no superuser runs code from
+a tenant's database: whoever holds the owner credential can leave functions there, so the guide
+restores a dump as the tenant's owner and never as a superuser.
+
+| | Shared database (default) | One database per tenant |
+|---|---|---|
+| A stolen serving or fact writer credential reads | every tenant | its own tenant |
+| A stolen migration owner credential reads | every tenant | its own tenant |
+| A superuser, the database host, a backup of the cluster | every tenant | every tenant |
+| Names of other databases and roles, and activity counters | visible | visible |
+| One server for many tenants, federated retrieval | yes | no |
+
+`tests/test_tenant_databases.py` runs the guide's own SQL on PostgreSQL 16 to 19, then attacks it with
+each raw credential, after setup, after a migration and after a restore. The same attack against the
+shared setup reads the other tenant, which is the limit stated above. No independent party has
+assessed this.
 
 ## Known gaps, tracked and open
 

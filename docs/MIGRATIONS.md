@@ -200,6 +200,9 @@ The migration role must own the managed objects (or be a member of their owner r
 `CREATE` on the target schema. The serving role must not own the table, be a superuser, carry
 `BYPASSRLS`, or receive schema `CREATE`.
 
+This serving role reads every tenant in the database. To give each tenant a credential that reaches
+only its own data, set up [one database per tenant](TENANT_DATABASES.md) instead.
+
 ## Startup and readiness
 
 MCP startup checks the ledger before constructing the pgvector store. A missing ledger, pending or

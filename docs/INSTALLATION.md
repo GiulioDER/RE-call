@@ -4,7 +4,7 @@ This page contains the longer installation path that does not belong in the root
 when you are installing RE-call for your own corpus, provisioning it without prompts, or debugging
 an existing setup. The [latest release](https://github.com/GiulioDER/RE-call/releases/latest) has the upgrade notes.
 
-For 0.19.1, follow the [production upgrade guide](PRODUCTION.md#upgrade-to-0191) when updating an
+For 0.19.2, follow the [production upgrade guide](PRODUCTION.md#upgrade-to-0192) when updating an
 existing deployment. After installing or upgrading, use `python -m pip show recall-rag` in the same
 environment and restart your MCP clients.
 

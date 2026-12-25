@@ -40,6 +40,7 @@ from recall.chunk_records import (
     PRUNE_SOURCE_CHUNKS,
     ChunkRecord,
 )
+from recall.confinement import anchored
 from recall.fact_projection import RetractionPlan, retracted_facts, withdrawn_event_ids, withdrawn_facts
 from recall.observability import get_logger
 from recall.supersession import SupersessionGraph, store_supersession_graph, window_contains
@@ -304,6 +305,42 @@ def chunk_targets(store: ErasureStore, shadow_store: ErasureStore | None) -> lis
     ]
 
 
+def sole_recorded_sources(targets: Sequence[ErasureStore], names: Collection[str]) -> dict[str, str]:
+    """`{name: source}` for each file name in `names` that the records of one memo alone hold: the
+    memo such a name stands for once no row has it. The caller passes names no stored memo has. A name
+    several memos are recorded under stands for none, and a full source path is no file name. A store
+    that keeps no names answers nothing."""
+    reader = next((target for target in targets if callable(getattr(target, "sources_once_named", None))), None)
+    asked = sorted(name for name in names if not anchored(name) and "://" not in name)
+    if reader is None or not asked:
+        return {}
+    forgotten = reader.sources_forgotten_as(asked)
+    return {
+        name: next(iter(sources)) for name, sources in reader.sources_once_named(asked).items()
+        if len(sources | forgotten.get(name, set())) == 1
+    }
+
+
+def _named_by_a_record(
+    named: Collection[str], references: set[tuple[str, str]], targets: list[ErasureStore],
+    resolved: Mapping[str, list[str]],
+) -> set[str]:
+    """The absolute sources the file names in `named` that serve nothing stand for (`sole_recorded_sources`),
+    so that such a name decides a memo a card cites, under whichever name, as its full source path does.
+    A name also cited for another memo stands for none: a release that recorded no names may have
+    removed that one (owner decision 2026-11-07). A memo no card cites is decided by its path only."""
+    sole = sole_recorded_sources(targets, [name for name in named if not resolved.get(name)])
+    if not sole:
+        return set()
+    records = targets[0].latest_chunk_records(sorted({chunk_id for _, chunk_id in references if chunk_id}))
+    cited = {record.source for record in records.values()}
+    shared = {
+        name for name, chunk_id in references
+        if name in sole and chunk_id in records and records[chunk_id].source != sole[name]
+    }
+    return {source for name, source in sole.items() if source in cited and name not in shared}
+
+
 def _pruned_and_decided(
     references: set[tuple[str, str]], targets: list[ErasureStore], erased_chunks: set[str], asked: set[str],
     gone_sources: set[str], resolved: Mapping[str, list[str]],
@@ -356,7 +393,7 @@ def _pruned_and_decided(
             decided.setdefault(record.source, set()).add(chunk_id)
     shared = {
         name: set(resolved.get(name, ())) | under[name] for name, chunk_id in references
-        if name in asked and chunk_id in pruned and pruned[chunk_id].source not in decided
+        if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())
     }
     return pruned, decided, shared
 
@@ -366,8 +403,8 @@ def _named_and_pruned(
 ) -> set[str]:
     """The absolute sources in `named` that serve nothing now and whose own latest record is the
     indexer's prune, cited by a card or not (CCA FA-1-5 of run 20261222T093725Z). A root-relative
-    name decides none of them: a memo only pruned may leave no record of the name it had, so a
-    namesake cannot be ruled out (CCA FA-2-1)."""
+    name decides none of them: a memo pruned by a version before prune records held
+    names left no record of its name, so a namesake cannot be ruled out (CCA FA-2-1)."""
     reader = next((target for target in targets if callable(getattr(target, "latest_source_records", None))), None)
     unserved = sorted(name for name in named if not resolved.get(name))
     if reader is None or not unserved:
@@ -407,7 +444,8 @@ def prepare_fact_erasure(
     absolute source, so every card's name is resolved here, while its rows still exist: the cards
     every ledger event cites and, with a `redactor`, the card table's. `erased` is the absolute
     sources about to be deleted; `named` is every name the caller used for them (a forget's
-    requested identifiers, or the erased sources themselves).
+    requested identifiers, or the erased sources themselves); a file name nothing serves also names the
+    one memo recorded as having had it (`_named_by_a_record`).
 
     A card is GONE when its name resolves to nothing outside `erased` (nothing at all when an
     earlier deletion took it), and TOUCHED when `named` holds its name or this deletion erases its
@@ -419,7 +457,8 @@ def prepare_fact_erasure(
     or the legacy table, though another root still serves a memo under its name; its value is then
     redacted as well when no other card supports it. A card whose chunk the indexer last recorded
     removing (`prune_source_chunks`) survives unless this call names its memo: a memo deleted from
-    disk or shortened is a state, and only that record tells it from a forgotten one. Naming such a
+    disk or shortened is a state, and only that record tells it from a forgotten one. So does a card
+    whose chunk is still stored under a name a later index gave its memo. Naming a pruned
     memo records it as forgotten (`forget_source_chunks`) here, before anything is retracted, so
     preparing writes as well as reads. A generation store has no prune records and keeps the name
     rule.
@@ -433,16 +472,17 @@ def prepare_fact_erasure(
     # leads it back to the source, its chunks and its other names (issue 1616).
     asked = sorted(cited | set(named))
     resolved = _resolve_names(store, shadow_store, asked)
+    targets = chunk_targets(store, shadow_store)
+    named = {*named, *_named_by_a_record(named, references, targets, resolved)}
     gone_sources = set(erased)
     touched_names = set(named) | gone_sources
     touched_names.update(name for name, values in resolved.items() if set(values) & gone_sources)
     recorded_sources = partial(
         _recorded_sources, getattr(store, "sources_forgotten_as", None), getattr(store, "latest_source_records", None)
     )
-    # What an earlier erasure recorded is reached by the names it was recorded under as well as by
-    # its sources, so a re-run by the name a search hit shows recovers that erasure's aliases and
-    # chunks exactly (issue 1616).
-    recalled = sorted(set(named) | recorded_sources(named))
+    # What an earlier erasure recorded is reached by its sources and by the names it was recorded
+    # under, so a re-run by any of them recovers its aliases and chunks exactly (issue 1616).
+    recalled = sorted(set(named) | gone_sources | recorded_sources(named))
     for target in (store, shadow_store):
         recover = getattr(target, "forgotten_source_aliases", None)
         if callable(recover):
@@ -455,7 +495,6 @@ def prepare_fact_erasure(
     names_of = _names_by_source(resolved)
     for source in sorted(gone_sources):
         _record_aliases(store, append, source, sorted(names_of.get(source, ())) or [source])
-    targets = chunk_targets(store, shadow_store)
     erased_chunks = _record_erased_chunks(targets, append, gone_sources, recalled)
     # Only what the call names counts, never `touched_names`: that also holds every name a memo
     # this call erases is served under, so forgetting /A/x.md would decide a pruned /B/x.md (CCA
@@ -473,7 +512,8 @@ def prepare_fact_erasure(
     # Look again after deletion, as `remaining` does: a chunk indexed again is evidence again. One
     # ids-only read per target, on the first card asked about (CCA CODE-001 and PERF-002 of run
     # 20261106T121445Z).
-    present = _settled(lambda: {cid for target in targets for cid in target.present_chunk_ids(sorted(erased_chunks))})
+    cited_or_erased = sorted(erased_chunks | {chunk_id for _, chunk_id in references if chunk_id})
+    present = _settled(lambda: {cid for target in targets for cid in target.present_chunk_ids(cited_or_erased)})
     prepared = _PreparedErasure(
         ledger=ledger, events=events, store=store, shadow_store=shadow_store, redactor=redactor, withdraw=withdraw,
         names=names, known=set(names), touched_names=touched_names, erased_chunks=erased_chunks, pruned=pruned,
@@ -674,7 +714,13 @@ class _PreparedErasure:
 
         if isinstance(card, RedactedEvidenceCard) or self.chunk_gone(card.chunk_id):
             return True
-        return self.gone_name(card.source) and card.chunk_id not in self.pruned
+        return self.gone_name(card.source) and not self.kept_chunk(card.chunk_id)
+
+    def kept_chunk(self, chunk_id: str) -> bool:
+        """Whether a card of this chunk survives though no memo has its name: the chunk was only pruned,
+        or its memo is stored under a name a later index gave it. A chunk an erasure recorded and that is
+        stored again is another memo's, or the same memo's new evidence, never this card's."""
+        return chunk_id in self.pruned or chunk_id not in self.erased_chunks and chunk_id in self.present()
 
     def retract(self) -> int:
         tenant = self.store.tenant
@@ -715,7 +761,7 @@ class _PreparedErasure:
             names=sorted(self.touched_names),
             erased_chunk=self.chunk_gone,
             chunk_ids=sorted(self.erased_chunks),
-            kept_chunk=lambda chunk_id: chunk_id in self.pruned,
+            kept_chunk=self.kept_chunk,
             name_gone=self.gone_name,
             # Only a source nothing serves now: a memo indexed again keeps its receipts.
             sources=sorted(forgotten.difference(*(target.chunk_ids_for_sources(sorted(forgotten)) for target in targets))),

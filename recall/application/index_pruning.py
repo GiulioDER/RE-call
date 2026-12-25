@@ -71,10 +71,17 @@ class _IndexPruning:
     def _append_chunk_records(self, removed: dict[str, set[str]], names: dict[str, set[str]]) -> None:
         """Record the chunk ids each source loses, and the file `names` its rows carry: once they are
         gone, only this tells that a bare name also stood for this memo (`sources_once_named`), and
-        whether a source policy's index gave them (`names_to_record`). A source written since its
-        names were read is named by itself, as one of unknown name."""
+        whether a source policy's index gave them (`names_to_record`).
+
+        `names` were read before the ids in `removed`, and are read again here: a memo another writer
+        renamed in between is recorded under both names, and one it deleted keeps the first. A source
+        written since the first read and deleted before this one is named by itself, as one of unknown
+        name."""
         from recall.chunk_records import PRUNE_SOURCE_CHUNKS
 
+        if not removed:
+            return
+        names = _joined([names, self._read_by_source("names_to_record", list(removed))])
         for source in sorted(removed):
             self._store.append_audit_event(
                 PRUNE_SOURCE_CHUNKS,
