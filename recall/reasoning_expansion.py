@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from typing import Any, Literal, Protocol
 from urllib.parse import urlparse
 
-from recall.model_http import CallRateGate, client_is_local, configure_call_rate
+from recall.model_http import CallRateGate, client_is_local, configure_call_rate, model_is_local
 from recall.errors import RecallError
 from recall.provider_metadata import ProviderMetadata
 from recall.reasoning_proposals import ProviderFailure
@@ -186,7 +186,7 @@ class OpenAIExpansionProvider:
 
     @property
     def is_local(self) -> bool:
-        return client_is_local(self.client)
+        return model_is_local(self.client, self.model_id)
 
     def __call__(self, request: ExpansionRequest) -> ExpansionReport:
         user = json.dumps(

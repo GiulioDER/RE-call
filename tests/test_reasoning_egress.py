@@ -38,12 +38,17 @@ POLICY = SourceSecurityPolicy((SourceRule("notes"),))
 NO_EGRESS = AccessContext("alice", "acme")
 EGRESS = AccessContext("alice", "acme", egress_allowed=True)
 HOSTED = "https://openrouter.ai/api/v1"
+LOOPBACK = "http://127.0.0.1:11434"
 REPLY = json.dumps({"answer": "Ada.", "citations": ["c1"], "insufficient_evidence": False})
 
 without_egress = pytest.mark.parametrize("caller", [None, NO_EGRESS], ids=["unidentified", "no-egress"])
 policy_not_passed = pytest.mark.parametrize("caller", [None, EGRESS], ids=["unidentified", "egress"])
 allowed = pytest.mark.parametrize(
     ("policy", "caller"), [(None, None), (POLICY, EGRESS)], ids=["no-policy", "egress"]
+)
+cloud_names = pytest.mark.parametrize(
+    "model", ["gpt-oss:120b-cloud", "x:cloud", "x:Cloud", "x: cloud"],
+    ids=["suffix", "tag", "capital", "space"],
 )
 
 
@@ -135,18 +140,45 @@ def test_a_permitted_caller_reaches_the_hosted_answer_model(monkeypatch, sent, p
     assert (len(sent), response.outcome, response.answer) == (1, "answered", "Ada.")
 
 
-@pytest.mark.parametrize(
-    ("name", "base_url"),
-    [("ollama", "http://127.0.0.1:11434"), ("ollama", "http://localhost:11434"), ("openai", "http://[::1]:8000/v1")],
-    ids=["ollama-ipv4", "ollama-localhost", "openai-ipv6"],
-)
-def test_a_model_on_this_host_needs_no_egress(monkeypatch, sent, name, base_url) -> None:
-    """red_proofs.toml#reasoning-answer-refuses-a-local-model"""
-    response = _ask(monkeypatch, POLICY, NO_EGRESS, answer=_provider(name, base_url))
+@allowed
+def test_a_permitted_caller_reaches_a_cloud_model_through_this_host(monkeypatch, sent, policy, caller) -> None:
+    """red_proofs.toml#reasoning-answer-refuses-every-hosted-model"""
+    answer = _provider("ollama", LOOPBACK, RECALL_REASONING_ANSWER_MODEL="x:cloud")
+    response = _ask(monkeypatch, policy, caller, answer=answer)
     assert (len(sent), response.outcome, response.answer) == (1, "answered", "Ada.")
 
 
-def _expansion(monkeypatch: pytest.MonkeyPatch, base_url: str) -> list[str]:
+@cloud_names
+def test_a_policy_keeps_evidence_from_a_cloud_answer_model_behind_this_host(monkeypatch, sent, model) -> None:
+    """red_proofs.toml#reasoning-answer-ignores-the-cloud-name and
+    red_proofs.toml#reasoning-cloud-name-read-literally"""
+    answer = _provider("ollama", LOOPBACK, RECALL_REASONING_ANSWER_MODEL=model)
+    response = _ask(monkeypatch, POLICY, NO_EGRESS, answer=answer)
+    assert sent == [], f"evidence for {model} went to {sent}"
+    assert (response.outcome, response.answer, response.refusal_reason) == (
+        "abstained", None, "egress_not_allowed",
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "base_url", "model"),
+    [
+        ("ollama", LOOPBACK, "m"), ("ollama", "http://localhost:11434", "m"),
+        ("openai", "http://[::1]:8000/v1", "m"), ("ollama", LOOPBACK, "qwen3:8b"),
+        ("ollama", LOOPBACK, "foo-cloud"), ("ollama", LOOPBACK, "localhost:5000/foo-cloud"),
+    ],
+    ids=["ollama-ipv4", "ollama-localhost", "openai-ipv6", "tagged", "no-colon", "registry-port"],
+)
+def test_a_model_on_this_host_needs_no_egress(monkeypatch, sent, name, base_url, model) -> None:
+    """red_proofs.toml#reasoning-answer-refuses-a-local-model,
+    red_proofs.toml#reasoning-cloud-name-without-a-colon and
+    red_proofs.toml#reasoning-cloud-name-after-a-registry-port"""
+    answer = _provider(name, base_url, RECALL_REASONING_ANSWER_MODEL=model)
+    response = _ask(monkeypatch, POLICY, NO_EGRESS, answer=answer)
+    assert (len(sent), response.outcome, response.answer) == (1, "answered", "Ada.")
+
+
+def _expansion(monkeypatch: pytest.MonkeyPatch, base_url: str, model: str = "m") -> list[str]:
     prompts: list[str] = []
 
     def create(**call: Any) -> Any:
@@ -160,7 +192,7 @@ def _expansion(monkeypatch: pytest.MonkeyPatch, base_url: str) -> list[str]:
     )
     monkeypatch.setattr(
         reasoning_engine, "resolve_expansion_provider",
-        lambda: OpenAIExpansionProvider(client, model_id="m"),
+        lambda: OpenAIExpansionProvider(client, model_id=model),
     )
     return prompts
 
@@ -170,6 +202,15 @@ def test_a_policy_keeps_evidence_from_a_hosted_expansion_model(monkeypatch, call
     """red_proofs.toml#reasoning-expansion-ignores-caller-egress"""
     prompts = _expansion(monkeypatch, HOSTED)
     _ask(monkeypatch, POLICY, caller, expand=True)
+    assert prompts == [], f"{len(prompts)} expansion calls carried evidence off the host"
+
+
+@cloud_names
+def test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host(monkeypatch, model) -> None:
+    """red_proofs.toml#reasoning-expansion-ignores-the-cloud-name and
+    red_proofs.toml#reasoning-cloud-name-read-literally"""
+    prompts = _expansion(monkeypatch, LOOPBACK, model)
+    _ask(monkeypatch, POLICY, NO_EGRESS, expand=True)
     assert prompts == [], f"{len(prompts)} expansion calls carried evidence off the host"
 
 
@@ -195,13 +236,18 @@ def test_a_configured_policy_not_passed_still_allows_models_on_this_host(monkeyp
 
 
 @pytest.mark.parametrize(
-    ("policy", "caller", "base_url"),
-    [(None, None, HOSTED), (POLICY, EGRESS, HOSTED), (POLICY, NO_EGRESS, "http://127.0.0.1:8000/v1")],
-    ids=["no-policy", "egress", "local-model"],
+    ("policy", "caller", "base_url", "model"),
+    [
+        (None, None, HOSTED, "m"), (POLICY, EGRESS, HOSTED, "m"),
+        (POLICY, NO_EGRESS, "http://127.0.0.1:8000/v1", "m"), (POLICY, EGRESS, LOOPBACK, "x:cloud"),
+        (POLICY, NO_EGRESS, LOOPBACK, "qwen3:8b"), (POLICY, NO_EGRESS, LOOPBACK, "foo-cloud"),
+    ],
+    ids=["no-policy", "egress", "local-model", "egress-cloud-name", "tagged", "no-colon"],
 )
-def test_expansion_runs_when_evidence_may_go_there(monkeypatch, policy, caller, base_url) -> None:
-    """red_proofs.toml#reasoning-expansion-refuses-every-model"""
-    prompts = _expansion(monkeypatch, base_url)
+def test_expansion_runs_when_evidence_may_go_there(monkeypatch, policy, caller, base_url, model) -> None:
+    """red_proofs.toml#reasoning-expansion-refuses-every-model and
+    red_proofs.toml#reasoning-cloud-name-without-a-colon"""
+    prompts = _expansion(monkeypatch, base_url, model)
     _ask(monkeypatch, policy, caller, expand=True)
     assert len(prompts) == 1 and "The owner is Ada." in prompts[0]
 
@@ -363,17 +409,26 @@ def test_an_unusable_proxy_does_not_stop_a_local_expansion_model(monkeypatch) ->
 
 
 @pytest.mark.parametrize(
-    ("policy", "caller", "calls"),
-    [(POLICY, None, 0), (POLICY, NO_EGRESS, 0), (POLICY, EGRESS, 1), (None, None, 1)],
-    ids=["unidentified", "no-egress", "egress", "no-policy"],
+    ("policy", "caller", "base_url", "model", "calls"),
+    [
+        (POLICY, None, HOSTED, "m", 0), (POLICY, NO_EGRESS, HOSTED, "m", 0), (POLICY, EGRESS, HOSTED, "m", 1),
+        (None, None, HOSTED, "m", 1), (POLICY, NO_EGRESS, LOOPBACK, "x:cloud", 0),
+        (POLICY, NO_EGRESS, LOOPBACK, "qwen3:8b", 1),
+    ],
+    ids=["unidentified", "no-egress", "egress", "no-policy", "cloud-name", "local-model"],
 )
-def test_evidence_proof_asks_the_caller_before_a_hosted_model(monkeypatch, sent, policy, caller, calls) -> None:
-    """red_proofs.toml#reasoning-proof-ignores-caller-egress and
-    red_proofs.toml#reasoning-proof-refuses-every-caller"""
+def test_evidence_proof_asks_the_caller_before_a_hosted_model(
+    monkeypatch, sent, policy, caller, base_url, model, calls
+) -> None:
+    """red_proofs.toml#reasoning-proof-ignores-caller-egress,
+    red_proofs.toml#reasoning-proof-refuses-every-caller,
+    red_proofs.toml#reasoning-answer-ignores-the-cloud-name and
+    red_proofs.toml#reasoning-answer-refuses-a-local-model"""
     setattr_on_server(monkeypatch, "_access_context", lambda *_a: caller)
     provider = resolve_proof_provider({
         "RECALL_REASONING_PROOF_ENABLED": "1",
-        "RECALL_REASONING_PROOF_MODEL": "m",
+        "RECALL_REASONING_PROOF_MODEL": model,
+        "RECALL_REASONING_PROOF_BASE_URL": base_url,
         "RECALL_REASONING_PROOF_REVISION": "pinned",
         "RECALL_REASONING_PROOF_API_KEY": "test-key",
     })

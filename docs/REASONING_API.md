@@ -76,7 +76,8 @@ Provider ports:
    and passes nothing otherwise, so the tool abstains with `refusal_reason="no_answer_provider"`
    exactly as before. With a source policy, a hosted model is not called for a caller not allowed
    egress: the run abstains with `refusal_reason="egress_not_allowed"` and keeps its evidence. A
-   model whose base URL is `localhost` or a loopback address is on this host and needs no egress;
+   model whose base URL is `localhost` or a loopback address is on this host and needs no egress,
+   unless its name is one Ollama runs on its cloud (tag `cloud`, or a tag ending in `-cloud`);
    a provider object of your own counts as hosted unless its `is_local` is `True`.
    `recall_reasoning_audit` never supplies one: it reports what the
    deterministic layer refuses and must not spend a model call to do it.

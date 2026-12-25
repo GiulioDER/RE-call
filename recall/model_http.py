@@ -141,6 +141,19 @@ def client_is_local(client: object) -> bool:
         return False
 
 
+def model_is_local(client: object, model_id: str) -> bool:
+    """Whether a model runs on this host: a local client, and not a name Ollama runs on its cloud.
+
+    The Ollama daemon on this host forwards a cloud model to Ollama's servers. The name rule is
+    `parseSourceSuffix` in Ollama's `internal/modelref/modelref.go`: the text after the last colon
+    is `cloud`, or ends in `-cloud` and holds no slash, whatever its case.
+    """
+    _, colon, suffix = model_id.rpartition(":")
+    tag = suffix.strip().lower()
+    cloud = colon == ":" and (tag == "cloud" or (tag.endswith("-cloud") and "/" not in tag))
+    return client_is_local(client) and not cloud
+
+
 class _NoRedirect(request.HTTPRedirectHandler):
     """Refuse every redirect, so the 30x surfaces as an ``HTTPError``.
 

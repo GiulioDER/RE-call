@@ -304,8 +304,9 @@ OPENROUTER_API_KEY=
 # refusal_reason="no_answer_provider", which is the shipped default. Provider failures are
 # sanitized and never promote evidence, and `recall_reasoning_audit` never uses a provider.
 # With a source policy (RECALL_SOURCE_POLICY_FILE), the answer, expansion and proof models are called
-# for a caller not allowed egress only at a localhost or loopback base URL; otherwise the answer and
-# the proof report egress_not_allowed (see docs/SECURITY_MODEL.md).
+# for a caller not allowed egress only at a localhost or loopback base URL, and never under an Ollama
+# cloud name (tag `cloud`, or a tag ending in `-cloud`); otherwise the answer and the proof report
+# egress_not_allowed (see docs/SECURITY_MODEL.md).
 # RECALL_REASONING_ANSWER_ENABLED=0
 # RECALL_REASONING_ANSWER_PROVIDER=ollama              # ollama | openrouter | openai; ollama is the default
 # RECALL_REASONING_ANSWER_MODEL=                       # REQUIRED when enabled; no default
