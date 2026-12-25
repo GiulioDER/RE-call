@@ -321,8 +321,8 @@ against `chunks_g2026_08`.
 
 ### 4 and 5. Build, then mark ready with measured counts
 
-If this tenant relies on supersession holds or approvals, read the warning in step 10 before you
-build: a shadow built at this step does not get the active table's holds or approvals.
+If this tenant relies on supersession holds or approvals, read the warning at the cutover step below
+before you build: a shadow built here does not get the active table's holds or approvals.
 
 ```console
 recall-enterprise mark-ready g2026_08 --chunks 1000000 --sources 120000
@@ -456,8 +456,8 @@ against the source corpus before resuming the migration.
 
 ### 10. Cutover, then verify
 
-⚠️ **Cutover does not compare or carry supersession holds and approvals.** Step 4 fills the shadow
-before step 6 attaches it, so that run does not see the active table's holds. If it used
+⚠️ **Cutover does not compare or carry supersession holds and approvals.** The build fills the
+shadow before the shadow is attached, so that run does not see the active table's holds. If it used
 `recall index`, a folder note's `supersedes:` line is in effect in the shadow even when the active
 table holds it for a person's approval. A declaration approved in the active table can be on hold
 again, and what a forgotten or pruned note had retired can differ too. Neither `parity` nor
