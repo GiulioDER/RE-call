@@ -2994,6 +2994,16 @@ tests = ["tests/test_fact_lock_waits_cca.py::test_a_command_stopped_by_a_time_li
 recorded = "2026-12-16"
 
 [[proof]]
+id = "cli-unconfirmed-hint-names-egress"
+label = "the unconfirmed hint omits the egress setting a source policy requires"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = ", and RECALL_EGRESS_ALLOWED=1 when a source policy is configured. \"\n              \"It sends"
+replace = " and sends"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_the_unconfirmed_hint_names_the_egress_setting"]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "cli-unconfirmed-listing"
 label = "the CLI listing prints an unconfirmed ok hit as a plain ok"
 target = "recall/cli_commands/_shared.py"

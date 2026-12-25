@@ -509,21 +509,25 @@ class _CliStore:
         return None
 
 
-def test_a17_recall_search_judges_its_listing(opener, monkeypatch, capsys) -> None:
-    """CODE-008 (CCA deferred run 20261128T130601Z): `recall search` with the judge on sends its
-    citable evidence to the judge once and prints the verdict in the listing.
-    """
+def _stub_cli_search(monkeypatch, env, policy=None) -> None:
     _quiet_environment(monkeypatch)
-    for name, value in ON.items():
+    for name, value in env.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(search_cmd, "_make_embedder",
                         lambda *_a, **_k: test_search_evidence._Embedder())
     monkeypatch.setattr(search_cmd, "open_legacy_store", lambda *_a, **_k: _CliStore())
     monkeypatch.setattr(search_cmd, "_cli_trust", lambda *_a, **_k: (None, None))
-    monkeypatch.setattr(search_cmd, "load_source_policy", lambda *_a, **_k: None)
+    monkeypatch.setattr(search_cmd, "load_source_policy", lambda *_a, **_k: policy)
     monkeypatch.setattr(search_cmd, "_lite_search_environment", lambda *_a, **_k: None)
     monkeypatch.setattr(search_cmd, "trusted_search",
                         lambda *_a, **_k: _result(["ok", "ok"]))
+
+
+def test_a17_recall_search_judges_its_listing(opener, monkeypatch, capsys) -> None:
+    """CODE-008 (CCA deferred run 20261128T130601Z): `recall search` with the judge on sends its
+    citable evidence to the judge once and prints the verdict in the listing.
+    """
+    _stub_cli_search(monkeypatch, ON)
     fake = opener('{"stated": true, "confidence": 90}')
     search_cmd._cmd_search(_cli_args())
     assert len(fake.bodies) == 1, "recall search did not send its evidence to the judge"
@@ -1020,17 +1024,7 @@ def test_a40_recall_search_applies_gate_mode(opener, monkeypatch, capsys) -> Non
     """A40: `recall search` with `RECALL_ANSWERABILITY_JUDGE_MODE=gate` withholds hits the judge
     says do not state the answer and prints the judge's reason, after ONE judge call.
     red_proofs.toml#answerability-gate-reaches-cli"""
-    _quiet_environment(monkeypatch)
-    for name, value in GATE.items():
-        monkeypatch.setenv(name, value)
-    monkeypatch.setattr(search_cmd, "_make_embedder",
-                        lambda *_a, **_k: test_search_evidence._Embedder())
-    monkeypatch.setattr(search_cmd, "open_legacy_store", lambda *_a, **_k: _CliStore())
-    monkeypatch.setattr(search_cmd, "_cli_trust", lambda *_a, **_k: (None, None))
-    monkeypatch.setattr(search_cmd, "load_source_policy", lambda *_a, **_k: None)
-    monkeypatch.setattr(search_cmd, "_lite_search_environment", lambda *_a, **_k: None)
-    monkeypatch.setattr(search_cmd, "trusted_search",
-                        lambda *_a, **_k: _result(["ok", "ok"]))
+    _stub_cli_search(monkeypatch, GATE)
     fake = opener('{"stated": false, "confidence": 90}')
     try:
         search_cmd._cmd_search(_cli_args())
@@ -1076,18 +1070,8 @@ def test_a42_a_policy_lets_a_caller_with_egress_be_judged(opener, env) -> None:
 def test_a43_recall_search_asks_the_operator_context_before_judging(opener, monkeypatch, capsys, env) -> None:
     """A43: with a source policy, `recall search` sends passages to the judge only under
     `RECALL_EGRESS_ALLOWED=1`. red_proofs.toml#answerability-judge-ignores-cli-egress"""
-    _quiet_environment(monkeypatch)
-    for name, value in env.items():
-        monkeypatch.setenv(name, value)
+    _stub_cli_search(monkeypatch, env, SOURCE_POLICY)
     monkeypatch.delenv("RECALL_EGRESS_ALLOWED", raising=False)
-    monkeypatch.setattr(search_cmd, "_make_embedder",
-                        lambda *_a, **_k: test_search_evidence._Embedder())
-    monkeypatch.setattr(search_cmd, "open_legacy_store", lambda *_a, **_k: _CliStore())
-    monkeypatch.setattr(search_cmd, "_cli_trust", lambda *_a, **_k: (None, None))
-    monkeypatch.setattr(search_cmd, "load_source_policy", lambda *_a, **_k: SOURCE_POLICY)
-    monkeypatch.setattr(search_cmd, "_lite_search_environment", lambda *_a, **_k: None)
-    monkeypatch.setattr(search_cmd, "trusted_search",
-                        lambda *_a, **_k: _result(["ok", "ok"]))
     fake = opener('{"stated": true, "confidence": 90}', '{"stated": true, "confidence": 90}')
     search_cmd._cmd_search(_cli_args())
     assert fake.bodies == [], "recall search sent passages off the host without egress permission"
