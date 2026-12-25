@@ -89,6 +89,26 @@ def test_an_unusable_source_policy_is_refused_at_construction(tmp_path) -> None:
     assert "source policy must be a JSON object" in refusal
 
 
+@pytest.mark.parametrize(
+    ("variable", "message"),
+    [
+        ("RECALL_CLEARANCE", "RECALL_CLEARANCE must be one of"),
+        ("RECALL_EGRESS_ALLOWED", "RECALL_EGRESS_ALLOWED must be a boolean"),
+    ],
+    ids=["clearance", "egress"],
+)
+def test_a_bad_operator_setting_is_refused_at_construction(tmp_path, variable, message) -> None:
+    """red_proofs.toml#recall-agent-source-policy-operator-settings-read-late"""
+    path = tmp_path / "policy.json"
+    path.write_text('{"default_deny": true, "rules": []}', encoding="utf-8")
+    refusal = ""
+    try:
+        _memory(env={"RECALL_SOURCE_POLICY_FILE": str(path), variable: "bogus"})
+    except ValueError as exc:
+        refusal = str(exc)
+    assert message in refusal
+
+
 def test_the_caller_belongs_to_the_injected_stores_tenant(tmp_path, monkeypatch) -> None:
     """red_proofs.toml#recall-agent-source-policy-foreign-store-tenant"""
     path = tmp_path / "policy.json"

@@ -20640,6 +20640,19 @@ tests = [
 recorded = "2026-12-25"
 
 [[proof]]
+id = "recall-agent-source-policy-operator-settings-read-late"
+label = "agent memory accepts an unusable operator setting at construction"
+target = "recall_agent/memory.py"
+symbol = "RecallAgentMemory.__init__"
+find = "        self._access_context(\"retrieval\")"
+replace = "        pass"
+tests = [
+    "tests/test_recall_agent_contract.py::test_a_bad_operator_setting_is_refused_at_construction[clearance]",
+    "tests/test_recall_agent_contract.py::test_a_bad_operator_setting_is_refused_at_construction[egress]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "recall-agent-source-policy-read-late"
 label = "agent memory accepts an unusable source policy at construction"
 target = "recall_agent/memory.py"
