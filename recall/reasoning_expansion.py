@@ -363,7 +363,7 @@ def resolve_expansion_provider(
         DEFAULT_EXPANSION_CALLS_PER_MIN,
     )
     try:
-        from openai import OpenAI
+        from openai import DefaultHttpxClient, OpenAI
     except ImportError as exc:
         raise ValueError("the openai extra is required for reasoning expansion") from exc
     client = OpenAI(
@@ -371,6 +371,8 @@ def resolve_expansion_provider(
         base_url=base_url,
         max_retries=0,
         timeout=timeout,
+        # As `NO_REDIRECT_OPENER`: a plain http request never goes through the environment's proxy.
+        http_client=DefaultHttpxClient(mounts={"http://": None}),
     )
     return OpenAIExpansionProvider(
         client,

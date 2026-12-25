@@ -376,6 +376,8 @@ OPENROUTER_API_KEY=
 # local OpenAI-compatible gateway is reached.
 # The same rule holds for openrouter, the proof provider and query expansion. A server on the local
 # network or Tailscale that needs no key may use http when its key is set to `unused-local-key`.
+# For these, a plain http request that carries a key ignores HTTP_PROXY and goes straight to its
+# server.
 
 # --- Which tools the MCP server serves ---
 # Unset serves the tools in `ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py` that are available

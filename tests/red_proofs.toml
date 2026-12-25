@@ -12217,6 +12217,17 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "https-model-request-keeps-the-proxy"
+label = "an https model request ignores the proxy"
+target = "recall/model_http.py"
+symbol = "NO_REDIRECT_OPENER"
+find = "if k == \"https\"}"
+replace = "if k == \"none\"}"
+tests = ["tests/test_answer_proxy.py::test_an_https_request_still_uses_the_proxy_without_showing_it_the_key[answer]"]
+expect = "assertion"
+recorded = "2026-12-25"
+
+[[proof]]
 id = "hunt-fixed-generation-read-state"
 label = "a fixed generation skips the state check at read entry"
 target = "recall/generation_reader.py"
@@ -15617,6 +15628,39 @@ find = "with self._outbox_session(tenant) as conn:\n            self._require_no
 replace = "with self._connect() as conn:\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
 tests = ["tests/test_enterprise_control_plane.py::test_live_index_writes_hold_the_tenant_outbox_lock"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "local-answer-request-skips-the-proxy"
+label = "an answer request over plain http goes through the proxy"
+target = "recall/model_http.py"
+symbol = "NO_REDIRECT_OPENER"
+find = " if k == \"https\"}"
+replace = "}"
+tests = ["tests/test_answer_proxy.py::test_a_plain_http_request_does_not_go_through_the_proxy[answer]"]
+expect = "assertion"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "local-expansion-request-skips-the-proxy"
+label = "an expansion request over plain http goes through the proxy"
+target = "recall/reasoning_expansion.py"
+symbol = "resolve_expansion_provider"
+find = "        http_client=DefaultHttpxClient(mounts={\"http://\": None}),\n"
+replace = ""
+tests = ["tests/test_answer_proxy.py::test_a_plain_http_request_does_not_go_through_the_proxy[expansion]"]
+expect = "assertion"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "local-setup-probe-skips-the-proxy"
+label = "the setup probe over plain http goes through the proxy"
+target = "recall/setup.py"
+symbol = "probe_reasoning_model"
+find = "                http_client=DefaultHttpxClient(mounts={\"http://\": None}),\n"
+replace = ""
+tests = ["tests/test_answer_proxy.py::test_a_plain_http_request_does_not_go_through_the_proxy[setup]"]
+expect = "assertion"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "locomo-run-coherence-check"

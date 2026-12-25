@@ -154,7 +154,7 @@ Retrieval expansion configuration:
   enabled.
 * `RECALL_REASONING_EXPANSION_BASE_URL` defaults to OpenRouter and must be an absolute HTTPS
   URL. Plain HTTP is accepted for this machine, and for a server on the local network or Tailscale
-  when the key is `unused-local-key`.
+  when the key is `unused-local-key`. A plain HTTP request ignores `HTTP_PROXY`.
 * `RECALL_REASONING_EXPANSION_TIMEOUT` defaults to 30 seconds and must be finite and positive.
 * The bare `RECALL_REASONING_API_KEY`, `RECALL_REASONING_BASE_URL` and `RECALL_REASONING_TIMEOUT`
   are read as legacy fallbacks when the infixed spellings are unset. They are shared with other

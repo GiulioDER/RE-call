@@ -2393,7 +2393,8 @@ def test_reasoning_probe_reports_error_category_without_provider_text(monkeypatc
     from recall.setup import probe_reasoning_model
 
     client = Mock(side_effect=RuntimeError("ordinary provider diagnostic"))
-    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=client))
+    sdk = SimpleNamespace(OpenAI=client, DefaultHttpxClient=lambda **kwargs: None)
+    monkeypatch.setitem(sys.modules, "openai", sdk)
     monkeypatch.setattr("recall.setup_choices.module_available", lambda name: True)
     failure = probe_reasoning_model(base_url="http://localhost/v1", api_key="fixture", model="fixture")
     assert failure == "RuntimeError"
