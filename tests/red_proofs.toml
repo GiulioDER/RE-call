@@ -160,6 +160,48 @@ tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_measured_coverage_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "answer-legacy-address-needs-https"
+label = "the legacy key goes to its own address over plain http"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "        if not _is_this_machine(server[1]):"
+replace = "        if False:"
+tests = ["tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://gateway.example/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://192.168.1.20/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://localhost.example/v1]"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answer-legacy-address-stays-local"
+label = "the legacy address on this machine is refused over plain http"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "        if not _is_this_machine(server[1]):"
+replace = "        if True:"
+tests = ["tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[localhost]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv4]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv6]"]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answer-legacy-key-brings-its-address"
+label = "the legacy key goes to the default address instead of its own"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "        if api_key:\n            legacy_url ="
+replace = "        if False:\n            legacy_url ="
+tests = ["tests/test_answer_provider.py::test_the_legacy_key_brings_its_own_address_and_timeout"]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answer-legacy-key-stays-on-its-server"
+label = "the legacy key is sent to another server than its own"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "if legacy_url and server != _server(\"RECALL_REASONING_BASE_URL\", legacy_url):"
+replace = "if False:"
+tests = ["tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings0]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings1]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings2]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings3]", "tests/test_proof_provider.py::test_the_legacy_key_is_not_sent_to_the_proof_default"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
 id = "answerability-admit-bundle-judged-once"
 label = "recall_evidence judges again the passages admit mode judged"
 target = "recall/answerability.py"
@@ -214,8 +256,8 @@ id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
 target = "recall/application/trusted_retrieval.py"
 symbol = "_served_retrieval"
-find = 'if mode != "annotate":'
-replace = "if False:"
+find = 'if mode != "annotate" else None'
+replace = "if False else None"
 tests = ["tests/test_answerability.py::test_a33_removed_admit_mode_refuses_and_gate_judges_once_each"]
 recorded = "2026-12-01"
 
@@ -318,6 +360,73 @@ find = 'if veto and support.status == "not_stated":'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a36_not_stated_withholds_the_ok_hits_it_read"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-judge-ignores-caller-egress-bundle"
+label = "the judge reads the cited passages of a caller without egress permission"
+target = "recall/application/retrieval.py"
+symbol = "_run_pipeline"
+find = "judge=caller_judge(values, security_policy, access_context)"
+replace = "judge=caller_judge(values, None, None)"
+tests = [
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[unidentified-annotate]",
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[unidentified-gate]",
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[no-egress-annotate]",
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[no-egress-gate]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "answerability-judge-ignores-caller-egress-gate"
+label = "gate mode sends the top hits of a caller without egress permission"
+target = "recall/application/trusted_retrieval.py"
+symbol = "_served_retrieval"
+find = "judge = caller_judge(values, security_policy, access_context)"
+replace = "judge = caller_judge(values, None, None)"
+tests = [
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[unidentified-gate]",
+    "tests/test_answerability.py::test_a41_a_policy_keeps_passages_from_the_judge_without_egress[no-egress-gate]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "answerability-judge-ignores-cli-egress"
+label = "recall search judges passages without the operator allowing egress"
+target = "recall/cli_commands/search_cmd.py"
+symbol = "_cmd_search"
+find = "if not may_leave_host(source_security_policy, source_access_context):"
+replace = "if False:"
+tests = [
+    "tests/test_answerability.py::test_a43_recall_search_asks_the_operator_context_before_judging[annotate]",
+    "tests/test_answerability.py::test_a43_recall_search_asks_the_operator_context_before_judging[gate]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "answerability-judge-ignores-unapplied-policy"
+label = "the judge reads passages for a caller that did not pass the configured source policy"
+target = "recall/answerability.py"
+symbol = "caller_judge"
+find = "if policy is None and source_policy_configured(env):"
+replace = "if False:"
+tests = [
+    "tests/test_answerability.py::test_a44_a_caller_that_did_not_pass_the_configured_policy_is_not_judged[annotate]",
+    "tests/test_answerability.py::test_a44_a_caller_that_did_not_pass_the_configured_policy_is_not_judged[gate]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answerability-judge-refuses-every-policy-caller"
+label = "a source policy switches the judge off for a caller allowed egress"
+target = "recall/security_policy.py"
+symbol = "may_leave_host"
+find = "return policy is None or (context is not None and context.egress_allowed)"
+replace = "return policy is None"
+tests = [
+    "tests/test_answerability.py::test_a42_a_policy_lets_a_caller_with_egress_be_judged[annotate]",
+    "tests/test_answerability.py::test_a42_a_policy_lets_a_caller_with_egress_be_judged[gate]",
+]
+recorded = "2026-12-24"
 
 [[proof]]
 id = "answerability-judged-bundle-logs-a-disagreement"
@@ -2925,6 +3034,16 @@ find = "    except (psycopg.errors.LockNotAvailable, psycopg.errors.QueryCancele
 replace = "    except psycopg.errors.DeadlockDetected:\n"
 tests = ["tests/test_fact_lock_waits_cca.py::test_a_command_stopped_by_a_time_limit_is_not_sent_to_check_its_connection[LockNotAvailable]", "tests/test_fact_lock_waits_cca.py::test_a_command_stopped_by_a_time_limit_is_not_sent_to_check_its_connection[QueryCanceled]"]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "cli-unconfirmed-hint-names-egress"
+label = "the unconfirmed hint omits the egress setting a source policy requires"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = ", and RECALL_EGRESS_ALLOWED=1 when a source policy is configured. \"\n              \"It sends"
+replace = " and sends"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_the_unconfirmed_hint_names_the_egress_setting"]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "cli-unconfirmed-listing"
@@ -25698,6 +25817,32 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "serving-grants-chunks-read-only"
+label = "the serving role is granted no writes on the chunk table"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = '''f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {role};",'''
+replace = '''f"GRANT SELECT ON {table} TO {role};",'''
+tests = [
+    "tests/test_tenant_databases.py::test_each_tenants_server_reads_and_writes_its_own_records",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "serving-grants-name-public"
+label = "the serving grants name PUBLIC, so any role that can connect reads the tables"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = "role, table = _quoted_grantee(role), _chunk_table(table)"
+replace = '''role, table = "PUBLIC", _chunk_table(table)'''
+tests = [
+    "tests/test_tenant_databases.py::test_a_reopened_database_is_reported_and_its_rows_stay_closed",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "serving-grants-table-identifier"
 label = "serving_grants emits the table as typed instead of folding it with _chunk_table"
 target = "recall/schema.py"
@@ -28259,7 +28404,7 @@ id = "task-decisions-ignores-egress"
 label = "memory leaves the host for a caller without egress permission"
 target = "recall_mcp/server_task_decisions.py"
 symbol = "_read_memory"
-find = "may_leave = policy is None or (access_context is not None and access_context.egress_allowed)"
+find = "may_leave = may_leave_host(policy, access_context)"
 replace = "may_leave = True"
 tests = ["tests/test_task_decisions_tool.py::test_no_egress_means_no_call"]
 recorded = "2026-12-23"
@@ -28706,6 +28851,77 @@ expect = "did-not-raise"
 recorded = "2026-12-06"
 
 [[proof]]
+id = "tenant-attack-names-no-victim"
+label = "the shared attack leaves the session tenant unset, so it would find nothing anywhere"
+target = "tests/test_tenant_databases.py"
+symbol = "plunder"
+find = '''(victim,))
+            tables = conn.execute('''
+replace = '''("",))
+            tables = conn.execute('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_same_attack_reads_the_other_tenant_in_the_shared_setup",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-boundary-check-hides-other-superusers"
+label = "the guide's second check lists only roles that can log in, so a superuser role behind another is hidden"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("AND (rolsuper", "AND rolcanlogin AND (rolsuper").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_check_lists_other_roles_that_reach_a_tenant",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-boundary-check-ignores-bypassrls"
+label = "the guide's check does not look at BYPASSRLS"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("rolsuper OR rolbypassrls", "rolsuper").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_check_reports_a_role_that_reaches_further[bypassrls]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-cluster-step-leaves-databases-open"
+label = "the guide's cluster step revokes nothing"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("REVOKE CONNECT, TEMPORARY", "-- ").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_cluster_step_closes_the_two_starting_databases",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-database-setup-skips-the-revoke"
+label = "the guide's database step leaves PUBLIC able to connect"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("REVOKE ALL ON DATABASE", "-- ").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_a_stolen_credential_reads_no_other_tenant[server]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_reads_no_other_tenant[writer]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_reads_no_other_tenant[owner]",
+    "tests/test_tenant_databases.py::test_setup_never_opens_the_database_to_another_tenant",
+    "tests/test_tenant_databases.py::test_the_boundary_holds_after_a_migration",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "tenant-erase-with-an-empty-plan-keeps-receipts-lite"
 label = "a tenant erase with nothing to redact stops before the receipts in a lite file"
 target = "recall/fact_redaction.py"
@@ -28716,6 +28932,103 @@ tests = [
     "tests/test_fact_erase_receipts.py::test_a_tenant_erase_with_nothing_to_redact_deletes_the_receipts[lite]",
 ]
 recorded = "2026-12-18"
+
+[[proof]]
+id = "tenant-final-dump-leaves-clients-able-to-connect"
+label = "the final tenant dump leaves the database open to clients"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return command.replace("CONNECTION LIMIT 0", "CONNECTION LIMIT -1")'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_runs_with_the_tenant_database_closed_to_clients"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "tenant-final-dump-leaves-the-file-readable"
+label = "the final tenant dump is written readable by other accounts"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return command.replace("umask 077", "umask 022")'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_file_is_readable_by_its_owner_only"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "tenant-final-dump-skips-drain-check"
+label = "the final tenant dump starts without checking that sessions have drained"
+target = "tests/test_tenant_final_dump.py"
+symbol = "_final_dump_command"
+find = "    return command"
+replace = '    return next(line.strip() for line in command.splitlines() if line.strip().startswith("pg_dump "))'
+tests = ["tests/test_tenant_final_dump.py::test_final_dump_runs_only_after_tenant_sessions_are_gone"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-restore-client-accepts-older-pg-restore"
+label = "the restore prerequisite accepts an older pg_restore than pg_dump"
+target = "tests/test_tenant_databases.py"
+symbol = "client_tools"
+find = '''        probes = (
+            subprocess.run([tool, "--version"], capture_output=True, text=True, check=False)
+            for tool in (dump, restore)
+        )
+        dump_version, restore_version = (
+            re.search(r"\) (\d+)", probe.stdout) if probe.returncode == 0 else None
+            for probe in probes
+        )
+        if dump_version and restore_version and int(restore_version[1]) >= int(dump_version[1]) >= server:'''
+replace = '''        version = subprocess.run([dump, "--version"], capture_output=True, text=True, check=True).stdout
+        found = re.search(r"\) (\d+)", version)
+        if found and int(found.group(1)) >= server:'''
+tests = [
+    "tests/test_tenant_databases.py::test_client_tools_rejects_restore_older_than_dump",
+]
+db = true
+expect = "did-not-raise"
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-restore-runs-as-superuser"
+label = "the guide restores a tenant's dump as a superuser, which runs the owner's planted code"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_restore"
+find = '''backup = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''backup = GUIDE.read_text(encoding="utf-8").replace('--dbname="$RECALL_MIGRATION_DSN"', '--dbname="$ADMIN/recall_acme"').split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_guides_restore_login_gives_planted_code_no_power",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-roles-created-as-superusers"
+label = "the guide creates the tenant roles as superusers"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("NOSUPERUSER", "SUPERUSER").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_a_stolen_credential_cannot_become_another_role[server]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_cannot_become_another_role[writer]",
+    "tests/test_tenant_databases.py::test_a_stolen_credential_cannot_become_another_role[owner]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "tenant-theft-steps-keep-planted-defaults"
+label = "the guide's theft steps do not reset the role's session defaults"
+target = "tests/test_tenant_databases.py"
+symbol = "guide_sql"
+find = '''section = GUIDE.read_text(encoding="utf-8").split('''
+replace = '''section = GUIDE.read_text(encoding="utf-8").replace("RESET ALL", "RESET work_mem").split('''
+tests = [
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[server]",
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[writer]",
+    "tests/test_tenant_databases.py::test_the_theft_steps_end_the_thiefs_session_and_defaults[owner]",
+]
+db = true
+recorded = "2026-12-23"
 
 [[proof]]
 id = "textless-batch-size-current-state"

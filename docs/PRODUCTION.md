@@ -23,7 +23,7 @@ more. Those choices are explicit profiles and startup checks, not silent per-req
 
 | Property | Status | Evidence |
 |---|---|---|
-| **Multi-tenancy** | ✅ `tenant_id` on every row and every query, plus a row-level-security policy (`ENABLE` + `FORCE`) | Verified as a `NOSUPERUSER NOBYPASSRLS` role — a superuser bypasses RLS, so testing it as one would have passed vacuously |
+| **Multi-tenancy** | ✅ `tenant_id` on every row and every query, plus a row-level-security policy (`ENABLE` + `FORCE`) | Verified as a `NOSUPERUSER NOBYPASSRLS` role — a superuser bypasses RLS, so testing it as one would have passed vacuously. This bounds application mistakes, not a stolen serving credential, which reads every tenant; [one database per tenant](TENANT_DATABASES.md) contains that. |
 | **Concurrency** | ✅ async MCPServer tools + `psycopg_pool`; blocking embedder, database, reranker and indexing work is explicitly offloaded | Tool schemas keep the injected MCP context out of client arguments, and blocking bodies use AnyIO's worker-thread limiter |
 | **Timeouts / resilience** | ✅ `statement_timeout`, `connect_timeout`, narrow reconnect-and-retry | The retry refuses to re-run a `QueryCanceled`, which would escape the very timeout that fired. The server's shared pool sets `idle_session_timeout = 0` on its own connections, so that setting does not end them |
 | **Security posture** | ✅ fail-closed on published default credentials; index-root confinement that survives symlinks on 3.11/3.12 | `pathlib` only gained `recurse_symlinks` in 3.13 |
@@ -89,7 +89,10 @@ Stated plainly, because the failure mode this library exists to prevent is confi
   diagnostics and when they are available. The optional answerability judge
   (`RECALL_ANSWERABILITY_JUDGE=1`) reads the passages and reports whether they state the answer; in
   `gate` mode search abstains when they do not. It is off by default: it sends the question and the
-  passages to a hosted model. Its measured accuracy is in [EVIDENCE.md](EVIDENCE.md).
+  passages to a hosted model. With a source policy configured, a search by a caller not allowed
+  egress is never judged, so even in `gate` mode it answers on the calibrated threshold alone: see
+  [the security model](SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).
+  The judge's measured accuracy is in [EVIDENCE.md](EVIDENCE.md).
 - **Validity and supersession depend on explicit records.** Memos can declare validity windows
   and successors. Local Lite can propose a supersession for a person to review, and a decision
   applies to the memo versions shown. Lint still flags ambiguous prose for review. See
@@ -177,6 +180,22 @@ When upgrading from before `0.16.0`, check the [0.16.0 upgrade notes](../CHANGEL
 for the Python `3.11.5` minimum, changes to accepted CLI flags, and FastEmbed lineage changes
 when the runtime dependencies move. Use the same version to retry a Lite erasure across the
 [`0.16.1` upgrade](../CHANGELOG.md#0161-2026-11-23).
+
+### Upgrade to 0.19.2
+
+If you already run 0.19.1 or 0.19.0, upgrade the package in the serving environment and restart the
+MCP server and its clients. The patch adds no database migration and needs no re-index.
+
+- **Published credentials.** A `RECALL_FACT_WRITE_DSN` or a dashboard `--db-dsn-file` that points
+  `recall:recall` at a non-local host is refused before connecting. While the fact writer is refused,
+  a forget stops with nothing deleted. Set a real password before upgrading.
+- **Connection services.** `recall dashboard` refuses a DSN file that names a connection service
+  unless it can check the credentials.
+- **Imports.** Code that imported an internal module by its old path must import it from the module
+  that defines it.
+
+See the [0.19.2 release notes](../CHANGELOG.md#0192-2026-12-24) for the exceptions and the list of
+modules.
 
 ### Upgrade to 0.19.1
 

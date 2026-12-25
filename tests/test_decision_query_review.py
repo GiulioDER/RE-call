@@ -111,7 +111,7 @@ def test_review_query_hides_a_phone_that_starts_inside_a_home_path(query, redact
     assert (result["query"], result["query_status"]) == (redacted, "redacted")
 
 
-@pytest.mark.parametrize("run", ["a_" * 16384, "a." * 16384, "eyJ-" * 40000, "2026-12-12 " * 16384],
+@pytest.mark.parametrize("run", ["a_" * 16384, "a." * 32768, "eyJ-" * 40000, "2026-12-12 " * 16384],
                          ids=["word", "dotted", "jwt", "dates"])
 def test_review_query_screens_a_long_run_in_linear_time(run):
     """red_proofs.toml#review-query-finds-emails-in-linear-time,

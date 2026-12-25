@@ -358,8 +358,16 @@ or trust state with `memory`, `re-call-code-gen`, or `re-call-docs`.
 The opt-in answerability judge (`recall.answerability`, `RECALL_ANSWERABILITY_JUDGE=1`) is a
 third. On every `recall_search`, `recall_evidence` and `recall search` with citable evidence it
 sends the query and the chunk id, source label and full text of each passage the response cites to
-OpenRouter (`OPENROUTER_API_KEY`), which routes it to the judge model with no provider pin. It is
-process wide, for every tenant the process serves. Off by default.
+OpenRouter (`OPENROUTER_API_KEY`), which routes it to the judge model with no provider pin. In
+`gate` mode every trusted retrieval with an `ok` or `low_confidence` top hit, those of
+`recall_reasoning_query` and `recall reasoning query` included, also sends its top hits. The
+setting is process wide, for every tenant the process serves. Off by default. Without a source
+policy, the setting itself is the permission. With one, passages are sent only for a caller allowed
+egress: the `egress_allowed` claim over MCP, which stdio callers lack, or `RECALL_EGRESS_ALLOWED=1`
+for the CLI commands. Any other caller is answered on the calibrated threshold alone, in `gate` mode
+too, and the reply reports `query_support` as `not_checked`. While `RECALL_SOURCE_POLICY_FILE`
+is set, a caller that does not pass the loaded policy to the search (a library caller, for example)
+is never judged either, whatever `RECALL_EGRESS_ALLOWED` says.
 
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with
@@ -555,6 +563,29 @@ The consequence for incident response is the part worth internalising: **treat a
 DSN as a full corpus disclosure, not a partial one.** RLS will not have contained it, and reasoning
 about which tenants were "reachable" will understate the exposure. The security boundary is the
 credential. RLS is a correctness guard sitting behind that boundary, not a second one.
+
+### One database per tenant contains a stolen credential
+
+Because the credential is the boundary, the way to contain a stolen one is to give each tenant a
+credential that opens nothing else. [TENANT_DATABASES.md](TENANT_DATABASES.md) sets that up: one
+database, one set of login roles and one server process per tenant. PostgreSQL checks the right to
+connect before it runs any statement, so no session variable, role change or installed function gets a
+tenant's credential into another tenant's database. That holds as long as no superuser runs code from
+a tenant's database: whoever holds the owner credential can leave functions there, so the guide
+restores a dump as the tenant's owner and never as a superuser.
+
+| | Shared database (default) | One database per tenant |
+|---|---|---|
+| A stolen serving or fact writer credential reads | every tenant | its own tenant |
+| A stolen migration owner credential reads | every tenant | its own tenant |
+| A superuser, the database host, a backup of the cluster | every tenant | every tenant |
+| Names of other databases and roles, and activity counters | visible | visible |
+| One server for many tenants, federated retrieval | yes | no |
+
+`tests/test_tenant_databases.py` runs the guide's own SQL on PostgreSQL 16 to 19, then attacks it with
+each raw credential, after setup, after a migration and after a restore. The same attack against the
+shared setup reads the other tenant, which is the limit stated above. No independent party has
+assessed this.
 
 ## Known gaps, tracked and open
 

@@ -8,8 +8,8 @@ Start with [Lite](LITE.md) for one project's local SQLite file, or `recall setup
 Lite ships in the PyPI wheel from `0.15.0`; earlier wheels do not contain it.
 `recall quickstart` is a separate PostgreSQL demo that needs Docker or an existing database.
 [INSTALLATION.md](INSTALLATION.md) covers both installation paths. See the [latest release](https://github.com/GiulioDER/RE-call/releases/latest)
-for changes and upgrade instructions. For 0.19.1, see the [production upgrade
-notes](PRODUCTION.md#upgrade-to-0191).
+for changes and upgrade instructions. For 0.19.2, see the [production upgrade
+notes](PRODUCTION.md#upgrade-to-0192).
 [WIZARD.md](WIZARD.md) documents the scriptable `recall wizard --headless` PostgreSQL install, and
 [FIRST_CALIBRATION.md](FIRST_CALIBRATION.md) is its manual calibration walkthrough.
 
@@ -34,6 +34,7 @@ notes](PRODUCTION.md#upgrade-to-0191).
 | [CALIBRATION.md](CALIBRATION.md) | Calibration workflow and generation-aware serving. |
 | [GENERATIONS.md](GENERATIONS.md) | Immutable generations: build, validate, promote, roll back. |
 | [MIGRATIONS.md](MIGRATIONS.md) | Migration roles, serving DSNs, and schema operations. |
+| [TENANT_DATABASES.md](TENANT_DATABASES.md) | One database per tenant, so a stolen credential reaches one tenant: setup, check, restore and limits. |
 | [OPERATING_MODES.md](OPERATING_MODES.md) | Local, production, quality, hosted, and evaluation operating modes. |
 | [ENVIRONMENT.md](ENVIRONMENT.md) | Full environment variable reference behind the root template. |
 | [DEPENDENCIES.md](DEPENDENCIES.md) | Dependency floors, ceilings, extras, and packaging rationale. |

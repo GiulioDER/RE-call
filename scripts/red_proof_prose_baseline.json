@@ -138,6 +138,7 @@
  "tests/test_enterprise_integration.py": 1,
  "tests/test_enterprise_readiness.py": 1,
  "tests/test_entry_points_refuse_cwd_executables.py": 1,
+ "tests/test_env_example_parity.py": 1,
  "tests/test_erasure_authorization.py": 3,
  "tests/test_erasure_leaves_no_trace.py": 1,
  "tests/test_erasure_retires_generation_caches.py": 1,

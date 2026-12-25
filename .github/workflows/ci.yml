@@ -196,6 +196,60 @@ jobs:
           pytest -q tests/test_schema_migrations.py tests/test_generations.py
           tests/test_calibration_v2.py
 
+  # A stolen tenant credential must reach one tenant's database (docs/TENANT_DATABASES.md). The
+  # suite runs this file too, but its restore test skips there: the runner's pg_dump is older than
+  # the server. Here the client is the server's own image, and a missing client fails the job.
+  tenant-databases:
+    name: Tenant credential containment (PostgreSQL ${{ matrix.postgres }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [16, 17, 18, 19]
+    services:
+      db:
+        image: pgvector/pgvector:pg${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: recall
+          POSTGRES_PASSWORD: recall
+          POSTGRES_DB: recall
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U recall"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      RECALL_TEST_DSN: postgresql://recall:recall@localhost:5432/recall
+      RECALL_TEST_REQUIRE_PG_DUMP: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev,documents]"
+      - name: Put the server's own pg_dump and pg_restore on PATH
+        env:
+          IMAGE: pgvector/pgvector:pg${{ matrix.postgres }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pgclient"
+          for tool in pg_dump pg_restore; do
+            {
+              echo '#!/bin/sh'
+              echo "exec docker run --rm -i --network host -e PGPASSWORD $IMAGE $tool \"\$@\""
+            } > "$RUNNER_TEMP/pgclient/$tool"
+            chmod +x "$RUNNER_TEMP/pgclient/$tool"
+          done
+          echo "$RUNNER_TEMP/pgclient" >> "$GITHUB_PATH"
+      - name: Attack one tenant with another tenant's credentials
+        run: pytest -v tests/test_tenant_databases.py
+
   test:
     name: Complete test suite and coverage
     runs-on: ubuntu-latest
@@ -1883,6 +1937,7 @@ jobs:
       - architecture
       - optional-import-profiles
       - schema-migrations
+      - tenant-databases
       - test
       - clean-install
       - first-run-lite
@@ -1921,6 +1976,7 @@ jobs:
             "${{ needs.architecture.result }}" \
             "${{ needs.optional-import-profiles.result }}" \
             "${{ needs.schema-migrations.result }}" \
+            "${{ needs.tenant-databases.result }}" \
             "${{ needs.test.result }}" \
             "${{ needs.clean-install.result }}" \
             "${{ needs.first-run-lite.result }}" \

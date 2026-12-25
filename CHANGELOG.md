@@ -13,6 +13,296 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 Each change not yet released is a file in [changelog.d/](changelog.d/README.md).
 
+## [0.19.2] (2026-12-24)
+
+RE-call 0.19.2 makes the agent hooks safer and corrects the published evidence. The prompt hook now
+quotes notes as data to check, where before it told the agent to follow a note that seemed to settle
+the question. The README and evidence pages now show current results and state their limits.
+
+One new MCP tool, `recall_task_decisions`, is experimental and off by default. It sends note text to
+OpenRouter when you turn it on.
+
+The release adds no database migration and needs no re-index. Check four things before upgrading:
+
+* A fact writer or dashboard connection that uses the published `recall:recall` credentials on a
+  non-local host is now refused. Set a real password first.
+* `recall dashboard` also refuses a `--db-dsn-file` that names a connection service, unless it can
+  check the credentials. The entry under Security gives the exceptions.
+* 24 internal modules that only passed old import paths on are gone. None is in the supported API.
+* A rule's status in `recall.lessons` can change, because an observation from outside the rule's
+  scope no longer counts.
+
+### Added
+
+* Experimental, and off unless `RECALL_TASK_DECISIONS=1`: the MCP tool `recall_task_decisions` lists
+  the past decisions in memory that govern the task an agent is starting, each with its source and
+  the passages cited from it. Each call sends the task and the full text of cited sources within the
+  memory limits to OpenRouter, in up to three paid calls, and needs `OPENROUTER_API_KEY`. The gain
+  was measured on transcripts of coding sessions; the effect on a collection of memos is not
+  measured. See [Task decisions](docs/API.md#task-decisions).
+* The experimental `recall_task_decisions` tool checks source egress permission before hosted
+  answerability admission and blocks hosted processing when the caller lacks that permission.
+
+### Changed
+
+* The MCP server no longer loads numpy or the compiled graph's artifact code while the compiled graph
+  is off, which is the default. Importing the server, validating its settings, and the compiled graph
+  check of a search or a graph expansion all leave them unloaded. A tenant in `shadow` or `active`
+  mode loads them on first use. pgvector 0.4.0 still imports numpy itself; 0.5.0 does not.
+
+* **The Claude directory plugin is now RE-call Notes (`recall-rag-notes`), and installs nothing.**
+  The directory refused RE-call Setup because its text told Claude to install a local MCP server
+  that the plugin does not declare, which only Verified organizations may ship. The plugin now holds
+  two skills that work on a project's own Markdown notes: `check-project-notes` and
+  `write-project-note`. To install RE-call itself, follow [the Lite guide](docs/LITE.md).
+
+* Apply the import layer rules to the package facade and eight more Lite modules.
+
+* Share hook entry records and type the graph compiler against its budget operations to reduce import cycles.
+
+* The architecture layer check now gives every rank a name and a description, shows the name in its
+  errors, and tells the author of a new module how to choose a rank.
+
+* In `recall.lessons` an observation from outside a rule's `scope` no longer supports or contests the
+  rule. It is outside when its `instance` gives, for a name the scope fixes, a value the scope does
+  not allow; `*` allows every value, and an instance that does not state the name still counts.
+  Names and values match in any Unicode spelling. An observation whose `instance` gives one name in
+  two Unicode spellings with different values no longer supports any rule, even one with no `scope`;
+  it can still contest a rule and still match as a case.
+  Before, a failure in one repository contested a rule scoped to another, and a pass there helped
+  to establish it. A rule's status and support count may change on upgrade: one contested only from
+  outside its scope is no longer `contested`, and one that needed support from outside its scope
+  drops from `established` to `candidate`.
+
+* Type Lite calibration resolution against its store operations to remove a circular dependency on the concrete store.
+
+* Enforce the import layer rules across all Lite modules and share offline calibration query generation with the wizard.
+
+* Import the pool vector adapter and headless wizard types from their defining modules to reduce import cycles.
+
+* Read the rescue build version from the shared version module to keep its imports independent of the package facade.
+
+* Share reasoning request, provider and graph result types across the reasoning services to remove circular type dependencies.
+
+### Removed
+
+* Remove 24 internal modules that only passed old import paths on. None is in the supported API
+  ([docs/API.md](docs/API.md)), and no behavior changes. Code that imported one of them should
+  import the same name from its defining module:
+  * `recall.dashboard.edit` is now `recall.application.memo_edit`.
+  * `recall.dashboard.review` is now `recall.application.memo_review` and `recall.memo_folder`.
+  * `recall.semantic_graph` is now `recall.index_graph`, and its `_build`, `_model` and `_store`
+    submodules moved with it.
+  * `recall.supersession_record_types` is now `recall.supersession_model`.
+  * `recall.supersession_references` is now `recall.supersession_model`.
+  * `recall_mcp.lifecycle` is now `recall.memory_lifecycle`.
+  * `recall_mcp.memory_inspection` is now `recall.memory_inspection`.
+  * These `recall_mcp` modules are now the modules of the same name in `recall.application`:
+    `evidence_cards`, `graph_expansion`, `graph_projection`, `graph_ranking`, `jira_native`,
+    `models`, `reasoning_admin`, `reasoning_api`, `reasoning_common`, `reasoning_diagnostics`,
+    `reasoning_engine`, `repair_rules`, `response_shaping`, `retrieval`, `semantic_graph_cache`,
+    `textual_evidence`, `trusted_retrieval`.
+* The compatibility modules that remain no longer pass private names (those starting with `_`) on.
+  Their public names still import from the old paths. The private names live in:
+  `recall.atomic_artifact` for `recall.atomic_rescue`; `recall.application.generation_promotion` for
+  `recall.generation_promotion`; `recall.generation_rescue_store` for `recall.generation_rescue`;
+  `recall.object_access` for `recall.manifest`; `recall.calibration_near_miss_certificate` for
+  `recall.near_miss_certificate`; `recall.scope_predicates` for `recall.scope`;
+  `recall.application.supersession_proposals` for `recall.supersession_proposals`;
+  `recall.corpus_inventory` for `recall.wizard.inventory`; `recall.application.provenance` for
+  `recall_mcp.provenance`.
+
+* Remove `recall.fact_retraction.prepare_retraction`, which nothing in RE-call called. It took no
+  redactor, so a caller retracted a forgotten memo's facts but could not erase their values from
+  the ledger. Use `prepare_fact_erasure` from the same module, which returns `retract`, `redact`
+  and `withdrew`.
+
+### Fixed
+
+* **On Windows, two Codex installs that run together no longer fail with `PermissionError`.** The installer's
+  own lock wrote to its file before taking it, and Windows refuses that write while another install holds
+  it. The installer now takes the same lock as the rest of setup: it waits up to 30 seconds, then says that
+  the configuration is busy.
+
+* A connection timeout below one second is no longer dropped. `SharedPool` cut `connect_timeout_s`
+  to whole seconds, so `0.5` reached psycopg as `0`, which psycopg 3.3.4 replaces with its own
+  130 second default. `SharedPool`, `PgVectorStore`, `ControlPlane` and `CalibrationRepository` now round
+  the value up to whole seconds and refuse zero, a negative value, NaN and infinity with a
+  `ValueError`. `PgVectorStore(connect_timeout_s=None)` still sends no timeout of its own.
+
+* A forget or withdrawal of many memos holds the erasure lock for less time. It read every name it
+  had resolved again for each memo it erased, to record the names that memo was known by; it now
+  reads them once for the whole call. The records it writes are unchanged.
+
+* On PostgreSQL a forget or a withdrawal now releases its lock before it returns. It only closed the
+  connection that held the lock, and the server frees that a few milliseconds later, so a replay
+  receipt stored right after a forget could be refused although the forget had ended.
+
+* With `RECALL_FACT_WRITE_DSN` set, one forget or withdrawal on PostgreSQL opens four connections to
+  verify the fact relations before it deletes anything, where it opened six: it resolves the fact
+  ledger once, for its erasure lock, and plans the retraction with that same ledger.
+
+* When the check of a separate fact writer cannot reach a database, the refusal now names the
+  connection that failed, the serving DSN or `RECALL_FACT_WRITE_DSN`, and the class of the error.
+  It named `RECALL_FACT_WRITE_DSN` for both, so an unreachable serving database sent the operator to
+  the wrong setting. The message still holds no host, user or password.
+
+* Fact writes, retractions, redactions and reading current facts (`recall_current_facts`) now
+  refuse a `RECALL_FACT_WRITE_DSN` that points the published `recall:recall` credentials at a
+  non-local host, before connecting, as the server already refuses such a serving DSN. A forget
+  then stops with nothing deleted, and an index of the legacy PostgreSQL table that prunes a memo
+  or makes one lose chunks stops with the rows kept. Set a real password, or
+  `RECALL_ALLOW_INSECURE_DSN=1` on a private network where you accept the risk.
+
+* **On Windows, two hooks that start together no longer fail on a new lock file.** The first use of a hook
+  lock wrote to its file before taking the lock, and Windows refuses that write once another process holds
+  it. A hosted sign-in refresh could then fail with `PermissionError` instead of waiting for the other one.
+
+* `recall_report_use` and `recall_report_stale` no longer keep a replay receipt or Redis copy that
+  names a memo forgotten before the receipt was written, unless the store serves the memo again, or,
+  on PostgreSQL, one that names any memo while an erasure runs; the caller still gets its answer,
+  and the idempotency key can be sent again. A stale report that only the local queue took names its
+  memos by file, so the check for a forgotten memo can miss it, and its receipt is then kept unless,
+  on PostgreSQL, an erasure is running. When the receipt of a report that names a memo cannot be
+  written, its answer is no longer kept in Redis either, so on a server with the shared Redis rate
+  limiter a retry is answered `reconciliation_required` while the key stays reserved; before, it
+  could be answered from the Redis copy. New receipts of `recall_index` and `recall_ingest` leave
+  `ambiguous_references` empty, so an answer replayed from one lists none.
+
+* The architecture layer checker now follows lazy `recall` imports to their defining modules and catches upward dependencies through the facade.
+
+* `recall.lessons.task_lessons` refuses a `max_rules` or `max_cases` that is negative, a boolean or
+  not an integer with a `ValueError` that names the parameter, also when no hit has verdict `ok`.
+  Before, `-1` served every entry but the last, more than `0` did. `None`, which happened to mean no
+  limit, is now refused too. `0` still gives an empty block.
+
+* A later failure now contests the rule it followed however `follows` spells the rule's file name:
+  with capitals, with its extension or folder, or in `[[ ]]`. Before, only the lower case file stem
+  matched, so a rule that had failed could still be served as `established`.
+
+* A later observation that names a rule's `rule_key` but states no `value` no longer contests the
+  rule, and a rule that states no `value` is no longer contested by one that does. Before, the
+  missing value was read as a disagreement, so a passing observation could withdraw an established
+  rule. An explicit `value: null` is a stated value, and a failure that followed the rule still
+  contests it with or without a value.
+
+* `recall.lessons.task_lessons` matches a task's `scope` and `instance` with a rule's `scope` and an
+  observation's `instance` in any Unicode spelling. Before, a task that spelled a name or value
+  another way than the memo was shown no rule and no case.
+* A new claim whose `scope` or `instance` gives one name two values under two Unicode spellings is
+  refused, as one with two values under the same spelling already was. An exact retry of a request
+  already published still returns its receipt, and a stored claim is read as before.
+
+* `recall.lessons` compares the `value` of a rule and an observation by what it says. `true` and `1`,
+  like `false` and `0`, no longer agree, and two Unicode spellings of one string no longer differ,
+  also inside lists and mappings. A `rule_key` now matches in any Unicode spelling. Before, a later
+  observation of `true` left a rule valued `1` uncontested, and a pass that spelled the same text
+  another way contested the rule. `1` and `1.0` still agree. A rule's status and support count may
+  change on upgrade.
+
+* Strict Lite `recall_current_facts` now returns `LITE_REFRESH_NOT_READY` while automatic refresh cannot confirm the index is current. The plain and assistant views both withhold stale facts.
+
+* **RE-call Notes no longer tells Claude to leave a guessed reason unmarked in a note.** Asked to
+  record that a release failed over a local-time date, `write-project-note` could invent how the
+  date caused the failure and save it under **Why** as fact, with the caution only in the chat. The
+  skill now fills **Why** only from the user's words, a file or observed output, writes "Not known
+  yet." otherwise, and gives an unconfirmed explanation its own labelled line in the note.
+
+* The prompt hook finds memos in subfolders. It listed only the top level of the memory folder, while
+  the index reads every level, so a memo `recall_remember` saved in a subfolder such as `handoffs/`
+  was never offered and nothing said so.
+* The prompt hook marks a record that a later one replaces. It ignored `supersedes:`, so the old
+  record could be listed first, as if it were current. It now comes last, with the path of the record that
+  replaced it, by the same rules as `recall_search`. If the check cannot run, the hook says so.
+
+* **Forgetting by a bare name no longer picks one of two removed memos.** When two indexed folders each held
+  a memo with the same name and both files were deleted, `recall forget x.md --yes` forgot the one a fact cited and
+  retracted that fact, though the name stood for two memos. An index now records the name of each memo it
+  prunes, so such a name forgets neither; give the memo's absolute path instead. The reply of
+  `recall forget` and `recall withdraw` now says when a name was declined for this reason.
+  A memo pruned by an earlier version has no recorded name, so its namesake is still not seen.
+
+* On PostgreSQL, `recall_sum_receipt_items` no longer fails on an eligible receipt when
+  `RECALL_DECISION_LEDGER=1` is set or the tenant is listed in `RECALL_QUERY_REVIEW_TENANTS`, and the
+  search it makes is now recorded. The tool writes the audit row after the read snapshot closes.
+  The evidence and completeness checks still see the same receipt if erasure commits mid-request.
+* Remove circular runtime imports between the maintained Python modules and reject new cycles in CI.
+
+* A memo that was shortened, indexed again and later removed from disk no longer loses its facts
+  for good when another memo stating the same fact is forgotten. Indexing now records the chunk ids
+  a memo loses under its own absolute source, as a prune already did for a deleted memo, so its
+  evidence cards stay valid until that memo itself is forgotten. If the record cannot be written,
+  the index fails and the memo's old rows stay in place. This covers lite stores and the legacy
+  table; chunks lost before this release have no record and still count as forgotten, and rows
+  another root held for the same project file are not recorded. On the legacy PostgreSQL table, with
+  `RECALL_FACT_WRITE_DSN` set, an index that makes a memo lose chunks now connects with it, as an
+  index that prunes already did, and stops with the rows kept if it is refused, cannot be reached or
+  names another database. Forgetting a pruned memo that no evidence card cites by its absolute
+  source now deletes the stored tool receipts naming that source; its root-relative name does not.
+
+* With fact stating on, checking whether a stated fact is still current reads only the content
+  hashes of the memos the facts name, by the source index. `recall_current_facts` and
+  `recall_apply_fact` read the hash of every source the tenant or served generation holds whenever
+  they met a stated fact, and when that read timed out no stated fact was listed.
+
+* In `recall.lessons` a superseded observation no longer supports a rule, and no longer contests one
+  once its chain of corrections reaches a valid one that nothing supersedes at that time. A
+  correction since forgotten or pruned counts; a withdrawn one does not. Before, a rule stayed
+  `established` after one of its episodes was corrected to a failure, and stayed `contested` after
+  the failure that contested it was corrected to a pass. Failures that only supersede each other
+  still contest the rule. To keep support from a corrected episode, a rule's `evidence` must name
+  the replacement memo.
+
+* On Windows, `recall setup` and `recall setup --lite` now register the server where Claude Code looks
+  for it when the project was never opened in Claude Code. Setup wrote the project's path with
+  backslashes and reported `registered recall-memory`, but Claude Code reads the path with forward
+  slashes, so `claude mcp list` showed no server. If you were affected, run setup again.
+* When Claude Code has never been opened and so has no configuration file, setup now says what to do:
+  open Claude Code once, then run setup again.
+
+### Security
+
+* `recall dashboard` refuses a `--db-dsn-file` that holds the published `recall:recall` credentials
+  for a non-local host, before it opens a connection, as most other commands that open a database
+  do. It also refuses a DSN that names a connection service (`service=NAME`), whatever its host,
+  unless the DSN itself holds both a user and a password other than the published pair, or
+  `PGSERVICE` names the same service, in which case the resolved values are checked as above. Set a
+  real password, or `RECALL_ALLOW_INSECURE_DSN=1` on a private network where you accept the risk;
+  that setting turns off both refusals. The published credentials check does not affect a database
+  reached with `--tunnel`, because it is on this machine's address.
+
+* The prompt hook no longer tells the agent to follow a note that seems to settle the question. It
+  matches notes by keyword, without the trust check, so a planted or outdated note could steer the
+  agent with the hook's own authority. It now says the notes are quoted data, and asks the agent to
+  open the file and check it before using it. The write-time hook labels its notes the same way.
+* A line break or a hidden direction character in a note's name or summary can no longer start a line
+  that reads as the hook's own text.
+
+### Evaluation and limits
+
+* **The README leads with RE-call's first place on ATM-Bench, and the scorecard now agrees.** The
+  scorecard still gave the August run, second at 90.10; the November run is first on Recall@10 at
+  94.05. The scorecard also gains LegalBench-RAG mini, with Hindsight's better score under original
+  file names beside it, and the README adds the paired agent test. Each figure on these lines now
+  resolves to a file in `results/`.
+
+* **The near-miss limit now names the option that addresses it.** The evidence page said that
+  abstention fails on near misses. That is true of a similarity threshold alone. The optional
+  answerability judge, shipped since, rejected 208 of 221 near misses and wrongly rejected 18 of 358
+  answerable questions on a private memory corpus. The README, evidence, calibration and production
+  pages now say so, and say that the judge is off by default and sends the question and passages to
+  a hosted model.
+
+* **The README's Agent Memory Leaderboard line gives the size of each board and the Textual
+  placing.** It listed the Multimodal and Coding placings only, without saying how many entries
+  each board has. It now also reports 22nd of 89 in open-source Textual (59.11, first place 61.22).
+
+* **The scorecard no longer lists the author's own coding-task benchmark.** It is a development
+  tool for stressing memory layers: in most of its tasks memory does not hold the needed fact, so
+  its average, where RE-call 0.11.0 tied the arm with no memory, does not measure everyday use. The
+  evidence page now cites the paired agent test, where an agent with RE-call avoided known mistakes
+  it made without it, and states that test's narrow scope.
+
 ## [0.19.1] (2026-12-20)
 
 RE-call 0.19.1 adds `recall_source_status`, an exact-source lookup that requires `recall:forget`.
