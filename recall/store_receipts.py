@@ -17,9 +17,11 @@ from recall.constants import IDEMPOTENCY_RECEIPT_RETENTION_SECONDS
 from recall.chunk_records import (
     FORGET_SOURCE_ALIASES,
     FORGET_SOURCE_CHUNKS,
+    NAME_RECORDS,
     PRUNE_SOURCE_CHUNKS,
     ChunkRecord,
     latest_chunk_records,
+    names_by_source,
     sources_by_name,
 )
 from recall.fact_lock import fact_erasure_lock
@@ -183,13 +185,30 @@ class ReceiptsAuditMixin:
 
     def sources_forgotten_as(self, names: Sequence[str]) -> dict[str, set[str]]:
         """`LiteStore.sources_forgotten_as` for this tenant."""
-        return self._sources_recorded_as(names, FORGET_SOURCE_ALIASES, "aliases")
+        return self._sources_recorded_as(names, (FORGET_SOURCE_ALIASES,), "aliases")
 
-    def sources_pruned_as(self, names: Sequence[str]) -> dict[str, set[str]]:
-        """`LiteStore.sources_pruned_as` for this tenant."""
-        return self._sources_recorded_as(names, PRUNE_SOURCE_CHUNKS, "names")
+    def sources_once_named(self, names: Sequence[str]) -> dict[str, set[str]]:
+        """`LiteStore.sources_once_named` for this tenant."""
+        return self._sources_recorded_as(names, NAME_RECORDS, "names")
 
-    def _sources_recorded_as(self, names: Sequence[str], event_type: str, key: str) -> dict[str, set[str]]:
+    def names_once_recorded(self, sources: Sequence[str]) -> dict[str, set[str]]:
+        """`LiteStore.names_once_recorded` for this tenant, ordered as `latest_chunk_records`."""
+        if not sources:
+            return {}
+
+        def _op(conn: "psycopg.Connection") -> list[tuple[str, str, list[str] | None]]:
+            return conn.execute(
+                "SELECT source_uri, event_type, payload->'names' FROM recall_audit_events "
+                "WHERE tenant_id = %s AND event_type = ANY(%s) AND source_uri = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, list(NAME_RECORDS), list(sources), FORGET_SOURCE_CHUNKS),
+            ).fetchall()
+
+        return names_by_source(self._with_retry(_op))
+
+    def _sources_recorded_as(
+        self, names: Sequence[str], event_types: Sequence[str], key: str
+    ) -> dict[str, set[str]]:
         if not names:
             return {}
 
@@ -197,9 +216,9 @@ class ReceiptsAuditMixin:
             return conn.execute(
                 "SELECT recorded, source_uri FROM recall_audit_events, "
                 "jsonb_array_elements_text(payload->%s::text) AS recorded "
-                "WHERE tenant_id = %s AND event_type = %s "
+                "WHERE tenant_id = %s AND event_type = ANY(%s) "
                 "AND payload->%s::text ?| %s::text[] AND recorded = ANY(%s)",
-                (key, self._tenant, event_type, key, list(names), list(names)),
+                (key, self._tenant, list(event_types), key, list(names), list(names)),
             ).fetchall()
 
         return sources_by_name(self._with_retry(_op))

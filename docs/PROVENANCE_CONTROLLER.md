@@ -304,18 +304,30 @@ The erasure then follows these rules:
 - A memo deleted from disk and pruned by an index is not forgotten. On those same stores the index
   records the chunk ids lost under the memo's own absolute source, for a deleted memo and for a memo
   indexed again with fewer chunks, so a card citing one stays evidence until its own memo is
-  forgotten. It records the memo's file names with them. Rows another root held for the same project file are not recorded. On the legacy
-  PostgreSQL table, with `RECALL_FACT_WRITE_DSN` set, an index that prunes a memo or makes one lose
-  chunks connects with that DSN, and stops with the rows kept if it is refused, cannot be reached or
-  names another database.
+  forgotten. It records the memo's file names with them, as an erasure does. An index run from another
+  folder, which gives the memo another file name, records the name it loses. Rows another root held for the same project file are not recorded. On the legacy
+  PostgreSQL table, with `RECALL_FACT_WRITE_DSN` set, an index that prunes a memo, makes one lose
+  chunks or changes its recorded file name connects with that DSN, and stops with the rows kept if it
+  is refused, cannot be reached or names another database.
 - A pruned memo that no card cites is named only by its absolute source: forgetting it so deletes the
   stored tool receipts naming that source. One a card cites is named by its root-relative name too,
-  when no other memo is served under that name, was forgotten under it, or was pruned under it, cited
-  or not (owner decision 2026-11-07). A name two memos carried erases the facts of neither: use the
-  absolute source. A memo pruned by a release that did not record file names counts only when a card
-  cites it.
-- A withdrawal of a memo whose rows are gone, with no record of its chunks, cannot find the facts it
-  stated. Its message says so, and `facts_withdrawn` is 0.
+  when no other memo is served under that name, was forgotten under it, or was pruned, erased or
+  renamed while it had it, cited or not (owner decision 2026-11-07). A name that two memos no longer
+  served carried erases the facts of neither: use the absolute source. The message says that a fact
+  was left in place, as it does when a served memo with that name is erased and the fact of one no longer
+  served stays, and when a repeat completes that erasure. Under a source
+  policy that may deny the caller one of the memos that had the name, the message is the one for an
+  unknown name, since the note would tell that the memo exists. A withdrawal refuses such a
+  name when either memo declared `supersedes:`. It says the name is ambiguous and lists both sources,
+  under a source policy only to a caller who may erase each by its path; any other caller is told only
+  that the name is not authorized (see [SECURITY_MODEL.md](SECURITY_MODEL.md)). A withdrawal that failed
+  after the deletion can be refused by that name when it is repeated: use the absolute source. A name a served
+  memo carries stands for that memo, whose facts are erased; a withdrawal still refuses it when a memo
+  no longer served that declared `supersedes:` also had it. A memo pruned or erased by a release that
+  did not record file names counts only when a card cites it or a forget recorded that name.
+- A withdrawal of a memo whose rows are gone, with no record of its chunks, cannot find a fact that
+  cites it under a name the call did not use. Its message names each such memo as the caller did,
+  whatever other memos the call withdrew. On a generation store, which keeps no such records, it does not.
 - A fact value is erased when every card on every event holding it (asserted, DUPLICATE, rejected,
   abstained, and a `superseded` event written by an older SQLite ledger) cites a forgotten memo:
   its payload becomes `{fact_id, redacted, redaction_id}`. A value another surviving memo states stays.

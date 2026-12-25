@@ -149,6 +149,8 @@ class GenerationFake(_Rescue, _Rows, GenerationStore):
 class FakeErasure:
     def __init__(self, log: list[tuple[Any, ...]], retract: int | Exception, redact: int | Exception) -> None:
         self.log, self.outcomes = log, {"retract": retract, "redact": redact}
+        self.shared_names: dict[str, set[str]] = {}
+        self.untraced: set[str] = set()
 
     def _run(self, step: str) -> int:
         self.log.append((step,))
@@ -375,6 +377,7 @@ def test_a_failed_fact_plan_deletes_nothing(steps: Steps, log: list[tuple[Any, .
 def test_every_failure_after_the_delete_is_reported_and_the_later_steps_still_run(
     steps: Steps, log: list[tuple[Any, ...]]
 ) -> None:
+    """red_proofs.toml#forget-retry-advice-omits-the-file-name"""
     store = PlainStore()
     store.setup(log, ROWS)
     steps.plan = lambda: FakeErasure(log, RuntimeError("retract"), 7)
@@ -408,9 +411,11 @@ def test_every_failure_after_the_delete_is_reported_and_the_later_steps_still_ru
             " WARNING: the chunk deletion succeeded but scrubbing the migration outbox failed; "
             "re-run this forget before the next replay or the text may be restored."
             " WARNING: retracting the facts these sources supported failed; re-run this forget "
-            "with the same source names, or recall_current_facts keeps listing them."
+            "with the same source names, or with the memo's file name if its full source path is refused and no other memo has or had that name, "
+            "or recall_current_facts keeps listing them."
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
-            "fact ledger; re-run this forget with the same source names to erase them."
+            "fact ledger; re-run this forget with the same source names, or with the memo's file name if its full source path is refused and no other memo has or had that name, "
+            "to erase them."
             " WARNING: the chunk deletion succeeded but staged upload cleanup failed; "
             "remove the surviving staged files before the next index or the text may be restored."
             " WARNING: the chunk deletion succeeded but erasing their vectors from the embedding "
@@ -476,6 +481,7 @@ def test_unreached_graph_roots_are_reported_after_a_graph_erasure_that_ran(
 def test_a_withdrawal_passes_withdraw_to_every_step_and_says_withdrew(
     steps: Steps, log: list[tuple[Any, ...]]
 ) -> None:
+    """red_proofs.toml#withdraw-retry-advice-omits-the-path"""
     store = PlainStore()
     store.setup(log, ROWS)
     steps.plan = lambda: FakeErasure(log, 1, RuntimeError("redact"))
@@ -499,7 +505,8 @@ def test_a_withdrawal_passes_withdraw_to_every_step_and_says_withdrew(
             "Withdrew 2 chunk(s) from 1 source(s)."
             " Withdrew 1 fact(s) that no other memo currently supports."
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
-            "fact ledger; re-run this withdraw with the same source names to erase them."
+            "fact ledger; re-run this withdraw with the same source names, with the memo's full source path if a name is refused because another memo had it, or with its file name if the path is refused and no other memo has or had that name, "
+            "to erase them."
         ),
     )
 
@@ -507,6 +514,7 @@ def test_a_withdrawal_passes_withdraw_to_every_step_and_says_withdrew(
 def test_a_withdrawal_reaches_a_memo_gone_earlier_by_its_recorded_name(
     steps: Steps, log: list[tuple[Any, ...]]
 ) -> None:
+    """red_proofs.toml#withdraw-retry-advice-omits-the-path"""
     store = PlainStore()
     store.setup(log, {"b.md": ROWS["b.md"]}, recorded={"old.md": "/root/old.md"})
     steps.plan = lambda: FakeErasure(log, RuntimeError("withdraw"), 0)
@@ -529,9 +537,11 @@ def test_a_withdrawal_reaches_a_memo_gone_earlier_by_its_recorded_name(
         message=(
             "Withdrew 0 chunk(s) from 1 source(s)."
             " WARNING: withdrawing the facts these sources supported failed; re-run this "
-            "withdraw with the same source names, or recall_current_facts keeps their state."
+            "withdraw with the same source names, with the memo's full source path if a name is refused because another memo had it, or with its file name if the path is refused and no other memo has or had that name, "
+            "or recall_current_facts keeps their state."
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
-            "fact ledger; re-run this withdraw with the same source names to erase them."
+            "fact ledger; re-run this withdraw with the same source names, with the memo's full source path if a name is refused because another memo had it, or with its file name if the path is refused and no other memo has or had that name, "
+            "to erase them."
         ),
     )
 

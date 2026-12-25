@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from recall._env import runtime_environment
 from recall.cache import erase_cached_digests, text_digests
+from recall.confinement import anchored
 from recall.current_state import MAX_CURRENT_STATE_RECORDS, project_current_state
 from recall.errors import RecallError
 from recall.fact_retraction import FactErasure, fact_ledger_for, prepare_fact_erasure
@@ -24,8 +25,11 @@ from recall.security_policy import (
     SourceSecurityPolicy,
     refuse_foreign_context as _validate_security_context,
 )
+from recall.supersession_records import erasure_subjects
 from recall.uploads import delete_staged_sources
 from recall.memory_lifecycle_results import (
+    FORGET_REPEAT_NAMES,
+    WITHDRAW_REPEAT_NAMES,
     CurrentStateRecordModel,
     CurrentStateResult,
     ForgetResult,
@@ -65,7 +69,11 @@ class ErasureRequestInvalid(ErasurePreflightRefused, ValueError):
 
 
 class ErasureNotAuthorized(ErasurePreflightRefused, PermissionError):
-    """A forget or withdraw refused by the source policy or tenant check before anything was written."""
+    """A forget or withdraw refused by the source policy or tenant check before anything was written.
+
+    `denied_subjects` holds the denied names on the rows of memos still indexed. One known only from a
+    record of a memo gone is never told: the refusal names what the caller typed (`_refused_as_named`).
+    """
 
     def __init__(self, message: str, *, denied_subjects: tuple[str, ...] = ()) -> None:
         super().__init__(message)
@@ -241,7 +249,7 @@ def forget_memory(
     # locks: under them it held the exclusive erasure lock for its refusal, and waiting for it
     # queued every fact application behind a request that erased nothing (2026-11-05 deferred
     # pass, SEC-003).
-    _preflight_erasure(store, sources, security_policy, security_context, verb="deletion")
+    _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="deletion")
     erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
     with write_session(store, "forget"), _erasure_lock(store) as ledger, erasing, pending as scrub_pending:
@@ -365,7 +373,9 @@ def withdraw_memory(
     left in place, with no event, and goes on retiring it; naming every memo that states the fact in
     one call takes them all back (`recall.fact_ledger.plan_withdrawals`). Otherwise withdrawing the
     head of a line makes its predecessor current, withdrawing the middle splices the chain, and a
-    memo forgotten or pruned earlier can be withdrawn by the name it had.
+    memo forgotten or pruned earlier can be withdrawn by its file name if no other memo had that name,
+    otherwise by its full source path; a generation store decides facts by memo name, which a full path
+    does not separate.
 
     `erase_memo_requests=False` is for an assistant memo withdrawn by its id
     (`recall_mcp.assistant.AssistantMemos.withdraw`), as `forget_memory`'s is for one forgotten.
@@ -381,7 +391,7 @@ def withdraw_memory(
     from recall.backends import write_session
     from recall.lite import LiteStore
 
-    _preflight_erasure(store, sources, security_policy, security_context, verb="withdrawal")
+    _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="withdrawal")
     erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
     erasures: list[FactErasure] = []
@@ -494,65 +504,179 @@ def _recorded_memo_journals(store: PgVectorStore, names: list[str]) -> set[str]:
     return set(recorded(names)) if callable(recorded) and names else set()
 
 
+def _denied_by_a_recorded_name(
+    store: PgVectorStore,
+    shadow_store: PgVectorStore | None,
+    sources: list[str],
+    security_policy: SourceSecurityPolicy,
+    security_context: AccessContext,
+) -> list[str]:
+    """Those of `sources`, absolute ones the policy allows, that have no row and a recorded name it
+    denies (`recall.chunk_records.names_by_source`), or a supersession record with one. With a row its
+    names decide (`authorize_erasure_sources`), so losing it to a prune must not lift that denial. A
+    source that is its own recorded name denies nothing where a rule allows it."""
+    targets = [target for target in (store, shadow_store) if target is not None]
+    held = {row[0] for target in targets if sources for row in target._erasure_subject_rows(sources)}
+    gone = [source for source in sources if source not in held]
+    if not gone:
+        return []
+    names: dict[str, set[str]] = {}
+    for target in targets:
+        for known in (target.erasure_subjects(gone, recorded=True), target.names_once_recorded(gone)):
+            for source, found in known.items():
+                names.setdefault(source, set()).update(found)
+    return [
+        source for source, known_as in names.items()
+        if any(not security_policy.decide(name, security_context).allowed for name in known_as)
+    ]
+
+
+def _refused_as_named(name: str) -> ErasureNotAuthorized:
+    """The refusal of `name` as the caller typed it, telling nothing else known of the memo."""
+    if anchored(name) or "://" in name:
+        return ErasureNotAuthorized(f"source {name!r} is not authorized for erasure")
+    return ErasureNotAuthorized(
+        f"source {name!r} is not authorized for erasure by that name; a full source path is decided separately"
+    )
+
+
+def _verified_sources(rows: list[tuple[Any, ...]], security_policy: SourceSecurityPolicy) -> set[str]:
+    """The sources of `_erasure_subject_rows` that `security_policy` verified on at least one row."""
+    return {source for source, _file, digest in rows if digest == security_policy.digest}
+
+
+def denied_erasure_requests(
+    store: PgVectorStore,
+    shadow_store: PgVectorStore | None,
+    requested: list[str],
+    security_policy: SourceSecurityPolicy,
+    security_context: AccessContext,
+) -> list[str]:
+    """The `requested` spellings the policy does not let this caller erase, before they are resolved.
+
+    A policy decides a memo by its root-relative name, so rules written on those names match no
+    absolute source, which is the only spelling left for a memo whose name another memo also had. An
+    absolute source no rule matches is therefore decided by every name known for it: its rows', its
+    supersession records' and those that decide it once it has no row
+    (`recall.chunk_records.names_by_source`). All must be allowed. A record that kept no name, one from
+    rows no policy's index wrote, and rows none of which this policy verified each give the source
+    itself, which no rule matches here, so they deny. A supersession record does not say whether a
+    policy verified its name, so it may deny a source and never allows one that has neither a row nor
+    another record. That source is denied like one never held, so a caller cannot tell the two apart.
+
+    A rule that matches the source and denies it decides it alone. One that allows it lifts no denial
+    on a name the source's rows or, once it has none, its records hold (`authorize_erasure_sources`).
+    """
+    denied = [source for source in requested if not security_policy.decide(source, security_context).allowed]
+    unmatched = [
+        source for source in denied
+        if (anchored(source) or "://" in source)
+        and security_policy.decide(source, security_context).classification is None
+    ]
+    if not unmatched:
+        return denied
+    names: dict[str, set[str]] = {}
+    vouched: set[str] = set()
+    for target in (store, shadow_store):
+        if target is None:
+            continue
+        rows = target._erasure_subject_rows(unmatched)
+        stored = {source for source, _file, _digest in rows}
+        for source in stored - _verified_sources(rows, security_policy):
+            # A row this policy did not verify can carry a `file` its document chose, so only its
+            # source names it.
+            names.setdefault(source, set()).add(source)
+        recorded = target.names_once_recorded(unmatched)
+        vouched |= stored | recorded.keys()
+        for known in (target.erasure_subjects(unmatched, recorded=True), recorded):
+            for source, found in known.items():
+                names.setdefault(source, set()).update(found)
+    return [
+        source for source in denied
+        if source not in vouched
+        or not all(security_policy.decide(name, security_context).allowed for name in names[source])
+    ]
+
+
 def authorize_erasure_sources(
     store: PgVectorStore,
     shadow_store: PgVectorStore | None,
-    to_delete: list[str],
+    resolved: Mapping[str, list[str]],
     security_policy: SourceSecurityPolicy,
     security_context: AccessContext,
     *,
     withdraw: bool,
     requested: list[str],
 ) -> None:
-    """Refuse an erasure unless the policy allows every name the sources about to go are
-    authorized by, before anything is deleted.
+    """Refuse an erasure unless the policy allows every name the sources about to go, those `resolved`
+    gives for the `requested` names, are authorized by, before anything is deleted.
 
     Allowing the names a caller asked for is not enough: a name resolves to every source whose
     `file` or `source` it matches, and each of those rows is authorized by its own `file` (or its
-    `source` without one), which can be a name the policy denies. A source with no row and no
-    record (resolved from a build's manifest) is decided by its own name, which is a requested one.
+    `source` without one), which can be a name the policy denies. A source with no row is decided by
+    the file names its records give (`recall.chunk_records.names_by_source`) and, in a withdrawal, its
+    supersession record's. One whose records hold none, or with no record at all (resolved from a
+    build's manifest), is decided by its own name, whether the caller asked for that source or a shared
+    name reached it. A `requested` source that `resolved` does not hold has no row to go, but its facts
+    may still be erased, so its recorded names must be allowed as well.
     """
+    to_delete = sorted({source for sources in resolved.values() for source in sources})
     subjects: dict[str, set[str]] = {}
+    rows_by_target = [
+        target._erasure_subject_rows(to_delete) for target in (store, shadow_store)
+        if target is not None and to_delete
+    ]
+    on_rows = erasure_subjects([(source, file) for rows in rows_by_target for source, file, _digest in rows])
+    gone = [source for source in to_delete if source not in on_rows]
     for target in (store, shadow_store):
         if target is None:
             continue
         for source, names in target.erasure_subjects(to_delete, recorded=withdraw).items():
             subjects.setdefault(source, set()).update(names)
-    denied = sorted({
-        name for source in to_delete for name in subjects.get(source) or {source}
+        if gone:
+            for source, names in target.names_once_recorded(gone).items():
+                # A source as its own name marks a file name no policy verified, which refuses a request
+                # by path (`denied_erasure_requests`). Here the file names decide, else the source.
+                subjects.setdefault(source, set()).update(names - {source})
+    denied = [
+        (name, source) for source in to_delete for name in subjects.get(source) or {source}
         if not security_policy.decide(name, security_context).allowed
-    })
-    if denied:
-        known_names = set(requested).union(*subjects.values())
-        reportable = tuple(name for name in denied if name in known_names)
-        if not reportable:
-            raise ErasureNotAuthorized("source authorization denied for an unverified source identity")
+    ]
+    reportable = tuple(sorted({name for name, source in denied if name in on_rows.get(source, ())}))
+    if reportable:
         raise ErasureNotAuthorized(
             f"source {reportable[0]!r} is not authorized for erasure", denied_subjects=reportable
         )
-    for target in (store, shadow_store):
-        if target is None or not to_delete:
-            continue
-        rows = target._erasure_subject_rows(to_delete)
-        current = {source for source, _file, digest in rows if digest == security_policy.digest}
+    refused = {source for _name, source in denied}
+    if any(source in on_rows and source not in subjects for source in refused):
+        raise ErasureNotAuthorized("source authorization denied for an unverified source identity")
+    for name in requested:
+        if not refused.isdisjoint(resolved.get(name, ())):
+            raise _refused_as_named(name)
+    for rows in rows_by_target:
+        current = _verified_sources(rows, security_policy)
         if any(
             source not in current and (digest is not None or source not in requested)
             for source, _file, digest in rows
         ):
             raise ErasureNotAuthorized("source identity must be verified before erasure; reindex under the current policy")
+    rowless = [source for source in requested if source not in to_delete and (anchored(source) or "://" in source)]
+    for source in _denied_by_a_recorded_name(store, shadow_store, rowless, security_policy, security_context):
+        raise _refused_as_named(source)
 
 
 def _preflight_erasure(
     store: PgVectorStore,
     sources: list[str],
+    shadow_store: PgVectorStore | None,
     security_policy: SourceSecurityPolicy | None,
     security_context: AccessContext | None,
     *,
     verb: str,
 ) -> list[str]:
     """The requested names, deduplicated, once the request is valid and every one of them is the
-    caller's to erase; raises otherwise. The names a request resolves to are authorized later,
-    under the locks (`authorize_erasure_sources`)."""
+    caller's to erase (`denied_erasure_requests`); raises otherwise. The names a request resolves to
+    are authorized later, under the locks (`authorize_erasure_sources`)."""
     if not sources:
         raise ErasureRequestInvalid("sources must be a non-empty list")
     if len(sources) > MAX_FORGET_SOURCES:
@@ -568,9 +692,9 @@ def _preflight_erasure(
             )
         if getattr(store, "tenant", None) != security_context.tenant:
             raise ErasureNotAuthorized("source security context tenant does not match the store")
-        for source in requested:
-            if not security_policy.decide(source, security_context).allowed:
-                raise ErasureNotAuthorized(f"source {source!r} is not authorized for erasure")
+        denied = denied_erasure_requests(store, shadow_store, requested, security_policy, security_context)
+        if denied:
+            raise ErasureNotAuthorized(f"source {denied[0]!r} is not authorized for erasure")
     return requested
 
 
@@ -617,6 +741,8 @@ def resolve_erasure_sources(
 
     The one resolution `recall forget` previews and `forget_memory` and `withdraw_memory` erase by:
     a name matches a row's `source` or its root-relative `file`, which is what a search hit shows.
+    A withdrawal also finds a memo with no rows by its supersession record, and then every other
+    memo recorded under that name, so that `refuse_ambiguous_names` sees them all.
     """
     resolved = store.sources_for_identifiers(requested)
     if shadow_store is not None:
@@ -627,6 +753,7 @@ def resolve_erasure_sources(
     if withdraw:
         # A memo forgotten or pruned earlier has no rows left, only the record that keeps what it
         # retired retired; withdrawing it by the name it had is how that is undone.
+        unserved = [name for name in requested if name not in resolved]
         for target in (store, shadow_store):
             recorded = getattr(target, "recorded_sources_for_identifiers", None)
             if target is None or not callable(recorded):
@@ -634,15 +761,64 @@ def resolve_erasure_sources(
             for identifier, values in recorded(requested).items():
                 bucket = resolved.setdefault(identifier, [])
                 bucket.extend(value for value in values if value not in bucket)
+        # Only a memo that declared `supersedes:` left such a record, so alone it makes a name another
+        # memo also had look unique. A name that is itself the memo's source names no other memo.
+        shared = [name for name in unserved if name in resolved and name not in resolved[name]]
+        for target in (store, shadow_store):
+            for reader in ("sources_once_named", "sources_forgotten_as"):
+                read = getattr(target, reader, None)
+                if not shared or not callable(read):
+                    continue
+                for identifier, sources in read(shared).items():
+                    resolved[identifier].extend(sorted(sources - set(resolved[identifier])))
     return resolved
 
 
-def refuse_ambiguous_names(resolved: dict[str, list[str]], names: list[str]) -> None:
-    """Raise `ErasureRequestInvalid` for the first of `names` that `resolved` maps to more than one
-    source. Called after authorization, so the sources it names are ones the caller may erase."""
+def _may_erase_each_by_path(
+    store: PgVectorStore,
+    shadow_store: PgVectorStore | None,
+    sources: list[str],
+    security_policy: SourceSecurityPolicy | None,
+    security_context: AccessContext | None,
+    *,
+    withdraw: bool,
+) -> bool:
+    """Whether the caller could erase every one of `sources` by its full path, and so may be told that
+    they shared a name."""
+    if security_policy is None:
+        return True
+    assert security_context is not None
+    if denied_erasure_requests(store, shadow_store, sources, security_policy, security_context):
+        return False
+    try:
+        authorize_erasure_sources(
+            store, shadow_store, {source: [source] for source in sources}, security_policy, security_context,
+            withdraw=withdraw, requested=sources,
+        )
+    except ErasureNotAuthorized:
+        return False
+    return True
+
+
+def refuse_ambiguous_names(
+    store: PgVectorStore,
+    shadow_store: PgVectorStore | None,
+    resolved: Mapping[str, list[str]],
+    names: list[str],
+    security_policy: SourceSecurityPolicy | None,
+    security_context: AccessContext | None,
+    *,
+    withdraw: bool,
+) -> None:
+    """Refuse the first of `names` that `resolved` maps to more than one source. The refusal lists the
+    sources only to a caller who could erase each by its path (`_may_erase_each_by_path`)."""
     for identifier in names:
         matches = sorted(set(resolved[identifier]))
         if len(matches) > 1:
+            if not _may_erase_each_by_path(
+                store, shadow_store, matches, security_policy, security_context, withdraw=withdraw
+            ):
+                raise _refused_as_named(identifier)
             raise ErasureRequestInvalid(
                 f"source {identifier!r} is ambiguous; use an exact canonical source identifier "
                 f"from {matches!r}"
@@ -652,12 +828,13 @@ def refuse_ambiguous_names(resolved: dict[str, list[str]], names: list[str]) -> 
 @dataclass
 class _ErasureTargets:
     """What one erasure acts on: the names asked for, split by whether they resolved, and the
-    sources they resolved to."""
+    sources they resolved to, together and by name."""
 
     requested: list[str]
     found: list[str]
     not_found: list[str]
     to_delete: list[str]
+    resolved: dict[str, list[str]]
 
 
 def _erasure_targets(
@@ -672,7 +849,7 @@ def _erasure_targets(
 ) -> _ErasureTargets:
     """The sources an erasure deletes, once the request is valid, each of them is the caller's to
     erase, and no name it found is ambiguous; raises otherwise, before anything is written."""
-    requested = _preflight_erasure(store, sources, security_policy, security_context, verb=verb)
+    requested = _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb=verb)
     resolved = resolve_erasure_sources(store, requested, shadow_store, withdraw=withdraw)
     found = [source for source in requested if source in resolved]
     not_found = [source for source in requested if source not in resolved]
@@ -680,11 +857,13 @@ def _erasure_targets(
     if security_policy is not None:
         assert security_context is not None
         authorize_erasure_sources(
-            store, shadow_store, to_delete, security_policy, security_context,
+            store, shadow_store, resolved, security_policy, security_context,
             withdraw=withdraw, requested=requested
         )
-    refuse_ambiguous_names(resolved, found)
-    return _ErasureTargets(requested, found, not_found, to_delete)
+    refuse_ambiguous_names(
+        store, shadow_store, resolved, found, security_policy, security_context, withdraw=withdraw
+    )
+    return _ErasureTargets(requested, found, not_found, to_delete, resolved)
 
 
 def _prepared_fact_erasure(
@@ -705,6 +884,29 @@ def _prepared_fact_erasure(
         # A deletion without its recovery aliases would make an absolute-source retry
         # irrecoverable. A preparation failure therefore leaves the chunks in place.
         raise
+
+
+def _reportable_shared_names(
+    store: PgVectorStore,
+    shadow_store: PgVectorStore | None,
+    shared_names: Mapping[str, set[str]],
+    security_policy: SourceSecurityPolicy | None,
+    security_context: AccessContext | None,
+    *,
+    withdraw: bool,
+) -> list[str]:
+    """The names of `FactErasure.shared_names` this caller may be told were shared.
+
+    That a name was shared says another memo had it, so under a policy it is said only when the
+    policy would let the caller erase every one of those memos by its full source path. Any other
+    name is answered like one no memo had.
+    """
+    return [
+        name for name in sorted(shared_names)
+        if _may_erase_each_by_path(
+            store, shadow_store, sorted(shared_names[name]), security_policy, security_context, withdraw=withdraw
+        )
+    ]
 
 
 @dataclass
@@ -930,7 +1132,9 @@ def _erase_memo_requests(store: PgVectorStore, requested: list[str], to_delete: 
 
 @dataclass
 class _ErasureOutcome:
-    """What each step after the delete did, as its count, -1 for a step that failed."""
+    """What each step after the delete did, as its count, -1 for a step that failed, the names
+    `_reportable_shared_names` lets the message report, and those asked for a memo in
+    `FactErasure.untraced`."""
 
     chunks_removed: int
     outbox_events_scrubbed: int
@@ -947,6 +1151,8 @@ class _ErasureOutcome:
     compiled_graph_removed: int
     compiled_graph_unreached: list[str]
     memo_requests_erased: int
+    shared_names: list[str]
+    untraced_names: list[str]
 
 
 def _forget_memory_unlocked(
@@ -975,6 +1181,12 @@ def _forget_memory_unlocked(
     erasure = _prepared_fact_erasure(store, shadow_store, targets, withdraw, ledger)
     if erasures is not None and erasure is not None:
         erasures.append(erasure)
+    shared_names = _reportable_shared_names(
+        store, shadow_store, erasure.shared_names, security_policy, security_context, withdraw=withdraw
+    ) if erasure is not None else []
+    untraced_names = [
+        name for name in targets.found if not erasure.untraced.isdisjoint(targets.resolved[name])
+    ] if erasure is not None else []
     rescue_store = store if isinstance(store, RescueStore) else None
     erased = _read_erased_text(store, shadow_store, targets.to_delete, rescue_store)
     roots = _RescueRoots()
@@ -1019,6 +1231,8 @@ def _forget_memory_unlocked(
         compiled_graph_removed=compiled_graph_removed,
         compiled_graph_unreached=compiled_graph_unreached,
         memo_requests_erased=memo_requests_erased,
+        shared_names=shared_names,
+        untraced_names=untraced_names,
     )
     return ForgetResult(
         chunks_removed=chunks_removed,
@@ -1048,7 +1262,8 @@ def _erasure_message(
     Without `name_rescue_roots`, host paths go to the server log and the message counts them."""
     return (
         _erasure_summary(targets, outcome, did)
-        + _untraced_facts_note(targets, outcome, withdraw)
+        + _untraced_facts_note(outcome)
+        + _shared_names_note(outcome, withdraw)
         + _cleanup_notes(outcome, withdraw)
         + _compiled_graph_notes(store, outcome, name_rescue_roots)
         + _rescue_notes(store, outcome, roots, name_rescue_roots)
@@ -1068,20 +1283,34 @@ def _erasure_summary(targets: _ErasureTargets, outcome: _ErasureOutcome, did: st
     return f"No matching source(s) found — nothing deleted: {', '.join(targets.not_found)}."
 
 
-def _untraced_facts_note(targets: _ErasureTargets, outcome: _ErasureOutcome, withdraw: bool) -> str:
-    """The note for a withdrawal that found its memo only by a record and took back no fact: with no
-    rows left, a path is tied to the memo's cards only by the records of a prune or a forget."""
-    if not withdraw or not targets.found or outcome.chunks_removed or outcome.facts_retracted or outcome.facts_redacted:
+def _untraced_facts_note(outcome: _ErasureOutcome) -> str:
+    """The note for the memos of a withdrawal that left no record of their chunks, whatever it did to
+    the others. They are named as the caller named them, once it may erase them."""
+    if not outcome.untraced_names:
         return ""
     return (
-        " No chunk was left, and a fact could not be traced to it: if this memo stated one, "
+        f" NOTE: no chunk and no record of chunks was left of {', '.join(map(repr, outcome.untraced_names))}. "
+        "A fact that cites such a memo under another name could not be traced: if there is one, "
         "recall_current_facts may still list it."
+    )
+
+
+def _shared_names_note(outcome: _ErasureOutcome, withdraw: bool) -> str:
+    """The note for names that left a fact in place because more than one memo had them."""
+    if not outcome.shared_names:
+        return ""
+    call = "withdraw" if withdraw else "forget"
+    return (
+        f" NOTE: under a name that more than one memo had ({', '.join(map(repr, outcome.shared_names))}), "
+        f"this {call} left in place a fact of a memo no longer indexed under it; to {call} that memo, "
+        "repeat with its full source path."
     )
 
 
 def _cleanup_notes(outcome: _ErasureOutcome, withdraw: bool) -> str:
     """The notes for the outbox, the fact ledger, the staged uploads and the embedding cache."""
     message = ""
+    repeat_names = WITHDRAW_REPEAT_NAMES if withdraw else FORGET_REPEAT_NAMES
     if outcome.outbox_events_scrubbed < 0:
         message += (
             " WARNING: the chunk deletion succeeded but scrubbing the migration outbox failed; "
@@ -1092,12 +1321,12 @@ def _cleanup_notes(outcome: _ErasureOutcome, withdraw: bool) -> str:
     if outcome.facts_retracted < 0 and withdraw:
         message += (
             " WARNING: withdrawing the facts these sources supported failed; re-run this "
-            "withdraw with the same source names, or recall_current_facts keeps their state."
+            f"withdraw with {repeat_names}, or recall_current_facts keeps their state."
         )
     elif outcome.facts_retracted < 0:
         message += (
             " WARNING: retracting the facts these sources supported failed; re-run this forget "
-            "with the same source names, or recall_current_facts keeps listing them."
+            f"with {repeat_names}, or recall_current_facts keeps listing them."
         )
     elif outcome.facts_retracted and withdraw:
         message += f" Withdrew {outcome.facts_retracted} fact(s) that no other memo currently supports."
@@ -1106,8 +1335,8 @@ def _cleanup_notes(outcome: _ErasureOutcome, withdraw: bool) -> str:
     if outcome.facts_redacted < 0:
         message += (
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
-            f"fact ledger; re-run this {'withdraw' if withdraw else 'forget'} with the same "
-            "source names to erase them."
+            f"fact ledger; re-run this {'withdraw' if withdraw else 'forget'} with {repeat_names}, "
+            "to erase them."
         )
     elif outcome.facts_redacted:
         message += f" Erased the values of {outcome.facts_redacted} fact(s) from the fact ledger."

@@ -63,9 +63,9 @@ Cross package edges: 410
 | 61 | `recall_mcp.service` |
 | 34 | `recall_mcp.server_lifespan` |
 | 30 | `recall.application.retrieval` |
+| 29 | `recall.memory_lifecycle` |
 | 28 | `recall_mcp.server` |
 | 28 | `recall_mcp.server_reasoning` |
-| 27 | `recall.memory_lifecycle` |
 | 27 | `recall.trust` |
 | 25 | `recall_mcp.server_search` |
 | 23 | `recall.application.provenance` |
@@ -541,7 +541,7 @@ They are observations, not automatic failures.
 | `recall.application.graph_expansion` | 13 | 178 |
 | `recall.application.graph_projection` | 8 | 70 |
 | `recall.application.graph_ranking` | 7 | 178 |
-| `recall.application.index_pruning` | 9 | 159 |
+| `recall.application.index_pruning` | 10 | 159 |
 | `recall.application.jira_config` | 0 | 0 |
 | `recall.application.jira_native` | 8 | 147 |
 | `recall.application.memo_edit` | 11 | 188 |
@@ -853,7 +853,7 @@ They are observations, not automatic failures.
 | `recall.memo_graph` | 5 | 25 |
 | `recall.memory_index` | 6 | 160 |
 | `recall.memory_inspection` | 6 | 48 |
-| `recall.memory_lifecycle` | 27 | 230 |
+| `recall.memory_lifecycle` | 29 | 230 |
 | `recall.memory_lifecycle_results` | 0 | 0 |
 | `recall.migration` | 1 | 46 |
 | `recall.migrations` | 0 | 0 |

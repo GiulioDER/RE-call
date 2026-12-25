@@ -1,10 +1,10 @@
 """Apply indexing prunes without changing their fact-erasure or journal guarantees."""
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from recall.index_pruning import prunable_sources
 from recall.observability import get_logger
@@ -15,6 +15,15 @@ if TYPE_CHECKING:
     from recall.types import Chunk
 
 _log = get_logger("index")
+
+
+def _joined(answers: Iterable[Mapping[str, Iterable[str]]]) -> dict[str, set[str]]:
+    """The values each source has in any of `answers`, one per store."""
+    found: dict[str, set[str]] = {}
+    for answer in answers:
+        for source, values in answer.items():
+            found.setdefault(source, set()).update(values)
+    return found
 
 
 class _IndexPruning:
@@ -34,39 +43,42 @@ class _IndexPruning:
         a card of its chunk survives a later forget of another memo, and that is told from a memo
         forgotten earlier only by this positive record (owner decision 2026-11-06, CCA STAKES-001
         of run 20261105T225204Z). Ids and file names only, never text. A generation store keeps the
-        name rule.
+        name rule. The names are read before the ids, so a memo deleted between the two leaves no
+        record instead of one without its names.
         """
-        self._append_chunk_records(self._held_chunk_ids(vanished))
+        names = self._read_by_source("names_to_record", vanished)
+        self._append_chunk_records(self._held_chunk_ids(vanished), names)
 
     def _held_chunk_ids(self, sources: list[str]) -> dict[str, set[str]]:
-        """The chunk ids each source holds in the store and the shadow; none where the stores
-        cannot read or record them (`_record_pruned_chunks`)."""
-        if not callable(getattr(self._store, "append_audit_event", None)):
-            return {}
+        """The chunk ids each source holds in the store and the shadow."""
         return self._read_by_source("chunk_ids_for_sources", sources)
 
     def _read_by_source(self, method: str, sources: list[str]) -> dict[str, set[str]]:
         """What `method` answers for each source in the store and the shadow, joined."""
+        return _joined(self._read_each(method, sources))
+
+    def _read_each(self, method: str, sources: list[str]) -> list[Any]:
+        """What `method` answers for `sources` in the store, then in the shadow; nothing where the
+        stores cannot read or record it (`_record_pruned_chunks`)."""
         from recall.fact_retraction import chunk_targets
 
-        found: dict[str, set[str]] = {}
-        for target in chunk_targets(self._store, self._shadow.store if self._shadow is not None else None):
-            read = getattr(target, method, None)
-            if callable(read):
-                for source, values in read(sorted(sources)).items():
-                    found.setdefault(source, set()).update(values)
-        return found
+        if not callable(getattr(self._store, "append_audit_event", None)):
+            return []
+        targets = chunk_targets(self._store, self._shadow.store if self._shadow is not None else None)
+        reads = [getattr(target, method, None) for target in targets]
+        return [read(sorted(sources)) for read in reads if callable(read)]
 
-    def _append_chunk_records(self, removed: dict[str, set[str]]) -> None:
-        """Record the chunk ids each source loses, and the file names its rows carry: once they are
-        gone, only this tells that a bare name also stood for this memo (`sources_pruned_as`)."""
+    def _append_chunk_records(self, removed: dict[str, set[str]], names: dict[str, set[str]]) -> None:
+        """Record the chunk ids each source loses, and the file `names` its rows carry: once they are
+        gone, only this tells that a bare name also stood for this memo (`sources_once_named`), and
+        whether a source policy's index gave them (`names_to_record`). A source written since its
+        names were read is named by itself, as one of unknown name."""
         from recall.chunk_records import PRUNE_SOURCE_CHUNKS
 
-        names = self._read_by_source("erasure_subjects", list(removed))
         for source in sorted(removed):
             self._store.append_audit_event(
                 PRUNE_SOURCE_CHUNKS,
-                {"chunk_ids": sorted(removed[source]), "names": sorted(names.get(source, ()))},
+                {"chunk_ids": sorted(removed[source]), "names": sorted(names.get(source, {source}))},
                 source_uri=source,
             )
 
@@ -80,21 +92,42 @@ class _IndexPruning:
         again inside it; a record that fails fails the write, with the rows kept. The lock comes
         before the migration outbox's, as a forget takes them. Only ids lost under the same
         absolute source: rows another root held for the same project file are not recorded.
+
+        A memo indexed again from another root gets another file name in the same chunk ids, so the
+        names it loses are recorded too, or the old one would later seem to stand for another memo
+        only (CCA BUG-002 of run 20261223T123329Z). Knowing it costs an index that loses nothing
+        one more read of each store, for the whole batch. Under the lock one read of the rows gives
+        the renamed memos and every name recorded, so no other writer comes between the two (CCA
+        FA-2-4 of the same run).
         """
+        from recall.supersession_records import erasure_subjects, names_to_record
+
         kept = {chunk.id for chunk in chunks}
+        given = erasure_subjects([(chunk.source, chunk.metadata.get("file")) for chunk in chunks])
 
         def lost() -> dict[str, set[str]]:
             held = self._held_chunk_ids(sources)
             return {source: ids - kept for source, ids in held.items() if ids - kept}
 
-        if not lost():
+        def renamed(held: dict[str, set[str]]) -> dict[str, set[str]]:
+            # A source given no chunk loses them all, so the record of its lost chunks has its names.
+            return {source: names - given[source] for source, names in held.items()
+                    if source in given and names - given[source]}
+
+        if not (lost() or renamed(self._read_by_source("erasure_subjects", sources))):
             yield
             return
+        from recall.chunk_records import RENAME_SOURCE
         from recall.fact_retraction import fact_ledger_for
         from recall.provenance_controller import erasure_lock_for
 
         with erasure_lock_for(fact_ledger_for(self._store, self._env), shared=True):
-            self._append_chunk_records(lost())
+            rows = self._read_each("_erasure_subject_rows", sources)
+            names = _joined(map(names_to_record, rows))
+            for source in sorted(renamed(erasure_subjects([row[:2] for held in rows for row in held]))):
+                leaving = names[source] - given[source]
+                self._store.append_audit_event(RENAME_SOURCE, {"names": sorted(leaving)}, source_uri=source)
+            self._append_chunk_records(lost(), names)
             yield
 
     def _prune_vanished(

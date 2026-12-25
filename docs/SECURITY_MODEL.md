@@ -28,9 +28,48 @@ counting labels, so it must not disclose an unrestricted listing. An invalid or 
 also refuses before inventory metadata is read.
 
 A forget or withdraw is decided on the names it was given AND on every name the rows it would
-remove are authorized by: a row's root-relative `file`, or its `source` without one, and for a
-withdrawal the same two names in the record of a memo forgotten earlier. One denied name refuses
-the whole call before anything is deleted.
+remove are authorized by: a row's root-relative `file`, or its `source` without one. A withdrawal also
+counts the name in the memo's supersession record. One denied name refuses the whole call before
+anything is deleted.
+
+**A memo with no row**, named by its path or found by a withdrawal, is decided by the file names recorded
+for it. On a lite store and the legacy PostgreSQL table, an index or an erasure that removes its chunks
+records them, and so does an index that renames it. If the last of those records is an erasure's and holds
+names, they decide alone: a caller they allow can repeat that erasure by the path, or withdraw the memo,
+whoever erased it. Otherwise every name in every record must be allowed. The supersession record, which
+every store keeps of an erased or pruned memo that declared `supersedes:`, can still deny, but never
+allows a path by itself. A forget by a file name no stored memo has is decided by that name alone and
+answered as not found, and so is a withdrawal that finds no supersession record under it.
+
+Rules are usually written on root-relative names, which match no absolute path or URI. A path no rule
+matches is decided by every name known for the memo: those on its rows, in its supersession record and in
+the records above. All must be allowed. If it has rows, an index under the current policy must have
+written one of them; each record that counts must hold names, and date from when a source policy's index,
+current or earlier, had written one. Otherwise, or with neither rows nor such a record, the path is
+refused in the words for one never held.
+
+A generation store records no file names. There such a path is refused once the memo has no row, unless a
+legacy table left a record of it. Repeat an unfinished erasure by the memo's file name, but only if no
+other memo has or had that name: the repeat could erase that memo or its facts.
+
+A rule that matches the path and denies it decides alone. A rule that allows the path does not lift a
+denial on a name: the names on the memo's rows or, once it has none, in the records that decide it must be
+allowed too, whether or not a policy's index gave them.
+
+A refusal prints a denied name only when the caller typed it or a row of a stored memo holds it. When only
+a record holds it, the answer is the name the caller typed, "not authorized for erasure by that name; a
+full source path is decided separately", or the path alone when a path was typed. If nothing else refuses
+it, a name shared by several stored memos, or in a withdrawal by memos with a supersession record, is
+refused in the same words, unless the caller may erase each by its path and so may be shown the paths.
+`recall forget` and `recall withdraw` refuse alike with and without `--yes`. Two things remain visible.
+The refusal of an allowed file name, where an unknown name is not found, tells that it cannot be used
+alone. The refusal of a path a rule allows, where a path never held is not found, tells that a memo is or
+was stored there, which may have a denied name.
+
+One limit follows. On a lite store or the legacy table, a memo that lost chunks, its name or its rows
+while no row of it came from a policy's index is refused, until it is erased, by a path no rule matches,
+even once indexed again under a policy. Name it by its file name or, when another memo has or had that
+name, add a rule that allows its path and, if it is still indexed, index it again under the new policy.
 
 ## The corpus is the asset
 

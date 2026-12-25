@@ -386,6 +386,20 @@ def test_prepare_on_a_store_that_keeps_no_records_records_nothing() -> None:
     ]
 
 
+def test_only_a_store_that_keeps_records_calls_a_withdrawn_memo_untraced() -> None:
+    """Without records, as on a generation store, nothing says whether a memo left one
+    (`red_proofs.toml#withdrawal-untraced-note-on-a-store-with-no-records`)."""
+    untraced = [
+        prepare_fact_erasure(
+            _Ledger([], CARDS), kind([], "store", before={}, after={}, chunks={}), None,
+            named=["/r/a.md"], erased=["/r/a.md"], withdraw=True,
+        ).untraced
+        for kind in (_AuditedStore, _Store)
+    ]
+
+    assert untraced == [{"/r/a.md"}, set()]
+
+
 def test_a_source_both_stores_still_serve_is_listed_once_after_the_deletion() -> None:
     """red_proofs.toml#fact-erasure-remaining-lists-a-source-once"""
     log: list[tuple[Any, ...]] = []
