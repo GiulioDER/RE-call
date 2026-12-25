@@ -51,7 +51,9 @@ permission. `secret` hides credential assignments (`API_KEY=...`, `passwd=...`, 
 the credential of an `Authorization` header of any scheme, and the userinfo of a URI; `phone`
 keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated
-principal and tenant. `recall.security_policy.SourceSecurityPolicy` is also available to library
+principal and tenant. `recall_agent.RecallAgentMemory` and the command line bind it to the operator
+the environment names (`RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, `RECALL_EGRESS_ALLOWED`).
+`recall.security_policy.SourceSecurityPolicy` is also available to library
 callers and to local indexing.
 
 Enterprise control plane startup refuses to proceed without this policy. The implementation is

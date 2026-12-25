@@ -94,6 +94,16 @@ MCP server reads, so pointing both surfaces at one corpus needs no extra configu
 | `tenant` | `RECALL_TENANT` |
 | `table` | `RECALL_TABLE` |
 
+`RECALL_SOURCE_POLICY_FILE` applies here as it does on the command line. Search and evidence leave out
+the sources it denies. Indexing a path that holds a denied source, or forgetting one, is refused as a
+whole. A policy file that cannot be read or parsed is refused when the object is constructed. Content
+indexed without the policy, or under an earlier version of it, is not found until it is indexed again.
+
+The caller is the operator the environment names: `RECALL_PRINCIPAL` (default `cli`),
+`RECALL_CLEARANCE` and `RECALL_EGRESS_ALLOWED`. One object acts as one principal, so an application
+serving people with different rights needs one object for each. The session start digest reports the
+tenant's total number of chunks, as `recall_stats` does.
+
 `use_generation_store=True` serves the generation-bound table and is a constructor decision,
 deliberately not an environment variable: which store class answers is something the host should
 see at the construction site. `RecallAgentMemory.from_env(env)` resolves everything from an

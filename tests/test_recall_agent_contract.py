@@ -72,6 +72,34 @@ def test_a_refusal_is_raised_before_any_retrieval_touches_the_store() -> None:
     assert json.loads(result["content"][0]["text"])["code"]
 
 
+def test_an_unusable_source_policy_is_refused_at_construction(tmp_path) -> None:
+    """red_proofs.toml#recall-agent-source-policy-read-late"""
+    path = tmp_path / "policy.json"
+    path.write_text("[]", encoding="utf-8")
+    refusal = ""
+    try:
+        _memory(env={"RECALL_SOURCE_POLICY_FILE": str(path)})
+    except ValueError as exc:
+        refusal = str(exc)
+    assert "source policy must be a JSON object" in refusal
+
+
+def test_the_caller_belongs_to_the_injected_stores_tenant(tmp_path, monkeypatch) -> None:
+    """red_proofs.toml#recall-agent-source-policy-foreign-store-tenant"""
+    path = tmp_path / "policy.json"
+    path.write_text('{"default_deny": true, "rules": []}', encoding="utf-8")
+    callers: list[Any] = []
+
+    def search(*_args: Any, access_context: Any, **_kwargs: Any) -> Any:
+        callers.append(access_context)
+        return SearchResult.model_construct(query="q", hits=[])
+
+    monkeypatch.setattr(memory_mod, "search_memory", search)
+    memory = _memory(env={"RECALL_SOURCE_POLICY_FILE": str(path), "RECALL_TENANT": "configured"})
+    asyncio.run(memory._recall_search({"query": "anything"}))
+    assert [(c.tenant, c.purpose) for c in callers] == [("t", "retrieval")]
+
+
 def test_an_empty_trusted_result_stays_distinguishable_from_a_refusal() -> None:
     trusted_empty = SearchResult.model_construct(
         query="q",
