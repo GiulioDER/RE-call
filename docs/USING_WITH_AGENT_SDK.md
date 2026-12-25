@@ -94,15 +94,38 @@ MCP server reads, so pointing both surfaces at one corpus needs no extra configu
 | `tenant` | `RECALL_TENANT` |
 | `table` | `RECALL_TABLE` |
 
-`RECALL_SOURCE_POLICY_FILE` applies here as it does on the command line. Search and evidence leave out
-the sources it denies. Indexing a path that holds a denied source, or forgetting one, is refused as a
-whole. A policy file that cannot be read or parsed is refused when the object is constructed. Content
-indexed without the policy, or under an earlier version of it, is not found until it is indexed again.
+`RECALL_SOURCE_POLICY_FILE` applies here as it does on the command line, except for the path that
+indexing matches a rule's prefix against. `recall_index`, here and in the MCP server, uses each file's
+path relative to `RECALL_INDEX_ROOT`, whichever file or folder it is given. `recall index PATH` uses
+the path relative to `PATH`, or the bare file name when `PATH` is a single file. Under a policy,
+`recall_index` skips the `uploads` folder directly under `RECALL_INDEX_ROOT` and refuses a path inside
+it.
+
+Search and evidence leave out the sources the policy denies. Indexing a path that holds a denied
+source, or forgetting one, is refused as a whole. A policy file that cannot be read or parsed is
+refused when the object is constructed. Content indexed without the policy, or under an earlier
+version of it, is not found until it is indexed again.
 
 The caller is the operator the environment names: `RECALL_PRINCIPAL` (default `cli`),
 `RECALL_CLEARANCE` and `RECALL_EGRESS_ALLOWED`. One object acts as one principal, so an application
-serving people with different rights needs one object for each. The session start digest reports the
-tenant's total number of chunks, as `recall_stats` does.
+serving people with different rights needs one object for each:
+
+```python
+memory = RecallAgentMemory(
+    env={
+        **os.environ,
+        "RECALL_PRINCIPAL": user,
+        "RECALL_CLEARANCE": user_clearance,
+        "RECALL_EGRESS_ALLOWED": "0",
+    }
+)
+```
+
+Set all three for each user: a value you leave out is inherited from the process. A mapping without
+`RECALL_SOURCE_POLICY_FILE` applies no policy, and nothing warns you. A blank principal acts as
+`cli`, so refuse one before constructing the object.
+
+The session start digest reports the tenant's total number of chunks, as `recall_stats` does.
 
 `use_generation_store=True` serves the generation-bound table and is a constructor decision,
 deliberately not an environment variable: which store class answers is something the host should

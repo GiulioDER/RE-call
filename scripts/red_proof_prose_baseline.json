@@ -375,6 +375,7 @@
  "tests/test_reasoning_planner.py": 5,
  "tests/test_reasoning_proposals.py": 3,
  "tests/test_reasoning_session6.py": 1,
+ "tests/test_recall_agent_contract.py": 1,
  "tests/test_recall_agent_descriptions.py": 1,
  "tests/test_recall_hooks.py": 2,
  "tests/test_recall_record_schema.py": 3,

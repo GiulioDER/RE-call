@@ -20438,6 +20438,20 @@ replace = "sources, security_policy=None,"
 tests = [
     "tests/test_recall_agent_db.py::test_the_source_policy_applies_when_the_agent_forgets",
 ]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "recall-agent-forget-uses-the-retrieval-purpose"
+label = "agent memory erases a source its policy grants for retrieval only"
+target = "recall_agent/memory.py"
+symbol = "RecallAgentMemory._recall_forget"
+find = "self._access_context(\"erasure\")"
+replace = "self._access_context(\"retrieval\")"
+tests = [
+    "tests/test_recall_agent_db.py::test_the_agent_forgets_only_what_the_policy_grants_for_erasure",
+]
+db = true
 recorded = "2026-12-25"
 
 [[proof]]
@@ -20450,6 +20464,20 @@ replace = ""
 tests = [
     "tests/test_recall_agent_db.py::test_the_source_policy_applies_when_the_agent_indexes",
 ]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "recall-agent-index-uses-the-retrieval-purpose"
+label = "agent memory indexes a source its policy grants for retrieval only"
+target = "recall_agent/memory.py"
+symbol = "RecallAgentMemory._recall_index"
+find = "self._access_context(\"indexing\")"
+replace = "self._access_context(\"retrieval\")"
+tests = [
+    "tests/test_recall_agent_db.py::test_the_agent_indexes_only_what_the_policy_grants_for_indexing",
+]
+db = true
 recorded = "2026-12-25"
 
 [[proof]]
@@ -20463,6 +20491,7 @@ tests = [
     "tests/test_recall_agent_db.py::test_the_source_policy_hides_a_memo_from_the_agent[_recall_search]",
     "tests/test_recall_agent_db.py::test_the_source_policy_hides_a_memo_from_the_agent[_recall_evidence]",
 ]
+db = true
 recorded = "2026-12-25"
 
 [[proof]]
@@ -20476,6 +20505,7 @@ tests = [
     "tests/test_recall_agent_db.py::test_the_source_policy_hides_a_memo_from_the_agent[_recall_search]",
     "tests/test_recall_agent_db.py::test_the_source_policy_hides_a_memo_from_the_agent[_recall_evidence]",
 ]
+db = true
 recorded = "2026-12-25"
 
 [[proof]]

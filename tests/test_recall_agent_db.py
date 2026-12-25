@@ -133,9 +133,13 @@ def test_concurrent_tool_calls_serialise_without_error(make_store, corpus) -> No
     assert all(_payload(r)["trust_state"] == "degraded" for r in results)
 
 
-def _restricted(corpus: Path, **operator: str) -> dict[str, str]:
+def _restricted(
+    corpus: Path,
+    purposes: tuple[str, ...] = ("retrieval", "indexing", "erasure"),
+    **operator: str,
+) -> dict[str, str]:
     """An environment whose source policy keeps `billing.md` for the principal `finance`."""
-    everyone = {"principals": [], "purposes": ["retrieval", "indexing", "erasure"], "redactions": []}
+    everyone = {"principals": [], "purposes": purposes, "redactions": []}
     rules = [
         {**everyone, "prefix": "deploy.md"},
         {**everyone, "prefix": "billing.md", "principals": ["finance"]},
@@ -195,3 +199,30 @@ def test_the_source_policy_applies_when_the_agent_forgets(make_store, corpus) ->
     assert store.count() == before
     asyncio.run(finance._recall_forget(billing))
     assert store.count() < before
+
+
+def test_the_agent_indexes_only_what_the_policy_grants_for_indexing(make_store, corpus) -> None:
+    """red_proofs.toml#recall-agent-index-uses-the-retrieval-purpose"""
+    store = make_store(64)
+
+    def refusal(*purposes: str) -> str:
+        memory = _dev_memory(store, _restricted(corpus, purposes, RECALL_PRINCIPAL="finance"))
+        return _refusal(memory._recall_index({"path": str(corpus)}))
+
+    assert "denied" in refusal("retrieval", "erasure"), "indexed without the indexing purpose"
+    assert store.count() == 0
+    assert refusal("retrieval", "indexing") == ""
+    assert store.count() > 0
+
+
+def test_the_agent_forgets_only_what_the_policy_grants_for_erasure(make_store, corpus) -> None:
+    """red_proofs.toml#recall-agent-forget-uses-the-retrieval-purpose"""
+    store = make_store(64)
+    env = _restricted(corpus, ("retrieval", "indexing"), RECALL_PRINCIPAL="finance")
+    memory = _dev_memory(store, env)
+    assert _refusal(memory._recall_index({"path": str(corpus)})) == ""
+    before = store.count()
+    assert before > 0
+    refused = _refusal(memory._recall_forget({"sources": ["deploy.md"]}))
+    assert "'deploy.md' is not authorized for erasure" in refused
+    assert store.count() == before
