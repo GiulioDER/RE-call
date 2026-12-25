@@ -190,4 +190,8 @@ class _NoRedirect(request.HTTPRedirectHandler):
         return None
 
 
-NO_REDIRECT_OPENER = request.build_opener(_NoRedirect)
+#: Only https goes through the environment's proxy: a proxy reads a plain http request, key included.
+NO_REDIRECT_OPENER = request.build_opener(
+    _NoRedirect,
+    request.ProxyHandler({k: url for k, url in request.getproxies().items() if k == "https"}),
+)

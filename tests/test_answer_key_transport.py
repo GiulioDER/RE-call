@@ -50,7 +50,8 @@ def test_a_proof_key_is_not_sent_over_plain_http() -> None:
 
 def test_an_expansion_key_is_not_sent_over_plain_http(monkeypatch: pytest.MonkeyPatch) -> None:
     """Red proof: `red_proofs.toml#expansion-key-needs-https`."""
-    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=lambda **kwargs: object()))
+    sdk = SimpleNamespace(OpenAI=lambda **kwargs: object(), DefaultHttpxClient=lambda **kwargs: None)
+    monkeypatch.setitem(sys.modules, "openai", sdk)
     with pytest.raises(ValueError, match="RECALL_REASONING_EXPANSION_BASE_URL must use https"):
         resolve_expansion_provider(
             {

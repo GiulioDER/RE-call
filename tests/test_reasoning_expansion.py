@@ -376,7 +376,8 @@ def expansion_client(monkeypatch: pytest.MonkeyPatch):
     import recall.reasoning_expansion as rx
 
     client = _Client('{"proposals":[]}')
-    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=lambda **kwargs: client))
+    sdk = SimpleNamespace(OpenAI=lambda **kwargs: client, DefaultHttpxClient=lambda **kwargs: None)
+    monkeypatch.setitem(sys.modules, "openai", sdk)
     rx._EXPANSION_RATE_GATE.configure(None)
     yield client
     rx._EXPANSION_RATE_GATE.configure(None)
