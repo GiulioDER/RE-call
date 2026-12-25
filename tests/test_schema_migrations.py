@@ -782,7 +782,7 @@ def test_non_bypass_migration_owner_can_drop_a_table_with_pruned_holds() -> None
 def test_pruned_hold_migration_keeps_receipts_only_grants_scoped(monkeypatch) -> None:
     """Upgrading a database keeps privileges assigned solely for the receipts table there.
 
-    Red proof (2026-12-24, VPS2 `20261224T001431-199035`) failed on
+    Red proof (2026-12-24, remote Linux run `20261224T001431-199035`) failed on
     "migration granted hold privileges to a receipts-only role". The migration 0048
     fixture and its matching checksum occupy two files, so one ledger row cannot express it.
     """
