@@ -15,7 +15,7 @@ from recall.lite.store_query import _json_text
 from recall.scope_predicates import FACET_METADATA_KEY, group_expression
 from recall.supersession import SupersessionRecord
 from recall.supersession_hold import HeldSupersession, SupersessionStanding, held_claims, standing_of
-from recall.supersession_records import erasure_subjects, records_matching, sqlite_records
+from recall.supersession_records import erasure_subjects, records_matching, sources_matching, sqlite_records
 
 
 #: Audit events that keep a memo a person forgot out of every walk of its folder until its file is
@@ -89,14 +89,29 @@ class LiteSourceCatalogMixin:
 
     def supersession_standing(self, sources: Sequence[str]) -> dict[str, SupersessionStanding]:
         """`PgVectorStore.supersession_standing` on the lite file."""
-        rows = [(str(source), json.loads(metadata)) for source, metadata in self._metadata_values(
-            "SELECT source, metadata FROM chunks WHERE source IN (SELECT value FROM json_each(?))",
-            (json.dumps(list(sources)),),
-        )]
+        candidates = self._metadata_values(
+            "WITH live AS (SELECT source, metadata FROM chunks WHERE source IN (SELECT value FROM json_each(?))) "
+            "SELECT source, metadata, NULL FROM live UNION ALL "
+            "SELECT h.source, NULL, h.targets FROM pruned_supersession_holds AS h "
+            "WHERE h.source IN (SELECT value FROM json_each(?)) "
+            "AND NOT EXISTS (SELECT 1 FROM live WHERE live.source = h.source)",
+            (json.dumps(list(sources)), json.dumps(list(sources))),
+        )
+        rows = [(source, json.loads(metadata)) for source, metadata, _targets in candidates if metadata is not None]
+        pruned = [(source, json.loads(targets)) for source, _metadata, targets in candidates if targets is not None]
         absent = sorted(set(sources) - {source for source, _metadata in rows})
         with self._lock:
             records = sqlite_records(self._conn, self._table, absent)
-        return standing_of(rows, records)
+        return standing_of(rows, records, ((source, targets) for source, targets in pruned if targets))
+
+    def pruned_sources_for_erasure(self, identifiers: list[str]) -> dict[str, list[str]]:
+        wanted = json.dumps(identifiers)
+        rows = self._metadata_values(
+            "SELECT source, file FROM pruned_supersession_holds WHERE source IN (SELECT value FROM json_each(?)) "
+            "OR file IN (SELECT value FROM json_each(?))",
+            (wanted, wanted),
+        )
+        return sources_matching(rows, identifiers)
 
     def held_supersessions(self) -> list[HeldSupersession]:
         """`PgVectorStore.held_supersessions` on the lite file."""
@@ -241,15 +256,21 @@ class LiteSourceCatalogMixin:
         return erasure_subjects(rows, records)
 
     def _erasure_subject_rows(self, sources: list[str]) -> list[tuple[str, str | None, str | None]]:
-        return [
+        wanted = json.dumps(sources)
+        rows = [
             (source, _json_text(metadata, "file"), _json_text(metadata, "security_policy_digest"))
             for source, raw in self._metadata_values(
                 "SELECT DISTINCT source, metadata FROM chunks "
                 "WHERE source IN (SELECT value FROM json_each(?))",
-                (json.dumps(list(dict.fromkeys(sources))),),
+                (wanted,),
             )
             for metadata in (json.loads(raw),)
         ]
+        return rows + self._metadata_values(
+            "SELECT source, file, NULLIF(policy_digest, '') FROM pruned_supersession_holds "
+            "WHERE source IN (SELECT value FROM json_each(?))",
+            (wanted,),
+        )
 
     def served_sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
         """`sources_for_identifiers`: every row of this file is served, as `PgVectorStore`'s."""

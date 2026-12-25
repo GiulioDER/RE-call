@@ -618,6 +618,78 @@ def test_approval_needs_the_read_scope_too(monkeypatch) -> None:
     assert denied, "write permission alone reached a memory's text"
 
 
+@pytest.mark.parametrize(
+    ("held_revisions", "stored_revisions", "error"),
+    [
+        pytest.param(
+            ("rev-a", "rev-b"), ("rev-a", "rev-b"), "ambiguous_revision", id="ambiguous-revision"
+        ),
+        pytest.param(("rev-b",), ("rev-a",), "approval_excerpt_unavailable", id="missing-excerpt"),
+    ],
+)
+def test_approval_requires_one_displayable_revision(held_revisions, stored_revisions, error) -> None:
+    """See `red_proofs.toml#supersession-approval-dialog-shows-ambiguous-revision` and
+    `red_proofs.toml#supersession-approval-dialog-shows-missing-excerpt`.
+    """
+    import json
+    from unittest.mock import AsyncMock, Mock
+
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from recall.supersession_hold import HeldSupersession
+
+    source = "notes/schedule.md"
+    claims = [HeldSupersession(source, source, ("older.md",), revision) for revision in held_revisions]
+    excerpts = [(f"Schedule revision {revision}.", {"content_hash": revision}) for revision in stored_revisions]
+    approve = Mock()
+    state = _state(None, None)
+    state["store"] = SimpleNamespace(
+        tenant="fixture-tenant",
+        held_supersessions=lambda: claims,
+        texts_for_sources=lambda _sources: excerpts,
+        approve_supersession=approve,
+    )
+    decline = AsyncMock(return_value=SimpleNamespace(action="decline", data=None))
+    ctx = SimpleNamespace(
+        request_context=SimpleNamespace(lifespan_context=state),
+        client_capabilities=SimpleNamespace(elicitation=object()),
+        elicit=decline,
+    )
+    tools = {tool.name: tool for tool in build_server()._tool_manager.list_tools()}
+    refusal = None
+    try:
+        asyncio.run(tools["recall_approve_supersession"].fn(ctx=ctx, source=source))
+    except ToolError as exc:
+        refusal = exc
+
+    assert decline.await_count == 0, "review was requested without one displayable held revision"
+    approve.assert_not_called()
+    assert refusal is not None
+    assert json.loads(str(refusal))["error"] == error
+
+
+def test_approval_without_form_returns_fixed_operator_command() -> None:
+    """See `red_proofs.toml#supersession-approval-handoff-interpolates-a-source`."""
+    import json
+
+    from recall.supersession_hold import HeldSupersession
+
+    source = "notes/office-hours.md"
+    claim = HeldSupersession(source, source, ("prior-hours.md",), "rev-a")
+    state = _state(None, None)
+    state["store"] = SimpleNamespace(tenant="fixture-tenant", held_supersessions=lambda: [claim])
+    ctx = SimpleNamespace(
+        request_context=SimpleNamespace(lifespan_context=state),
+        client_capabilities=None,
+    )
+    tools = {tool.name: tool for tool in build_server()._tool_manager.list_tools()}
+    result = json.loads(asyncio.run(tools["recall_approve_supersession"].fn(ctx=ctx, source=source)))
+
+    assert result["decision"] == "not_asked"
+    assert result["source"] == source
+    assert result["person_runs"] == "recall supersession list"
+
+
 def test_read_scope_alone_cannot_disclose_source_status(monkeypatch) -> None:
     """Red proof: `red_proofs.toml#source-status-requires-forget`."""
     registry, limiter = _Registry(), _Limiter()

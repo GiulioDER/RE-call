@@ -242,9 +242,10 @@ arrives through either is stored and has no effect until a person approves it
 (`recall/supersession_hold.py`, on Lite and on PostgreSQL, generation stores included). While it
 waits, both memories are served on their own scores, and `recall_search` and `recall_evidence` list
 the pair in `held_supersessions` and say so in `advice`, so neither side of a genuine correction is
-hidden. A person approves with `recall supersession approve`, or in the dialog
-`recall_approve_supersession` opens: the agent can ask for the dialog and cannot answer it, and a
-client that shows no dialog changes nothing. The rules:
+hidden. Over authenticated HTTP, `recall_approve_supersession` returns CLI guidance. The operator
+approves with `recall supersession approve`. Over private stdio, the tool can open a form dialog
+and relies on the trusted local client to relay the person's response. A client without a form
+receives the CLI guidance. The rules:
 
 - A declaration already in effect for a source stays in effect when a tool indexes that source
   again. A reference the new text adds is held.

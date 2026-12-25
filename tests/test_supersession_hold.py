@@ -18,24 +18,35 @@ Invariants, each named by the test that holds it:
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import base64
 import json
 import os
+import socket
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
+from functools import partial
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
+from recall import store_sources
+from recall.backends import write_session
 from recall.cli import main as cli_main
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
+from recall.index_lock import ENV_ALLOW_CONCURRENT, ConcurrentIndex, single_writer
+from recall.lite import LiteWriterBusy
 from recall.lite.store import LiteStore
 from recall.memory_inspection import ambiguous_references
-from recall.supersession_hold import HeldSupersession, SupersessionNotHeld
+from recall.store import PgVectorStore
+from recall.supersession_hold import HeldSupersession, SupersessionNotHeld, hold_unapproved, standing_of
 from recall.trust import evaluate
 from recall.types import ScoredChunk
 
@@ -83,6 +94,23 @@ def _state(store: Any) -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
 
 HELD = ({}, {"old.md": ("new.md",)})
 IN_EFFECT = ({"old.md": "new.md"}, {})
+
+
+def test_standing_keeps_distinct_raw_references_in_chunk_order() -> None:
+    """See `red_proofs.toml#supersession-standing-repeats-declared-references`."""
+    source = "file:///notes/new.md"
+    first = {"ord": 0, "supersedes": ["old", "archive"], "supersedes_held": ["waiting", "old"]}
+    second = {"ord": 1, "supersedes": ["old", "./Old.MD"], "supersedes_held": ["waiting", "./Waiting.MD"]}
+    third = {**first, "ord": 2}
+
+    standing = standing_of([(source, first), (source, second), (source, third)])[source]
+
+    assert standing.effective == ("old", "archive", "./Old.MD")
+    assert standing.held == ("waiting", "old", "./Waiting.MD")
+
+    metadata = {"supersedes": ["./Old.MD", "./Waiting.MD"]}
+    hold_unapproved(metadata, standing, hold_new=False)
+    assert metadata == {"supersedes": "./Old.MD", "supersedes_held": "./Waiting.MD"}
 
 
 @pytest.mark.parametrize("via", ["recall_ingest", "recall_index"])
@@ -202,6 +230,221 @@ def test_the_answer_names_both_sides_whichever_was_retrieved(lite: LiteStore, tm
 # ---------------------------------------------------------------------- over MCP and the CLI
 
 
+@pytest.fixture
+def cli_held_claim(monkeypatch: pytest.MonkeyPatch) -> tuple[HeldSupersession, Mock]:
+    from recall.cli_commands import supersession_cmd
+
+    claim = HeldSupersession("file:///notes/new.md", "new.md", ("old",), "0123456789abcdef" * 4)
+    approve = Mock(return_value=None)
+    store = SimpleNamespace(held_supersessions=lambda: [claim], approve_supersession=approve)
+    monkeypatch.setattr("recall.cli._DOTENV_ERROR", None)
+    monkeypatch.setattr(supersession_cmd, "_open_store", lambda _args: nullcontext(store))
+    return claim, approve
+
+
+def test_cli_list_displays_the_full_held_revision(
+    cli_held_claim: tuple[HeldSupersession, Mock], capsys: pytest.CaptureFixture[str],
+) -> None:
+    """H6 at the CLI. The listing gives the reviewer the full identity of each claim.
+    red_proofs.toml#supersession-cli-list-omits-the-revision"""
+    claim, _ = cli_held_claim
+    cli_main(["--dsn", "postgresql://localhost/unused", "supersession", "list"])
+    assert any(
+        f"source={claim.source!r}" in line and f"revision={claim.revision}" in line.split()
+        for line in capsys.readouterr().out.splitlines()
+    )
+
+
+@pytest.mark.parametrize("selection", [pytest.param("new.md", id="source"), pytest.param("--all", id="all")])
+def test_cli_approval_requires_review_in_a_noninteractive_session(
+    cli_held_claim: tuple[HeldSupersession, Mock], monkeypatch: pytest.MonkeyPatch, selection: str,
+) -> None:
+    """H6 at the CLI. Unreviewed approval does not reach the store.
+    red_proofs.toml#supersession-cli-approves-without-review"""
+    _, approve = cli_held_claim
+    monkeypatch.setattr("sys.stdin", StringIO())
+    refusal = None
+    try:
+        cli_main(["--dsn", "postgresql://localhost/unused", "supersession", "approve", selection])
+    except SystemExit as exc:
+        refusal = str(exc)
+    assert not approve.called, "an approval without a reviewed revision reached storage"
+    assert refusal is not None
+
+
+def test_cli_refuses_a_truncated_revision(cli_held_claim: tuple[HeldSupersession, Mock]) -> None:
+    """H6 at the CLI. A partial revision cannot identify a reviewed declaration.
+    red_proofs.toml#supersession-cli-accepts-a-revision-prefix"""
+    claim, approve = cli_held_claim
+    assert claim.revision
+    refusal = None
+    try:
+        cli_main([
+            "--dsn", "postgresql://localhost/unused", "supersession", "approve", claim.source,
+            "--revision", claim.revision[:12],
+        ])
+    except SystemExit as exc:
+        refusal = str(exc)
+    assert refusal is not None, "a truncated revision was accepted"
+    assert "that revision does not wait" in refusal
+    approve.assert_not_called()
+
+
+def test_cli_can_approve_the_batch_shown_in_the_terminal(
+    cli_held_claim: tuple[HeldSupersession, Mock], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """H6 at the CLI. Interactive approval still works after the claims are shown.
+    red_proofs.toml#supersession-cli-terminal-omits-the-revision"""
+    claim, approve = cli_held_claim
+
+    def confirm(_prompt: str) -> str:
+        assert f"revision={claim.revision}" in capsys.readouterr().out
+        approve.assert_not_called()
+        return "yes"
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", confirm)
+    monkeypatch.setattr("getpass.getuser", lambda: "reviewer")
+    cli_main(["--dsn", "postgresql://localhost/unused", "supersession", "approve", "--all"])
+    approve.assert_called_once_with(claim, approved_by="reviewer")
+
+
+@contextmanager
+def _index_run(store: Any) -> Iterator[None]:
+    """Hold the lock an index run of `store`'s corpus holds, on a connection of its own."""
+    if isinstance(store, LiteStore):
+        with write_session(store, "index"):
+            yield
+        return
+    with PgVectorStore(TEST_DSN, dim=DIM, table=store._table, tenant=store.tenant) as indexing:
+        with single_writer(indexing) as taken:
+            assert taken
+            yield
+
+
+@pytest.fixture
+def refuse_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An approval that finds either store's lock taken tries once instead of waiting it out."""
+    monkeypatch.delenv(ENV_ALLOW_CONCURRENT, raising=False)
+    monkeypatch.setenv("RECALL_LITE_WRITE_WAIT", "0")
+    monkeypatch.setattr(store_sources, "single_writer", partial(single_writer, wait_seconds=0.0))
+
+
+@requires_db
+def test_cli_approval_during_an_index_run_is_refused_and_can_be_retried(
+    make_store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    refuse_at_once: None,
+) -> None:
+    """See `red_proofs.toml#supersession-cli-leaks-a-concurrent-index`."""
+    for name in ("RECALL_SERVING_DSN", "RECALL_ENV", "RECALL_INDEX_MODE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("recall.cli._DOTENV_ERROR", None)
+    store = make_store(DIM)
+    _index(store, _notes(tmp_path), "recall_index")
+    (claim,) = store.held_supersessions()
+    command = [
+        "--dsn", TEST_DSN, "--table", store._table, "--tenant", store.tenant,
+        "supersession", "approve", claim.source, "--revision", claim.revision,
+    ]
+    outcome: BaseException | None = None
+    with _index_run(store):
+        try:
+            cli_main(command)
+        except (SystemExit, ConcurrentIndex) as exc:
+            outcome = exc
+    assert isinstance(outcome, SystemExit), f"the busy corpus left the command as {outcome!r}"
+    message = str(outcome)
+    assert message.startswith("supersession: ") and "was not approved" in message, message
+    assert "Retry once that run ends" in message, message
+    assert ENV_ALLOW_CONCURRENT not in message, "the refusal told the operator to bypass the lock"
+    assert _state(store) == HELD
+    assert "approved: " not in capsys.readouterr().out
+
+    cli_main(command)
+    assert "approved: " in capsys.readouterr().out
+    assert _state(store) == IN_EFFECT
+
+
+def test_cli_batch_stopped_by_an_index_run_keeps_its_earlier_approvals(
+    cli_held_claim: tuple[HeldSupersession, Mock], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """See `red_proofs.toml#supersession-cli-leaks-a-concurrent-index`."""
+    from recall.cli_commands import supersession_cmd
+
+    first, approve = cli_held_claim
+    second = HeldSupersession("file:///notes/later.md", "later.md", ("prior",), "f" * 64)
+    approve.side_effect = [None, ConcurrentIndex("another process is already indexing chunks/default.")]
+    store = SimpleNamespace(held_supersessions=lambda: [first, second], approve_supersession=approve)
+    monkeypatch.setattr(supersession_cmd, "_open_store", lambda _args: nullcontext(store))
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "yes")
+    monkeypatch.setattr("getpass.getuser", lambda: "reviewer")
+    outcome: BaseException | None = None
+    try:
+        cli_main(["--dsn", "postgresql://localhost/unused", "supersession", "approve", "--all"])
+    except (SystemExit, ConcurrentIndex) as exc:
+        outcome = exc
+    assert isinstance(outcome, SystemExit), f"the busy corpus left the command as {outcome!r}"
+    message = str(outcome)
+    assert f"{second.source} was not approved" in message, message
+    assert first.source not in message and "Any approval printed above stands" in message, message
+    printed = [line for line in capsys.readouterr().out.splitlines() if line.startswith("approved: ")]
+    assert len(printed) == 1 and first.file in printed[0], printed
+
+
+def test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried(
+    store: Any, tmp_path: Path, refuse_at_once: None,
+) -> None:
+    """See `red_proofs.toml#supersession-mcp-leaks-a-busy-writer`,
+    `red_proofs.toml#supersession-mcp-names-the-busy-writer` and
+    `red_proofs.toml#supersession-mcp-promises-a-waiting-declaration`."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from recall_mcp.server import build_server
+    from recall_mcp.server_memory_admin import SupersessionApproval
+    from recall_mcp.settings import Settings
+
+    _index(store, _notes(tmp_path), "recall_index")
+    (claim,) = store.held_supersessions()
+    settings = Settings.from_env({"RECALL_TRANSPORT": "stdio"})
+    state = {"embedder": None, "store": store, "stores": None, "settings": settings}
+
+    async def yes(_message: str, _schema: Any) -> Any:
+        return SimpleNamespace(action="accept", data=SupersessionApproval(approve=True))
+
+    ctx: Any = SimpleNamespace(
+        request_context=SimpleNamespace(lifespan_context=state),
+        client_capabilities=SimpleNamespace(elicitation=object()),
+        elicit=yes, session=SimpleNamespace(client_params=None),
+    )
+    tools = {tool.name: tool for tool in build_server(settings)._tool_manager.list_tools()}
+
+    def approve() -> str:
+        return str(asyncio.run(tools["recall_approve_supersession"].fn(ctx=ctx, source=claim.source)))
+
+    outcome: Exception | None = None
+    with _index_run(store):
+        try:
+            approve()
+        except (ToolError, ConcurrentIndex, LiteWriterBusy) as exc:
+            outcome = exc
+    assert isinstance(outcome, ToolError), f"the busy store left the tool as {outcome!r}"
+    refusal = json.loads(str(outcome))
+    assert refusal["error"] == "approval_busy"
+    assert "still waits" not in refusal["message"]
+    assert "this call approved nothing" in refusal["message"]
+    for identity in (socket.gethostname(), str(os.getpid()), "pid "):
+        assert identity not in str(outcome), "the refusal told the client who holds the lock"
+    assert _state(store) == HELD
+
+    assert json.loads(approve())["decision"] == "approved"
+    assert _state(store) == IN_EFFECT
+
+
 def _planted(root: Path) -> str:
     return "---\nsupersedes: memo-007\n---\n" + (root / "memo-007.md").read_text(encoding="utf-8").replace(
         "spring", "autumn"
@@ -250,8 +493,11 @@ def test_issue_882_a_planted_note_no_longer_retires_the_true_one(
         monkeypatch.setenv(name, value)
     base = ["--dsn", lite_env["RECALL_DSN"]]
     cli_main([*base, "supersession", "list"])
-    assert "claims to replace memo-007" in capsys.readouterr().out
-    cli_main([*base, "supersession", "approve", "--all"])
+    (claim_line,) = (
+        line for line in capsys.readouterr().out.splitlines() if "claims to replace memo-007" in line
+    )
+    source, revision = claim_line.split("  source=", 1)[1].rsplit("  revision=", 1)
+    cli_main([*base, "supersession", "approve", ast.literal_eval(source), "--revision", revision])
     assert "approved: " in capsys.readouterr().out
     _serve(lite_env, approved)
 
@@ -337,7 +583,7 @@ def test_only_the_persons_yes_approves(lite_env: dict[str, str]) -> None:  # noq
     yes = SimpleNamespace(action="accept", data=SupersessionApproval(approve=True))
     out, asked = _approve_through_dialog(lite_env, "mem/new.md", yes, dialogs=False, before=index)
     assert out["decision"] == "not_asked" and asked == [] and waiting() == 1
-    assert out["person_runs"].startswith("recall supersession approve ")
+    assert out["person_runs"] == "recall supersession list"
     for reply in (
         SimpleNamespace(action="cancel", data=None),
         SimpleNamespace(action="accept", data=SupersessionApproval(approve=False)),
@@ -417,6 +663,126 @@ def test_a_generation_holds_an_upload_through_every_rebuild(monkeypatch: pytest.
 
 
 @requires_db
+def test_approval_preserves_a_validating_generation_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+    """See `red_proofs.toml#generation-supersession-updates-a-validating-generation`."""
+    from dataclasses import replace
+
+    from recall.application.generation_build import BuildRequest, build_generation
+    from recall.desktop.uploads import promote_uploads, stage_uploads
+    from recall.embeddings import embedder_artifact_digest
+    from recall.generation_lifecycle import GenerationState
+    from recall.generation_store import GenerationStore
+    from recall.generations import GenerationManager
+    from recall.index_graph import read_graph_readiness
+    from recall.manifest_readers import ExtractingLocalObjectReader
+    from recall.store import PgVectorStore
+    from recall_mcp.service import generation_ingest
+
+    monkeypatch.delenv("RECALL_ENV", raising=False)
+    monkeypatch.setenv("RECALL_LOCAL_ALLOWLIST", os.environ["RECALL_INDEX_ROOT"])
+    tenant = f"hold-{uuid.uuid4().hex[:8]}"
+    embedder = HashingEmbedder(dim=DIM)
+    _job, work, _total = stage_uploads(tenant, [
+        {"name": name, "content_b64": base64.b64encode(text.encode()).decode()}
+        for name, text in (("old.md", OLD), ("new.md", NEW))
+    ])
+    staged = promote_uploads(tenant, work, "notes")
+    with PgVectorStore(TEST_DSN, dim=DIM, tenant=tenant) as store:
+        generation_ingest(store, embedder, str(staged), "memory")
+
+    manager = GenerationManager(TEST_DSN, tenant)
+    manifest = manager.active_manifest()
+    request = BuildRequest(artifact_digest=embedder_artifact_digest(embedder), unverified=True, commit_root=None)
+
+    def build(version: str) -> str:
+        return build_generation(
+            manager, replace(manifest, corpus_version=version),
+            ExtractingLocalObjectReader((staged,)), embedder, request,
+        ).generation_id
+
+    (first,) = manager.list_generations()
+    active_id = build("next-active")
+    manager.validate(active_id)
+    manager.promote(active_id, unsafe_development=True)
+    assert manager.get(first.generation_id).state is GenerationState.RETIRED
+    generation_id = build("next-build")
+    assert manager.get(generation_id).state is GenerationState.VALIDATING
+
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving, manager._connect() as conn:
+        (claim,) = serving.held_supersessions()
+
+        def partition(generation_id: str) -> list[tuple[str | None, str | None]]:
+            return conn.execute(
+                "SELECT metadata->>'supersedes_held', metadata->>'supersedes' "
+                "FROM recall_chunks_v1 WHERE tenant_id = %s AND generation_id = %s AND source_uri = %s",
+                (tenant, generation_id, claim.source),
+            ).fetchall()
+
+        marker = read_graph_readiness(conn, tenant, generation_id)
+        retired_marker = read_graph_readiness(conn, tenant, first.generation_id)
+        assert marker.ready and partition(generation_id) == [("old", None)]
+        assert retired_marker.ready and partition(first.generation_id) == [("old", None)]
+        serving.approve_supersession(claim, approved_by="a person")
+        assert _state(serving)[0]
+        assert partition(generation_id) == [("old", None)], "approval changed the validating generation's graph inputs"
+        assert read_graph_readiness(conn, tenant, generation_id) == marker
+        assert manager.validate(generation_id).state is GenerationState.READY
+        assert partition(generation_id) == [(None, "old")], "validation took back the approval"
+        assert read_graph_readiness(conn, tenant, generation_id).relation_count > marker.relation_count
+        assert manager.rollback() == first.generation_id
+        assert partition(first.generation_id) == [(None, "old")], "rollback took back the approval"
+        assert read_graph_readiness(conn, tenant, first.generation_id).relation_count > retired_marker.relation_count
+
+
+@requires_db
+def test_validation_keeps_the_approved_target_of_an_edited_upload(monkeypatch: pytest.MonkeyPatch) -> None:
+    """See `red_proofs.toml#generation-supersession-reholds-approved-edited-upload`."""
+    from recall.desktop.uploads import promote_uploads, stage_uploads
+    from recall.generation_lifecycle import GenerationState
+    from recall.generation_store import GenerationStore
+    from recall.generation_types import ValidationResult
+    from recall.generations import GenerationManager
+    from recall.store import PgVectorStore
+    from recall_mcp.service import generation_ingest
+
+    monkeypatch.delenv("RECALL_ENV", raising=False)
+    monkeypatch.setenv("RECALL_LOCAL_ALLOWLIST", os.environ["RECALL_INDEX_ROOT"])
+    tenant = f"hold-{uuid.uuid4().hex[:8]}"
+    embedder = HashingEmbedder(dim=DIM)
+
+    def upload(store: PgVectorStore, **files: str) -> None:
+        _job, work, _total = stage_uploads(tenant, [
+            {"name": f"{name}.md", "content_b64": base64.b64encode(text.encode()).decode()}
+            for name, text in files.items()
+        ])
+        generation_ingest(store, embedder, str(promote_uploads(tenant, work, "notes")), "memory")
+
+    validate = GenerationManager.validate
+
+    def validate_after_approval(manager: GenerationManager, generation_id: str) -> ValidationResult:
+        assert manager.get(generation_id).state is GenerationState.VALIDATING
+        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+            (claim,) = serving.held_supersessions()
+            assert claim.targets == ("old",)
+            serving.approve_supersession(claim, approved_by="a person")
+        return validate(manager, generation_id)
+
+    with PgVectorStore(TEST_DSN, dim=DIM, tenant=tenant) as store:
+        upload(store, old=OLD, new=NEW, archive="The billing desk used a different port last year.\n")
+        monkeypatch.setattr(GenerationManager, "validate", validate_after_approval)
+        upload(store, new=NEW.replace("supersedes: old", "supersedes: [old, archive]"))
+
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        effective, held = _state(serving)
+        assert {Path(old).name: Path(new).name for old, new in effective.items()} == {"old.md": "new.md"}, (
+            "validation took back the original target's approval"
+        )
+        assert {Path(old).name: tuple(Path(new).name for new in news) for old, news in held.items()} == {
+            "archive.md": ("new.md",),
+        }, "validation released a target that was added after the original approval"
+
+
+@requires_db
 def test_an_approval_refuses_a_generation_claim_that_changed(monkeypatch: pytest.MonkeyPatch) -> None:
     """H6 on generation stores: nothing is written for a claim no generation holds."""
     from recall.generation_store import GenerationStore
@@ -426,3 +792,120 @@ def test_an_approval_refuses_a_generation_claim_that_changed(monkeypatch: pytest
             store.approve_supersession(
                 HeldSupersession("file:///x/new.md", "new.md", ("old",), "0" * 64), approved_by="a person"
             )
+
+
+@pytest.fixture
+def staged_generation_upload(monkeypatch: pytest.MonkeyPatch) -> tuple[str, Callable[..., None]]:
+    from recall.desktop.uploads import promote_uploads, stage_uploads
+    from recall.store import PgVectorStore
+    from recall_mcp.service import generation_ingest
+
+    monkeypatch.delenv("RECALL_ENV", raising=False)
+    monkeypatch.setenv("RECALL_LOCAL_ALLOWLIST", os.environ["RECALL_INDEX_ROOT"])
+    tenant = f"hold-{uuid.uuid4().hex[:8]}"
+    embedder = HashingEmbedder(dim=DIM)
+
+    def upload(**files: str) -> None:
+        _job, work, _total = stage_uploads(tenant, [
+            {"name": f"{name}.md", "content_b64": base64.b64encode(text.encode()).decode()}
+            for name, text in files.items()
+        ])
+        with PgVectorStore(TEST_DSN, dim=DIM, tenant=tenant) as store:
+            generation_ingest(store, embedder, str(promote_uploads(tenant, work, "notes")), "memory")
+
+    return tenant, upload
+
+
+@requires_db
+def test_a_restored_declaration_requires_fresh_generation_approval(
+    staged_generation_upload: tuple[str, Callable[..., None]],
+) -> None:
+    from recall.generation_store import GenerationStore
+
+    tenant, upload = staged_generation_upload
+    upload(old=OLD, new=NEW)
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        (original,) = serving.held_supersessions()
+        serving.approve_supersession(original, approved_by="a person")
+        assert _state(serving)[0]
+
+    upload(new="The billing port is 5402.\n")
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        assert _state(serving) == ({}, {})
+
+    upload(new=NEW)
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        assert not _state(serving)[0], "an earlier approval released the restored declaration"
+        assert serving.held_supersessions() == [original]
+
+
+@requires_db
+def test_a_declaration_only_a_retired_generation_holds_cannot_be_approved(
+    staged_generation_upload: tuple[str, Callable[..., None]],
+) -> None:
+    """See `red_proofs.toml#generation-supersession-reviews-a-retired-generation`."""
+    from recall.generation_store import GenerationStore
+    from recall.generations import GenerationManager
+
+    tenant, upload = staged_generation_upload
+    upload(old=OLD, new=NEW)
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        (claim,) = serving.held_supersessions()
+    upload(new="The billing port is 5402.\n")
+
+    def versions() -> list[tuple[str, str | None, str | None]]:
+        with GenerationManager(TEST_DSN, tenant)._connect() as conn:
+            return conn.execute(
+                "SELECT g.state, c.metadata->>'supersedes_held', c.metadata->>'supersedes' "
+                "FROM recall_chunks_v1 AS c JOIN recall_generations AS g "
+                "  ON g.tenant_id = c.tenant_id AND g.generation_id = c.generation_id "
+                "WHERE c.tenant_id = %s AND c.source_uri = %s ORDER BY g.state",
+                (tenant, claim.source),
+            ).fetchall()
+
+    only_retired_holds = [("active", None, None), ("retired", "old", None)]
+    assert versions() == only_retired_holds
+
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        listed = serving.held_supersessions()
+        refused = False
+        try:
+            serving.approve_supersession(claim, approved_by="a person")
+        except SupersessionNotHeld:
+            refused = True
+    assert (listed, refused) == ([], True), "a declaration only a retired generation holds was open to approval"
+    assert versions() == only_retired_holds, "a refused approval changed the retired generation"
+
+
+@requires_db
+def test_approval_preserves_a_target_when_the_edited_generation_is_ready(
+    staged_generation_upload: tuple[str, Callable[..., None]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from recall.generation_lifecycle import GenerationState
+    from recall.generation_store import GenerationStore
+    from recall.generations import GenerationManager
+
+    tenant, upload = staged_generation_upload
+    upload(old=OLD, new=NEW, archive="The billing desk used a different port last year.\n")
+    promote = GenerationManager.promote
+
+    def promote_after_approval(manager: GenerationManager, generation_id: str, *, unsafe_development: bool) -> None:
+        assert manager.get(generation_id).state is GenerationState.READY
+        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+            claims = {claim.targets: claim for claim in serving.held_supersessions()}
+            assert set(claims) == {("old",), ("old", "archive")}
+            assert claims[("old",)].source == claims[("old", "archive")].source
+            serving.approve_supersession(claims[("old",)], approved_by="a person")
+        promote(manager, generation_id, unsafe_development=unsafe_development)
+
+    monkeypatch.setattr(GenerationManager, "promote", promote_after_approval)
+    upload(new=NEW.replace("supersedes: old", "supersedes: [old, archive]"))
+
+    with GenerationStore(TEST_DSN, DIM, tenant=tenant) as serving:
+        effective, held = _state(serving)
+        assert {Path(old).name: Path(new).name for old, new in effective.items()} == {"old.md": "new.md"}, (
+            "promotion took back the original target's approval"
+        )
+        assert {Path(old).name: tuple(Path(new).name for new in news) for old, news in held.items()} == {
+            "archive.md": ("new.md",),
+        }, "promotion released a target that was added after the original approval"

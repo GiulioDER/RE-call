@@ -22,6 +22,7 @@ from recall.embeddings import FastEmbedEmbedder
 from recall.errors import IdempotencyConflict
 from recall.generation_store import GenerationStore
 from recall.idempotency_receipts import check_result_size
+from recall.index_lock import ConcurrentIndex
 from recall.lite import LiteStore, LiteWriterBusy
 from recall.lite.refresh import client_reason
 from recall.lite.refresh import read_state as read_refresh_state
@@ -52,6 +53,7 @@ from recall_mcp.server_common import (
     _caller_may_read,
     _mutation_fingerprint,
     _release_mutation_reservation,
+    _runtime_settings_for,
     shows_form,
 )
 
@@ -425,17 +427,20 @@ class SupersessionApproval(BaseModel):
 _APPROVAL_EXCERPT = 400
 
 
-def _approval_question(store: PgVectorStore, claims: list[HeldSupersession]) -> str:
+def _approval_question(store: PgVectorStore, claim: HeldSupersession) -> str:
     """What the dialog asks, with the opening of the text the approval would put in force."""
-    shown = claims[-1]
     excerpt = next((
-        text for text, metadata in store.texts_for_sources([shown.source])
-        if metadata.get("content_hash") == shown.revision
+        text[:_APPROVAL_EXCERPT] for text, metadata in store.texts_for_sources([claim.source])
+        if claim.revision
+        and metadata.get("content_hash") == claim.revision
+        and text[:_APPROVAL_EXCERPT].strip()
     ), "")
-    older = ", ".join(dict.fromkeys(target for claim in claims for target in claim.targets))
+    if not excerpt:
+        raise ToolError(json.dumps({"error": "approval_excerpt_unavailable"}))
+    older = ", ".join(dict.fromkeys(claim.targets))
     return (
-        f"An agent wrote {shown.file}, which claims to replace: {older}\n\n"
-        f"{shown.file} says: {excerpt[:_APPROVAL_EXCERPT]}\n\n"
+        f"An agent wrote {claim.file}, which claims to replace: {older}\n\n"
+        f"{claim.file} says: {excerpt}\n\n"
         "If you approve, search stops serving the older memory as current."
     )
 
@@ -455,9 +460,10 @@ def _register_recall_approve_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -
         """Ask the person whether a memory may replace the one its `supersedes:` names.
 
         A `supersedes:` written through `recall_ingest` or `recall_index` has no effect until a
-        person approves it; search answers list it in `held_supersessions`. This opens a dialog and
-        the person answers, not you. If the client has no dialog, or the person declines, nothing
-        changes: give them the command in `person_runs`.
+        person approves it. Search answers list it in `held_supersessions`. A trusted local stdio
+        client can relay the person's response in a form dialog. For authenticated HTTP or a client
+        without a form, give the operator the CLI guidance in `person_runs`. A declined or dismissed
+        dialog leaves the declaration held and returns the same guidance.
 
         Args:
             source: the memory that makes the claim, as `held_supersessions` or a hit names it.
@@ -484,24 +490,36 @@ def _register_recall_approve_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -
             "source": claims[0].source,
             "supersedes": sorted({target for claim in claims for target in claim.targets}),
         }
-        person_runs = {"person_runs": f'recall supersession approve "{claims[0].source}"'}
-        if not shows_form(ctx):
-            return json.dumps({"decision": "not_asked", **asked, **person_runs})
-        reply = await ctx.elicit(await _to_thread(lambda: _approval_question(store, claims)), SupersessionApproval)
+        operator_context = {"tenant": store.tenant}
+        if not isinstance(store, GenerationStore) and (table := getattr(store, "table", None)) is not None:
+            operator_context["table"] = table
+        handoff = {"person_runs": "recall supersession list", "operator_context": operator_context}
+        if _runtime_settings_for(state).transport != "stdio" or not shows_form(ctx):
+            return json.dumps({"decision": "not_asked", **asked, **handoff})
+        if len(claims) != 1:
+            raise ToolError(json.dumps({"error": "ambiguous_revision"}))
+        claim = claims[0]
+        question = await _to_thread(lambda: _approval_question(store, claim))
+        reply = await ctx.elicit(question, SupersessionApproval)
         if reply.action != "accept" or not reply.data.approve:
-            return json.dumps({"decision": "not_approved", **asked, **person_runs})
+            return json.dumps({"decision": "not_approved", **asked, **handoff})
         client = getattr(getattr(ctx.session, "client_params", None), "client_info", None)
         approved_by = f"person via {getattr(client, 'name', None) or 'MCP client'} dialog"
 
         def approve() -> None:
             with write_session(store, "approve"):
-                for claim in claims:
-                    store.approve_supersession(claim, approved_by=approved_by)
+                store.approve_supersession(claim, approved_by=approved_by)
 
         try:
             await _to_thread(approve)
         except SupersessionNotHeld as exc:
             raise ToolError(json.dumps({"error": "no_longer_held", "reason": str(exc)}, sort_keys=True)) from exc
+        except (ConcurrentIndex, LiteWriterBusy) as busy:
+            raise ToolError(json.dumps({
+                "error": "approval_busy",
+                "message": "another run is writing this memory, so this call approved nothing; "
+                "try again when that run ends",
+            }, sort_keys=True)) from busy
         return json.dumps({"decision": "approved", **asked})
 
 

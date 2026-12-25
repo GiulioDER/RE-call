@@ -42,11 +42,10 @@ from recall.index_graph import (
 from recall.store import (
     EdgeCandidates,
     SupersessionGraph,
-    resolve_supersession_graph,
-    supersession_rows_sql,
 )
-from recall.supersession_hold import HeldSupersession, pg_with_held_claims
-from recall.supersession_records import pg_record_revision, pg_records
+from recall.store_supersession import read_pg_supersession_graph
+from recall.supersession_hold import HeldSupersession
+from recall.supersession_records import pg_pruned_hold_subjects, pg_record_revision
 from recall.support import COVERAGE_EVENT, latest_calibration_event
 from recall.types import Chunk
 
@@ -325,19 +324,10 @@ class GenerationStore(GenerationReader):
             return graph.copy()
 
         def _scan(conn: psycopg.Connection) -> SupersessionGraph:
-            rows = conn.execute(
-                supersession_rows_sql(
-                    self._table,
-                    source_column=self._SOURCE_COL,
-                    scope="c.tenant_id = %s AND c.generation_id = %s",
-                ),
-                (self._tenant, generation_id),
-            ).fetchall()
-            return pg_with_held_claims(
-                conn,
-                resolve_supersession_graph(rows, pg_records(conn, self._tenant, self.record_scope), self._tenant),
-                self._table, source_column=self._SOURCE_COL,
-                scope="tenant_id = %s AND generation_id = %s", params=(self._tenant, generation_id),
+            return read_pg_supersession_graph(
+                conn, tenant=self._tenant, table=self._table, record_scope=self.record_scope,
+                source_column=self._SOURCE_COL, scope="c.tenant_id = %s AND c.generation_id = %s",
+                params=(self._tenant, generation_id),
             )
 
         graph = self._with_retry(_scan)
@@ -396,6 +386,9 @@ class GenerationStore(GenerationReader):
                 resolved.setdefault(identifier, []).append(identifier)
         return resolved
 
+    def pruned_sources_for_erasure(self, identifiers: list[str]) -> dict[str, list[str]]:
+        return self._pruned_sources_for_erasure(identifiers, self._migration_target, quote_table=True)
+
     def _erasure_subject_rows(self, sources: list[str]) -> list[tuple[Any, ...]]:
         """`(source, file, policy_digest)` for `sources` across everything the tenant holds, as
         `sources_for_identifiers` resolves: every generation and the adopted v0.8 table."""
@@ -408,7 +401,12 @@ class GenerationStore(GenerationReader):
                 ).fetchall()
             )
         )
-        return rows + self._legacy_rows_for_identifiers(sources, include_policy_digest=True)
+        archived = self._with_retry(
+            lambda conn: pg_pruned_hold_subjects(
+                conn, self._tenant, self._migration_target, sources, quote_table=True,
+            )
+        )
+        return rows + self._legacy_rows_for_identifiers(sources, include_policy_digest=True) + archived
 
     def record_chunks(self, code_files: Sequence[str] | None = None) -> list[Chunk]:
         """Every chunk of the served generation carrying an audit record or a code anchor (with
@@ -495,7 +493,7 @@ class GenerationStore(GenerationReader):
         GenerationApprovals(self._dsn, self._tenant, actor=approved_by).approve_supersession(claim)
 
     def delete_sources(
-        self, sources: list[str], *, withdraw: bool = False,
+        self, sources: list[str], *, withdraw: bool = False, erase: bool = True,
         erased_texts: list[tuple[str, dict[str, Any]]] | None = None,
     ) -> int:
         """Erase `sources` through `GenerationManager.forget`, which tombstones each one and
@@ -537,7 +535,7 @@ class GenerationStore(GenerationReader):
         )
 
     def delete_sources_across(
-        self, tables: list[str], sources: list[str], *, withdraw: bool = False
+        self, tables: list[str], sources: list[str], *, withdraw: bool = False, erase: bool = False
     ) -> int:
         raise ImmutableGenerationError(
             "erase generation sources through `delete_sources`, which runs GenerationManager.forget"

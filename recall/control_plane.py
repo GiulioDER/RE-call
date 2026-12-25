@@ -1126,7 +1126,7 @@ class ControlPlane:
                     raise KeyError(f"no replay store for active generation {generation!r}")
                 if store.tenant != tenant:
                     raise ValueError("replay store must belong to the outbox tenant")
-                count = store.delete_sources(sources)
+                count = store.delete_sources(sources, erase=True)
             self._complete_event(conn, tenant, event.operation_id, count)
             after_sequence = event.sequence_id
             completed += 1

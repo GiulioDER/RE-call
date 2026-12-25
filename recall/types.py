@@ -548,6 +548,8 @@ class TrustedHit:
     dependencies: tuple[str, ...] = ()
     invalidation: InvalidationReason | None = None
     score_kind: str | None = None
+    #: Request-local triples of authored spelling, claimant key, and retrieved target chunk ID.
+    _held_reference_matches: tuple[tuple[str, str, str], ...] = field(default=(), repr=False, compare=False)
 
 
 @dataclass(frozen=True)

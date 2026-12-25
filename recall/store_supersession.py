@@ -21,7 +21,7 @@ from recall.supersession import (
     resolve_supersession_graph,
     supersession_rows_sql,
 )
-from recall.supersession_hold import pg_with_held_claims
+from recall.supersession_hold import with_held_claims
 from recall.supersession_records import (
     PG_RECORD_REVISION_SQL,
     pg_records,
@@ -31,6 +31,18 @@ from recall.types import Chunk
 _log = get_logger("store")  # the store's own logger name, which tests filter on
 
 _T = TypeVar("_T")
+
+
+def read_pg_supersession_graph(
+    conn: psycopg.Connection, *, tenant: str, table: str, record_scope: str,
+    source_column: str, scope: str, params: tuple[str, ...],
+) -> SupersessionGraph:
+    """Read both claim states in one statement so approval cannot move a claim between scans."""
+    sql = supersession_rows_sql(table, source_column=source_column, scope=scope, include_held=True)
+    rows = conn.execute(sql, params).fetchall()
+    graph = resolve_supersession_graph(rows, pg_records(conn, tenant, record_scope), tenant)
+    held_rows = ((row[0], row[3], targets) for row in rows for targets in row[6] or ())
+    return with_held_claims(graph, held_rows)
 
 
 class SupersessionMixin:
@@ -101,8 +113,8 @@ class SupersessionMixin:
         The transactionally incremented revision also sees metadata updates that commit out of
         timestamp order, and record-only withdrawals that change no chunk row.
 
-        Fingerprint and scan share ONE connection, so they cannot straddle a concurrent write and
-        cache a result under a fingerprint that never described it.
+        The fingerprint is read before a scan, so a concurrent write can make the next call
+        rescan. Effective and held claims share one statement snapshot.
         """
 
         edges, unresolved, _dates = self.supersession_all()  # already copies
@@ -181,18 +193,12 @@ class SupersessionMixin:
             if cached is not None and cached[0] == fingerprint:
                 graph: SupersessionGraph = cached[1]
                 return graph
-            rows = conn.execute(
-                supersession_rows_sql(self._table, source_column="source", scope="c.tenant_id = %s"),
-                (self._tenant,),
-            ).fetchall()
+            graph = read_pg_supersession_graph(
+                conn, tenant=self._tenant, table=self._table, record_scope=self.record_scope,
+                source_column="source", scope="c.tenant_id = %s", params=(self._tenant,),
+            )
             self._supersession_scans += 1
             METRICS.increment("recall_supersession_scans_total")
-            graph = resolve_supersession_graph(
-                rows, pg_records(conn, self._tenant, self.record_scope), self._tenant
-            )
-            graph = pg_with_held_claims(
-                conn, graph, self._table, source_column="source", scope="tenant_id = %s", params=(self._tenant,)
-            )
             self._supersession_cache = (fingerprint, graph)
             return graph
 

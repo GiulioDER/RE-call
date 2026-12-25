@@ -12,11 +12,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+from psycopg import OperationalError
 
 import recall.application.generation_promotion as generation_promotion
 from recall.embeddings import HashingEmbedder
 from recall.generations import NoActiveGeneration, UnsafePromotion
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+from recall.supersession_hold import HeldSupersession
 from recall_mcp import desktop_ingest
 
 STORE = SimpleNamespace(tenant="team", _dsn="unused")
@@ -155,3 +158,54 @@ def test_refused_promotion_leaves_the_build_ready_and_says_why(monkeypatch, tmp_
         "validate gen-new",
         "abandon gen-old: superseded by a later desktop upload",
     ]
+
+
+def test_held_diagnostics_failure_does_not_block_activation(monkeypatch, tmp_path) -> None:
+    """See `red_proofs.toml#desktop-ingest-held-diagnostics-block-activation`."""
+    def unreadable_catalog() -> list[Any]:
+        raise OperationalError("held catalog read failed")
+
+    def promote(manager: _Manager, generation_id: str, _embedder: Any) -> None:
+        manager.events.append(f"promote {generation_id}")
+
+    manager = _Manager()
+    monkeypatch.setattr(manager, "held_supersessions", unreadable_catalog)
+    monkeypatch.setattr(generation_promotion, "promote", promote)
+
+    outcome = _ingest(monkeypatch, _job(tmp_path), manager)
+
+    assert "promote gen-new" in manager.events, outcome
+    assert outcome.startswith("Built and activated generation gen-new")
+    assert "diagnostics unavailable" in outcome.lower()
+
+
+@pytest.mark.parametrize(
+    ("promotion_refused", "receipt_status"),
+    [
+        pytest.param(False, "Built and activated generation gen-new", id="activated"),
+        pytest.param(True, "built and validated but not live", id="activation-refused"),
+    ],
+)
+def test_held_receipt_excludes_released_builds(
+    monkeypatch, tmp_path, promotion_refused: bool, receipt_status: str,
+) -> None:
+    manager = _Manager()
+    retained = HeldSupersession("retained.md", "retained.md", ("target.md",))
+    superseded = HeldSupersession("superseded.md", "superseded.md", ("target.md",))
+
+    def held_supersessions() -> list[HeldSupersession]:
+        if any(event.startswith("abandon gen-old:") for event in manager.events):
+            return [retained]
+        return [retained, superseded]
+
+    def promote(*_args: Any, **_kwargs: Any) -> None:
+        if promotion_refused:
+            raise UnsafePromotion("the compiled graph did not build")
+
+    monkeypatch.setattr(manager, "held_supersessions", held_supersessions)
+    monkeypatch.setattr(generation_promotion, "promote", promote)
+
+    outcome = _ingest(monkeypatch, _job(tmp_path), manager)
+
+    assert receipt_status in outcome
+    assert " 1 source(s) declare supersedes and wait for a person's approval" in outcome

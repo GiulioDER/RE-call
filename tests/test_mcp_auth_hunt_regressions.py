@@ -11,21 +11,35 @@ assertion, then green on the fix) are recorded in the pull request that adds thi
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import secrets
 import threading
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
+import anyio
+import httpx2
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver import server as sdk_server
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
+from mcp.shared.memory import create_client_server_memory_streams
+from mcp.types import ElicitResult, Implementation
 
 import recall_mcp.server as server
 from recall.profiles import RetrievalOverloaded
 from recall.retrieval_plan import RetrievalPlan, RetrievalPlanResolver
 from recall.security_policy import SourceRule, SourceSecurityPolicy
+from recall.supersession_hold import HeldSupersession
 from recall.types import Chunk
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE, AuthConfigError
 from recall_mcp.indexing import IndexPreflightError
@@ -859,6 +873,144 @@ def test_mcp_client_owner_control_reads_the_same_query_scope(tmp_path, monkeypat
         assert "private-4" in ids
     finally:
         store.close()
+
+
+@pytest.fixture
+def _approval_server(monkeypatch):
+    excerpt = "Sample note."
+    content_hash = hashlib.sha256(excerpt.encode("utf-8")).hexdigest()
+    claim = HeldSupersession("mem/new.md", "new.md", ("mem/old.md",), revision=content_hash)
+    store = SimpleNamespace(
+        tenant="approval-fixture",
+        held_supersessions=lambda: [claim],
+        texts_for_sources=Mock(return_value=[(excerpt, {"content_hash": content_hash})]),
+        approve_supersession=Mock(),
+    )
+
+    def build(settings):
+        registry = SimpleNamespace(get=Mock(return_value=store)) if settings.transport != "stdio" else None
+        state = {"embedder": None, "store": store, "stores": registry, "settings": settings}
+
+        @asynccontextmanager
+        async def lifespan(_server):
+            yield state
+
+        monkeypatch.setattr(server, "_make_lifespan", lambda *_args: lifespan)
+        return build_server(settings), registry
+
+    return build, claim, store
+
+
+def test_http_supersession_approval_requires_operator_cli(tmp_path, monkeypatch, _approval_server):
+    """See `red_proofs.toml#supersession-approval-dialog-allows-http`."""
+    build, claim, store = _approval_server
+    token = secrets.token_urlsafe(24)
+    token_file = tmp_path / "approval-principals.json"
+    token_file.write_text(json.dumps({"principals": [{
+        "name": "fixture-http-delegate", "token": token, "tenant": store.tenant,
+        "scopes": [SCOPE_READ, SCOPE_WRITE],
+    }]}), encoding="utf-8")
+    token_file.chmod(0o600)
+    mcp_server, registry = build(Settings.from_env({
+        "RECALL_ENV": "development",
+        "RECALL_TRANSPORT": "streamable-http",
+        "RECALL_AUTH_MODE": "static",
+        "RECALL_AUTH_TOKENS_FILE": str(token_file),
+        "RECALL_AUTH_ISSUER_URL": "http://127.0.0.1",
+        "RECALL_AUTH_RESOURCE_URL": "http://127.0.0.1",
+    }))
+    decline = AsyncMock(return_value=ElicitResult(action="decline"))
+    monkeypatch.setattr(Context, "elicit", decline)
+    app = mcp_server.streamable_http_app(
+        stateless_http=False,
+        transport_security=TransportSecuritySettings(allowed_hosts=["127.0.0.1"]),
+    )
+
+    async def call():
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app),
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client,
+            streamable_http_client("http://127.0.0.1/mcp", http_client=client) as (read, write),
+            ClientSession(read, write, read_timeout_seconds=10, elicitation_callback=decline) as session,
+        ):
+            await session.initialize()
+            return await session.call_tool("recall_approve_supersession", {"source": claim.source})
+
+    result = asyncio.run(call())
+    assert not result.is_error, result.content
+    registry.get.assert_called_once_with(store.tenant)
+    decline.assert_not_awaited()
+    receipt = json.loads(result.content[0].text)
+    assert receipt["decision"] == "not_asked"
+    assert receipt["person_runs"].split()[:2] == ["recall", "supersession"]
+    store.texts_for_sources.assert_not_called()
+    store.approve_supersession.assert_not_called()
+
+
+def test_stdio_owner_is_shown_supersession_approval_dialog(monkeypatch, _approval_server):
+    """See `red_proofs.toml#supersession-approval-dialog-refuses-stdio`."""
+    build, claim, store = _approval_server
+    mcp_server, _registry = build(Settings.from_env({"RECALL_TRANSPORT": "stdio"}))
+    decline = AsyncMock(return_value=ElicitResult(action="decline"))
+
+    async def call():
+        async with create_client_server_memory_streams() as (client_streams, server_streams):
+            @asynccontextmanager
+            async def stdio():
+                yield server_streams
+
+            monkeypatch.setattr(sdk_server, "stdio_server", stdio)
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(mcp_server.run_stdio_async)
+                async with ClientSession(
+                    *client_streams, read_timeout_seconds=10, elicitation_callback=decline,
+                    client_info=Implementation(name="fixture-local-owner", version="1"),
+                ) as session:
+                    await session.initialize()
+                    result = await session.call_tool("recall_approve_supersession", {"source": claim.source})
+                tasks.cancel_scope.cancel()
+                return result
+
+    result = asyncio.run(call())
+    assert not result.is_error, result.content
+    decline.assert_awaited_once()
+    assert "Sample note." in decline.await_args.args[1].message
+    assert json.loads(result.content[0].text)["decision"] == "not_approved"
+    store.approve_supersession.assert_not_called()
+
+
+def test_operator_cli_handoff_includes_the_legacy_store(monkeypatch, _approval_server):
+    """See `red_proofs.toml#supersession-approval-operator-context-omitted`."""
+    build, claim, store = _approval_server
+    store.table = "approval_fixture_chunks"
+    mcp_server, _registry = build(Settings.from_env({"RECALL_TRANSPORT": "stdio"}))
+
+    async def call():
+        async with create_client_server_memory_streams() as (client_streams, server_streams):
+            @asynccontextmanager
+            async def stdio():
+                yield server_streams
+
+            monkeypatch.setattr(sdk_server, "stdio_server", stdio)
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(mcp_server.run_stdio_async)
+                async with ClientSession(*client_streams, read_timeout_seconds=10) as session:
+                    await session.initialize()
+                    result = await session.call_tool("recall_approve_supersession", {"source": claim.source})
+                tasks.cancel_scope.cancel()
+                return result
+
+    result = asyncio.run(call())
+    assert not result.is_error, result.content
+    receipt = json.loads(result.content[0].text)
+    assert receipt["decision"] == "not_asked"
+    assert receipt["person_runs"] == "recall supersession list"
+    store.texts_for_sources.assert_not_called()
+    store.approve_supersession.assert_not_called()
+    assert receipt.get("operator_context") == {"tenant": "approval-fixture", "table": "approval_fixture_chunks"}
 
 
 def test_policy_stale_report_uses_only_named_lite_rows(tmp_path, monkeypatch):
