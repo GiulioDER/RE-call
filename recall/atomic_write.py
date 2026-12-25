@@ -20,6 +20,7 @@ to give callers no text-mode door to walk through.
 """
 from __future__ import annotations
 
+import ctypes
 import errno
 import hashlib
 import os
@@ -42,8 +43,9 @@ def atomic_write_bytes(
     Existing files with multiple hard links are refused. An existing file keeps its owner, group
     and mode, and on Linux its ACL and the other extended attributes this process can list; the
     write is refused if one of them cannot be kept. With ``private=True``, retain the staging
-    file's owner and permissions for credentials. With ``require_directory_sync=True``, a
-    parent-directory sync error after replacement propagates to the caller.
+    file's owner and permissions for credentials. On Windows an existing file keeps its access list
+    either way. With ``require_directory_sync=True``, a parent-directory sync error after
+    replacement propagates to the caller.
 
     `Path.write_bytes` opens the target with mode ``'wb'``, which truncates it to zero bytes at
     open — before a single byte of new content is written. A crash / disk-full / I/O error in that
@@ -61,7 +63,7 @@ def atomic_write_bytes(
     # leaves a regular file shadowing the memo, which then silently diverges from the file the
     # user is actually editing. Vaults that link notes in from another tree are common enough.
     path = Path(os.path.realpath(path))
-    with _staged_bytes(path, data) as tmp_name:
+    with _staged_bytes(path, data, replacing=True) as tmp_name:
         try:
             existing = path.stat()
         except FileNotFoundError:
@@ -109,6 +111,7 @@ def atomic_publish_bytes(path: Path, data: bytes) -> None:
     ) as stage_dir:
         staged = Path(stage_dir) / "output"
         with staged.open("wb") as handle:
+            _keep_access_list(target, staged)
             handle.write(data)
             handle.flush()
             _preserve_output_metadata(target, staged, handle.fileno())
@@ -201,8 +204,49 @@ def _copy_output_xattrs(source: Path | int, staged: str | int) -> None:
             os.setxattr(staged, name, value)
 
 
+def _keep_access_list(target: Path, staged: str | Path) -> None:
+    """Give an empty stage the Windows access list of the file it will replace."""
+    if sys.platform != "win32":
+        return
+    api = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    dacl_information = 4
+
+    def read(path: str | Path) -> bytes | None:
+        # A self-relative descriptor holding one ACL: a 20 byte header and at most 65,535 bytes.
+        descriptor, used = ctypes.create_string_buffer(20 + 0xFFFF), ctypes.c_ulong()
+        if api.GetFileSecurityW(
+            str(path), dacl_information, descriptor, len(descriptor), ctypes.byref(used)
+        ):
+            return descriptor.raw[: used.value]
+        code = ctypes.get_last_error()
+        # The target is new, or its file system keeps no access lists (WSL's share answers 1).
+        if code in (1, 2, 50):
+            return None
+        raise ctypes.WinError(code, f"cannot read the access list of {target}")
+
+    access_list = read(target)
+    # Setting a list needs a right that a shared folder can withhold, so set only a different one.
+    if access_list is None or access_list == read(staged):
+        return
+    # A list that withholds deletion also stops the replacement, and on the stage the cleanup.
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    delete, share_all, open_existing = 0x00010000, 7, 3
+    handle = kernel.CreateFileW(str(target), delete, share_all, None, open_existing, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error(), f"{target} cannot be replaced")
+    kernel.CloseHandle(ctypes.c_void_p(handle))
+    descriptor = bytearray(access_list)
+    control = int.from_bytes(descriptor[2:4], "little")
+    if control & 0x0400:
+        # Windows stores SE_DACL_AUTO_INHERITED only when SE_DACL_AUTO_INHERIT_REQ is set too.
+        descriptor[2:4] = (control | 0x0100).to_bytes(2, "little")
+    if not api.SetFileSecurityW(str(staged), dacl_information, bytes(descriptor)):
+        raise ctypes.WinError(ctypes.get_last_error(), f"cannot keep the access list of {target}")
+
+
 @contextmanager
-def _staged_bytes(path: Path, data: bytes) -> Iterator[str]:
+def _staged_bytes(path: Path, data: bytes, *, replacing: bool = False) -> Iterator[str]:
     prefix = ".1" if path.name.startswith(".0") else ".0"
     tmp_fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=prefix, suffix=".tmp")
     try:
@@ -216,6 +260,8 @@ def _staged_bytes(path: Path, data: bytes) -> Iterator[str]:
             os.close(tmp_fd)
             raise
         with handle as fh:
+            if replacing:
+                _keep_access_list(path, tmp_name)
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
