@@ -1,6 +1,6 @@
 # Approval of agent-written supersession
 
-A `supersedes:` declaration that arrives through the MCP tools `recall_ingest` or `recall_index` is stored and has no effect until a person approves it. Until then both memories are served, and the answer names the pair.
+A `supersedes:` declaration that arrives through the MCP tools `recall_ingest` or `recall_index` is stored and held for a person's approval, within the limits in [the security model](../SECURITY_MODEL.md). Until then both memories are served, and the answer names the pair.
 
 ## Reach it
 
@@ -22,9 +22,9 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 
 ## Gotchas
 
-- A note written straight into the memory folder is not held when the folder refresh or `recall index` picks it up. That is the documented limit, and one test records it (`docs/SECURITY_MODEL.md`).
-- The first `recall_index` of a folder of your own notes holds every declaration in it. Approve them with `recall supersession approve --all`, or index the folder with `recall index`. In a terminal, `recall supersession approve --all` displays the batch and asks you to confirm those exact revisions. Pass source names to `approve` without `--revision` to review only those declarations in the terminal.
+- A note written straight into the memory folder is not held when the folder refresh or `recall index` first picks it up. That is the documented limit, and one test records it (`docs/SECURITY_MODEL.md`).
+- The first `recall_index` of a folder of your own notes holds every declaration in it. In a terminal, `recall supersession approve --all` displays the batch and asks you to confirm those exact revisions. Pass source names to `approve` without `--revision` to review only those declarations in the terminal. Running `recall index` later leaves an existing hold in place while the note keeps its path and its declaration.
 - Declarations indexed before this feature stay in effect.
 - If a declaration changes after review, approval of that revision is refused. List the declarations again and review the new revision.
-- A "no" in the dialog leaves the declaration held. Remove the line, or forget the note, to stop it being listed.
+- A "no" in the dialog leaves the declaration held. Remove the line, or delete the file and forget the note, to stop it being listed. If you forget the note but leave the file in its folder, a later `recall index` or folder refresh can put the declaration into effect ([the security model](../SECURITY_MODEL.md) says when).
 - An uploaded memo whose write-time proposal a person accepts (`recall_decide_supersession`) gets its `supersedes:` line written, and that line is then held like any other upload's: approve it too.

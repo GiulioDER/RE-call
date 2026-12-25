@@ -851,7 +851,7 @@ Check whether one exact source is remembered, erased or unknown without returnin
 <a id="supersession-approval"></a>
 ## Approval of agent-written supersession
 
-A supersedes declaration written through recall_ingest or recall_index has no effect until a person approves it.
+A supersedes declaration written through recall_ingest or recall_index is held for a person's approval, within the limits in docs/SECURITY_MODEL.md.
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall supersession`, `recall_approve_supersession`

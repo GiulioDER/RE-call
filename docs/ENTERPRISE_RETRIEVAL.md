@@ -321,6 +321,9 @@ against `chunks_g2026_08`.
 
 ### 4 and 5. Build, then mark ready with measured counts
 
+If this tenant relies on supersession holds or approvals, read the warning in step 10 before you
+build: a shadow built at this step does not get the active table's holds or approvals.
+
 ```console
 recall-enterprise mark-ready g2026_08 --chunks 1000000 --sources 120000
 ```
@@ -453,6 +456,14 @@ against the source corpus before resuming the migration.
 
 ### 10. Cutover, then verify
 
+⚠️ **Cutover does not compare or carry supersession holds and approvals.** Step 4 fills the shadow
+before step 6 attaches it, so that run does not see the active table's holds. If it used
+`recall index`, a folder note's `supersedes:` line is in effect in the shadow even when the active
+table holds it for a person's approval. A declaration approved in the active table can be on hold
+again, and what a forgotten or pruned note had retired can differ too. Neither `parity` nor
+`readiness` reports any of this. If this tenant relies on holds or approvals, read the cutover entry
+in [SECURITY_MODEL.md](SECURITY_MODEL.md) first.
+
 ```console
 recall-enterprise cutover acme
 recall-enterprise status --tenant acme      # confirm the swap
@@ -513,6 +524,11 @@ generation that was serving seconds ago.
 recall-enterprise set-route acme g2026_07 --shadow-generation g2026_08
 recall-enterprise status --tenant acme      # expect active=g2026_07 shadow=g2026_08
 ```
+
+⚠️ **A rollback may not bring back the holds and approvals from before the cutover.** `set-route`
+does not compare them either. An approval given since the cutover changed only the promoted
+generation, and an index run that wrote both generations since then gave the old one the promoted
+one's holds and approvals, for the sources it wrote.
 
 The serving path independently refuses a retired or failed generation, per request, so a retired
 table cannot be reached even if a route still names it. This works only before step 11.

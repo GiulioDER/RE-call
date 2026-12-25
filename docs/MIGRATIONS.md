@@ -97,8 +97,8 @@ disposable test/evaluation stores; it delegates to this same migrator. Productio
 The first migration adopts a v0.8 table in place: existing rows stay in the same table, are assigned
 to tenant `default`, and retain their text, metadata, vectors, and timestamps. The legacy table is
 not renamed or converted into a generation table. Migration 0008 records its tenants as
-`legacy_unverified` evidence, but never copies or activates those rows. Migrations 0008 through
-0011 are database-global and are recorded once under the `__global__` ledger target. Apply them
+`legacy_unverified` evidence, but never copies or activates those rows. Every migration from 0008
+on is database-global and is recorded once under the `__global__` ledger target. Apply them
 through the default `chunks` target before provisioning custom evaluation tables.
 
 ## The second ledger: `recall_schema_versions`
@@ -108,16 +108,16 @@ enterprise control plane has both.
 
 | | `recall_schema_migrations` | `recall_schema_versions` |
 |---|---|---|
-| SQL | `recall/migrations/sql/0001…0011` | `recall/sql/001_enterprise_control_plane.sql` |
+| SQL | `recall/migrations/sql/*.sql` | `recall/sql/001_enterprise_control_plane.sql` |
 | Applied by | `recall schema apply` (`RECALL_MIGRATION_DSN`) | `recall-enterprise migrate` (`RECALL_MIGRATION_DSN`) |
 | Scope | per target table, plus a `__global__` bucket | database-global |
 | Checksums | committed in `recall/migrations/checksums.json` | computed from the shipped file |
 | Verified at startup | `check_schema` | `ControlPlane.ledger_state`, through readiness |
 
 They stay separate for three reasons. Merging is a one-way door: both sets are checksum-immutable
-by design, so renumbering the control-plane SQL into the `0001…0011` sequence changes what every
-already-migrated database must agree with, with `MigrationChecksumMismatch` waiting at the end of
-it. They have different lifecycles: the control-plane tables must exist before any generation
+by design, so renumbering the control-plane SQL into the first ledger's numbered sequence changes
+what every already-migrated database must agree with, with `MigrationChecksumMismatch` waiting at
+the end of it. They have different lifecycles: the control-plane tables must exist before any generation
 does, while generation chunk tables are created per generation by `recall-enterprise
 create-generation`, which is exactly why the first ledger is scoped per target table. And the
 enterprise deployment is opt in (`RECALL_ENTERPRISE_CONTROL_PLANE` defaults off), so merging would
