@@ -14,6 +14,28 @@ from recall.object_readers import (
 )
 
 
+def _extracted_view(entry: ManifestObjectV1, verified: VerifiedObject, path: Path) -> VerifiedObject:
+    """The extracted text of `verified`, or an error naming the object and why it was refused.
+
+    An extraction refusal is written for the user, so its reason is kept. Any other error comes from
+    a parser and may quote the document, so only its type is.
+    """
+    try:
+        extracted = extract_document(path, verified.data)
+    except DocumentExtractionError as exc:
+        raise DocumentExtractionError(f"could not extract {entry.uri}: {exc}") from exc
+    except Exception as exc:  # BROAD-CATCH: error-translation
+        raise ManifestVerificationError(
+            f"could not extract {entry.uri}: {type(exc).__name__}"
+        ) from exc
+    return VerifiedObject(
+        entry,
+        extracted.text.encode("utf-8"),
+        {**verified.metadata, **extracted.metadata},
+        extracted.blocks,
+    )
+
+
 class ExtractingLocalObjectReader(LocalObjectReader):
     """Verify original bytes, then expose a UTF 8 extracted view to generation building."""
 
@@ -26,20 +48,7 @@ class ExtractingLocalObjectReader(LocalObjectReader):
 
     def _extract(self, entry: ManifestObjectV1, verified: VerifiedObject) -> VerifiedObject:
         path = extraction_path_for(self._resolve(entry), entry.media_type)
-        try:
-            extracted = extract_document(path, verified.data)
-        except DocumentExtractionError:
-            raise
-        except Exception as exc:  # BROAD-CATCH: error-translation
-            raise ManifestVerificationError(
-                f"could not extract {entry.uri}: {type(exc).__name__}"
-            ) from exc
-        return VerifiedObject(
-            entry,
-            extracted.text.encode("utf-8"),
-            {**verified.metadata, **extracted.metadata},
-            extracted.blocks,
-        )
+        return _extracted_view(entry, verified, path)
 
     def verify(self, manifest: IndexManifestV1) -> tuple[VerifiedObject, ...]:
         return tuple(LocalObjectReader.fetch(self, entry) for entry in manifest.objects)
@@ -60,20 +69,7 @@ class ExtractingS3ObjectReader:
 
     def _extract(self, entry: ManifestObjectV1, verified: VerifiedObject) -> VerifiedObject:
         name = extraction_path_for(Path(unquote(urlsplit(entry.uri).path)).name, entry.media_type)
-        try:
-            extracted = extract_document(Path(name), verified.data)
-        except Exception as exc:  # BROAD-CATCH: fail-closed
-            if isinstance(exc, ManifestVerificationError):
-                raise
-            raise ManifestVerificationError(
-                f"could not extract {entry.uri}: {type(exc).__name__}"
-            ) from exc
-        return VerifiedObject(
-            entry,
-            extracted.text.encode("utf-8"),
-            {**verified.metadata, **extracted.metadata},
-            extracted.blocks,
-        )
+        return _extracted_view(entry, verified, Path(name))
 
     def verify(self, manifest: IndexManifestV1) -> tuple[VerifiedObject, ...]:
         return tuple(self._base.fetch(entry) for entry in manifest.objects)

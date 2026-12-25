@@ -15772,6 +15772,32 @@ expect = "did-not-raise"
 recorded = "2026-12-12"
 
 [[proof]]
+id = "manifest-extraction-error-quotes-parser"
+label = "an unexpected extraction error reports the parser's own text"
+target = "recall/manifest_readers.py"
+symbol = "_extracted_view"
+find = "{type(exc).__name__}"
+replace = "{exc}"
+tests = [
+    "tests/test_reader_for_manifest.py::test_an_unexpected_extraction_error_is_named_by_type_only[s3]",
+    "tests/test_reader_for_manifest.py::test_an_unexpected_extraction_error_is_named_by_type_only[file]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "manifest-extraction-refusal-drops-reason"
+label = "a refused document is reported by the error type, without the reason"
+target = "recall/manifest_readers.py"
+symbol = "_extracted_view"
+find = "{exc}"
+replace = "{type(exc).__name__}"
+tests = [
+    "tests/test_reader_for_manifest.py::test_a_refused_document_is_named_with_the_reason[s3]",
+    "tests/test_reader_for_manifest.py::test_a_refused_document_is_named_with_the_reason[file]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "manifest-publication-no-stage-alias"
 label = "a new manifest is briefly visible with a second link to its private stage"
 target = "recall/atomic_write.py"
