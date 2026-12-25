@@ -8,8 +8,11 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import psycopg
 
 from recall.frontmatter import SUPERSEDES_HELD_KEY
+from recall.index_lock import single_writer
 from recall.supersession_hold import HeldSupersession, SupersessionStanding, held_claims, pg_approve, standing_of
-from recall.supersession_records import erasure_subjects, pg_records, records_matching
+from recall.supersession_records import (
+    erasure_subjects, pg_pruned_hold_scope_sql, pg_pruned_hold_subjects, pg_records, records_matching, sources_matching,
+)
 from recall.types import IMAGE_RECORD_TYPE
 
 _T = TypeVar("_T")
@@ -68,6 +71,21 @@ class SourceCatalogMixin:
         records = self._with_retry(lambda conn: pg_records(conn, self._tenant, self.record_scope))
         return records_matching(records, identifiers)
 
+    def pruned_sources_for_erasure(self, identifiers: list[str]) -> dict[str, list[str]]:
+        return self._pruned_sources_for_erasure(identifiers, self.record_scope)
+
+    def _pruned_sources_for_erasure(
+        self, identifiers: list[str], scope: str, *, quote_table: bool = False,
+    ) -> dict[str, list[str]]:
+        if not identifiers:
+            return {}
+        subjects = self._with_retry(
+            lambda conn: pg_pruned_hold_subjects(
+                conn, self._tenant, scope, identifiers, allow_file=True, quote_table=quote_table,
+            )
+        )
+        return sources_matching(((source, file) for source, file, _digest in subjects), identifiers)
+
     def erasure_subjects(self, sources: list[str], *, recorded: bool = False) -> dict[str, set[str]]:
         """`{source: {name, ...}}`: every name a source security policy decides `sources` by
         (`recall.supersession_records.erasure_subjects` states the rule).
@@ -89,15 +107,15 @@ class SourceCatalogMixin:
 
     def _erasure_subject_rows(self, sources: list[str]) -> list[tuple[Any, ...]]:
         """`(source, file, policy_digest)` for every row of `sources` in this tenant."""
-        return list(
-            self._with_retry(
-                lambda conn: conn.execute(
-                    f"SELECT DISTINCT source, metadata->>'file', metadata->>'security_policy_digest' "
-                    f"FROM {self._table} WHERE tenant_id = %s AND source = ANY(%s)",
-                    (self._tenant, sources),
-                ).fetchall()
-            )
-        )
+        def _op(conn: psycopg.Connection) -> list[tuple[Any, ...]]:
+            rows = conn.execute(
+                f"SELECT DISTINCT source, metadata->>'file', metadata->>'security_policy_digest' "
+                f"FROM {self._table} WHERE tenant_id = %s AND source = ANY(%s)",
+                (self._tenant, sources),
+            ).fetchall()
+            return rows + pg_pruned_hold_subjects(conn, self._tenant, self.record_scope, sources)
+
+        return self._with_retry(_op)
 
     def served_sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
         """`sources_for_identifiers`: every row of this table is served, so the erasure resolver
@@ -210,13 +228,19 @@ class SourceCatalogMixin:
         scope, scope_args = self._row_scope_args()
 
         def _op(conn: psycopg.Connection) -> dict[str, SupersessionStanding]:
-            rows = conn.execute(
-                f"SELECT {self._SOURCE_COL}, metadata FROM {self._table} "
-                f"WHERE tenant_id = %s{scope} AND {self._SOURCE_COL} = ANY(%s)",
-                (self._tenant, *scope_args, list(sources)),
+            candidates = conn.execute(
+                f"WITH live AS (SELECT {self._SOURCE_COL} AS source, metadata FROM {self._table} "
+                f"WHERE tenant_id = %s{scope} AND {self._SOURCE_COL} = ANY(%s)) "
+                "SELECT source, metadata, NULL::text[] FROM live UNION ALL "
+                "SELECT h.source, NULL::jsonb, h.targets FROM recall_pruned_supersession_holds AS h "
+                f"WHERE h.tenant_id = %s AND h.scope = {pg_pruned_hold_scope_sql()} AND h.source = ANY(%s) "
+                "AND NOT EXISTS (SELECT 1 FROM live WHERE live.source = h.source)",
+                (self._tenant, *scope_args, list(sources), self._tenant, self.record_scope, list(sources)),
             ).fetchall()
+            rows = [(source, metadata) for source, metadata, _targets in candidates if metadata is not None]
+            pruned = [(source, targets) for source, _metadata, targets in candidates if targets]
             absent = sorted(set(sources) - {str(source) for source, _metadata in rows})
-            return standing_of(rows, pg_records(conn, self._tenant, self.record_scope, absent))
+            return standing_of(rows, pg_records(conn, self._tenant, self.record_scope, absent), pruned)
 
         return self._with_retry(_op)
 
@@ -241,7 +265,8 @@ class SourceCatalogMixin:
                     source_column=self._SOURCE_COL, approved_by=approved_by,
                 )
 
-        self._with_retry(_op)
+        with single_writer(self):
+            self._with_retry(_op)
 
     def source_raw_hashes(self) -> dict[str, str]:
         """Raw content hashes by source, independent of embedding profile or context mode."""

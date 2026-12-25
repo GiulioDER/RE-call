@@ -486,6 +486,12 @@ class LiteStore(
                 preserved = {cid: first for cid, first, _, _ in rows}
                 replaced = [(text, json.loads(metadata)) for _, _, text, metadata in rows]
                 self._conn.execute("DELETE FROM chunks WHERE source IN (SELECT value FROM json_each(?))", (wanted,))
+                empty_sources = sorted(set(sources) - {chunk.source for chunk in chunks})
+                if empty_sources:
+                    self._conn.execute(
+                        "DELETE FROM pruned_supersession_holds WHERE source IN (SELECT value FROM json_each(?))",
+                        (json.dumps(empty_sources),),
+                    )
             # Rows of another root carry ids of another absolute path, so their first writes are kept
             # by root-relative file and ordinal. An ordinal they lacked is new text and keeps now(), as it
             # does when the same root re-indexes the file.
@@ -967,6 +973,13 @@ class LiteStore(
         return cached[1].copy()
 
     # ------------------------------------------------------------------ semantic graph
+
+    def _rebuild_semantic_graph_in_write(self, fingerprint: str) -> None:
+        """Store the graph of the updated chunks in the caller's write transaction."""
+        from recall.lite.graph import build_graph, write_graph
+
+        graph = build_graph(list(self.iter_chunks()), tenant=self._tenant, corpus_fingerprint=fingerprint)
+        write_graph(self._conn, graph, self.corpus_revision())
 
     def rebuild_semantic_graph(self) -> SemanticGraphProjection:
         """Build the semantic graph (`recall.lite.graph`) from the chunks and store it, unless the

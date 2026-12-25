@@ -17,7 +17,7 @@ from recall.evidence import (
 )
 from recall.frontmatter import INDEXED_VIA_KEY
 from recall.rule_scope import RULE_SCOPE_KEY
-from recall.supersession import reference_stem_key
+from recall.supersession import reference_path_key, reference_stem_key
 from recall.supersession_hold import held_targets
 from recall.types import EvidenceCard, TrustedHit, TrustedResult
 from recall.application.models import (
@@ -30,12 +30,11 @@ from recall.application.models import (
 )
 
 
-#: How many unapproved supersession claims an answer lists; `recall supersession list` has them all.
+#: How many unapproved supersession claims an answer lists.
 HELD_LISTED = 10
 HELD_SUPERSESSION_NOTE = (
     " NOTE: a memory here claims to replace another and no person has approved it, so both are "
-    "served. See `held_supersessions`, tell the user, and let them decide with "
-    "`recall_approve_supersession` or `recall supersession approve`."
+    "served. See `held_supersessions` and ask the user to review the claim."
 )
 
 
@@ -49,13 +48,27 @@ def _held_supersessions(hits: Sequence[TrustedHit]) -> list[HeldSupersessionMode
         (claimant, hit.provenance.file or hit.chunk.source)
         for hit in hits for claimant in hit.validity.held_superseded_by
     ]
-    named = {(claimant, reference_stem_key(older)) for claimant, older in pairs}
+    named_hits = {
+        (claimant, hit.chunk.id)
+        for hit in hits for claimant in hit.validity.held_superseded_by
+    }
+    named: dict[tuple[str, str], set[str]] = {}
+    for claimant, older in pairs:
+        named.setdefault((claimant, reference_stem_key(older)), set()).add(older)
     for hit in hits:
         claimant = hit.provenance.file or hit.chunk.source
-        pairs += [
-            (claimant, target) for target in held_targets(hit.chunk.metadata)
-            if (claimant, reference_stem_key(target)) not in named
-        ]
+        resolved_aliases = {
+            reference for reference, claimant_key, target_id in hit._held_reference_matches
+            if (claimant_key, target_id) in named_hits
+        }
+        for target in held_targets(hit.chunk.metadata):
+            path = reference_path_key(target)
+            matching = [
+                older for older in named.get((claimant, reference_stem_key(target)), ())
+                if "/" not in path or reference_path_key(older) == path
+            ]
+            if len(matching) != 1 and target not in resolved_aliases:
+                pairs.append((claimant, target))
     return [
         HeldSupersessionModel(source=claimant, supersedes=older)
         for claimant, older in list(dict.fromkeys(pairs))[:HELD_LISTED]

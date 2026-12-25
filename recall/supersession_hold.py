@@ -22,8 +22,10 @@ A file written straight into an indexed folder is therefore outside the hold: th
 # ruff: noqa: S608
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any, NamedTuple
 from uuid import uuid4
 
@@ -36,6 +38,7 @@ from recall.supersession import (
     chunk_supersedes_targets,
     reference_path_key,
 )
+from recall.supersession_model import SUPERSEDES_APPROVED_AT_KEY, supersession_approval_time
 
 #: The `Indexer(indexed_via=...)` channels an agent writes through.
 HOLDING_CHANNELS = frozenset({"recall_ingest", "recall_index"})
@@ -53,6 +56,7 @@ class SupersessionStanding(NamedTuple):
 
     effective: tuple[str, ...] = ()
     held: tuple[str, ...] = ()
+    approved_at: tuple[tuple[str, datetime], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -101,28 +105,67 @@ def hold_unapproved(metadata: dict[str, Any], standing: SupersessionStanding, *,
         key: target for key, target in declared.items()
         if key not in effective and (hold_new or key in already_held)
     }
-    if not held and not waiting:
-        return
-    _set_targets(metadata, SUPERSEDES, [target for key, target in declared.items() if key not in held])
-    _set_targets(metadata, SUPERSEDES_HELD_KEY, list(held.values()))
+    active = {key: target for key, target in declared.items() if key not in held}
+    if held or waiting:
+        _set_targets(metadata, SUPERSEDES, list(active.values()))
+        _set_targets(metadata, SUPERSEDES_HELD_KEY, list(held.values()))
+    stamps = {reference_path_key(target): when for target, when in standing.approved_at}
+    approved = {
+        target: stamps[key].astimezone(UTC).isoformat(timespec="microseconds")
+        for key, target in active.items() if key in stamps
+    }
+    if approved:
+        metadata[SUPERSEDES_APPROVED_AT_KEY] = approved
+    else:
+        metadata.pop(SUPERSEDES_APPROVED_AT_KEY, None)
 
 
 def standing_of(
-    rows: Iterable[tuple[str, Mapping[str, Any]]], records: Iterable[SupersessionRecord] = ()
+    rows: Iterable[tuple[str, Mapping[str, Any]]], records: Iterable[SupersessionRecord] = (),
+    pruned_holds: Iterable[tuple[str, Sequence[str]]] = (),
 ) -> dict[str, SupersessionStanding]:
-    """`{source: SupersessionStanding}` from ``(source, metadata)`` rows and the records of sources
-    with no row. What a forgotten or pruned memo retired is still retired, so its references are
-    in effect when the memo comes back; a withdrawn memo's are not."""
-    found: dict[str, SupersessionStanding] = {}
+    """Combine live metadata, effective removal records, and pending targets of absent sources."""
+    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))
     for source, metadata in rows:
-        prior = found.get(source, SupersessionStanding())
-        found[source] = SupersessionStanding(
-            (*prior.effective, *chunk_supersedes_targets(metadata)), (*prior.held, *held_targets(metadata))
-        )
+        effective, held = found[source]
+        for target in chunk_supersedes_targets(metadata):
+            when = supersession_approval_time(metadata, target)
+            prior = effective.get(target, when)
+            effective[target] = min(prior, when) if prior is not None and when is not None else None
+        for target in held_targets(metadata):
+            held[target] = None
     for record in records:
         if record.kind == FORGOTTEN_RECORD:
-            found.setdefault(record.source, SupersessionStanding(tuple(claim[0] for claim in record.claims)))
-    return found
+            stamps = dict(record.approved_at)
+            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))
+    for source, targets in pruned_holds:
+        _, held = found[source]
+        for target in targets:
+            held[target] = None
+    return {
+        source: SupersessionStanding(tuple(effective), tuple(held), tuple(
+            (target, when) for target, when in effective.items() if when is not None
+        ))
+        for source, (effective, held) in found.items()
+    }
+
+
+def pruned_hold_rows(
+    rows: Iterable[tuple[str, Mapping[str, Any]]],
+) -> list[tuple[str, str, str, list[str]]]:
+    """Keep the held targets and authorization subjects of each removed source with a hold."""
+    subjects: dict[str, dict[tuple[str, str], set[str]]] = {}
+    for source, metadata in rows:
+        file, digest = metadata.get("file"), metadata.get("security_policy_digest")
+        name = file if isinstance(file, str) and file else source
+        policy = digest if isinstance(digest, str) else ""
+        subjects.setdefault(source, {}).setdefault((name, policy), set()).update(held_targets(metadata))
+    return [
+        (source, file, digest, sorted(targets))
+        for source, source_subjects in subjects.items()
+        if any(source_subjects.values())
+        for (file, digest), targets in source_subjects.items()
+    ]
 
 
 def held_claims(rows: Iterable[tuple[str, Mapping[str, Any]]]) -> list[HeldSupersession]:
@@ -152,12 +195,16 @@ def claims_named(claims: Iterable[HeldSupersession], name: str) -> list[HeldSupe
     return [claim for claim in claims if name in (claim.source, claim.file, claim.file.removesuffix(".md"))]
 
 
-def approve_in(metadata: dict[str, Any], claim: HeldSupersession) -> bool:
+def approve_in(metadata: dict[str, Any], claim: HeldSupersession, approved_at: datetime) -> bool:
     """Move `claim`'s references to `supersedes` in this chunk; False when it holds other text."""
     if metadata.get("content_hash") != claim.revision or held_targets(metadata) != claim.targets:
         return False
-    in_effect = (*chunk_supersedes_targets(metadata), *claim.targets)
-    hold_unapproved(metadata, SupersessionStanding(effective=in_effect), hold_new=False)
+    standing = standing_of([(claim.source, metadata)])[claim.source]
+    effective = {reference_path_key(target) for target in standing.effective}
+    new_stamps = tuple((target, approved_at) for target in claim.targets if reference_path_key(target) not in effective)
+    hold_unapproved(metadata, SupersessionStanding(
+        effective=(*standing.effective, *claim.targets), approved_at=(*standing.approved_at, *new_stamps),
+    ), hold_new=False)
     return True
 
 
@@ -184,21 +231,14 @@ def with_held_claims(graph: SupersessionGraph, rows: Iterable[Sequence[object]])
     return replace(graph, held={older: tuple(sorted(claimants)) for older, claimants in held.items()})
 
 
-def pg_with_held_claims(
-    conn: Any, graph: SupersessionGraph, table: str, *, source_column: str, scope: str, params: Sequence[object]
-) -> SupersessionGraph:
-    """`with_held_claims` over the rows of `table` that `scope` selects."""
-    return with_held_claims(graph, conn.execute(
-        f"SELECT DISTINCT metadata->>'file', {source_column}, metadata->'{SUPERSEDES_HELD_KEY}' "
-        f"FROM {table} WHERE {scope} AND metadata ? '{SUPERSEDES_HELD_KEY}'", tuple(params),
-    ).fetchall())
-
-
 def pg_approve(
     conn: Any, claim: HeldSupersession, *, tenant: str, table: str, id_columns: Sequence[str],
-    source_column: str, approved_by: str,
+    source_column: str, approved_by: str, generation_ids: Sequence[str] | None = None,
+    approved_at: datetime | None = None,
 ) -> list[tuple[Any, ...]]:
-    """Approve `claim` in every row of `table` that holds it, inside the caller's transaction.
+    """Approve `claim` in matching rows of `table`, inside the caller's transaction.
+
+    A generation caller passes only the generation IDs it locked for this update.
 
     Returns the `id_columns` of the rows changed. The record revision moves with it: that is what
     a running server's cached supersession graph is checked against (`PG_RECORD_REVISION_SQL`),
@@ -206,13 +246,21 @@ def pg_approve(
     """
     from psycopg.types.json import Jsonb  # here, so a lite store never loads psycopg for this
 
-    changed: list[tuple[Any, ...]] = []
-    for *ids, metadata in conn.execute(
+    scope = ""
+    params: tuple[object, ...] = (tenant, claim.source)
+    if generation_ids is not None:
+        scope = " AND generation_id = ANY(%s)"
+        params += (list(generation_ids),)
+    rows = conn.execute(
         f"SELECT {', '.join(id_columns)}, metadata FROM {table} WHERE tenant_id = %s "
-        f"AND {source_column} = %s AND metadata ? '{SUPERSEDES_HELD_KEY}' FOR UPDATE",
-        (tenant, claim.source),
-    ).fetchall():
-        if approve_in(metadata, claim):
+        f"AND {source_column} = %s AND metadata ? '{SUPERSEDES_HELD_KEY}'{scope} FOR UPDATE",
+        params,
+    ).fetchall()
+    if approved_at is None:
+        approved_at = conn.execute("SELECT clock_timestamp()").fetchone()[0]
+    changed: list[tuple[Any, ...]] = []
+    for *ids, metadata in rows:
+        if approve_in(metadata, claim, approved_at):
             conn.execute(
                 f"UPDATE {table} SET metadata = %s WHERE tenant_id = %s"
                 + "".join(f" AND {column} = %s" for column in id_columns),
@@ -221,12 +269,15 @@ def pg_approve(
             changed.append(tuple(ids))
     if not changed:
         raise SupersessionNotHeld(claim)
+    revision = conn.execute(_BUMP_REVISION_SQL + " RETURNING revision", (tenant,)).fetchone()
+    assert revision is not None
+    payload = approval_payload(claim, approved_by, table)
+    payload["record_revision"] = int(revision[0])
     conn.execute(
         "INSERT INTO recall_audit_events "
-        "(tenant_id, event_id, event_type, actor, generation_id, source_uri, payload) "
-        "VALUES (%s, %s, %s, %s, NULL, %s, %s)",
+        "(tenant_id, event_id, event_type, actor, generation_id, source_uri, payload, created_at) "
+        "VALUES (%s, %s, %s, %s, NULL, %s, %s, %s)",
         (tenant, f"evt_{uuid4().hex}", APPROVED_EVENT, approved_by, claim.source,
-         Jsonb(approval_payload(claim, approved_by, table))),
+         Jsonb(payload), approved_at),
     )
-    conn.execute(_BUMP_REVISION_SQL, (tenant,))
     return changed

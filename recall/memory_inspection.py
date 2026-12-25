@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -129,6 +130,7 @@ def ambiguous_references(
     limit: int = 50,
     security_policy: SourceSecurityPolicy | None = None,
     access_context: AccessContext | None = None,
+    held: Sequence[HeldSupersession] | None = None,
 ) -> list[AmbiguousReference]:
     """The tenant's `supersedes:` references that name more than one memo, which search resolves to none.
 
@@ -142,7 +144,7 @@ def ambiguous_references(
     index = graph.references if graph is not None else None
     if graph is None or index is None:
         return []
-    waiting: list[HeldSupersession] = getattr(store, "held_supersessions", list)()
+    waiting: Sequence[HeldSupersession] = held if held is not None else getattr(store, "held_supersessions", list)()
     found = []
     for claimant, references in [
         *sorted(graph.ambiguous_claims.items()), *((graph.key(held.file, held.source), held.targets) for held in waiting)

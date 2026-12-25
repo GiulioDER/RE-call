@@ -456,3 +456,10 @@ A tenant erase deletes all its receipts.
 Apply this migration as the owner of the existing `recall_redact_fact_values` function before
 serving the new build. The replacement accepts the same arguments from earlier clients and retains
 the existing grants. Lite uses the same matching rule when it runs the new build.
+
+### Migration 0048 preserves pending supersession holds during pruning
+
+PostgreSQL stores pending holds for pruned sources in a tenant-isolated table. Apply migration 0048
+as the schema owner. Before starting the updated services, rerun `recall schema grants --role <role>`
+for each designated serving role. Use the same `--table` setting and `--enterprise` or `--strict`
+flags as in that role's current setup, and apply the printed SQL as the schema owner.

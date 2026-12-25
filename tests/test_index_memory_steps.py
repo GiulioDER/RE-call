@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -21,6 +22,8 @@ import recall.memory_lifecycle
 from recall.embeddings import HashingEmbedder
 from recall.index import IndexStats
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+from recall.store_sources import SourceCatalogMixin
+from recall.supersession import SupersessionGraph, resolve_supersession_graph
 from recall_mcp.indexing import IndexPreflightError, _index_memory_unlocked
 from recall.application.models import AmbiguousReference
 
@@ -141,7 +144,7 @@ def test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check(
     """red_proofs.toml#index-memory-step-policy-skips-ambiguity"""
     checked: list[object] = []
 
-    def record(store: object) -> list[AmbiguousReference]:
+    def record(store: object, **_kwargs: object) -> list[AmbiguousReference]:
         checked.append(store)
         return []
 
@@ -184,7 +187,7 @@ def test_the_receipt_reports_each_count_and_a_failed_ambiguity_check(
     root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """red_proofs.toml#index-memory-step-receipt"""
-    def broken(store: object) -> list[AmbiguousReference]:
+    def broken(store: object, **_kwargs: object) -> list[AmbiguousReference]:
         raise RuntimeError("the store went away")
 
     monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", broken)
@@ -216,7 +219,7 @@ def test_the_receipt_counts_ambiguous_references(
 ) -> None:
     """red_proofs.toml#index-memory-step-ambiguous-count"""
     found = [AmbiguousReference(memo="a.md", reference="old"), AmbiguousReference(memo="b.md", reference="old")]
-    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store: found)
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store, **_kwargs: found)
 
     result = _index_memory_unlocked(
         _store(), HashingEmbedder(dim=8), str(root / "notes"), env={"RECALL_INDEX_ROOT": str(root)},
@@ -229,11 +232,46 @@ def test_the_receipt_counts_ambiguous_references(
     assert result.ambiguous_references == found
 
 
+def test_an_unchanged_index_receipt_reads_the_held_catalog_once(calls: list[tuple[str, Any]]) -> None:
+    """red_proofs.toml#index-memory-step-held-catalog-once"""
+    source = "file:///m/new.md"
+    graph = resolve_supersession_graph([
+        ("a/old.md", None, None, "file:///m/a/old.md"),
+        ("b/old.md", None, None, "file:///m/b/old.md"),
+        ("new.md", None, None, source),
+    ])
+    connection = Mock()
+    connection.execute.return_value.fetchall.return_value = [
+        (source, {"file": "new.md", "supersedes_held": "old"}),
+    ]
+
+    class CatalogStore(SourceCatalogMixin):
+        _SOURCE_COL = "source"
+        _table = "chunks"
+        _tenant = "reader"
+
+        def _with_retry(self, operation: Any) -> Any:
+            return operation(connection)
+
+        def _row_scope_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]:
+            return "", ()
+
+        def supersession_graph(self) -> SupersessionGraph:
+            return graph
+
+    store: Any = CatalogStore()
+    result = indexing._index_receipt(store, HashingEmbedder(dim=8), {}, IndexStats(0, 0, skipped=2), None)
+
+    assert result.ambiguous_references == [AmbiguousReference(memo="new.md", reference="old")]
+    assert "1 source(s) declare supersedes and wait for a person's approval" in result.message
+    assert connection.execute.call_count == 1
+
+
 def test_a_failed_approval_check_does_not_fail_a_committed_index(
     root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """red_proofs.toml#supersession-hold-receipt-fails-a-committed-index"""
-    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store: [])
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store, **_kwargs: [])
 
     def broken(self: object) -> list[Any]:
         raise RuntimeError("the store went away")
@@ -274,7 +312,7 @@ def test_a_caller_walk_and_a_whole_shadow_reach_the_indexer(
     root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """red_proofs.toml#index-memory-step-shadow-and-walk"""
-    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store: [])
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store, **_kwargs: [])
     shadow_store, shadow_embedder = _store(), HashingEmbedder(dim=8)
     control_plane: Any = object()
     asked: list[tuple[Path, ...]] = []

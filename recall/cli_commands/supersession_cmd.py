@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import sys
 from collections.abc import Sequence
 
 from recall.backends import lite_route_refusal, open_legacy_store, write_session
 from recall.cli_commands._shared import _runtime_route
 from recall.cli_commands.erasure import _check_lite_forget_target
 from recall.cli_commands.policy import _refuse_under_source_policy
+from recall.index_lock import ConcurrentIndex
 from recall.lite import is_lite_dsn
 from recall.store import PgVectorStore
 from recall.supersession_hold import HeldSupersession, SupersessionNotHeld, claims_named
@@ -43,7 +45,7 @@ def _open_store(args: argparse.Namespace) -> PgVectorStore:
 def _line(claim: HeldSupersession) -> str:
     return (
         f"{terminal_safe(claim.file)} claims to replace {terminal_safe(', '.join(claim.targets))}"
-        f"  source={terminal_safe(claim.source)!r}"
+        f"  source={terminal_safe(claim.source)!r}  revision={terminal_safe(claim.revision or '<unavailable>')}"
     )
 
 
@@ -68,21 +70,57 @@ def _cmd_list(args: argparse.Namespace) -> None:
     for claim in claims:
         print(_line(claim))
     print(f"{len(claims)} declaration(s) wait for approval" + (
-        "; approve one with `recall supersession approve <source>`" if claims else ""
+        "; approve one with `recall supersession approve <source> --revision <revision>`" if claims else ""
     ))
+
+
+def _confirm_review(claims: Sequence[HeldSupersession]) -> None:
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise SystemExit(
+            "supersession: approval requires interactive review or one source with the full --revision from list"
+        )
+    for claim in claims:
+        print(_line(claim))
+    try:
+        answer = input("Approve these declarations? [y/N] ")
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    if answer.strip().lower() not in {"y", "yes"}:
+        raise SystemExit("supersession: approval cancelled")
 
 
 def _cmd_approve(args: argparse.Namespace) -> None:
     if bool(args.sources) == args.all:
         raise SystemExit("supersession: name the source(s) to approve, or pass --all")
-    with _open_store(args) as store, write_session(store, "approve"):
+    if args.revision is not None and len(args.sources) != 1:
+        raise SystemExit("supersession: --revision requires exactly one source")
+    with _open_store(args) as store:
         claims = store.held_supersessions()
-        for claim in claims if args.all else _selected(claims, args.sources):
-            try:
-                store.approve_supersession(claim, approved_by=getpass.getuser())
-            except SupersessionNotHeld as exc:
-                raise SystemExit(f"supersession: {terminal_safe(str(exc))}") from None
-            print(f"approved: {_line(claim)}")
+        chosen = tuple(claims if args.all else _selected(claims, args.sources))
+        if args.revision is not None:
+            chosen = tuple(claim for claim in chosen if claim.revision == args.revision)
+            if not chosen:
+                raise SystemExit("supersession: that revision does not wait for this source; run list again")
+        if not chosen:
+            print("No supersession declarations wait for approval.")
+            return
+        if any(not claim.revision for claim in chosen):
+            raise SystemExit("supersession: a selected declaration has no revision; reindex its source")
+        if args.revision is None:
+            _confirm_review(chosen)
+        with write_session(store, "approve"):
+            for claim in chosen:
+                try:
+                    store.approve_supersession(claim, approved_by=getpass.getuser())
+                except SupersessionNotHeld as exc:
+                    raise SystemExit(f"supersession: {terminal_safe(str(exc))}") from None
+                except ConcurrentIndex as exc:
+                    holder = terminal_safe(str(exc).partition("\n")[0])
+                    raise SystemExit(
+                        f"supersession: {terminal_safe(claim.source)} was not approved, nor any declaration "
+                        f"after it: {holder} Retry once that run ends. Any approval printed above stands."
+                    ) from None
+                print(f"approved: {_line(claim)}")
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -96,7 +134,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         ),
     )
     actions = parser.add_subparsers(dest="supersession_command", required=True)
-    listing = actions.add_parser("list", help="the declarations that wait, and what each would replace")
+    listing = actions.add_parser("list", help="show the held declarations and their full revisions")
     listing.set_defaults(_opens_db=True, func=_cmd_list)
     approve = actions.add_parser(
         "approve",
@@ -105,7 +143,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     )
     approve.set_defaults(_opens_db=True, func=_cmd_approve)
     approve.add_argument("sources", nargs="*", help="the source or file name `list` shows")
+    approve.add_argument("--revision", help="the full revision shown by `list` for one source")
     approve.add_argument(
         "--all", action="store_true",
-        help="approve every declaration that waits, such as after first indexing your own folder with recall_index",
+        help="review and approve all waiting declarations in a terminal",
     )

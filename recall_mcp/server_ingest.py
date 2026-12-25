@@ -29,7 +29,7 @@ from recall.lite import LiteWriterBusy
 from recall.store import PgVectorStore
 from recall_mcp.auth import SCOPE_ADMIN, SCOPE_READ, SCOPE_WRITE
 from recall_mcp.limits import AsyncRateLimiter, INDEX_BYTES_BUDGET
-from recall_mcp.indexing import IndexPreflightError, index_memory
+from recall_mcp.indexing import CorpusDiagnosticOptions, IndexPreflightError, IndexReceipt, index_memory
 # Through the service facade on purpose: `tenant_scopes` is defined there and nowhere else.
 from recall_mcp.service import tenant_scopes
 from recall_mcp.status import JobLedger, job_status
@@ -42,6 +42,7 @@ from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import (
     _ToolDeps,
+    _caller_may_read,
     _check_limiter_async,
     _mutation_fingerprint,
     _release_mutation_reservation,
@@ -140,6 +141,8 @@ def ingest_into_serving_store(
     category: str,
     access_context: AccessContext | None = None,
     source_namespace: str | None = None,
+    *,
+    include_corpus_diagnostics: bool = True,
 ) -> IndexResult:
     """Index a staged upload into the store this server SERVES FROM.
 
@@ -180,10 +183,11 @@ def ingest_into_serving_store(
     security_policy = (
         raw_security_policy if isinstance(raw_security_policy, SourceSecurityPolicy) else None
     )
+    diagnostics: CorpusDiagnosticOptions = {} if include_corpus_diagnostics else {"include_corpus_diagnostics": False}
     if route.uses_generation:
         if security_policy is None and access_context is None:
             return generation_ingest(
-                store, embedder, staged_root, category, env=_runtime_env_for(state)
+                store, embedder, staged_root, category, env=_runtime_env_for(state), **diagnostics
             )
         return generation_ingest(
             store,
@@ -193,6 +197,7 @@ def ingest_into_serving_store(
             security_policy=security_policy,
             security_context=access_context,
             env=_runtime_env_for(state),
+            **diagnostics,
         )
     # ⚠️ **`category` must reach BOTH branches.** The first version of this function passed it to
     # `generation_ingest` and dropped it here, so the legacy branch fell back to `chunk_text` while
@@ -215,6 +220,7 @@ def ingest_into_serving_store(
             env=_runtime_env_for(state),
             lane_purpose="ingest",
             **namespace_options,
+            **diagnostics,
         )
     return index_memory(
         store,
@@ -226,6 +232,7 @@ def ingest_into_serving_store(
         env=_runtime_env_for(state),
         lane_purpose="ingest",
         **namespace_options,
+        **diagnostics,
     )
 
 
@@ -341,10 +348,26 @@ async def _discard_failed_ingest_staging(state: dict, root: Path) -> None:
         await _to_thread(lambda: discard_staging(root))
 
 
-def _receipt_of(answer: str) -> str:
-    """An index answer as its receipt keeps it: with no `ambiguous_references`, which name memos by
-    file and as authored, while a forget deletes receipts by stored source."""
-    return json.dumps({**json.loads(answer), "ambiguous_references": []}, indent=2)
+def _receipt_of(answer: str, result: IndexResult | None = None) -> str:
+    """Keep write status in receipts that can outlive a caller's read access."""
+    payload = json.loads(answer)
+    if result is None and not (
+        isinstance(payload, dict)
+        and {"files", "chunks"} <= payload.keys()
+        and isinstance(payload.get("message"), str)
+    ):
+        return answer
+    message = payload["message"]
+    if isinstance(result, IndexReceipt):
+        message = message.removesuffix(result.corpus_diagnostics_note)
+    elif result is None:
+        # Older receipts stored diagnostics as a suffix of the write status.
+        message = re.split(
+            r" (?:\d+ supersedes reference\(s\) name more than one memo;|"
+            r"Supersedes references were not checked \(|\d+ source\(s\) declare supersedes and wait for)",
+            message, maxsplit=1,
+        )[0]
+    return json.dumps({**payload, "message": message, "ambiguous_references": []}, indent=2)
 
 
 def _record_ingest_job(
@@ -405,8 +428,9 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         if replay is not None:
-            return replay
+            return _receipt_of(replay)
         assert store is not None
+        include_corpus_diagnostics = _caller_may_read(state)
         limiter = state.get("limiter")
         tenant = _current_tenant(state)
         registry: StoreRegistry | None = state.get("stores")
@@ -423,7 +447,7 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
 
         try:
             with METRICS.timer("recall_tool_latency_ms", tool="index"):
-                payload = await _to_thread(
+                result = await _to_thread(
                     lambda: index_memory(
                         store,
                         state["embedder"],
@@ -435,7 +459,8 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                         security_policy=state.get("source_security_policy"),
                         security_context=_access_context(state, store, purpose="indexing"),
                         env=_runtime_env_for(state),
-                    ).model_dump_json(indent=2)
+                        include_corpus_diagnostics=include_corpus_diagnostics,
+                    )
                 )
         except _MutationPreflightFailure as exc:
             await _release_mutation_reservation(state, store.tenant, idempotency_key)
@@ -448,11 +473,12 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             # busy write lane refuses before the lane is held, so before any write too.
             await _release_mutation_reservation(state, store.tenant, idempotency_key)
             raise
+        payload = result.model_dump_json(indent=2)
         await _record_mutation_result(
             state,
             store.tenant,
             idempotency_key,
-            _receipt_of(payload),
+            _receipt_of(payload, result),
             idempotency_operation=operation,
             idempotency_fingerprint=fingerprint,
         )
@@ -550,8 +576,9 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         if replay is not None:
-            return replay
+            return _receipt_of(replay)
         assert store is not None
+        include_corpus_diagnostics = _caller_may_read(state)
         try:
             job_id, root, total_bytes = await _to_thread(lambda: stage_uploads(store.tenant, files))
         except BaseException:
@@ -564,6 +591,7 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     lambda: ingest_into_serving_store(
                         state, store, str(root), category,
                         access_context=_access_context(state, store, purpose="indexing"),
+                        include_corpus_diagnostics=include_corpus_diagnostics,
                         **({"source_namespace": source_namespace} if source_namespace is not None else {}),
                     )
                 )
@@ -582,7 +610,7 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             state,
             store.tenant,
             idempotency_key,
-            _receipt_of(response),
+            _receipt_of(response, result),
             idempotency_operation=operation,
             idempotency_fingerprint=fingerprint,
         )

@@ -35,7 +35,8 @@ import inspect
 import re
 import sys
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -43,9 +44,11 @@ import psycopg
 import pytest
 
 from recall import generation_store as generation_store_mod
+from recall import generation_validation
 from recall.generation_store import GenerationStore
 from recall.scope import Scope
 from recall.store import PgVectorStore
+from recall.supersession_hold import SupersessionNotHeld, held_claims
 
 GENERATION = "gen_pinned_for_row_scope"
 DIM = 4
@@ -263,3 +266,30 @@ def test_erasure_resolution_includes_exact_manifest_match_alongside_alias(
     assert store.sources_for_identifiers([manifest_source]) == {
         manifest_source: [indexed_source, manifest_source],
     }
+
+
+def test_generation_approval_refuses_a_retired_only_declaration(
+    recorded: tuple[GenerationStore, list[tuple[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """See `red_proofs.toml#generation-supersession-accepts-a-retired-only-declaration`."""
+    store, log = recorded
+    (claim,) = held_claims([(
+        "memo://corpus/current.md",
+        {"file": "current.md", "content_hash": "a" * 64, "supersedes_held": "previous.md"},
+    )])
+    monkeypatch.setattr(
+        generation_validation.GenerationApprovals, "_connect", lambda _: nullcontext(_Connection(log))
+    )
+    monkeypatch.setattr(_Cursor, "fetchone", lambda _: (datetime(2026, 1, 1, tzinfo=timezone.utc),))
+    monkeypatch.setattr(generation_validation, "pg_approve", lambda *_, **__: [("gen_retired", "c1")])
+    monkeypatch.setattr(
+        generation_validation.GenerationApprovals, "_rebuild_graph", lambda *_, **__: None, raising=False
+    )
+
+    refused = False
+    try:
+        store.approve_supersession(claim, approved_by="reviewer")
+    except SupersessionNotHeld:
+        refused = True
+    assert refused, "a declaration with no active or READY match was eligible for approval"

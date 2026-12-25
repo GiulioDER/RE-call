@@ -4656,6 +4656,36 @@ tests = ["tests/test_desktop_ingest_characterisation.py::test_policy_upload_over
 recorded = "2026-12-10"
 
 [[proof]]
+id = "desktop-ingest-held-diagnostics-block-activation"
+label = "a held diagnostics error escapes an upload whose activation has settled"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "_held_note"
+find = 'return " Held supersession diagnostics unavailable."'
+replace = "raise"
+tests = ["tests/test_desktop_ingest_characterisation.py::test_held_diagnostics_failure_does_not_block_activation"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "desktop-ingest-held-receipt-before-activation-cleanup"
+label = "an activation receipt counts held declarations that its cleanup releases"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "        _release_superseded(manager, generation.generation_id)\n        held = _held_note(manager) if read_diagnostics else \"\""
+replace = "        held = _held_note(manager) if read_diagnostics else \"\"\n        _release_superseded(manager, generation.generation_id)"
+tests = ["tests/test_desktop_ingest_characterisation.py::test_held_receipt_excludes_released_builds[activated]"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "desktop-ingest-held-receipt-before-refusal-cleanup"
+label = "a staged receipt counts held declarations that its cleanup releases"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "            reclaimed = _release_superseded(manager, generation.generation_id)\n            held = _held_note(manager) if read_diagnostics else \"\""
+replace = "            held = _held_note(manager) if read_diagnostics else \"\"\n            reclaimed = _release_superseded(manager, generation.generation_id)"
+tests = ["tests/test_desktop_ingest_characterisation.py::test_held_receipt_excludes_released_builds[activation-refused]"]
+recorded = "2026-12-24"
+
+[[proof]]
 id = "desktop-ingest-missing-context-admitted"
 label = "a policy upload with no access context is admitted"
 target = "recall_mcp/desktop_ingest.py"
@@ -11218,6 +11248,17 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "generation-build-step-hold-revision-recorded"
+label = "a build records revision 0 instead of the revision its hold read"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin._finish_build"
+find = "        hold_revision = self._hold_staged_supersession(generation_id)"
+replace = "        self._hold_staged_supersession(generation_id)\n        hold_revision = 0"
+tests = ["tests/test_generation_build_steps.py::test_an_ungrouped_build_takes_each_branch_in_manifest_order"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
 id = "generation-build-step-precondition-leaves-state"
 label = "a refused build precondition fails the generation it refused"
 target = "recall/generation_build_execution.py"
@@ -11472,6 +11513,82 @@ find = "            \"retry `recall --tenant TENANT generation stated-facts GENE
 replace = "            \"`recall generation stated-facts` retries it\"\n"
 tests = ["tests/test_generation_cmd_output.py::test_stated_facts_retry_preserves_the_activation_target[promote]","tests/test_generation_cmd_output.py::test_stated_facts_retry_preserves_the_activation_target[rollback]"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "generation-supersession-accepts-a-retired-only-declaration"
+label = "approval accepts a declaration without an active or ready match"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin.approve_supersession"
+find = "            if not any(\n                held.revision == claim.revision and held.targets == claim.targets for held in reviewable\n            ):\n                raise SupersessionNotHeld(claim)\n"
+replace = ""
+tests = ["tests/test_generation_store_row_scope.py::test_generation_approval_refuses_a_retired_only_declaration"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "generation-supersession-commits-before-graph"
+label = "generation approval commits before rebuilding its semantic graph"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin.approve_supersession"
+find = "            for generation_id in sorted(changed_generations):\n                self._rebuild_graph(conn, generation_id)"
+replace = "        for generation_id in sorted(changed_generations):\n            self.rebuild_graph(generation_id)"
+tests = ["tests/test_generation_store_supersession_cache.py::test_generation_graph_write_failure_leaves_supersession_held"]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "generation-supersession-ready-edit-loses-an-approved-target"
+label = "promotion of an edited ready version takes back an approval issued while it waited"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin.approve_supersession"
+find = "            changed_generations.update(self._carry_approval_to_ready(conn, ready_ids, claim, approved_at))\n"
+replace = ""
+tests = ["tests/test_supersession_hold.py::test_approval_preserves_a_target_when_the_edited_generation_is_ready"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "generation-supersession-reholds-approved-edited-upload"
+label = "validation puts an approved target back on hold after an upload changes"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._reconcile_supersession_approvals"
+find = "        standing = standing_of(self._reviewable_supersession_rows(conn, staged_sources))"
+replace = "        standing: dict[str, SupersessionStanding] = {}"
+tests = ["tests/test_supersession_hold.py::test_validation_keeps_the_approved_target_of_an_edited_upload"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "generation-supersession-replays-a-prior-holding-cycle"
+label = "validation releases a restored declaration using approval from an earlier holding cycle"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._reconcile_supersession_approvals"
+find = "            conn, sorted({chunk.source for chunk in pending}), hold_revision,"
+replace = "            conn, sorted({chunk.source for chunk in pending}), 0,"
+tests = ["tests/test_supersession_hold.py::test_a_restored_declaration_requires_fresh_generation_approval"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "generation-supersession-reviews-a-retired-generation"
+label = "a declaration only a retired generation holds is listed and approved"
+target = "recall/generation_validation.py"
+symbol = "_REVIEWABLE_HELD_SUPERSESSIONS_SQL"
+find = "AND g.state IN ('active', 'ready') \""
+replace = "AND g.state IN ('active', 'ready', 'retired') \""
+tests = ["tests/test_supersession_hold.py::test_a_declaration_only_a_retired_generation_holds_cannot_be_approved"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "generation-supersession-updates-a-validating-generation"
+label = "approval changes a validating generation's rows behind its graph marker"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin.approve_supersession"
+find = "                generation_ids=list(generations), approved_at=approved_at,\n            )\n            changed_generations = {str(generation_id) for generation_id, _chunk_id in changed}"
+replace = "                approved_at=approved_at,\n            )\n            changed_generations = {str(generation_id) for generation_id, _chunk_id in changed} & generations.keys()"
+tests = ["tests/test_supersession_hold.py::test_approval_preserves_a_validating_generation_graph"]
+db = true
+recorded = "2026-12-23"
 
 [[proof]]
 id = "generation-validation-recalibrates-before-output"
@@ -11999,9 +12116,9 @@ recorded = "2026-12-10"
 id = "graph-validity-2-0-uses-old-schema"
 label = "validation refuses to rebuild a graph one builder version behind"
 target = "recall/generation_validation.py"
-symbol = "GenerationValidationMixin._validate"
-find = "            if built_version < graph.schema_version:"
-replace = "            if built_version < graph.schema_version - 1:"
+symbol = "GenerationValidationMixin._validate_semantic_graph"
+find = "        upgrade = built_version < graph.schema_version"
+replace = "        upgrade = built_version < graph.schema_version - 1"
 tests = ["tests/test_reasoning_owner_decisions.py::test_validate_rebuilds_a_schema_five_graph_after_validity_2_0_upgrade"]
 recorded = "2026-12-05"
 
@@ -13227,12 +13344,22 @@ id = "index-memory-step-ambiguous-count"
 label = "the receipt leaves out the ambiguous reference count"
 target = "recall_mcp/indexing.py"
 symbol = "_index_receipt"
-find = "        message += f\" {len(ambiguous)} supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant.\""
+find = "        diagnostic_note = f\" {len(ambiguous)} supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant.\""
 replace = "        pass"
 tests = [
     "tests/test_index_memory_steps.py::test_the_receipt_counts_ambiguous_references",
 ]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "index-memory-step-held-catalog-once"
+label = "the index receipt reads the held catalog a second time"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "waiting = held_note(held)"
+replace = "waiting = held_note(store.held_supersessions())"
+tests = ["tests/test_index_memory_steps.py::test_an_unchanged_index_receipt_reads_the_held_catalog_once"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "index-memory-step-measure-refusals"
@@ -13287,8 +13414,8 @@ id = "index-memory-step-policy-skips-ambiguity"
 label = "a policy index checks supersedes references"
 target = "recall_mcp/indexing.py"
 symbol = "_index_receipt"
-find = "ambiguous = ambiguous_references(store) if security_policy is None else []"
-replace = "ambiguous = ambiguous_references(store)"
+find = "read_diagnostics = include_corpus_diagnostics and security_policy is None"
+replace = "read_diagnostics = include_corpus_diagnostics"
 tests = [
     "tests/test_index_memory_steps.py::test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check",
 ]
@@ -13352,6 +13479,46 @@ replace = "    if progress_error is not None and upkeep.failure is None:\n      
 tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error[True]"]
 recorded = "2026-12-13"
 expect = "assertion"
+
+[[proof]]
+id = "index-receipt-diagnostics-require-read"
+label = "write-only indexing checks optional corpus diagnostics"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "read_diagnostics = include_corpus_diagnostics and security_policy is None"
+replace = "read_diagnostics = security_policy is None"
+tests = ["tests/test_mcp_concurrency.py::test_recall_index_writer_skips_optional_corpus_diagnostics"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "index-receipt-owner-loses-diagnostics"
+label = "a reader who indexes cannot see the optional corpus diagnostics"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "read_diagnostics = include_corpus_diagnostics and security_policy is None"
+replace = "read_diagnostics = False"
+tests = ["tests/test_mcp_concurrency.py::test_recall_index_owner_checks_optional_corpus_diagnostics"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "index-receipt-replays-json-array"
+label = "a stored JSON array reaches object-only receipt shaping"
+target = "recall_mcp/server_ingest.py"
+symbol = "_receipt_of"
+find = "isinstance(payload, dict)\n        and "
+replace = ""
+tests = ["tests/test_mcp_concurrency.py::test_recall_index_replays_stored_json_array"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "index-receipt-replays-non-string-message"
+label = "a stored receipt whose message is not a string reaches the message split"
+target = "recall_mcp/server_ingest.py"
+symbol = "_receipt_of"
+find = "isinstance(payload.get(\"message\"), str)"
+replace = "\"message\" in payload"
+tests = ["tests/test_mcp_concurrency.py::test_recall_index_replays_stored_non_string_message"]
+recorded = "2026-12-24"
 
 [[proof]]
 id = "index-summary-output-error-preserves-upkeep"
@@ -15459,6 +15626,16 @@ tests = [
     "tests/test_lite_auto_refresh_mcp.py::test_strict_retrieval_refuses_while_startup_refresh_is_pending[recall_evidence]",
 ]
 recorded = "2026-12-20"
+
+[[proof]]
+id = "lite-supersession-commits-before-graph"
+label = "Lite commits an approval before rebuilding the graph"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.approve_supersession"
+find = "            self._rebuild_semantic_graph_in_write(fingerprint)"
+replace = "        self.rebuild_semantic_graph()"
+tests = ["tests/test_generation_store_supersession_cache.py::test_lite_graph_write_failure_leaves_supersession_held"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "lite-upkeep-coalesces-other-settings"
@@ -20279,6 +20456,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "reasoning-graph-authored-references-share-a-stem"
+label = "authored graph edges to different paths use the same reference spelling"
+target = "recall/reasoning_graph.py"
+symbol = "_authored_edges"
+find = "authored_reference = refs_by_claim.get((superseding, target), target)"
+replace = "authored_reference = next((ref for (claimant, endpoint), ref in refs_by_claim.items() if claimant == superseding and reference_stem_key(endpoint) == reference_stem_key(target)), target)"
+tests = ["tests/test_reasoning_graph.py::test_authored_edges_keep_the_reference_for_each_qualified_target"]
+recorded = "2026-12-24"
+
+[[proof]]
 id = "reasoning-graph-cycle-diagnostic-from-canonical-rotation"
 label = "a cycle diagnostic is built from the walk's view of the cycle, so its id, edge order and message depend on where the walk entered it"
 target = "recall/reasoning_graph.py"
@@ -20993,7 +21180,7 @@ id = "receipt-of-recall-index-names-its-references"
 label = "recall_index records its whole answer, ambiguous references included, as its receipt"
 target = "recall_mcp/server_ingest.py"
 symbol = "_register_recall_index"
-find = "_receipt_of(payload),"
+find = "_receipt_of(payload, result),"
 replace = "payload,"
 tests = [
     "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_index-before-call]",
@@ -21010,7 +21197,7 @@ id = "receipt-of-recall-ingest-names-its-references"
 label = "recall_ingest records its whole answer, ambiguous references included, as its receipt"
 target = "recall_mcp/server_ingest.py"
 symbol = "_register_recall_ingest"
-find = "_receipt_of(response),"
+find = "_receipt_of(response, result),"
 replace = "response,"
 tests = [
     "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_ingest-before-call]",
@@ -26613,6 +26800,20 @@ tests = ["tests/test_store.py::test_constructor_refuses_a_blank_tenant[spaces]",
 recorded = "2026-12-12"
 
 [[proof]]
+id = "store-drop-keeps-case-alias-ledger-rows"
+label = "dropping a table deletes only the ledger rows stored under its folded name, so a row in another case still says every migration is applied"
+target = "recall/store.py"
+symbol = "PgVectorStore.drop_table"
+find = "                        \"DELETE FROM recall_schema_migrations \"\n                        \"WHERE translate(target_table, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', \"\n                        \"'abcdefghijklmnopqrstuvwxyz') = %s\",\n"
+replace = "                        \"DELETE FROM recall_schema_migrations WHERE target_table = %s\",\n"
+tests = [
+    "tests/test_schema_migrations.py::test_dropping_a_table_forgets_its_mixed_case_ledger_history[lowercase]",
+    "tests/test_schema_migrations.py::test_dropping_a_table_forgets_its_mixed_case_ledger_history[uppercase]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
 id = "store-holds-any-record-type"
 label = "holds_record_type answers for the rows of every other type"
 target = "recall/store.py"
@@ -26858,6 +27059,67 @@ tests = ["tests/test_fix.py::test_lint_fix_batch_reuses_the_corpus_graph"]
 recorded = "2026-12-13"
 
 [[proof]]
+id = "supersession-approval-dialog-allows-http"
+label = "the HTTP tool offers the local approval dialog"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "if _runtime_settings_for(state).transport != \"stdio\" or not shows_form(ctx):"
+replace = "if not shows_form(ctx):"
+tests = ["tests/test_mcp_auth_hunt_regressions.py::test_http_supersession_approval_requires_operator_cli"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-dialog-refuses-stdio"
+label = "the stdio tool skips a supported local dialog"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "if _runtime_settings_for(state).transport != \"stdio\" or not shows_form(ctx):"
+replace = "if True:"
+tests = ["tests/test_mcp_auth_hunt_regressions.py::test_stdio_owner_is_shown_supersession_approval_dialog"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-dialog-shows-ambiguous-revision"
+label = "the local dialog opens with more than one revision under review"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "if len(claims) != 1:"
+replace = "if False:"
+tests = ["tests/test_mcp_tool_authorization.py::test_approval_requires_one_displayable_revision[ambiguous-revision]"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-dialog-shows-missing-excerpt"
+label = "the local dialog opens without text matching the reviewed revision"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_approval_question"
+find = "if not excerpt:"
+replace = "if False:"
+tests = ["tests/test_mcp_tool_authorization.py::test_approval_requires_one_displayable_revision[missing-excerpt]"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-handoff-interpolates-a-source"
+label = "the operator command includes an indexed source name"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "\"recall supersession list\""
+replace = "f\"recall supersession list {claims[0].source}\""
+tests = ["tests/test_mcp_tool_authorization.py::test_approval_without_form_returns_fixed_operator_command"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-ignores-the-corpus-writer"
+label = "approval persists while indexing holds the same corpus's writer lock"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin.approve_supersession"
+find = "        with single_writer(self):\n            self._with_retry(_op)"
+replace = "        self._with_retry(_op)"
+tests = ["tests/test_index_lock.py::test_legacy_approval_cannot_persist_while_indexing_holds_the_lock"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
 id = "supersession-approval-ignores-the-revision"
 label = "an approval applies to text the person was not shown"
 target = "recall/supersession_hold.py"
@@ -26869,6 +27131,37 @@ tests = [
     "tests/test_supersession_hold.py::test_an_approval_covers_only_the_text_that_was_shown[postgres]",
 ]
 db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-legacy-replay-backdates-lite"
+label = "Lite replay applies a supersession before its approval time"
+target = "recall/lite/store_mutations.py"
+symbol = "_supersession_rows"
+find = "stamp = approved.isoformat(timespec=\"microseconds\") if approved is not None else first_indexed_at"
+replace = "stamp = first_indexed_at"
+tests = ["tests/test_supersession_records.py::test_approval_preserves_replay_while_supersession_was_held[lite]"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-approval-legacy-replay-backdates-postgres"
+label = "PostgreSQL replay applies a supersession before its approval time"
+target = "recall/supersession.py"
+symbol = "supersession_rows_sql"
+find = "min(COALESCE(a.approved_at, c.first_indexed_at, c.indexed_at))"
+replace = "min(COALESCE(c.first_indexed_at, c.indexed_at))"
+tests = ["tests/test_supersession_records.py::test_approval_preserves_replay_while_supersession_was_held[postgres]"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-approval-operator-context-omitted"
+label = "the CLI handoff omits the tenant and legacy table"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = ', "operator_context": operator_context'
+replace = ""
+tests = ["tests/test_mcp_auth_hunt_regressions.py::test_operator_cli_handoff_includes_the_legacy_store"]
 recorded = "2026-12-23"
 
 [[proof]]
@@ -26889,6 +27182,93 @@ symbol = "_register_recall_approve_supersession"
 find = "if not _caller_may_read(state):"
 replace = "if False:"
 tests = ["tests/test_mcp_tool_authorization.py::test_approval_needs_the_read_scope_too"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-arbiter-conflates-qualified-paths"
+label = "the arbiter treats a qualified declaration as naming another path with the same stem"
+target = "recall/supersession_arbiter.py"
+symbol = "declared_pair"
+find = 'if path == (other_path if "/" in path else other_stem):'
+replace = 'if path.rsplit("/", 1)[-1] == other_stem:'
+tests = ["tests/test_supersession_arbiter.py::test_a_qualified_declaration_only_matches_its_own_path"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-arbiter-rechecks-a-moved-declared-target"
+label = "the arbiter submits a pair already linked by a moved qualified reference"
+target = "recall/supersession_arbiter.py"
+symbol = "SupersessionArbiter.run"
+find = "if declared_pair(notes[left], notes[right], references=references):"
+replace = "if declared_pair(notes[left], notes[right]):"
+tests = ["tests/test_supersession_arbiter.py::test_a_declaration_resolved_to_a_moved_note_skips_the_model"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-cli-accepts-a-revision-prefix"
+label = "the CLI accepts a truncated revision for approval"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_approve"
+find = "claim.revision == args.revision"
+replace = "bool(claim.revision and claim.revision.startswith(args.revision))"
+tests = ["tests/test_supersession_hold.py::test_cli_refuses_a_truncated_revision"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-cli-approves-without-review"
+label = "the CLI approves declarations without a reviewed revision or terminal confirmation"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_approve"
+find = "        if args.revision is None:\n            _confirm_review(chosen)"
+replace = "        if False:\n            _confirm_review(chosen)"
+tests = [
+    "tests/test_supersession_hold.py::test_cli_approval_requires_review_in_a_noninteractive_session[source]",
+    "tests/test_supersession_hold.py::test_cli_approval_requires_review_in_a_noninteractive_session[all]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-cli-leaks-a-concurrent-index"
+label = "an approval that meets an index run leaves the CLI as a traceback"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_approve"
+find = "                except ConcurrentIndex as exc:\n                    holder = terminal_safe(str(exc).partition(\"\\n\")[0])\n                    raise SystemExit(\n                        f\"supersession: {terminal_safe(claim.source)} was not approved, nor any declaration \"\n                        f\"after it: {holder} Retry once that run ends. Any approval printed above stands.\"\n                    ) from None\n"
+replace = ""
+tests = [
+    "tests/test_supersession_hold.py::test_cli_approval_during_an_index_run_is_refused_and_can_be_retried",
+    "tests/test_supersession_hold.py::test_cli_batch_stopped_by_an_index_run_keeps_its_earlier_approvals",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-cli-list-omits-the-revision"
+label = "CLI listings omit the full revision of held declarations"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_line"
+find = "  revision={terminal_safe(claim.revision or '<unavailable>')}"
+replace = ""
+tests = ["tests/test_supersession_hold.py::test_cli_list_displays_the_full_held_revision"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-cli-terminal-omits-the-revision"
+label = "terminal confirmation omits the revision of the declarations shown for approval"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_confirm_review"
+find = "        print(_line(claim))\n    try:\n"
+replace = "        print(claim.file)\n    try:\n"
+tests = ["tests/test_supersession_hold.py::test_cli_can_approve_the_batch_shown_in_the_terminal"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-compact-omits-approval-source"
+label = "compact search omits the held claimant's approval reference"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._held"
+find = "row[\"approval_source\"] = source"
+replace = "pass"
+tests = ["tests/test_assistant_surface.py::test_compact_search_names_the_held_claimant_for_approval"]
 recorded = "2026-12-23"
 
 [[proof]]
@@ -26978,6 +27358,19 @@ tests = ["tests/test_supersession_proposals.py::test_stated_proposal_counts_unic
 recorded = "2026-12-04"
 
 [[proof]]
+id = "supersession-hold-advice-prescribes-approval"
+label = "search and evidence prescribe approval routes unavailable under source policy"
+target = "recall/application/response_shaping.py"
+symbol = "HELD_SUPERSESSION_NOTE"
+find = "\"served. See `held_supersessions` and ask the user to review the claim.\""
+replace = "\"served. See `held_supersessions`, tell the user, and let them decide with \"\n    \"`recall_approve_supersession` or `recall supersession approve`.\""
+tests = [
+    "tests/test_multi_supersedes.py::test_held_advice_under_source_policy[search_memory]",
+    "tests/test_multi_supersedes.py::test_held_advice_under_source_policy[evidence_memory]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "supersession-hold-answer-silent"
 label = "an answer does not say a claim waits for approval"
 target = "recall/application/response_shaping.py"
@@ -27003,6 +27396,17 @@ tests = [
 ]
 db = true
 recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-graph-mixes-snapshots"
+label = "a graph can miss the held declaration during approval by reading it in a separate snapshot"
+target = "recall/store_supersession.py"
+symbol = "read_pg_supersession_graph"
+find = "held_rows = ((row[0], row[3], targets) for row in rows for targets in row[6] or ())"
+replace = "held_rows = ((row[0], row[3], targets) for row in conn.execute(sql, params).fetchall() for targets in row[6] or ())"
+tests = ["tests/test_generation_store_supersession_cache.py::test_generation_graph_keeps_claim_across_approval"]
+db = true
+recorded = "2026-12-24"
 
 [[proof]]
 id = "supersession-hold-hidden-from-the-older-hit"
@@ -27056,6 +27460,19 @@ db = true
 recorded = "2026-12-23"
 
 [[proof]]
+id = "supersession-hold-moved-target-appears-twice"
+label = "a held result lists a resolved moved target and its authored alias as separate declarations"
+target = "recall/application/response_shaping.py"
+symbol = "_held_supersessions"
+find = "if len(matching) != 1 and target not in resolved_aliases:"
+replace = "if len(matching) != 1:"
+tests = [
+    "tests/test_multi_supersedes.py::test_held_response_lists_a_moved_target_once[search_memory]",
+    "tests/test_multi_supersedes.py::test_held_response_lists_a_moved_target_once[evidence_memory]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
 id = "supersession-hold-names-a-denied-claimant"
 label = "a caller is told the name of a claimant its policy denies"
 target = "recall/trust.py"
@@ -27066,12 +27483,22 @@ tests = ["tests/test_supersession_hold.py::test_a_caller_who_may_not_read_the_cl
 recorded = "2026-12-23"
 
 [[proof]]
+id = "supersession-hold-qualified-targets-collapse"
+label = "held references to separate folders are collapsed when their stems match"
+target = "recall/application/response_shaping.py"
+symbol = "_held_supersessions"
+find = 'if "/" not in path or reference_path_key(older) == path'
+replace = "if reference_stem_key(older) == reference_stem_key(target)"
+tests = ["tests/test_multi_supersedes.py::test_held_response_lists_distinct_qualified_targets"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "supersession-hold-receipt-fails-a-committed-index"
 label = "a failed approval check reports a committed index as failed"
 target = "recall_mcp/indexing.py"
 symbol = "_index_receipt"
-find = "    message += waiting\n"
-replace = "    message += held_note(store.held_supersessions())\n"
+find = "    diagnostic_note += waiting\n"
+replace = "    diagnostic_note += held_note(store.held_supersessions())\n"
 tests = [
     "tests/test_index_memory_steps.py::test_a_failed_approval_check_does_not_fail_a_committed_index",
 ]
@@ -27110,8 +27537,8 @@ id = "supersession-hold-skips-generation-builds"
 label = "a generation build puts an uploaded declaration into effect"
 target = "recall/generation_build_execution.py"
 symbol = "GenerationBuildExecutionMixin._finish_build"
-find = "        self._hold_staged_supersession(generation_id)\n"
-replace = ""
+find = "        hold_revision = self._hold_staged_supersession(generation_id)"
+replace = "        hold_revision = 0"
 tests = ["tests/test_supersession_hold.py::test_a_generation_holds_an_upload_through_every_rebuild"]
 db = true
 recorded = "2026-12-23"
@@ -27179,6 +27606,48 @@ find = "    with lock_path.open(\"a+b\") as lock_file, wait_for_lock(lock_file) 
 replace = "    _publish_checked_proposal(root, p, f, raw, glob)"
 tests = ["tests/test_fix_maintenance.py::test_simultaneous_repairs_validate_against_the_current_corpus"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "supersession-mcp-leaks-a-busy-writer"
+label = "an approval that meets an index run leaves the MCP tool as the raw lock error"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "        except (ConcurrentIndex, LiteWriterBusy) as busy:\n            raise ToolError(json.dumps({\n                \"error\": \"approval_busy\",\n                \"message\": \"another run is writing this memory, so this call approved nothing; \"\n                \"try again when that run ends\",\n            }, sort_keys=True)) from busy\n"
+replace = ""
+tests = [
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[lite]",
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[postgres]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-mcp-names-the-busy-writer"
+label = "the busy approval error relays the lock holder's process and host to the client"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "\"another run is writing this memory, so this call approved nothing; \"\n                \"try again when that run ends\""
+replace = "f\"this call approved nothing: {busy}\""
+tests = [
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[lite]",
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[postgres]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-mcp-promises-a-waiting-declaration"
+label = "the busy approval error says the declaration still waits, which it did not check"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "\"another run is writing this memory, so this call approved nothing; \"\n                \"try again when that run ends\""
+replace = "\"another run is writing this memory, so nothing was approved and the declaration \"\n                \"still waits; try again when that run ends\""
+tests = [
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[lite]",
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[postgres]",
+]
+db = true
+recorded = "2026-12-24"
 
 [[proof]]
 id = "supersession-mcp-unbounded-sqlite-wait"
@@ -27331,6 +27800,85 @@ tests = ["tests/test_supersession_proposals.py::test_explicit_empty_declaration_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "supersession-prune-drop-leaves-archived-holds"
+label = "dropping a legacy table leaves its archived held declarations"
+target = "recall/store.py"
+symbol = "PgVectorStore.drop_table"
+find = "DELETE FROM recall_pruned_supersession_holds WHERE scope = {pg_pruned_hold_scope_sql()}"
+replace = "DELETE FROM recall_pruned_supersession_holds WHERE scope = {pg_pruned_hold_scope_sql()} AND false"
+tests = ["tests/test_schema_migrations.py::test_dropping_a_table_erases_only_its_pruned_supersession_holds"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-prune-drop-still-forces-rls"
+label = "a non-bypass migration owner cannot drop a table with archived holds"
+target = "recall/store.py"
+symbol = "PgVectorStore.drop_table"
+find = "conn.execute(\"ALTER TABLE recall_pruned_supersession_holds NO FORCE ROW LEVEL SECURITY\")"
+replace = "pass"
+tests = ["tests/test_schema_migrations.py::test_non_bypass_migration_owner_can_drop_a_table_with_pruned_holds"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-prune-empty-lite-keeps-hold"
+label = "an empty Lite replacement leaves the preceding pruned declaration held"
+target = "recall/lite/store.py"
+symbol = "LiteStore.replace_sources"
+find = "if empty_sources:"
+replace = "if False:"
+tests = ["tests/test_supersession_records.py::test_empty_replacement_clears_held_standing[prune-first-lite]"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-prune-empty-postgres-keeps-hold"
+label = "an empty PostgreSQL replacement leaves the preceding pruned declaration held"
+target = "recall/store_mutation.py"
+symbol = "SourceMutationMixin.replace_sources"
+find = "if empty_sources:"
+replace = "if False:"
+tests = ["tests/test_supersession_records.py::test_empty_replacement_clears_held_standing[prune-first-postgres]"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-prune-loses-held-standing"
+label = "a routine prune drops a held reference"
+target = "recall/supersession_hold.py"
+symbol = "standing_of"
+find = "for source, targets in pruned_holds:"
+replace = "for source, targets in ():"
+tests = [
+    "tests/test_supersession_records.py::test_pruning_preserves_held_supersession_standing[lite]",
+    "tests/test_supersession_records.py::test_pruning_preserves_held_supersession_standing[postgres]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-prune-table-alias-hides-held-standing"
+label = "a differently spelled name for a physical table cannot see its pruned holds"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin.supersession_standing"
+find = "h.scope = {pg_pruned_hold_scope_sql()}"
+replace = "h.scope = {pg_pruned_hold_scope_sql(quote_table=True)}"
+tests = ["tests/test_schema_migrations.py::test_pruned_holds_follow_the_physical_legacy_table_name"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-prune-table-clipping-hides-held-standing"
+label = "a legacy table spelling PostgreSQL truncates cannot see its pruned holds"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin.supersession_standing"
+find = "h.scope = {pg_pruned_hold_scope_sql()}"
+replace = "h.scope = pg_catalog.lower(%s)"
+tests = ["tests/test_schema_migrations.py::test_pruned_holds_follow_the_server_truncated_legacy_table_name"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
 id = "supersession-queue-close-holds-lite-lane"
 label = "closing the advisory queue holds the Lite writer lane after an accepted decision"
 target = "recall/application/memo_review.py"
@@ -27339,6 +27887,16 @@ find = '        _close_report(root, item, "accepted", reviewer, note, now, plan=
 replace = '            _close_report(root, item, "accepted", reviewer, note, now, plan=plan)'
 tests = ["tests/test_supersession_proposals.py::test_proposal_decision_leaves_lite_lane_free_during_sidecar_work[queue_close]"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-records-payload-preserves-an-offset"
+label = "a removed claim's approval time is serialized with the connection offset"
+target = "recall/supersession_model.py"
+symbol = "SupersessionRecord.payload"
+find = "_aware(when).astimezone(UTC).isoformat(timespec=\"microseconds\")"
+replace = "when.isoformat(timespec=\"microseconds\")"
+tests = ["tests/test_supersession_records.py::test_forgotten_record_preserves_approval_from_non_utc_scan"]
+recorded = "2026-12-24"
 
 [[proof]]
 id = "supersession-records-reject-malformed-claims"
@@ -27464,6 +28022,16 @@ find = "rankings[chunk_id] = nsmallest(count, best, key=lambda source: (-best[so
 replace = "rankings[chunk_id] = sorted(best, key=lambda source: (-best[source], source))[:count]"
 tests = ["tests/test_supersession_proposals.py::test_subject_shortlist_keeps_best_source_scores_and_breaks_ties_without_a_full_sort"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-standing-repeats-declared-references"
+label = "supersession standing repeats the same raw effective references from each stored chunk"
+target = "recall/supersession_hold.py"
+symbol = "standing_of"
+find = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    for source, metadata in rows:\n        effective, held = found[source]\n        for target in chunk_supersedes_targets(metadata):\n            when = supersession_approval_time(metadata, target)\n            prior = effective.get(target, when)\n            effective[target] = min(prior, when) if prior is not None and when is not None else None\n        for target in held_targets(metadata):\n            held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(tuple(effective), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
+replace = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    declared: dict[str, tuple[str, ...]] = {}\n    for source, metadata in rows:\n        effective, held = found[source]\n        targets = chunk_supersedes_targets(metadata)\n        declared[source] = (*declared.get(source, ()), *targets)\n        for target in targets:\n            when = supersession_approval_time(metadata, target)\n            prior = effective.get(target, when)\n            effective[target] = min(prior, when) if prior is not None and when is not None else None\n        for target in held_targets(metadata):\n            held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(declared.get(source, tuple(effective)), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
+tests = ["tests/test_supersession_hold.py::test_standing_keeps_distinct_raw_references_in_chunk_order"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "supersession-upgrade-drops-unavailable-mount"

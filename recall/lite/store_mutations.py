@@ -24,7 +24,9 @@ from recall.supersession_hold import (
     SupersessionNotHeld,
     approval_payload,
     approve_in,
+    pruned_hold_rows,
 )
+from recall.supersession_model import supersession_approval_time
 from recall.supersession_records import sqlite_record_removals
 from recall.types import Chunk
 
@@ -39,13 +41,14 @@ def _now() -> str:
 
 def _supersession_rows(
     entries: Iterable[tuple[Mapping[str, Any], str, str]],
-) -> list[tuple[str | None, str | None, datetime | None, str, str | None, str | None]]:
+    *, include_approval: bool = False,
+) -> list[Sequence[object]]:
     """Preserve distinct chunk validity bounds, matching the PostgreSQL supersession scan.
 
     Group only identical claims and bounds; retain the earliest write for each complete row
     identity so malformed or disagreeing document windows still reach validation.
     """
-    first: dict[tuple[str, str | None, str, str | None, str | None], str] = {}
+    first: dict[tuple[str, str | None, str, str | None, str | None], tuple[str, datetime | None]] = {}
     for metadata, first_indexed_at, source in entries:
         file = metadata.get("file")
         if not isinstance(file, str):
@@ -55,11 +58,16 @@ def _supersession_rows(
         valid_until = _bound_text(metadata.get("valid_until"))
         for target in targets:
             key = (file, target, source, valid_from, valid_until)
-            if key not in first or first_indexed_at < first[key]:
-                first[key] = first_indexed_at
+            approved = supersession_approval_time(metadata, target) if target is not None else None
+            stamp = approved.isoformat(timespec="microseconds") if approved is not None else first_indexed_at
+            previous, prior_approval = first.get(key, (stamp, approved))
+            first[key] = (
+                min(previous, stamp),
+                min(prior_approval, approved) if prior_approval is not None and approved is not None else None,
+            )
     return [
-        (file, target, _parse_time(stamp), source, valid_from, valid_until)
-        for (file, target, source, valid_from, valid_until), stamp in sorted(
+        (file, target, _parse_time(stamp), source, valid_from, valid_until, *((approved,) if include_approval else ()))
+        for (file, target, source, valid_from, valid_until), (stamp, approved) in sorted(
             first.items(),
             key=lambda item: (
                 item[0][0], item[0][1] is None, item[0][1] or "", item[0][2],
@@ -89,7 +97,8 @@ class LiteChunkMutationsMixin:
         def _check_batch(self, chunks: Sequence[Chunk], embeddings: Sequence[Sequence[float]]) -> None: ...
         def _bump(self) -> None: ...
         def forgotten_sources(self, sources: Sequence[str]) -> set[str]: ...
-        def rebuild_semantic_graph(self) -> object: ...
+        def corpus_fingerprint(self) -> str: ...
+        def _rebuild_semantic_graph_in_write(self, fingerprint: str) -> None: ...
         def append_audit_event(
             self,
             event_type: str,
@@ -193,6 +202,10 @@ class LiteChunkMutationsMixin:
                 for c, e in zip(chunks, embeddings, strict=True)
             ],
         )
+        self._conn.execute(
+            "DELETE FROM pruned_supersession_holds WHERE source IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted({chunk.source for chunk in chunks})),),
+        )
 
     def upsert(self, chunks: list[Chunk], embeddings: list[list[float]]) -> int:
         self._check_batch(chunks, embeddings)
@@ -234,9 +247,23 @@ class LiteChunkMutationsMixin:
                 "WHERE source IN (SELECT value FROM json_each(?)) ORDER BY rowid",
                 (wanted,),
             ).fetchall()
+            decoded = [(source, json.loads(metadata), first) for source, metadata, first in entries]
+            clear_holds = sources if mark_forgotten or withdraw else sorted({source for source, _, _ in decoded})
+            self._conn.execute(
+                "DELETE FROM pruned_supersession_holds WHERE source IN (SELECT value FROM json_each(?))",
+                (json.dumps(clear_holds),),
+            )
+            if not (mark_forgotten or withdraw):
+                archived = pruned_hold_rows((source, metadata) for source, metadata, _ in decoded)
+                self._conn.executemany(
+                    "INSERT INTO pruned_supersession_holds (source, file, policy_digest, targets) VALUES (?, ?, ?, ?)",
+                    [(source, file, digest, json.dumps(targets)) for source, file, digest, targets in archived],
+                )
             sqlite_record_removals(
                 self._conn,
-                _supersession_rows((json.loads(metadata), first, source) for source, metadata, first in entries),
+                _supersession_rows(
+                    ((metadata, first, source) for source, metadata, first in decoded), include_approval=True,
+                ),
                 scope=self._table,
                 sources=sources,
                 withdraw=withdraw,
@@ -264,28 +291,30 @@ class LiteChunkMutationsMixin:
         return int(removed)
 
     def approve_supersession(self, claim: HeldSupersession, *, approved_by: str) -> None:
-        """`PgVectorStore.approve_supersession` on the lite file, its semantic graph rebuilt."""
+        """Approve the held declaration and replace its semantic graph in one write."""
         with self._write():
-            changed = 0
+            stamp = _now()
+            approved_at = datetime.fromisoformat(stamp)
+            changed: list[tuple[str, int]] = []
             for rowid, raw in self._conn.execute(
                 "SELECT rowid, metadata FROM chunks WHERE source = ?", (claim.source,)
             ).fetchall():
                 metadata = json.loads(raw)
-                if approve_in(metadata, claim):
-                    self._conn.execute(
-                        "UPDATE chunks SET metadata = ? WHERE rowid = ?", (json.dumps(metadata), rowid)
-                    )
-                    changed += 1
+                if approve_in(metadata, claim, approved_at):
+                    changed.append((json.dumps(metadata), rowid))
             if not changed:
                 raise SupersessionNotHeld(claim)
+            # Read the fingerprint before the matrix cache can see uncommitted metadata.
+            fingerprint = self.corpus_fingerprint()
+            self._conn.executemany("UPDATE chunks SET metadata = ? WHERE rowid = ?", changed)
             self._conn.execute(
                 "INSERT INTO audit_events (event_id, event_type, actor, generation_id, source_uri, payload, created_at) "
                 "VALUES (?, ?, ?, NULL, ?, ?, ?)",
                 (f"evt_{uuid.uuid4().hex}", APPROVED_EVENT, approved_by, claim.source,
-                 json.dumps(approval_payload(claim, approved_by, self._table)), _now()),
+                 json.dumps(approval_payload(claim, approved_by, self._table)), stamp),
             )
             self._bump()
-        self.rebuild_semantic_graph()
+            self._rebuild_semantic_graph_in_write(fingerprint)
 
     def restore_forgotten(self, sources: Sequence[str]) -> None:
         """Clear the forgotten mark of `sources`: a person indexed each file by name."""

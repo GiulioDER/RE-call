@@ -19,9 +19,12 @@ import pytest
 from recall import generation_build_execution
 from recall.cache import text_digest
 from recall.generation_types import GenerationError, _StepPrecondition
+from recall.generation_validation import SUPERSESSION_HOLD_REVISION
 from recall.generations import GenerationManager
 from recall.lineage import GenerationState, IndexManifestV1, ManifestObjectV1
 from recall.manifest import S3Allowlist, S3ObjectReader
+from recall.supersession_hold import _BUMP_REVISION_SQL
+from recall.supersession_records import pg_record_revision
 from tests.conftest import TEST_DSN, _db_available, db_unreachable_reason, requires_db
 from tests.test_generations import _S3, _ContextGroupEmbedder, _Embedder, _pipeline
 
@@ -36,6 +39,7 @@ def _cleanup(tenant: str) -> None:
         for table in (
             "recall_source_tombstones", "recall_audit_events", "recall_ingest_jobs",
             "recall_tenant_state", "recall_generations", "chunks",
+            "recall_supersession_revisions",
         ):
             conn.execute(f"DELETE FROM {table} WHERE tenant_id = %s", (tenant,))
 
@@ -117,7 +121,8 @@ def _summary(manager: GenerationManager, generation_id: str) -> dict:
 def test_an_ungrouped_build_takes_each_branch_in_manifest_order(fixed_manager, monkeypatch, tmp_path) -> None:
     """Reused, embedded, empty and tombstoned sources: events, counters, stats and summary.
 
-    Red proof: `red_proofs.toml#generation-build-step-counters-follow-each-branch`.
+    Red proofs: `red_proofs.toml#generation-build-step-counters-follow-each-branch`,
+    `red_proofs.toml#generation-build-step-hold-revision-recorded`.
     """
     manager = fixed_manager
     monkeypatch.setenv("RECALL_EMBED_CACHE", str(tmp_path / "emb.sqlite"))
@@ -134,6 +139,8 @@ def test_an_ungrouped_build_takes_each_branch_in_manifest_order(fixed_manager, m
         {"a": b"kept body", "b": b"new body", "c": b"EMPTY body", "d": b"forgotten body"},
     )
     second = manager.create(manifest, pipeline)
+    with manager._connect() as conn:
+        conn.execute(_BUMP_REVISION_SQL, (manager.tenant_id,))
     trace = _Trace()
     embedder = _Embedder(2)
     stats = manager.build(second.generation_id, reader, embedder, _chunker, progress=trace)
@@ -161,7 +168,13 @@ def test_an_ungrouped_build_takes_each_branch_in_manifest_order(fixed_manager, m
     assert set(summary) == {
         "objects", "chunks", "reused_objects", "reused_chunks", "tombstoned_objects",
         "empty_objects", "indexed_sources", "semantic_graph", "dependency_projection",
+        SUPERSESSION_HOLD_REVISION,
     }
+    with manager._connect() as conn:
+        revision = pg_record_revision(conn, manager.tenant_id)
+    assert revision > 0
+    assert type(summary[SUPERSESSION_HOLD_REVISION]) is int
+    assert summary[SUPERSESSION_HOLD_REVISION] == revision
     rows = _rows(manager, second.generation_id)
     assert [(row[0], row[1], row[2], row[4]) for row in rows] == [
         ("a.md", "kept body", 1.0, True),
