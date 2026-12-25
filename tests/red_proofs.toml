@@ -160,6 +160,17 @@ tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_measured_coverage_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "answer-key-needs-https"
+label = "the answer provider sends its key over plain http"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "    if api_key:\n        check_key_transport("
+replace = "    if False:\n        check_key_transport("
+tests = ["tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://gateway.example/v1-openai]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://gateway.example/v1-openrouter]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://192.168.1.20/v1-openai]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://192.168.1.20/v1-openrouter]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://localhost.example/v1-openai]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://localhost.example/v1-openrouter]", "tests/test_answer_key_transport.py::test_a_proof_key_is_not_sent_over_plain_http"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
 id = "answer-legacy-key-brings-its-address"
 label = "the legacy key goes to the default address instead of its own"
 target = "recall/answer_provider.py"
@@ -5680,6 +5691,17 @@ tests = [
     "tests/test_graph_first_service.py::test_graph_first_drops_a_candidate_judged_under_another_trust_state",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "expansion-key-needs-https"
+label = "query expansion sends its key over plain http"
+target = "recall/reasoning_expansion.py"
+symbol = "resolve_expansion_provider"
+find = "    check_key_transport(base_url_name, base_url, api_key=key)\n"
+replace = ""
+tests = ["tests/test_answer_key_transport.py::test_an_expansion_key_is_not_sent_over_plain_http"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "explicit-falsey-retriever"
@@ -13491,6 +13513,17 @@ find = "if all(values_equal(*pair) for pair in combinations(values, 2)) else"
 replace = "if all(left == right for left, right in combinations(values, 2)) else"
 tests = ["tests/test_fact_value_spellings.py::test_the_receipt_of_a_key_written_both_ways_is_current[same]"]
 recorded = "2026-12-19"
+
+[[proof]]
+id = "keyless-http-stays-on-the-local-network"
+label = "a request without a key goes over plain http to a public host"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "    if not local:"
+replace = "    if False:"
+tests = ["tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://gateway.example/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://203.0.113.7/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://134744072/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://0x08080808/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://[2001:db8:0:0:0:0:0:1]/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://lan.example/v1]"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "knowledge-failure-auth-header-grammar"
@@ -25568,6 +25601,18 @@ tests = ["tests/test_schema_migrations.py::test_serving_grants_name_the_table_as
 recorded = "2026-12-11"
 
 [[proof]]
+id = "setup-applies-the-https-rule"
+label = "setup probes and verifies a base URL the reasoning arm refuses"
+target = "recall/setup.py"
+symbol = "_reasoning_failure"
+find = "        check_key_transport(\"RECALL_REASONING_EXPANSION_BASE_URL\", base_url, api_key=api_key)"
+replace = "        pass"
+tests = [
+    "tests/test_setup.py::test_a_url_the_reasoning_arm_refuses_is_not_probed",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "setup-enables-reasoning-without-its-sdk"
 label = "setup enables local reasoning without the required SDK"
 target = "recall/setup.py"
@@ -25664,6 +25709,18 @@ tests = [
     "tests/test_setup.py::test_setup_ms_marco_choice_pins_its_model",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-names-a-missing-scheme"
+label = "setup says a base URL typed without its scheme must use https"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "    if parsed.scheme not in {\"http\", \"https\"} or not parsed.netloc:"
+replace = "    if False:"
+tests = [
+    "tests/test_setup.py::test_a_url_without_its_scheme_is_named_as_such",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "setup-probe-renders-provider-error-text"
@@ -27443,6 +27500,16 @@ tests = [
     "tests/test_eval_synthetic_steps.py::test_every_step_writes_the_corpus_it_wrote_before_the_split",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "tailscale-names-are-local"
+label = "a server without a key named by its full Tailscale name is refused over plain http"
+target = "recall/model_http.py"
+symbol = "_LOCAL_NAME"
+find = "(local|lan|home\\.arpa|ts\\.net)"
+replace = "(local|lan|home\\.arpa)"
+tests = ["tests/test_answer_key_transport.py::test_a_full_tailscale_name_is_local_only_without_a_key"]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "task-decisions-blank-task-sent"

@@ -21,6 +21,7 @@ from recall.model_http import (
     NO_REDIRECT_OPENER,
     OPENROUTER_BASE_URL,
     CallRateGate as CallRateGate,
+    check_key_transport,
     configure_call_rate as configure_call_rate,
 )
 from recall.provider_metadata import ProviderMetadata
@@ -247,6 +248,8 @@ def _resolve_endpoint(source: Mapping[str, str], provider: str) -> tuple[str, st
             "RECALL_REASONING_API_KEY belongs to the server in RECALL_REASONING_BASE_URL and is "
             "not sent to another one; set RECALL_REASONING_ANSWER_API_KEY for this endpoint"
         )
+    if api_key:
+        check_key_transport(url_name, base_url, api_key=api_key)
 
     timeout_name = "RECALL_REASONING_ANSWER_TIMEOUT"
     raw_timeout = source.get(timeout_name, "60")

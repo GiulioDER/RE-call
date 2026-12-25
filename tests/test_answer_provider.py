@@ -425,13 +425,16 @@ def test_the_legacy_key_brings_its_own_address_and_timeout() -> None:
         {"RECALL_REASONING_ANSWER_PROVIDER": "openrouter"},
         {"RECALL_REASONING_ANSWER_BASE_URL": "https://other.example/v1"},
         {"RECALL_REASONING_ANSWER_BASE_URL": "https://gateway.example:8443/v1"},
-        {"RECALL_REASONING_ANSWER_BASE_URL": "http://gateway.example/v1"},
+        {
+            "RECALL_REASONING_BASE_URL": "http://localhost:8443/v1",
+            "RECALL_REASONING_ANSWER_BASE_URL": "https://localhost:8443/v1",
+        },
     ],
 )
 def test_the_legacy_key_is_refused_for_another_server(settings: dict[str, str]) -> None:
     """Red proof: `red_proofs.toml#answer-legacy-key-stays-on-its-server`."""
     with pytest.raises(ValueError, match="RECALL_REASONING_API_KEY belongs to the server"):
-        _resolved_client(**_LEGACY_ENDPOINT, **settings)
+        _resolved_client(**(_LEGACY_ENDPOINT | settings))
 
 
 @pytest.mark.parametrize("provider", ["openai", "openrouter"])

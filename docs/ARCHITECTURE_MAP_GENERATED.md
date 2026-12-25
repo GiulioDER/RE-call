@@ -962,7 +962,7 @@ They are observations, not automatic failures.
 | `recall.seed` | 5 | 160 |
 | `recall.semantic_lint` | 9 | 172 |
 | `recall.served_gap` | 0 | 0 |
-| `recall.setup` | 13 | 285 |
+| `recall.setup` | 14 | 285 |
 | `recall.setup_choices` | 3 | 26 |
 | `recall.setup_files` | 7 | 183 |
 | `recall.source_conditioning` | 1 | 1 |
