@@ -28,8 +28,8 @@ class AccessContext:
     tenant: str
     purpose: str = "retrieval"
     clearance: Classification = "internal"
-    #: Whether this caller may receive content that leaves the host. It matters only for a source
-    #: whose rule sets `SourceRule.allow_egress`.
+    #: Under a source policy, required to read a source whose rule sets `SourceRule.allow_egress`
+    #: and, whatever the rules say, to send passages to a model gated by `may_leave_host`.
     egress_allowed: bool = False
 
 
