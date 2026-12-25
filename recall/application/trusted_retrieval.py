@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from recall._env import runtime_environment, tenant_retrieval_environment
-from recall.answerability import admitted, answerability_mode, resolve_answerability_judge
+from recall.answerability import admitted, answerability_mode, caller_judge
 from recall.calibration import Calibration
 from recall.decision_ledger import DecisionLedger
 from recall.delivery import FederatedDelivery
@@ -381,6 +381,8 @@ def _served_retrieval(
     capture_candidate_trace: bool,
     candidate_traces: list[tuple[RetrievalCandidateTrace, TrustedResult, Calibration]],
     native_jira_items: tuple[TrustedHit, ...],
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
 ) -> _Retrieval:
     """Apply the answerability admission and the repair rule shadow, and record the retrieval."""
     values, profile, paged = plan.values, plan.profile, plan.paged
@@ -390,9 +392,10 @@ def _served_retrieval(
     effective_k = depth_decision.depth if depth_decision is not None else plan.fetch_k
     admit_judge_ms = None
     mode = answerability_mode(values)
-    if mode != "annotate":
+    judge = caller_judge(values, security_policy, access_context) if mode != "annotate" else None
+    if judge is not None:
         admit_started = time.perf_counter()
-        result = admitted(result, effective_k, resolve_answerability_judge(values), veto=mode == "gate")
+        result = admitted(result, effective_k, judge, veto=mode == "gate")
         admit_judge_ms = (time.perf_counter() - admit_started) * 1000.0
     if plan.repair_rule_shadow:
         # A scoped lookup can fall back to the original source. Only its final pool belongs
@@ -523,7 +526,7 @@ def _retrieve_trusted(
     return _served_retrieval(
         result, timed, plan, request_started, admission_wait_ms,
         capture_candidate_trace=capture_candidate_trace, candidate_traces=candidate_traces,
-        native_jira_items=native_jira_items,
+        native_jira_items=native_jira_items, security_policy=security_policy, access_context=access_context,
     )
 
 

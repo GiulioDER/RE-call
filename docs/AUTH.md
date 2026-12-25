@@ -375,6 +375,9 @@ A principal or subject not listed is `internal` with no egress, the policy's own
 `clearance` claim is ignored for the same reason the tenant claim needs a binding: the server
 cannot tell how it was minted.
 
+With a source policy configured, the hosted answerability judge and task decisions model read a
+caller's passages only when that caller may egress, whether or not any rule sets `allow_egress`.
+
 ## Limits of the static token scheme
 
 Stated plainly, because the alternative is discovering them in production. Every one of these is a
