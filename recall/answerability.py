@@ -38,7 +38,12 @@ from recall.model_http import (
 from recall.errors import RecallError
 from recall.evidence import EvidenceBundle, EvidenceItem, EvidencePolicy, build_evidence_bundle
 from recall.observability import get_logger
-from recall.security_policy import AccessContext, SourceSecurityPolicy, may_leave_host
+from recall.security_policy import (
+    AccessContext,
+    SourceSecurityPolicy,
+    may_leave_host,
+    source_policy_configured,
+)
 from recall.support_model import QuerySupport
 from recall.trust_verdicts import NOT_STATED_REASON, decision_state_for
 from recall.types import TrustedHit, TrustedResult
@@ -214,8 +219,11 @@ def resolve_answerability_judge(env: Mapping[str, str]) -> Transport | None:
 def caller_judge(
     env: Mapping[str, str], policy: SourceSecurityPolicy | None, context: AccessContext | None
 ) -> Transport | None:
-    """The judge for one caller's search: None when it is off or this caller's text must stay here."""
+    """The judge for one caller's search: None when it is off or this caller's text must stay here,
+    which includes a configured source policy the caller did not pass."""
     judge = resolve_answerability_judge(env)
+    if policy is None and source_policy_configured(env):
+        return None
     return judge if may_leave_host(policy, context) else None
 
 
