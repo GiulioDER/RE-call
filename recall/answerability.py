@@ -38,6 +38,12 @@ from recall.model_http import (
 from recall.errors import RecallError
 from recall.evidence import EvidenceBundle, EvidenceItem, EvidencePolicy, build_evidence_bundle
 from recall.observability import get_logger
+from recall.security_policy import (
+    AccessContext,
+    SourceSecurityPolicy,
+    may_leave_host,
+    source_policy_configured,
+)
 from recall.support_model import QuerySupport
 from recall.trust_verdicts import NOT_STATED_REASON, decision_state_for
 from recall.types import TrustedHit, TrustedResult
@@ -60,6 +66,7 @@ __all__ = [
     "admitted",
     "answerability_mode",
     "bundle_evidence",
+    "caller_judge",
     "judge_query_support",
     "judged",
     "judged_bundle",
@@ -207,6 +214,17 @@ def resolve_answerability_judge(env: Mapping[str, str]) -> Transport | None:
         raise ValueError(f"{ENABLE_VARIABLE} is on but OPENROUTER_API_KEY is empty")
     configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, ""), DEFAULT_CALLS_PER_MIN)
     return openrouter_transport(api_key)
+
+
+def caller_judge(
+    env: Mapping[str, str], policy: SourceSecurityPolicy | None, context: AccessContext | None
+) -> Transport | None:
+    """The judge for one caller's search: None when it is off or this caller's text must stay here,
+    which includes a configured source policy the caller did not pass."""
+    judge = resolve_answerability_judge(env)
+    if policy is None and source_policy_configured(env):
+        return None
+    return judge if may_leave_host(policy, context) else None
 
 
 def judge_query_support(
