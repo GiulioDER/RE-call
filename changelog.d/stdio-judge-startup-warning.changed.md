@@ -4,4 +4,4 @@
   reported `query_support` as `not_checked` and nothing said why. The server now logs one warning
   that names both variables. What is judged and what is sent do not change.
   The environment reference now also says that `RECALL_EGRESS_ALLOWED` decides whether the CLI
-  commands may use the hosted judge under a source policy.
+  commands and `RecallAgentMemory` may use the hosted judge under a source policy.
