@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from recall._env import strict_bool
 from recall.evidence import (
     EvidenceBundle,
     EvidenceItem,
@@ -164,11 +165,26 @@ HISTORICAL_RECORD_NOTE = (
     "it held then. These candidates never override "
     "`evidence.citable` for a question about the present."
 )
+#: Appended last when upcoming candidates are projected (RECALL_UPCOMING_EVIDENCE=on). Two readers
+#: were measured with this exact sentence (2026-12-25), and an earlier wording made one of them
+#: answer "unknown" more often for dates outside the period.
+UPCOMING_RECORD_NOTE = (
+    " EXCEPTION, only for a question about a later time: chunk_ids listed in `upcoming.candidates` state "
+    "something for a period that has not started. When the time asked about falls between such a hit's "
+    "`valid_from` and `valid_until` (no end when null), answer from that hit and say when its period starts; "
+    "for that period it comes before `evidence.citable`. It changes nothing outside that period: for the "
+    "present, and for any other date, answer from `evidence.citable` as if that hit were not there."
+)
 
 
 def search_evidence_enabled(env: Mapping[str, str]) -> bool:
     """`RECALL_SEARCH_EVIDENCE`: on unless set to off, 0, false or no."""
     return env.get("RECALL_SEARCH_EVIDENCE", "on").strip().lower() not in {"off", "0", "false", "no"}
+
+
+def upcoming_evidence_enabled(env: Mapping[str, str]) -> bool:
+    """`RECALL_UPCOMING_EVIDENCE`: off unless set to a true value; an unknown one is refused."""
+    return strict_bool(env.get("RECALL_UPCOMING_EVIDENCE"), name="RECALL_UPCOMING_EVIDENCE")
 
 
 def _search_evidence(result: TrustedResult, limit: int) -> SearchEvidence:

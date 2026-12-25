@@ -652,6 +652,12 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # rule as recall_evidence, plus the optional `historical` candidates. off, 0, false or no
 # (any case) sets both to null and drops their citation advice; any other value leaves them on.
 #
+# Upcoming memories (RECALL_UPCOMING_EVIDENCE, default off). When on, recall_search lists its
+# relevant hits whose period has not started in `upcoming.candidates`, and its advice says to use
+# one only for a date inside that period. Without it, a model that follows `evidence.citable` can
+# answer "unknown" about a stored plan. Needs RECALL_SEARCH_EVIDENCE on. Accepts 1/true/yes/on and
+# 0/false/no/off or empty; any other value refuses startup.
+#
 # Paged evidence depth (RECALL_PAGED_EVIDENCE, default off). When on, recall_evidence called
 # WITHOUT k returns the profile's paged depth (20 on fast, quality, code and legacy) if at least
 # three of the top five results come from PDF or PPTX documents, and the standard five otherwise.

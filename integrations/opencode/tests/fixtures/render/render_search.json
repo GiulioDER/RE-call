@@ -845,5 +845,156 @@
    "text": "## RE-call memory\nThese memories passed RE-call's calibrated trust check for this message. Name the memo id when you rely on one.\n- [ok] memo a.md: fact\nRetired memories (superseded or expired): do not state these as current.\n- [expired] memo old.md: fact",
    "citable": 1
   }
+ },
+ {
+  "name": "upcoming beside a citable hit",
+  "input": {
+   "evidence": {
+    "citable": [
+     "c1"
+    ]
+   },
+   "hits": [
+    {
+     "memo_id": "a.md",
+     "chunk_id": "c1",
+     "verdict": "ok",
+     "text": "fact"
+    },
+    {
+     "memo_id": "later.md",
+     "chunk_id": "c2",
+     "verdict": "not_yet_valid",
+     "text": "Aisle seat",
+     "valid_from": "2027-01-04",
+     "valid_until": "2027-01-08",
+     "rule_scope": "Work trips only."
+    }
+   ],
+   "upcoming": {
+    "candidates": [
+     "c2"
+    ],
+    "scope": "upcoming_only"
+   }
+  },
+  "output": {
+   "text": "## RE-call memory\nThese memories passed RE-call's calibrated trust check for this message. Name the memo id when you rely on one.\n- [ok] memo a.md: fact\nUpcoming memories (their period has not started): use one only for a date inside its period, never for the present or another date.\n- [not_yet_valid] memo later.md (valid from 2027-01-04, valid until 2027-01-08): Aisle seat\n  Scope: Work trips only.",
+   "citable": 1
+  }
+ },
+ {
+  "name": "upcoming after an abstention",
+  "input": {
+   "abstained": true,
+   "evidence": {
+    "citable": []
+   },
+   "hits": [
+    {
+     "memo_id": "later.md",
+     "chunk_id": "c2",
+     "verdict": "not_yet_valid",
+     "text": "Aisle seat",
+     "valid_from": "2027-01-04",
+     "valid_until": "2027-01-08",
+     "rule_scope": "Work trips only."
+    }
+   ],
+   "upcoming": {
+    "candidates": [
+     "c2"
+    ],
+    "scope": "upcoming_only"
+   }
+  },
+  "output": {
+   "text": "## RE-call memory\nRE-call abstained: nothing in memory passed its calibrated trust check for this message. Do not answer questions about the present from memory.\nUpcoming memories (their period has not started): use one only for a date inside its period, never for the present or another date.\n- [not_yet_valid] memo later.md (valid from 2027-01-04, valid until 2027-01-08): Aisle seat\n  Scope: Work trips only.",
+   "citable": 0
+  }
+ },
+ {
+  "name": "not yet valid, not listed: missing",
+  "input": {
+   "hits": [
+    {
+     "memo_id": "a.md",
+     "chunk_id": "c1",
+     "verdict": "ok",
+     "text": "fact"
+    },
+    {
+     "memo_id": "later.md",
+     "chunk_id": "c2",
+     "verdict": "not_yet_valid",
+     "text": "Aisle seat",
+     "valid_from": "2027-01-04",
+     "valid_until": "2027-01-08",
+     "rule_scope": "Work trips only."
+    }
+   ]
+  },
+  "output": {
+   "text": "## RE-call memory\nThese memories passed RE-call's calibrated trust check for this message. Name the memo id when you rely on one.\n- [ok] memo a.md: fact",
+   "citable": 1
+  }
+ },
+ {
+  "name": "not yet valid, not listed: null",
+  "input": {
+   "hits": [
+    {
+     "memo_id": "a.md",
+     "chunk_id": "c1",
+     "verdict": "ok",
+     "text": "fact"
+    },
+    {
+     "memo_id": "later.md",
+     "chunk_id": "c2",
+     "verdict": "not_yet_valid",
+     "text": "Aisle seat",
+     "valid_from": "2027-01-04",
+     "valid_until": "2027-01-08",
+     "rule_scope": "Work trips only."
+    }
+   ],
+   "upcoming": null
+  },
+  "output": {
+   "text": "## RE-call memory\nThese memories passed RE-call's calibrated trust check for this message. Name the memo id when you rely on one.\n- [ok] memo a.md: fact",
+   "citable": 1
+  }
+ },
+ {
+  "name": "not yet valid, not listed: another",
+  "input": {
+   "hits": [
+    {
+     "memo_id": "a.md",
+     "chunk_id": "c1",
+     "verdict": "ok",
+     "text": "fact"
+    },
+    {
+     "memo_id": "later.md",
+     "chunk_id": "c2",
+     "verdict": "not_yet_valid",
+     "text": "Aisle seat",
+     "valid_from": "2027-01-04",
+     "valid_until": "2027-01-08",
+     "rule_scope": "Work trips only."
+    }
+   ],
+   "upcoming": {
+    "candidates": [
+     "c9"
+    ]
+   }
+  },
+  "output": {
+   "text": "## RE-call memory\nThese memories passed RE-call's calibrated trust check for this message. Name the memo id when you rely on one.\n- [ok] memo a.md: fact",
+   "citable": 1
+  }
  }
 ]

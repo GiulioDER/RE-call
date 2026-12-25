@@ -20,6 +20,7 @@ from recall._env import (
     activate_runtime_environment,
     reset_runtime_environment,
     runtime_environment as runtime_environment,
+    strict_bool,
 )
 from recall.application.jira_config import (
     jira_exact_id_base as jira_exact_id_base,
@@ -299,6 +300,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_TEXTUAL_EVIDENCE_PACKING", "Retrieval", "off, original or voyage for one approved tenant", "off"),
     EnvironmentSpec("RECALL_TEXTUAL_EVIDENCE_TENANT", "Retrieval", "exact tenant approved for compact evidence"),
     EnvironmentSpec("RECALL_SEARCH_EVIDENCE", "Retrieval", "on, or off (also 0, false or no) to drop recall_search's evidence and historical fields and their citation advice", "on"),
+    EnvironmentSpec("RECALL_UPCOMING_EVIDENCE", "Retrieval", "off, or on to list recall_search's relevant hits whose period has not started under upcoming, with advice on using them; needs RECALL_SEARCH_EVIDENCE", "off"),
     EnvironmentSpec("RECALL_PAGED_EVIDENCE", "Retrieval", "off, or on to return the profile's paged evidence depth for PDF and PPTX results when k is unset", "off"),
     EnvironmentSpec("RECALL_QUERY_AWARE_EVIDENCE", "Retrieval", "off, or on to enable budgeted query-aware MCP evidence packing", "off"),
     EnvironmentSpec("RECALL_REPAIR_RULES", "Retrieval", "off or shadow repair rule selection", "off"),
@@ -448,6 +450,7 @@ def _validate_feature_options(source: Mapping[str, str]) -> None:
     # The request path's own parser, so startup admits exactly what a request accepts.
     paged_evidence_mode(source.get("RECALL_PAGED_EVIDENCE"))
     query_aware_evidence_enabled(source)
+    strict_bool(source.get("RECALL_UPCOMING_EVIDENCE"), name="RECALL_UPCOMING_EVIDENCE")
 
 
 def _validate_source_link_options(source: Mapping[str, str]) -> None:

@@ -571,7 +571,7 @@ They are observations, not automatic failures.
 | `recall.application.reasoning_diagnostics` | 15 | 169 |
 | `recall.application.reasoning_engine` | 23 | 218 |
 | `recall.application.repair_rules` | 4 | 164 |
-| `recall.application.response_shaping` | 5 | 12 |
+| `recall.application.response_shaping` | 6 | 13 |
 | `recall.application.restore_drill` | 4 | 89 |
 | `recall.application.retrieval` | 30 | 206 |
 | `recall.application.semantic_graph_cache` | 16 | 183 |

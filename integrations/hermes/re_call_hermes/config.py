@@ -36,13 +36,14 @@ DEFAULTS: dict[str, Any] = {
 # PATH, TMPDIR and the locale; the model cache and the RE-call model settings `recall setup` used,
 # so the server finds the model setup cached; and the proxy and CA variables, so a first download
 # works behind a proxy; and the source policy `recall setup` applied, so the server's refresh and
-# search keep denied files out. Nothing else of Hermes's environment, its provider keys included,
-# reaches the child.
+# search keep denied files out; and the switch that lists upcoming memories. Nothing else of Hermes's
+# environment, its provider keys included, reaches the child.
 PASSTHROUGH_ENV = (
     "PATH", "SYSTEMROOT", "SystemRoot", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR",
     "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "LANG", "LC_ALL",
     "HF_HOME", "HF_HUB_OFFLINE", "FASTEMBED_CACHE_PATH",
     "RECALL_MODEL_CACHE", "RECALL_MODEL_SHA256", "RECALL_EMBED_PROFILE", "RECALL_SOURCE_POLICY_FILE",
+    "RECALL_UPCOMING_EVIDENCE",
     "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
     "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
 )

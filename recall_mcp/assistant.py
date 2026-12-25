@@ -154,8 +154,8 @@ STATED_FACT_SCHEMA: dict[str, Any] = {
     "required": ["subject", "predicate", "object"],
 }
 
-#: The compact view, in the order a model reads it. Absent fields are written as null, except a
-#: hit's `rule_scope`, which is left out.
+#: The compact view, in the order a model reads it. Absent fields are written as null, except
+#: `upcoming` and a hit's `rule_scope`, which are left out.
 SEARCH_FIELDS = (
     "decision_state", "abstained", "reason", "advice", "evidence", "refresh_warning", "pending_supersessions",
     "unknown_term_check", "unknown_terms", "historical", "query_support", "calibration_coverage",
@@ -726,6 +726,7 @@ class AssistantMemos(MemoFolder):
         """`recall_search`'s answer in the compact view."""
         return {
             **{k: payload.get(k) for k in SEARCH_FIELDS},
+            **({"upcoming": payload["upcoming"]} if payload.get("upcoming") else {}),
             "hits": [
                 {
                     "memo_id": self.memo_id(h["source"]),

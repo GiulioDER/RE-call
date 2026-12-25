@@ -24,6 +24,7 @@ const HERMES_PASSTHROUGH = [
   "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "LANG", "LC_ALL",
   "HF_HOME", "HF_HUB_OFFLINE", "FASTEMBED_CACHE_PATH",
   "RECALL_MODEL_CACHE", "RECALL_MODEL_SHA256", "RECALL_EMBED_PROFILE", "RECALL_SOURCE_POLICY_FILE",
+  "RECALL_UPCOMING_EVIDENCE",
   "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
   "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
 ];
@@ -125,6 +126,14 @@ describe("the child process", () => {
     const policy = join(tempDir(), "source policy.toml");
     const env = childEnv(loadConfig({}, tempDir()), { RECALL_SOURCE_POLICY_FILE: policy });
     expect(env.RECALL_SOURCE_POLICY_FILE).toBe(policy);
+  });
+
+  /** Invariant: RECALL_UPCOMING_EVIDENCE set for OpenCode is set for the server the plugin starts.
+   *
+   * Red proof: `bun run mutations CHILD-ENV-UPCOMING`. */
+  test("the upcoming switch reaches the child", () => {
+    const env = childEnv(loadConfig({}, tempDir()), { RECALL_UPCOMING_EVIDENCE: "on" });
+    expect(env.RECALL_UPCOMING_EVIDENCE).toBe("on");
   });
 
   /** Invariant: the executable is never taken from the working directory (Hermes SEC-001), and one

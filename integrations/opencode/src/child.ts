@@ -9,13 +9,15 @@ import { offeredNames } from "./surface";
 /** The only variables of OpenCode's environment the child sees, each copied when present: recall-hermes
  * e60b0f9 `PASSTHROUGH_ENV` (`re_call_hermes/config.py`, as of 8134e23), verbatim. The OS and cache variables
  * docs/LITE.md lists, PATH, TMPDIR and the locale; the model cache, model settings and source policy
- * `recall setup` used, so the server finds the model cached and applies the policy; and the proxy and CA
- * variables, so a first download works behind a proxy. Nothing else, provider keys included, reaches it. */
+ * `recall setup` used, so the server finds the model cached and applies the policy; the switch
+ * that lists upcoming memories; and the proxy and CA variables, so a first download works behind a proxy.
+ * Nothing else, provider keys included, reaches it. */
 export const PASSTHROUGH_ENV = [
   "PATH", "SYSTEMROOT", "SystemRoot", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR",
   "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "LANG", "LC_ALL",
   "HF_HOME", "HF_HUB_OFFLINE", "FASTEMBED_CACHE_PATH",
   "RECALL_MODEL_CACHE", "RECALL_MODEL_SHA256", "RECALL_EMBED_PROFILE", "RECALL_SOURCE_POLICY_FILE",
+  "RECALL_UPCOMING_EVIDENCE",
   "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
   "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
 ] as const;

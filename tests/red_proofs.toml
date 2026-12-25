@@ -614,6 +614,30 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assi
 recorded = "2026-12-04"
 
 [[proof]]
+id = "assistant-search-drops-upcoming"
+label = "the compact view leaves out the upcoming candidates"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "            **({\"upcoming\": payload[\"upcoming\"]} if payload.get(\"upcoming\") else {}),\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_the_compact_view_carries_upcoming_only_when_there_is_some",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "assistant-search-null-upcoming"
+label = "the compact view writes a null upcoming field when there is none"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "**({\"upcoming\": payload[\"upcoming\"]} if payload.get(\"upcoming\") else {}),"
+replace = "\"upcoming\": payload.get(\"upcoming\"),"
+tests = [
+    "tests/test_search_upcoming.py::test_the_compact_view_carries_upcoming_only_when_there_is_some",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "atomic-fact-factory-refuses-mapping"
 label = "the fact factory rejects immutable Mapping payloads"
 target = "recall/types.py"
@@ -25065,6 +25089,30 @@ tests = ["tests/test_scope.py::test_a_scope_constraint_other_than_source_is_neve
 recorded = "2026-12-09"
 
 [[proof]]
+id = "search-conditional-candidates-ignore-certification"
+label = "conditional candidates are offered on an uncertified confidence"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "    if not result.calibrated:\n        return []\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_upcoming_needs_certified_trust",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-conditional-candidates-ignore-confidence"
+label = "an irrelevant hit becomes a conditional candidate"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "hit.verdict in verdicts and hit.confidence >= 0.5"
+replace = "hit.verdict in verdicts"
+tests = [
+    "tests/test_search_upcoming.py::test_an_irrelevant_memory_that_has_not_started_is_not_listed",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "search-explanation-reasons-swapped"
 label = "an abstaining search explains no trust reason"
 target = "recall/application/retrieval.py"
@@ -25095,6 +25143,105 @@ tests = [
     "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tool_definitions_are_unchanged",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "search-upcoming-lists-any-demoted-hit"
+label = "a superseded or low confidence hit is listed as upcoming"
+target = "recall/application/retrieval.py"
+symbol = "_UPCOMING_VERDICTS"
+find = "frozenset({\"not_yet_valid\"})"
+replace = "frozenset({\"not_yet_valid\", \"superseded\", \"low_confidence\"})"
+tests = [
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[alone]",
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[beside-a-historical-one]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-not-validated-at-startup"
+label = "a malformed RECALL_UPCOMING_EVIDENCE survives startup"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    strict_bool(source.get(\"RECALL_UPCOMING_EVIDENCE\"), name=\"RECALL_UPCOMING_EVIDENCE\")\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_an_invalid_value_refuses_startup",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-note-missing"
+label = "upcoming candidates are listed without the advice on using them"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "        advice += UPCOMING_RECORD_NOTE\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[beside-a-current-one]",
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[alone]",
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[beside-a-historical-one]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-note-reworded"
+label = "the upcoming advice loses the clause on other dates"
+target = "recall/application/response_shaping.py"
+symbol = "UPCOMING_RECORD_NOTE"
+find = "It changes nothing outside that period: for the "
+replace = "For the "
+tests = [
+    "tests/test_search_upcoming.py::test_the_note_is_the_wording_that_was_measured",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-null-is-served"
+label = "every search answer carries a null upcoming field"
+target = "recall_mcp/compat.py"
+symbol = "serving_json"
+find = "        exclude.add(\"upcoming\")\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_search_upcoming.py::test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-on-by-default"
+label = "upcoming candidates are served without the switch"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "if evidence_enabled and upcoming_enabled else None"
+replace = "if evidence_enabled else None"
+tests = [
+    "tests/test_search_upcoming.py::test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-survives-disabled-evidence"
+label = "upcoming candidates are served with search evidence off"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "if evidence_enabled and upcoming_enabled else None"
+replace = "if upcoming_enabled else None"
+tests = [
+    "tests/test_search_upcoming.py::test_disabling_search_evidence_disables_upcoming",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-validated-after-retrieval"
+label = "a malformed switch is read as off for a request"
+target = "recall/application/response_shaping.py"
+symbol = "upcoming_evidence_enabled"
+find = "return strict_bool(env.get(\"RECALL_UPCOMING_EVIDENCE\"), name=\"RECALL_UPCOMING_EVIDENCE\")"
+replace = "return env.get(\"RECALL_UPCOMING_EVIDENCE\", \"\") == \"on\""
+tests = [
+    "tests/test_search_upcoming.py::test_an_invalid_value_refuses_before_retrieval",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "secret-redactor-check-reads-the-shared-rules"
