@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from ipaddress import ip_address
 from typing import Any
 import hashlib
 import json
@@ -242,6 +243,9 @@ def _resolve_endpoint(source: Mapping[str, str], provider: str) -> tuple[str, st
     elif legacy_url and provider == "openai":
         url_name, base_url = "RECALL_REASONING_BASE_URL", legacy_url
     server = _server(url_name, base_url)
+    if url_name == "RECALL_REASONING_BASE_URL" and server[0] == "http":
+        if not _is_this_machine(server[1]):
+            raise ValueError(f"{url_name} must use https, because the API key is sent to it")
     if legacy_url and server != _server("RECALL_REASONING_BASE_URL", legacy_url):
         raise ValueError(
             "RECALL_REASONING_API_KEY belongs to the server in RECALL_REASONING_BASE_URL and is "
@@ -267,6 +271,13 @@ def _server(name: str, url: str) -> tuple[str, str | None, int]:
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError(f"{name} must be an absolute http(s) URL")
     return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
+def _is_this_machine(host: str | None) -> bool:
+    try:
+        return ip_address(host or "").is_loopback
+    except ValueError:
+        return host == "localhost"
 
 
 def resolve_answer_provider(
