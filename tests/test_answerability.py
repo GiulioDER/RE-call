@@ -1095,3 +1095,19 @@ def test_a43_recall_search_asks_the_operator_context_before_judging(opener, monk
     monkeypatch.setenv("RECALL_EGRESS_ALLOWED", "1")
     search_cmd._cmd_search(_cli_args())
     assert len(fake.bodies) == 1 and "query support: stated" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("env", [ON, GATE], ids=["annotate", "gate"])
+def test_a44_a_caller_that_did_not_pass_the_configured_policy_is_not_judged(opener, env) -> None:
+    """A44: with `RECALL_SOURCE_POLICY_FILE` set, a caller that did not pass the configured policy
+    sends nothing to the judge; without the variable both tools are judged.
+    red_proofs.toml#answerability-judge-ignores-unapplied-policy"""
+    def ask(settings):
+        fake = opener(*['{"stated": true, "confidence": 90}'] * 2)
+        replies = _both(["ok", "ok"], env=settings)
+        return len(fake.bodies), [reply.query_support.status for reply in replies]
+
+    assert ask(env) == (2, ["stated", "stated"]), "without a policy both tools must reach the judge"
+    calls, statuses = ask({**env, "RECALL_SOURCE_POLICY_FILE": "policy.json"})
+    assert calls == 0, f"{calls} judge calls carried passages past a policy the caller did not pass"
+    assert statuses == ["not_checked", "not_checked"]

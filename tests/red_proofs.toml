@@ -361,6 +361,19 @@ tests = [
 recorded = "2026-12-24"
 
 [[proof]]
+id = "answerability-judge-ignores-unapplied-policy"
+label = "the judge reads passages for a caller that did not pass the configured source policy"
+target = "recall/answerability.py"
+symbol = "caller_judge"
+find = "if policy is None and source_policy_configured(env):"
+replace = "if False:"
+tests = [
+    "tests/test_answerability.py::test_a44_a_caller_that_did_not_pass_the_configured_policy_is_not_judged[annotate]",
+    "tests/test_answerability.py::test_a44_a_caller_that_did_not_pass_the_configured_policy_is_not_judged[gate]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "answerability-judge-refuses-every-policy-caller"
 label = "a source policy switches the judge off for a caller allowed egress"
 target = "recall/security_policy.py"
