@@ -564,7 +564,7 @@ def test_a_postgres_server_keeps_the_indexed_folders_names(tmp_path: Path, monke
         def __init__(self, *args: object, **kwargs: object) -> None:
             pass
 
-        def index_path(self, path: object, files: object = None, key_root: object = "unset") -> IndexStats:
+        def _index_path(self, path: object, files: object = None, key_root: object = "unset") -> IndexStats:
             seen["key_root"] = key_root
             return IndexStats(files=0, chunks=0)
 

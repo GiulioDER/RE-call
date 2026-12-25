@@ -693,7 +693,10 @@ When another run is writing the same memory and does not finish within the wait,
 `recall_ingest` fail with the error code `index_busy`. The wait is a fixed 20 seconds on PostgreSQL;
 on Lite it is `RECALL_LITE_WRITE_WAIT` seconds, 300 by default (see
 [ENVIRONMENT.md](ENVIRONMENT.md)). The call indexed nothing and its idempotency key is free again,
-so retry with the same key once that run ends.
+so retry with the same key once that run ends; if the server could not free the key, a retry with it
+is answered `reconciliation_required` and needs a new key. A call refused this way is not charged to
+the tenant's byte quota. The quota is checked after the wait, so a call over it waits for the other
+run too, and is answered `index_busy` if that run does not finish.
 
 The CLI accepts the same additive presentation option, for example:
 

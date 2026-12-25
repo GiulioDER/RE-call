@@ -167,7 +167,8 @@ async def _release_mutation_reservation(
 
 
 async def _release_without_receipt(state: dict[str, object], tenant: str, idempotency_key: str) -> None:
-    """Release the reservation of a call that has its answer and keeps no receipt."""
+    """Release the reservation of a call that keeps no receipt: one that has its answer, or one
+    refused or cancelled before it wrote, whose own error must reach the caller."""
     try:
         await _release_mutation_reservation(state, tenant, idempotency_key)
     except Exception:  # BROAD-CATCH: fail-open, a Redis failure must not turn the answer into an error

@@ -553,9 +553,15 @@ choke point that authorises a call, so a tool cannot be metered-by-omission:
 
 The byte budget is the one that bounds **cost**: request count prices a 20 MB index and a
 200-byte one identically, so a caller staying under the per-request cap could previously call it
-in a loop. Bytes are charged pre-flight against the set about to be embedded, so a refusal has
-spent nothing. Budgets are keyed by **tenant**, not by principal — two tokens on one tenant are
-one bill, and letting a tenant mint another token to double its quota would make it advisory.
+in a loop. Bytes are charged pre-flight against the set about to be embedded, so a call refused by
+this budget has embedded nothing and is not charged. `recall_index` and `recall_ingest` charge them
+once the call holds the lock that serialises writes to that memory, so a call refused because another
+run holds it is not charged. A call over the budget therefore waits for that lock before it is refused,
+and is refused as busy if the other run does not finish. A charge is not refunded: an upload to the
+generation route that the source policy refuses, an upload whose `source_namespace` files cannot be
+published, and a run that fails while indexing all stay charged. Budgets are keyed by **tenant**, not
+by principal — two tokens on one tenant are one bill, and letting a tenant mint another token to
+double its quota would make it advisory.
 
 Set any of these to `off` to disable it. A malformed or non-positive value falls back to the
 default rather than being read as "unlimited": `0` means "no limit" to one reader and "nothing
