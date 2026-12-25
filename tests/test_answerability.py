@@ -111,6 +111,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import http.client
+import asyncio
 import io
 import json
 import threading
@@ -133,7 +134,8 @@ from recall.security_policy import AccessContext, SourceRule, SourceSecurityPoli
 from recall.support import QuerySupport
 from recall.trust_verdicts import NOT_STATED_REASON
 from recall.types import EvidenceCard, TrustedResult
-from recall_mcp.settings import _validate_runtime_options
+from recall_mcp import server_lifespan
+from recall_mcp.settings import Settings, _validate_runtime_options
 from tests.test_query_support_reasoning import _response
 from tests import test_search_evidence
 from tests.test_search_evidence import _FakeSearch, _both
@@ -1095,3 +1097,43 @@ def test_a44_a_caller_that_did_not_pass_the_configured_policy_is_not_judged(open
     calls, statuses = ask({**env, "RECALL_SOURCE_POLICY_FILE": "policy.json"})
     assert calls == 0, f"{calls} judge calls carried passages past a policy the caller did not pass"
     assert statuses == ["not_checked", "not_checked"]
+
+
+@pytest.mark.parametrize(
+    ("changed", "warnings"),
+    [
+        pytest.param({}, 1, id="stdio-policy-judge"),
+        pytest.param({"RECALL_ANSWERABILITY_JUDGE_MODE": "gate"}, 1, id="stdio-policy-gate"),
+        pytest.param({"RECALL_SOURCE_POLICY_FILE": ""}, 0, id="no-policy"),
+        pytest.param({"RECALL_ANSWERABILITY_JUDGE": "0"}, 0, id="judge-off"),
+        pytest.param({"RECALL_TRANSPORT": "streamable-http"}, 0, id="http"),
+    ],
+)
+def test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off(
+    tmp_path, monkeypatch, changed, warnings
+) -> None:
+    """A45: a server whose judge can never run says so once at startup, naming both variables.
+
+    red_proofs.toml#stdio-judge-warning-never-logged, #stdio-judge-warning-ignores-the-transport,
+    #stdio-judge-warning-ignores-the-policy, #stdio-judge-warning-ignores-the-switch"""
+    policy = tmp_path / "policy.json"
+    policy.write_text('{"default_deny": true, "rules": []}', encoding="utf-8")
+    settings = Settings.from_env({
+        **ON, "RECALL_SOURCE_POLICY_FILE": str(policy), "RECALL_EMBEDDER": "hashing",
+        "RECALL_DSN": "sqlite:///" + (tmp_path / "memory.db").as_posix(),
+        "RECALL_ENV": "development", "RECALL_INDEX_MODE": "legacy", "RECALL_EMBED_CACHE": "off",
+        "RECALL_LITE_AUTO_REFRESH": "0", "RECALL_INDEX_ROOT": str(tmp_path), **changed,
+    })
+    logged: list[str] = []
+    monkeypatch.setattr(
+        server_lifespan._log, "warning", lambda message, *args, **_: logged.append(message % args))
+
+    async def serve() -> None:
+        async with server_lifespan._make_lifespan(None, settings=settings)(None):
+            pass
+
+    asyncio.run(serve())
+    found = [line for line in logged if "RECALL_ANSWERABILITY_JUDGE" in line]
+    assert len(found) == warnings, f"expected {warnings} startup warning(s) about the judge, got {logged}"
+    for line in found:
+        assert "RECALL_SOURCE_POLICY_FILE" in line and "query_support" in line and "not_checked" in line

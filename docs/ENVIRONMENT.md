@@ -267,8 +267,10 @@ OPENROUTER_API_KEY=
 # docs/SECURITY_MODEL.md), in up to three paid calls when replies fail to parse. With a source policy
 # (RECALL_SOURCE_POLICY_FILE), nothing is sent for a caller not allowed egress, in either mode: the
 # egress_allowed claim over MCP, RECALL_EGRESS_ALLOWED=1 for the CLI commands. query_support is then
-# not_checked and the calibrated threshold decides alone. A library caller that does not pass the
-# configured policy to the search is never judged either. The model is
+# not_checked and the calibrated threshold decides alone. A stdio caller never carries that claim, so
+# a stdio server with the judge on and a source policy logs one startup warning that the judge never
+# runs there. A library caller that does not pass the configured policy to the search is never judged
+# either. The model is
 # deepseek/deepseek-v4-pro-0813 (about USD 0.0023 and 1.4 s median per query as measured on
 # 2026-11-28; source: recall-lab research/preregistrations/2026-11-27-as0-luna-deepseek-judges.md,
 # result commit 2787ac36, rows in research/results/as0-ld/).
@@ -280,7 +282,9 @@ OPENROUTER_API_KEY=
 # per process, and a search that finds all 4 busy reports failed. Needs OPENROUTER_API_KEY; the
 # server refuses to start when the judge is on without it. The server `recall setup` registers
 # does not read .env, and setup forwards OPENROUTER_API_KEY but not the two judge variables: set
-# them in that server's environment, or only `recall search` is judged.
+# them in that server's environment, or only the CLI commands can use the judge: `recall search` and,
+# in gate mode, `recall provenance apply` and `recall reasoning query`, `trace` and `audit`. With a
+# source policy they use it only under RECALL_EGRESS_ALLOWED=1.
 # RECALL_ANSWERABILITY_JUDGE=0
 # RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN=30      # ceiling on PAID judge calls, per PROCESS,
 #                                                      # in any 60 second span; over it a search

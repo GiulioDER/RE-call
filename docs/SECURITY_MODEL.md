@@ -292,9 +292,10 @@ setting is process wide, for every tenant the process serves. Off by default. Wi
 policy, the setting itself is the permission. With one, passages are sent only for a caller allowed
 egress: the `egress_allowed` claim over MCP, which stdio callers lack, or `RECALL_EGRESS_ALLOWED=1`
 for the CLI commands. Any other caller is answered on the calibrated threshold alone, in `gate` mode
-too, and the reply reports `query_support` as `not_checked`. While `RECALL_SOURCE_POLICY_FILE`
-is set, a caller that does not pass the loaded policy to the search (a library caller, for example)
-is never judged either, whatever `RECALL_EGRESS_ALLOWED` says.
+too, and the reply reports `query_support` as `not_checked`. A stdio server with the judge on and a
+source policy logs one startup warning, since the judge never runs there. While
+`RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded policy to the search (a
+library caller, for example) is never judged either, whatever `RECALL_EGRESS_ALLOWED` says.
 
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with

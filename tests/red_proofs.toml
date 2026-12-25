@@ -26774,6 +26774,55 @@ recorded = "2026-12-16"
 db = true
 
 [[proof]]
+id = "stdio-judge-warning-ignores-the-policy"
+label = "a stdio server without a source policy warns that its judge never runs"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_judge_never_runs_warning"
+find = ' or not source_policy_configured(env)'
+replace = ''
+tests = [
+    "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[no-policy]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "stdio-judge-warning-ignores-the-switch"
+label = "a stdio server with the judge off warns about the judge"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_judge_never_runs_warning"
+find = 'if not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+replace = 'if False:'
+tests = [
+    "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[judge-off]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "stdio-judge-warning-ignores-the-transport"
+label = "an HTTP server, whose callers can carry the egress claim, warns that its judge never runs"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_judge_never_runs_warning"
+find = 'transport != "stdio" or '
+replace = ''
+tests = [
+    "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[http]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "stdio-judge-warning-never-logged"
+label = "a stdio server whose source policy keeps the judge from running says nothing at startup"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_make_lifespan"
+find = 'if warning := _judge_never_runs_warning(config.runtime_settings.transport, config.runtime_env):'
+replace = 'if warning := "":'
+tests = [
+    "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[stdio-policy-judge]",
+    "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[stdio-policy-gate]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "store-borrowed-narrowed-return-type"
 label = "the connection mixin's _borrowed declares a return type its sibling mixins' stubs do not"
 target = "recall/store_connection.py"

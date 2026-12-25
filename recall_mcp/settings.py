@@ -143,7 +143,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_EVAL_CLOCK", "Core runtime", "lite only: a file holding one ISO 8601 time with an offset, read as now on every call, for evaluations that replay simulated days"),
     EnvironmentSpec("RECALL_PRINCIPAL", "Core runtime", "local source authorization principal", "cli"),
     EnvironmentSpec("RECALL_CLEARANCE", "Core runtime", "local source authorization clearance", "internal"),
-    EnvironmentSpec("RECALL_EGRESS_ALLOWED", "Core runtime", "allow local source egress", "0"),
+    EnvironmentSpec("RECALL_EGRESS_ALLOWED", "Core runtime", "with a source policy, let the CLI commands read sources whose rule needs egress and use the hosted answerability judge", "0"),
     EnvironmentSpec("RECALL_FEDERATION_MODE", "Retrieval", "off, shadow, or active specialist federation", _FEDERATION_DEFAULTS.mode),
     EnvironmentSpec("RECALL_FEDERATION_MAX_LEGS", "Retrieval", "maximum federation legs", str(_FEDERATION_DEFAULTS.max_legs)),
     EnvironmentSpec("RECALL_FEDERATION_MAX_CONCURRENCY", "Retrieval", "maximum federation workers", str(_FEDERATION_DEFAULTS.max_concurrency)),
