@@ -74,15 +74,24 @@ Provider ports:
    `RECALL_REASONING_ANSWER_PROVIDER` selects (ollama by default, openrouter for a hosted
    endpoint) when `RECALL_REASONING_ANSWER_ENABLED=1`,
    and passes nothing otherwise, so the tool abstains with `refusal_reason="no_answer_provider"`
-   exactly as before. With a source policy, a hosted model is not called for a caller not allowed
-   egress: the run abstains with `refusal_reason="egress_not_allowed"` and keeps its evidence. A
+   exactly as before. `reason()` calls the provider it is given and checks no egress permission.
+   `recall.application.reasoning_api.reasoning_query`, which the MCP tool and the CLI use, applies
+   the rule first: with a source policy, it withholds a hosted model from a caller not allowed
+   egress; the run abstains with `refusal_reason="egress_not_allowed"` and keeps its evidence. A
    model whose base URL is `localhost` or a loopback address is on this host and needs no egress,
    unless its name is one Ollama runs on its cloud (tag `cloud`, or a tag ending in `-cloud`);
-   a provider object of your own counts as hosted unless its `is_local` is `True`.
+   a provider object passed to `reasoning_query` counts as hosted unless its `is_local` is `True`.
+   A direct caller of `reason()` applies `recall.security_policy.caller_provider` itself, which
+   reads `is_local` the same way. When that returns `None` for a provider the caller has configured,
+   the caller passes no `answer_provider` and sets `answer_withheld=True`, which gives the same
+   refusal reason.
    `recall_reasoning_audit` never supplies one: it reports what the
    deterministic layer refuses and must not spend a model call to do it.
-5. `expansion_provider`: optional, returns bounded untrusted retrieval proposals. The egress rule of
-   `answer_provider` applies; a withheld provider leaves only the depth pass.
+5. `expansion_provider`: optional, returns bounded untrusted retrieval proposals. `reason()` uses it
+   as given, so a direct caller applies `caller_provider` to it too. `reasoning_query` accepts no
+   expansion provider object: with `expand_retrieval=True` it resolves the model from
+   `RECALL_REASONING_EXPANSION` and its related settings and applies the same rule. Without a
+   provider only the depth pass can run.
 6. `expansion_retriever`: optional, executes proposals and must preserve tenant, generation, trust,
    and calibration binding.
 7. `graph_expansion_provider`: required when `policy.graph_expansion` is `one_hop`; without it the
