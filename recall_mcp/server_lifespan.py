@@ -25,11 +25,17 @@ from recall.evidence import AnswerProfile
 from recall.control_plane import ControlPlane
 from recall.embeddings import Embedder, embedding_profile_id
 from recall.application.readiness import check_enterprise_readiness
-from recall._env import refuse_removed_entailment, truthy
+from recall._env import refuse_removed_entailment, strict_bool, truthy
+from recall.answerability import ENABLE_VARIABLE
 from recall.runtime_route import RuntimeRoute, resolve_runtime_route
 from recall.retrieval_plan import RetrievalPlanResolver
 from recall.federation import FederationConfig
-from recall.security_policy import SourceSecurityPolicy, load_source_policy
+from recall.security_policy import (
+    SOURCE_POLICY_ENV,
+    SourceSecurityPolicy,
+    load_source_policy,
+    source_policy_configured,
+)
 from recall.backends import is_lite_dsn, lite_route_refusal, open_legacy_store
 from recall.lite.refresh import refresh_access_context
 from recall_mcp.lite_refresh import LiteAutoRefresher
@@ -169,6 +175,21 @@ def _rescue_skip_warning(store: object | None, env: Mapping[str, str]) -> str:
     return (
         "RECALL_ATOMIC_RESCUE_WHEN_MISSING=skip: this server serves several tenants and builds no missing "
         "atomic rescue artifact; searches answer without the rescue until `recall generation rescue` builds it"
+    )
+
+
+def _judge_never_runs_warning(transport: str, env: Mapping[str, str]) -> str:
+    """What a stdio server says at startup when a source policy keeps its hosted judge from ever
+    running, else "": no stdio caller carries the `egress_allowed` claim the judge then needs."""
+    if transport != "stdio" or not source_policy_configured(env):
+        return ""
+    if not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):
+        return ""
+    return (
+        f"{ENABLE_VARIABLE} is on and {SOURCE_POLICY_ENV} is set, but a stdio caller carries no "
+        "egress_allowed claim: the answerability judge never runs on this server and query_support "
+        "is always not_checked. RECALL_EGRESS_ALLOWED does not change this; it applies to the CLI "
+        "commands and RecallAgentMemory"
     )
 
 
@@ -786,6 +807,8 @@ def _make_lifespan(
             # install) builds that artifact in the background after a search (`recall_mcp.rescue_builder`).
             rescue_builder = RescueBuilder.from_env(store, backend.embedder, config.runtime_env)
             if warning := _rescue_skip_warning(store, config.runtime_env):
+                _log.warning("%s", warning)
+            if warning := _judge_never_runs_warning(config.runtime_settings.transport, config.runtime_env):
                 _log.warning("%s", warning)
             runtime_state["rescue_builder"] = rescue_builder
             settings_token = activate_runtime_settings(config.runtime_settings)
