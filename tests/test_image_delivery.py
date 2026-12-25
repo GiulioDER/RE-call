@@ -19,6 +19,7 @@ from recall.manifest import local_path_for
 from recall.multimodal import MULTIMODAL_TENANT, MediaObjectRef
 from recall.profiles import resolve_retrieval_profile
 from recall.retrieval_plan import RetrievalLeg, RetrievalPlan, TenantIdentity
+from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceRule, SourceSecurityPolicy
 from recall.timing import TimedEmbedder
 from recall.types import (
     Chunk,
@@ -29,11 +30,14 @@ from recall.types import (
     TrustedResult,
     Validity,
 )
+from recall.vision_rerank import VisionReranker
 from recall_mcp.federation_adapter import prepare_federated_execution
+from recall.application import retrieval
 from recall.application.retrieval import _Retrieval, search_memory
 
 NOW = datetime.now(timezone.utc)
 MIB = 1024 * 1024
+IMAGE_POLICY = SourceSecurityPolicy((SourceRule("a.md"), SourceRule("b.md")))
 
 
 def _image_metadata(root: str, digest: str, *, byte_size: int = 1000) -> dict[str, object]:
@@ -315,3 +319,42 @@ def test_vision_orders_only_admitted_images_in_search_response(
 
     assert [hit.chunk_id for hit in fallback.hits] == ["image0", "image1", "image2"]
     assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    ("configured", "policy", "caller", "calls"),
+    [
+        (True, None, None, 0),
+        (True, None, AccessContext("alice", MULTIMODAL_TENANT, egress_allowed=True), 0),
+        (True, IMAGE_POLICY, None, 0),
+        (True, IMAGE_POLICY, AccessContext("alice", MULTIMODAL_TENANT), 0),
+        (True, IMAGE_POLICY, AccessContext("alice", MULTIMODAL_TENANT, egress_allowed=True), 1),
+        (False, None, None, 1),
+        (False, None, AccessContext("alice", MULTIMODAL_TENANT), 0),
+    ],
+    ids=["policy-not-passed", "policy-not-passed-egress", "unidentified", "no-egress", "egress-allowed",
+         "no-policy", "no-policy-no-egress"],
+)
+def test_the_source_policy_decides_whether_images_reach_the_hosted_reranker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool,
+    policy: SourceSecurityPolicy | None, caller: AccessContext | None, calls: int,
+) -> None:
+    """red_proofs.toml#vision-rerank-ignores-source-policy and
+    red_proofs.toml#vision-rerank-ignores-context-egress"""
+    asked: list[str] = []
+
+    class Hosted(VisionReranker):
+        def reorder(self, query: str, hits: list[TrustedHit], *, principal: str) -> list[TrustedHit]:
+            asked.append(query)
+            return hits[::-1]
+
+    hosted = Hosted(model="m", transport=lambda _body: "", object_root=tmp_path.as_uri())
+    monkeypatch.setattr(retrieval, "vision_reranker_for", lambda *_a: hosted)
+    served = search_memory(
+        "store:images", HashingEmbedder(dim=64), "q",
+        env={SOURCE_POLICY_ENV: "policy.json"} if configured else {},
+        security_policy=policy, access_context=caller,
+        retrieve=lambda *_a, **_kw: _retrieval(_result(MULTIMODAL_TENANT, [_hit("a", "one"), _hit("b", "two")])),
+    )
+    assert len(asked) == calls, f"{len(asked)} hosted re-rank calls carried the query and images"
+    assert [hit.chunk_id for hit in served.hits] == (["b", "a"] if calls else ["a", "b"])

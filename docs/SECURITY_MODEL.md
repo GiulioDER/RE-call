@@ -307,6 +307,13 @@ holds for a `VoyageReranker` a library caller passes too; with no local re-ranke
 search keeps its fused order. A re-ranker class an application wrote itself is not recognised as
 hosted: whether it may send passages is the application's decision.
 
+The opt-in vision ordering (`recall.vision_rerank`, `RECALL_VISION_RERANK`) is a fifth. After trust
+evaluation it sends the query and the eligible originals of an image search to OpenRouter
+(`OPENROUTER_API_KEY`). It follows the same rule: with a source policy, only for a caller allowed
+egress, and never for a search made without passing the policy `RECALL_SOURCE_POLICY_FILE` names.
+A search that does carry an access context must allow egress even without a source policy. Any other
+image search keeps its order.
+
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with
 chunk text. This is the default. The MCP server's lifespan (`recall_mcp/server_lifespan.py`) now accepts the same
