@@ -13550,6 +13550,31 @@ db = true
 recorded = "2026-12-09"
 
 [[proof]]
+id = "langchain-retriever-drops-the-caller"
+label = "the LangChain retriever applies the policy for another principal than its caller"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = 'access_context=access_context and AccessContext("cli", access_context.tenant),'
+tests = ["tests/test_integrations_source_policy.py::test_the_principal_a_rule_names_still_reads_the_source[langchain]"]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "langchain-retriever-ignores-source-policy"
+label = "the LangChain retriever returns a source its policy denies"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_denied_source_reaches_neither_results_nor_evidence[langchain-plain]",
+    "tests/test_integrations_source_policy.py::test_a_denied_source_reaches_neither_results_nor_evidence[langchain-expanded]",
+]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
 id = "ledger-valid-sees-the-anchor-count"
 label = "every anchor found once is reported as a problem"
 target = "scripts/red_proof/rows.py"
@@ -15532,6 +15557,31 @@ find = "with self._outbox_session(tenant) as conn:\n            self._require_no
 replace = "with self._connect() as conn:\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
 tests = ["tests/test_enterprise_control_plane.py::test_live_index_writes_hold_the_tenant_outbox_lock"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "llamaindex-retriever-drops-the-caller"
+label = "the LlamaIndex retriever applies the policy for another principal than its caller"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = 'access_context=access_context and AccessContext("cli", access_context.tenant),'
+tests = ["tests/test_integrations_source_policy.py::test_the_principal_a_rule_names_still_reads_the_source[llamaindex]"]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-ignores-source-policy"
+label = "the LlamaIndex retriever returns a source its policy denies"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_denied_source_reaches_neither_results_nor_evidence[llamaindex-plain]",
+    "tests/test_integrations_source_policy.py::test_a_denied_source_reaches_neither_results_nor_evidence[llamaindex-expanded]",
+]
+recorded = "2026-12-25"
+db = true
 
 [[proof]]
 id = "locomo-run-coherence-check"

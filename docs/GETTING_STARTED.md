@@ -164,6 +164,37 @@ Both adapters use the same trusted retrieval path. If trust abstains, they retur
 default, and returned documents retain verdict, confidence, cosine, and supersession metadata.
 See [docs/API.md](API.md) for the supported classes and methods.
 
+##### Source policy in a retriever
+
+The retrievers do not read `RECALL_SOURCE_POLICY_FILE`. To apply a
+[source policy](SECURITY_MODEL.md#the-corpus-is-the-asset), pass it to `from_store` together with the
+caller it is decided for:
+
+```python
+from recall.security_policy import AccessContext, load_source_policy
+
+retriever = RecallRetriever.from_store(
+    store,
+    embedder,
+    security_policy=load_source_policy(),  # reads the file RECALL_SOURCE_POLICY_FILE names
+    access_context=AccessContext(principal="alice", tenant=store.tenant),
+)
+```
+
+`load_source_policy()` returns `None` when the variable is unset, and a retriever built without a
+policy searches every source. With a policy:
+
+- Sources it denies to that caller are left out of the returned documents or nodes and of
+  `evidence()`, `include_untrusted=True` included.
+- `document_expansion` and `structural_expansion` do nothing, as in every search under a policy.
+- A query raises `ValueError` without an `access_context`, and `PermissionError` when the context
+  names another tenant than the store.
+- Content indexed without the policy, or under an earlier version of it, is not found until it is
+  indexed again.
+
+A retriever acts for the one caller it was built with. An application that serves people with
+different rights builds one for each; they can share the store and the embedder.
+
 ### If an install is not working
 
 ```bash

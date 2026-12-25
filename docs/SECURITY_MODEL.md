@@ -52,7 +52,9 @@ the credential of an `Authorization` header of any scheme, and the userinfo of a
 keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated
 principal and tenant. `recall.security_policy.SourceSecurityPolicy` is also available to library
-callers and to local indexing.
+callers and to local indexing. The LangChain and LlamaIndex retrievers do not read the variable: they
+apply the policy and caller passed to `from_store`
+([how](GETTING_STARTED.md#source-policy-in-a-retriever)), and search every source without one.
 
 Enterprise control plane startup refuses to proceed without this policy. The implementation is
 deliberately deny by default; a policy that sets `default_deny` to false is rejected rather than
