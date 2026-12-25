@@ -598,7 +598,9 @@ way to make the system forget an indexed memory.
 Indexed rows have a second, automatic way out: re-indexing removes rows for files that are **gone
 from disk**, so a deleted memo stops being served without a separate `forget` call. This is not a
 forget. Values that applied facts took from the memo, evidence cards that cite it, cached vectors of
-its text and other data derived from it can remain.
+its text and other data derived from it can remain. Once no served memo supports such a value,
+`recall_current_facts` stops listing it, but `recall provenance current`, which reads the fact
+ledger alone, still lists it.
 
 To erase those too, run `recall forget <source> --yes` while the memo's rows are still indexed,
 because `forget` finds the cached vectors through the rows. The order depends on the store:
@@ -608,9 +610,10 @@ because `forget` finds the cached vectors through the rows. The order depends on
 * On PostgreSQL, delete the file first, then forget the memo before the next index run. An index run
   between a forget and the deletion would index the file again.
 
-After an index run has removed the rows, `forget` with the memo's absolute source still erases the
-fact values and the cards, but not the cached vectors. A value that another remaining memo also
-states is kept.
+After an index run has removed the rows, `forget` still erases the fact values and the cards, but not
+the cached vectors. Give the memo's absolute source. Under a source policy whose rules name relative
+paths that name is refused: give the path the rules match, relative to the indexed folder. A value
+that another remaining memo also states is kept.
 
 An index run does not check the `erasure` purpose for these rows. When a folder is indexed, and
 within the guard described below, it removes the rows of files gone from disk under that folder,
