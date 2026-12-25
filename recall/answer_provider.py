@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from ipaddress import ip_address
 from typing import Any
 import hashlib
 import json
@@ -222,6 +223,68 @@ def resolve_answer_profile(env: Mapping[str, str] | None = None) -> AnswerProfil
     )
 
 
+def _resolve_endpoint(source: Mapping[str, str], provider: str) -> tuple[str, str, float]:
+    """The API key, base URL and timeout, resolved together.
+
+    The legacy key is sent only to the server its own base URL names, when one is set.
+    """
+    api_key = ""
+    if provider != "ollama":
+        api_key = source.get("RECALL_REASONING_ANSWER_API_KEY", "").strip()
+    if not api_key and provider == "openrouter":
+        api_key = source.get("OPENROUTER_API_KEY", "").strip()
+    legacy_url = legacy_timeout = ""
+    if not api_key and provider != "ollama":
+        api_key = source.get("RECALL_REASONING_API_KEY", "").strip()
+        if api_key:
+            legacy_url = source.get("RECALL_REASONING_BASE_URL", "").strip()
+        if api_key and provider == "openai":
+            legacy_timeout = source.get("RECALL_REASONING_TIMEOUT", "").strip()
+
+    url_name = "RECALL_REASONING_ANSWER_BASE_URL"
+    base_url = "http://127.0.0.1:11434/v1" if provider == "ollama" else OPENROUTER_BASE_URL
+    if url_name in source:
+        base_url = source[url_name].strip()
+    elif legacy_url and provider == "openai":
+        url_name, base_url = "RECALL_REASONING_BASE_URL", legacy_url
+    server = _server(url_name, base_url)
+    if url_name == "RECALL_REASONING_BASE_URL" and server[0] == "http":
+        if not _is_this_machine(server[1]):
+            raise ValueError(f"{url_name} must use https, because the API key is sent to it")
+    if legacy_url and server != _server("RECALL_REASONING_BASE_URL", legacy_url):
+        raise ValueError(
+            "RECALL_REASONING_API_KEY belongs to the server in RECALL_REASONING_BASE_URL and is "
+            "not sent to another one; set RECALL_REASONING_ANSWER_API_KEY for this endpoint"
+        )
+
+    timeout_name = "RECALL_REASONING_ANSWER_TIMEOUT"
+    raw_timeout = source.get(timeout_name, "60")
+    if timeout_name not in source and legacy_timeout:
+        timeout_name, raw_timeout = "RECALL_REASONING_TIMEOUT", legacy_timeout
+    try:
+        timeout = float(raw_timeout)
+    except ValueError:
+        raise ValueError(f"{timeout_name} must be finite and positive") from None
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError(f"{timeout_name} must be finite and positive")
+    return api_key, base_url, timeout
+
+
+def _server(name: str, url: str) -> tuple[str, str | None, int]:
+    """The scheme, host and port of ``url``, refused under ``name`` when it is not absolute."""
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"{name} must be an absolute http(s) URL")
+    return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
+def _is_this_machine(host: str | None) -> bool:
+    try:
+        return ip_address(host or "").is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
 def resolve_answer_provider(
     env: Mapping[str, str] | None = None,
 ) -> OllamaAnswerProvider | OpenRouterAnswerProvider | None:
@@ -243,19 +306,7 @@ def resolve_answer_provider(
         raise ValueError(
             "RECALL_REASONING_ANSWER_MODEL is required when the answer provider is enabled"
         )
-    default_base_url = (
-        "http://127.0.0.1:11434/v1" if provider == "ollama" else OPENROUTER_BASE_URL
-    )
-    base_url = source.get("RECALL_REASONING_ANSWER_BASE_URL", default_base_url).strip()
-    parsed = urlparse(base_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError("RECALL_REASONING_ANSWER_BASE_URL must be an absolute http(s) URL")
-    try:
-        timeout = float(source.get("RECALL_REASONING_ANSWER_TIMEOUT", "60"))
-    except ValueError:
-        raise ValueError("RECALL_REASONING_ANSWER_TIMEOUT must be finite and positive") from None
-    if not math.isfinite(timeout) or timeout <= 0:
-        raise ValueError("RECALL_REASONING_ANSWER_TIMEOUT must be finite and positive")
+    api_key, base_url, timeout = _resolve_endpoint(source, provider)
     try:
         max_tokens = int(source.get("RECALL_REASONING_ANSWER_MAX_TOKENS", "512"))
     except ValueError:
@@ -304,11 +355,6 @@ def resolve_answer_provider(
             thinking=source.get("RECALL_REASONING_ANSWER_THINKING", "0").lower()
             in {"1", "true", "yes", "on"},
         )
-    api_key = source.get("RECALL_REASONING_ANSWER_API_KEY", "").strip()
-    if not api_key and provider == "openrouter":
-        api_key = source.get("OPENROUTER_API_KEY", "").strip()
-    if not api_key:
-        api_key = source.get("RECALL_REASONING_API_KEY", "").strip()
     if not api_key:
         raise ValueError(
             "RECALL_REASONING_ANSWER_API_KEY or OPENROUTER_API_KEY is required for OpenRouter"
