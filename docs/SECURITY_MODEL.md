@@ -55,8 +55,8 @@ Unmatched sources are denied. The MCP server binds the policy to the authenticat
 principal and tenant. `recall_agent.RecallAgentMemory` and the command line bind it to the operator
 the environment names (`RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, `RECALL_EGRESS_ALLOWED`).
 `recall.security_policy.SourceSecurityPolicy` is also available to library
-callers and to local indexing. The LangChain and LlamaIndex retrievers do not read the variable: they
-apply the policy and caller passed to `from_store`
+callers and to local indexing. The LangChain and LlamaIndex retrievers do not read
+`RECALL_SOURCE_POLICY_FILE`: they apply the policy and caller passed to `from_store`
 ([how](GETTING_STARTED.md#source-policy-in-a-retriever)), and search every source without one.
 
 Enterprise control plane startup refuses to proceed without this policy. The implementation is
