@@ -137,6 +137,7 @@ flowchart LR
     f_lessons["Rules apart from observations"]
     f_fact_observations["Fact observations and probes"]
     f_source_status["Exact source status"]
+    f_supersession_approval["Approval of agent-written supersession"]
   end
   subgraph a_5["Surfaces"]
     f_mcp_server["MCP server"]
@@ -207,6 +208,8 @@ flowchart LR
   s_mcp --> f_fact_observations
   s_mcp --> f_receipt_fields
   s_mcp --> f_source_status
+  s_cli --> f_supersession_approval
+  s_mcp --> f_supersession_approval
   s_mcp --> f_task_decisions
 ```
 
@@ -260,6 +263,7 @@ flowchart LR
 | [Fact observations and probes](#fact-observations) | command-and-tool | Memory truth | `recall observations`, `recall observe`, `recall_observe_fact` |
 | [Receipt evidence fields](#receipt-fields) | tool | Read path | `recall_sum_receipt_items` |
 | [Exact source status](#source-status) | tool | Memory truth | `recall_source_status` |
+| [Approval of agent-written supersession](#supersession-approval) | command-and-tool | Memory truth | `recall supersession`, `recall_approve_supersession` |
 | [Task decisions](#task-decisions) | tool | Read path | `recall_task_decisions` |
 
 <a id="install"></a>
@@ -843,6 +847,19 @@ Check whether one exact source is remembered, erased or unknown without returnin
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/source-status.md`](../docs/verify/source-status.md)
 - **Change also:** the tool recipe, and `docs/verify/source-status.md`
+
+<a id="supersession-approval"></a>
+## Approval of agent-written supersession
+
+A supersedes declaration written through recall_ingest or recall_index is held for a person's approval, within the limits in docs/SECURITY_MODEL.md.
+
+- **Kind:** command-and-tool
+- **Entry points:** `recall supersession`, `recall_approve_supersession`
+- **Files:** `recall/supersession_hold.py`, `recall/cli_commands/supersession_cmd.py`, `recall_mcp/server_memory_admin.py#async def recall_approve_supersession`
+- **Tests:** `tests/test_supersession_hold.py`
+- **Docs:** `docs/API.md`, `docs/SECURITY_MODEL.md`
+- **Verify:** [`docs/verify/supersession-approval.md`](../docs/verify/supersession-approval.md)
+- **Change also:** the command-and-tool recipe, and `docs/verify/supersession-approval.md`
 
 <a id="task-decisions"></a>
 ## Task decisions

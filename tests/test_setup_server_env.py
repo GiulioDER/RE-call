@@ -152,7 +152,7 @@ def test_the_reranker_and_reasoning_arm_reach_the_registered_server(
 
     spec = resolve_reranker(env)
     assert spec is not None and spec[0] == DEFAULT_RERANKER_MODEL, env
-    sdk = SimpleNamespace(OpenAI=lambda **kwargs: object(), DefaultHttpxClient=lambda **kwargs: None)
+    sdk = SimpleNamespace(OpenAI=lambda **kwargs: object(), DefaultHttpxClient=dict)
     monkeypatch.setitem(sys.modules, "openai", sdk)
     assert resolve_expansion_provider(env) is not None, env
 
@@ -484,7 +484,7 @@ def test_the_reranker_and_reasoning_arm_reach_the_codex_server(
     spec = resolve_reranker(env)
     assert spec is not None and spec[0] == DEFAULT_RERANKER_MODEL
     assert resolve_retrieval_profile(env).max_concurrency == 1
-    sdk = SimpleNamespace(OpenAI=lambda **kwargs: object(), DefaultHttpxClient=lambda **kwargs: None)
+    sdk = SimpleNamespace(OpenAI=lambda **kwargs: object(), DefaultHttpxClient=dict)
     monkeypatch.setitem(sys.modules, "openai", sdk)
     assert resolve_expansion_provider(env) is not None
     assert "RECALL_RERANK" not in os.environ, "the launcher must restore the environment it changed"

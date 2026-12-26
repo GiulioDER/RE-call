@@ -172,6 +172,10 @@ def _withhold_unauthorized_names(
         if successor and denied(successor):
             hit = replace(hit, validity=replace(hit.validity, superseded_by=_WITHHELD))
             changed = True
+        claimants = tuple(name for name in hit.validity.held_superseded_by if not denied(name))
+        if len(claimants) != len(hit.validity.held_superseded_by):
+            hit = replace(hit, validity=replace(hit.validity, held_superseded_by=(*claimants, _WITHHELD)))
+            changed = True
         invalidation = hit.invalidation
         if invalidation is not None:
             dependency = _WITHHELD if denied(invalidation.dependency) else invalidation.dependency

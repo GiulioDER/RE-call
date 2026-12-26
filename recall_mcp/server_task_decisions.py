@@ -24,7 +24,7 @@ from recall.compiled_graph.promotion import placements
 from recall.embeddings import Embedder
 from recall.evidence import EvidenceBundle, EvidencePolicy, build_evidence_bundle
 from recall.profiles import RetrievalOverloaded
-from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.security_policy import AccessContext, SourceSecurityPolicy, may_leave_host
 from recall.source_scope import Scope
 from recall.store import PgVectorStore
 from recall.task_decisions import ENABLE_VARIABLE, MAX_MEMORY_CHARS, SourceText, Transport, decide, render
@@ -159,7 +159,7 @@ def _read_memory(
 ) -> _Memory:
     policy = state.get("source_security_policy")
     env = _runtime_env_for(state)
-    may_leave = policy is None or (access_context is not None and access_context.egress_allowed)
+    may_leave = may_leave_host(policy, access_context)
     if not may_leave and answerability_mode(env) == "gate":
         return _Memory(None, False, False)
     _refresh_lite_evidence(state)

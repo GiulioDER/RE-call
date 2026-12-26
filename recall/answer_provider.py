@@ -18,11 +18,15 @@ from recall.errors import RecallError
 from recall.evidence import AnswerProfile
 from recall.model_http import (
     ANSWER_RATE_OFF as ANSWER_RATE_OFF,
+    DIRECT_OPENER,
+    LOCAL_API_KEY,
     NO_REDIRECT_OPENER,
     OPENROUTER_BASE_URL,
     CallRateGate as CallRateGate,
     check_key_transport,
+    client_is_direct,
     configure_call_rate as configure_call_rate,
+    model_is_local,
 )
 from recall.provider_metadata import ProviderMetadata
 
@@ -96,6 +100,10 @@ class OllamaAnswerProvider:
         self._last_metadata = initial_metadata
         self._metadata_local = threading.local()
         self._metadata_local.value = initial_metadata
+
+    @property
+    def is_local(self) -> bool:
+        return model_is_local(self.client, self.model_id)
 
     def __call__(self, system: str, user: str) -> str:
         # Debited before the call, so a refusal costs nothing and is not recorded as latency.
@@ -248,8 +256,8 @@ def _resolve_endpoint(source: Mapping[str, str], provider: str) -> tuple[str, st
             "RECALL_REASONING_API_KEY belongs to the server in RECALL_REASONING_BASE_URL and is "
             "not sent to another one; set RECALL_REASONING_ANSWER_API_KEY for this endpoint"
         )
-    if api_key:
-        check_key_transport(url_name, base_url, api_key=api_key)
+    if api_key or provider == "ollama":
+        check_key_transport(url_name, base_url, api_key=api_key or LOCAL_API_KEY)
 
     timeout_name = "RECALL_REASONING_ANSWER_TIMEOUT"
     raw_timeout = source.get(timeout_name, "60")
@@ -427,7 +435,11 @@ class _NativeOllamaClient:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with request.urlopen(req, timeout=self.timeout) as response:
+        with (
+            DIRECT_OPENER.open(req, timeout=self.timeout)
+            if client_is_direct(self)
+            else request.urlopen(req, timeout=self.timeout)
+        ) as response:
             raw = json.loads(response.read().decode("utf-8"))
         message = raw.get("message") or {}
         usage = SimpleNamespace(
@@ -475,7 +487,8 @@ class _OpenRouterClient:
             method="POST",
         )
         req.add_unredirected_header("Authorization", f"Bearer {self.api_key}")
-        with NO_REDIRECT_OPENER.open(req, timeout=self.timeout) as response:
+        opener = DIRECT_OPENER if client_is_direct(self) else NO_REDIRECT_OPENER
+        with opener.open(req, timeout=self.timeout) as response:
             raw = json.loads(response.read().decode("utf-8"))
         choices = raw.get("choices") or []
         first = choices[0] if choices else {}

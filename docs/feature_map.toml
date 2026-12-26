@@ -1007,6 +1007,20 @@ docs = ["docs/API.md"]
 change = ["docs/verify/source-status.md"]
 
 [[feature]]
+id = "supersession-approval"
+area = "Memory truth"
+name = "Approval of agent-written supersession"
+summary = "A supersedes declaration written through recall_ingest or recall_index is held for a person's approval, within the limits in docs/SECURITY_MODEL.md."
+kind = "command-and-tool"
+verify = "docs/verify/supersession-approval.md"
+cli = ["supersession"]
+mcp = ["recall_approve_supersession"]
+modules = ["recall/supersession_hold.py", "recall/cli_commands/supersession_cmd.py", "recall_mcp/server_memory_admin.py#async def recall_approve_supersession"]
+tests = ["tests/test_supersession_hold.py"]
+docs = ["docs/API.md", "docs/SECURITY_MODEL.md"]
+change = ["docs/verify/supersession-approval.md"]
+
+[[feature]]
 id = "task-decisions"
 area = "Read path"
 name = "Task decisions"
