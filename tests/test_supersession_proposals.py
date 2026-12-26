@@ -285,7 +285,7 @@ def test_the_decide_tool_writes_only_what_the_person_answers(
     store.close()
     out, asked = _decide_tool(memory, monkeypatch, SimpleNamespace(action="decline", data=None))
     assert json.loads(out)["decision"] == "not_decided" and len(asked) == 1
-    assert "The database connection pool size is 20." in asked[0]
+    assert "\n> The database connection pool size is 20." in asked[0]
     assert "supersedes" not in (memory / "raised.md").read_text(encoding="utf-8")
     out, asked = _decide_tool(memory, monkeypatch, None, dialogs=False)
     fallback = json.loads(out)
@@ -295,6 +295,18 @@ def test_the_decide_tool_writes_only_what_the_person_answers(
     out, _ = _decide_tool(memory, monkeypatch, accepted)
     assert json.loads(out)["decision"] == "accepted", out
     assert "supersedes: pool.md" in (memory / "raised.md").read_text(encoding="utf-8")
+
+
+def test_the_decision_dialog_marks_every_line_of_the_memos() -> None:
+    """red_proofs.toml#supersession-decision-dialog-line-marks"""
+    from recall_mcp.server_reasoning import _decision_question
+
+    question = _decision_question("alpha\nnew.md", "alpha one\u2028alpha two", "alpha\nold.md", "alpha three\n\nalpha four")
+
+    ours = [line for line in question.splitlines() if not line.startswith("> ")]
+    assert not [line for line in ours if "alpha" in line], question
+    assert question.index("Accept writes") < question.index("> "), question
+    assert question.endswith("> alpha three\n> alpha four"), question
 
 
 def test_the_decide_tool_keeps_the_reviewed_directory_through_the_dialog(

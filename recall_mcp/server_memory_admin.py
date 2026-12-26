@@ -31,7 +31,6 @@ from recall.security_policy import AccessContext, SourceSecurityPolicy, stored_s
 from recall.source_status import source_status
 from recall.store import PgVectorStore
 from recall.supersession_hold import HeldSupersession, SupersessionNotHeld
-from recall.trust import terminal_safe
 from recall_mcp.assistant import WITHDRAW_DESCRIPTION, AssistantMemos, memo_ref
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE
 from recall.memory_lifecycle import (
@@ -54,6 +53,7 @@ from recall_mcp.server_common import (
     _ToolDeps,
     _caller_may_read,
     _mutation_fingerprint,
+    _quoted,
     _release_mutation_reservation,
     _runtime_settings_for,
     shows_form,
@@ -427,12 +427,6 @@ class SupersessionApproval(BaseModel):
 
 #: How much of the claiming memory the dialog quotes.
 _APPROVAL_EXCERPT = 400
-
-
-def _quoted(text: str) -> str:
-    """`text` with `> ` before each of its lines, blank ones dropped."""
-    lines = (terminal_safe(" ".join(line.split())) for line in text.splitlines())
-    return "\n".join(f"> {line}" for line in lines if line)
 
 
 def _approval_question(

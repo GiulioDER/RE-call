@@ -28375,7 +28375,7 @@ recorded = "2026-12-23"
 [[proof]]
 id = "supersession-approval-dialog-line-marks"
 label = "the dialog leaves out its line marks"
-target = "recall_mcp/server_memory_admin.py"
+target = "recall_mcp/server_common.py"
 symbol = "_quoted"
 find = "f\"> {line}\""
 replace = "line"
@@ -28712,6 +28712,16 @@ find = "surface = surface - LITE_ONLY_TOOLS"
 replace = "surface = surface"
 tests = ["tests/test_supersession_proposals.py::test_a_postgres_server_does_not_offer_the_decide_tool"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-decision-dialog-line-marks"
+label = "the decision dialog leaves out the line marks of a quote"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_decision_question"
+find = "{_quoted(newer_quote)}"
+replace = "{newer_quote}"
+tests = ["tests/test_supersession_proposals.py::test_the_decision_dialog_marks_every_line_of_the_memos"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "supersession-decision-inverted"

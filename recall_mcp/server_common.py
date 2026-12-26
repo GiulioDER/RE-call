@@ -27,6 +27,7 @@ from recall_mcp.assistant import AssistantMemos
 from recall_mcp.auth import SCOPE_READ, authorize
 from recall.store import PgVectorStore
 from recall.lineage import canonical_sha256
+from recall.trust import terminal_safe
 from recall.trust_policy import TrustPolicy, TrustRefusal
 from recall_mcp.limits import AsyncRateLimiter
 from recall_mcp.settings import Settings, activate_runtime_settings, reset_runtime_settings
@@ -296,6 +297,12 @@ def shows_form(ctx: Context[dict, object]) -> bool:
     return elicitation is not None and not (
         getattr(elicitation, "form", None) is None and getattr(elicitation, "url", None) is not None
     )
+
+
+def _quoted(text: str) -> str:
+    """`text` with `> ` before each of its lines, blank ones dropped."""
+    lines = (terminal_safe(" ".join(line.split())) for line in text.splitlines())
+    return "\n".join(f"> {line}" for line in lines if line)
 
 
 def _parse_as_of(as_of: str | None) -> datetime | None:
