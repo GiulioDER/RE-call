@@ -164,21 +164,21 @@ id = "answer-legacy-address-needs-https"
 label = "the legacy key goes to its own address over plain http"
 target = "recall/answer_provider.py"
 symbol = "_resolve_endpoint"
-find = "        if not _is_this_machine(server[1]):"
+find = "        if not host_is_local(server[1]):"
 replace = "        if False:"
 tests = ["tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://gateway.example/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://192.168.1.20/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://localhost.example/v1]"]
 expect = "did-not-raise"
-recorded = "2026-12-25"
+recorded = "2026-12-26"
 
 [[proof]]
 id = "answer-legacy-address-stays-local"
 label = "the legacy address on this machine is refused over plain http"
 target = "recall/answer_provider.py"
 symbol = "_resolve_endpoint"
-find = "        if not _is_this_machine(server[1]):"
+find = "        if not host_is_local(server[1]):"
 replace = "        if True:"
 tests = ["tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[localhost]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv4]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv6]"]
-recorded = "2026-12-25"
+recorded = "2026-12-26"
 
 [[proof]]
 id = "answer-legacy-key-brings-its-address"

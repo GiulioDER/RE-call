@@ -131,14 +131,18 @@ def configure_call_rate(gate: CallRateGate, raw: str, default: float, *, fixed: 
     gate.configure(parse_call_rate(gate.variable, raw, default), fixed=fixed)
 
 
+def host_is_local(host: str | None) -> bool:
+    """Whether a host is this machine: ``localhost`` or a loopback IP address."""
+    try:
+        return host == "localhost" or ip_address(host or "").is_loopback
+    except ValueError:
+        return False
+
+
 def client_is_local(client: object) -> bool:
     """Whether a model client's address is this host. An address it does not expose is not."""
     url = getattr(client, "endpoint", None) or getattr(client, "base_url", None) or ""
-    host = urlparse(str(url)).hostname or ""
-    try:
-        return host == "localhost" or ip_address(host).is_loopback
-    except ValueError:
-        return False
+    return host_is_local(urlparse(str(url)).hostname)
 
 
 def model_is_local(client: object, model_id: str) -> bool:
