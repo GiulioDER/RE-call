@@ -2306,6 +2306,16 @@ tests = [
 recorded = "2026-12-08"
 
 [[proof]]
+id = "citations-git-calls-overlap"
+label = "one worker, so each git call waits for the one before it"
+target = "scripts/check_doc_citations.py"
+symbol = "GIT_WORKERS"
+find = "GIT_WORKERS = 8"
+replace = "GIT_WORKERS = 1"
+tests = ["tests/test_doc_citations.py::test_the_git_calls_overlap_and_the_findings_keep_document_order"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "classify-any-failure-matches"
 label = "a failure of another type counts as the expected one"
 target = "scripts/red_proof/classify.py"
@@ -3485,6 +3495,26 @@ tests = ["tests/test_context_modes.py::test_heading_events_are_visited_once_as_c
 recorded = "2026-12-12"
 
 [[proof]]
+id = "contract-check-advisory-is-reported"
+label = "a ratchet rise fails scripts/check, so a rise the owner approved can never pass it"
+target = "scripts/contract_check.py"
+symbol = "failures"
+find = '''print("\n".join(f"note: {name}: {line}" for line in lines))'''
+replace = '''found += lines'''
+tests = ["tests/test_contract_commands.py::test_an_advisory_check_prints_a_note_and_does_not_fail"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "contract-check-covers-ci-scripts"
+label = "the citation check CI runs is missing from the local command"
+target = "scripts/contract_check.py"
+symbol = "INDEPENDENT"
+find = '''(["scripts/check_doc_citations.py"],'''
+replace = '''(["scripts/check_docs.py"],'''
+tests = ["tests/test_contract_commands.py::test_every_check_script_ci_runs_is_in_the_local_command"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "contract-check-decodes-child-output"
 label = "the checker inherits the Windows stream encoding from the caller"
 target = "scripts/contract_check.py"
@@ -3493,6 +3523,19 @@ find = "env={**os.environ, \"PYTHONIOENCODING\": \"utf-8\"},"
 replace = "env=os.environ,"
 tests = ["tests/test_contract_commands.py::test_check_preserves_non_ascii_diagnostics"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-check-names-a-missing-tool"
+label = "a check whose tool is not installed is run anyway and reported as a failure"
+target = "scripts/contract_check.py"
+symbol = "failures"
+find = '''INDEPENDENT.items() if name not in skipped}'''
+replace = '''INDEPENDENT.items()}'''
+tests = [
+    "tests/test_contract_commands.py::test_a_check_whose_tool_is_missing_is_named_and_the_others_still_run",
+    "tests/test_contract_commands.py::test_a_shallow_clone_leaves_the_citations_to_ci",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "contract-check-names-each-fix"
@@ -3523,6 +3566,26 @@ find = "pages = {name: _start(args, root) for name, args in PAGES.items() if nam
 replace = "pages = {name: _start([*args, \"--check\"], root) for name, args in PAGES.items() if name not in skipped}"
 tests = ["tests/test_contract_commands.py::test_check_rewrites_the_page_and_passes_a_clean_tree"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-check-runs-ci-tool-commands"
+label = "a tool gate runs with other arguments than CI's, so a push it passes can still fail there"
+target = "scripts/contract_check.py"
+symbol = "INDEPENDENT"
+find = '''"--min-confidence", "80", "--sort-by-size"'''
+replace = '''"--min-confidence", "100", "--sort-by-size"'''
+tests = ["tests/test_contract_commands.py::test_every_tool_ci_runs_is_run_the_same_way_locally"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "contract-check-shallow-clone"
+label = "a shallow clone is not noticed, so the citation check fails there"
+target = "scripts/contract_check.py"
+symbol = "unrunnable"
+find = '''shallow.stdout.strip() == "true"'''
+replace = '''shallow.stdout.strip() == "never"'''
+tests = ["tests/test_contract_commands.py::test_a_shallow_clone_leaves_the_citations_to_ci"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "contract-new-abandoned-lock"
@@ -20763,6 +20826,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "ratchet-rise-uses-the-merge-base"
+label = "a branch behind master is compared with master itself, not with where it left it"
+target = "scripts/check_ratchet_rise.py"
+symbol = "_merge_base"
+find = '''"merge-base", "HEAD", revision]'''
+replace = '''"rev-parse", revision]'''
+tests = ["tests/test_ratchet_rise.py::test_a_baseline_lowered_on_master_is_no_rise_on_a_branch_that_is_behind"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "readiness-facts-splits-into-two-units"
 label = "readiness_facts runs its catalog statements and its counts as two execution units"
 target = "recall/store.py"
@@ -25237,6 +25310,16 @@ find = "if row.id < previous:"
 replace = "if False:"
 tests = ["tests/test_red_proof_rows.py::test_rows_out_of_id_order_are_refused"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "rows-parse-each-source-once"
+label = "the parsed source is not kept, so each row parses its files again"
+target = "scripts/red_proof/rows.py"
+symbol = "_tree"
+find = "@lru_cache(maxsize=None)"
+replace = "@lru_cache(maxsize=0)"
+tests = ["tests/test_red_proof_rows.py::test_a_source_shared_by_two_rows_is_parsed_once"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "rows-unparsable-target-reported-valid"

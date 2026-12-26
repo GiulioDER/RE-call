@@ -16,6 +16,8 @@ from __future__ import annotations
 import importlib.util
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -301,6 +303,40 @@ def test_the_status_query_is_one_spawn_for_the_whole_tree(
         f"expected exactly ONE `git status` for the whole tree, got {spawns.count('status')} "
         f"across 6 documents. Spawn sequence: {spawns}"
     )
+
+
+def test_the_git_calls_overlap_and_the_findings_keep_document_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The questions asked of git overlap, since waiting for each in turn is the check's whole cost,
+    and the report still follows the documents. red_proofs.toml#citations-git-calls-overlap"""
+    repo = tmp_path / "repo"
+    _repo_with_docs(repo, count=6)
+    for name in ("d1", "d4"):
+        (repo / "docs" / f"{name}.md").write_text(
+            f"# {name}\n\ncites `recall/gone.py:1`\n", encoding="utf-8", newline="\n")
+    _commit(repo, "two documents cite a missing file", "docs")
+    monkeypatch.setattr(citations, "REPO", repo)
+    monkeypatch.setattr(citations, "POLICY", repo / "docs" / "absent-policy.toml")
+    real_git, lock, in_flight, peak = citations.git, threading.Lock(), 0, 0
+
+    def slow_git(*args: str) -> str:
+        nonlocal in_flight, peak
+        with lock:
+            in_flight += 1
+            peak = max(peak, in_flight)
+        try:
+            time.sleep(0.05)
+            return real_git(*args)
+        finally:
+            with lock:
+                in_flight -= 1
+
+    monkeypatch.setattr(citations, "git", slow_git)
+    findings, _skipped = citations.check()
+
+    assert [finding.doc for finding in findings] == ["docs/d1.md", "docs/d4.md"]
+    assert peak > 1, "every git call waited for the one before it"
 
 
 def test_a_dirty_document_is_still_skipped(
