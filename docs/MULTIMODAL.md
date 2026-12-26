@@ -109,7 +109,7 @@ among the first 20 results. It sends query text and eligible candidate images to
 at least two originals are available under the local object root and authorized for the current
 principal. The input search image goes to the multimodal embedder. A request with an access context
 must allow egress, and with a source policy configured a request that passes no context, or not the
-policy, sends nothing. Enable the feature only for users who opt in to that transfer. Scores, verdicts,
+policy, sends no images to OpenRouter and keeps its order. Enable the feature only for users who opt in to that transfer. Scores, verdicts,
 citations and result membership are set before vision ordering. A failed or invalid response keeps
 the incoming order. RECALL_VISION_RERANK_ORDERS=3 requests three seeded orders and merges their
 rankings when all three calls succeed. The variables are in [ENVIRONMENT.md](ENVIRONMENT.md).
