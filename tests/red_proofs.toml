@@ -23604,6 +23604,19 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "rerank-hosted-fallback-kept"
+label = "a caller kept from the hosted re-ranker still reaches it when the local one fails"
+target = "recall/rerank.py"
+symbol = "_on_host"
+find = "_on_host(reranker.fallback)"
+replace = "reranker.fallback"
+tests = [
+    "tests/test_rerank_egress.py::test_a_failing_local_reranker_sends_nothing_to_a_hosted_fallback",
+    "tests/test_rerank_egress.py::test_a_nested_hosted_fallback_is_skipped_for_the_next_local_one",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "rerank-hosted-ignores-caller-egress"
 label = "the hosted re-ranker reads passages of a caller without egress permission"
 target = "recall/trust.py"
@@ -23649,7 +23662,7 @@ id = "rerank-local-fallback-dropped"
 label = "a caller kept from the hosted re-ranker loses the local one too"
 target = "recall/rerank.py"
 symbol = "_on_host"
-find = "return _on_host(reranker.fallback)"
+find = "return fallback"
 replace = "return None"
 tests = [
     "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[no-egress]",

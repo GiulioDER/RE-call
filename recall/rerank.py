@@ -120,7 +120,7 @@ class FallbackReranker:
                 count = self.fallback_count
                 self.served_by = "fallback"
             get_logger("rerank").warning(
-                "primary reranker failed, falling back (%d so far this process): %s",
+                "primary reranker failed, falling back (%d so far on this instance): %s",
                 count,
                 exc,
             )
@@ -131,8 +131,14 @@ def _on_host(reranker: Reranker | None) -> Reranker | None:
     """The part of `reranker` that sends nothing off the host; None when there is no such part."""
     if isinstance(reranker, VoyageReranker):
         return None
-    if isinstance(reranker, FallbackReranker) and _on_host(reranker.primary) is not reranker.primary:
-        return _on_host(reranker.fallback)
+    if isinstance(reranker, FallbackReranker):
+        primary, fallback = _on_host(reranker.primary), _on_host(reranker.fallback)
+        if primary is None:
+            return fallback
+        if fallback is None:
+            return primary
+        if primary is not reranker.primary or fallback is not reranker.fallback:
+            return FallbackReranker(primary, fallback)
     return reranker
 
 

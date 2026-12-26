@@ -19,8 +19,9 @@ from recall.application.trusted_retrieval import _retrieve_trusted
 from recall.embeddings import HashingEmbedder
 from recall.lite import LiteStore
 from recall.model_factories import _reset_reranker_cache
-from recall.rerank import Reranker, VoyageReranker
+from recall.rerank import FallbackReranker, Reranker, VoyageReranker
 from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceRule, SourceSecurityPolicy
+from recall.trust import trusted_search
 from recall.trust_policy import TrustPolicy
 from recall.types import Chunk, ScoredChunk
 from tests.conftest import dev_search
@@ -113,6 +114,53 @@ def test_the_hosted_reranker_reads_only_what_the_caller_may(store, sent, env, po
     """red_proofs.toml#rerank-hosted-refuses-every-caller"""
     served = _search(store, env, policy, caller)
     assert (sent["hosted"], sent["local"], served) == ([read], [], read)
+
+
+class LocalModelFailed(RuntimeError):
+    """The local model's own error, so no other failure can stand in for it."""
+
+
+class FailingLocal:
+    def rerank(self, _query: str, _hits: list[ScoredChunk]) -> list[ScoredChunk]:
+        raise LocalModelFailed
+
+
+def test_a_failing_local_reranker_sends_nothing_to_a_hosted_fallback(store, sent) -> None:
+    """red_proofs.toml#rerank-hosted-fallback-kept"""
+    pair = FallbackReranker(FailingLocal(), VoyageReranker(api_key="test-key"))
+    failure = None
+    try:
+        trusted_search(
+            store, HashingEmbedder(dim=DIM), QUERY, reranker=pair, policy=TrustPolicy.development(),
+            security_policy=POLICY, access_context=AccessContext("alice", "default"),
+        )
+    except LocalModelFailed as exc:
+        failure = exc
+    assert sent["hosted"] == [], "the local re-ranker failed and passages left the host"
+    assert failure is not None, "the local failure was hidden"
+
+
+def test_a_failing_local_reranker_uses_the_hosted_fallback_with_egress(store, sent) -> None:
+    """Control: the request above, for a caller allowed egress."""
+    pair = FallbackReranker(FailingLocal(), VoyageReranker(api_key="test-key"))
+    result = trusted_search(
+        store, HashingEmbedder(dim=DIM), QUERY, reranker=pair, policy=TrustPolicy.development(),
+        security_policy=POLICY, access_context=AccessContext("bob", "default", egress_allowed=True),
+    )
+    assert sent["hosted"] == [SHARED]
+    assert {hit.chunk.text for hit in result.hits} == SHARED
+
+
+def test_a_nested_hosted_fallback_is_skipped_for_the_next_local_one(store, sent) -> None:
+    """red_proofs.toml#rerank-hosted-fallback-kept"""
+    inner = FallbackReranker(FailingLocal(), VoyageReranker(api_key="test-key"))
+    result = trusted_search(
+        store, HashingEmbedder(dim=DIM), QUERY, policy=TrustPolicy.development(),
+        reranker=FallbackReranker(inner, rerank.CrossEncoderReranker()),
+        security_policy=POLICY, access_context=AccessContext("alice", "default"),
+    )
+    assert sent["hosted"] == [], "the local re-ranker failed and passages left the host"
+    assert (sent["local"], {hit.chunk.text for hit in result.hits}) == ([SHARED], SHARED)
 
 
 def test_a_hosted_reranker_without_a_local_one_leaves_the_order_alone(store, sent) -> None:
