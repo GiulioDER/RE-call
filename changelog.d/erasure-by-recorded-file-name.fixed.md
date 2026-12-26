@@ -34,7 +34,8 @@
   under that name. The value now stays, whatever the name, while the evidence of that memo also supports a
   statement that still stands: another fact, or, after a withdrawal, that memo's own statement of the same fact.
   Repeating that memo's own erasure erases it.
-* On the same stores, a memo pruned while its `supersedes:` waits for a person's approval follows the same
-  rules as any other memo no longer indexed. A file name it shares with another memo no longer indexed is
-  refused as ambiguous, a name an indexed memo has stands for that memo alone, and under a source policy every
-  file name recorded for it must be allowed.
+* On the same stores, a file name that a memo pruned while its `supersedes:` waited for a person's approval
+  had is refused, and erases nothing, when another memo no longer indexed, or one still indexed under another
+  name, had it too. If an indexed memo has the name now, it stands for that memo alone, but a withdrawal by it
+  is refused when a memo no longer indexed that had the name left a supersession record that took effect.
+  Under a source policy, every file name recorded for the pruned memo must be allowed.

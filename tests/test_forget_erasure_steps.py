@@ -363,7 +363,7 @@ def test_a_resolved_source_the_policy_denies_is_refused_before_any_step(steps: S
         lambda: _forget_memory_unlocked(store, ["a.md"], security_policy=Policy(), security_context=Context())  # type: ignore[arg-type]  # arg-type: fakes of the store, policy and context
     )
 
-    assert isinstance(error, ErasureNotAuthorized) and "'/secret/a.md' is not authorized" in str(error)
+    assert isinstance(error, ErasureNotAuthorized) and "'a.md' is not authorized" in str(error)
     assert log == []
     assert set(store.rows) == {"/secret/a.md"}
 

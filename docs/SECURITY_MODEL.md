@@ -107,17 +107,19 @@ A rule that matches the path and denies it decides alone. A rule that allows the
 denial on a name: the names on the memo's rows or, once it has none, in the records that decide it must be
 allowed too, whether or not a policy's index gave them.
 
-A refusal prints a denied name only when the caller typed it or a row of a stored memo holds it. When only
-a record holds it, the answer is the name the caller typed, "not authorized for erasure by that name; a
-full source path is decided separately", or the path alone when a path was typed. If nothing else refuses
-it, a name shared by several stored memos, or in a withdrawal by a memo no longer indexed that has a
-supersession record and any other memo, is refused in the same words, unless the caller may erase each by its
-path and so may be shown the paths. So is a name no stored memo has, in a forget too, when a memo pruned
-while its `supersedes:` waited for a person shares it with another memo no longer indexed.
-`recall forget` and `recall withdraw` refuse alike with and without `--yes`. Two things remain visible.
-The refusal of an allowed file name, where an unknown name is not found, tells that it cannot be used
-alone. The refusal of a path a rule allows, where a path never held is not found, tells that a memo is or
-was stored there, which may have a denied name.
+A refusal prints a denied name only when the caller typed it, or typed the path or another name that a stored
+memo has now and a row of that memo holds the denied one. A refusal over any other denied name gives the name
+the caller typed, "not authorized for erasure by that name; a full source path is decided separately", or the
+path alone when a path was typed. If nothing else refuses it, a name shared by several stored memos, or in a
+withdrawal by a memo no longer indexed that has a supersession record and any other memo, is refused in the
+same words, unless the caller may erase each by its path and so may be shown the paths. So is a name no stored
+memo has, in a forget too, when a memo pruned while its `supersedes:` waited for a person shares it with
+another memo no longer indexed, or with one still indexed under another name. A file name a stored memo has
+now may instead be refused with a request to index it again under the current policy. `recall forget` and
+`recall withdraw` refuse alike with and without `--yes`. Two things remain visible. The refusal of an allowed
+file name, where an unknown name is not found, tells that it cannot be used alone. The refusal of a path a
+rule allows, where a path never held is not found, tells that a memo is or was stored there, which may have a
+denied name.
 
 One limit follows. On a lite store or the legacy table, a memo that lost chunks, its name or its rows
 while no row of it came from a policy's index is refused by a path no rule matches, even once indexed

@@ -15,11 +15,12 @@ import pytest
 
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
-from recall.memory_lifecycle import withdraw_memory
+from recall.memory_lifecycle import ErasureNotAuthorized, withdraw_memory
 from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.types import Chunk
 from tests.test_erasure_by_file_name import (
-    ERASERS, NOTES_POLICY, SUPERSEDES, TOOLS, _ambiguous, _call_tool, _index, _nested, _prune, _refusal,
-    _refused, _rule, _state_door, _values, _write,
+    ERASERS, NOTES_POLICY, SUPERSEDES, TOOLS, _ambiguous, _call_tool, _index, _index_as_owner,
+    _index_from_subfolder, _nested, _not_by_that_name, _prune, _refusal, _refused, _rule, _state_door, _values, _write,
 )
 from tests.test_fact_redaction import CITY, Backend, backend as backend
 
@@ -83,6 +84,59 @@ def test_a_held_memo_does_not_make_the_name_of_a_stored_one_ambiguous(
     assert backend.store.sources_present([stored]) == set()
 
 
+def _held_memo_renamed_x_md(backend: Backend, root: Path, **policy: Any) -> str:
+    """`root`/n/x.md, which states DOOR and whose declaration waits, indexed as `n/x.md` and then as `x.md`; its
+    stored source."""
+    memo = root / "n" / "x.md"
+    memo.parent.mkdir(parents=True)
+    memo.with_name(f"{root.name}-other.md").write_text("an unrelated memo\n", encoding="utf-8")
+    for folder, edit in ((root, ""), (memo.parent, "edited\n")):
+        memo.write_text(f"{SUPERSEDES}door_code: 4512\n{edit}", encoding="utf-8")
+        _index_as_an_agent(backend, folder, **policy)
+    _state_door(backend, str(memo))
+    assert backend.store.erasure_subjects([str(memo)]) == {str(memo): {"x.md"}}, "the memo was not renamed"
+    return str(memo)
+
+
+@ERASERS
+def test_an_earlier_name_erases_a_held_memo_whole_once_it_is_gone(
+    backend: Backend, tmp_path: Path, erase: Callable[..., Any]
+) -> None:
+    """While the memo is stored as `x.md`, the name `n/x.md` erases nothing
+    (`red_proofs.toml#held-memo-missed-by-an-earlier-name`)."""
+    source = _held_memo_renamed_x_md(backend, tmp_path / "a")
+
+    erase(backend.store, ["n/x.md"])
+    assert (_values(backend), _held(backend, source)) == (["4512"], ("old.md",))
+    assert backend.store.sources_present([source]) == {source}, "a former name erased a stored memo"
+
+    _prune(backend, tmp_path / "a" / "n")
+    assert _held(backend, source) == ("old.md",), "the prune lost the waiting declaration"
+    result = erase(backend.store, ["n/x.md"])
+
+    assert (_values(backend), _held(backend, source)) == ([], ()), result.message
+    assert result.sources_not_found == [], result.message
+
+
+@ERASERS
+def test_an_earlier_name_a_held_memo_shared_with_a_gone_one_erases_neither(
+    backend: Backend, tmp_path: Path, erase: Callable[..., Any]
+) -> None:
+    """`red_proofs.toml#held-memo-missed-by-an-earlier-name`."""
+    held = _held_memo_renamed_x_md(backend, tmp_path / "a")
+    _prune(backend, tmp_path / "a" / "n")
+    plain = _nested(backend, tmp_path / "b", "city: Turin\n")
+    _state_door(backend, plain, cited="n/x.md", fact=CITY)
+    Path(plain).unlink()
+    _index(backend, tmp_path / "b")
+
+    refusal = _refused(backend, erase, "n/x.md")
+
+    assert refusal == _ambiguous("n/x.md", held, plain)
+    assert sorted(map(str, _values(backend))) == ["4512", "Turin"], "a name two gone memos had erased a fact"
+    assert _held(backend, held) == ("old.md",)
+
+
 def test_an_earlier_name_withdraws_what_a_held_memo_superseded(backend: Backend, tmp_path: Path) -> None:
     """The memo's first declaration took effect; the one an agent added waits
     (`red_proofs.toml#held-memo-counted-as-stored`)."""
@@ -130,6 +184,67 @@ def test_a_held_memo_is_not_erased_under_a_name_recorded_after_a_denied_one(
     assert (_values(backend), _held(backend, str(memo))) == ([], ())
 
 
+def _refused_to_alice(
+    backend: Backend, erase: Callable[..., Any], policy: SourceSecurityPolicy, *names: str
+) -> tuple[str, tuple[str, ...]]:
+    """What `erase` answers alice for `names`: the words of the refusal, "" when it did not refuse, and the denied
+    names it carries."""
+    try:
+        erase(
+            backend.store, list(names), security_policy=policy,
+            security_context=AccessContext("alice", backend.tenant, purpose="erasure"),
+        )
+    except ErasureNotAuthorized as refused:
+        return str(refused), refused.denied_subjects
+    return "", ()
+
+
+@ERASERS
+def test_a_shared_earlier_name_does_not_tell_the_denied_name_a_stored_memo_has_now(
+    backend: Backend, tmp_path: Path, erase: Callable[..., Any]
+) -> None:
+    """alice may erase the gone a/n/x.md. b/hr/n/x.md was `n/x.md` too and is now `hr/n/x.md`, which she did not
+    type (`red_proofs.toml#erasure-refusal-tells-the-name-a-memo-has-now`)."""
+    policy = SourceSecurityPolicy((
+        _rule("n", "alice", "owner"), _rule("x.md", "alice", "owner"), _rule("hr", "owner"), _rule("a-other.md", "owner"),
+    ))
+    owner = {"security_policy": policy, "security_context": AccessContext("owner", backend.tenant, purpose="indexing")}
+    held = _held_memo_renamed_x_md(backend, tmp_path / "a", **owner)
+    Path(held).unlink()
+    _index_as_an_agent(backend, tmp_path / "a" / "n", **owner)
+    stored = tmp_path / "b" / "hr" / "n" / "x.md"
+    stored.parent.mkdir(parents=True)
+    for folder in (tmp_path / "b" / "hr", tmp_path / "b"):
+        stored.write_text(f"city: Turin\nindexed from {folder.name}\n", encoding="utf-8")
+        _index_as_owner(backend, folder, policy)
+    _state_door(backend, str(stored), cited="hr/n/x.md", fact=CITY)
+    assert backend.store.erasure_subjects([str(stored)]) == {str(stored): {"hr/n/x.md"}}
+
+    answer = _refused_to_alice(backend, erase, policy, "n/x.md")
+
+    assert answer == (_not_by_that_name("n/x.md"), ())
+    assert sorted(map(str, _values(backend))) == ["4512", "Turin"], "a refused name erased a fact"
+    assert _held(backend, held) == ("old.md",)
+    assert backend.store.sources_present([str(stored)]) == {str(stored)}
+
+
+@ERASERS
+def test_a_name_a_stored_memo_has_now_tells_the_denied_one_on_its_other_row(
+    backend: Backend, erase: Callable[..., Any]
+) -> None:
+    """`red_proofs.toml#erasure-refusal-hides-the-denied-name-of-a-named-memo`"""
+    source = "/data/a.md"
+    backend.store.upsert(
+        [Chunk(name, source, "a memo", {"file": f"{name}/a.md"}) for name in ("notes", "hr")],
+        [[1.0] * backend.store._dim] * 2,
+    )
+
+    answer = _refused_to_alice(backend, erase, NOTES_POLICY, "notes/a.md")
+
+    assert answer == ("source 'hr/a.md' is not authorized for erasure", ("hr/a.md",))
+    assert backend.store.sources_present([source]) == {source}
+
+
 def _policed_and_pruned_while_held(
     backend: Backend, root: Path, folder: str, policy: SourceSecurityPolicy | None
 ) -> str:
@@ -148,6 +263,39 @@ def _policed_and_pruned_while_held(
     _index_as_an_agent(backend, root, **indexed)
     assert _held(backend, str(memo)) == ("old.md",)
     return str(memo)
+
+
+@pytest.mark.parametrize("last", [False, True], ids=["former-name", "last-name"])
+@ERASERS
+def test_a_name_an_unverified_memo_once_had_does_not_tell_that_it_is_unverified(
+    backend: Backend, tmp_path: Path, erase: Callable[..., Any], last: bool
+) -> None:
+    """a/n/x.md is gone, and `n/x.md` was its former or its last name. b/n/x.md had that name too and is stored as
+    `x.md`, which no policy verified (`red_proofs.toml#erasure-refusal-tells-that-a-memo-is-unverified`)."""
+    policy = SourceSecurityPolicy((
+        _rule("n", "alice", "owner"), _rule("x.md", "alice", "owner"), _rule("a-other.md", "owner"),
+    ))
+    if last:
+        held = _policed_and_pruned_while_held(backend, tmp_path / "a", "n", policy)
+    else:
+        owner = {
+            "security_policy": policy, "security_context": AccessContext("owner", backend.tenant, purpose="indexing"),
+        }
+        held = _held_memo_renamed_x_md(backend, tmp_path / "a", **owner)
+        Path(held).unlink()
+        _index_as_an_agent(backend, tmp_path / "a" / "n", **owner)
+    stored = _nested(backend, tmp_path / "b", "city: Turin\n")
+    _index_from_subfolder(backend, stored, "the city: Turin\n")
+    _state_door(backend, stored, fact=CITY)
+
+    answer = _refused_to_alice(backend, erase, policy, "n/x.md")
+
+    assert answer == (_not_by_that_name("n/x.md"), ())
+    reindex = ("source identity must be verified before erasure; reindex under the current policy", ())
+    assert _refused_to_alice(backend, erase, policy, "x.md") == reindex
+    assert _refused_to_alice(backend, erase, policy, "n/x.md", "x.md") == reindex
+    assert sorted(map(str, _values(backend))) == ["4512", "Turin"], "a refused name erased a fact"
+    assert (_held(backend, held), backend.store.sources_present([stored])) == (("old.md",), {stored})
 
 
 @TOOLS

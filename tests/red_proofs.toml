@@ -3007,8 +3007,8 @@ id = "cli-preview-discloses-unverified-fallback-name"
 label = "a preview denial exposes a stored name absent from the policy labels"
 target = "recall/memory_lifecycle.py"
 symbol = "authorize_erasure_sources"
-find = "for name, source in denied if name in on_rows.get(source, ())"
-replace = "for name, source in denied"
+find = "for name, source in denied if source in asked and name in on_rows[source]"
+replace = "for name, source in denied if source in asked"
 tests = [
     "tests/test_erasure_authorization.py::test_cli_preview_does_not_name_a_source_without_authorization_labels",
 ]
@@ -6696,6 +6696,21 @@ tests = [
 recorded = "2026-12-24"
 
 [[proof]]
+id = "erasure-refusal-hides-the-denied-name-of-a-named-memo"
+label = "a refusal tells the denied name of a stored memo only to a caller who typed its path"
+target = "recall/memory_lifecycle.py"
+symbol = "authorize_erasure_sources"
+find = "if not {source, *names}.isdisjoint(requested)}"
+replace = "if source in requested}"
+tests = [
+    "tests/test_erasure_of_held_memos.py::test_a_name_a_stored_memo_has_now_tells_the_denied_one_on_its_other_row[lite-forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_name_a_stored_memo_has_now_tells_the_denied_one_on_its_other_row[lite-withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_a_name_a_stored_memo_has_now_tells_the_denied_one_on_its_other_row[pg-forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_name_a_stored_memo_has_now_tells_the_denied_one_on_its_other_row[pg-withdraw]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "erasure-refusal-tells-a-recorded-name"
 label = "the refusal of a memo gone tells the denied name its record holds"
 target = "recall/memory_lifecycle.py"
@@ -6712,6 +6727,40 @@ tests = [
     "tests/test_erasure_by_file_name.py::test_a_refused_shared_name_does_not_tell_the_path_of_a_memo_the_policy_denies[pg]",
 ]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "erasure-refusal-tells-that-a-memo-is-unverified"
+label = "a name a stored memo once had is answered with the refusal to reindex that memo"
+target = "recall/memory_lifecycle.py"
+symbol = "authorize_erasure_sources"
+find = "    refused |= unverified - asked\n"
+replace = ""
+tests = [
+    "tests/test_erasure_of_held_memos.py::test_a_name_an_unverified_memo_once_had_does_not_tell_that_it_is_unverified[lite-forget-former-name]",
+    "tests/test_erasure_of_held_memos.py::test_a_name_an_unverified_memo_once_had_does_not_tell_that_it_is_unverified[lite-forget-last-name]",
+    "tests/test_erasure_of_held_memos.py::test_a_name_an_unverified_memo_once_had_does_not_tell_that_it_is_unverified[lite-withdraw-former-name]",
+    "tests/test_erasure_of_held_memos.py::test_a_name_an_unverified_memo_once_had_does_not_tell_that_it_is_unverified[lite-withdraw-last-name]",
+    "tests/test_erasure_of_held_memos.py::test_a_name_an_unverified_memo_once_had_does_not_tell_that_it_is_unverified[pg-forget-former-name]",
+    "tests/test_erasure_of_held_memos.py::test_a_name_an_unverified_memo_once_had_does_not_tell_that_it_is_unverified[pg-forget-last-name]",
+    "tests/test_erasure_of_held_memos.py::test_a_name_an_unverified_memo_once_had_does_not_tell_that_it_is_unverified[pg-withdraw-former-name]",
+    "tests/test_erasure_of_held_memos.py::test_a_name_an_unverified_memo_once_had_does_not_tell_that_it_is_unverified[pg-withdraw-last-name]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "erasure-refusal-tells-the-name-a-memo-has-now"
+label = "a name a stored memo once had tells the denied name it has now"
+target = "recall/memory_lifecycle.py"
+symbol = "authorize_erasure_sources"
+find = "if not {source, *names}.isdisjoint(requested)}"
+replace = "}"
+tests = [
+    "tests/test_erasure_of_held_memos.py::test_a_shared_earlier_name_does_not_tell_the_denied_name_a_stored_memo_has_now[lite-forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_shared_earlier_name_does_not_tell_the_denied_name_a_stored_memo_has_now[lite-withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_a_shared_earlier_name_does_not_tell_the_denied_name_a_stored_memo_has_now[pg-forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_shared_earlier_name_does_not_tell_the_denied_name_a_stored_memo_has_now[pg-withdraw]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "erasure-resolves-its-ledger-twice"
@@ -13839,9 +13888,9 @@ recorded = "2026-12-26"
 id = "held-memo-decided-by-a-shared-name"
 label = "a file name decides a pruned memo whose declaration waits though another gone memo had it"
 target = "recall/fact_retraction.py"
-symbol = "add_memos_awaiting_approval"
-find = "sorted(sources | had.get(name, set()))"
-replace = "sorted(sources)"
+symbol = "add_memos_withdrawn_by_record"
+find = ", *had.get(name, ())}"
+replace = "}"
 tests = [
     "tests/test_erasure_of_held_memos.py::test_a_name_a_held_memo_shared_with_a_gone_one_erases_neither[lite-forget]",
     "tests/test_erasure_of_held_memos.py::test_a_name_a_held_memo_shared_with_a_gone_one_erases_neither[lite-withdraw]",
@@ -13851,16 +13900,31 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "held-memo-missed-by-an-earlier-name"
+label = "a gone memo is looked up by the requested name alone, which its last record need not hold"
+target = "recall/fact_retraction.py"
+symbol = "add_memos_withdrawn_by_record"
+find = "    known = sorted({*requested, *(source for sources in had.values() for source in sources)})"
+replace = "    known = requested"
+tests = [
+    "tests/test_erasure_of_held_memos.py::test_an_earlier_name_erases_a_held_memo_whole_once_it_is_gone[lite-forget]",
+    "tests/test_erasure_of_held_memos.py::test_an_earlier_name_erases_a_held_memo_whole_once_it_is_gone[lite-withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_an_earlier_name_erases_a_held_memo_whole_once_it_is_gone[pg-forget]",
+    "tests/test_erasure_of_held_memos.py::test_an_earlier_name_erases_a_held_memo_whole_once_it_is_gone[pg-withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_an_earlier_name_a_held_memo_shared_with_a_gone_one_erases_neither[lite-forget]",
+    "tests/test_erasure_of_held_memos.py::test_an_earlier_name_a_held_memo_shared_with_a_gone_one_erases_neither[lite-withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_an_earlier_name_a_held_memo_shared_with_a_gone_one_erases_neither[pg-forget]",
+    "tests/test_erasure_of_held_memos.py::test_an_earlier_name_a_held_memo_shared_with_a_gone_one_erases_neither[pg-withdraw]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "held-memo-shares-the-name-of-a-stored-one"
 label = "a pruned memo whose declaration waits makes the name of a stored one ambiguous"
-target = "recall/fact_retraction.py"
-symbol = "add_memos_awaiting_approval"
-find = '''    held = read_each(targets, ("pruned_sources_for_erasure",), [name for name in requested if name not in resolved])
-'''
-replace = '''    held = read_each(targets, ("pruned_sources_for_erasure",), requested)
-    for name, found in resolved.items():
-        held.get(name, set()).update(found)
-'''
+target = "recall/memory_lifecycle.py"
+symbol = "resolve_erasure_sources"
+find = "    unresolved = [name for name in requested if name not in resolved]\n"
+replace = "    unresolved = requested\n"
 tests = [
     "tests/test_erasure_of_held_memos.py::test_a_held_memo_does_not_make_the_name_of_a_stored_one_ambiguous[lite-forget]",
     "tests/test_erasure_of_held_memos.py::test_a_held_memo_does_not_make_the_name_of_a_stored_one_ambiguous[lite-withdraw]",
@@ -34721,8 +34785,8 @@ id = "withdrawal-name-misses-supersession-records"
 label = "a withdrawal of a memo with no rows does not read its supersession record"
 target = "recall/fact_retraction.py"
 symbol = "add_memos_withdrawn_by_record"
-find = "recorded = read_each(targets, (\"recorded_sources_for_identifiers\",), known)"
-replace = "recorded = read_each(targets, (\"recorded_sources_for_identifiers\",), [])"
+find = "recorded = read_each(targets, (reader,), known)"
+replace = "recorded = read_each(targets, (reader,), [])"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_sole_memo_is_withdrawn_by_its_name_again_after_a_cut_and_after_success[lite-served]",
     "tests/test_erasure_by_file_name.py::test_a_sole_memo_is_withdrawn_by_its_name_again_after_a_cut_and_after_success[lite-pruned]",

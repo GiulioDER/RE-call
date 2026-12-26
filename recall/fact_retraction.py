@@ -453,28 +453,17 @@ def stored_subject_rows(target: PgVectorStore, sources: list[str]) -> list[tuple
     return [row for row in target._erasure_subject_rows(sources) if row[0] not in pruned]
 
 
-def add_memos_awaiting_approval(
-    targets: Sequence[PgVectorStore], requested: list[str], resolved: dict[str, list[str]],
-) -> None:
-    """Add to `resolved` the pruned memos whose `supersedes:` still waits for a person, which are gone as any
-    pruned memo is: a name a stored memo has stands for that one, and a file name brings every other memo
-    recorded under it, so that `refuse_ambiguous_names` sees them all."""
-    held = read_each(targets, ("pruned_sources_for_erasure",), [name for name in requested if name not in resolved])
-    had = read_each(targets, ("sources_once_named", "sources_forgotten_as"), sorted(held))
-    for name, sources in held.items():
-        resolved[name] = [name] if name in sources else sorted(sources | had.get(name, set()))
-
-
 def add_memos_withdrawn_by_record(
-    targets: Sequence[PgVectorStore], requested: list[str], resolved: dict[str, list[str]],
+    targets: Sequence[PgVectorStore], requested: list[str], resolved: dict[str, list[str]], reader: str,
 ) -> None:
-    """Add to `resolved` what a withdrawal also finds: a memo with no rows that left a supersession record, by
-    any name recorded for it, with every other memo recorded under that name."""
-    # A memo forgotten or pruned earlier has no rows left, only the record that keeps what it
-    # retired retired; withdrawing it by a name it had is how that is undone.
+    """Add to `resolved` the memos with no rows of which `reader` finds what they declared to supersede, by any
+    name recorded for them, each with every other memo recorded under that name, so that
+    `refuse_ambiguous_names` sees them all."""
+    # A memo forgotten or pruned earlier has no rows left, only the record of what it retired or
+    # still asks to retire; erasing it by a name it had is how that record is reached.
     had = read_each(targets, ("sources_once_named", "sources_forgotten_as"), requested)
     known = sorted({*requested, *(source for sources in had.values() for source in sources)})
-    recorded = read_each(targets, ("recorded_sources_for_identifiers",), known)
+    recorded = read_each(targets, (reader,), known)
     declared = {source for sources in recorded.values() for source in sources}
     # Rows, not `sources_for_identifiers`: that also finds a forgotten memo a manifest still lists.
     stored = {row[0] for target in targets if declared for row in stored_subject_rows(target, sorted(declared))}

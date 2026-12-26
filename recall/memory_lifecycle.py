@@ -18,7 +18,7 @@ from recall.confinement import anchored
 from recall.current_state import MAX_CURRENT_STATE_RECORDS, project_current_state
 from recall.errors import RecallError
 from recall.fact_retraction import (
-    FactErasure, add_memos_awaiting_approval, add_memos_withdrawn_by_record, fact_ledger_for,
+    FactErasure, add_memos_withdrawn_by_record, fact_ledger_for,
     forgotten_under_allowed_names, prepare_fact_erasure, read_each, recorded_names, stored_subject_rows,
 )
 from recall.lineage import canonical_sha256
@@ -76,8 +76,9 @@ class ErasureRequestInvalid(ErasurePreflightRefused, ValueError):
 class ErasureNotAuthorized(ErasurePreflightRefused, PermissionError):
     """A forget or withdraw refused by the source policy or tenant check before anything was written.
 
-    `denied_subjects` holds the denied names on the rows of memos still indexed. One known only from a
-    record of a memo gone is never told: the refusal names what the caller typed (`_refused_as_named`).
+    `denied_subjects` holds the denied names on the rows of the memos still indexed that the caller named by
+    their source or a name they have now. No other is told: the refusal names what the caller typed
+    (`_refused_as_named`).
     """
 
     def __init__(self, message: str, *, denied_subjects: tuple[str, ...] = ()) -> None:
@@ -651,7 +652,9 @@ def authorize_erasure_sources(
         (name, source) for source in to_delete for name in subjects.get(source) or {source}
         if not security_policy.decide(name, security_context).allowed
     ]
-    reportable = tuple(sorted({name for name, source in denied if name in on_rows.get(source, ())}))
+    # A name the memo only once had must not tell the one it has now, nor that no policy verified it.
+    asked = {source for source, names in on_rows.items() if not {source, *names}.isdisjoint(requested)}
+    reportable = tuple(sorted({name for name, source in denied if source in asked and name in on_rows[source]}))
     if reportable:
         raise ErasureNotAuthorized(
             f"source {reportable[0]!r} is not authorized for erasure", denied_subjects=reportable
@@ -659,16 +662,16 @@ def authorize_erasure_sources(
     refused = {source for _name, source in denied}
     if any(source in on_rows and source not in subjects for source in refused):
         raise ErasureNotAuthorized("source authorization denied for an unverified source identity")
+    unverified = {
+        source for rows in rows_by_target for current in [_verified_sources(rows, security_policy)]
+        for source, _file, digest in rows if source not in current and (digest is not None or source not in requested)
+    }
+    refused |= unverified - asked
     for name in requested:
         if not refused.isdisjoint(resolved.get(name, ())):
             raise _refused_as_named(name)
-    for rows in rows_by_target:
-        current = _verified_sources(rows, security_policy)
-        if any(
-            source not in current and (digest is not None or source not in requested)
-            for source, _file, digest in rows
-        ):
-            raise ErasureNotAuthorized("source identity must be verified before erasure; reindex under the current policy")
+    if unverified:
+        raise ErasureNotAuthorized("source identity must be verified before erasure; reindex under the current policy")
     sole = sole_recorded_sources(
         chunk_targets(store, shadow_store), [name for name in requested if name not in resolved]
     )
@@ -754,9 +757,10 @@ def resolve_erasure_sources(
 
     The one resolution `recall forget` previews and `forget_memory` and `withdraw_memory` erase by:
     a name matches a row's `source` or its root-relative `file`, which is what a search hit shows.
-    A withdrawal also finds a memo with no rows that left a supersession record, by any name recorded
-    for it, and then every other memo recorded under that name, so that `refuse_ambiguous_names` sees
-    them all. A name recorded only for a memo that still has rows under another finds nothing.
+    A name no row has also finds a memo pruned while its `supersedes:` waited for a person, and in a
+    withdrawal any name finds a memo with no rows that left a supersession record. Either is found by every
+    name recorded for it, with every other memo recorded under that name, so that `refuse_ambiguous_names`
+    sees them all. A name recorded only for a memo that still has rows under another finds nothing.
     """
     resolved = store.sources_for_identifiers(requested)
     if shadow_store is not None:
@@ -765,9 +769,10 @@ def resolve_erasure_sources(
             bucket = resolved.setdefault(identifier, [])
             bucket.extend(value for value in values if value not in bucket)
     targets = [target for target in (store, shadow_store) if target is not None]
-    add_memos_awaiting_approval(targets, requested, resolved)
+    unresolved = [name for name in requested if name not in resolved]
+    add_memos_withdrawn_by_record(targets, unresolved, resolved, "pruned_sources_for_erasure")
     if withdraw:
-        add_memos_withdrawn_by_record(targets, requested, resolved)
+        add_memos_withdrawn_by_record(targets, requested, resolved, "recorded_sources_for_identifiers")
     return resolved
 
 
