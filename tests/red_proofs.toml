@@ -11447,6 +11447,18 @@ tests = ["tests/test_cli_input_diagnostics.py::test_generation_auto_recalibrates
 recorded = "2026-12-13"
 
 [[proof]]
+id = "generation-boundary-drops-the-charge"
+label = "the generation boundary drops the byte charge of an upload"
+target = "recall_mcp/generation_admin.py"
+symbol = "generation_ingest"
+find = "        env=env,\n        charge=charge,\n"
+replace = "        env=env,\n"
+tests = [
+    "tests/test_mcp_architecture_seams.py::test_generation_boundary_forwards_every_option",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "generation-build-refuses-empty-s3-manifest"
 label = "an S3 manifest with no objects reaches the embedder and the writer"
 target = "recall/cli_commands/generation_cmd.py"

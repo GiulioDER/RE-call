@@ -30,24 +30,15 @@ def generation_ingest(
     """Build, validate, and activate a staged generation."""
     from recall_mcp import desktop_ingest
 
-    args = (store, embedder, staged_root, category)
-    if charge is not None:
-        return desktop_ingest.generation_ingest(
-            *args, security_policy=security_policy, security_context=security_context, env=env, charge=charge
-        )
-    if security_policy is None and security_context is None:
-        if env is None:
-            return desktop_ingest.generation_ingest(*args)
-        return desktop_ingest.generation_ingest(*args, env=env)
-    if env is None:
-        return desktop_ingest.generation_ingest(
-            *args, security_policy=security_policy, security_context=security_context
-        )
     return desktop_ingest.generation_ingest(
-        *args,
+        store,
+        embedder,
+        staged_root,
+        category,
         security_policy=security_policy,
         security_context=security_context,
         env=env,
+        charge=charge,
     )
 
 
