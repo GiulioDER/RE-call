@@ -29213,6 +29213,18 @@ tests = ["tests/test_trust_rescue_parent_loading.py::test_a_store_without_parent
 recorded = "2026-12-10"
 
 [[proof]]
+id = "trusted-search-caller-without-policy-is-scoped"
+label = "a caller given without a policy counts as a scope, so atomic rescue and the graph step are off"
+target = "recall/trust.py"
+symbol = "_run_trusted_stages"
+find = "        security_policy is None,"
+replace = "        security_policy is None and access_context is None,"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_context_without_a_policy_changes_nothing",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "trusted-search-degradation-keeps-verdicts"
 label = "development degradation without a calibration keeps the verdicts the uncalibrated floor produced"
 target = "recall/trust.py"
@@ -29270,6 +29282,19 @@ tests = [
     "tests/test_trusted_search_stages.py::test_a_transform_that_fills_an_empty_pool_reads_the_edges_after_it",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "trusted-search-policy-scope-reported-empty"
+label = "a policy request's scope is reported as empty, so atomic rescue and the graph step run on it"
+target = "recall/trust.py"
+symbol = "_search_shape"
+find = "    return search_kwargs, source_only_scope and effective.source is None and unconstrained"
+replace = "    return search_kwargs, effective.source is None"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_policy_keeps_both_steps_off",
+    "tests/test_trusted_search_stages.py::test_a_security_policy_scopes_retrieval_and_withholds_successors",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "trusted-search-stemmer-drift-is-not-lineage"
