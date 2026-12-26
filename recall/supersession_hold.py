@@ -185,8 +185,9 @@ def held_claims(rows: Iterable[tuple[str, Mapping[str, Any]]]) -> list[HeldSuper
 def held_note(claims: Sequence[HeldSupersession]) -> str:
     """What a write receipt says about the declarations a person has not approved."""
     return (
-        f" {len(claims)} source(s) declare supersedes and wait for a person's approval, so they replace "
-        "nothing yet: ask the user, through recall_approve_supersession or `recall supersession list`."
+        f" {len({claim.source for claim in claims})} source(s) declare supersedes and wait "
+        "for a person's approval, so they replace nothing yet: ask the user, through "
+        "recall_approve_supersession or `recall supersession list`."
     ) if claims else ""
 
 

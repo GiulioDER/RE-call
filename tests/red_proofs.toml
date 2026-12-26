@@ -27713,6 +27713,26 @@ tests = [
 recorded = "2026-12-23"
 
 [[proof]]
+id = "supersession-hold-computed-twice-by-evidence"
+label = "an evidence request works out its waiting claims twice"
+target = "recall/application/retrieval.py"
+symbol = "_evidence_result"
+find = "reason_code=bundle.reason_code,\n        held_supersessions=held,"
+replace = "reason_code=bundle.reason_code,\n        held_supersessions=_held_supersessions(result.hits),"
+tests = ["tests/test_supersession_hold.py::test_an_answer_works_out_its_waiting_claims_once[recall_evidence]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-hold-computed-twice-by-search"
+label = "a search works out its waiting claims twice"
+target = "recall/application/retrieval.py"
+symbol = "_search_result"
+find = "or decision_state_for(result.hits, gap_warning=result.gap_warning),\n        held_supersessions=held,"
+replace = "or decision_state_for(result.hits, gap_warning=result.gap_warning),\n        held_supersessions=_held_supersessions(result.hits),"
+tests = ["tests/test_supersession_hold.py::test_an_answer_works_out_its_waiting_claims_once[recall_search]"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-hold-forgets-a-forgotten-claim"
 label = "a forgotten memory's claim comes back held"
 target = "recall/supersession_hold.py"
@@ -27810,6 +27830,16 @@ find = "for name in hit.validity.held_superseded_by if not denied(name))"
 replace = "for name in hit.validity.held_superseded_by)"
 tests = ["tests/test_supersession_hold.py::test_a_caller_who_may_not_read_the_claimant_does_not_learn_its_name"]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-note-counts-revisions"
+label = "a receipt counts a source held at two revisions twice"
+target = "recall/supersession_hold.py"
+symbol = "held_note"
+find = "{len({claim.source for claim in claims})}"
+replace = "{len(claims)}"
+tests = ["tests/test_supersession_hold.py::test_the_receipt_counts_a_source_held_at_two_revisions_once"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "supersession-hold-qualified-targets-collapse"

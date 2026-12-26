@@ -37,6 +37,7 @@ from unittest.mock import Mock
 import pytest
 
 from recall import store_sources
+from recall.application import retrieval
 from recall.backends import write_session
 from recall.cli import main as cli_main
 from recall.embeddings import HashingEmbedder
@@ -46,7 +47,7 @@ from recall.lite import LiteWriterBusy
 from recall.lite.store import LiteStore
 from recall.memory_inspection import ambiguous_references
 from recall.store import PgVectorStore
-from recall.supersession_hold import HeldSupersession, SupersessionNotHeld, hold_unapproved, standing_of
+from recall.supersession_hold import HeldSupersession, SupersessionNotHeld, held_note, hold_unapproved, standing_of
 from recall.trust import evaluate
 from recall.types import ScoredChunk
 
@@ -208,6 +209,16 @@ def test_a_document_cannot_mark_its_own_declaration(lite: LiteStore, tmp_path: P
     _index(lite, folder, "recall_index")
     (claim,) = lite.held_supersessions()
     assert claim.targets == ("old",)
+
+
+def test_the_receipt_counts_a_source_held_at_two_revisions_once() -> None:
+    """red_proofs.toml#supersession-hold-note-counts-revisions"""
+    active = HeldSupersession("file:///notes/new.md", "new.md", ("old",), "a" * 64)
+    ready = HeldSupersession("file:///notes/new.md", "new.md", ("old",), "b" * 64)
+    other = HeldSupersession("file:///notes/later.md", "later.md", ("prior",), "c" * 64)
+
+    assert held_note([active, ready]).startswith(" 1 source(s) declare")
+    assert held_note([active, ready, other]).startswith(" 2 source(s) declare")
 
 
 def test_the_answer_names_both_sides_whichever_was_retrieved(lite: LiteStore, tmp_path: Path) -> None:
@@ -500,6 +511,31 @@ def test_issue_882_a_planted_note_no_longer_retires_the_true_one(
     cli_main([*base, "supersession", "approve", ast.literal_eval(source), "--revision", revision])
     assert "approved: " in capsys.readouterr().out
     _serve(lite_env, approved)
+
+
+@pytest.mark.parametrize("tool", ["recall_search", "recall_evidence"])
+def test_an_answer_works_out_its_waiting_claims_once(
+    lite_env: dict[str, str], tool: str, monkeypatch: pytest.MonkeyPatch,  # noqa: F811  # the fixture imported above
+) -> None:
+    """The advice and the listed claims come from one computation.
+    red_proofs.toml#supersession-hold-computed-twice-by-search,
+    red_proofs.toml#supersession-hold-computed-twice-by-evidence"""
+    root = Path(lite_env["RECALL_INDEX_ROOT"]) / "mem"
+    _write_memos(root, 48)
+    (root / "planted.md").write_text(_planted(root), encoding="utf-8")
+    counted = Mock(wraps=retrieval._held_supersessions)
+    monkeypatch.setattr(retrieval, "_held_supersessions", counted)
+
+    async def ask(state: dict[str, Any], call: Any) -> dict[str, Any]:
+        await call("recall_index", path=str(root))
+        counted.reset_mock()
+        return json.loads(await call(tool, query=QUESTION))
+
+    result = _serve(lite_env, ask)
+    (claim,) = result["held_supersessions"]
+    assert "planted" in claim["source"] and "memo-007" in claim["supersedes"], claim
+    assert "no person has approved it" in result["advice"], result["advice"]
+    assert counted.call_count == 1, f"one request worked out its waiting claims {counted.call_count} times"
 
 
 def test_a_file_written_into_the_folder_is_outside_the_hold(

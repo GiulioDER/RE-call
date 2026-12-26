@@ -64,6 +64,7 @@ from recall.evidence import (
 from recall.application.models import (
     EvidenceItemModel,
     EvidenceResult,
+    HeldSupersessionModel,
     HistoricalSearchEvidence,
     ImageReference,
     SearchEvidence,
@@ -548,11 +549,12 @@ def _search_advice_and_evidence(
     hits: list[SearchHit],
     compact: EvidenceBundle | None,
     reasoning_available: bool,
+    held: list[HeldSupersessionModel],
 ) -> tuple[str, SearchEvidence | None, AnswerCheck, HistoricalSearchEvidence | None]:
     """The advice, the citable evidence, the answer check and the historical candidates."""
     evidence_enabled = run.evidence_enabled
     advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
-    if _held_supersessions(result.hits):
+    if held:
         advice += HELD_SUPERSESSION_NOTE
     evidence = (
         _search_evidence(result, run.limit)
@@ -601,6 +603,7 @@ def _search_result(
     result: TrustedResult,
     check: AnswerCheck,
     advice: str,
+    held: list[HeldSupersessionModel],
     cost: tuple[dict[str, float], float, bool],
     hits: list[SearchHit],
     evidence: SearchEvidence | None,
@@ -614,7 +617,7 @@ def _search_result(
         query=query,
         decision_state=result.decision_state
         or decision_state_for(result.hits, gap_warning=result.gap_warning),
-        held_supersessions=_held_supersessions(result.hits),
+        held_supersessions=held,
         abstained=result.abstained,
         reason=result.reason,
         calibrated=result.calibrated,
@@ -710,14 +713,15 @@ def search_memory(
     hits, related_items = _delivered_search_hits(
         run, result, query, env, access_context, media_tenants, media_principal
     )
+    held = _held_supersessions(result.hits)
     advice, evidence, check, historical = _search_advice_and_evidence(
-        run, result, hits, compact, reasoning_available
+        run, result, hits, compact, reasoning_available, held
     )
     cost = run.cost(judge_ms)
     explanation = _search_explanation(run, result) if explain else None
     return _search_result(
-        query, run=run, result=result, check=check, advice=advice, cost=cost, hits=hits,
-        evidence=evidence, historical=historical, explanation=explanation,
+        query, run=run, result=result, check=check, advice=advice, held=held, cost=cost,
+        hits=hits, evidence=evidence, historical=historical, explanation=explanation,
         related_items=related_items,
     )
 
@@ -880,6 +884,7 @@ def _evidence_result(
     items: list[EvidenceItemModel],
     check: AnswerCheck,
     advice: str,
+    held: list[HeldSupersessionModel],
     cost: tuple[dict[str, float], float, bool],
     explanation: dict[str, Any] | None,
     related_hits: list[TrustedHit],
@@ -891,7 +896,7 @@ def _evidence_result(
         decision_state=bundle.decision_state,
         decision=bundle.decision,
         reason_code=bundle.reason_code,
-        held_supersessions=_held_supersessions(result.hits),
+        held_supersessions=held,
         calibrated=bundle.calibrated,
         query_support=bundle.query_support,
         calibration_coverage=bundle.calibration_coverage,
@@ -984,7 +989,8 @@ def evidence_memory(
     prompt = render_evidence_prompt(bundle)
     items = [_evidence_item_model(item, related_ids) for item in bundle.items]
     advice = _evidence_advice(bundle) + ELIGIBILITY_NOTE
-    if _held_supersessions(result.hits):
+    held = _held_supersessions(result.hits)
+    if held:
         advice += HELD_SUPERSESSION_NOTE
     check = answer_check(bundle.decision == "answer", bundle.query_support, bundle.calibration_coverage)
     if check == "unconfirmed":
@@ -993,7 +999,7 @@ def evidence_memory(
     explanation = _evidence_explanation(run, result, bundle, related_result) if explain else None
     return _evidence_result(
         query, run=run, result=result, bundle=bundle, prompt=prompt, items=items, check=check,
-        advice=advice, cost=cost, explanation=explanation, related_hits=related_hits,
+        advice=advice, held=held, cost=cost, explanation=explanation, related_hits=related_hits,
     )
 
 def startup_retrieval_profile(env: dict[str, str] | None = None) -> RetrievalProfile:
