@@ -506,7 +506,8 @@ def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
 
 @pytest.mark.parametrize(
     "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;",
-             "**token:** ", "`token=`", "__token__=", "_"],
+             "**token:** ", "`token=`", "__token__=", "_",
+             "accessToken=", "x&_authToken=", "Pwd= ", "a__"],
 )
 def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
     """A chain of labels or empty fields costs one scan, not one per label.
@@ -576,6 +577,77 @@ def test_secret_rule_takes_no_prose_for_markup(text: str, redacted: str) -> None
 
 
 @pytest.mark.parametrize(
+    "name",
+    [
+        "Pwd",
+        "MYSQL_PWD",
+        "accessToken",
+        "authtoken",
+        "clientSecret",
+        "dbPassword",
+        "passwords",
+        "DB_PASSWORD_2",
+        "password1",
+        "GH_TOKEN_2",
+        "private_key",
+        "privateKey",
+        "passphrase",
+        "access_key",
+        "AccountKey",
+        "SharedAccessKey",
+        "DB_PASS",
+        "secretKey",
+        "Secret Access Key",
+        "secret_key_base",
+        "Db__Password",
+    ],
+)
+def test_secret_rule_reads_the_credential_names_in_use(name: str) -> None:
+    """camelCase, glued, numbered and vendor spellings of a credential name are all read.
+
+    Proofs: red_proofs.toml#policy-credential-words-in-use, #policy-glued-prefix-is-read,
+    #policy-credential-suffix-needs-no-underscore, #policy-credential-name-may-be-numbered,
+    #policy-secret-key-may-end-in-base, #policy-double-underscore-prefix, #policy-pwd-is-a-password,
+    #policy-pass-after-a-service-is-a-password.
+    """
+    assert _redact("secret", f"set {name}={_KEY}; next") == "set [REDACTED:secret]; next"
+
+
+def test_secret_rule_reads_a_name_after_a_leading_underscore() -> None:
+    """npm writes `_authToken=`; the value before it does not swallow the label.
+
+    Proofs: red_proofs.toml#policy-name-may-follow-underscores, #policy-value-stops-at-an-underscored-name.
+    """
+    assert _redact("secret", f"//npm.example/:_authToken={_KEY} next") == "//npm.example/:_[REDACTED:secret] next"
+    assert _KEY not in _redact("secret", f"token=a&_authToken= {_KEY} next")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("PWD=/home/app", id="working-directory"),
+        pytest.param("PWD=$HOME/app and pwd: ${ROOT}", id="working-directory-variable"),
+        pytest.param("Pwd: C:\\Users\\app", id="working-directory-windows"),
+        pytest.param("pass: 12, fail: 3", id="passed-count"),
+        pytest.param("first_pass: rerank", id="pass-as-a-step"),
+        pytest.param("~/.pgpass: mode 0600", id="pgpass-file"),
+        pytest.param("tokens: 512, max_tokens: 4096", id="token-budget"),
+        pytest.param("token1: noun, token_2: verb", id="numbered-words"),
+        pytest.param("tokenizer: bpe, secretary: Ann", id="longer-words"),
+        pytest.param("private_key_path: keys/a.pem", id="key-path"),
+        pytest.param("passwordless: true", id="passwordless"),
+    ],
+)
+def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: str) -> None:
+    """A path after `PWD`, a pass count, a token budget and a longer word hold no credential.
+
+    Proofs: red_proofs.toml#policy-pwd-before-a-path-is-a-directory, #policy-pass-needs-a-service,
+    #policy-pgpass-is-a-file, #policy-numbered-token-needs-a-prefix.
+    """
+    assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize(
     ("stored", "version"),
     [
         pytest.param("passwd=hunter22", 2, id="passwd=hunter22"),
@@ -583,6 +655,7 @@ def test_secret_rule_takes_no_prose_for_markup(text: str, redacted: str) -> None
         pytest.param("token=;hunter22", 2, id="token=;hunter22"),
         pytest.param("token=secret=", 2, id="token=secret="),
         pytest.param("**token:** hunter22", 3, id="marked-label"),
+        pytest.param("accessToken=hunter22", 4, id="camel-case-name"),
     ],
 )
 def test_text_stored_under_an_older_rules_version_is_redacted_again(
@@ -591,7 +664,7 @@ def test_text_stored_under_an_older_rules_version_is_redacted_again(
     """An unchanged file indexed while the secret rule missed a shape is not reused with that text.
 
     Proofs: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule,
-    #policy-rules-version-covers-label-markup.
+    #policy-rules-version-covers-label-markup, #policy-rules-version-covers-the-wider-names.
     """
     import recall.security_policy as security_policy
     from recall.lite.store import LiteStore
