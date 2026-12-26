@@ -14,6 +14,5 @@
   so there the local cross-encoder is used once a source policy is configured. Each search whose
   hosted re-ranker is withheld counts in `recall_rerank_withheld_total`. The promotion harness
   and benchmark searches made through `research_search` refuse to run when the rule would withhold
-  their re-ranker; a benchmark that calls the retriever directly, or uses the classes in
-  `benchmarks/voyage_rerank.py`, is not covered. Without a source policy nothing changes. See
+  their re-ranker. Without a source policy nothing changes. See
   [the security model](docs/SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).
