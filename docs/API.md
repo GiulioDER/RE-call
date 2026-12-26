@@ -611,8 +611,13 @@ With `RECALL_UPCOMING_EVIDENCE=on` (default off), search also lists individually
 hits whose `valid_from` is still ahead (verdict `not_yet_valid`) in `upcoming.candidates`, with scope
 `upcoming_only`, and `advice` ends with how to use them. Use one only for a question about a time
 between its `valid_from` and `valid_until`. For the present, and for any other date, answer from
-`evidence.citable` as if it were not listed. The field is absent (null in a
-localized answer) when there is no such hit, when the switch is off, or when search evidence is off.
+`evidence.citable` as if it were not listed. A memory is left out when an approved successor
+(`supersedes`), direct or through a chain, is valid during any part of its period, even if search did
+not retrieve that successor. A successor whose period only touches the memory's at one end does not
+count, unless one of the two lasts a single instant; one whose validity cannot be read counts as
+valid throughout. The cost: an open-ended price from January, superseded by a price from July, is
+not offered for a question about February. The field is absent (null in a localized answer) when
+there is no such hit, when the switch is off, or when search evidence is off.
 `recall_evidence` does not list these memories: its items stay the citable ones.
 
 MCP operators can enable [compact evidence](ENVIRONMENT.md#mcp-compact-evidence) for one approved

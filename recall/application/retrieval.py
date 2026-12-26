@@ -250,7 +250,7 @@ def _conditional_candidates(
         return []
     return [
         hit.chunk.id for hit in result.hits
-        if hit.verdict in verdicts and hit.confidence >= 0.5
+        if hit.verdict in verdicts and hit.confidence >= 0.5 and not hit.validity.superseded_in_period
     ][:max(1, min(effective_k, MAX_SEARCH_K))]
 
 
@@ -263,7 +263,11 @@ def _historical_evidence(
 
 
 def _upcoming_evidence(result: TrustedResult, effective_k: int) -> UpcomingSearchEvidence | None:
-    """Memories whose period has not started, for a question about that period."""
+    """Memories whose period has not started, for a question about that period.
+
+    One that a successor replaces during any part of its period is left out
+    (`Validity.superseded_in_period`), whether or not the successor was retrieved.
+    """
     candidates = _conditional_candidates(result, _UPCOMING_VERDICTS, effective_k)
     return UpcomingSearchEvidence(candidates=candidates) if candidates else None
 

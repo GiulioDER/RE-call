@@ -31,6 +31,7 @@ from recall.supersession import (
     Window,
     as_supersession_graph,
     resolve_successor,
+    superseded_during,
 )
 from recall.supersession_hold import held_targets
 from recall.trust_verdicts import abstain_reason, decision_state_for
@@ -314,6 +315,15 @@ def _judge_hit(
         windows=windows,
         key=key,
     )
+    if verdict == "not_yet_valid" and key is not None and superseded_during(
+        key,
+        (validity.valid_from, validity.valid_until),
+        resolved.edges,
+        edge_candidates,
+        known_as_of,
+        windows=windows,
+    ):
+        validity = replace(validity, superseded_in_period=True)
     if key is not None and (claimants := resolved.held.get(key)):
         validity = replace(validity, held_superseded_by=claimants)
     meta = hit.chunk.metadata

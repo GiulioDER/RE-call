@@ -26880,6 +26880,32 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "search-upcoming-lists-a-replaced-plan"
+label = "a memo replaced during its own period is listed as upcoming"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = " and not hit.validity.superseded_in_period\n"
+replace = "\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[both-open-ended]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-end]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-middle]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-period]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-at-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-later-inside]",
+    "tests/test_search_upcoming.py::test_a_replaced_plan_is_not_listed_when_its_successor_is_not_offered[below-half-confidence]",
+    "tests/test_search_upcoming.py::test_a_replaced_plan_is_not_listed_when_its_successor_is_not_offered[not-retrieved]",
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[last-of-a-chain]",
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[one-of-two-claimants]",
+    "tests/test_search_upcoming.py::test_two_plans_that_replace_each_other_are_both_withheld",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "search-upcoming-lists-any-demoted-hit"
 label = "a superseded or low confidence hit is listed as upcoming"
 target = "recall/application/retrieval.py"
@@ -26956,6 +26982,18 @@ tests = [
 recorded = "2026-12-25"
 
 [[proof]]
+id = "search-upcoming-replay-ignores-known-as-of"
+label = "a replacement written after the replayed instant withholds the plan"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "        edge_candidates,\n        known_as_of,\n        windows=windows,\n    ):\n"
+replace = "        edge_candidates,\n        None,\n        windows=windows,\n    ):\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_replay_before_the_replacement_was_written_still_lists_the_plan",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "search-upcoming-survives-disabled-evidence"
 label = "upcoming candidates are served with search evidence off"
 target = "recall/application/retrieval.py"
@@ -26978,6 +27016,47 @@ tests = [
     "tests/test_search_upcoming.py::test_an_invalid_value_refuses_before_retrieval",
 ]
 recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-withholds-a-held-claim"
+label = "a claim nobody approved withholds an upcoming memo"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "held_superseded_by=claimants)"
+replace = "held_superseded_by=claimants, superseded_in_period=True)"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[waiting-for-approval]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-withholds-every-plan"
+label = "every memo that has not started is withheld"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "and key is not None and superseded_during("
+replace = "and key is not None or superseded_during("
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[past-the-plan]",
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[back-to-back]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[unrelated]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[waiting-for-approval]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[both-open-ended]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-end]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-middle]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-period]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-at-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-later-inside]",
+    "tests/test_search_upcoming.py::test_a_replay_before_the_replacement_was_written_still_lists_the_plan",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[starts-as-it-ends]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "secret-redactor-check-reads-the-shared-rules"
@@ -29559,6 +29638,129 @@ find = "uri=True, timeout=0.1))"
 replace = "uri=True, timeout=30.0))"
 tests = ["tests/test_supersession_proposals.py::test_locked_proposal_sidecar_is_optional[mcp]"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-overlap-counts-a-shared-boundary"
+label = "a successor that takes over as the memo ends withholds it"
+target = "recall/supersession.py"
+symbol = "windows_overlap"
+find = "        return (latest_start, earliest_end) in (window, other)\n"
+replace = "        return True\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[starts-as-it-ends]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-drops-a-single-instant"
+label = "a period of a single instant overlaps nothing"
+target = "recall/supersession.py"
+symbol = "windows_overlap"
+find = "        return (latest_start, earliest_end) in (window, other)\n"
+replace = "        return False\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-at-one-instant]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-follows-the-primary-claim"
+label = "only the primary claimant is checked against the period"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "    while pending:\n        _primary, every = _live_claims(pending.pop(), supersession, edge_candidates, known_as_of)\n        for claimant in every:\n"
+replace = "    while pending:\n        _primary, every = _live_claims(pending.pop(), supersession, edge_candidates, known_as_of)\n        for claimant in every[:1]:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[one-of-two-claimants]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-forgets-the-plan"
+label = "a cycle that returns to the memo reads the memo as its own successor"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "    visited = {file}\n    pending = [file]\n"
+replace = "    visited: set[str] = set()\n    pending = [file]\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-ignores-the-windows"
+label = "a successor that starts after the period still withholds the memo"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            if windows is None or windows_overlap(windows.get(claimant), period):\n"
+replace = "            if claimant:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[past-the-plan]",
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[back-to-back]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[starts-as-it-ends]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-needs-the-start"
+label = "only a successor valid when the period starts withholds the memo"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "windows_overlap(windows.get(claimant), period)"
+replace = "window_contains(windows.get(claimant), period[0])"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[both-open-ended]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-end]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-middle]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-later-inside]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-skips-unknown-window"
+label = "a successor with an unknown window withholds nothing"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            if windows is None or windows_overlap(windows.get(claimant), period):\n"
+replace = "            if windows is not None and claimant in windows and windows_overlap(windows[claimant], period):\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_successor_with_no_known_window_covers_every_period[absent]",
+    "tests/test_search_upcoming.py::test_a_successor_with_no_known_window_covers_every_period[no-windows]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-stops-at-direct-claimants"
+label = "the successors of a successor are not checked"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            pending.append(claimant)\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[last-of-a-chain]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-walks-a-cycle-again"
+label = "a successor already checked is followed again"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            if claimant in visited:\n                continue\n            if windows is None"
+replace = "            if windows is None"
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[past-the-plan]",
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "supersession-persists-automatic-excerpts-queue"

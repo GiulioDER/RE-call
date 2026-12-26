@@ -7,20 +7,70 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
+from contextlib import closing
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
+from recall import supersession
 from recall.application import retrieval
+from recall.calibration import Calibration
+from recall.embeddings import HashingEmbedder
+from recall.lite import LiteStore
+from recall.supersession import SupersessionGraph, Window
+from recall.trust_gate import evaluate
+from recall.types import Chunk, RetrievalResult, ScoredChunk, TrustedResult
 from recall_mcp.assistant import AssistantMemos
 from recall_mcp.compat import serving_json
 from recall_mcp.settings import bootstrap_settings
-from tests.test_search_evidence import _both, _Embedder, _Store, _transform_fake_result
+from tests.test_search_evidence import _STALE, _both, _Embedder, _Store, _transform_fake_result
 
 ON = {"RECALL_UPCOMING_EVIDENCE": "on"}
+
+BEFORE_THE_TRIP = datetime(2026, 12, 26, 12, tzinfo=UTC)
+TRIP = {"valid_from": "2027-01-04", "valid_until": "2027-01-08"}
+AFTER_THE_TRIP = {"valid_from": "2027-02-01"}
+NOON = "2027-01-06T12:00:00Z"
+AT_NOON = {"valid_from": NOON, "valid_until": NOON}
+#: Scores on each side of the 0.5 confidence an upcoming candidate needs.
+RELEVANT, WEAK = 0.8, 0.2
+
+
+def _chunk(file: str, metadata: Mapping[str, str]) -> Chunk:
+    return Chunk(file, f"/trip/{file}", file, {"file": file, "ord": 0, **metadata})
+
+
+def _graph(tmp_path: Path, memos: Mapping[str, Mapping[str, str]]) -> SupersessionGraph:
+    """The supersession graph a store resolves from `memos`, file to metadata."""
+    chunks = [_chunk(file, metadata) for file, metadata in memos.items()]
+    with closing(LiteStore(tmp_path / "memory.db", dim=64)) as store:
+        store.upsert(chunks, HashingEmbedder(dim=64).embed([chunk.text for chunk in chunks]))
+        return store.supersession_graph()
+
+
+def _judged(
+    tmp_path: Path, memos: Mapping[str, Mapping[str, str]], scores: Mapping[str, float] | None = None,
+    known_as_of: datetime | None = None,
+) -> TrustedResult:
+    """The trust gate's own answer, before the trip, for the retrieved memos in `scores` (default: all)."""
+    retrieved = scores or dict.fromkeys(memos, RELEVANT)
+    hits = [ScoredChunk(_chunk(file, memos[file]), score) for file, score in retrieved.items()]
+    return evaluate(
+        RetrievalResult("q", hits, False, _STALE), _graph(tmp_path, memos), Calibration("fixture", 0.5),
+        BEFORE_THE_TRIP, known_as_of=known_as_of, calibration_id="cal-fixture", calibration_status="certified",
+    )
+
+
+def _listed(monkeypatch: pytest.MonkeyPatch, result: TrustedResult) -> list[str]:
+    """What `recall_search` lists as upcoming when the trust gate answered `result`."""
+    _transform_fake_result(monkeypatch, lambda _fake: result)
+    search, _ = _both([], env=ON)
+    return search.upcoming.candidates if search.upcoming is not None else []
 
 
 def test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged() -> None:
@@ -51,6 +101,148 @@ def test_a_relevant_memory_that_has_not_started_is_listed_apart(
     assert search.evidence.citable == citable == [item.chunk_id for item in evidence.items]
     assert search.advice.endswith(retrieval.UPCOMING_RECORD_NOTE), "the advice does not say how to use them"
     assert json.loads(serving_json(search))["upcoming"]["candidates"] == upcoming
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (TRIP, TRIP),
+        (TRIP, {"valid_from": "2027-01-06"}),
+        (TRIP, {"valid_from": "2027-01-02", "valid_until": "2027-01-04"}),
+        (TRIP, {"valid_from": "2027-01-05", "valid_until": "2027-01-06"}),
+        (TRIP, {"valid_from": "2027-01-08", "valid_until": "2027-01-12"}),
+        ({"valid_from": "2027-01-01"}, {"valid_from": "2027-07-01"}),
+        (TRIP, AT_NOON),
+        (AT_NOON, TRIP),
+        (AT_NOON, {"valid_from": NOON}),
+        (AT_NOON, AT_NOON),
+    ],
+    ids=["same-period", "starts-later-inside", "covers-the-start", "covers-the-middle", "covers-the-end",
+         "both-open-ended", "one-instant-inside", "covers-one-instant", "starts-at-one-instant", "same-instant"],
+)
+def test_a_plan_replaced_during_its_own_period_is_not_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: dict[str, str], new: dict[str, str],
+) -> None:
+    """red_proofs.toml#search-upcoming-lists-a-replaced-plan, red_proofs.toml#supersession-overlap-needs-the-start,
+    red_proofs.toml#supersession-overlap-drops-a-single-instant
+    """
+    result = _judged(tmp_path, {"old.md": old, "new.md": {**new, "supersedes": "old"}})
+    assert _listed(monkeypatch, result) == ["new.md"], "a replaced plan was offered"
+    replaced = next(hit for hit in result.hits if hit.chunk.id == "old.md")
+    assert (replaced.verdict, replaced.validity.superseded_by) == ("not_yet_valid", None)
+
+
+@pytest.mark.parametrize(
+    "scores", [{"old.md": RELEVANT}, {"old.md": RELEVANT, "new.md": WEAK}],
+    ids=["not-retrieved", "below-half-confidence"],
+)
+def test_a_replaced_plan_is_not_listed_when_its_successor_is_not_offered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scores: dict[str, float],
+) -> None:
+    """red_proofs.toml#search-upcoming-lists-a-replaced-plan"""
+    result = _judged(tmp_path, {"old.md": TRIP, "new.md": {**TRIP, "supersedes": "old"}}, scores)
+    assert _listed(monkeypatch, result) == [], "the only plan offered is the replaced one"
+
+
+@pytest.mark.parametrize(
+    "successors",
+    [
+        {"b.md": {**AFTER_THE_TRIP, "supersedes": "old"}, "c.md": {**TRIP, "supersedes": "b"}},
+        {"b.md": {**TRIP, "supersedes": "old"}, "c.md": {**AFTER_THE_TRIP, "supersedes": "old"}},
+    ],
+    ids=["last-of-a-chain", "one-of-two-claimants"],
+)
+def test_every_successor_of_a_plan_is_checked_against_its_period(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, successors: dict[str, dict[str, str]],
+) -> None:
+    """red_proofs.toml#supersession-overlap-stops-at-direct-claimants,
+    red_proofs.toml#supersession-overlap-follows-the-primary-claim
+    """
+    result = _judged(tmp_path, {"old.md": TRIP, **successors}, {"old.md": RELEVANT})
+    assert _listed(monkeypatch, result) == [], "a successor valid during the period was missed"
+
+
+def test_two_plans_that_replace_each_other_are_both_withheld(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#search-upcoming-lists-a-replaced-plan"""
+    memos = {"a.md": {**TRIP, "supersedes": "b"}, "b.md": {**TRIP, "supersedes": "a"}}
+    assert _listed(monkeypatch, _judged(tmp_path, memos)) == [], "a cycle of replacements was offered"
+
+
+@pytest.mark.parametrize(
+    "memos",
+    [
+        {"a.md": {**TRIP, "supersedes": "b"}, "b.md": {**AFTER_THE_TRIP, "supersedes": "a"}},
+        {"a.md": TRIP, "b.md": {**AFTER_THE_TRIP, "supersedes": ["a", "c"]},
+         "c.md": {**AFTER_THE_TRIP, "supersedes": "b"}},
+    ],
+    ids=["through-the-plan", "past-the-plan"],
+)
+def test_a_cycle_of_later_replacements_leaves_the_plan_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memos: dict[str, dict[str, Any]],
+) -> None:
+    """red_proofs.toml#supersession-overlap-forgets-the-plan, red_proofs.toml#supersession-overlap-walks-a-cycle-again
+
+    The steps are bounded, so a walk that never leaves the cycle fails instead of hanging.
+    """
+    follow, steps = supersession._live_claims, iter(range(100))
+
+    def bounded(*args: Any) -> tuple[str | None, list[str]]:
+        assert next(steps, None) is not None, "the walk never left the cycle"
+        return follow(*args)
+
+    monkeypatch.setattr(supersession, "_live_claims", bounded)
+    result = _judged(tmp_path, memos, {"a.md": RELEVANT})
+    assert _listed(monkeypatch, result) == ["a.md"], "a plan was withheld by a cycle that starts after it"
+
+
+@pytest.mark.parametrize("windows", [{}, None], ids=["absent", "no-windows"])
+def test_a_successor_with_no_known_window_covers_every_period(windows: dict[str, Window] | None) -> None:
+    """red_proofs.toml#supersession-overlap-skips-unknown-window"""
+    period = (datetime(2027, 1, 4, tzinfo=UTC), datetime(2027, 1, 8, tzinfo=UTC))
+    assert supersession.superseded_during("old.md", period, {"old.md": "new.md"}, windows=windows), (
+        "an unknown window was read as no overlap")
+
+
+@pytest.mark.parametrize(
+    "other",
+    [{"valid_from": "2027-01-09", "supersedes": "old"}, {**TRIP, "supersedes_held": "old"}, TRIP],
+    ids=["back-to-back", "waiting-for-approval", "unrelated"],
+)
+def test_a_plan_nothing_replaces_during_its_period_stays_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, other: dict[str, str],
+) -> None:
+    """red_proofs.toml#supersession-overlap-ignores-the-windows,
+    red_proofs.toml#search-upcoming-withholds-a-held-claim, red_proofs.toml#search-upcoming-withholds-every-plan
+    """
+    result = _judged(tmp_path, {"old.md": TRIP, "other.md": other})
+    assert _listed(monkeypatch, result) == ["old.md", "other.md"], "a plan that still holds was withheld"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ({**TRIP, "valid_until": NOON}, {"valid_from": NOON}),
+        ({**TRIP, "valid_from": NOON}, {"valid_from": "2027-01-02", "valid_until": NOON}),
+    ],
+    ids=["starts-as-it-ends", "ends-as-it-starts"],
+)
+def test_a_successor_that_only_touches_the_period_leaves_the_plan_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: dict[str, str], new: dict[str, str],
+) -> None:
+    """red_proofs.toml#supersession-overlap-counts-a-shared-boundary"""
+    result = _judged(tmp_path, {"old.md": old, "new.md": {**new, "supersedes": "old"}})
+    assert _listed(monkeypatch, result) == ["old.md", "new.md"], "a handover at one instant withheld the older plan"
+
+
+def test_a_replay_before_the_replacement_was_written_still_lists_the_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#search-upcoming-replay-ignores-known-as-of"""
+    memos = {"old.md": TRIP, "new.md": {**TRIP, "supersedes": "old"}}
+    result = _judged(tmp_path, memos, known_as_of=datetime(2020, 1, 1, tzinfo=UTC))
+    assert _listed(monkeypatch, result) == ["old.md", "new.md"], "a later replacement reached an earlier replay"
 
 
 def test_an_irrelevant_memory_that_has_not_started_is_not_listed() -> None:

@@ -532,6 +532,9 @@ class Validity:
     #: The memories that claim to replace this one while a person has not approved the claim
     #: (`recall.supersession_hold`). They change no verdict.
     held_superseded_by: tuple[str, ...] = ()
+    #: For a `not_yet_valid` memory: some successor is valid during part of its period
+    #: (`recall.supersession.superseded_during`). It changes no verdict.
+    superseded_in_period: bool = False
 
 
 @dataclass(frozen=True)
