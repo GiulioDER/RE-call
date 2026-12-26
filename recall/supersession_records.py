@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 from uuid import uuid4
@@ -33,6 +33,7 @@ from recall.supersession import (
     records_from_rows,
     supersession_rows_sql,
 )
+from recall.supersession_hold import pruned_hold_rows
 
 #: Who wrote a record, as the audit ledger's `actor` names it.
 FORGET_ACTOR = "recall_forget"
@@ -184,7 +185,8 @@ def pg_record_removals(
 
     if rows is None:
         rows = conn.execute(
-            supersession_rows_sql(table, source_column=source_column, scope=scope), tuple(params)
+            supersession_rows_sql(table, source_column=source_column, scope=scope, include_approval=True),
+            tuple(params),
         ).fetchall()
     target = record_scope or table
     standing = pg_records(conn, tenant, target, sources)
@@ -202,7 +204,7 @@ def pg_record_removals(
 
 def pg_delete_removals(
     conn: Any, tenant: str, table: str, sources: list[str], *, withdraw: bool, quote_table: bool = False,
-    erased_texts: list[tuple[str, dict[str, Any]]] | None = None,
+    erased_texts: list[tuple[str, dict[str, Any]]] | None = None, erase: bool = False,
 ) -> list[str]:
     """Delete legacy rows and retain claims from exactly the versions DELETE removed.
 
@@ -215,16 +217,16 @@ def pg_delete_removals(
     """
     from psycopg import sql
 
-    scan = supersession_rows_sql("removed", source_column="source", scope="true")
+    scan = supersession_rows_sql("removed", source_column="source", scope="true", include_approval=True)
     returning_text = ", text" if erased_texts is not None else ""
-    captured_columns = ", text, metadata" if erased_texts is not None else ""
-    empty_columns = ", NULL::text, NULL::jsonb" if erased_texts is not None else ""
+    captured_columns = ", source, metadata" + returning_text
+    empty_columns = ", NULL::text, NULL::jsonb" + (", NULL::text" if erased_texts is not None else "")
     delete = (
         "WITH removed AS (DELETE FROM {} WHERE tenant_id = %s AND source = ANY(%s) "
         "RETURNING id, metadata, first_indexed_at, indexed_at, source" + returning_text + ") "
     )
     select = (
-        "SELECT id, NULL::text, NULL::text, NULL::timestamptz, NULL::text, NULL::text, NULL::text"
+        "SELECT id, NULL::text, NULL::text, NULL::timestamptz, NULL::text, NULL::text, NULL::text, NULL::timestamptz"
         + captured_columns + " FROM removed UNION ALL SELECT NULL, scanned.*" + empty_columns
         + " FROM (" + scan + ") AS scanned"
     )
@@ -233,15 +235,61 @@ def pg_delete_removals(
         if quote_table else delete.format(table) + select
     )
     result = conn.execute(query, (tenant, sources)).fetchall()
-    ids = [str(row[0]) for row in result if row[0] is not None]
-    rows = [tuple(row[1:7]) for row in result if row[0] is None]
+    deleted = [row for row in result if row[0] is not None]
+    rows = [tuple(row[1:8]) for row in result if row[0] is None]
+    if erase or withdraw:
+        pg_clear_pruned_holds(conn, tenant, table, sources, quote_table=quote_table)
+    elif deleted:
+        pg_clear_pruned_holds(conn, tenant, table, sorted({row[8] for row in deleted}), quote_table=quote_table)
+        archived = pruned_hold_rows((row[8], row[9] or {}) for row in deleted)
+        if archived:
+            with conn.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO recall_pruned_supersession_holds "
+                    "(tenant_id, scope, source, file, policy_digest, targets) "
+                    f"VALUES (%s, {pg_pruned_hold_scope_sql(quote_table=quote_table)}, %s, %s, %s, %s)",
+                    [(tenant, table, *row) for row in archived],
+                )
     pg_record_removals(
         conn, tenant=tenant, table=table, source_column="source", scope="true", params=(),
         sources=sources, withdraw=withdraw, rows=rows,
     )
     if erased_texts is not None:
-        erased_texts.extend((str(row[7]), row[8] or {}) for row in result if row[0] is not None)
-    return ids
+        erased_texts.extend((str(row[10]), row[9] or {}) for row in deleted)
+    return [str(row[0]) for row in deleted]
+
+
+def pg_pruned_hold_scope_sql(*, quote_table: bool = False) -> str:
+    """SQL for one bound table name, with PostgreSQL's identifier folding and byte limit."""
+    if quote_table:
+        return "%s::pg_catalog.name::text"
+    return "(pg_catalog.parse_ident(%s)::pg_catalog.name[])[1]::text"
+
+
+def pg_clear_pruned_holds(
+    conn: Any, tenant: str, scope: str, sources: Sequence[str], *, quote_table: bool = False,
+) -> None:
+    """Clear the pending standing for exact sources inside the caller's write transaction."""
+    conn.execute(
+        "DELETE FROM recall_pruned_supersession_holds "
+        f"WHERE tenant_id = %s AND scope = {pg_pruned_hold_scope_sql(quote_table=quote_table)} AND source = ANY(%s)",
+        (tenant, scope, list(sources)),
+    )
+
+
+def pg_pruned_hold_subjects(
+    conn: Any, tenant: str, scope: str, names: Sequence[str], *, allow_file: bool = False, quote_table: bool = False,
+) -> list[tuple[str, str, str | None]]:
+    """Read archived erasure subjects by source, with file aliases when resolving a request."""
+    aliases = " OR file = ANY(%s)" if allow_file else ""
+    params = (tenant, scope, list(names), list(names)) if allow_file else (tenant, scope, list(names))
+    rows: list[tuple[str, str, str | None]] = conn.execute(
+        "SELECT source, file, NULLIF(policy_digest, '') FROM recall_pruned_supersession_holds "
+        f"WHERE tenant_id = %s AND scope = {pg_pruned_hold_scope_sql(quote_table=quote_table)} "
+        f"AND (source = ANY(%s){aliases})",
+        params,
+    ).fetchall()
+    return rows
 
 
 def records_matching(
@@ -249,13 +297,17 @@ def records_matching(
 ) -> dict[str, list[str]]:
     """`{identifier: [source, ...]}` for identifiers naming a record's `file` or its `source`,
     the rule `sources_for_identifiers` applies to indexed rows."""
+    return sources_matching(((record.source, record.file) for record in records), identifiers)
+
+
+def sources_matching(rows: Iterable[tuple[str, str]], identifiers: Sequence[str]) -> dict[str, list[str]]:
     requested = set(identifiers)
     resolved: dict[str, list[str]] = {}
-    for record in records:
-        for ident in {record.file, record.source} & requested:
+    for source, file in rows:
+        for ident in {file, source} & requested:
             bucket = resolved.setdefault(ident, [])
-            if record.source not in bucket:
-                bucket.append(record.source)
+            if source not in bucket:
+                bucket.append(source)
     return resolved
 
 

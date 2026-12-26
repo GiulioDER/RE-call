@@ -13,6 +13,21 @@ from recall.source_identity import source_identity
 FORGOTTEN_RECORD = "supersession_forgotten"
 WITHDRAWN_RECORD = "supersession_withdrawn"
 SUPERSESSION_RECORD_TYPES = (FORGOTTEN_RECORD, WITHDRAWN_RECORD)
+SUPERSEDES_APPROVED_AT_KEY = "supersedes_approved_at"
+
+
+def supersession_approval_time(metadata: Mapping[str, object], target: str) -> datetime | None:
+    stamps = metadata.get(SUPERSEDES_APPROVED_AT_KEY)
+    return _approval_time(stamps.get(target)) if isinstance(stamps, Mapping) else None
+
+
+def _approval_time(value: object) -> datetime | None:
+    if not isinstance(value, str) or len(value) != 32 or not value.endswith("+00:00"):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
 
 #: One claim a removed memo declared: ``(supersedes, first_indexed, valid_from, valid_until)``,
 #: the four values its scan row carried beside its file and source.
@@ -49,10 +64,11 @@ class SupersessionRecord:
     file: str
     source: str
     claims: tuple[RecordClaim, ...] = ()
+    approved_at: tuple[tuple[str, datetime], ...] = ()
 
     def payload(self, scope: str) -> dict[str, object]:
         """The audit event payload; `scope` is the chunk table the memo was removed from."""
-        return {
+        result: dict[str, object] = {
             "scope": scope,
             "file": self.file,
             "claims": [
@@ -60,6 +76,12 @@ class SupersessionRecord:
                 for target, first, valid_from, valid_until in self.claims
             ],
         }
+        if self.approved_at:
+            result[SUPERSEDES_APPROVED_AT_KEY] = {
+                target: _aware(when).astimezone(UTC).isoformat(timespec="microseconds")
+                for target, when in self.approved_at
+            }
+        return result
 
     @classmethod
     def from_event(cls, kind: str, source: object, payload: object) -> SupersessionRecord | None:
@@ -85,7 +107,11 @@ class SupersessionRecord:
                 except ValueError:
                     when = None
             claims.append((target, when, valid_from, valid_until))
-        return cls(kind, str(payload["file"]), source, tuple(claims))
+        approved_at = tuple(
+            (target, when) for target in dict.fromkeys(claim[0] for claim in claims)
+            if (when := supersession_approval_time(payload, target)) is not None
+        )
+        return cls(kind, str(payload["file"]), source, tuple(claims), approved_at)
 
 
 def records_from_rows(kind: str, rows: Sequence[SupersessionRow]) -> list[SupersessionRecord]:
@@ -96,6 +122,7 @@ def records_from_rows(kind: str, rows: Sequence[SupersessionRow]) -> list[Supers
     """
     files: dict[str, str] = {}
     claims: dict[str, list[RecordClaim]] = {}
+    approved: dict[str, dict[str, datetime | None]] = {}
     for row in rows:
         file, supersedes, first_indexed, source, valid_from, valid_until, _has = _row_parts(row)
         if not file or not source:
@@ -103,8 +130,15 @@ def records_from_rows(kind: str, rows: Sequence[SupersessionRow]) -> list[Supers
         files.setdefault(source, file)
         if supersedes:
             claims.setdefault(source, []).append((supersedes, first_indexed, valid_from, valid_until))
+            stamps = approved.setdefault(source, {})
+            when = row[6] if len(row) > 6 else None
+            when = when if isinstance(when, datetime) else None
+            prior = stamps.get(supersedes, when)
+            stamps[supersedes] = min(prior, when) if prior is not None and when is not None else None
     return [
-        SupersessionRecord(kind, files[source], source, tuple(found))
+        SupersessionRecord(kind, files[source], source, tuple(found), tuple(
+            (target, when) for target, when in approved[source].items() if when is not None
+        ))
         for source, found in sorted(claims.items())
     ]
 

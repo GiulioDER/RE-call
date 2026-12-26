@@ -42,6 +42,7 @@ from recall.evidence import (
 from recall.integrations import result_trust_metadata, trust_metadata
 from recall.rerank import Reranker
 from recall.retriever import DocumentExpansionPolicy, StructuralExpansionPolicy
+from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.store import PgVectorStore
 from recall.trust import marked_text, servable_hits, trusted_search
 from recall.trust_policy import TrustPolicy
@@ -115,6 +116,8 @@ class RecallRetriever(BaseRetriever):
         policy: TrustPolicy | None = None,
         document_expansion: DocumentExpansionPolicy | None = None,
         structural_expansion: StructuralExpansionPolicy | None = None,
+        security_policy: SourceSecurityPolicy | None = None,
+        access_context: AccessContext | None = None,
     ) -> RecallRetriever:
         """Build a retriever that calls :func:`recall.trust.trusted_search` on each query.
 
@@ -125,6 +128,10 @@ class RecallRetriever(BaseRetriever):
         ``document_expansion`` opts relational queries into source-scoped retrieval before the
         trust layer evaluates the complete candidate set.
         ``structural_expansion`` adds bounded ordinal neighbors and the terminal section.
+        ``security_policy`` leaves out of the documents and the evidence every source it denies to
+        ``access_context``, which it requires, and turns both expansions off. Without it every
+        source is searched: this factory does not read ``RECALL_SOURCE_POLICY_FILE``, since one
+        process may serve several callers. Build one retriever for each caller.
         """
 
         def _search(query: str) -> TrustedResult:
@@ -139,6 +146,8 @@ class RecallRetriever(BaseRetriever):
                 policy=policy,
                 document_expansion=document_expansion,
                 structural_expansion=structural_expansion,
+                security_policy=security_policy,
+                access_context=access_context,
             )
 
         return cls(

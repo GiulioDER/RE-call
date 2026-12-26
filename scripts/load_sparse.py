@@ -22,6 +22,9 @@ import os
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 
 def read_artifact(path: Path) -> tuple[dict, list[tuple[str, tuple[str, dict[int, float]]]]]:
     """`(header, rows)`, each row `(chunk id, (text_sha256, weights))`.

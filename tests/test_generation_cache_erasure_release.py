@@ -79,6 +79,7 @@ def build_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
     monkeypatch.setattr(manager, "_load_identity", lambda *args: (manifest, pipeline))
     monkeypatch.setattr(manager, "_reuse_source", lambda *args, **kwargs: 0)
     monkeypatch.setattr(manager, "_write_source", write_source)
+    monkeypatch.setattr(manager, "_hold_staged_supersession", lambda *args: None)
     monkeypatch.setattr(manager, "_build_semantic_graph", lambda *args: (graph, {}))
     monkeypatch.setattr(manager, "_mark_validating", lambda *args, **kwargs: None)
     monkeypatch.setattr(manager, "_refresh_chunk_statistics", lambda: True)

@@ -6,7 +6,9 @@ from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from pathlib import Path
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
+
+from pydantic import Field
 
 from recall._env import strict_bool
 from recall.cache import default_cache
@@ -24,6 +26,7 @@ from recall.index_lock import ConcurrentIndex, single_writer
 from recall.observability import get_logger
 from recall.runtime_route import RouteConfigurationError, resolve_runtime_route
 from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.supersession_hold import held_note
 from recall.application.models import IndexResult
 from recall_mcp.settings import runtime_environment
 
@@ -58,6 +61,14 @@ def _set_candidate_files_provider(provider: CandidateFilesProvider) -> None:
 
 class IndexPreflightError(ValueError, RecallError):
     """Index request was refused before the indexer could write corpus state."""
+
+
+class CorpusDiagnosticOptions(TypedDict, total=False):
+    include_corpus_diagnostics: bool
+
+
+class IndexReceipt(IndexResult):
+    corpus_diagnostics_note: str = Field(default="", exclude=True)
 
 
 def _is_lite(store: object) -> bool:
@@ -104,6 +115,8 @@ def index_memory(
     candidate_files_fn: CandidateFiles | None = None,
     lane_purpose: str = "index",
     source_namespace: str | None = None,
+    *,
+    include_corpus_diagnostics: bool = True,
 ) -> IndexResult:
     """Index a markdown file or folder into memory; return counts plus a human message.
 
@@ -134,6 +147,7 @@ def index_memory(
                     chunker, security_policy, security_context, env, candidate_files_fn,
                     lane_purpose=lane_purpose,
                     _publication_namespace=source_namespace,
+                    include_corpus_diagnostics=include_corpus_diagnostics,
                 )
     except (ConcurrentIndex, LiteWriterBusy) as busy:
         _log.warning("index of %r failed: %s", path, busy)
@@ -157,6 +171,7 @@ def _index_memory_unlocked(
     *,
     lane_purpose: str = "index",
     _publication_namespace: str | None = None,
+    include_corpus_diagnostics: bool = True,
 ) -> IndexResult:
     """`index_memory` without the lite store's write lane; call `index_memory`."""
     values = dict(runtime_environment() if env is None else env)
@@ -196,7 +211,10 @@ def _index_memory_unlocked(
             security_context=security_context,
             lane_purpose=lane_purpose,
         )
-    return _index_receipt(store, embedder, values, stats, security_policy)
+    return _index_receipt(
+        store, embedder, values, stats, security_policy,
+        include_corpus_diagnostics=include_corpus_diagnostics,
+    )
 
 
 def _refuse_generation_route(values: Mapping[str, str]) -> None:
@@ -406,6 +424,8 @@ def _index_receipt(
     values: Mapping[str, str],
     stats: IndexStats,
     security_policy: SourceSecurityPolicy | None,
+    *,
+    include_corpus_diagnostics: bool = True,
 ) -> IndexResult:
     """Run the upkeep a committed index owes and write the receipt the caller reads."""
     message = f"Indexed {stats.chunks} chunk(s) from {stats.files} file(s) into memory."
@@ -452,18 +472,27 @@ def _index_receipt(
 
     # What search will resolve to no memo, said while the writer is still here to fix it. Advisory:
     # the index has committed by now, so a failure to check must not report the write as failed.
+    read_diagnostics = include_corpus_diagnostics and security_policy is None
+    diagnostic_note = ""
     try:
-        ambiguous = ambiguous_references(store) if security_policy is None else []
+        if read_diagnostics:
+            held = store.held_supersessions()
+            ambiguous = ambiguous_references(store, held=held)
+            waiting = held_note(held)
+        else:
+            ambiguous, waiting = [], ""
     except Exception as exc:  # noqa: BLE001  # BROAD-CATCH: fail-open; the index has committed, only the receipt is missing
-        ambiguous = []
-        message += f" Supersedes references were not checked ({type(exc).__name__})."
+        ambiguous, waiting = [], ""
+        diagnostic_note = f" Supersedes references were not checked ({type(exc).__name__})."
     if ambiguous:
-        message += f" {len(ambiguous)} supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant."
-    return IndexResult(
+        diagnostic_note = f" {len(ambiguous)} supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant."
+    diagnostic_note += waiting
+    return IndexReceipt(
         files=stats.files,
         chunks=stats.chunks,
         skipped=stats.skipped,
         deleted=stats.deleted,
-        message=message,
+        message=message + diagnostic_note,
         ambiguous_references=ambiguous,
+        corpus_diagnostics_note=diagnostic_note,
     )

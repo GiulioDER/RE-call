@@ -56,14 +56,18 @@ import os
 import statistics
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import psycopg
 from pgvector.psycopg import register_vector
 
-from recall.generation_store import GENERATION_DENSE_SEARCH_ENV, GenerationStore
-from recall.observability import percentile
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from recall.generation_store import GENERATION_DENSE_SEARCH_ENV, GenerationStore  # noqa: E402 (this checkout must be on sys.path first)
+from recall.observability import percentile  # noqa: E402 (this checkout must be on sys.path first)
 
 TIE_EPSILON = 1e-5
 #: The dense path every measurement runs on, forced for its duration (see the module docstring).

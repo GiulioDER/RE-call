@@ -8,7 +8,8 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping
 
-from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_may_egress
+from recall.observability import METRICS
+from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_may_egress, on_host_part
 from recall.types import ScoredChunk
 
 from recall.rerank_base import (
@@ -120,20 +121,22 @@ class FallbackReranker:
                 count = self.fallback_count
                 self.served_by = "fallback"
             get_logger("rerank").warning(
-                "primary reranker failed, falling back (%d so far this process): %s",
+                "primary reranker failed, falling back (%d so far on this instance): %s",
                 count,
                 exc,
             )
             return self.fallback.rerank(query, hits)
 
-
-def _on_host(reranker: Reranker | None) -> Reranker | None:
-    """The part of `reranker` that sends nothing off the host; None when there is no such part."""
-    if isinstance(reranker, VoyageReranker):
-        return None
-    if isinstance(reranker, FallbackReranker) and _on_host(reranker.primary) is not reranker.primary:
-        return _on_host(reranker.fallback)
-    return reranker
+    def on_host(self) -> Reranker | None:
+        """The halves that stay on the host; this same cached object when both do."""
+        primary, fallback = on_host_part(self.primary), on_host_part(self.fallback)
+        if primary is None:
+            return fallback
+        if fallback is None:
+            return primary
+        if primary is not self.primary or fallback is not self.fallback:
+            return FallbackReranker(primary, fallback)
+        return self
 
 
 def caller_reranker(
@@ -143,8 +146,11 @@ def caller_reranker(
     context: AccessContext | None,
 ) -> Reranker | None:
     """`reranker` for one caller's search, without its hosted part when this caller's text must stay
-    here, which includes a configured source policy the caller did not pass."""
-    return reranker if caller_may_egress(env, policy, context) else _on_host(reranker)
+    here, which includes a configured source policy the caller did not pass. A withheld part is counted."""
+    allowed = reranker if caller_may_egress(env, policy, context) else on_host_part(reranker)
+    if allowed is not reranker:
+        METRICS.increment("recall_rerank_withheld_total")
+    return allowed
 
 
 def reranker_kind(name: str) -> tuple[str, str]:

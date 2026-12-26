@@ -83,7 +83,7 @@ import numpy as np
 from recall.document import parse_document
 from recall.frontmatter import frontmatter_span, supersedes_targets
 from recall.observability import get_logger
-from recall.supersession import reference_stem_key
+from recall.supersession import ReferenceIndex, reference_path_key
 from recall.truth_extraction._openai_engine import (
     DEFAULT_EXTRACTION_BASE_URL,
     ChatClient,
@@ -259,17 +259,22 @@ def orient(left: Note, right: Note) -> tuple[Note, Note, str] | None:
     return None
 
 
-def declared_pair(left: Note, right: Note) -> bool:
+def declared_pair(left: Note, right: Note, *, references: ReferenceIndex | None = None) -> bool:
     """Whether either memo already declares the other as the one it supersedes.
 
-    Compared on the resolver's stem rule (`recall.supersession.reference_stem_key`: NFC, case
-    and any markdown extension folded), so a pair the trust layer already links is never sent
-    to the model again.
+    Compare a qualified declaration to the other's path and a bare declaration to its stem.
+    The corpus index can also establish that a qualified declaration resolves to a moved note.
     """
     for note, other in ((left, right), (right, left)):
-        other_key = reference_stem_key(basename(other.name))
-        if any(reference_stem_key(target) == other_key for target in note.declares):
-            return True
+        other_path = reference_path_key(other.name)
+        other_stem = other_path.rsplit("/", 1)[-1]
+        for target in note.declares:
+            path = reference_path_key(target)
+            if path == (other_path if "/" in path else other_stem):
+                return True
+            if "/" in path and references is not None:
+                if references.match(target, note.name) == ("resolved", [other.name]):
+                    return True
     return False
 
 
@@ -657,6 +662,7 @@ class SupersessionArbiter:
     ) -> ArbiterRun:
         """Judge the candidate pairs among `documents`; at least one side of each is in `focus`."""
         notes = {name: read_note(name, text) for name, text in documents.items()}
+        references = ReferenceIndex((name, None) for name in notes)
         similar = lexical_neighbours(
             {name: note.body for name, note in notes.items()}, self.settings.neighbours, focus
         )
@@ -667,7 +673,7 @@ class SupersessionArbiter:
         declared = undirected = other_day = 0
         jobs: list[tuple[Note, Note, str]] = []
         for left, right in candidates:
-            if declared_pair(notes[left], notes[right]):
+            if declared_pair(notes[left], notes[right], references=references):
                 declared += 1
                 continue
             if self.settings.same_day and (notes[left].day is None or notes[left].day != notes[right].day):

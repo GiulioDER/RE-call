@@ -160,23 +160,34 @@ tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_measured_coverage_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "answer-key-needs-https"
+label = "the answer provider sends its key over plain http"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "    if api_key:\n        check_key_transport("
+replace = "    if False:\n        check_key_transport("
+tests = ["tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://gateway.example/v1-openai]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://gateway.example/v1-openrouter]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://192.168.1.20/v1-openai]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://192.168.1.20/v1-openrouter]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://localhost.example/v1-openai]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://localhost.example/v1-openrouter]", "tests/test_answer_key_transport.py::test_a_proof_key_is_not_sent_over_plain_http"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
 id = "answer-legacy-address-needs-https"
 label = "the legacy key goes to its own address over plain http"
 target = "recall/answer_provider.py"
 symbol = "_resolve_endpoint"
-find = "        if not host_is_local(server[1]):"
-replace = "        if False:"
+find = "    if api_key:\n        check_key_transport("
+replace = "    if False:\n        check_key_transport("
 tests = ["tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://gateway.example/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://192.168.1.20/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://localhost.example/v1]"]
 expect = "did-not-raise"
-recorded = "2026-12-26"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "answer-legacy-address-stays-local"
 label = "the legacy address on this machine is refused over plain http"
-target = "recall/answer_provider.py"
-symbol = "_resolve_endpoint"
-find = "        if not host_is_local(server[1]):"
-replace = "        if True:"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "    if parsed.scheme == \"https\" or host_is_local(host):"
+replace = "    if parsed.scheme == \"https\":"
 tests = ["tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[localhost]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv4]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv6]"]
 recorded = "2026-12-26"
 
@@ -199,6 +210,16 @@ find = "if legacy_url and server != _server(\"RECALL_REASONING_BASE_URL\", legac
 replace = "if False:"
 tests = ["tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings0]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings1]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings2]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings3]", "tests/test_proof_provider.py::test_the_legacy_key_is_not_sent_to_the_proof_default"]
 expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answer-legacy-keyless-server-stays-allowed"
+label = "a legacy server on the local network that needs no key is refused over plain http"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "    if api_key != LOCAL_API_KEY:"
+replace = "    if True:"
+tests = ["tests/test_answer_provider.py::test_a_legacy_server_without_a_key_may_be_on_the_local_network"]
 recorded = "2026-12-25"
 
 [[proof]]
@@ -1341,6 +1362,17 @@ tests = ["tests/test_bench_trust_helper.py::test_a_patch_active_at_first_import_
 recorded = "2026-12-05"
 
 [[proof]]
+id = "benchd-setup-skips-the-withheld-check"
+label = "a Bench'd run ingests for a hosted re-ranker the source policy keeps out of every search"
+target = "benchmarks/benchd/recall_adapter.py"
+symbol = "RecallAdapter.setup"
+find = "refuse_withheld_reranker(self._reranker)"
+replace = "pass"
+expect = "did-not-raise"
+tests = ["tests/test_benchd_adapter.py::test_setup_refuses_a_reranker_the_source_policy_would_withhold"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "benchmark-index-root-accepts-a-rewritten-path"
 label = "an index root Git Bash rewrote into a Windows path is passed to the remote server"
 target = "scripts/run_live_tty_graph_precision.py"
@@ -2306,6 +2338,16 @@ tests = [
 recorded = "2026-12-08"
 
 [[proof]]
+id = "citations-git-calls-overlap"
+label = "one worker, so each git call waits for the one before it"
+target = "scripts/check_doc_citations.py"
+symbol = "GIT_WORKERS"
+find = "GIT_WORKERS = 8"
+replace = "GIT_WORKERS = 1"
+tests = ["tests/test_doc_citations.py::test_the_git_calls_overlap_and_the_findings_keep_document_order"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "classify-any-failure-matches"
 label = "a failure of another type counts as the expected one"
 target = "scripts/red_proof/classify.py"
@@ -3264,6 +3306,18 @@ tests = ["tests/test_compatibility_modules.py::test_compatibility_modules_pass_o
 recorded = "2026-12-22"
 
 [[proof]]
+id = "compiled-graph-active-keeps-the-order"
+label = "the active graph step reports its promotions but returns the order it was given"
+target = "recall/compiled_graph/search_step.py"
+symbol = "promotion_step"
+find = "        return promotion.hits"
+replace = "        return ranked"
+tests = [
+    "tests/test_compiled_graph_lite_hooks.py::test_a_trusted_search_on_lite_reports_the_graph_step",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "compiled-graph-off-loaded-at-server-import"
 label = "the expansion entry imports the mentions module at its top"
 target = "recall/compiled_graph/admission.py"
@@ -3473,6 +3527,26 @@ tests = ["tests/test_context_modes.py::test_heading_events_are_visited_once_as_c
 recorded = "2026-12-12"
 
 [[proof]]
+id = "contract-check-advisory-is-reported"
+label = "a ratchet rise fails scripts/check, so a rise the owner approved can never pass it"
+target = "scripts/contract_check.py"
+symbol = "failures"
+find = '''print("\n".join(f"note: {name}: {line}" for line in lines))'''
+replace = '''found += lines'''
+tests = ["tests/test_contract_commands.py::test_an_advisory_check_prints_a_note_and_does_not_fail"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "contract-check-covers-ci-scripts"
+label = "the citation check CI runs is missing from the local command"
+target = "scripts/contract_check.py"
+symbol = "INDEPENDENT"
+find = '''(["scripts/check_doc_citations.py"],'''
+replace = '''(["scripts/check_docs.py"],'''
+tests = ["tests/test_contract_commands.py::test_every_check_script_ci_runs_is_in_the_local_command"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "contract-check-decodes-child-output"
 label = "the checker inherits the Windows stream encoding from the caller"
 target = "scripts/contract_check.py"
@@ -3481,6 +3555,19 @@ find = "env={**os.environ, \"PYTHONIOENCODING\": \"utf-8\"},"
 replace = "env=os.environ,"
 tests = ["tests/test_contract_commands.py::test_check_preserves_non_ascii_diagnostics"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-check-names-a-missing-tool"
+label = "a check whose tool is not installed is run anyway and reported as a failure"
+target = "scripts/contract_check.py"
+symbol = "failures"
+find = '''INDEPENDENT.items() if name not in skipped}'''
+replace = '''INDEPENDENT.items()}'''
+tests = [
+    "tests/test_contract_commands.py::test_a_check_whose_tool_is_missing_is_named_and_the_others_still_run",
+    "tests/test_contract_commands.py::test_a_shallow_clone_leaves_the_citations_to_ci",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "contract-check-names-each-fix"
@@ -3511,6 +3598,26 @@ find = "pages = {name: _start(args, root) for name, args in PAGES.items() if nam
 replace = "pages = {name: _start([*args, \"--check\"], root) for name, args in PAGES.items() if name not in skipped}"
 tests = ["tests/test_contract_commands.py::test_check_rewrites_the_page_and_passes_a_clean_tree"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-check-runs-ci-tool-commands"
+label = "a tool gate runs with other arguments than CI's, so a push it passes can still fail there"
+target = "scripts/contract_check.py"
+symbol = "INDEPENDENT"
+find = '''"--min-confidence", "80", "--sort-by-size"'''
+replace = '''"--min-confidence", "100", "--sort-by-size"'''
+tests = ["tests/test_contract_commands.py::test_every_tool_ci_runs_is_run_the_same_way_locally"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "contract-check-shallow-clone"
+label = "a shallow clone is not noticed, so the citation check fails there"
+target = "scripts/contract_check.py"
+symbol = "unrunnable"
+find = '''shallow.stdout.strip() == "true"'''
+replace = '''shallow.stdout.strip() == "never"'''
+tests = ["tests/test_contract_commands.py::test_a_shallow_clone_leaves_the_citations_to_ci"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "contract-new-abandoned-lock"
@@ -4944,6 +5051,36 @@ tests = ["tests/test_desktop_ingest_characterisation.py::test_policy_upload_over
 recorded = "2026-12-10"
 
 [[proof]]
+id = "desktop-ingest-held-diagnostics-block-activation"
+label = "a held diagnostics error escapes an upload whose activation has settled"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "_held_note"
+find = 'return " Held supersession diagnostics unavailable."'
+replace = "raise"
+tests = ["tests/test_desktop_ingest_characterisation.py::test_held_diagnostics_failure_does_not_block_activation"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "desktop-ingest-held-receipt-before-activation-cleanup"
+label = "an activation receipt counts held declarations that its cleanup releases"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "        _release_superseded(manager, generation.generation_id)\n        held = _held_note(manager) if read_diagnostics else \"\""
+replace = "        held = _held_note(manager) if read_diagnostics else \"\"\n        _release_superseded(manager, generation.generation_id)"
+tests = ["tests/test_desktop_ingest_characterisation.py::test_held_receipt_excludes_released_builds[activated]"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "desktop-ingest-held-receipt-before-refusal-cleanup"
+label = "a staged receipt counts held declarations that its cleanup releases"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "            reclaimed = _release_superseded(manager, generation.generation_id)\n            held = _held_note(manager) if read_diagnostics else \"\""
+replace = "            held = _held_note(manager) if read_diagnostics else \"\"\n            reclaimed = _release_superseded(manager, generation.generation_id)"
+tests = ["tests/test_desktop_ingest_characterisation.py::test_held_receipt_excludes_released_builds[activation-refused]"]
+recorded = "2026-12-24"
+
+[[proof]]
 id = "desktop-ingest-missing-context-admitted"
 label = "a policy upload with no access context is admitted"
 target = "recall_mcp/desktop_ingest.py"
@@ -5532,6 +5669,16 @@ tests = ["tests/test_enterprise_cli.py::test_tenant_status_reports_an_unusable_r
 recorded = "2026-12-12"
 
 [[proof]]
+id = "env-docs-generator-reads-another-checkout"
+label = "the environment reference is generated from whichever recall_mcp is installed"
+target = "scripts/generate_env_docs.py"
+symbol = "main"
+find = "    sys.path.insert(0, str(ROOT))\n"
+replace = ""
+tests = ["tests/test_settings.py::test_env_docs_generator_reads_its_own_checkout"]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "env-loader-test-leaks-loaded-key"
 label = "dotenv keys survive pytest teardown when the environment fixture stops running automatically"
 target = "tests/test_env_loader.py"
@@ -5905,6 +6052,17 @@ tests = [
     "tests/test_graph_first_service.py::test_graph_first_drops_a_candidate_judged_under_another_trust_state",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "expansion-key-needs-https"
+label = "query expansion sends its key over plain http"
+target = "recall/reasoning_expansion.py"
+symbol = "resolve_expansion_provider"
+find = "    check_key_transport(base_url_name, base_url, api_key=key)\n"
+replace = ""
+tests = ["tests/test_answer_key_transport.py::test_an_expansion_key_is_not_sent_over_plain_http"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "explicit-falsey-retriever"
@@ -11459,6 +11617,16 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "generation-boundary-drops-the-diagnostics-choice"
+label = "the generation boundary drops the choice to leave corpus diagnostics out of an answer"
+target = "recall_mcp/generation_admin.py"
+symbol = "generation_ingest"
+find = "        include_corpus_diagnostics=include_corpus_diagnostics,\n"
+replace = ""
+tests = ["tests/test_mcp_architecture_seams.py::test_generation_boundary_forwards_every_option"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "generation-build-refuses-empty-s3-manifest"
 label = "an S3 manifest with no objects reaches the embedder and the writer"
 target = "recall/cli_commands/generation_cmd.py"
@@ -11529,6 +11697,17 @@ tests = [
     "tests/test_generation_build_steps.py::test_a_group_member_that_cannot_be_reused_takes_its_siblings_back",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-build-step-hold-revision-recorded"
+label = "a build records revision 0 instead of the revision its hold read"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin._finish_build"
+find = "        hold_revision = self._hold_staged_supersession(generation_id)"
+replace = "        self._hold_staged_supersession(generation_id)\n        hold_revision = 0"
+tests = ["tests/test_generation_build_steps.py::test_an_ungrouped_build_takes_each_branch_in_manifest_order"]
+db = true
+recorded = "2026-12-24"
 
 [[proof]]
 id = "generation-build-step-precondition-leaves-state"
@@ -11798,6 +11977,82 @@ find = "            \"retry `recall --tenant TENANT generation stated-facts GENE
 replace = "            \"`recall generation stated-facts` retries it\"\n"
 tests = ["tests/test_generation_cmd_output.py::test_stated_facts_retry_preserves_the_activation_target[promote]","tests/test_generation_cmd_output.py::test_stated_facts_retry_preserves_the_activation_target[rollback]"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "generation-supersession-accepts-a-retired-only-declaration"
+label = "approval accepts a declaration without an active or ready match"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin.approve_supersession"
+find = "            if not any(\n                held.revision == claim.revision and held.targets == claim.targets for held in reviewable\n            ):\n                raise SupersessionNotHeld(claim)\n"
+replace = ""
+tests = ["tests/test_generation_store_row_scope.py::test_generation_approval_refuses_a_retired_only_declaration"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "generation-supersession-commits-before-graph"
+label = "generation approval commits before rebuilding its semantic graph"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin.approve_supersession"
+find = "            for generation_id in sorted(changed_generations):\n                self._rebuild_graph(conn, generation_id)"
+replace = "        for generation_id in sorted(changed_generations):\n            self.rebuild_graph(generation_id)"
+tests = ["tests/test_generation_store_supersession_cache.py::test_generation_graph_write_failure_leaves_supersession_held"]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "generation-supersession-ready-edit-loses-an-approved-target"
+label = "promotion of an edited ready version takes back an approval issued while it waited"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin.approve_supersession"
+find = "            changed_generations.update(self._carry_approval_to_ready(conn, ready_ids, claim, approved_at))\n"
+replace = ""
+tests = ["tests/test_supersession_hold.py::test_approval_preserves_a_target_when_the_edited_generation_is_ready"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "generation-supersession-reholds-approved-edited-upload"
+label = "validation puts an approved target back on hold after an upload changes"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._reconcile_supersession_approvals"
+find = "        standing = standing_of(self._reviewable_supersession_rows(conn, staged_sources))"
+replace = "        standing: dict[str, SupersessionStanding] = {}"
+tests = ["tests/test_supersession_hold.py::test_validation_keeps_the_approved_target_of_an_edited_upload"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "generation-supersession-replays-a-prior-holding-cycle"
+label = "validation releases a restored declaration using approval from an earlier holding cycle"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._reconcile_supersession_approvals"
+find = "            conn, sorted({chunk.source for chunk in pending}), hold_revision,"
+replace = "            conn, sorted({chunk.source for chunk in pending}), 0,"
+tests = ["tests/test_supersession_hold.py::test_a_restored_declaration_requires_fresh_generation_approval"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "generation-supersession-reviews-a-retired-generation"
+label = "a declaration only a retired generation holds is listed and approved"
+target = "recall/generation_validation.py"
+symbol = "_REVIEWABLE_HELD_SUPERSESSIONS_SQL"
+find = "AND g.state IN ('active', 'ready') \""
+replace = "AND g.state IN ('active', 'ready', 'retired') \""
+tests = ["tests/test_supersession_hold.py::test_a_declaration_only_a_retired_generation_holds_cannot_be_approved"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "generation-supersession-updates-a-validating-generation"
+label = "approval changes a validating generation's rows behind its graph marker"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin.approve_supersession"
+find = "                generation_ids=list(generations), approved_at=approved_at,\n            )\n            changed_generations = {str(generation_id) for generation_id, _chunk_id in changed}"
+replace = "                approved_at=approved_at,\n            )\n            changed_generations = {str(generation_id) for generation_id, _chunk_id in changed} & generations.keys()"
+tests = ["tests/test_supersession_hold.py::test_approval_preserves_a_validating_generation_graph"]
+db = true
+recorded = "2026-12-23"
 
 [[proof]]
 id = "generation-validation-recalibrates-before-output"
@@ -12325,9 +12580,9 @@ recorded = "2026-12-10"
 id = "graph-validity-2-0-uses-old-schema"
 label = "validation refuses to rebuild a graph one builder version behind"
 target = "recall/generation_validation.py"
-symbol = "GenerationValidationMixin._validate"
-find = "            if built_version < graph.schema_version:"
-replace = "            if built_version < graph.schema_version - 1:"
+symbol = "GenerationValidationMixin._validate_semantic_graph"
+find = "        upgrade = built_version < graph.schema_version"
+replace = "        upgrade = built_version < graph.schema_version - 1"
 tests = ["tests/test_reasoning_owner_decisions.py::test_validate_rebuilds_a_schema_five_graph_after_validity_2_0_upgrade"]
 recorded = "2026-12-05"
 
@@ -13553,12 +13808,22 @@ id = "index-memory-step-ambiguous-count"
 label = "the receipt leaves out the ambiguous reference count"
 target = "recall_mcp/indexing.py"
 symbol = "_index_receipt"
-find = "        message += f\" {len(ambiguous)} supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant.\""
+find = "        diagnostic_note = f\" {len(ambiguous)} supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant.\""
 replace = "        pass"
 tests = [
     "tests/test_index_memory_steps.py::test_the_receipt_counts_ambiguous_references",
 ]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "index-memory-step-held-catalog-once"
+label = "the index receipt reads the held catalog a second time"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "waiting = held_note(held)"
+replace = "waiting = held_note(store.held_supersessions())"
+tests = ["tests/test_index_memory_steps.py::test_an_unchanged_index_receipt_reads_the_held_catalog_once"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "index-memory-step-measure-refusals"
@@ -13613,8 +13878,8 @@ id = "index-memory-step-policy-skips-ambiguity"
 label = "a policy index checks supersedes references"
 target = "recall_mcp/indexing.py"
 symbol = "_index_receipt"
-find = "ambiguous = ambiguous_references(store) if security_policy is None else []"
-replace = "ambiguous = ambiguous_references(store)"
+find = "read_diagnostics = include_corpus_diagnostics and security_policy is None"
+replace = "read_diagnostics = include_corpus_diagnostics"
 tests = [
     "tests/test_index_memory_steps.py::test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check",
 ]
@@ -13693,6 +13958,46 @@ recorded = "2026-12-13"
 expect = "assertion"
 
 [[proof]]
+id = "index-receipt-diagnostics-require-read"
+label = "write-only indexing checks optional corpus diagnostics"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "read_diagnostics = include_corpus_diagnostics and security_policy is None"
+replace = "read_diagnostics = security_policy is None"
+tests = ["tests/test_mcp_concurrency.py::test_recall_index_writer_skips_optional_corpus_diagnostics"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "index-receipt-owner-loses-diagnostics"
+label = "a reader who indexes cannot see the optional corpus diagnostics"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "read_diagnostics = include_corpus_diagnostics and security_policy is None"
+replace = "read_diagnostics = False"
+tests = ["tests/test_mcp_concurrency.py::test_recall_index_owner_checks_optional_corpus_diagnostics"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "index-receipt-replays-json-array"
+label = "a stored JSON array reaches object-only receipt shaping"
+target = "recall_mcp/server_ingest.py"
+symbol = "_receipt_of"
+find = "isinstance(payload, dict)\n        and "
+replace = ""
+tests = ["tests/test_mcp_concurrency.py::test_recall_index_replays_stored_json_array"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "index-receipt-replays-non-string-message"
+label = "a stored receipt whose message is not a string reaches the message split"
+target = "recall_mcp/server_ingest.py"
+symbol = "_receipt_of"
+find = "isinstance(payload.get(\"message\"), str)"
+replace = "\"message\" in payload"
+tests = ["tests/test_mcp_concurrency.py::test_recall_index_replays_stored_non_string_message"]
+recorded = "2026-12-24"
+
+[[proof]]
 id = "index-summary-output-error-preserves-upkeep"
 label = "Failure writing the index summary stops upkeep"
 target = "recall/cli_commands/index_cmd.py"
@@ -13707,8 +14012,8 @@ id = "index-tool-hides-a-busy-writer"
 label = "recall_index lets a busy writer's lock error out as a crash"
 target = "recall_mcp/server_ingest.py"
 symbol = "_register_recall_index"
-find = "            raise _busy_refusal(\"index_busy\", refused, \"indexed nothing\") from refused\n        await _record_mutation_result(\n"
-replace = "            raise\n        await _record_mutation_result(\n"
+find = "            raise _busy_refusal(\"index_busy\", refused, \"indexed nothing\") from refused\n        payload = result.model_dump_json(indent=2)\n"
+replace = "            raise\n        payload = result.model_dump_json(indent=2)\n"
 tests = [
     "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
     "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
@@ -14079,6 +14384,50 @@ tests = ["tests/test_fact_value_spellings.py::test_the_receipt_of_a_key_written_
 recorded = "2026-12-19"
 
 [[proof]]
+id = "keyless-http-reaches-every-private-range"
+label = "a server without a key in any private, link local or Tailscale address range is refused over plain http"
+target = "recall/model_http.py"
+symbol = "_LOCAL_NETWORKS"
+find = "\"10.0.0.0/8\", \"172.16.0.0/12\", \"192.168.0.0/16\", \"169.254.0.0/16\", \"100.64.0.0/10\",\n        \"fc00::/7\", \"fe80::/10\","
+replace = ""
+tests = ["tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://10.0.0.5:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://172.16.0.5:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://169.254.1.5:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://192.168.1.20:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://100.64.0.0:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://[fd00:0:0:0:0:0:0:1]:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://[fe80:0:0:0:0:0:0:1]:8000/v1-unused-local-key]"]
+expect = "assertion"
+recorded = "2026-12-26"
+
+[[proof]]
+id = "keyless-http-reaches-lan-and-home-arpa-names"
+label = "a server without a key named under .lan or .home.arpa is refused over plain http"
+target = "recall/model_http.py"
+symbol = "_LOCAL_NAME"
+find = "(local|lan|home\\.arpa|ts\\.net)"
+replace = "(local|ts\\.net)"
+tests = ["tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://box.lan:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://box.home.arpa:8000/v1-unused-local-key]"]
+expect = "assertion"
+recorded = "2026-12-26"
+
+[[proof]]
+id = "keyless-http-refusal-says-not-recognized"
+label = "the refusal of a keyless plain http URL says a local host in an unrecognized spelling is not on the local network"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "its host is not recognized as this machine or a "
+replace = "its host is not on the local network, not a "
+tests = ["tests/test_answer_key_transport.py::test_a_refused_local_spelling_is_called_not_recognized[http://localhost./v1]", "tests/test_answer_key_transport.py::test_a_refused_local_spelling_is_called_not_recognized[http://box.local./v1]", "tests/test_answer_key_transport.py::test_a_refused_local_spelling_is_called_not_recognized[http://[0:0:0:0:0:ffff:192.168.1.5]/v1]"]
+expect = "assertion"
+recorded = "2026-12-26"
+
+[[proof]]
+id = "keyless-http-stays-on-the-local-network"
+label = "a request without a key goes over plain http to a public host"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "    if not local:"
+replace = "    if False:"
+tests = ["tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://gateway.example/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://203.0.113.7/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://134744072/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://0x08080808/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://[2001:db8:0:0:0:0:0:1]/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://lan.example/v1]"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
 id = "knowledge-failure-auth-header-grammar"
 label = "the knowledge failure redactor reads authorization headers with a scheme list of its own instead of the security policy's grammar, so a Token, ApiKey or Digest credential, or one after a scheme written with a colon, survives"
 target = "recall_hooks/knowledge_failure.py"
@@ -14157,6 +14506,71 @@ db = true
 recorded = "2026-12-09"
 
 [[proof]]
+id = "langchain-retriever-admits-another-tenant"
+label = "the LangChain retriever answers a caller of another tenant"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = "access_context=access_context and AccessContext(access_context.principal, store.tenant),"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_for_a_caller_of_another_tenant_is_refused[langchain]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "langchain-retriever-drops-the-caller"
+label = "the LangChain retriever applies the policy for another principal than its caller"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = 'access_context=access_context and AccessContext("cli", access_context.tenant),'
+tests = ["tests/test_integrations_source_policy.py::test_the_principal_a_rule_names_still_reads_the_source[langchain]"]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "langchain-retriever-ignores-source-policy"
+label = "the LangChain retriever returns a source its policy denies"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_denied_source_reaches_neither_results_nor_evidence[langchain]",
+]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "langchain-retriever-reads-the-environment-policy"
+label = "the LangChain retriever applies the policy file the environment names"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = 'security_policy=security_policy or __import__("recall.security_policy", fromlist=["_"]).load_source_policy(),'
+tests = [
+    "tests/test_integrations_source_policy.py::test_the_policy_file_the_environment_names_is_not_applied[langchain]",
+]
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "langchain-retriever-skips-the-policy-without-a-caller"
+label = "the LangChain retriever searches every source when its policy has no caller"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=security_policy if access_context else None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_under_a_policy_needs_a_caller[langchain]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
 id = "ledger-valid-sees-the-anchor-count"
 label = "every anchor found once is reported as a problem"
 target = "scripts/red_proof/rows.py"
@@ -14200,7 +14614,7 @@ recorded = "2026-12-17"
 id = "legacy-ingest-is-not-charged"
 label = "a legacy upload that gets the lock is never charged for its bytes"
 target = "recall_mcp/server_ingest.py"
-symbol = "ingest_into_serving_store"
+symbol = "_legacy_ingest_options"
 find = "    if charge is not None:\n        options[\"on_measured\"] = lambda _files, _bytes: charge()\n"
 replace = ""
 tests = [
@@ -16126,6 +16540,16 @@ tests = [
 recorded = "2026-12-20"
 
 [[proof]]
+id = "lite-supersession-commits-before-graph"
+label = "Lite commits an approval before rebuilding the graph"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.approve_supersession"
+find = "            self._rebuild_semantic_graph_in_write(fingerprint)"
+replace = "        self.rebuild_semantic_graph()"
+tests = ["tests/test_generation_store_supersession_cache.py::test_lite_graph_write_failure_leaves_supersession_held"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "lite-upkeep-coalesces-other-settings"
 label = "a waiting upkeep with other rescue settings stands in for an erasure's, so its rescue root is never built"
 target = "recall/lite/calibration.py"
@@ -16155,6 +16579,71 @@ find = "with self._outbox_session(tenant) as conn:\n            self._require_no
 replace = "with self._connect() as conn:\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
 tests = ["tests/test_enterprise_control_plane.py::test_live_index_writes_hold_the_tenant_outbox_lock"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "llamaindex-retriever-admits-another-tenant"
+label = "the LlamaIndex retriever answers a caller of another tenant"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = "access_context=access_context and AccessContext(access_context.principal, store.tenant),"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_for_a_caller_of_another_tenant_is_refused[llamaindex]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-drops-the-caller"
+label = "the LlamaIndex retriever applies the policy for another principal than its caller"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = 'access_context=access_context and AccessContext("cli", access_context.tenant),'
+tests = ["tests/test_integrations_source_policy.py::test_the_principal_a_rule_names_still_reads_the_source[llamaindex]"]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-ignores-source-policy"
+label = "the LlamaIndex retriever returns a source its policy denies"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_denied_source_reaches_neither_results_nor_evidence[llamaindex]",
+]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-reads-the-environment-policy"
+label = "the LlamaIndex retriever applies the policy file the environment names"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = 'security_policy=security_policy or __import__("recall.security_policy", fromlist=["_"]).load_source_policy(),'
+tests = [
+    "tests/test_integrations_source_policy.py::test_the_policy_file_the_environment_names_is_not_applied[llamaindex]",
+]
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-skips-the-policy-without-a-caller"
+label = "the LlamaIndex retriever searches every source when its policy has no caller"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=security_policy if access_context else None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_under_a_policy_needs_a_caller[llamaindex]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
 
 [[proof]]
 id = "locomo-run-coherence-check"
@@ -19181,6 +19670,63 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "promotion-search-refuses-every-reranker"
+label = "a promotion arm with a re-ranker the search would have run is refused"
+target = "recall/eval/_research_trust.py"
+symbol = "refuse_withheld_reranker"
+find = "if on_host is not reranker and not caller_may_egress(os.environ if env is None else env, policy, context):"
+replace = "if reranker is not None:"
+tests = [
+    "tests/test_promotion_aggregate.py::test_a_search_runs_a_reranker_nothing_withholds[on-host-with-policy]",
+    "tests/test_promotion_aggregate.py::test_a_search_runs_a_reranker_nothing_withholds[hosted-without-policy]",
+    "tests/test_bench_trust_helper.py::test_a_harness_search_runs_when_nothing_is_withheld[on-host-with-policy]",
+    "tests/test_bench_trust_helper.py::test_a_harness_search_runs_when_nothing_is_withheld[hosted-without-policy]",
+    "tests/test_bench_trust_helper.py::test_a_harness_search_runs_when_nothing_is_withheld[hosted-with-egress]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "promotion-search-runs-with-a-withheld-reranker"
+label = "a promotion arm is scored although the source policy keeps its hosted re-ranker out"
+target = "recall/eval/_research_trust.py"
+symbol = "refuse_withheld_reranker"
+find = "if on_host is not reranker and not caller_may_egress(os.environ if env is None else env, policy, context):"
+replace = "if False:"
+expect = "did-not-raise"
+tests = [
+    "tests/test_promotion_aggregate.py::test_a_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-and-local]",
+    "tests/test_promotion_aggregate.py::test_a_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-alone]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "promotion-search-skips-the-withheld-check"
+label = "a promotion arm never asks whether its hosted re-ranker would be withheld"
+target = "recall/eval/promotion/search.py"
+symbol = "StoreSearch.__call__"
+find = 'refuse_withheld_reranker(self.reranker)'
+replace = 'pass'
+expect = "did-not-raise"
+tests = [
+    "tests/test_promotion_aggregate.py::test_a_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-and-local]",
+    "tests/test_promotion_aggregate.py::test_a_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-alone]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "promotion-search-swaps-a-pair-for-its-local-half"
+label = "a promotion arm naming a hosted and local pair is scored with the local one alone"
+target = "recall/eval/_research_trust.py"
+symbol = "refuse_withheld_reranker"
+find = "if on_host is not reranker and not caller_may_egress(os.environ if env is None else env, policy, context):"
+replace = "if reranker is not None and on_host is None and not caller_may_egress(os.environ if env is None else env, policy, context):"
+expect = "did-not-raise"
+tests = [
+    "tests/test_promotion_aggregate.py::test_a_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-and-local]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "prompt-time-ambiguous-replacement-hidden"
 label = "a reference that fits two memos leaves both looking current"
 target = "recall_hooks/prompt_time.py"
@@ -20434,6 +20980,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "ratchet-rise-uses-the-merge-base"
+label = "a branch behind master is compared with master itself, not with where it left it"
+target = "scripts/check_ratchet_rise.py"
+symbol = "_merge_base"
+find = '''"merge-base", "HEAD", revision]'''
+replace = '''"rev-parse", revision]'''
+tests = ["tests/test_ratchet_rise.py::test_a_baseline_lowered_on_master_is_no_rise_on_a_branch_that_is_behind"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "readiness-facts-splits-into-two-units"
 label = "readiness_facts runs its catalog statements and its counts as two execution units"
 target = "recall/store.py"
@@ -21171,6 +21727,16 @@ tests = [
     "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[no-policy]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "reasoning-graph-authored-references-share-a-stem"
+label = "authored graph edges to different paths use the same reference spelling"
+target = "recall/reasoning_graph.py"
+symbol = "_authored_edges"
+find = "authored_reference = refs_by_claim.get((superseding, target), target)"
+replace = "authored_reference = next((ref for (claimant, endpoint), ref in refs_by_claim.items() if claimant == superseding and reference_stem_key(endpoint) == reference_stem_key(target)), target)"
+tests = ["tests/test_reasoning_graph.py::test_authored_edges_keep_the_reference_for_each_qualified_target"]
+recorded = "2026-12-24"
 
 [[proof]]
 id = "reasoning-graph-cycle-diagnostic-from-canonical-rotation"
@@ -22249,7 +22815,7 @@ id = "receipt-of-recall-index-names-its-references"
 label = "recall_index records its whole answer, ambiguous references included, as its receipt"
 target = "recall_mcp/server_ingest.py"
 symbol = "_register_recall_index"
-find = "_receipt_of(payload),"
+find = "_receipt_of(payload, result),"
 replace = "payload,"
 tests = [
     "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_index-before-call]",
@@ -22266,7 +22832,7 @@ id = "receipt-of-recall-ingest-names-its-references"
 label = "recall_ingest records its whole answer, ambiguous references included, as its receipt"
 target = "recall_mcp/server_ingest.py"
 symbol = "_register_recall_ingest"
-find = "_receipt_of(response),"
+find = "_receipt_of(response, result),"
 replace = "response,"
 tests = [
     "tests/test_fact_erase_receipts.py::test_an_index_receipt_does_not_name_the_ambiguous_references[lite-recall_ingest-before-call]",
@@ -23395,6 +23961,19 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "rerank-hosted-fallback-kept"
+label = "a caller kept from the hosted re-ranker still reaches it when the local one fails"
+target = "recall/rerank.py"
+symbol = "FallbackReranker.on_host"
+find = "on_host_part(self.fallback)"
+replace = "self.fallback"
+tests = [
+    "tests/test_rerank_egress.py::test_a_failing_local_reranker_sends_nothing_to_a_hosted_fallback",
+    "tests/test_rerank_egress.py::test_a_nested_hosted_fallback_is_skipped_for_the_next_local_one",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "rerank-hosted-ignores-caller-egress"
 label = "the hosted re-ranker reads passages of a caller without egress permission"
 target = "recall/trust.py"
@@ -23427,8 +24006,8 @@ id = "rerank-hosted-refuses-every-caller"
 label = "the hosted re-ranker is off for a caller allowed egress and without a source policy"
 target = "recall/rerank.py"
 symbol = "caller_reranker"
-find = "return reranker if caller_may_egress(env, policy, context) else _on_host(reranker)"
-replace = "return _on_host(reranker)"
+find = "allowed = reranker if caller_may_egress(env, policy, context) else on_host_part(reranker)"
+replace = "allowed = on_host_part(reranker)"
 tests = [
     "tests/test_rerank_egress.py::test_the_hosted_reranker_reads_only_what_the_caller_may[no-policy]",
     "tests/test_rerank_egress.py::test_the_hosted_reranker_reads_only_what_the_caller_may[egress-allowed]",
@@ -23439,8 +24018,8 @@ recorded = "2026-12-25"
 id = "rerank-local-fallback-dropped"
 label = "a caller kept from the hosted re-ranker loses the local one too"
 target = "recall/rerank.py"
-symbol = "_on_host"
-find = "return _on_host(reranker.fallback)"
+symbol = "FallbackReranker.on_host"
+find = "return fallback"
 replace = "return None"
 tests = [
     "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[no-egress]",
@@ -23448,6 +24027,141 @@ tests = [
     "tests/test_rerank_egress.py::test_a_policy_keeps_passages_from_the_hosted_reranker[policy-not-passed-egress]",
 ]
 recorded = "2026-12-25"
+
+[[proof]]
+id = "rerank-local-stand-in-overlaps"
+label = "the local cross-encoder standing in for Voyage scores several searches at once"
+target = "recall/model_factories.py"
+symbol = "_new_reranker"
+find = ", one_at_a_time=True"
+replace = ""
+tests = [
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[no-egress]",
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[voyage-outage]",
+    "tests/test_rerank_egress.py::test_stand_ins_built_for_different_environments_share_one_turn",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-one-at-a-time-ignored"
+label = "a cross-encoder asked for one search at a time takes no turn"
+target = "recall/rerank_cross_encoder.py"
+symbol = "CrossEncoderReranker.rerank"
+find = "with self._turn:"
+replace = "if True:"
+tests = [
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[no-egress]",
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[voyage-outage]",
+    "tests/test_rerank_egress.py::test_stand_ins_built_for_different_environments_share_one_turn",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-one-at-a-time-never-released"
+label = "a turn is never given back, so every later search waits forever"
+target = "recall/rerank_cross_encoder.py"
+symbol = "CrossEncoderReranker.rerank"
+find = "with self._turn:"
+replace = "if self._turn.__enter__() is not self:"
+tests = [
+    "tests/test_rerank_egress.py::test_a_failed_local_score_lets_the_next_search_in",
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[no-egress]",
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[voyage-outage]",
+    "tests/test_rerank_egress.py::test_stand_ins_built_for_different_environments_share_one_turn",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-one-at-a-time-per-instance"
+label = "each stand-in built for another environment takes a turn of its own, so they score at once"
+target = "recall/rerank_cross_encoder.py"
+symbol = "CrossEncoderReranker.__init__"
+find = "_TURN if one_at_a_time"
+replace = "threading.Lock() if one_at_a_time"
+tests = [
+    "tests/test_rerank_egress.py::test_stand_ins_built_for_different_environments_share_one_turn",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-timed-wrapper-kept"
+label = "a timed hosted re-ranker reads passages of a caller without egress permission"
+target = "recall/timing.py"
+symbol = "TimedReranker.on_host"
+find = "inner = on_host_part(self._inner)"
+replace = "inner = self._inner"
+tests = [
+    "tests/test_rerank_egress.py::test_a_wrapped_hosted_reranker_reads_nothing_without_egress[timed]",
+    "tests/test_rerank_egress.py::test_a_wrapped_hosted_reranker_reads_nothing_without_egress[timed-pair]",
+    "tests/test_rerank_egress.py::test_a_wrapped_hosted_reranker_reads_nothing_without_egress[pair-of-timed]",
+    "tests/test_rerank_egress.py::test_a_timed_reranker_still_counts_the_local_call_without_egress",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-timed-wrapper-loses-its-stats"
+label = "the caller's timing misses the calls made without the hosted part"
+target = "recall/timing.py"
+symbol = "TimedReranker.on_host"
+find = "timed.stats = self.stats"
+replace = "timed.stats = TimingStats()"
+tests = [
+    "tests/test_rerank_egress.py::test_a_timed_reranker_still_counts_the_local_call_without_egress",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-vision-wrapper-drops-its-inner"
+label = "a caller kept from the vision model loses the local re-ranker inside it"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker.on_host"
+find = "return on_host_part(self.inner)"
+replace = "return None"
+tests = [
+    "tests/test_rerank_egress.py::test_a_wrapped_hosted_reranker_reads_nothing_without_egress[vision-over-pair]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-vision-wrapper-kept"
+label = "the vision model and its hosted inner re-ranker read hits of a caller without egress permission"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker.on_host"
+find = "return on_host_part(self.inner)"
+replace = "return self"
+tests = [
+    "tests/test_rerank_egress.py::test_a_wrapped_hosted_reranker_reads_nothing_without_egress[vision]",
+    "tests/test_rerank_egress.py::test_a_wrapped_hosted_reranker_reads_nothing_without_egress[vision-over-pair]",
+    "tests/test_rerank_egress.py::test_the_vision_model_is_not_asked_without_egress",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-withheld-counts-every-search"
+label = "a search that keeps its re-ranker counts as one whose hosted re-ranker was withheld"
+target = "recall/rerank.py"
+symbol = "caller_reranker"
+find = "if allowed is not reranker:"
+replace = "if True:"
+tests = [
+    "tests/test_rerank_egress.py::test_a_search_that_keeps_its_reranker_counts_nothing_withheld[egress-allowed]",
+    "tests/test_rerank_egress.py::test_a_search_that_keeps_its_reranker_counts_nothing_withheld[no-reranker]",
+    "tests/test_rerank_egress.py::test_a_search_that_keeps_its_reranker_counts_nothing_withheld[all-local]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-withheld-uncounted"
+label = "a hosted re-ranker is withheld from a search and the process counts nothing"
+target = "recall/rerank.py"
+symbol = "caller_reranker"
+find = "METRICS.increment(\"recall_rerank_withheld_total\")"
+replace = "pass"
+tests = [
+    "tests/test_rerank_egress.py::test_a_withheld_hosted_reranker_is_counted_once[voyage-and-local]",
+    "tests/test_rerank_egress.py::test_a_withheld_hosted_reranker_is_counted_once[voyage-alone]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "rerun-chunk-ignores-reindex"
@@ -23551,6 +24265,32 @@ find = "sibling.matrix.copy()"
 replace = "sibling.matrix"
 tests = ["tests/test_generation_rescue_release.py::test_recalibration_detaches_the_sibling_matrix"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "research-search-ignores-the-callers-egress"
+label = "a harness search by a caller allowed egress is refused its hosted re-ranker"
+target = "recall/eval/_research_trust.py"
+symbol = "research_search"
+find = 'refuse_withheld_reranker(kwargs.get("reranker"), kwargs.get("env"), policy, context)'
+replace = 'refuse_withheld_reranker(kwargs.get("reranker"), kwargs.get("env"))'
+tests = [
+    "tests/test_bench_trust_helper.py::test_a_harness_search_runs_when_nothing_is_withheld[hosted-with-egress]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "research-search-skips-the-withheld-check"
+label = "a harness search never asks whether its hosted re-ranker would be withheld"
+target = "recall/eval/_research_trust.py"
+symbol = "research_search"
+find = 'refuse_withheld_reranker(kwargs.get("reranker"), kwargs.get("env"), policy, context)'
+replace = 'pass'
+expect = "did-not-raise"
+tests = [
+    "tests/test_bench_trust_helper.py::test_a_harness_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-and-local]",
+    "tests/test_bench_trust_helper.py::test_a_harness_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-alone]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "resolve-embedder-openai-direct-ignores-openrouter"
@@ -24955,6 +25695,16 @@ tests = ["tests/test_red_proof_rows.py::test_rows_out_of_id_order_are_refused"]
 recorded = "2026-12-04"
 
 [[proof]]
+id = "rows-parse-each-source-once"
+label = "the parsed source is not kept, so each row parses its files again"
+target = "scripts/red_proof/rows.py"
+symbol = "_tree"
+find = "@lru_cache(maxsize=None)"
+replace = "@lru_cache(maxsize=0)"
+tests = ["tests/test_red_proof_rows.py::test_a_source_shared_by_two_rows_is_parsed_once"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "rows-unparsable-target-reported-valid"
 label = "a target that cannot be decoded or parsed is reported as valid"
 target = "scripts/red_proof/rows.py"
@@ -26267,6 +27017,86 @@ tests = ["tests/test_scope.py::test_a_scope_constraint_other_than_source_is_neve
 recorded = "2026-12-09"
 
 [[proof]]
+id = "script-imports-another-checkout-attest-corpus"
+label = "scripts/attest_corpus.py puts its own directory, not its checkout, on the import path"
+target = "scripts/attest_corpus.py"
+symbol = "ROOT"
+find = "parents[1]"
+replace = "parents[0]"
+tests = ["tests/test_script_checkout_imports.py::test_a_script_imports_its_own_checkout[attest_corpus]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "script-imports-another-checkout-audit-atomic-fact-auxiliary-view"
+label = "scripts/audit_atomic_fact_auxiliary_view.py puts its own directory, not its checkout, on the import path"
+target = "scripts/audit_atomic_fact_auxiliary_view.py"
+symbol = "ROOT"
+find = "parents[1]"
+replace = "parents[0]"
+tests = ["tests/test_script_checkout_imports.py::test_a_script_imports_its_own_checkout[audit_atomic_fact_auxiliary_view]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "script-imports-another-checkout-check-hnsw-recall"
+label = "scripts/check_hnsw_recall.py puts its own directory, not its checkout, on the import path"
+target = "scripts/check_hnsw_recall.py"
+symbol = "ROOT"
+find = "parents[1]"
+replace = "parents[0]"
+tests = ["tests/test_script_checkout_imports.py::test_a_script_imports_its_own_checkout[check_hnsw_recall]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "script-imports-another-checkout-contract-new"
+label = "scripts/contract_new.py puts its own directory, not its checkout, on the import path"
+target = "scripts/contract_new.py"
+symbol = "ROOT"
+find = "parents[1]"
+replace = "parents[0]"
+tests = ["tests/test_script_checkout_imports.py::test_a_script_imports_its_own_checkout[contract_new]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "script-imports-another-checkout-encode-sparse"
+label = "scripts/encode_sparse.py puts its own directory, not its checkout, on the import path"
+target = "scripts/encode_sparse.py"
+symbol = "ROOT"
+find = "parents[1]"
+replace = "parents[0]"
+tests = ["tests/test_script_checkout_imports.py::test_a_script_imports_its_own_checkout[encode_sparse]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "script-imports-another-checkout-fact-identity-normalisation-check"
+label = "scripts/fact_identity_normalisation_check.py puts its own directory, not its checkout, on the import path"
+target = "scripts/fact_identity_normalisation_check.py"
+symbol = "ROOT"
+find = "parents[1]"
+replace = "parents[0]"
+tests = ["tests/test_script_checkout_imports.py::test_a_script_imports_its_own_checkout[fact_identity_normalisation_check]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "script-imports-another-checkout-load-sparse"
+label = "scripts/load_sparse.py puts its own directory, not its checkout, on the import path"
+target = "scripts/load_sparse.py"
+symbol = "ROOT"
+find = "parents[1]"
+replace = "parents[0]"
+tests = ["tests/test_script_checkout_imports.py::test_a_script_imports_its_own_checkout[load_sparse]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "script-imports-another-checkout-run-production-atomic-fact-fresh-audit"
+label = "scripts/run_production_atomic_fact_fresh_audit.py puts its own directory, not its checkout, on the import path"
+target = "scripts/run_production_atomic_fact_fresh_audit.py"
+symbol = "ROOT"
+find = "parents[1]"
+replace = "parents[0]"
+tests = ["tests/test_script_checkout_imports.py::test_a_script_imports_its_own_checkout[run_production_atomic_fact_fresh_audit]"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "search-explanation-reasons-swapped"
 label = "an abstaining search explains no trust reason"
 target = "recall/application/retrieval.py"
@@ -26791,6 +27621,18 @@ tests = ["tests/test_schema_migrations.py::test_serving_grants_name_the_table_as
 recorded = "2026-12-11"
 
 [[proof]]
+id = "setup-applies-the-https-rule"
+label = "setup probes and verifies a base URL the reasoning arm refuses"
+target = "recall/setup.py"
+symbol = "_reasoning_failure"
+find = "        check_key_transport(\"RECALL_REASONING_EXPANSION_BASE_URL\", base_url, api_key=api_key)"
+replace = "        pass"
+tests = [
+    "tests/test_setup.py::test_a_url_the_reasoning_arm_refuses_is_not_probed",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "setup-enables-reasoning-without-its-sdk"
 label = "setup enables local reasoning without the required SDK"
 target = "recall/setup.py"
@@ -26887,6 +27729,18 @@ tests = [
     "tests/test_setup.py::test_setup_ms_marco_choice_pins_its_model",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-names-a-missing-scheme"
+label = "setup says a base URL typed without its scheme must use https"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "    if parsed.scheme not in {\"http\", \"https\"} or not parsed.netloc:"
+replace = "    if False:"
+tests = [
+    "tests/test_setup.py::test_a_url_without_its_scheme_is_named_as_such",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "setup-probe-renders-provider-error-text"
@@ -27950,6 +28804,20 @@ tests = ["tests/test_store.py::test_constructor_refuses_a_blank_tenant[spaces]",
 recorded = "2026-12-12"
 
 [[proof]]
+id = "store-drop-keeps-case-alias-ledger-rows"
+label = "dropping a table deletes only the ledger rows stored under its folded name, so a row in another case still says every migration is applied"
+target = "recall/store.py"
+symbol = "PgVectorStore.drop_table"
+find = "                        \"DELETE FROM recall_schema_migrations \"\n                        \"WHERE translate(target_table, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', \"\n                        \"'abcdefghijklmnopqrstuvwxyz') = %s\",\n"
+replace = "                        \"DELETE FROM recall_schema_migrations WHERE target_table = %s\",\n"
+tests = [
+    "tests/test_schema_migrations.py::test_dropping_a_table_forgets_its_mixed_case_ledger_history[lowercase]",
+    "tests/test_schema_migrations.py::test_dropping_a_table_forgets_its_mixed_case_ledger_history[uppercase]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
 id = "store-holds-any-record-type"
 label = "holds_record_type answers for the rows of every other type"
 target = "recall/store.py"
@@ -28195,6 +29063,219 @@ tests = ["tests/test_fix.py::test_lint_fix_batch_reuses_the_corpus_graph"]
 recorded = "2026-12-13"
 
 [[proof]]
+id = "supersession-approval-dialog-allows-http"
+label = "the HTTP tool offers the local approval dialog"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "if _runtime_settings_for(state).transport != \"stdio\" or not shows_form(ctx):"
+replace = "if not shows_form(ctx):"
+tests = ["tests/test_mcp_auth_hunt_regressions.py::test_http_supersession_approval_requires_operator_cli"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-dialog-refuses-stdio"
+label = "the stdio tool skips a supported local dialog"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "if _runtime_settings_for(state).transport != \"stdio\" or not shows_form(ctx):"
+replace = "if True:"
+tests = ["tests/test_mcp_auth_hunt_regressions.py::test_stdio_owner_is_shown_supersession_approval_dialog"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-dialog-shows-ambiguous-revision"
+label = "the local dialog opens with more than one revision under review"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "if len(claims) != 1:"
+replace = "if False:"
+tests = ["tests/test_mcp_tool_authorization.py::test_approval_requires_one_displayable_revision[ambiguous-revision]"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-dialog-shows-missing-excerpt"
+label = "the local dialog opens without text matching the reviewed revision"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_approval_question"
+find = "if not excerpt:"
+replace = "if False:"
+tests = ["tests/test_mcp_tool_authorization.py::test_approval_requires_one_displayable_revision[missing-excerpt]"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-handoff-interpolates-a-source"
+label = "the operator command includes an indexed source name"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "\"recall supersession list\""
+replace = "f\"recall supersession list {claims[0].source}\""
+tests = ["tests/test_mcp_tool_authorization.py::test_approval_without_form_returns_fixed_operator_command"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-ignores-the-corpus-writer"
+label = "approval persists while indexing holds the same corpus's writer lock"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin.approve_supersession"
+find = "        with single_writer(self):\n            self._with_retry(_op)"
+replace = "        self._with_retry(_op)"
+tests = ["tests/test_index_lock.py::test_legacy_approval_cannot_persist_while_indexing_holds_the_lock"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-approval-ignores-the-revision"
+label = "an approval applies to text the person was not shown"
+target = "recall/supersession_hold.py"
+symbol = "approve_in"
+find = "metadata.get(\"content_hash\") != claim.revision or "
+replace = ""
+tests = [
+    "tests/test_supersession_hold.py::test_an_approval_covers_only_the_text_that_was_shown[lite]",
+    "tests/test_supersession_hold.py::test_an_approval_covers_only_the_text_that_was_shown[postgres]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-legacy-replay-backdates-lite"
+label = "Lite replay applies a supersession before its approval time"
+target = "recall/lite/store_mutations.py"
+symbol = "_supersession_rows"
+find = "stamp = approved.isoformat(timespec=\"microseconds\") if approved is not None else first_indexed_at"
+replace = "stamp = first_indexed_at"
+tests = ["tests/test_supersession_records.py::test_approval_preserves_replay_while_supersession_was_held[lite]"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-approval-legacy-replay-backdates-postgres"
+label = "PostgreSQL replay applies a supersession before its approval time"
+target = "recall/supersession.py"
+symbol = "supersession_rows_sql"
+find = "min(COALESCE(a.approved_at, c.first_indexed_at, c.indexed_at))"
+replace = "min(COALESCE(c.first_indexed_at, c.indexed_at))"
+tests = ["tests/test_supersession_records.py::test_approval_preserves_replay_while_supersession_was_held[postgres]"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-approval-operator-context-omitted"
+label = "the CLI handoff omits the tenant and legacy table"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = ', "operator_context": operator_context'
+replace = ""
+tests = ["tests/test_mcp_auth_hunt_regressions.py::test_operator_cli_handoff_includes_the_legacy_store"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-without-a-yes"
+label = "the approval tool approves whatever the person answered"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "if reply.action != \"accept\" or not reply.data.approve:"
+replace = "if False:"
+tests = ["tests/test_supersession_hold.py::test_only_the_persons_yes_approves"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-approval-without-the-read-scope"
+label = "a write only token can have a memory's text sent to its client"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "if not _caller_may_read(state):"
+replace = "if False:"
+tests = ["tests/test_mcp_tool_authorization.py::test_approval_needs_the_read_scope_too"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-arbiter-conflates-qualified-paths"
+label = "the arbiter treats a qualified declaration as naming another path with the same stem"
+target = "recall/supersession_arbiter.py"
+symbol = "declared_pair"
+find = 'if path == (other_path if "/" in path else other_stem):'
+replace = 'if path.rsplit("/", 1)[-1] == other_stem:'
+tests = ["tests/test_supersession_arbiter.py::test_a_qualified_declaration_only_matches_its_own_path"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-arbiter-rechecks-a-moved-declared-target"
+label = "the arbiter submits a pair already linked by a moved qualified reference"
+target = "recall/supersession_arbiter.py"
+symbol = "SupersessionArbiter.run"
+find = "if declared_pair(notes[left], notes[right], references=references):"
+replace = "if declared_pair(notes[left], notes[right]):"
+tests = ["tests/test_supersession_arbiter.py::test_a_declaration_resolved_to_a_moved_note_skips_the_model"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-cli-accepts-a-revision-prefix"
+label = "the CLI accepts a truncated revision for approval"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_approve"
+find = "claim.revision == args.revision"
+replace = "bool(claim.revision and claim.revision.startswith(args.revision))"
+tests = ["tests/test_supersession_hold.py::test_cli_refuses_a_truncated_revision"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-cli-approves-without-review"
+label = "the CLI approves declarations without a reviewed revision or terminal confirmation"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_approve"
+find = "        if args.revision is None:\n            _confirm_review(chosen)"
+replace = "        if False:\n            _confirm_review(chosen)"
+tests = [
+    "tests/test_supersession_hold.py::test_cli_approval_requires_review_in_a_noninteractive_session[source]",
+    "tests/test_supersession_hold.py::test_cli_approval_requires_review_in_a_noninteractive_session[all]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-cli-leaks-a-concurrent-index"
+label = "an approval that meets an index run leaves the CLI as a traceback"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_approve"
+find = "                except ConcurrentIndex as exc:\n                    holder = terminal_safe(str(exc).partition(\"\\n\")[0])\n                    raise SystemExit(\n                        f\"supersession: {terminal_safe(claim.source)} was not approved, nor any declaration \"\n                        f\"after it: {holder} Retry once that run ends. Any approval printed above stands.\"\n                    ) from None\n"
+replace = ""
+tests = [
+    "tests/test_supersession_hold.py::test_cli_approval_during_an_index_run_is_refused_and_can_be_retried",
+    "tests/test_supersession_hold.py::test_cli_batch_stopped_by_an_index_run_keeps_its_earlier_approvals",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-cli-list-omits-the-revision"
+label = "CLI listings omit the full revision of held declarations"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_line"
+find = "  revision={terminal_safe(claim.revision or '<unavailable>')}"
+replace = ""
+tests = ["tests/test_supersession_hold.py::test_cli_list_displays_the_full_held_revision"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-cli-terminal-omits-the-revision"
+label = "terminal confirmation omits the revision of the declarations shown for approval"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_confirm_review"
+find = "        print(_line(claim))\n    try:\n"
+replace = "        print(claim.file)\n    try:\n"
+tests = ["tests/test_supersession_hold.py::test_cli_can_approve_the_batch_shown_in_the_terminal"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-compact-omits-approval-source"
+label = "compact search omits the held claimant's approval reference"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._held"
+find = "row[\"approval_source\"] = source"
+replace = "pass"
+tests = ["tests/test_assistant_surface.py::test_compact_search_names_the_held_claimant_for_approval"]
+recorded = "2026-12-23"
+
+[[proof]]
 id = "supersession-corpus-admission"
 label = "corpus reads bypass root admission"
 target = "recall/memo_graph.py"
@@ -28281,6 +29362,252 @@ tests = ["tests/test_supersession_proposals.py::test_stated_proposal_counts_unic
 recorded = "2026-12-04"
 
 [[proof]]
+id = "supersession-hold-advice-prescribes-approval"
+label = "search and evidence prescribe approval routes unavailable under source policy"
+target = "recall/application/response_shaping.py"
+symbol = "HELD_SUPERSESSION_NOTE"
+find = "\"served. See `held_supersessions` and ask the user to review the claim.\""
+replace = "\"served. See `held_supersessions`, tell the user, and let them decide with \"\n    \"`recall_approve_supersession` or `recall supersession approve`.\""
+tests = [
+    "tests/test_multi_supersedes.py::test_held_advice_under_source_policy[search_memory]",
+    "tests/test_multi_supersedes.py::test_held_advice_under_source_policy[evidence_memory]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-answer-silent"
+label = "an answer does not say a claim waits for approval"
+target = "recall/application/response_shaping.py"
+symbol = "_held_supersessions"
+find = "list(dict.fromkeys(pairs))[:HELD_LISTED]"
+replace = "list(dict.fromkeys(pairs))[:0]"
+tests = [
+    "tests/test_supersession_hold.py::test_issue_882_a_planted_note_no_longer_retires_the_true_one[recall_ingest]",
+    "tests/test_supersession_hold.py::test_issue_882_a_planted_note_no_longer_retires_the_true_one[recall_index]",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-computed-twice-by-evidence"
+label = "an evidence request works out its waiting claims twice"
+target = "recall/application/retrieval.py"
+symbol = "_evidence_result"
+find = "reason_code=bundle.reason_code,\n        held_supersessions=held,"
+replace = "reason_code=bundle.reason_code,\n        held_supersessions=_held_supersessions(result.hits),"
+tests = ["tests/test_supersession_hold.py::test_an_answer_works_out_its_waiting_claims_once[recall_evidence]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-hold-computed-twice-by-search"
+label = "a search works out its waiting claims twice"
+target = "recall/application/retrieval.py"
+symbol = "_search_result"
+find = "or decision_state_for(result.hits, gap_warning=result.gap_warning),\n        held_supersessions=held,"
+replace = "or decision_state_for(result.hits, gap_warning=result.gap_warning),\n        held_supersessions=_held_supersessions(result.hits),"
+tests = ["tests/test_supersession_hold.py::test_an_answer_works_out_its_waiting_claims_once[recall_search]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-hold-forgets-a-forgotten-claim"
+label = "a forgotten memory's claim comes back held"
+target = "recall/supersession_hold.py"
+symbol = "standing_of"
+find = "if record.kind == FORGOTTEN_RECORD:"
+replace = "if False:"
+tests = [
+    "tests/test_supersession_hold.py::test_a_forgotten_memorys_claim_is_still_in_effect_when_it_returns[lite]",
+    "tests/test_supersession_hold.py::test_a_forgotten_memorys_claim_is_still_in_effect_when_it_returns[postgres]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-graph-mixes-snapshots"
+label = "a graph can miss the held declaration during approval by reading it in a separate snapshot"
+target = "recall/store_supersession.py"
+symbol = "read_pg_supersession_graph"
+find = "held_rows = ((row[0], row[3], targets) for row in rows for targets in row[6] or ())"
+replace = "held_rows = ((row[0], row[3], targets) for row in conn.execute(sql, params).fetchall() for targets in row[6] or ())"
+tests = ["tests/test_generation_store_supersession_cache.py::test_generation_graph_keeps_claim_across_approval"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-hold-hidden-from-the-older-hit"
+label = "the older memory's hit does not name the memory that claims to replace it"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "if key is not None and (claimants :="
+replace = "if False and (claimants :="
+tests = ["tests/test_supersession_hold.py::test_the_answer_names_both_sides_whichever_was_retrieved"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-hides-an-ambiguous-reference"
+label = "the writer is not told a waiting reference names two memories"
+target = "recall/memory_inspection.py"
+symbol = "ambiguous_references"
+find = "getattr(store, \"held_supersessions\", list)()"
+replace = "[]"
+tests = [
+    "tests/test_supersession_hold.py::test_the_writer_is_told_a_waiting_reference_is_ambiguous[lite]",
+    "tests/test_supersession_hold.py::test_the_writer_is_told_a_waiting_reference_is_ambiguous[postgres]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-ignores-the-upload-path"
+label = "an upload a folder refresh indexes first takes effect"
+target = "recall/index.py"
+symbol = "Indexer._hold_supersession"
+find = " or in_upload_staging(chunk.source, tenant)"
+replace = ""
+tests = ["tests/test_supersession_hold.py::test_an_upload_a_refresh_indexes_first_is_held"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-ignores-the-write-channel"
+label = "a declaration written through recall_index or recall_ingest takes effect at once"
+target = "recall/index.py"
+symbol = "Indexer._hold_supersession"
+find = "self._indexed_via in HOLDING_CHANNELS or "
+replace = ""
+tests = [
+    "tests/test_supersession_hold.py::test_a_tool_written_declaration_waits_for_approval[lite-recall_ingest]",
+    "tests/test_supersession_hold.py::test_a_tool_written_declaration_waits_for_approval[lite-recall_index]",
+    "tests/test_supersession_hold.py::test_a_tool_written_declaration_waits_for_approval[postgres-recall_ingest]",
+    "tests/test_supersession_hold.py::test_a_tool_written_declaration_waits_for_approval[postgres-recall_index]",
+    "tests/test_supersession_hold.py::test_issue_882_a_planted_note_no_longer_retires_the_true_one[recall_index]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-misses-the-in-process-agent"
+label = "the shared index path stops naming the agent's channel, so an in-process agent's declaration takes effect"
+target = "recall_mcp/indexing.py"
+symbol = "_run_indexer"
+find = 'indexed_via="recall_ingest" if lane_purpose == "ingest" else "recall_index",'
+replace = 'indexed_via="recall_ingest" if lane_purpose == "ingest" else "cli_index",'
+tests = [
+    "tests/test_supersession_hold.py::test_a_declaration_the_in_process_agent_indexes_waits_for_approval[lite-no-policy]",
+    "tests/test_supersession_hold.py::test_a_declaration_the_in_process_agent_indexes_waits_for_approval[lite-source-policy]",
+    "tests/test_supersession_hold.py::test_a_declaration_the_in_process_agent_indexes_waits_for_approval[postgres-no-policy]",
+    "tests/test_supersession_hold.py::test_a_declaration_the_in_process_agent_indexes_waits_for_approval[postgres-source-policy]",
+]
+db = true
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-hold-moved-target-appears-twice"
+label = "a held result lists a resolved moved target and its authored alias as separate declarations"
+target = "recall/application/response_shaping.py"
+symbol = "_held_supersessions"
+find = "if len(matching) != 1 and target not in resolved_aliases:"
+replace = "if len(matching) != 1:"
+tests = [
+    "tests/test_multi_supersedes.py::test_held_response_lists_a_moved_target_once[search_memory]",
+    "tests/test_multi_supersedes.py::test_held_response_lists_a_moved_target_once[evidence_memory]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-hold-names-a-denied-claimant"
+label = "a caller is told the name of a claimant its policy denies"
+target = "recall/trust.py"
+symbol = "_withhold_unauthorized_names"
+find = "for name in hit.validity.held_superseded_by if not denied(name))"
+replace = "for name in hit.validity.held_superseded_by)"
+tests = ["tests/test_supersession_hold.py::test_a_caller_who_may_not_read_the_claimant_does_not_learn_its_name"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-note-counts-revisions"
+label = "a receipt counts a source held at two revisions twice"
+target = "recall/supersession_hold.py"
+symbol = "held_note"
+find = "{len({claim.source for claim in claims})}"
+replace = "{len(claims)}"
+tests = ["tests/test_supersession_hold.py::test_the_receipt_counts_a_source_held_at_two_revisions_once"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-hold-qualified-targets-collapse"
+label = "held references to separate folders are collapsed when their stems match"
+target = "recall/application/response_shaping.py"
+symbol = "_held_supersessions"
+find = 'if "/" not in path or reference_path_key(older) == path'
+replace = "if reference_stem_key(older) == reference_stem_key(target)"
+tests = ["tests/test_multi_supersedes.py::test_held_response_lists_distinct_qualified_targets"]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-receipt-fails-a-committed-index"
+label = "a failed approval check reports a committed index as failed"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "    diagnostic_note += waiting\n"
+replace = "    diagnostic_note += held_note(store.held_supersessions())\n"
+tests = [
+    "tests/test_index_memory_steps.py::test_a_failed_approval_check_does_not_fail_a_committed_index",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-released-by-a-later-write"
+label = "a re-index by another channel releases a held declaration"
+target = "recall/supersession_hold.py"
+symbol = "hold_unapproved"
+find = "(hold_new or key in already_held)"
+replace = "hold_new"
+tests = [
+    "tests/test_supersession_hold.py::test_a_later_write_does_not_release_a_held_declaration[lite-cli_index]",
+    "tests/test_supersession_hold.py::test_a_later_write_does_not_release_a_held_declaration[lite-folder_refresh]",
+    "tests/test_supersession_hold.py::test_a_later_write_does_not_release_a_held_declaration[postgres-cli_index]",
+    "tests/test_supersession_hold.py::test_a_later_write_does_not_release_a_held_declaration[postgres-folder_refresh]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-scanned-on-every-request"
+label = "a cached graph scans the chunks again for waiting references"
+target = "recall/generation_store.py"
+symbol = "GenerationStore.supersession_graph"
+find = "if cached is not None and cached[0] == identity:\n            graph: SupersessionGraph"
+replace = "if False and cached is not None:\n            graph: SupersessionGraph"
+tests = [
+    "tests/test_generation_store_supersession_cache.py::test_generation_store_caches_supersession_scan_per_generation",
+]
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-skips-generation-builds"
+label = "a generation build puts an uploaded declaration into effect"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin._finish_build"
+find = "        hold_revision = self._hold_staged_supersession(generation_id)"
+replace = "        hold_revision = 0"
+tests = ["tests/test_supersession_hold.py::test_a_generation_holds_an_upload_through_every_rebuild"]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-hold-takes-back-an-effective-declaration"
+label = "a tool re-index turns off a declaration already in effect"
+target = "recall/supersession_hold.py"
+symbol = "hold_unapproved"
+find = "if key not in effective and ("
+replace = "if ("
+tests = [
+    "tests/test_supersession_hold.py::test_a_declaration_in_effect_survives_a_tool_reindex[lite]",
+    "tests/test_supersession_hold.py::test_a_declaration_in_effect_survives_a_tool_reindex[postgres]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
 id = "supersession-hook-hints-for-explicit-postgres"
 label = "the prompt offers a Lite review for an explicit PostgreSQL store"
 target = "recall_hooks/prompt_time.py"
@@ -28329,6 +29656,48 @@ find = "    with lock_path.open(\"a+b\") as lock_file, wait_for_lock(lock_file) 
 replace = "    _publish_checked_proposal(root, p, f, raw, glob)"
 tests = ["tests/test_fix_maintenance.py::test_simultaneous_repairs_validate_against_the_current_corpus"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "supersession-mcp-leaks-a-busy-writer"
+label = "an approval that meets an index run leaves the MCP tool as the raw lock error"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "        except (ConcurrentIndex, LiteWriterBusy) as busy:\n            raise ToolError(json.dumps({\n                \"error\": \"approval_busy\",\n                \"message\": \"another run is writing this memory, so this call approved nothing; \"\n                \"try again when that run ends\",\n            }, sort_keys=True)) from busy\n"
+replace = ""
+tests = [
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[lite]",
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[postgres]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-mcp-names-the-busy-writer"
+label = "the busy approval error relays the lock holder's process and host to the client"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "\"another run is writing this memory, so this call approved nothing; \"\n                \"try again when that run ends\""
+replace = "f\"this call approved nothing: {busy}\""
+tests = [
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[lite]",
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[postgres]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-mcp-promises-a-waiting-declaration"
+label = "the busy approval error says the declaration still waits, which it did not check"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "\"another run is writing this memory, so this call approved nothing; \"\n                \"try again when that run ends\""
+replace = "\"another run is writing this memory, so nothing was approved and the declaration \"\n                \"still waits; try again when that run ends\""
+tests = [
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[lite]",
+    "tests/test_supersession_hold.py::test_mcp_approval_during_an_index_run_is_refused_and_can_be_retried[postgres]",
+]
+db = true
+recorded = "2026-12-24"
 
 [[proof]]
 id = "supersession-mcp-unbounded-sqlite-wait"
@@ -28481,6 +29850,85 @@ tests = ["tests/test_supersession_proposals.py::test_explicit_empty_declaration_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "supersession-prune-drop-leaves-archived-holds"
+label = "dropping a legacy table leaves its archived held declarations"
+target = "recall/store.py"
+symbol = "PgVectorStore.drop_table"
+find = "DELETE FROM recall_pruned_supersession_holds WHERE scope = {pg_pruned_hold_scope_sql()}"
+replace = "DELETE FROM recall_pruned_supersession_holds WHERE scope = {pg_pruned_hold_scope_sql()} AND false"
+tests = ["tests/test_schema_migrations.py::test_dropping_a_table_erases_only_its_pruned_supersession_holds"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-prune-drop-still-forces-rls"
+label = "a non-bypass migration owner cannot drop a table with archived holds"
+target = "recall/store.py"
+symbol = "PgVectorStore.drop_table"
+find = "conn.execute(\"ALTER TABLE recall_pruned_supersession_holds NO FORCE ROW LEVEL SECURITY\")"
+replace = "pass"
+tests = ["tests/test_schema_migrations.py::test_non_bypass_migration_owner_can_drop_a_table_with_pruned_holds"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-prune-empty-lite-keeps-hold"
+label = "an empty Lite replacement leaves the preceding pruned declaration held"
+target = "recall/lite/store.py"
+symbol = "LiteStore.replace_sources"
+find = "if empty_sources:"
+replace = "if False:"
+tests = ["tests/test_supersession_records.py::test_empty_replacement_clears_held_standing[prune-first-lite]"]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-prune-empty-postgres-keeps-hold"
+label = "an empty PostgreSQL replacement leaves the preceding pruned declaration held"
+target = "recall/store_mutation.py"
+symbol = "SourceMutationMixin.replace_sources"
+find = "if empty_sources:"
+replace = "if False:"
+tests = ["tests/test_supersession_records.py::test_empty_replacement_clears_held_standing[prune-first-postgres]"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-prune-loses-held-standing"
+label = "a routine prune drops a held reference"
+target = "recall/supersession_hold.py"
+symbol = "standing_of"
+find = "for source, targets in pruned_holds:"
+replace = "for source, targets in ():"
+tests = [
+    "tests/test_supersession_records.py::test_pruning_preserves_held_supersession_standing[lite]",
+    "tests/test_supersession_records.py::test_pruning_preserves_held_supersession_standing[postgres]",
+]
+db = true
+recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-prune-table-alias-hides-held-standing"
+label = "a differently spelled name for a physical table cannot see its pruned holds"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin.supersession_standing"
+find = "h.scope = {pg_pruned_hold_scope_sql()}"
+replace = "h.scope = {pg_pruned_hold_scope_sql(quote_table=True)}"
+tests = ["tests/test_schema_migrations.py::test_pruned_holds_follow_the_physical_legacy_table_name"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-prune-table-clipping-hides-held-standing"
+label = "a legacy table spelling PostgreSQL truncates cannot see its pruned holds"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin.supersession_standing"
+find = "h.scope = {pg_pruned_hold_scope_sql()}"
+replace = "h.scope = pg_catalog.lower(%s)"
+tests = ["tests/test_schema_migrations.py::test_pruned_holds_follow_the_server_truncated_legacy_table_name"]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
 id = "supersession-queue-close-holds-lite-lane"
 label = "closing the advisory queue holds the Lite writer lane after an accepted decision"
 target = "recall/application/memo_review.py"
@@ -28489,6 +29937,16 @@ find = '        _close_report(root, item, "accepted", reviewer, note, now, plan=
 replace = '            _close_report(root, item, "accepted", reviewer, note, now, plan=plan)'
 tests = ["tests/test_supersession_proposals.py::test_proposal_decision_leaves_lite_lane_free_during_sidecar_work[queue_close]"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-records-payload-preserves-an-offset"
+label = "a removed claim's approval time is serialized with the connection offset"
+target = "recall/supersession_model.py"
+symbol = "SupersessionRecord.payload"
+find = "_aware(when).astimezone(UTC).isoformat(timespec=\"microseconds\")"
+replace = "when.isoformat(timespec=\"microseconds\")"
+tests = ["tests/test_supersession_records.py::test_forgotten_record_preserves_approval_from_non_utc_scan"]
+recorded = "2026-12-24"
 
 [[proof]]
 id = "supersession-records-reject-malformed-claims"
@@ -28586,6 +30044,16 @@ tests = ["tests/test_supersession_proposals.py::test_the_review_command"]
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-revision-statement-has-two-copies"
+label = "the store writes its own copy of the statement that advances the supersession revision"
+target = "recall/store.py"
+symbol = "PgVectorStore._bump_supersession_revision"
+find = "        cur.execute(BUMP_REVISION_SQL, (self._tenant,))"
+replace = "        cur.execute(\n            \"INSERT INTO recall_supersession_revisions (tenant_id, revision) VALUES (%s, 1) \"\n            \"ON CONFLICT (tenant_id) DO UPDATE \"\n            \"SET revision = recall_supersession_revisions.revision + 1\",\n            (self._tenant,),\n        )"
+tests = ["tests/test_supersession_hold.py::test_one_module_holds_the_statement_that_advances_the_revision"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-search-depends-on-auto-refresh"
 label = "manual proposals are missing when automatic refresh is disabled"
 target = "recall_mcp/server_search.py"
@@ -28614,6 +30082,16 @@ find = "rankings[chunk_id] = nsmallest(count, best, key=lambda source: (-best[so
 replace = "rankings[chunk_id] = sorted(best, key=lambda source: (-best[source], source))[:count]"
 tests = ["tests/test_supersession_proposals.py::test_subject_shortlist_keeps_best_source_scores_and_breaks_ties_without_a_full_sort"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-standing-repeats-declared-references"
+label = "supersession standing repeats the same raw effective references from each stored chunk"
+target = "recall/supersession_hold.py"
+symbol = "standing_of"
+find = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    for source, metadata in rows:\n        effective, held = found[source]\n        for target in chunk_supersedes_targets(metadata):\n            when = supersession_approval_time(metadata, target)\n            prior = effective.get(target, when)\n            effective[target] = min(prior, when) if prior is not None and when is not None else None\n        for target in held_targets(metadata):\n            held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(tuple(effective), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
+replace = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    declared: dict[str, tuple[str, ...]] = {}\n    for source, metadata in rows:\n        effective, held = found[source]\n        targets = chunk_supersedes_targets(metadata)\n        declared[source] = (*declared.get(source, ()), *targets)\n        for target in targets:\n            when = supersession_approval_time(metadata, target)\n            prior = effective.get(target, when)\n            effective[target] = min(prior, when) if prior is not None and when is not None else None\n        for target in held_targets(metadata):\n            held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(declared.get(source, tuple(effective)), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
+tests = ["tests/test_supersession_hold.py::test_standing_keeps_distinct_raw_references_in_chunk_order"]
+recorded = "2026-12-23"
 
 [[proof]]
 id = "supersession-upgrade-drops-unavailable-mount"
@@ -28666,6 +30144,16 @@ tests = [
     "tests/test_eval_synthetic_steps.py::test_every_step_writes_the_corpus_it_wrote_before_the_split",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "tailscale-names-are-local"
+label = "a server without a key named by its full Tailscale name is refused over plain http"
+target = "recall/model_http.py"
+symbol = "_LOCAL_NAME"
+find = "(local|lan|home\\.arpa|ts\\.net)"
+replace = "(local|lan|home\\.arpa)"
+tests = ["tests/test_answer_key_transport.py::test_a_full_tailscale_name_is_local_only_without_a_key"]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "task-decisions-blank-task-sent"
@@ -29628,6 +31116,18 @@ tests = ["tests/test_trust_rescue_parent_loading.py::test_a_store_without_parent
 recorded = "2026-12-10"
 
 [[proof]]
+id = "trusted-search-caller-without-policy-is-scoped"
+label = "a caller given without a policy counts as a scope, so atomic rescue and the graph step are off"
+target = "recall/trust.py"
+symbol = "_run_trusted_stages"
+find = "        security_policy is None,"
+replace = "        security_policy is None and access_context is None,"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_context_without_a_policy_changes_nothing",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "trusted-search-degradation-keeps-verdicts"
 label = "development degradation without a calibration keeps the verdicts the uncalibrated floor produced"
 target = "recall/trust.py"
@@ -29685,6 +31185,31 @@ tests = [
     "tests/test_trusted_search_stages.py::test_a_transform_that_fills_an_empty_pool_reads_the_edges_after_it",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "trusted-search-policy-keeps-structural-expansion"
+label = "a policy request keeps the structural expansion its caller enabled"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = "structural_expansion = None"
+replace = "structural_expansion = structural_expansion"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_security_policy_scopes_retrieval_and_withholds_successors",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "trusted-search-policy-scope-reported-empty"
+label = "a policy request's scope is reported as empty, so atomic rescue and the graph step run on it"
+target = "recall/trust.py"
+symbol = "_search_shape"
+find = "    return search_kwargs, source_only_scope and effective.source is None and unconstrained"
+replace = "    return search_kwargs, effective.source is None"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_policy_keeps_both_steps_off",
+    "tests/test_trusted_search_stages.py::test_a_security_policy_scopes_retrieval_and_withholds_successors",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "trusted-search-stemmer-drift-is-not-lineage"

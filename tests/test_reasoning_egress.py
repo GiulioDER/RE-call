@@ -81,7 +81,7 @@ def _provider(name: str, base_url: str, **settings: str) -> Any:
         "RECALL_REASONING_ANSWER_PROVIDER": name,
         "RECALL_REASONING_ANSWER_MODEL": "m",
         "RECALL_REASONING_ANSWER_BASE_URL": base_url,
-        "RECALL_REASONING_ANSWER_API_KEY": "test-key",
+        "RECALL_REASONING_ANSWER_API_KEY": model_http.LOCAL_API_KEY,
         **settings,
     })
 
@@ -344,7 +344,7 @@ def proxied(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[SimpleNamespace, 
 def _configure_expansion(monkeypatch: pytest.MonkeyPatch, base_url: str, model: str = "m") -> None:
     monkeypatch.setenv("RECALL_REASONING_EXPANSION", "1")
     monkeypatch.setenv("RECALL_REASONING_EXPANSION_MODEL", model)
-    monkeypatch.setenv("RECALL_REASONING_EXPANSION_API_KEY", "test-key")
+    monkeypatch.setenv("RECALL_REASONING_EXPANSION_API_KEY", model_http.LOCAL_API_KEY)
     monkeypatch.setenv("RECALL_REASONING_EXPANSION_BASE_URL", base_url)
 
 
@@ -380,8 +380,8 @@ def test_a_model_on_another_host_is_reached_through_the_proxy(monkeypatch, proxi
     """red_proofs.toml#reasoning-remote-ollama-skips-the-proxy and
     red_proofs.toml#reasoning-remote-openai-skips-the-proxy"""
     proxy, model = proxied
-    _reach(monkeypatch, name, "http://models.invalid/v1", EGRESS)
-    assert (proxy.received, model.received) == ([f"http://models.invalid{path}"], [])
+    _reach(monkeypatch, name, "http://models.invalid.local/v1", EGRESS)
+    assert (proxy.received, model.received) == ([f"http://models.invalid.local{path}"], [])
 
 
 @pytest.mark.parametrize("name", ["ollama", "openai"])
@@ -398,7 +398,7 @@ def test_a_silent_model_on_this_host_times_out(name) -> None:
 
 @pytest.mark.parametrize(
     ("base_url", "local"),
-    [("http://127.0.0.1:8000/v1", True), ("http://192.0.2.7:8000/v1", False), (HOSTED, False)],
+    [("http://127.0.0.1:8000/v1", True), ("http://192.168.1.20:8000/v1", False), (HOSTED, False)],
     ids=["local", "remote", "hosted"],
 )
 def test_only_a_local_expansion_client_ignores_the_proxy(monkeypatch, base_url, local) -> None:
@@ -418,7 +418,7 @@ def test_only_a_local_expansion_client_ignores_the_proxy(monkeypatch, base_url, 
     resolve_expansion_provider({
         "RECALL_REASONING_EXPANSION": "1",
         "RECALL_REASONING_EXPANSION_MODEL": "m",
-        "RECALL_REASONING_EXPANSION_API_KEY": "test-key",
+        "RECALL_REASONING_EXPANSION_API_KEY": model_http.LOCAL_API_KEY,
         "RECALL_REASONING_EXPANSION_BASE_URL": base_url,
     })
     assert len(built) == 1, f"{len(built)} clients were built"

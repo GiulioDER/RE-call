@@ -17,6 +17,8 @@ from typing import Callable, Literal, Mapping, Sequence
 # already turns it into an audit identity, so a separate provider name would be a second source
 # of truth for the same fact.
 from recall.answer_provider import OPENROUTER_BASE_URL
+from recall.model_http import LOCAL_API_KEY as _LOCAL_API_KEY
+from recall.model_http import check_key_transport
 from recall.claude_code import (
     PLUGIN_INSTALL_LINES,
     claude_code_detected,
@@ -82,7 +84,7 @@ LOCAL_BASE_URL_DEFAULT = "http://localhost:11434/v1"
 #: the same string as `LOCAL_PROVIDER`: the two mean different things (which provider was chosen,
 #: versus the placeholder credential sent to it), and a shared literal would let a mixup between
 #: the two call sites pass every test silently.
-LOCAL_API_KEY = "unused-local-key"
+LOCAL_API_KEY = _LOCAL_API_KEY
 
 #: The `.env` keys the registered MCP server also needs. The server never reads `.env`, so each
 #: of these is copied into its registration as well; left only in `.env`, reranking and the
@@ -444,6 +446,15 @@ def _looks_locally_hosted(base_url: str) -> bool:
     return host in {"localhost", "127.0.0.1", "::1"}
 
 
+def _reasoning_failure(*, base_url: str, api_key: str, model: str) -> str | None:
+    """Why the reasoning arm would not work with these settings, or None. A URL it refuses is not probed."""
+    try:
+        check_key_transport("RECALL_REASONING_EXPANSION_BASE_URL", base_url, api_key=api_key)
+    except ValueError as exc:
+        return str(exc)
+    return probe_reasoning_model(base_url=base_url, api_key=api_key, model=model)
+
+
 def _reasoning_interview(
     input_fn: Callable[[str], str],
     print_fn: Callable[..., None],
@@ -524,7 +535,7 @@ def _reasoning_interview(
         print_fn("Reasoning arm skipped: no model id was given.")
         return off
 
-    failure = probe_reasoning_model(base_url=base_url, api_key=api_key, model=model)
+    failure = _reasoning_failure(base_url=base_url, api_key=api_key, model=model)
     if failure is None:
         print_fn(f"Reasoning arm verified against {model}.")
     else:

@@ -383,6 +383,8 @@ OPENROUTER_API_KEY=
 # the first backend to attach an Authorization header to that URL, so plaintext http would put
 # the key on the wire. Loopback (localhost / 127.0.0.1 / ::1) may still use http, which is how a
 # local OpenAI-compatible gateway is reached.
+# The same rule holds for openrouter, the proof provider and query expansion. A server on the local
+# network or Tailscale that needs no key may use http when its key is set to `unused-local-key`.
 
 # --- Which tools the MCP server serves ---
 # Unset serves the tools in `ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py` that are available

@@ -34,11 +34,13 @@ from recall.index_graph import SemanticGraphProjection
 from recall.supersession import (
     EdgeCandidates,
     SupersessionGraph,
+    _dangling_key,
     chunk_supersedes_targets,
     parse_window,
     reference_stem_key,
     resolve_supersession_graph,
 )
+from recall.supersession_model import supersession_approval_time
 from recall.types import AtomicFact, Chunk, authored_facts
 
 EVIDENCE_TEXT_METADATA_KEY = "_recall_evidence_text"
@@ -333,8 +335,8 @@ def _supersession_rows(
     chunks: list[Chunk],
     first_writes: Mapping[str, datetime] | None = None,
 ) -> list[tuple[str | None, str | None, datetime | None, str, object, object]]:
-    # Dates come from the store's first writes. Chunk-only projections keep their undated edge
-    # identities. Preserve distinct raw validity windows for the resolver's parsed comparison.
+    # Approved references carry their own dates. The rest use first writes when available.
+    # Preserve distinct raw validity windows for the resolver's parsed comparison.
     pairs: dict[tuple[str | None, str | None, str, str], tuple[datetime | None, object, object]] = {}
     for chunk in chunks:
         file = chunk.metadata.get("file")
@@ -348,11 +350,13 @@ def _supersession_rows(
         first_write = first_writes.get(chunk.id) if first_writes is not None else None
         for supersedes in targets or (None,):
             key = (file, supersedes, chunk.source, window_key)
+            approved = supersession_approval_time(chunk.metadata, supersedes) if supersedes is not None else None
+            claim_time = approved or first_write
             previous = pairs.get(key)
             if previous is None or (
-                first_write is not None and (previous[0] is None or first_write < previous[0])
+                claim_time is not None and (previous[0] is None or claim_time < previous[0])
             ):
-                pairs[key] = (first_write, *bounds)
+                pairs[key] = (claim_time, *bounds)
     ordered = sorted(pairs, key=lambda key: (key[0] or "", key[1] or "", key[2], key[3]))
     rows = []
     for file, supersedes, source, window_key in ordered:
@@ -371,8 +375,21 @@ def _authored_edges(
     supersession: SupersessionGraph,
 ) -> tuple[list[ReasoningGraphEdge], list[ReasoningGraphDiagnostic]]:
     refs_by_claim: dict[tuple[str, str], str] = {}
+    seen_claims: set[tuple[str, str]] = set()
+    references = supersession.references
     files_by_key: dict[str, str] = {}
     temporal_by_file: dict[str, tuple[datetime | None, datetime | None] | None] = {}
+
+    def remember_reference(claimant: str, reference: str) -> None:
+        claim = (claimant, reference)
+        if references is None or claim in seen_claims:
+            return
+        seen_claims.add(claim)
+        kind, found = references.match(reference, claimant)
+        if kind in {"resolved", "dangling"}:
+            target = found[0] if kind == "resolved" else _dangling_key(reference)
+            refs_by_claim.setdefault((claimant, target), reference)
+
     # Include chunks without metadata claims: a caller can supply authored candidates directly.
     # Parsing and disagreement stay conservative for every copy, including malformed bounds.
     for chunk in chunks:
@@ -385,8 +402,8 @@ def _authored_edges(
                 temporal_by_file[key] = window
             elif temporal_by_file[key] != window:
                 temporal_by_file[key] = None
-            for supersedes in chunk_supersedes_targets(chunk.metadata):
-                refs_by_claim.setdefault((key, reference_stem_key(supersedes)), supersedes)
+            for reference in chunk_supersedes_targets(chunk.metadata):
+                remember_reference(key, reference)
 
     edges: list[ReasoningGraphEdge] = []
     diagnostics: list[ReasoningGraphDiagnostic] = []
@@ -399,7 +416,7 @@ def _authored_edges(
                 item[0],
             ),
         ):
-            authored_reference = refs_by_claim.get((superseding, reference_stem_key(target)), target)
+            authored_reference = refs_by_claim.get((superseding, target), target)
             valid_from, valid_until = temporal_by_file.get(superseding) or (None, None)
             empty_window = (
                 valid_from is not None and valid_until is not None and valid_from > valid_until

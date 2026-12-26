@@ -83,7 +83,8 @@ def test_generation_boundary_forwards_without_requiring_service_at_import_time(m
 
 
 def test_generation_boundary_forwards_every_option(monkeypatch) -> None:
-    """red_proofs.toml#generation-boundary-drops-the-charge"""
+    """red_proofs.toml#generation-boundary-drops-the-charge and
+    red_proofs.toml#generation-boundary-drops-the-diagnostics-choice"""
     captured: dict[str, object] = {}
 
     def fake_ingest(*args, **kwargs):
@@ -97,6 +98,7 @@ def test_generation_boundary_forwards_every_option(monkeypatch) -> None:
         "security_context": object(),
         "env": {"RECALL_MCP_TOOLS": "search", "RECALL_INDEX_MODE": "generation"},
         "charge": object(),
+        "include_corpus_diagnostics": False,
     }
 
     assert (

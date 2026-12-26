@@ -172,6 +172,10 @@ def _withhold_unauthorized_names(
         if successor and denied(successor):
             hit = replace(hit, validity=replace(hit.validity, superseded_by=_WITHHELD))
             changed = True
+        claimants = tuple(name for name in hit.validity.held_superseded_by if not denied(name))
+        if len(claimants) != len(hit.validity.held_superseded_by):
+            hit = replace(hit, validity=replace(hit.validity, held_superseded_by=(*claimants, _WITHHELD)))
+            changed = True
         invalidation = hit.invalidation
         if invalidation is not None:
             dependency = _WITHHELD if denied(invalidation.dependency) else invalidation.dependency
@@ -1123,7 +1127,7 @@ def _run_trusted_stages(
     captured_candidate_traces: list[RetrievalCandidateTrace] = []
     search_kwargs, atomic_scope_is_empty = _search_shape(
         effective,
-        security_policy is None and access_context is None,
+        security_policy is None,
         captured_candidate_traces.append if candidate_trace_callback is not None else None,
     )
     retriever, atomic_skipped, graph_outcome = _build_retriever(
@@ -1233,13 +1237,15 @@ def trusted_search(
     when constructing the context. A successor the policy does not let the caller read is
     reported as ``<withheld>`` rather than by name, and so is a dependency it may not read.
 
+    `reranker` orders the hits. A caller who may not egress, or who omits the source policy the
+    environment sets, gets only its on-host part, else fused order. See ``docs/SECURITY_MODEL.md``.
+
     `ledger` is OFF by default: when a `recall.decision_ledger.DecisionLedger` is passed, the
     call's final outcome — the answered or abstained result, or the strict `TrustRefusal` — is
     appended to the tenant's audit table as one decision record, best-effort, AFTER the decision
     is complete. The ledger is a witness at this boundary, never part of it: it cannot change a
     verdict, a refusal, or an ordering, and a failed write costs a counter and a log line, not
-    the search. Everything it records is what this function was about to return anyway; the only
-    thing enabling it changes is that the record now outlives the stack frame.
+    the search.
     """
     # Under an evaluation clock (`recall.eval_clock`) the search runs at the evaluation time, as
     # valid time and as known-as-of time both; a caller that passes either keeps its own.
@@ -1279,9 +1285,7 @@ def trusted_search(
     try:
         result = _trusted_search(store, embedder, query, **forwarded)  # type: ignore[arg-type]
     except TrustRefusal as refusal:
-        # The refusal is recorded and then propagates UNCHANGED. The ledger runs only after the
-        # gate has already raised, so it cannot sit in the enforcement path; re-raising rather
-        # than returning keeps the witness from overruling it.
+        # Recorded only after the gate has raised, then re-raised unchanged: it cannot overrule it.
         ledger.record_refusal(refusal, query=query, k=k, valid_time=now, known_as_of=known_as_of)
         raise
     ledger.record_decision(result, k=k, valid_time=now, known_as_of=known_as_of)

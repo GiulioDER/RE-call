@@ -14,6 +14,7 @@ from pathlib import PurePath
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
 
 from recall.backends import write_session
 from recall.embedding_core import profile_lineage_mismatch
@@ -21,19 +22,22 @@ from recall.embeddings import FastEmbedEmbedder
 from recall.errors import IdempotencyConflict
 from recall.generation_store import GenerationStore
 from recall.idempotency_receipts import check_result_size
+from recall.index_lock import ConcurrentIndex
 from recall.lite import LiteStore, LiteWriterBusy
 from recall.lite.refresh import client_reason
 from recall.lite.refresh import read_state as read_refresh_state
 from recall.observability import METRICS
 from recall.source_status import source_status
 from recall.store import PgVectorStore
+from recall.supersession_hold import HeldSupersession, SupersessionNotHeld
 from recall_mcp.assistant import WITHDRAW_DESCRIPTION, AssistantMemos, memo_ref
-from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ
+from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE
 from recall.memory_lifecycle import (
     defer_lite_erasure_upkeep,
     ErasureLockBusy,
     ErasurePreflightRefused,
     forget_memory,
+    held_supersessions_named,
     withdraw_memory,
     memory_inventory,
     memory_stats,
@@ -43,7 +47,15 @@ from recall.application.models import ForgetResult, WithdrawResult
 from recall_mcp.stores import StoreRegistry
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
-from recall_mcp.server_common import _META_REQUIRED_SCOPE, _ToolDeps, _mutation_fingerprint, _release_mutation_reservation
+from recall_mcp.server_common import (
+    _META_REQUIRED_SCOPE,
+    _ToolDeps,
+    _caller_may_read,
+    _mutation_fingerprint,
+    _release_mutation_reservation,
+    _runtime_settings_for,
+    shows_form,
+)
 
 
 def _rows_erased(payload: str) -> bool:
@@ -306,6 +318,7 @@ async def _erase(
 def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _register_recall_forget(mcp, deps)
     _register_recall_withdraw(mcp, deps)
+    _register_recall_approve_supersession(mcp, deps)
     _register_recall_source_status(mcp, deps)
     _register_recall_inventory(mcp, deps)
     _register_recall_resolve_reference(mcp, deps)
@@ -402,6 +415,112 @@ def _register_recall_withdraw(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         return await _erase(
             deps, ctx, sources, idempotency_key, operation="recall_withdraw", tool="withdraw", eraser=withdraw_memory
         )
+
+
+class SupersessionApproval(BaseModel):
+    """What the person answers in `recall_approve_supersession`'s dialog."""
+
+    approve: bool = Field(description="Yes: the newer memory replaces the older one. No: keep both as they are.")
+
+
+#: How much of the claiming memory the dialog quotes.
+_APPROVAL_EXCERPT = 400
+
+
+def _approval_question(store: PgVectorStore, claim: HeldSupersession) -> str:
+    """What the dialog asks, with the opening of the text the approval would put in force."""
+    excerpt = next((
+        text[:_APPROVAL_EXCERPT] for text, metadata in store.texts_for_sources([claim.source])
+        if claim.revision
+        and metadata.get("content_hash") == claim.revision
+        and text[:_APPROVAL_EXCERPT].strip()
+    ), "")
+    if not excerpt:
+        raise ToolError(json.dumps({"error": "approval_excerpt_unavailable"}))
+    older = ", ".join(dict.fromkeys(claim.targets))
+    return (
+        f"An agent wrote {claim.file}, which claims to replace: {older}\n\n"
+        f"{claim.file} says: {excerpt}\n\n"
+        "If you approve, search stops serving the older memory as current."
+    )
+
+
+def _register_recall_approve_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    @mcp.tool(
+        name="recall_approve_supersession",
+        annotations=ToolAnnotations(
+            title="Ask the person to approve a memory that replaces another",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def recall_approve_supersession(source: str, ctx: Context[dict, object]) -> str:
+        """Ask the person whether a memory may replace the one its `supersedes:` names.
+
+        A `supersedes:` written through `recall_ingest` or `recall_index` has no effect until a
+        person approves it. Search answers list it in `held_supersessions`. A trusted local stdio
+        client can relay the person's response in a form dialog. For authenticated HTTP or a client
+        without a form, give the operator the CLI guidance in `person_runs`. A declined or dismissed
+        dialog leaves the declaration held and returns the same guidance.
+
+        Args:
+            source: the memory that makes the claim, as `held_supersessions` or a hit names it.
+
+        Returns:
+            JSON of {decision: approved | not_approved | not_asked, source, supersedes}.
+        """
+        state = deps.state(ctx)
+        store, _replay = await deps.require_mutation(SCOPE_WRITE, ctx)
+        assert store is not None
+        if not _caller_may_read(state):
+            # The dialog reaches the caller's client with the memory's text in it.
+            raise PermissionError(f"this tool also needs the {SCOPE_READ!r} scope")
+        if state.get("source_security_policy") is not None:
+            raise ToolError(json.dumps({"error": "approval_unavailable_under_source_policy"}))
+        claims = await _to_thread(lambda: held_supersessions_named(store, source))
+        if not claims:
+            raise ToolError(json.dumps({"error": "no_held_supersession", "source": source}, sort_keys=True))
+        if len({claim.source for claim in claims}) > 1:
+            raise ToolError(json.dumps(
+                {"error": "ambiguous_source", "sources": sorted({claim.source for claim in claims})}, sort_keys=True
+            ))
+        asked = {
+            "source": claims[0].source,
+            "supersedes": sorted({target for claim in claims for target in claim.targets}),
+        }
+        operator_context = {"tenant": store.tenant}
+        if not isinstance(store, GenerationStore) and (table := getattr(store, "table", None)) is not None:
+            operator_context["table"] = table
+        handoff = {"person_runs": "recall supersession list", "operator_context": operator_context}
+        if _runtime_settings_for(state).transport != "stdio" or not shows_form(ctx):
+            return json.dumps({"decision": "not_asked", **asked, **handoff})
+        if len(claims) != 1:
+            raise ToolError(json.dumps({"error": "ambiguous_revision"}))
+        claim = claims[0]
+        question = await _to_thread(lambda: _approval_question(store, claim))
+        reply = await ctx.elicit(question, SupersessionApproval)
+        if reply.action != "accept" or not reply.data.approve:
+            return json.dumps({"decision": "not_approved", **asked, **handoff})
+        client = getattr(getattr(ctx.session, "client_params", None), "client_info", None)
+        approved_by = f"person via {getattr(client, 'name', None) or 'MCP client'} dialog"
+
+        def approve() -> None:
+            with write_session(store, "approve"):
+                store.approve_supersession(claim, approved_by=approved_by)
+
+        try:
+            await _to_thread(approve)
+        except SupersessionNotHeld as exc:
+            raise ToolError(json.dumps({"error": "no_longer_held", "reason": str(exc)}, sort_keys=True)) from exc
+        except (ConcurrentIndex, LiteWriterBusy) as busy:
+            raise ToolError(json.dumps({
+                "error": "approval_busy",
+                "message": "another run is writing this memory, so this call approved nothing; "
+                "try again when that run ends",
+            }, sort_keys=True)) from busy
+        return json.dumps({"decision": "approved", **asked})
 
 
 def _register_recall_source_status(mcp: ToolRegistrar, deps: _ToolDeps) -> None:

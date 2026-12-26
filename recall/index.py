@@ -71,7 +71,10 @@ from recall.rule_scope import admit_rule_scope
 from recall.sparse import SparseEncoderProtocol, store_sparse_vectors
 from recall.store import PgVectorStore
 from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.supersession import chunk_supersedes_targets
+from recall.supersession_hold import HOLDING_CHANNELS, SupersessionStanding, hold_unapproved
 from recall.types import Chunk
+from recall.uploads import in_upload_staging
 from recall.index_discovery import (  # re-exported: moved verbatim, same objects
     DEFAULT_INDEX_GLOB as DEFAULT_INDEX_GLOB,
     _DEFAULT_INDEX_EXCLUDED_DIRS as _DEFAULT_INDEX_EXCLUDED_DIRS,
@@ -1192,6 +1195,7 @@ class Indexer(_IndexPruning):
         if not sources:
             return 0
         self._stamp_indexed_via(sources, [*chunks, *(shadow_chunks or [])])
+        self._hold_supersession([*chunks, *(shadow_chunks or [])])
         # Embed BEFORE touching the store: if embedding fails, this batch's old rows stay
         # intact. With a cache, unchanged chunk text is served from cache and never re-embedded.
         active_texts = embedding_texts if embedding_texts is not None else [c.text for c in chunks]
@@ -1257,6 +1261,22 @@ class Indexer(_IndexPruning):
             via = held.get(chunk.source, self._indexed_via)
             if via is not None:
                 chunk.metadata[INDEXED_VIA_KEY] = via
+
+    def _hold_supersession(self, chunks: list[Chunk]) -> None:
+        """Hold the `supersedes:` references no person approved (`recall.supersession_hold`), read
+        against the rows `replace_sources` is about to delete, active and shadow alike."""
+        declaring = [chunk for chunk in chunks if chunk_supersedes_targets(chunk.metadata)]
+        if not declaring:
+            return
+        lookup = getattr(self._store, "supersession_standing", None)
+        standing = lookup(sorted({chunk.source for chunk in declaring})) if callable(lookup) else {}
+        tenant = getattr(self._store, "tenant", "")
+        for chunk in declaring:
+            hold_unapproved(
+                chunk.metadata,
+                standing.get(chunk.source, SupersessionStanding()),
+                hold_new=self._indexed_via in HOLDING_CHANNELS or in_upload_staging(chunk.source, tenant),
+            )
 
     def _embed_bounded(
         self, embedder: Embedder, texts: list[str], group_keys: list[str] | None = None

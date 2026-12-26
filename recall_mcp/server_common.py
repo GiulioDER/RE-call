@@ -24,6 +24,7 @@ from recall.lite import LiteWriterBusy
 from recall.observability import get_logger
 from recall.security_policy import AccessContext
 from recall_mcp.assistant import AssistantMemos
+from recall_mcp.auth import SCOPE_READ, authorize
 from recall.store import PgVectorStore
 from recall.lineage import canonical_sha256
 from recall.trust_policy import TrustPolicy, TrustRefusal
@@ -267,6 +268,34 @@ class _ToolDeps:
     answer_backend_configured: bool
     #: The assistant surface (`recall_mcp.assistant`), when RECALL_ASSISTANT_MEMOS turns it on.
     assistant: AssistantMemos | None = None
+
+
+def _caller_may_read(state: dict) -> bool:
+    """Whether this call's caller holds SCOPE_READ, decided as `_require` decides it, debiting nothing.
+
+    `recall_remember` needs only SCOPE_WRITE, while its receipt's `fact_key` reports values and memos
+    `recall_current_facts` would serve under SCOPE_READ, so a writer without it gets its own key and
+    no more (security review of PR 990). An unauthenticated stdio server has one local caller.
+    """
+    if state.get("stores") is None:
+        return True
+    token = get_access_token()
+    if token is None:
+        return False
+    try:
+        authorize(token.scopes, token.claims, SCOPE_READ)
+    except PermissionError:
+        return False
+    return True
+
+
+def shows_form(ctx: Context[dict, object]) -> bool:
+    """Whether the client can show the person a form dialog (MCP elicitation)."""
+    capabilities = ctx.client_capabilities
+    elicitation = capabilities.elicitation if capabilities is not None else None
+    return elicitation is not None and not (
+        getattr(elicitation, "form", None) is None and getattr(elicitation, "url", None) is not None
+    )
 
 
 def _parse_as_of(as_of: str | None) -> datetime | None:
