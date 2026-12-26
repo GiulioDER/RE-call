@@ -4,8 +4,8 @@ The checks CI runs on the repository itself.
 
 ## Reach it
 
-`python scripts/check` checks the feature map, documents, comments and red proof ledger. It also
-checks the import graph when `grimp` is installed. See `AGENTS.md` for the CI jobs.
+`python scripts/check` runs every static gate that needs no database, secret or CI label, and names
+in a note each one whose tool or git history is missing. `AGENTS.md` lists the gates and their CI jobs.
 
 ## Drive it
 
