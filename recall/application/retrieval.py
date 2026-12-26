@@ -267,7 +267,12 @@ def _upcoming_evidence(result: TrustedResult, effective_k: int) -> UpcomingSearc
 
     One that a successor replaces during any part of its period is left out
     (`Validity.superseded_in_period`), whether or not the successor was retrieved.
+
+    None are listed when the vocabulary check reports a term of the question absent
+    (`diagnostics.unknown_terms`).
     """
+    if result.diagnostics.unknown_terms:
+        return None
     candidates = _conditional_candidates(result, _UPCOMING_VERDICTS, effective_k)
     return UpcomingSearchEvidence(candidates=candidates) if candidates else None
 

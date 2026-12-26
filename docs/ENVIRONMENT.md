@@ -133,8 +133,9 @@ pass an explicit environment mapping, which takes precedence over the process en
 The gate checks entity-like query tokens against the entire Lite FTS5 vocabulary using its own
 tokenizer and stemming. Tokens have at least three characters and contain a letter and a digit,
 are all-capital names, or contain an inner capital. Plain words are not checked. An absent token
-demotes otherwise `ok` hits to `unknown_term` and abstains. It is a vocabulary heuristic and
-cannot establish that a passage states an answer, resolve aliases, or reject every near-miss.
+demotes otherwise `ok` hits to `unknown_term` and abstains. `recall_search` then lists no upcoming
+memories. The gate is a vocabulary heuristic and cannot establish that a passage states an answer,
+resolve aliases, or reject every near-miss.
 
 A PostgreSQL generation store checks the same tokens against the active generation's full-text
 index (`tsv`) with that generation's text configuration. A token the configuration drops entirely
@@ -665,9 +666,11 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 #
 # Upcoming memories (RECALL_UPCOMING_EVIDENCE, default off). When on, recall_search lists its
 # relevant hits whose period has not started in `upcoming.candidates`, and its advice says to use
-# one only for a date inside that period. Without it, a model that follows `evidence.citable` can
-# answer "unknown" about a stored plan. Needs RECALL_SEARCH_EVIDENCE on. Accepts 1/true/yes/on and
-# 0/false/no/off or empty; any other value refuses startup.
+# one only for a date inside that period. recall_search lists none when the RECALL_UNKNOWN_TERM_GATE
+# check reports a term of the question absent from the memory. Without RECALL_UPCOMING_EVIDENCE, a
+# model that follows `evidence.citable` can answer "unknown" about a stored plan. Needs
+# RECALL_SEARCH_EVIDENCE on. Accepts 1/true/yes/on and 0/false/no/off or empty; any other value
+# refuses startup.
 #
 # Paged evidence depth (RECALL_PAGED_EVIDENCE, default off). When on, recall_evidence called
 # WITHOUT k returns the profile's paged depth (20 on fast, quality, code and legacy) if at least

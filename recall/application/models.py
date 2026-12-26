@@ -309,7 +309,8 @@ class SearchResult(BaseModel):
     upcoming: UpcomingSearchEvidence | None = Field(
         default=None,
         description="Memories from this search whose period has not started. Null unless the server "
-        "runs with RECALL_UPCOMING_EVIDENCE=on, and without a certified relevant one.",
+        "runs with RECALL_UPCOMING_EVIDENCE=on, and also when `unknown_terms` is not empty or no "
+        "certified relevant one was found.",
     )
     explanation: dict[str, object] | None = None
     related_items: list[SearchHit] = Field(default_factory=list)

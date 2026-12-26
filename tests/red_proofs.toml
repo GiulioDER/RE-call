@@ -26858,6 +26858,19 @@ tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_t
 recorded = "2026-12-09"
 
 [[proof]]
+id = "search-historical-withheld-for-an-unknown-term"
+label = "an unknown term withholds the historical candidates too"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "    if not result.calibrated:\n"
+replace = "    if not result.calibrated or result.diagnostics.unknown_terms:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_an_unknown_term_leaves_the_historical_candidates_listed[expired]",
+    "tests/test_search_upcoming.py::test_an_unknown_term_leaves_the_historical_candidates_listed[superseded]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "search-materializes-unused-provenance-cards"
 label = "search and its judge build provenance cards they discard"
 target = "recall/evidence.py"
@@ -26878,6 +26891,19 @@ tests = [
     "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tool_definitions_are_unchanged",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "search-upcoming-ignores-an-unknown-term"
+label = "a plan is listed for a question that names an unknown term"
+target = "recall/application/retrieval.py"
+symbol = "_upcoming_evidence"
+find = "    if result.diagnostics.unknown_terms:\n        return None\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_no_plan_is_listed_when_the_question_names_an_unknown_term[alone]",
+    "tests/test_search_upcoming.py::test_no_plan_is_listed_when_the_question_names_an_unknown_term[beside-a-current-one]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "search-upcoming-lists-a-replaced-plan"
@@ -27018,6 +27044,19 @@ tests = [
 recorded = "2026-12-25"
 
 [[proof]]
+id = "search-upcoming-withheld-by-the-judge"
+label = "a not_stated verdict in gate mode withholds an upcoming memo"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "if evidence_enabled and upcoming_enabled else None"
+replace = "if evidence_enabled and upcoming_enabled\n        and run.retrieval.result.query_support.status != \"not_stated\" else None"
+tests = [
+    "tests/test_search_upcoming.py::test_a_judge_that_finds_no_answer_leaves_the_plan_listed[beside-a-low-confidence-hit]",
+    "tests/test_search_upcoming.py::test_a_judge_that_finds_no_answer_leaves_the_plan_listed[beside-an-ok-hit]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "search-upcoming-withholds-a-held-claim"
 label = "a claim nobody approved withholds an upcoming memo"
 target = "recall/trust_gate.py"
@@ -27055,6 +27094,20 @@ tests = [
     "tests/test_search_upcoming.py::test_a_replay_before_the_replacement_was_written_still_lists_the_plan",
     "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
     "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[starts-as-it-ends]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-withholds-on-the-check-status"
+label = "a plan is withheld whenever the vocabulary check has a status"
+target = "recall/application/retrieval.py"
+symbol = "_upcoming_evidence"
+find = "if result.diagnostics.unknown_terms:"
+replace = "if result.diagnostics.unknown_term_check != \"not_run\":"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_stays_listed_when_no_term_is_reported_unknown[check-unavailable]",
+    "tests/test_search_upcoming.py::test_a_plan_stays_listed_when_no_term_is_reported_unknown[every-term-known]",
+    "tests/test_search_upcoming.py::test_a_plan_stays_listed_when_no_term_is_reported_unknown[gate-off]",
 ]
 recorded = "2026-12-26"
 

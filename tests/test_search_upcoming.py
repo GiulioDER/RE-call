@@ -5,10 +5,11 @@ The mutations that turn each test red are rows of `tests/red_proofs.toml`, cited
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from collections.abc import Mapping
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,13 +18,16 @@ from unittest.mock import Mock
 
 import pytest
 
-from recall import supersession
+from recall import answerability, supersession
 from recall.application import retrieval
+from recall.application.models import SearchResult
 from recall.calibration import Calibration
 from recall.embeddings import HashingEmbedder
 from recall.lite import LiteStore
 from recall.supersession import SupersessionGraph, Window
+from recall.trust import trusted_search
 from recall.trust_gate import evaluate
+from recall.trust_policy import TrustPolicy
 from recall.types import Chunk, RetrievalResult, ScoredChunk, TrustedResult
 from recall_mcp.assistant import AssistantMemos
 from recall_mcp.compat import serving_json
@@ -39,6 +43,15 @@ NOON = "2027-01-06T12:00:00Z"
 AT_NOON = {"valid_from": NOON, "valid_until": NOON}
 #: Scores on each side of the 0.5 confidence an upcoming candidate needs.
 RELEVANT, WEAK = 0.8, 0.2
+
+ABOUT_AR25 = "hotel booking for the trip to AR25"
+#: Differs from the stored text only by a name the memory has never held.
+ABOUT_QQ01 = "hotel booking for the trip to QQ01"
+ANOTHER_SUBJECT = "kitchen paint colours"
+JUDGE_GATE = {
+    "RECALL_ANSWERABILITY_JUDGE": "1", "RECALL_ANSWERABILITY_JUDGE_MODE": "gate",
+    "OPENROUTER_API_KEY": "sk-or-offline-fixture",
+}
 
 
 def _chunk(file: str, metadata: Mapping[str, str]) -> Chunk:
@@ -71,6 +84,38 @@ def _listed(monkeypatch: pytest.MonkeyPatch, result: TrustedResult) -> list[str]
     _transform_fake_result(monkeypatch, lambda _fake: result)
     search, _ = _both([], env=ON)
     return search.upcoming.candidates if search.upcoming is not None else []
+
+
+def _searched(
+    tmp_path: Path, memos: Mapping[str, Mapping[str, str]], query: str, env: Mapping[str, str] | None = None,
+    texts: Mapping[str, str] | None = None,
+) -> SearchResult:
+    """`recall_search` over a real store holding `memos`, each about AR25 unless `texts` says otherwise.
+
+    Every verdict and the vocabulary check are the real ones, before the trip; only the certification
+    of the threshold is supplied.
+    """
+    def certified(*args: Any, **kwargs: Any) -> TrustedResult:
+        return replace(
+            trusted_search(*args, **kwargs, now=BEFORE_THE_TRIP), trust_state="trusted", failure_code=None,
+            calibration_id="cal-fixture", calibration_status="certified",
+        )
+
+    retrieve = functools.partial(
+        retrieval._retrieve_trusted, reranker_builder=lambda *_a, **_k: None,
+        admission_factory=lambda _profile: nullcontext(), trusted_search_fn=certified,
+    )
+    chunks = [
+        replace(_chunk(file, metadata), text=(texts or {}).get(file, ABOUT_AR25)) for file, metadata in memos.items()
+    ]
+    embedder = HashingEmbedder(dim=64)
+    with closing(LiteStore(tmp_path / "memory.db", dim=64)) as store:
+        store.upsert(chunks, embedder.embed([chunk.text for chunk in chunks]))
+        served: Any = store
+        return retrieval.search_memory(
+            served, embedder, query, env={**ON, **(env or {})}, retrieve=retrieve,
+            calibration=Calibration("fixture", 0.5), policy=TrustPolicy.development(),
+        )
 
 
 def test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged() -> None:
@@ -243,6 +288,70 @@ def test_a_replay_before_the_replacement_was_written_still_lists_the_plan(
     memos = {"old.md": TRIP, "new.md": {**TRIP, "supersedes": "old"}}
     result = _judged(tmp_path, memos, known_as_of=datetime(2020, 1, 1, tzinfo=UTC))
     assert _listed(monkeypatch, result) == ["old.md", "new.md"], "a later replacement reached an earlier replay"
+
+
+@pytest.mark.parametrize("beside", [{"now.md": {}}, {}], ids=["beside-a-current-one", "alone"])
+def test_no_plan_is_listed_when_the_question_names_an_unknown_term(
+    tmp_path: Path, beside: dict[str, dict[str, str]],
+) -> None:
+    """red_proofs.toml#search-upcoming-ignores-an-unknown-term"""
+    search = _searched(tmp_path, {"plan.md": TRIP, **beside}, ABOUT_QQ01)
+    assert search.abstained and search.unknown_terms == ["QQ01"]
+    assert {hit.chunk_id: hit.verdict for hit in search.hits} == {
+        "plan.md": "not_yet_valid", **dict.fromkeys(beside, "unknown_term")}
+    assert search.upcoming is None, "a plan about another subject was offered"
+    assert retrieval.UPCOMING_RECORD_NOTE not in search.advice
+
+
+@pytest.mark.parametrize(
+    ("query", "check"),
+    [(ABOUT_AR25, "checked"), (ABOUT_QQ01, "disabled"), (ABOUT_QQ01, "unavailable")],
+    ids=["every-term-known", "gate-off", "check-unavailable"],
+)
+def test_a_plan_stays_listed_when_no_term_is_reported_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, query: str, check: str,
+) -> None:
+    """red_proofs.toml#search-upcoming-withholds-on-the-check-status"""
+    if check == "unavailable":
+        monkeypatch.setattr(LiteStore, "unknown_terms", None)
+    env = {"RECALL_UNKNOWN_TERM_GATE": "0"} if check == "disabled" else {}
+    search = _searched(tmp_path, {"plan.md": TRIP}, query, env)
+    assert (search.unknown_term_check, search.unknown_terms) == (check, [])
+    assert search.upcoming is not None, "a plan was withheld with no term reported unknown"
+    assert search.upcoming.candidates == ["plan.md"]
+    assert search.advice.endswith(retrieval.UPCOMING_RECORD_NOTE)
+
+
+@pytest.mark.parametrize(
+    "memos",
+    [{"past.md": {"valid_until": "2026-01-01"}}, {"past.md": {}, "now.md": {"supersedes": "past"}}],
+    ids=["expired", "superseded"],
+)
+def test_an_unknown_term_leaves_the_historical_candidates_listed(
+    tmp_path: Path, memos: dict[str, dict[str, str]],
+) -> None:
+    """red_proofs.toml#search-historical-withheld-for-an-unknown-term"""
+    search = _searched(tmp_path, memos, ABOUT_QQ01)
+    assert search.unknown_terms == ["QQ01"]
+    assert search.historical is not None, "an unknown term withheld the historical candidates"
+    assert search.historical.candidates == ["past.md"]
+
+
+@pytest.mark.parametrize(
+    ("text", "verdict"), [(ABOUT_AR25, "not_stated"), (ANOTHER_SUBJECT, "low_confidence")],
+    ids=["beside-an-ok-hit", "beside-a-low-confidence-hit"],
+)
+def test_a_judge_that_finds_no_answer_leaves_the_plan_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, verdict: str,
+) -> None:
+    """red_proofs.toml#search-upcoming-withheld-by-the-judge"""
+    transport = Mock(return_value='{"stated": false, "confidence": 95}')
+    monkeypatch.setattr(answerability, "openrouter_transport", lambda _key: transport)
+    search = _searched(tmp_path, {"plan.md": TRIP, "now.md": {}}, ABOUT_AR25, JUDGE_GATE, {"now.md": text})
+    transport.assert_called_once()
+    assert {hit.chunk_id: hit.verdict for hit in search.hits} == {"plan.md": "not_yet_valid", "now.md": verdict}
+    assert search.upcoming is not None, "the judge withheld a plan whose dates it never read"
+    assert search.upcoming.candidates == ["plan.md"]
 
 
 def test_an_irrelevant_memory_that_has_not_started_is_not_listed() -> None:
