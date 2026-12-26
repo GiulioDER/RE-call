@@ -16,10 +16,10 @@ import pytest
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
 from recall.memory_lifecycle import withdraw_memory
-from recall.security_policy import AccessContext
+from recall.security_policy import AccessContext, SourceSecurityPolicy
 from tests.test_erasure_by_file_name import (
-    ERASERS, NOTES_POLICY, SUPERSEDES, TOOLS, _ambiguous, _call_tool, _index, _nested, _prune, _refused, _state_door,
-    _values, _write,
+    ERASERS, NOTES_POLICY, SUPERSEDES, TOOLS, _ambiguous, _call_tool, _index, _nested, _prune, _refusal,
+    _refused, _rule, _state_door, _values, _write,
 )
 from tests.test_fact_redaction import CITY, Backend, backend as backend
 
@@ -128,3 +128,52 @@ def test_a_held_memo_is_not_erased_under_a_name_recorded_after_a_denied_one(
     assert _values(backend) == ["4512"], f"alice erased the fact of a memo recorded under a denied name: {answer}"
     _call_tool(backend, monkeypatch, tool, "owner", "notes/x.md")
     assert (_values(backend), _held(backend, str(memo))) == ([], ())
+
+
+def _policed_and_pruned_while_held(
+    backend: Backend, root: Path, folder: str, policy: SourceSecurityPolicy | None
+) -> str:
+    """`root`/`folder`/x.md, which states DOOR, indexed and pruned under `policy` while its declaration waits."""
+    indexed = {} if policy is None else {
+        "security_policy": policy,
+        "security_context": AccessContext("owner", backend.tenant, purpose="indexing"),
+    }
+    memo = root / folder / "x.md"
+    memo.parent.mkdir(parents=True)
+    memo.with_name("b-other.md").write_text("an unrelated memo\n", encoding="utf-8")
+    memo.write_text(f"{SUPERSEDES}door_code: 4512\n", encoding="utf-8")
+    _index_as_an_agent(backend, root, **indexed)
+    _state_door(backend, str(memo), cited=f"{folder}/x.md")
+    memo.unlink()
+    _index_as_an_agent(backend, root, **indexed)
+    assert _held(backend, str(memo)) == ("old.md",)
+    return str(memo)
+
+
+@TOOLS
+@pytest.mark.parametrize("earlier", [NOTES_POLICY, None], ids=["earlier-policy", "no-policy"])
+def test_a_held_memo_is_erased_under_a_policy_newer_than_its_prune(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, earlier: SourceSecurityPolicy | None
+) -> None:
+    """The memo is gone, so no index can verify it again: its allowed name decides
+    (`red_proofs.toml#held-memo-asked-for-a-reindex`)."""
+    held = _policed_and_pruned_while_held(backend, tmp_path / "b", "notes", earlier)
+    policy = SourceSecurityPolicy((*NOTES_POLICY.rules, _rule("extra", "owner")))
+
+    answer = _call_tool(backend, monkeypatch, tool, "alice", "notes/x.md", policy)
+
+    assert (_values(backend), _held(backend, held)) == ([], ()), answer
+
+
+@TOOLS
+def test_a_refusal_does_not_tell_the_denied_name_of_a_held_memo(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    """A rule allows alice the path, none allows the name (`red_proofs.toml#held-memo-asked-for-a-reindex`)."""
+    policy = SourceSecurityPolicy((*NOTES_POLICY.rules, _rule(str(tmp_path / "b"), "alice", "owner")))
+    held = _policed_and_pruned_while_held(backend, tmp_path / "b", "hr", policy)
+
+    answer = _call_tool(backend, monkeypatch, tool, "alice", held, policy)
+
+    assert answer == _refusal(held)
+    assert _values(backend) == ["4512"]

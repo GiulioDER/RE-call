@@ -13800,12 +13800,35 @@ tests = ["tests/test_reasoning_owner_decisions.py::test_validate_rebuilds_a_sche
 recorded = "2026-12-05"
 
 [[proof]]
+id = "held-memo-asked-for-a-reindex"
+label = "an erasure checks the rows of a pruned memo whose declaration waits as those of a stored one"
+target = "recall/memory_lifecycle.py"
+symbol = "authorize_erasure_sources"
+find = "        stored_subject_rows(target, to_delete) for target in"
+replace = "        target._erasure_subject_rows(to_delete) for target in"
+tests = [
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_erased_under_a_policy_newer_than_its_prune[lite-earlier-policy-recall_forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_erased_under_a_policy_newer_than_its_prune[lite-earlier-policy-recall_withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_erased_under_a_policy_newer_than_its_prune[lite-no-policy-recall_forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_erased_under_a_policy_newer_than_its_prune[lite-no-policy-recall_withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_erased_under_a_policy_newer_than_its_prune[pg-earlier-policy-recall_forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_erased_under_a_policy_newer_than_its_prune[pg-earlier-policy-recall_withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_erased_under_a_policy_newer_than_its_prune[pg-no-policy-recall_forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_erased_under_a_policy_newer_than_its_prune[pg-no-policy-recall_withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_a_refusal_does_not_tell_the_denied_name_of_a_held_memo[lite-recall_forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_refusal_does_not_tell_the_denied_name_of_a_held_memo[lite-recall_withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_a_refusal_does_not_tell_the_denied_name_of_a_held_memo[pg-recall_forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_refusal_does_not_tell_the_denied_name_of_a_held_memo[pg-recall_withdraw]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "held-memo-counted-as-stored"
 label = "a pruned memo whose declaration waits counts as stored in a withdrawal"
 target = "recall/fact_retraction.py"
 symbol = "add_memos_withdrawn_by_record"
-find = '''gone = declared - (stored - read_each(targets, ("pruned_sources_for_erasure",), sorted(declared)).keys())'''
-replace = "gone = declared - stored"
+find = '''for row in stored_subject_rows(target, sorted(declared))}'''
+replace = '''for row in target._erasure_subject_rows(sorted(declared))}'''
 tests = [
     "tests/test_erasure_of_held_memos.py::test_an_earlier_name_withdraws_what_a_held_memo_superseded[lite]",
     "tests/test_erasure_of_held_memos.py::test_an_earlier_name_withdraws_what_a_held_memo_superseded[pg]",
@@ -13851,8 +13874,8 @@ id = "held-memo-skips-the-recorded-names"
 label = "a pruned memo whose declaration waits is authorized by its last name alone"
 target = "recall/memory_lifecycle.py"
 symbol = "authorize_erasure_sources"
-find = " or source in held]"
-replace = "]"
+find = "        stored_subject_rows(target, to_delete) for target in"
+replace = "        target._erasure_subject_rows(to_delete) for target in"
 tests = [
     "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_not_erased_under_a_name_recorded_after_a_denied_one[lite-recall_forget]",
     "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_not_erased_under_a_name_recorded_after_a_denied_one[lite-recall_withdraw]",
@@ -34640,7 +34663,7 @@ id = "withdrawal-by-a-record-name-deletes-a-stored-memo"
 label = "a supersession record gives its name to a memo stored again under another"
 target = "recall/fact_retraction.py"
 symbol = "add_memos_withdrawn_by_record"
-find = 'gone = declared - (stored - read_each(targets, ("pruned_sources_for_erasure",), sorted(declared)).keys())'
+find = 'gone = declared - stored'
 replace = "gone = declared"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_supersession_record_does_not_lend_its_name_to_a_memo_stored_under_another[lite]",

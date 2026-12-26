@@ -444,6 +444,15 @@ def read_each(
     return found
 
 
+def stored_subject_rows(target: PgVectorStore, sources: list[str]) -> list[tuple[Any, ...]]:
+    """`target._erasure_subject_rows(sources)` of the memos it stores. That read also answers for a memo pruned
+    while its `supersedes:` waited for a person, which is gone: no index can verify it again, and its records
+    decide it."""
+    waiting = set(read_each([target], ("pruned_sources_for_erasure",), sources))
+    pruned = waiting - target.sources_for_identifiers(sorted(waiting)).keys() if waiting else waiting
+    return [row for row in target._erasure_subject_rows(sources) if row[0] not in pruned]
+
+
 def add_memos_awaiting_approval(
     targets: Sequence[PgVectorStore], requested: list[str], resolved: dict[str, list[str]],
 ) -> None:
@@ -468,8 +477,8 @@ def add_memos_withdrawn_by_record(
     recorded = read_each(targets, ("recorded_sources_for_identifiers",), known)
     declared = {source for sources in recorded.values() for source in sources}
     # Rows, not `sources_for_identifiers`: that also finds a forgotten memo a manifest still lists.
-    stored = {row[0] for target in targets if declared for row in target._erasure_subject_rows(sorted(declared))}
-    gone = declared - (stored - read_each(targets, ("pruned_sources_for_erasure",), sorted(declared)).keys())
+    stored = {row[0] for target in targets if declared for row in stored_subject_rows(target, sorted(declared))}
+    gone = declared - stored
     for name in requested:
         memos = {*resolved.get(name, ()), *recorded.get(name, ()), *had.get(name, ())}
         # A name that is itself the memo's source names no other memo.

@@ -19,7 +19,7 @@ from recall.current_state import MAX_CURRENT_STATE_RECORDS, project_current_stat
 from recall.errors import RecallError
 from recall.fact_retraction import (
     FactErasure, add_memos_awaiting_approval, add_memos_withdrawn_by_record, fact_ledger_for,
-    forgotten_under_allowed_names, prepare_fact_erasure, read_each, recorded_names,
+    forgotten_under_allowed_names, prepare_fact_erasure, read_each, recorded_names, stored_subject_rows,
 )
 from recall.lineage import canonical_sha256
 from recall.observability import get_logger
@@ -530,7 +530,7 @@ def _denied_by_a_recorded_name(
     it to a prune must not lift that denial. A source that is its own recorded name denies nothing
     here: it refuses a path no rule allows (`denied_erasure_requests`), never a file name."""
     targets = [target for target in (store, shadow_store) if target is not None]
-    held = {row[0] for target in targets if sources for row in target._erasure_subject_rows(sources)}
+    held = {row[0] for target in targets if sources for row in stored_subject_rows(target, sources)}
     return [
         source for source, known_as in recorded_names(targets, [name for name in sources if name not in held]).items()
         if any(not security_policy.decide(name, security_context).allowed for name in known_as - {source})
@@ -586,7 +586,7 @@ def denied_erasure_requests(
     for target in (store, shadow_store):
         if target is None:
             continue
-        rows = target._erasure_subject_rows(unmatched)
+        rows = stored_subject_rows(target, unmatched)
         stored = {source for source, _file, _digest in rows}
         for source in stored - _verified_sources(rows, security_policy):
             # A row this policy did not verify can carry a `file` its document chose, so only its
@@ -632,12 +632,11 @@ def authorize_erasure_sources(
     to_delete = sorted({source for sources in resolved.values() for source in sources})
     subjects: dict[str, set[str]] = {}
     rows_by_target = [
-        target._erasure_subject_rows(to_delete) for target in (store, shadow_store)
+        stored_subject_rows(target, to_delete) for target in (store, shadow_store)
         if target is not None and to_delete
     ]
     on_rows = erasure_subjects([(source, file) for rows in rows_by_target for source, file, _digest in rows])
-    held = read_each([store, shadow_store], ("pruned_sources_for_erasure",), to_delete)
-    gone = [source for source in to_delete if source not in on_rows or source in held]
+    gone = [source for source in to_delete if source not in on_rows]
     for target in (store, shadow_store):
         if target is None:
             continue
