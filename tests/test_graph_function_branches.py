@@ -106,6 +106,29 @@ def test_a_queued_claim_naming_a_missing_memo_draws_nothing(tmp_path: Path, monk
     assert (built["edges"], built["counts"]["pending"], built["notes"]) == ([], 0, ["n"])
 
 
+def test_a_reference_to_a_memo_that_cannot_be_read_draws_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#graph-branches-reference-to-unreadable-memo"""
+    _write(tmp_path, "new.md", "---\nsupersedes: old.md\n---\n# New\n[[named]] [there](linked.md) [[open]]\n")
+    _write(tmp_path, "open.md", "# Open\n")
+    locked = {"old.md", "named.md", "linked.md"}
+    for name in locked:
+        _write(tmp_path, name, "# Locked\n")
+    read_text = Path.read_text
+
+    def read(path: Path, *args: Any, **kwargs: Any) -> str:
+        if path.name in locked:
+            raise PermissionError(13, "Permission denied", str(path))
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    try:
+        built = graph.build_graph(tmp_path, today=TODAY, include_queue=False, lint=False)
+    except KeyError as exc:
+        raise AssertionError(f"a reference to a memo that cannot be read broke the graph: {exc!r}") from exc
+    assert [node["id"] for node in built["nodes"]] == ["new.md", "open.md"]
+    assert built["edges"] == [{"source": "new.md", "target": "open.md", "kind": "link"}]
+
+
 def test_a_queued_claim_against_a_superseded_memo_keeps_it_superseded(tmp_path: Path) -> None:
     """red_proofs.toml#graph-branches-queued-claim-superseded"""
     _write(tmp_path, "old.md", "# Old\nThe release is still being prepared for PyPI.\n")
