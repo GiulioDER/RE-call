@@ -144,8 +144,10 @@ def credential_value(run: str) -> str:
 _EMPTY_ASSIGNMENT = (
     r"[ \t]*+" + _CREDENTIAL_NAME + r"[\"']?[ \t]*+[:=](?!\s*+[^\s,;]|" + _LEADING_DELIMITER + r")"
 )
+#: A credential name where a word starts, after one or two leading underscores too.
+_NAME_AT_WORD = r"(?:\b|(?<=\b_)|(?<=\b__))" + _CREDENTIAL_NAME_START
 _SECRET_PATTERN = (
-    r"(?i)(?:(?:\b|(?<=\b_)|(?<=\b__))" + _CREDENTIAL_NAME_START + r"[\"']?\s*[:=](?:" + _EMPTY_ASSIGNMENT
+    r"(?i)(?:" + _NAME_AT_WORD + r"[\"']?\s*[:=](?:" + _EMPTY_ASSIGNMENT
     + r"|(?:" + _LEADING_DELIMITER + r"|\s*)"
     # A value that STARTS with a quote is a run of closed quoted segments and ordinary
     # characters (`TOKEN="abc"'def'` is abcdef to a shell). Any other value is the old unquoted
@@ -309,8 +311,45 @@ def _without_label_marks(text: str) -> str:
     return _MARKED_LABEL.sub(blank, text)
 
 
+#: A sign other than `:` or `=` between a credential name and its value, or a YAML block mark after
+#: the `:`. An arrow or a comparison is also prose and code about a name, so its value must be quoted
+#: or token shaped.
+_OTHER_SEPARATOR = re.compile(
+    r"(?i)" + _NAME_AT_WORD + r"[\"'`]?[ \t]*(?P<sign>[:?+]=|\uff1a|\uff1d|:[ \t]*[|>][+-]?[0-9]?[+-]?[ \t]*(?=\r?\n)"
+    r"|(?:=>|={2,3}|->|<-|\u2192)(?=" + _CODE_LABEL_VALUE.pattern + r"))"
+)
+#: Every sign `_OTHER_SEPARATOR` reads: text without one skips the slower search for a name before it.
+_OTHER_SIGN = re.compile(r"[:?+=]=|=>|->|<-|[\u2192\uff1a\uff1d]|:[ \t]*[|>]")
+#: A command flag and the blank, or the comma of an argument list, before its value, which may stand
+#: on the next line of the command. Not a value: the next flag, a placeholder, a shell variable
+#: (single quotes make it a value), the `id=` of a Docker secret mount, or a word that goes on a
+#: sentence.
+_FLAG = re.compile(
+    r"(?i)(?<![\w-])--?(?:[a-z0-9]{1,32}-){0,6}" + _CREDENTIAL_NAME_START
+    + r"(?:[\"'][ \t]*(?P<comma>,)(?=\s*[\"'][^\s\"'-])|(?P<blank>(?:[ \t]|\\\r?\n)*[ \t])"
+    r"(?![ \t]|[-\[{(|&>)\]\\]|[\"']?<|\"?\$[a-z_{(]|id="
+    r"|(?:is|are|and|or|to|for|in|on|with|from|if|when|must|should|can|may|options?|flags?|arguments?"
+    r"|parameters?)(?:[,.;:)]?(?:\s|\Z)))(?=\S))"
+)
+
+
+def _with_plain_separators(text: str) -> str:
+    """`text` with what separates a credential name from its value written `=`, offsets unchanged."""
+
+    def plain(match: re.Match[str]) -> str:
+        assert match.lastgroup is not None  # every alternative names its separator
+        start, end = (at - match.start() for at in match.span(match.lastgroup))
+        found = match.group()
+        return found[:start] + "=".rjust(end - start) + found[end:]
+
+    if _OTHER_SIGN.search(text):
+        text = _OTHER_SEPARATOR.sub(plain, text)
+    return _FLAG.sub(plain, text)
+
+
 def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
-    for reading in {text, _without_label_marks(text)}:
+    plain = _without_label_marks(text)
+    for reading in {text, plain, _with_plain_separators(plain)}:
         yield from (match.span() for match in _SECRET_ASSIGNMENT.finditer(reading))
         yield from _authorization_spans(reading)
     yield from _userinfo_spans(text)
@@ -360,7 +399,8 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: 4: the secret rule reads a label through the Markdown or HTML marks around it.
 #: 5: the secret rule reads camelCase, numbered and further credential names.
 #: 6: the secret rule reads bare tokens and private keys, and the phone rule leaves them whole.
-_REDACTION_RULES_VERSION = 6
+#: 7: the secret rule reads separators other than `:` and `=`, and command flags.
+_REDACTION_RULES_VERSION = 7
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.
