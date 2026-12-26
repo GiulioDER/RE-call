@@ -72,7 +72,6 @@ from benchd_harness.adapters.base import BaseAdapter  # type: ignore[import-not-
 
 TENANT = "benchd-bench"
 
-#: The arms that search HybridRetriever directly; every other arm goes through `research_search`.
 RETRIEVER_ARMS = ("splade", "both", "none")
 
 SYNTH_PROMPT = """You are the retrieval layer of a memory system. Below are memory excerpts \

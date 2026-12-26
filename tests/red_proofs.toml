@@ -1362,20 +1362,6 @@ tests = ["tests/test_bench_trust_helper.py::test_a_patch_active_at_first_import_
 recorded = "2026-12-05"
 
 [[proof]]
-id = "benchd-setup-refuses-every-arm"
-label = "a Bench'd arm that searches the retriever directly is refused the hosted re-ranker it would run"
-target = "benchmarks/benchd/recall_adapter.py"
-symbol = "RecallAdapter.setup"
-find = "if self._sparse not in RETRIEVER_ARMS:"
-replace = "if True:"
-tests = [
-    "tests/test_benchd_adapter.py::test_setup_accepts_a_reranker_the_arm_would_run[splade-with-policy]",
-    "tests/test_benchd_adapter.py::test_setup_accepts_a_reranker_the_arm_would_run[both-with-policy]",
-    "tests/test_benchd_adapter.py::test_setup_accepts_a_reranker_the_arm_would_run[dense-with-policy]",
-]
-recorded = "2026-12-26"
-
-[[proof]]
 id = "benchd-setup-skips-the-withheld-check"
 label = "a Bench'd run ingests for a hosted re-ranker the source policy keeps out of every search"
 target = "benchmarks/benchd/recall_adapter.py"

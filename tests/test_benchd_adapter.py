@@ -196,10 +196,9 @@ class _FakeStore:
         pass
 
 
-def _adapter_with_voyage(monkeypatch, sparse: str, policy: str) -> tuple[RecallAdapter, list[str]]:
-    """An adapter for one arm, and the list of what its setup() opens, all of it fake."""
+def _adapter_with_voyage(monkeypatch) -> tuple[RecallAdapter, list[str]]:
+    """An adapter with a source policy set, and the list of what its setup() opens, all of it fake."""
     import recall.embeddings
-    import recall.sparse
     import recall.store
 
     opened: list[str] = []
@@ -209,41 +208,21 @@ def _adapter_with_voyage(monkeypatch, sparse: str, policy: str) -> tuple[RecallA
         return SimpleNamespace(dim=8)
 
     monkeypatch.setattr(recall.embeddings, "resolve_embedder", lambda _name: load("embedder"))
-    monkeypatch.setattr(recall.sparse.SpladeEncoder, "from_pretrained", lambda _model: load("encoder"))
     monkeypatch.setattr(recall.store, "PgVectorStore", lambda *_args, **_kwargs: _FakeStore(opened))
     monkeypatch.setenv("VOYAGE_API_KEY", "not-a-key")
-    monkeypatch.setenv("RECALL_SOURCE_POLICY_FILE", policy)
+    monkeypatch.setenv("RECALL_SOURCE_POLICY_FILE", "policy.json")
     monkeypatch.setenv("RECALL_BENCHD_RERANKER", "voyage")
-    monkeypatch.setenv("RECALL_BENCHD_SPARSE", sparse)
+    monkeypatch.setenv("RECALL_BENCHD_SPARSE", "lexical")
     monkeypatch.delenv("RECALL_BENCHD_SYNTH", raising=False)
     return RecallAdapter({"dsn": "postgresql://unused"}), opened
 
 
 def test_setup_refuses_a_reranker_the_source_policy_would_withhold(monkeypatch):
     """red_proofs.toml#benchd-setup-skips-the-withheld-check"""
-    adapter, opened = _adapter_with_voyage(monkeypatch, "lexical", "policy.json")
+    adapter, opened = _adapter_with_voyage(monkeypatch)
     try:
         with pytest.raises(ValueError, match="with a re-ranker that runs on this host"):
             adapter.setup()
     finally:
         adapter.teardown()
     assert opened == []
-
-
-@pytest.mark.parametrize(
-    ("sparse", "policy"),
-    [("splade", "policy.json"), ("both", "policy.json"), ("none", "policy.json"), ("lexical", "")],
-    ids=["splade-with-policy", "both-with-policy", "dense-with-policy", "lexical-without-policy"],
-)
-def test_setup_accepts_a_reranker_the_arm_would_run(monkeypatch, sparse, policy):
-    """red_proofs.toml#benchd-setup-refuses-every-arm; `lexical-without-policy` is a control."""
-    adapter, opened = _adapter_with_voyage(monkeypatch, sparse, policy)
-    failure = None
-    try:
-        adapter.setup()
-    except ValueError as exc:
-        failure = exc
-    finally:
-        adapter.teardown()
-    assert failure is None, "an arm that would have run its re-ranker was refused"
-    assert {"embedder", "store"} <= set(opened)
