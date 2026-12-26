@@ -112,7 +112,6 @@ async def _record_mutation_result(
                         tenant,
                         idempotency_key,
                         result,
-                        operation=idempotency_operation,
                         request_fingerprint=idempotency_fingerprint,
                     )
                 except Exception:  # BROAD-CATCH: fail-open, the durable failure below is reported
@@ -129,7 +128,6 @@ async def _record_mutation_result(
                 tenant,
                 idempotency_key,
                 result,
-                operation=idempotency_operation,
                 request_fingerprint=idempotency_fingerprint,
             )
         except Exception:  # BROAD-CATCH: fail-open, the durable receipt replays a retry

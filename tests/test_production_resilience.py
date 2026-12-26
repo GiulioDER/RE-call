@@ -22,6 +22,7 @@ from recall.ops.secrets import AwsSecretsManagerProvider
 from recall.errors import IdempotencyConflict
 from recall_mcp.server import _durable_replay, _mutation_fingerprint, _record_mutation_result
 from recall_mcp.limits import (
+    IdempotencyReplay,
     IdempotencyResultMissing,
     Rate,
     RateLimited,
@@ -348,38 +349,55 @@ def test_durable_replay_moves_synchronous_receipt_reads_off_the_event_loop() -> 
 
 
 def test_redis_replay_rejects_a_different_request_fingerprint() -> None:
+    """A result stored for one request is never replayed to another that reuses its key.
+
+    The reservation is gone here, so the fingerprint inside the stored result is the only check.
+
+    red_proofs.toml#redis-replay-ignores-the-stored-fingerprint
+    """
     class Redis:
         def __init__(self) -> None:
-            self.value: str | None = None
+            self.values: dict[str, str] = {}
 
-        async def set(self, _key: str, value: str, *, px: int) -> None:
-            self.value = value
+        async def script_load(self, _script: str) -> str:
+            return "sha"
 
-        async def get(self, _key: str) -> str | None:
-            return self.value
+        async def evalsha(self, _sha: str, _keys: int, *_args: object) -> list[int]:
+            return [0, 0, 2]
 
-    redis = Redis()
+        async def set(self, key: str, value: str, *, px: int) -> None:
+            self.values[key] = value
+
+        async def mget(self, keys: list[str]) -> list[str | None]:
+            return [self.values.get(key) for key in keys]
+
     limiter = RedisRateLimiter(
-        "redis://unused", {"write": Rate(2, 1)}, redis_client=redis
+        "redis://unused", {"write": Rate(2, 1)}, redis_client=Redis()
     )
     asyncio.run(
         limiter.store_idempotency_result(
-            "tenant",
-            "key",
-            "result",
-            operation="recall_index",
-            request_fingerprint="fingerprint-a",
+            "tenant", "key", "result", request_fingerprint="fingerprint-a"
         )
     )
-    with pytest.raises(IdempotencyConflict):
-        asyncio.run(
-            limiter.get_idempotency_result(
-                "tenant",
-                "key",
-                operation="recall_index",
-                request_fingerprint="fingerprint-b",
+
+    def replay(fingerprint: str) -> object:
+        try:
+            asyncio.run(
+                limiter.check(
+                    "tenant",
+                    "write",
+                    idempotency_key="key",
+                    idempotency_operation="recall_index",
+                    idempotency_fingerprint=fingerprint,
+                )
             )
-        )
+        except (IdempotencyConflict, IdempotencyReplay) as outcome:
+            return outcome
+        return None
+
+    same = replay("fingerprint-a")
+    assert isinstance(same, IdempotencyReplay) and same.result == "result"
+    assert isinstance(replay("fingerprint-b"), IdempotencyConflict)
 
 
 def test_redis_limiter_rejects_nonfinite_configuration() -> None:
