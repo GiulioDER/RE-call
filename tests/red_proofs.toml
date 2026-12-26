@@ -160,23 +160,34 @@ tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_measured_coverage_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "answer-key-needs-https"
+label = "the answer provider sends its key over plain http"
+target = "recall/answer_provider.py"
+symbol = "_resolve_endpoint"
+find = "    if api_key:\n        check_key_transport("
+replace = "    if False:\n        check_key_transport("
+tests = ["tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://gateway.example/v1-openai]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://gateway.example/v1-openrouter]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://192.168.1.20/v1-openai]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://192.168.1.20/v1-openrouter]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://localhost.example/v1-openai]", "tests/test_answer_key_transport.py::test_an_answer_key_is_not_sent_over_plain_http[http://localhost.example/v1-openrouter]", "tests/test_answer_key_transport.py::test_a_proof_key_is_not_sent_over_plain_http"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
 id = "answer-legacy-address-needs-https"
 label = "the legacy key goes to its own address over plain http"
 target = "recall/answer_provider.py"
 symbol = "_resolve_endpoint"
-find = "        if not host_is_local(server[1]):"
-replace = "        if False:"
+find = "    if api_key:\n        check_key_transport("
+replace = "    if False:\n        check_key_transport("
 tests = ["tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://gateway.example/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://192.168.1.20/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://localhost.example/v1]"]
 expect = "did-not-raise"
-recorded = "2026-12-26"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "answer-legacy-address-stays-local"
 label = "the legacy address on this machine is refused over plain http"
-target = "recall/answer_provider.py"
-symbol = "_resolve_endpoint"
-find = "        if not host_is_local(server[1]):"
-replace = "        if True:"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "    if parsed.scheme == \"https\" or host_is_local(host):"
+replace = "    if parsed.scheme == \"https\":"
 tests = ["tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[localhost]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv4]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv6]"]
 recorded = "2026-12-26"
 
@@ -199,6 +210,16 @@ find = "if legacy_url and server != _server(\"RECALL_REASONING_BASE_URL\", legac
 replace = "if False:"
 tests = ["tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings0]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings1]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings2]", "tests/test_answer_provider.py::test_the_legacy_key_is_refused_for_another_server[settings3]", "tests/test_proof_provider.py::test_the_legacy_key_is_not_sent_to_the_proof_default"]
 expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "answer-legacy-keyless-server-stays-allowed"
+label = "a legacy server on the local network that needs no key is refused over plain http"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "    if api_key != LOCAL_API_KEY:"
+replace = "    if True:"
+tests = ["tests/test_answer_provider.py::test_a_legacy_server_without_a_key_may_be_on_the_local_network"]
 recorded = "2026-12-25"
 
 [[proof]]
@@ -2306,6 +2327,16 @@ tests = [
 recorded = "2026-12-08"
 
 [[proof]]
+id = "citations-git-calls-overlap"
+label = "one worker, so each git call waits for the one before it"
+target = "scripts/check_doc_citations.py"
+symbol = "GIT_WORKERS"
+find = "GIT_WORKERS = 8"
+replace = "GIT_WORKERS = 1"
+tests = ["tests/test_doc_citations.py::test_the_git_calls_overlap_and_the_findings_keep_document_order"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "classify-any-failure-matches"
 label = "a failure of another type counts as the expected one"
 target = "scripts/red_proof/classify.py"
@@ -3485,6 +3516,26 @@ tests = ["tests/test_context_modes.py::test_heading_events_are_visited_once_as_c
 recorded = "2026-12-12"
 
 [[proof]]
+id = "contract-check-advisory-is-reported"
+label = "a ratchet rise fails scripts/check, so a rise the owner approved can never pass it"
+target = "scripts/contract_check.py"
+symbol = "failures"
+find = '''print("\n".join(f"note: {name}: {line}" for line in lines))'''
+replace = '''found += lines'''
+tests = ["tests/test_contract_commands.py::test_an_advisory_check_prints_a_note_and_does_not_fail"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "contract-check-covers-ci-scripts"
+label = "the citation check CI runs is missing from the local command"
+target = "scripts/contract_check.py"
+symbol = "INDEPENDENT"
+find = '''(["scripts/check_doc_citations.py"],'''
+replace = '''(["scripts/check_docs.py"],'''
+tests = ["tests/test_contract_commands.py::test_every_check_script_ci_runs_is_in_the_local_command"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "contract-check-decodes-child-output"
 label = "the checker inherits the Windows stream encoding from the caller"
 target = "scripts/contract_check.py"
@@ -3493,6 +3544,19 @@ find = "env={**os.environ, \"PYTHONIOENCODING\": \"utf-8\"},"
 replace = "env=os.environ,"
 tests = ["tests/test_contract_commands.py::test_check_preserves_non_ascii_diagnostics"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-check-names-a-missing-tool"
+label = "a check whose tool is not installed is run anyway and reported as a failure"
+target = "scripts/contract_check.py"
+symbol = "failures"
+find = '''INDEPENDENT.items() if name not in skipped}'''
+replace = '''INDEPENDENT.items()}'''
+tests = [
+    "tests/test_contract_commands.py::test_a_check_whose_tool_is_missing_is_named_and_the_others_still_run",
+    "tests/test_contract_commands.py::test_a_shallow_clone_leaves_the_citations_to_ci",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "contract-check-names-each-fix"
@@ -3523,6 +3587,26 @@ find = "pages = {name: _start(args, root) for name, args in PAGES.items() if nam
 replace = "pages = {name: _start([*args, \"--check\"], root) for name, args in PAGES.items() if name not in skipped}"
 tests = ["tests/test_contract_commands.py::test_check_rewrites_the_page_and_passes_a_clean_tree"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-check-runs-ci-tool-commands"
+label = "a tool gate runs with other arguments than CI's, so a push it passes can still fail there"
+target = "scripts/contract_check.py"
+symbol = "INDEPENDENT"
+find = '''"--min-confidence", "80", "--sort-by-size"'''
+replace = '''"--min-confidence", "100", "--sort-by-size"'''
+tests = ["tests/test_contract_commands.py::test_every_tool_ci_runs_is_run_the_same_way_locally"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "contract-check-shallow-clone"
+label = "a shallow clone is not noticed, so the citation check fails there"
+target = "scripts/contract_check.py"
+symbol = "unrunnable"
+find = '''shallow.stdout.strip() == "true"'''
+replace = '''shallow.stdout.strip() == "never"'''
+tests = ["tests/test_contract_commands.py::test_a_shallow_clone_leaves_the_citations_to_ci"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "contract-new-abandoned-lock"
@@ -5947,6 +6031,17 @@ tests = [
     "tests/test_graph_first_service.py::test_graph_first_drops_a_candidate_judged_under_another_trust_state",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "expansion-key-needs-https"
+label = "query expansion sends its key over plain http"
+target = "recall/reasoning_expansion.py"
+symbol = "resolve_expansion_provider"
+find = "    check_key_transport(base_url_name, base_url, api_key=key)\n"
+replace = ""
+tests = ["tests/test_answer_key_transport.py::test_an_expansion_key_is_not_sent_over_plain_http"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "explicit-falsey-retriever"
@@ -14268,6 +14363,50 @@ tests = ["tests/test_fact_value_spellings.py::test_the_receipt_of_a_key_written_
 recorded = "2026-12-19"
 
 [[proof]]
+id = "keyless-http-reaches-every-private-range"
+label = "a server without a key in any private, link local or Tailscale address range is refused over plain http"
+target = "recall/model_http.py"
+symbol = "_LOCAL_NETWORKS"
+find = "\"10.0.0.0/8\", \"172.16.0.0/12\", \"192.168.0.0/16\", \"169.254.0.0/16\", \"100.64.0.0/10\",\n        \"fc00::/7\", \"fe80::/10\","
+replace = ""
+tests = ["tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://10.0.0.5:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://172.16.0.5:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://169.254.1.5:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://192.168.1.20:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://100.64.0.0:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://[fd00:0:0:0:0:0:0:1]:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://[fe80:0:0:0:0:0:0:1]:8000/v1-unused-local-key]"]
+expect = "assertion"
+recorded = "2026-12-26"
+
+[[proof]]
+id = "keyless-http-reaches-lan-and-home-arpa-names"
+label = "a server without a key named under .lan or .home.arpa is refused over plain http"
+target = "recall/model_http.py"
+symbol = "_LOCAL_NAME"
+find = "(local|lan|home\\.arpa|ts\\.net)"
+replace = "(local|ts\\.net)"
+tests = ["tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://box.lan:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://box.home.arpa:8000/v1-unused-local-key]"]
+expect = "assertion"
+recorded = "2026-12-26"
+
+[[proof]]
+id = "keyless-http-refusal-says-not-recognized"
+label = "the refusal of a keyless plain http URL says a local host in an unrecognized spelling is not on the local network"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "its host is not recognized as this machine or a "
+replace = "its host is not on the local network, not a "
+tests = ["tests/test_answer_key_transport.py::test_a_refused_local_spelling_is_called_not_recognized[http://localhost./v1]", "tests/test_answer_key_transport.py::test_a_refused_local_spelling_is_called_not_recognized[http://box.local./v1]", "tests/test_answer_key_transport.py::test_a_refused_local_spelling_is_called_not_recognized[http://[0:0:0:0:0:ffff:192.168.1.5]/v1]"]
+expect = "assertion"
+recorded = "2026-12-26"
+
+[[proof]]
+id = "keyless-http-stays-on-the-local-network"
+label = "a request without a key goes over plain http to a public host"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "    if not local:"
+replace = "    if False:"
+tests = ["tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://gateway.example/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://203.0.113.7/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://134744072/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://0x08080808/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://[2001:db8:0:0:0:0:0:1]/v1]", "tests/test_answer_key_transport.py::test_a_server_without_a_key_needs_https_outside_the_local_network[http://lan.example/v1]"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
 id = "knowledge-failure-auth-header-grammar"
 label = "the knowledge failure redactor reads authorization headers with a scheme list of its own instead of the security policy's grammar, so a Token, ApiKey or Digest credential, or one after a scheme written with a colon, survives"
 target = "recall_hooks/knowledge_failure.py"
@@ -14344,6 +14483,71 @@ tests = [
 ]
 db = true
 recorded = "2026-12-09"
+
+[[proof]]
+id = "langchain-retriever-admits-another-tenant"
+label = "the LangChain retriever answers a caller of another tenant"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = "access_context=access_context and AccessContext(access_context.principal, store.tenant),"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_for_a_caller_of_another_tenant_is_refused[langchain]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "langchain-retriever-drops-the-caller"
+label = "the LangChain retriever applies the policy for another principal than its caller"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = 'access_context=access_context and AccessContext("cli", access_context.tenant),'
+tests = ["tests/test_integrations_source_policy.py::test_the_principal_a_rule_names_still_reads_the_source[langchain]"]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "langchain-retriever-ignores-source-policy"
+label = "the LangChain retriever returns a source its policy denies"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_denied_source_reaches_neither_results_nor_evidence[langchain]",
+]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "langchain-retriever-reads-the-environment-policy"
+label = "the LangChain retriever applies the policy file the environment names"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = 'security_policy=security_policy or __import__("recall.security_policy", fromlist=["_"]).load_source_policy(),'
+tests = [
+    "tests/test_integrations_source_policy.py::test_the_policy_file_the_environment_names_is_not_applied[langchain]",
+]
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "langchain-retriever-skips-the-policy-without-a-caller"
+label = "the LangChain retriever searches every source when its policy has no caller"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=security_policy if access_context else None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_under_a_policy_needs_a_caller[langchain]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
 
 [[proof]]
 id = "ledger-valid-sees-the-anchor-count"
@@ -16354,6 +16558,71 @@ find = "with self._outbox_session(tenant) as conn:\n            self._require_no
 replace = "with self._connect() as conn:\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
 tests = ["tests/test_enterprise_control_plane.py::test_live_index_writes_hold_the_tenant_outbox_lock"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "llamaindex-retriever-admits-another-tenant"
+label = "the LlamaIndex retriever answers a caller of another tenant"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = "access_context=access_context and AccessContext(access_context.principal, store.tenant),"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_for_a_caller_of_another_tenant_is_refused[llamaindex]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-drops-the-caller"
+label = "the LlamaIndex retriever applies the policy for another principal than its caller"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = 'access_context=access_context and AccessContext("cli", access_context.tenant),'
+tests = ["tests/test_integrations_source_policy.py::test_the_principal_a_rule_names_still_reads_the_source[llamaindex]"]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-ignores-source-policy"
+label = "the LlamaIndex retriever returns a source its policy denies"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_denied_source_reaches_neither_results_nor_evidence[llamaindex]",
+]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-reads-the-environment-policy"
+label = "the LlamaIndex retriever applies the policy file the environment names"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = 'security_policy=security_policy or __import__("recall.security_policy", fromlist=["_"]).load_source_policy(),'
+tests = [
+    "tests/test_integrations_source_policy.py::test_the_policy_file_the_environment_names_is_not_applied[llamaindex]",
+]
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-skips-the-policy-without-a-caller"
+label = "the LlamaIndex retriever searches every source when its policy has no caller"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=security_policy if access_context else None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_under_a_policy_needs_a_caller[llamaindex]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
 
 [[proof]]
 id = "locomo-run-coherence-check"
@@ -20631,6 +20900,16 @@ tests = [
     "tests/test_ratchet_rise.py::test_the_command_fails_on_a_rise_passes_when_approved_and_passes_a_fall",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "ratchet-rise-uses-the-merge-base"
+label = "a branch behind master is compared with master itself, not with where it left it"
+target = "scripts/check_ratchet_rise.py"
+symbol = "_merge_base"
+find = '''"merge-base", "HEAD", revision]'''
+replace = '''"rev-parse", revision]'''
+tests = ["tests/test_ratchet_rise.py::test_a_baseline_lowered_on_master_is_no_rise_on_a_branch_that_is_behind"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "readiness-facts-splits-into-two-units"
@@ -25164,6 +25443,16 @@ tests = ["tests/test_red_proof_rows.py::test_rows_out_of_id_order_are_refused"]
 recorded = "2026-12-04"
 
 [[proof]]
+id = "rows-parse-each-source-once"
+label = "the parsed source is not kept, so each row parses its files again"
+target = "scripts/red_proof/rows.py"
+symbol = "_tree"
+find = "@lru_cache(maxsize=None)"
+replace = "@lru_cache(maxsize=0)"
+tests = ["tests/test_red_proof_rows.py::test_a_source_shared_by_two_rows_is_parsed_once"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "rows-unparsable-target-reported-valid"
 label = "a target that cannot be decoded or parsed is reported as valid"
 target = "scripts/red_proof/rows.py"
@@ -27000,6 +27289,18 @@ tests = ["tests/test_schema_migrations.py::test_serving_grants_name_the_table_as
 recorded = "2026-12-11"
 
 [[proof]]
+id = "setup-applies-the-https-rule"
+label = "setup probes and verifies a base URL the reasoning arm refuses"
+target = "recall/setup.py"
+symbol = "_reasoning_failure"
+find = "        check_key_transport(\"RECALL_REASONING_EXPANSION_BASE_URL\", base_url, api_key=api_key)"
+replace = "        pass"
+tests = [
+    "tests/test_setup.py::test_a_url_the_reasoning_arm_refuses_is_not_probed",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "setup-enables-reasoning-without-its-sdk"
 label = "setup enables local reasoning without the required SDK"
 target = "recall/setup.py"
@@ -27096,6 +27397,18 @@ tests = [
     "tests/test_setup.py::test_setup_ms_marco_choice_pins_its_model",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-names-a-missing-scheme"
+label = "setup says a base URL typed without its scheme must use https"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "    if parsed.scheme not in {\"http\", \"https\"} or not parsed.netloc:"
+replace = "    if False:"
+tests = [
+    "tests/test_setup.py::test_a_url_without_its_scheme_is_named_as_such",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "setup-probe-renders-provider-error-text"
@@ -29501,6 +29814,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "tailscale-names-are-local"
+label = "a server without a key named by its full Tailscale name is refused over plain http"
+target = "recall/model_http.py"
+symbol = "_LOCAL_NAME"
+find = "(local|lan|home\\.arpa|ts\\.net)"
+replace = "(local|lan|home\\.arpa)"
+tests = ["tests/test_answer_key_transport.py::test_a_full_tailscale_name_is_local_only_without_a_key"]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "task-decisions-blank-task-sent"
 label = "a blank task is sent to the model"
 target = "recall/task_decisions.py"
@@ -30461,6 +30784,18 @@ tests = ["tests/test_trust_rescue_parent_loading.py::test_a_store_without_parent
 recorded = "2026-12-10"
 
 [[proof]]
+id = "trusted-search-caller-without-policy-is-scoped"
+label = "a caller given without a policy counts as a scope, so atomic rescue and the graph step are off"
+target = "recall/trust.py"
+symbol = "_run_trusted_stages"
+find = "        security_policy is None,"
+replace = "        security_policy is None and access_context is None,"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_context_without_a_policy_changes_nothing",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "trusted-search-degradation-keeps-verdicts"
 label = "development degradation without a calibration keeps the verdicts the uncalibrated floor produced"
 target = "recall/trust.py"
@@ -30518,6 +30853,31 @@ tests = [
     "tests/test_trusted_search_stages.py::test_a_transform_that_fills_an_empty_pool_reads_the_edges_after_it",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "trusted-search-policy-keeps-structural-expansion"
+label = "a policy request keeps the structural expansion its caller enabled"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = "structural_expansion = None"
+replace = "structural_expansion = structural_expansion"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_security_policy_scopes_retrieval_and_withholds_successors",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "trusted-search-policy-scope-reported-empty"
+label = "a policy request's scope is reported as empty, so atomic rescue and the graph step run on it"
+target = "recall/trust.py"
+symbol = "_search_shape"
+find = "    return search_kwargs, source_only_scope and effective.source is None and unconstrained"
+replace = "    return search_kwargs, effective.source is None"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_policy_keeps_both_steps_off",
+    "tests/test_trusted_search_stages.py::test_a_security_policy_scopes_retrieval_and_withholds_successors",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "trusted-search-stemmer-drift-is-not-lineage"

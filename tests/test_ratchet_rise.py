@@ -70,3 +70,34 @@ def test_the_command_fails_on_a_rise_passes_when_approved_and_passes_a_fall(
     monkeypatch.setattr("sys.argv", ["check_ratchet_rise.py", "--base", "HEAD"])
     assert check.main() == 0
     assert capsys.readouterr().out == ""
+
+
+def test_a_baseline_lowered_on_master_is_no_rise_on_a_branch_that_is_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Against master itself, a branch behind it seems to raise every count master has lowered.
+    red_proofs.toml#ratchet-rise-uses-the-merge-base"""
+    _git(tmp_path, "init", "-q", "-b", "master")
+    _git(tmp_path, "config", "user.email", "t@example.invalid")
+    _git(tmp_path, "config", "user.name", "t")
+    _git(tmp_path, "config", "commit.gpgsign", "false")
+    (tmp_path / "scripts").mkdir()
+    _write(tmp_path, {}, {"m.py::f": 120})
+    _git(tmp_path, "add", "scripts")
+    _git(tmp_path, "commit", "-q", "-m", "base")
+    _git(tmp_path, "branch", "behind")
+    _write(tmp_path, {}, {"m.py::f": 110})
+    _git(tmp_path, "commit", "-q", "-a", "-m", "lower")
+    _git(tmp_path, "checkout", "-q", "behind")
+    monkeypatch.setattr(check, "ROOT", tmp_path)
+
+    monkeypatch.setattr("sys.argv", ["check_ratchet_rise.py", "--merge-base", "master"])
+    assert check.main() == 0
+    assert capsys.readouterr().out == ""
+
+    _write(tmp_path, {}, {"m.py::f": 121})
+    assert check.main() == 1
+
+    monkeypatch.setattr("sys.argv", ["check_ratchet_rise.py", "--merge-base", "no-such-branch"])
+    with pytest.raises(SystemExit, match="no-such-branch"):
+        check.main()
