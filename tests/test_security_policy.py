@@ -516,10 +516,17 @@ def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> Non
     """
     import time
 
-    text = "token=" + unit * 2000 + "x"
-    started = time.process_time()
-    _redact("secret", text)
-    assert time.process_time() - started < 2.0
+    def fastest(repeats: int) -> float:
+        text = "token=" + unit * repeats + "x"
+        runs = []
+        for _ in range(5):
+            started = time.perf_counter()
+            _redact("secret", text)
+            runs.append(time.perf_counter() - started)
+        return min(runs)
+
+    growth = fastest(1000) / fastest(250)
+    assert growth < 10, f"4 times the text took {growth:.1f} times as long; linear is 4, quadratic 16"
 
 
 @pytest.mark.parametrize(
