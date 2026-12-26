@@ -87,17 +87,49 @@ def test_only_entity_like_tokens_are_checked() -> None:
 
 @pytest.mark.parametrize("word", [
     "5th", "21st", "2nd", "3RD", "10am", "3PM", "14h30", "1990s", "90s",
-    "2027-01-05T10:00:00Z",
+    "1400s", "2100s", "12Z", "00z",
+    "2027-01-05T10:00:00Z", "10:30am",
+    "2027-01-05T10:00Z", "2027-01-05T10:00:00+02:00", "2027-01-05T10:00:00", "2027-01-05T10",
+    "2027-01-05T24:00:00Z", "2027-01-05T10:00:00.45Z", "2027-01-05t10:00:00z",
+    "14:45Z", "9:45Z", "14:00:45Z", "14:45z", "05T10:00", "log_2027-01-05T10:00:00Z",
+    "05/Jan/2027:10:00:45Z", "25:14:45Z", "2026-12-31T23:59:60Z",
 ])
 def test_a_date_or_time_word_names_nothing(word: str) -> None:
-    """A date or a time says when, not what, however it is spelled (red_proofs.toml#unknown-term-date-word-is-a-name)."""
+    """A date or a time says when, not what, however it is spelled (red_proofs.toml#unknown-term-date-word-is-a-name,
+    red_proofs.toml#unknown-term-timestamp-is-split-into-names,
+    red_proofs.toml#unknown-term-timestamp-leap-second-is-a-name)."""
     assert entity_like_tokens(f"Where is the meeting on {word}?") == []
 
 
-@pytest.mark.parametrize("name", ["FY27", "2027Q1", "QQ01", "A320", "B2B", "5thGen", "x10am"])
+@pytest.mark.parametrize("name", [
+    "FY27", "2027Q1", "QQ01", "A320", "B2B", "5thGen", "x10am",
+    "1H27", "2H26", "3H11", "4090s", "5090s", "1080s", "3080s", "2080S", "7750S", "50S", "80S",
+    "16T12", "05T10", "24Z", "50Z", "85Z", "99Z", "99am", "45T99", "99h99",
+])
 def test_a_name_holding_date_like_letters_is_still_checked(name: str) -> None:
-    """The exemption is for the whole word, so an identifier around one stays a name."""
+    """The exemption is for the whole word, so an identifier around one stays a name, and so
+    does a word no date or time can be (red_proofs.toml#unknown-term-date-word-takes-in-names)."""
     assert entity_like_tokens(f"What about {name} here?") == [name]
+
+
+@pytest.mark.parametrize(("text", "names"), [
+    ("2027-13-05T10:00", ["05T10"]),
+    ("2027-01-05T25:00", ["05T25"]),
+    ("2027-01-39T10:00", ["39T10"]),
+    ("2027-01-05T24:30", ["05T24"]),
+    ("14:99Z", ["99Z"]),
+    ("14:00:75Z", ["75Z"]),
+    ("14:00Zulu", ["00Zulu"]),
+    ("QA14:45Z", ["QA14", "45Z"]),
+])
+def test_only_a_possible_timestamp_is_skipped(text: str, names: list[str]) -> None:
+    """A timestamp out of range, or begun or ended inside another word, keeps its pieces checked
+    (red_proofs.toml#unknown-term-date-word-takes-in-names,
+    red_proofs.toml#unknown-term-timestamp-day-is-unbounded,
+    red_proofs.toml#unknown-term-timestamp-ends-inside-a-word,
+    red_proofs.toml#unknown-term-timestamp-hour-24-takes-any-minute,
+    red_proofs.toml#unknown-term-timestamp-second-is-unbounded)."""
+    assert entity_like_tokens(f"What about {text} here?") == names
 
 
 def test_an_ordinal_date_the_memory_spells_otherwise_keeps_its_answer(
@@ -112,6 +144,19 @@ def test_an_ordinal_date_the_memory_spells_otherwise_keeps_its_answer(
     assert result.diagnostics.unknown_terms == ()
     assert result.hits[0].verdict == "ok", "the date word refused an answerable question"
     assert result.abstained is False
+
+
+def test_a_half_year_code_the_memory_lacks_is_not_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A period code shaped like a clock time still refuses a question about it
+    (red_proofs.toml#unknown-term-date-word-takes-in-names)."""
+    monkeypatch.delenv("RECALL_UNKNOWN_TERM_GATE", raising=False)
+    store = _store(tmp_path)
+    result = dev_search(store, HashingEmbedder(dim=DIM), f"{REAL} in 1H27", k=2)
+    assert result.diagnostics.unknown_terms == ("1H27",)
+    assert result.hits[0].verdict == "unknown_term", "a question about 1H27 was trusted"
+    assert result.abstained is True
 
 
 def test_lite_store_names_the_tokens_it_never_saw(tmp_path: Path) -> None:

@@ -90,7 +90,10 @@ generation's full-text index (`tsv`, its own configuration); the legacy PostgreS
 The heuristic selects tokens of at
 least three characters containing a letter and a digit, all-capital names, or an inner capital.
 Plain words are not checked, and neither are ordinals, clock times and decades (`5th`, `10am`,
-`1990s`), which say when rather than what. A period code such as `FY27` or `2027Q1` is checked.
+`1990s`), which say when rather than what. A timestamp written like
+`2027-01-05T10:00:00Z` is skipped too; the compact form (`20270105T100000Z`) and a fraction
+finer than hundredths that ends in `Z` are still checked. A period code such as `FY27`, `2027Q1` or
+the half-year `1H27` is checked.
 An absent token demotes otherwise `ok` hits to `unknown_term` and
 the result abstains. Other verdicts and raw candidate scores retain their existing meaning.
 

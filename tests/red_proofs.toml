@@ -31266,8 +31266,140 @@ tests = [
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[14h30]",
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[1990s]",
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[90s]",
-    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2027-01-05T10:00:00Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[1400s]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2100s]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[12Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[00z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[10:30am]",
     "tests/test_unknown_terms.py::test_an_ordinal_date_the_memory_spells_otherwise_keeps_its_answer",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "unknown-term-date-word-takes-in-names"
+label = "a date word is matched in any case and out of range, so names of its shape are skipped"
+target = "recall/term_presence.py"
+symbol = "_DATE_WORD"
+find = '''r"\d+(?i:st|nd|rd|th)|[0-5]?\d(?i:am|pm)|(?:[01]?\d|2[0-3])h[0-5]\d"
+    r"|(?:[01]\d|2[0-3])[Zz]|(?:1[1-9]|2[01])?\d0s"'''
+replace = 'r"(?i:\d+(?:st|nd|rd|th)|\d{1,2}(?:am|pm)|\d{1,2}h\d{2}|(?:\d{2})?\d0s|\d{2}T\d{2}|\d{2}Z)"'
+tests = [
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[1H27]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[2H26]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[3H11]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[4090s]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[5090s]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[1080s]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[3080s]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[2080S]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[7750S]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[50S]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[80S]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[16T12]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[05T10]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[24Z]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[50Z]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[85Z]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[99Z]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[99am]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[45T99]",
+    "tests/test_unknown_terms.py::test_a_name_holding_date_like_letters_is_still_checked[99h99]",
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[2027-13-05T10:00-names0]",
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[2027-01-05T25:00-names1]",
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[2027-01-39T10:00-names2]",
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[2027-01-05T24:30-names3]",
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[14:99Z-names4]",
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[14:00:75Z-names5]",
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[QA14:45Z-names7]",
+    "tests/test_unknown_terms.py::test_a_half_year_code_the_memory_lacks_is_not_answered",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "unknown-term-timestamp-day-is-unbounded"
+label = "a timestamp on a day no month has is skipped"
+target = "recall/term_presence.py"
+symbol = "_DAY"
+find = '(?:0[1-9]|[12]\d|3[01])'
+replace = '\d{2}'
+tests = [
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[2027-01-39T10:00-names2]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "unknown-term-timestamp-ends-inside-a-word"
+label = "a timestamp is cut out of the word it begins"
+target = "recall/term_presence.py"
+symbol = "_TIMESTAMP"
+find = '(?![^\W_])",'
+replace = '",'
+tests = [
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[14:00Zulu-names6]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "unknown-term-timestamp-hour-24-takes-any-minute"
+label = "a time after 24:00 is skipped as a timestamp"
+target = "recall/term_presence.py"
+symbol = "_HOUR"
+find = '24(?=:00)'
+replace = '24'
+tests = [
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[2027-01-05T24:30-names3]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "unknown-term-timestamp-is-split-into-names"
+label = "a timestamp in a question is split into pieces that are checked as names"
+target = "recall/term_presence.py"
+symbol = "entity_like_tokens"
+find = '_TIMESTAMP.sub(" ", text)'
+replace = 'text'
+tests = [
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2027-01-05T10:00:00Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2027-01-05T10:00Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2027-01-05T10:00:00+02:00]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2027-01-05T10:00:00]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2027-01-05T10]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2027-01-05T24:00:00Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2027-01-05T10:00:00.45Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2027-01-05t10:00:00z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[14:45Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[9:45Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[14:00:45Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[14:45z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[05T10:00]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[log_2027-01-05T10:00:00Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[05/Jan/2027:10:00:45Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[25:14:45Z]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2026-12-31T23:59:60Z]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "unknown-term-timestamp-leap-second-is-a-name"
+label = "a timestamp on a leap second leaves its second to be checked as a name"
+target = "recall/term_presence.py"
+symbol = "_MINUTES"
+find = '(?:[0-5]\d|60)'
+replace = '[0-5]\d'
+tests = [
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2026-12-31T23:59:60Z]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "unknown-term-timestamp-second-is-unbounded"
+label = "a time with a second no minute has is skipped as a timestamp"
+target = "recall/term_presence.py"
+symbol = "_MINUTES"
+find = '(?:[0-5]\d|60)'
+replace = '\d{2}'
+tests = [
+    "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[14:00:75Z-names5]",
 ]
 recorded = "2026-12-26"
 

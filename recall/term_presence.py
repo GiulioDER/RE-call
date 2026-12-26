@@ -15,10 +15,28 @@ from recall.support_model import UnknownTermGate
 #: "A-320" yields "A" and "320", which the length floor then drops or keeps on their own.
 _TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
 _MIN_LENGTH = 3
-#: A whole token that says when, not what: an ordinal, a clock time, a decade, or a piece of an ISO
-#: timestamp. A plain number is never checked, and these are numbers with their unit attached.
+#: A whole token that says when, not what: an ordinal, an am or pm time (or its minutes: "10:30am"
+#: splits into "10" and "30am"), a 24 hour time written with "h", a UTC hour (`12Z`), a decade. A
+#: plain number is never checked, and these are numbers with their unit attached. "h" and the
+#: decade's "s" are lowercase only, because the capitals write names (`1H27`, `2080S`). A name with
+#: an accepted shape is still skipped: `45th` or `45TH`, `12Z`, `2080s`, `1h27`.
 _DATE_WORD = re.compile(
-    r"\d+(?:st|nd|rd|th)|\d{1,2}(?:am|pm)|\d{1,2}h\d{2}|(?:\d{2})?\d0s|\d{2}T\d{2}|\d{2}Z",
+    r"\d+(?i:st|nd|rd|th)|[0-5]?\d(?i:am|pm)|(?:[01]?\d|2[0-3])h[0-5]\d"
+    r"|(?:[01]\d|2[0-3])[Zz]|(?:1[1-9]|2[01])?\d0s"
+)
+_HOUR = r"(?:[01]\d|2[0-3]|24(?=:00))"
+_DAY = r"(?:0[1-9]|[12]\d|3[01])"
+_MINUTES = r":[0-5]\d(?::(?:[0-5]\d|60)(?:[.,]\d{1,2})?)?"
+#: An ISO timestamp, removed before the text is split, so that `16T12` or `85Z` on its own is still
+#: checked as a name. Three forms: a date with a time, a day with a time, a time with its "Z". Each
+#: starts and ends where a token does. An offset is left behind, being plain numbers, and a fraction
+#: is matched up to hundredths. 24:00 is ISO 8601's end of day, and second 60 a leap second. After
+#: a "T", an hour without minutes is recognised only when a full date written with hyphens precedes
+#: it, and the digits bounded by value are the ASCII ones.
+_TIMESTAMP = re.compile(
+    rf"(?<![^\W_])(?:\d{{4}}-(?:0[1-9]|1[0-2])-{_DAY}T{_HOUR}(?:{_MINUTES}Z?)?"
+    rf"|(?<!\d{{4}}-\d\d-){_DAY}T{_HOUR}{_MINUTES}Z?"
+    rf"|(?:{_HOUR}|\d){_MINUTES}Z)(?![^\W_])",
     re.IGNORECASE,
 )
 
@@ -28,7 +46,7 @@ GATE_ENV = "RECALL_UNKNOWN_TERM_GATE"
 def entity_like_tokens(text: str) -> list[str]:
     """The query's tokens that name something, in first-seen order, without repeats."""
     seen: dict[str, None] = {}
-    for token in _TOKEN.findall(text):
+    for token in _TOKEN.findall(_TIMESTAMP.sub(" ", text)):
         if len(token) < _MIN_LENGTH or _DATE_WORD.fullmatch(token):
             continue
         has_letter = any(c.isalpha() for c in token)
