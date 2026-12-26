@@ -23,12 +23,14 @@ from recall.eval.promotion.aggregate import (
 )
 from recall.eval.promotion.manifest import FrozenQuestion, question_input_hash
 from recall.eval.promotion.records import build_record
+from recall.observability import METRICS
 from recall.promotion import (
     QuestionOutcome,
     RetrievalGateInput,
     SafetyMetrics,
     evaluate_retrieval_promotion,
 )
+from recall.rerank import FallbackReranker
 
 GOLD = "gold.md:0"
 MISS = "other.md:0"
@@ -373,6 +375,77 @@ def test_a_search_must_declare_which_id_space_its_labels_live_in() -> None:
             store=None, embedder=None, k=5, candidate_k=20,
             retrieval_profile="fast", label_kind="whatever",
         )
+
+
+class _LocalReranker:
+    """Keeps the order and counts its calls."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def rerank(self, _query, hits):
+        self.calls += 1
+        return hits
+
+
+class _HostedReranker(_LocalReranker):
+    """One that sends passages off the host, by its own declaration."""
+
+    def on_host(self):
+        return None
+
+
+@pytest.fixture
+def reranked_search(tmp_path, monkeypatch):
+    """A search over one passage with a given re-ranker, with or without a source policy configured."""
+    from recall.embeddings import HashingEmbedder
+    from recall.eval.promotion.search import StoreSearch
+    from recall.lite import LiteStore
+    from recall.security_policy import SOURCE_POLICY_ENV
+    from recall.trust_policy import TrustPolicy
+    from recall.types import Chunk
+
+    embedder = HashingEmbedder(dim=64)
+    with LiteStore(tmp_path / "m.db", dim=64) as store:
+        store.upsert([Chunk("a", "a.md", "rotor bearing", {"file": "a.md"})], embedder.embed(["rotor bearing"]))
+
+        def search(reranker, *, policy_configured: bool):
+            monkeypatch.setenv(SOURCE_POLICY_ENV, "policy.json" if policy_configured else "")
+            return StoreSearch(
+                store=store, embedder=embedder, k=5, candidate_k=20, retrieval_profile="fast",
+                label_kind="chunk_id", reranker=reranker, policy=TrustPolicy.development(),
+            )("rotor bearing")
+
+        yield search
+
+
+@pytest.mark.parametrize("paired", [True, False], ids=["hosted-and-local", "hosted-alone"])
+def test_a_search_refuses_a_reranker_the_source_policy_would_withhold(reranked_search, paired) -> None:
+    """red_proofs.toml#promotion-search-runs-with-a-withheld-reranker,
+    red_proofs.toml#promotion-search-skips-the-withheld-check and red_proofs.toml#promotion-search-swaps-a-pair-for-its-local-half"""
+    hosted, local = _HostedReranker(), _LocalReranker()
+    withheld = METRICS.snapshot()["counters"].get("recall_rerank_withheld_total", 0)
+    with pytest.raises(ValueError, match="with a re-ranker that runs on this host"):
+        reranked_search(FallbackReranker(hosted, local) if paired else hosted, policy_configured=True)
+    assert (hosted.calls, local.calls) == (0, 0)
+    assert METRICS.snapshot()["counters"].get("recall_rerank_withheld_total", 0) == withheld
+
+
+@pytest.mark.parametrize(
+    ("reranker", "policy_configured"),
+    [(_LocalReranker, True), (_HostedReranker, False)],
+    ids=["on-host-with-policy", "hosted-without-policy"],
+)
+def test_a_search_runs_a_reranker_nothing_withholds(reranked_search, reranker, policy_configured) -> None:
+    """red_proofs.toml#promotion-search-refuses-every-reranker"""
+    asked = reranker()
+    failure = None
+    try:
+        outcome = reranked_search(asked, policy_configured=policy_configured)
+    except ValueError as exc:
+        failure = exc
+    assert failure is None, "a re-ranker that would have run was refused"
+    assert (asked.calls, outcome.reranking_status, outcome.retrieved_chunk_ids) == (1, "ran", ("a",))
 
 
 def test_the_decision_records_which_trust_verdicts_produced_it() -> None:

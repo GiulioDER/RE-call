@@ -6,7 +6,10 @@ Model implementations live in focused modules. Names remain re-exported here for
 from __future__ import annotations
 
 import threading
+from collections.abc import Mapping
 
+from recall.observability import METRICS
+from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_may_egress, on_host_part
 from recall.types import ScoredChunk
 
 from recall.rerank_base import (
@@ -78,6 +81,7 @@ __all__ = [
     "VOYAGE_ADMISSION_MODEL",
     "VOYAGE_ADMISSION_SECONDS",
     "VoyageReranker",
+    "caller_reranker",
     "late_interaction_licence",
     "maxsim",
     "maxsim_or_last",
@@ -117,11 +121,37 @@ class FallbackReranker:
                 count = self.fallback_count
                 self.served_by = "fallback"
             get_logger("rerank").warning(
-                "primary reranker failed, falling back (%d so far this process): %s",
+                "primary reranker failed, falling back (%d so far on this instance): %s",
                 count,
                 exc,
             )
             return self.fallback.rerank(query, hits)
+
+    def on_host(self) -> Reranker | None:
+        """The halves that stay on the host; this same cached object when both do."""
+        primary, fallback = on_host_part(self.primary), on_host_part(self.fallback)
+        if primary is None:
+            return fallback
+        if fallback is None:
+            return primary
+        if primary is not self.primary or fallback is not self.fallback:
+            return FallbackReranker(primary, fallback)
+        return self
+
+
+def caller_reranker(
+    reranker: Reranker | None,
+    env: Mapping[str, str],
+    policy: SourceSecurityPolicy | None,
+    context: AccessContext | None,
+) -> Reranker | None:
+    """`reranker` for one caller's search, without its hosted part when this caller's text must stay
+    here, which includes a configured source policy the caller did not pass. A withheld part is counted."""
+    allowed = reranker if caller_may_egress(env, policy, context) else on_host_part(reranker)
+    if allowed is not reranker:
+        METRICS.increment("recall_rerank_withheld_total")
+    return allowed
+
 
 def reranker_kind(name: str) -> tuple[str, str]:
     """Route a reranker name without constructing a model."""
