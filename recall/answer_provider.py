@@ -22,9 +22,9 @@ from recall.model_http import (
     NO_REDIRECT_OPENER,
     OPENROUTER_BASE_URL,
     CallRateGate as CallRateGate,
+    check_key_transport,
     client_is_local,
     configure_call_rate as configure_call_rate,
-    host_is_local,
     model_is_local,
 )
 from recall.provider_metadata import ProviderMetadata
@@ -250,14 +250,13 @@ def _resolve_endpoint(source: Mapping[str, str], provider: str) -> tuple[str, st
     elif legacy_url and provider == "openai":
         url_name, base_url = "RECALL_REASONING_BASE_URL", legacy_url
     server = _server(url_name, base_url)
-    if url_name == "RECALL_REASONING_BASE_URL" and server[0] == "http":
-        if not host_is_local(server[1]):
-            raise ValueError(f"{url_name} must use https, because the API key is sent to it")
     if legacy_url and server != _server("RECALL_REASONING_BASE_URL", legacy_url):
         raise ValueError(
             "RECALL_REASONING_API_KEY belongs to the server in RECALL_REASONING_BASE_URL and is "
             "not sent to another one; set RECALL_REASONING_ANSWER_API_KEY for this endpoint"
         )
+    if api_key:
+        check_key_transport(url_name, base_url, api_key=api_key)
 
     timeout_name = "RECALL_REASONING_ANSWER_TIMEOUT"
     raw_timeout = source.get(timeout_name, "60")

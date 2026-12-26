@@ -383,6 +383,8 @@ OPENROUTER_API_KEY=
 # the first backend to attach an Authorization header to that URL, so plaintext http would put
 # the key on the wire. Loopback (localhost / 127.0.0.1 / ::1) may still use http, which is how a
 # local OpenAI-compatible gateway is reached.
+# The same rule holds for openrouter, the proof provider and query expansion. A server on the local
+# network or Tailscale that needs no key may use http when its key is set to `unused-local-key`.
 
 # --- Which tools the MCP server serves ---
 # Unset serves the tools in `ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py` that are available
@@ -713,6 +715,15 @@ RECALL_RETRIEVAL_PLANS_JSON=
 RECALL_RERANK_THREADS=1
 RECALL_RERANK_PATH=
 RECALL_RERANK_SHA256=
+# Hosted text re-ranker, off by default. With RECALL_RETRIEVAL_PROFILE unset or hosted-quality,
+# RECALL_RERANK=1 and RECALL_RERANK_MODEL=voyage or voyage:<model> SEND THE QUERY AND THE FULL TEXT
+# OF EVERY CANDIDATE TO VOYAGE, a third party (VOYAGE_API_KEY). With a source policy
+# (RECALL_SOURCE_POLICY_FILE), only for a caller allowed egress: the egress_allowed claim over MCP,
+# RECALL_EGRESS_ALLOWED=1 for RecallAgentMemory, for `recall reasoning query`, `trace` and `audit`,
+# and for `recall provenance apply` on a managed or lite store when it needs a fresh search. With a
+# source policy, any other search that would use this re-ranker is ordered by the local
+# cross-encoder instead and counted in the metric recall_rerank_withheld_total (see
+# docs/SECURITY_MODEL.md). `recall search` does not re-rank, so none of this applies to it.
 # Code reranking uses the bounded `code` profile. `coreb-code` expands to the pinned
 # hq-bench/coreb-code-reranker revision and uses the Qwen yes/no causal-LM scoring path.
 # RECALL_RETRIEVAL_PROFILE=code

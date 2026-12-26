@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -419,6 +420,85 @@ def test_check_names_a_fix_for_every_failure(tmp_path: Path, monkeypatch: pytest
         "fake: failed (its output is above); fix: do the work",
     ]
     assert check.main(root) == 1
+
+
+def test_a_check_whose_tool_is_missing_is_named_and_the_others_still_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """red_proofs.toml#contract-check-names-a-missing-tool"""
+    root = _tooled(tmp_path)
+    monkeypatch.setattr(check, "PAGES", {})
+    monkeypatch.setattr(check, "ADVISORY", {})
+    monkeypatch.setattr(check, "DOCS", _checker(tmp_path, "docs", 0, "clean"))
+    monkeypatch.setattr(check, "INDEPENDENT", {
+        "absent": (_checker(tmp_path, "absent", 1, "ran without its tool"), "unused"),
+        "present": (_checker(tmp_path, "present", 1, "a.py:1 bad"), "repair it"),
+    })
+    monkeypatch.setattr(check, "REQUIRES", {"absent": ("no_such_module", "analysis")})
+    assert check.failures(root) == ["present: a.py:1 bad", "present: failed (its output is above); fix: repair it"]
+    assert "note: absent not checked: no_such_module is not installed" in capsys.readouterr().out
+
+
+def test_an_advisory_check_prints_a_note_and_does_not_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The owner can approve a ratchet rise with a label, which a local run cannot see.
+    red_proofs.toml#contract-check-advisory-is-reported"""
+    root = _tooled(tmp_path)
+    monkeypatch.setattr(check, "PAGES", {})
+    monkeypatch.setattr(check, "INDEPENDENT", {})
+    monkeypatch.setattr(check, "DOCS", _checker(tmp_path, "docs", 0, "clean"))
+    monkeypatch.setattr(check, "ADVISORY", {
+        "ratchet rise": _checker(tmp_path, "rise", 1, "x.json: f: 1 -> 2"),
+        "quiet": _checker(tmp_path, "quiet", 0, "nothing to say"),
+    })
+    assert check.failures(root) == []
+    out = capsys.readouterr().out
+    assert "note: ratchet rise: x.json: f: 1 -> 2" in out
+    assert "nothing to say" not in out
+
+
+def test_a_shallow_clone_leaves_the_citations_to_ci(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The nightly verify walk checks out one commit, where the citation check can only refuse.
+    red_proofs.toml#contract-check-shallow-clone"""
+    root = _tooled(tmp_path)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                    "commit", "-q", "--allow-empty", "-m", "second"], cwd=root, check=True)
+    shallow = tmp_path / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", root.as_uri(), str(shallow)], check=True)
+    monkeypatch.setattr(check, "PAGES", {})
+    monkeypatch.setattr(check, "ADVISORY", {})
+    monkeypatch.setattr(check, "DOCS", _checker(tmp_path, "docs", 0, "clean"))
+    monkeypatch.setattr(check, "INDEPENDENT", {"citations": (_checker(tmp_path, "cite", 1, "shallow"), "unused")})
+    assert check.failures(shallow) == []
+    assert "note: citations not checked: a shallow clone" in capsys.readouterr().out
+    assert check.failures(root) == ["citations: shallow", "citations: failed (its output is above); fix: unused"]
+
+
+def test_every_check_script_ci_runs_is_in_the_local_command() -> None:
+    """A gate that only CI runs is found after the push. The three left out need the private deny
+    list, one environment per extra, and requirements files an ordinary change does not touch.
+    red_proofs.toml#contract-check-covers-ci-scripts"""
+    workflow = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    in_ci = set(re.findall(r"python (scripts/check_\w+\.py)", workflow))
+    commands = [*check.PAGES.values(), check.DOCS, *check.ADVISORY.values(),
+                *(args for args, _fix in check.INDEPENDENT.values())]
+    assert in_ci - {arg for args in commands for arg in args} == {
+        "scripts/check_public_tree.py", "scripts/check_optional_imports.py", "scripts/check_requirements_hashes.py",
+    }
+
+
+def test_every_tool_ci_runs_is_run_the_same_way_locally() -> None:
+    """red_proofs.toml#contract-check-runs-ci-tool-commands"""
+    workflow = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    in_ci = set(re.findall(r"run: (?:python -m )?((?:ruff|vulture|deptry|lint-imports)\b.*)", workflow))
+    commands = [args for args, _fix in check.INDEPENDENT.values()]
+    local = {" ".join(args[1:]) for args in commands if args[0] == "-m"}
+    if ["-c", "from importlinter.cli import lint_imports_command; lint_imports_command()"] in commands:
+        local.add("lint-imports")
+    assert local == in_ci
 
 
 def test_new_launcher_preserves_the_map_and_writes_the_index(tmp_path: Path) -> None:

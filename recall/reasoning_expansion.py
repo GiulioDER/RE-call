@@ -13,9 +13,14 @@ import ssl
 import time
 from types import SimpleNamespace
 from typing import Any, Literal, Protocol
-from urllib.parse import urlparse
 
-from recall.model_http import CallRateGate, client_is_local, configure_call_rate, model_is_local
+from recall.model_http import (
+    CallRateGate,
+    check_key_transport,
+    client_is_local,
+    configure_call_rate,
+    model_is_local,
+)
 from recall.errors import RecallError
 from recall.provider_metadata import ProviderMetadata
 from recall.reasoning_proposals import ProviderFailure
@@ -368,9 +373,7 @@ def resolve_expansion_provider(
         else "RECALL_REASONING_EXPANSION_BASE_URL (set here as the legacy "
         "RECALL_REASONING_BASE_URL)"
     )
-    parsed_url = urlparse(base_url)
-    if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
-        raise ValueError(f"{base_url_name} must be an absolute http(s) URL")
+    check_key_transport(base_url_name, base_url, api_key=key)
     raw_cost = source.get("RECALL_REASONING_EXPANSION_COST_PER_1K_TOKENS")
     cost = float(raw_cost) if raw_cost else None
     if cost is not None and (not math.isfinite(cost) or cost < 0):
