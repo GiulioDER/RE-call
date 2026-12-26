@@ -172,6 +172,10 @@ def _withhold_unauthorized_names(
         if successor and denied(successor):
             hit = replace(hit, validity=replace(hit.validity, superseded_by=_WITHHELD))
             changed = True
+        claimants = tuple(name for name in hit.validity.held_superseded_by if not denied(name))
+        if len(claimants) != len(hit.validity.held_superseded_by):
+            hit = replace(hit, validity=replace(hit.validity, held_superseded_by=(*claimants, _WITHHELD)))
+            changed = True
         invalidation = hit.invalidation
         if invalidation is not None:
             dependency = _WITHHELD if denied(invalidation.dependency) else invalidation.dependency
@@ -1123,7 +1127,7 @@ def _run_trusted_stages(
     captured_candidate_traces: list[RetrievalCandidateTrace] = []
     search_kwargs, atomic_scope_is_empty = _search_shape(
         effective,
-        security_policy is None and access_context is None,
+        security_policy is None,
         captured_candidate_traces.append if candidate_trace_callback is not None else None,
     )
     retriever, atomic_skipped, graph_outcome = _build_retriever(

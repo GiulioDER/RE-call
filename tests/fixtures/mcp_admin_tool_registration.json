@@ -566,6 +566,43 @@
       }
     },
     {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Ask the person to approve a memory that replaces another"
+      },
+      "description": "Ask the person whether a memory may replace the one its `supersedes:` names.\n\nA `supersedes:` written through `recall_ingest` or `recall_index` has no effect until a\nperson approves it. Search answers list it in `held_supersessions`. A trusted local stdio\nclient can relay the person's response in a form dialog. For authenticated HTTP or a client\nwithout a form, give the operator the CLI guidance in `person_runs`. A declined or dismissed\ndialog leaves the declaration held and returns the same guidance.\n\nArgs:\n    source: the memory that makes the claim, as `held_supersessions` or a hit names it.\n\nReturns:\n    JSON of {decision: approved | not_approved | not_asked, source, supersedes}.",
+      "inputSchema": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "recall_approve_supersessionArguments",
+        "type": "object"
+      },
+      "name": "recall_approve_supersession",
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "recall_approve_supersessionOutput",
+        "type": "object"
+      }
+    },
+    {
       "_meta": {
         "recall/requiredScope": "recall:forget"
       },
@@ -814,6 +851,43 @@
           "result"
         ],
         "title": "recall_withdrawOutput",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Ask the person to approve a memory that replaces another"
+      },
+      "description": "Ask the person whether a memory may replace the one its `supersedes:` names.\n\nA `supersedes:` written through `recall_ingest` or `recall_index` has no effect until a\nperson approves it. Search answers list it in `held_supersessions`. A trusted local stdio\nclient can relay the person's response in a form dialog. For authenticated HTTP or a client\nwithout a form, give the operator the CLI guidance in `person_runs`. A declined or dismissed\ndialog leaves the declaration held and returns the same guidance.\n\nArgs:\n    source: the memory that makes the claim, as `held_supersessions` or a hit names it.\n\nReturns:\n    JSON of {decision: approved | not_approved | not_asked, source, supersedes}.",
+      "inputSchema": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "recall_approve_supersessionArguments",
+        "type": "object"
+      },
+      "name": "recall_approve_supersession",
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "recall_approve_supersessionOutput",
         "type": "object"
       }
     },

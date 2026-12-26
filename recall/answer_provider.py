@@ -18,10 +18,14 @@ from recall.errors import RecallError
 from recall.evidence import AnswerProfile
 from recall.model_http import (
     ANSWER_RATE_OFF as ANSWER_RATE_OFF,
+    DIRECT_OPENER,
     NO_REDIRECT_OPENER,
     OPENROUTER_BASE_URL,
     CallRateGate as CallRateGate,
+    check_key_transport,
+    client_is_local,
     configure_call_rate as configure_call_rate,
+    model_is_local,
 )
 from recall.provider_metadata import ProviderMetadata
 
@@ -95,6 +99,10 @@ class OllamaAnswerProvider:
         self._last_metadata = initial_metadata
         self._metadata_local = threading.local()
         self._metadata_local.value = initial_metadata
+
+    @property
+    def is_local(self) -> bool:
+        return model_is_local(self.client, self.model_id)
 
     def __call__(self, system: str, user: str) -> str:
         # Debited before the call, so a refusal costs nothing and is not recorded as latency.
@@ -217,6 +225,60 @@ def resolve_answer_profile(env: Mapping[str, str] | None = None) -> AnswerProfil
     )
 
 
+def _resolve_endpoint(source: Mapping[str, str], provider: str) -> tuple[str, str, float]:
+    """The API key, base URL and timeout, resolved together.
+
+    The legacy key is sent only to the server its own base URL names, when one is set.
+    """
+    api_key = ""
+    if provider != "ollama":
+        api_key = source.get("RECALL_REASONING_ANSWER_API_KEY", "").strip()
+    if not api_key and provider == "openrouter":
+        api_key = source.get("OPENROUTER_API_KEY", "").strip()
+    legacy_url = legacy_timeout = ""
+    if not api_key and provider != "ollama":
+        api_key = source.get("RECALL_REASONING_API_KEY", "").strip()
+        if api_key:
+            legacy_url = source.get("RECALL_REASONING_BASE_URL", "").strip()
+        if api_key and provider == "openai":
+            legacy_timeout = source.get("RECALL_REASONING_TIMEOUT", "").strip()
+
+    url_name = "RECALL_REASONING_ANSWER_BASE_URL"
+    base_url = "http://127.0.0.1:11434/v1" if provider == "ollama" else OPENROUTER_BASE_URL
+    if url_name in source:
+        base_url = source[url_name].strip()
+    elif legacy_url and provider == "openai":
+        url_name, base_url = "RECALL_REASONING_BASE_URL", legacy_url
+    server = _server(url_name, base_url)
+    if legacy_url and server != _server("RECALL_REASONING_BASE_URL", legacy_url):
+        raise ValueError(
+            "RECALL_REASONING_API_KEY belongs to the server in RECALL_REASONING_BASE_URL and is "
+            "not sent to another one; set RECALL_REASONING_ANSWER_API_KEY for this endpoint"
+        )
+    if api_key:
+        check_key_transport(url_name, base_url, api_key=api_key)
+
+    timeout_name = "RECALL_REASONING_ANSWER_TIMEOUT"
+    raw_timeout = source.get(timeout_name, "60")
+    if timeout_name not in source and legacy_timeout:
+        timeout_name, raw_timeout = "RECALL_REASONING_TIMEOUT", legacy_timeout
+    try:
+        timeout = float(raw_timeout)
+    except ValueError:
+        raise ValueError(f"{timeout_name} must be finite and positive") from None
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError(f"{timeout_name} must be finite and positive")
+    return api_key, base_url, timeout
+
+
+def _server(name: str, url: str) -> tuple[str, str | None, int]:
+    """The scheme, host and port of ``url``, refused under ``name`` when it is not absolute."""
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"{name} must be an absolute http(s) URL")
+    return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
 def resolve_answer_provider(
     env: Mapping[str, str] | None = None,
 ) -> OllamaAnswerProvider | OpenRouterAnswerProvider | None:
@@ -238,19 +300,7 @@ def resolve_answer_provider(
         raise ValueError(
             "RECALL_REASONING_ANSWER_MODEL is required when the answer provider is enabled"
         )
-    default_base_url = (
-        "http://127.0.0.1:11434/v1" if provider == "ollama" else OPENROUTER_BASE_URL
-    )
-    base_url = source.get("RECALL_REASONING_ANSWER_BASE_URL", default_base_url).strip()
-    parsed = urlparse(base_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError("RECALL_REASONING_ANSWER_BASE_URL must be an absolute http(s) URL")
-    try:
-        timeout = float(source.get("RECALL_REASONING_ANSWER_TIMEOUT", "60"))
-    except ValueError:
-        raise ValueError("RECALL_REASONING_ANSWER_TIMEOUT must be finite and positive") from None
-    if not math.isfinite(timeout) or timeout <= 0:
-        raise ValueError("RECALL_REASONING_ANSWER_TIMEOUT must be finite and positive")
+    api_key, base_url, timeout = _resolve_endpoint(source, provider)
     try:
         max_tokens = int(source.get("RECALL_REASONING_ANSWER_MAX_TOKENS", "512"))
     except ValueError:
@@ -299,11 +349,6 @@ def resolve_answer_provider(
             thinking=source.get("RECALL_REASONING_ANSWER_THINKING", "0").lower()
             in {"1", "true", "yes", "on"},
         )
-    api_key = source.get("RECALL_REASONING_ANSWER_API_KEY", "").strip()
-    if not api_key and provider == "openrouter":
-        api_key = source.get("OPENROUTER_API_KEY", "").strip()
-    if not api_key:
-        api_key = source.get("RECALL_REASONING_API_KEY", "").strip()
     if not api_key:
         raise ValueError(
             "RECALL_REASONING_ANSWER_API_KEY or OPENROUTER_API_KEY is required for OpenRouter"
@@ -389,7 +434,11 @@ class _NativeOllamaClient:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with request.urlopen(req, timeout=self.timeout) as response:
+        with (
+            DIRECT_OPENER.open(req, timeout=self.timeout)
+            if client_is_local(self)
+            else request.urlopen(req, timeout=self.timeout)
+        ) as response:
             raw = json.loads(response.read().decode("utf-8"))
         message = raw.get("message") or {}
         usage = SimpleNamespace(
@@ -437,7 +486,8 @@ class _OpenRouterClient:
             method="POST",
         )
         req.add_unredirected_header("Authorization", f"Bearer {self.api_key}")
-        with NO_REDIRECT_OPENER.open(req, timeout=self.timeout) as response:
+        opener = DIRECT_OPENER if client_is_local(self) else NO_REDIRECT_OPENER
+        with opener.open(req, timeout=self.timeout) as response:
             raw = json.loads(response.read().decode("utf-8"))
         choices = raw.get("choices") or []
         first = choices[0] if choices else {}

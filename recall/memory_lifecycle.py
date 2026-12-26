@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -18,7 +18,8 @@ from recall.confinement import anchored
 from recall.current_state import MAX_CURRENT_STATE_RECORDS, project_current_state
 from recall.errors import RecallError
 from recall.fact_retraction import (
-    FactErasure, fact_ledger_for, forgotten_under_allowed_names, prepare_fact_erasure, recorded_names,
+    FactErasure, add_memos_awaiting_approval, add_memos_withdrawn_by_record, fact_ledger_for,
+    forgotten_under_allowed_names, prepare_fact_erasure, read_each, recorded_names,
 )
 from recall.lineage import canonical_sha256
 from recall.observability import get_logger
@@ -28,6 +29,7 @@ from recall.security_policy import (
     SourceSecurityPolicy,
     refuse_foreign_context as _validate_security_context,
 )
+from recall.supersession_hold import HeldSupersession, claims_named
 from recall.supersession_records import erasure_subjects
 from recall.uploads import delete_staged_sources
 from recall.memory_lifecycle_results import (
@@ -206,6 +208,11 @@ def _forget_retractions(
         ledger, store, shadow_store, named=requested, erased=to_delete, redactor=redactor,
         withdraw=withdraw, may_use=may_use,
     )
+
+
+def held_supersessions_named(store: PgVectorStore, name: str) -> list[HeldSupersession]:
+    """The `supersedes:` declarations of the source `name` spells that wait for a person."""
+    return claims_named(store.held_supersessions(), name)
 
 
 def forget_memory(
@@ -629,7 +636,8 @@ def authorize_erasure_sources(
         if target is not None and to_delete
     ]
     on_rows = erasure_subjects([(source, file) for rows in rows_by_target for source, file, _digest in rows])
-    gone = [source for source in to_delete if source not in on_rows]
+    held = read_each([store, shadow_store], ("pruned_sources_for_erasure",), to_delete)
+    gone = [source for source in to_delete if source not in on_rows or source in held]
     for target in (store, shadow_store):
         if target is None:
             continue
@@ -735,16 +743,6 @@ def _erase_compiled_graph(store: PgVectorStore, sources: list[str]) -> tuple[int
     return removed, [*unreached, *unread]
 
 
-def _read_each(targets: Sequence[PgVectorStore | None], readers: tuple[str, ...], names: list[str]) -> dict[str, set[str]]:
-    """`{name: {source, ...}}`: what every one of `readers` that a store of `targets` has answers `names`."""
-    found: dict[str, set[str]] = {}
-    for target in targets:
-        for read in (getattr(target, reader, None) for reader in readers):
-            for name, sources in read(names).items() if callable(read) else ():
-                found.setdefault(name, set()).update(sources)
-    return found
-
-
 def resolve_erasure_sources(
     store: PgVectorStore,
     requested: list[str],
@@ -767,23 +765,10 @@ def resolve_erasure_sources(
         for identifier, values in shadow_resolved.items():
             bucket = resolved.setdefault(identifier, [])
             bucket.extend(value for value in values if value not in bucket)
+    targets = [target for target in (store, shadow_store) if target is not None]
+    add_memos_awaiting_approval(targets, requested, resolved)
     if withdraw:
-        # A memo forgotten or pruned earlier has no rows left, only the record that keeps what it
-        # retired retired; withdrawing it by a name it had is how that is undone.
-        targets = [target for target in (store, shadow_store) if target is not None]
-        had = _read_each(targets, ("sources_once_named", "sources_forgotten_as"), requested)
-        known = sorted({*requested, *(source for sources in had.values() for source in sources)})
-        recorded = _read_each(targets, ("recorded_sources_for_identifiers",), known)
-        declared = {source for sources in recorded.values() for source in sources}
-        # Rows, not `sources_for_identifiers`: that also finds a forgotten memo a manifest still lists.
-        stored = {row[0] for target in targets if declared for row in target._erasure_subject_rows(sorted(declared))}
-        gone = declared - stored
-        for name in requested:
-            memos = {*resolved.get(name, ()), *recorded.get(name, ()), *had.get(name, ())}
-            # A name that is itself the memo's source names no other memo.
-            memos = {name} if name in memos else memos
-            if not gone.isdisjoint(memos):
-                resolved[name] = sorted(memos)
+        add_memos_withdrawn_by_record(targets, requested, resolved)
     return resolved
 
 
@@ -896,7 +881,7 @@ def _prepared_fact_erasure(
             return True
         assert security_context is not None
         decide = partial(security_policy.decide, context=security_context)
-        had = sorted(_read_each([store, shadow_store], ("sources_once_named", "sources_forgotten_as"), [name]).get(name, ()))
+        had = sorted(read_each([store, shadow_store], ("sources_once_named", "sources_forgotten_as"), [name]).get(name, ()))
         by_path = partial(_may_erase_each_by_path, store, shadow_store,
                           security_policy=security_policy, security_context=security_context, withdraw=withdraw)
         if anchored(name) or "://" in name:
@@ -996,16 +981,27 @@ def _delete_chunks(
     """Delete the rows of `to_delete`, as the store's kind deletes them: the chunks removed."""
     from recall.generation_store import GenerationStore
     from recall.lite import LiteStore
+    from recall.store import PgVectorStore
 
     if to_delete and isinstance(store, GenerationStore) and shadow_store is None:
         return _delete_generation_sources(store, to_delete, withdraw=withdraw, erased=erased, roots=roots)
     if to_delete and shadow_store is not None:
+        if isinstance(store, PgVectorStore):
+            return store.delete_sources_across(
+                [store.table, shadow_store.table], to_delete, withdraw=withdraw, erase=True
+            )
+        if isinstance(store, LiteStore):
+            return store.delete_sources_across(
+                [store.table, shadow_store.table], to_delete, withdraw=withdraw, mark_forgotten=True
+            )
         return store.delete_sources_across(
             [store.table, shadow_store.table], to_delete, withdraw=withdraw
         )
     if isinstance(store, LiteStore):
         # A person's forget or withdraw, so the file stays out of the next refresh of its folder.
         return store.delete_sources(to_delete, withdraw=withdraw, mark_forgotten=True) if to_delete else 0
+    if isinstance(store, PgVectorStore):
+        return store.delete_sources(to_delete, withdraw=withdraw, erase=True) if to_delete else 0
     return store.delete_sources(to_delete, withdraw=withdraw) if to_delete else 0
 
 

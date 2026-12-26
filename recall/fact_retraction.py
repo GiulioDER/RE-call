@@ -432,6 +432,52 @@ def recorded_names(targets: Sequence[ErasureStore], sources: list[str]) -> dict[
     return known
 
 
+def read_each(
+    targets: Sequence[ErasureStore | None], readers: tuple[str, ...], names: list[str],
+) -> dict[str, set[str]]:
+    """`{name: {source, ...}}`: what every one of `readers` that a store of `targets` has answers `names`."""
+    found: dict[str, set[str]] = {}
+    for target in targets:
+        for read in (getattr(target, reader, None) for reader in readers):
+            for name, sources in read(names).items() if callable(read) else ():
+                found.setdefault(name, set()).update(sources)
+    return found
+
+
+def add_memos_awaiting_approval(
+    targets: Sequence[PgVectorStore], requested: list[str], resolved: dict[str, list[str]],
+) -> None:
+    """Add to `resolved` the pruned memos whose `supersedes:` still waits for a person, which are gone as any
+    pruned memo is: a name a stored memo has stands for that one, and a file name brings every other memo
+    recorded under it, so that `refuse_ambiguous_names` sees them all."""
+    held = read_each(targets, ("pruned_sources_for_erasure",), [name for name in requested if name not in resolved])
+    had = read_each(targets, ("sources_once_named", "sources_forgotten_as"), sorted(held))
+    for name, sources in held.items():
+        resolved[name] = [name] if name in sources else sorted(sources | had.get(name, set()))
+
+
+def add_memos_withdrawn_by_record(
+    targets: Sequence[PgVectorStore], requested: list[str], resolved: dict[str, list[str]],
+) -> None:
+    """Add to `resolved` what a withdrawal also finds: a memo with no rows that left a supersession record, by
+    any name recorded for it, with every other memo recorded under that name."""
+    # A memo forgotten or pruned earlier has no rows left, only the record that keeps what it
+    # retired retired; withdrawing it by a name it had is how that is undone.
+    had = read_each(targets, ("sources_once_named", "sources_forgotten_as"), requested)
+    known = sorted({*requested, *(source for sources in had.values() for source in sources)})
+    recorded = read_each(targets, ("recorded_sources_for_identifiers",), known)
+    declared = {source for sources in recorded.values() for source in sources}
+    # Rows, not `sources_for_identifiers`: that also finds a forgotten memo a manifest still lists.
+    stored = {row[0] for target in targets if declared for row in target._erasure_subject_rows(sorted(declared))}
+    gone = declared - (stored - read_each(targets, ("pruned_sources_for_erasure",), sorted(declared)).keys())
+    for name in requested:
+        memos = {*resolved.get(name, ()), *recorded.get(name, ()), *had.get(name, ())}
+        # A name that is itself the memo's source names no other memo.
+        memos = {name} if name in memos else memos
+        if not gone.isdisjoint(memos):
+            resolved[name] = sorted(memos)
+
+
 def forgotten_under_allowed_names(
     store: ErasureStore, shadow_store: ErasureStore | None, source: str, decide: Callable[[str], PolicyDecision],
 ) -> bool:

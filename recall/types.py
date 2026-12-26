@@ -529,6 +529,9 @@ class Validity:
     #: instant (`recall.supersession.successor_path`), which is the terminal successor when every
     #: window is unknown; an absolute source for a path two roots hold.
     superseded_by: str | None
+    #: The memories that claim to replace this one while a person has not approved the claim
+    #: (`recall.supersession_hold`). They change no verdict.
+    held_superseded_by: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -545,6 +548,8 @@ class TrustedHit:
     dependencies: tuple[str, ...] = ()
     invalidation: InvalidationReason | None = None
     score_kind: str | None = None
+    #: Request-local triples of authored spelling, claimant key, and retrieved target chunk ID.
+    _held_reference_matches: tuple[tuple[str, str, str], ...] = field(default=(), repr=False, compare=False)
 
 
 @dataclass(frozen=True)

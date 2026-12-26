@@ -17,10 +17,14 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
+from recall.generation_types import ConcurrentIngest
 from recall.idempotency_receipts import ANY_OPERATION
+from recall.index_lock import ConcurrentIndex
+from recall.lite import LiteWriterBusy
 from recall.observability import get_logger
 from recall.security_policy import AccessContext
 from recall_mcp.assistant import AssistantMemos
+from recall_mcp.auth import SCOPE_READ, authorize
 from recall.store import PgVectorStore
 from recall.lineage import canonical_sha256
 from recall.trust_policy import TrustPolicy, TrustRefusal
@@ -136,6 +140,21 @@ async def _record_mutation_result(
             _log.warning("idempotency replay cache write failed; durable receipt retained")
 
 
+def _busy_refusal(
+    error: str, busy: ConcurrentIndex | ConcurrentIngest | LiteWriterBusy, outcome: str
+) -> ToolError:
+    """The answer to a write refused before it began: what to do, not whose process or host it is."""
+    run = "another run"
+    if isinstance(busy, LiteWriterBusy) and busy.holder:
+        operation = str(busy.holder.get("purpose") or "").partition(":")[0]
+        if operation:
+            run += f" ({operation})"
+    return ToolError(json.dumps({
+        "error": error,
+        "message": f"{run} is writing this memory, so this call {outcome}. Retry when it finishes.",
+    }, sort_keys=True))
+
+
 async def _release_mutation_reservation(
     state: dict[str, object], tenant: str, idempotency_key: str | None
 ) -> None:
@@ -149,7 +168,8 @@ async def _release_mutation_reservation(
 
 
 async def _release_without_receipt(state: dict[str, object], tenant: str, idempotency_key: str) -> None:
-    """Release the reservation of a call that has its answer and keeps no receipt."""
+    """Release the reservation of a call that keeps no receipt: one that has its answer, or one
+    refused or cancelled before it wrote, whose own error must reach the caller."""
     try:
         await _release_mutation_reservation(state, tenant, idempotency_key)
     except Exception:  # BROAD-CATCH: fail-open, a Redis failure must not turn the answer into an error
@@ -248,6 +268,34 @@ class _ToolDeps:
     answer_backend_configured: bool
     #: The assistant surface (`recall_mcp.assistant`), when RECALL_ASSISTANT_MEMOS turns it on.
     assistant: AssistantMemos | None = None
+
+
+def _caller_may_read(state: dict) -> bool:
+    """Whether this call's caller holds SCOPE_READ, decided as `_require` decides it, debiting nothing.
+
+    `recall_remember` needs only SCOPE_WRITE, while its receipt's `fact_key` reports values and memos
+    `recall_current_facts` would serve under SCOPE_READ, so a writer without it gets its own key and
+    no more (security review of PR 990). An unauthenticated stdio server has one local caller.
+    """
+    if state.get("stores") is None:
+        return True
+    token = get_access_token()
+    if token is None:
+        return False
+    try:
+        authorize(token.scopes, token.claims, SCOPE_READ)
+    except PermissionError:
+        return False
+    return True
+
+
+def shows_form(ctx: Context[dict, object]) -> bool:
+    """Whether the client can show the person a form dialog (MCP elicitation)."""
+    capabilities = ctx.client_capabilities
+    elicitation = capabilities.elicitation if capabilities is not None else None
+    return elicitation is not None and not (
+        getattr(elicitation, "form", None) is None and getattr(elicitation, "url", None) is not None
+    )
 
 
 def _parse_as_of(as_of: str | None) -> datetime | None:

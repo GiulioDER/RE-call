@@ -45,7 +45,10 @@ has been measured it separates far worse (LongMemEval per-question haystacks: AU
 Near misses are the job of the optional answerability judge, which reads the passages instead of
 comparing a score. In its `gate` mode a search abstains when the judge finds that the passages do not
 state the answer. It is off by default because it sends the question and the passages to a hosted model
-and is paid per question. [EVIDENCE.md](EVIDENCE.md) holds its measured accuracy and
+and is paid per question. With a source policy configured, a search by a caller not allowed egress is
+never judged, in `gate` mode too, and answers on the calibrated threshold alone
+([security model](SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary)).
+[EVIDENCE.md](EVIDENCE.md) holds the judge's measured accuracy and
 [ENVIRONMENT.md](ENVIRONMENT.md) its settings.
 
 ## PostgreSQL near-miss coverage

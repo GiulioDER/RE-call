@@ -29,12 +29,16 @@ import sqlite3
 import sys
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-from recall.db_constants import TENANT_GUC
-from recall.fact_retraction import FACT_WRITE_DSN_ENV
-from recall.provenance_json import decode_jsonb
-from recall.types import is_redaction_marker
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from recall.db_constants import TENANT_GUC  # noqa: E402 (this checkout must be on sys.path first)
+from recall.fact_retraction import FACT_WRITE_DSN_ENV  # noqa: E402 (this checkout must be on sys.path first)
+from recall.provenance_json import decode_jsonb  # noqa: E402 (this checkout must be on sys.path first)
+from recall.types import is_redaction_marker  # noqa: E402 (this checkout must be on sys.path first)
 
 TABLES = (
     ("recall_fact_ledger_events", "fact", "fact"),
