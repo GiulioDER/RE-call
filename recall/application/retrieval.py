@@ -105,7 +105,7 @@ from recall.application.trusted_retrieval import (
     _searched_generation as _searched_generation,
 )
 from recall.paged_evidence import DEFAULT_EVIDENCE_K, paged_evidence_enabled
-from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_may_egress
 from recall._env import runtime_environment
 
 # Each of the 12 JSON keys contributes a letter token and a separate punctuation token
@@ -497,6 +497,7 @@ def _delivered_search_hits(
     result: TrustedResult,
     query: str,
     env: Mapping[str, str] | None,
+    security_policy: SourceSecurityPolicy | None,
     access_context: AccessContext | None,
     media_tenants: frozenset[str],
     media_principal: str | None,
@@ -517,7 +518,7 @@ def _delivered_search_hits(
     ranked_hits = list(zip(result.hits, hit_tenants, strict=True))
     if result.trust_state == "trusted" and not result.abstained and (
         access_context is None or access_context.egress_allowed
-    ):
+    ) and caller_may_egress(media_env, security_policy, access_context):
         _rank_delivered_images(query, ranked_hits, media_env, principal)
     related_hits = [(hit, result.tenant_id) for hit in run.related_hits]
     hits = [
@@ -711,7 +712,7 @@ def search_memory(
     )
     result, compact, judge_ms = _judged_search(run, query)
     hits, related_items = _delivered_search_hits(
-        run, result, query, env, access_context, media_tenants, media_principal
+        run, result, query, env, security_policy, access_context, media_tenants, media_principal
     )
     held = _held_supersessions(result.hits)
     advice, evidence, check, historical = _search_advice_and_evidence(

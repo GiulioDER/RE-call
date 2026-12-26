@@ -617,6 +617,7 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # file:// RECALL_MULTIMODAL_OBJECT_ROOT. At least two authorized originals among the first 20
 # results are required. OpenRouter receives the query text and those images, fitted to 768 px.
 # Enable this only for users who opt in. If the request has an access context, it must allow egress.
+# With RECALL_SOURCE_POLICY_FILE set, a request without a context or without the policy keeps its order.
 # A failed or invalid call leaves the order intact. OPENROUTER_API_KEY and the local root are
 # required at startup. Use one call ceiling across servers in the same process. If four
 # searches are already using vision ordering in that process, further searches keep their order.

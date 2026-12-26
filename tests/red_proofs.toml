@@ -32431,6 +32431,32 @@ tests = [
 recorded = "2026-12-06"
 
 [[proof]]
+id = "vision-rerank-ignores-context-egress"
+label = "images reach the hosted re-ranker for a caller without egress when no policy is configured"
+target = "recall/application/retrieval.py"
+symbol = "_delivered_search_hits"
+find = "access_context is None or access_context.egress_allowed"
+replace = "True"
+tests = [
+    "tests/test_image_delivery.py::test_the_source_policy_decides_whether_images_reach_the_hosted_reranker[no-policy-no-egress]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "vision-rerank-ignores-source-policy"
+label = "images reach the hosted re-ranker past a configured source policy"
+target = "recall/application/retrieval.py"
+symbol = "_delivered_search_hits"
+find = "caller_may_egress(media_env, security_policy, access_context)"
+replace = "True"
+tests = [
+    "tests/test_image_delivery.py::test_the_source_policy_decides_whether_images_reach_the_hosted_reranker[policy-not-passed]",
+    "tests/test_image_delivery.py::test_the_source_policy_decides_whether_images_reach_the_hosted_reranker[policy-not-passed-egress]",
+    "tests/test_image_delivery.py::test_the_source_policy_decides_whether_images_reach_the_hosted_reranker[unidentified]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "vision-rerank-ignores-the-answer"
 label = "the merged ranking is computed and then not applied to the hits"
 target = "recall/vision_rerank.py"
