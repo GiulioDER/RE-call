@@ -21,6 +21,10 @@ class ProofProviderAdapter:
     def __init__(self, delegate: OllamaAnswerProvider) -> None:
         self._delegate = delegate
 
+    @property
+    def is_local(self) -> bool:
+        return self._delegate.is_local
+
     def __call__(self, system: str, user: str) -> str:
         return self._delegate(system, user)
 

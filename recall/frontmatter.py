@@ -40,6 +40,9 @@ from recall.rule_scope import DECLARED_TWICE, NOT_ONE_LINE, RULE_SCOPE_KEY, SCOP
 VALIDITY_KEYS = ("valid_from", "valid_until", "supersedes")
 #: The one validity key that may hold several values. Read it with `supersedes_targets`.
 SUPERSEDES = "supersedes"
+#: Chunk metadata holding the `supersedes` references that wait for a person's approval
+#: (`recall.supersession_hold`). Never a frontmatter key, so a document cannot write it.
+SUPERSEDES_HELD_KEY = "supersedes_held"
 GRAPH_KEY = "recall_graph"
 #: Chunk metadata naming the write channel a source first entered the index through
 #: (`Indexer(indexed_via=...)`). Never a frontmatter key, so a document cannot name its own channel.

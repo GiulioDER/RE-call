@@ -64,6 +64,9 @@ class _Rows:
     def recorded_sources_for_identifiers(self, names: list[str]) -> dict[str, list[str]]:
         return {name: [self.recorded[name]] for name in names if name in self.recorded}
 
+    def pruned_sources_for_erasure(self, names: list[str]) -> dict[str, list[str]]:
+        return {}
+
     def texts_for_sources(self, sources: list[str]) -> list[Text]:
         self.log.append(("texts", self.table, tuple(sources)))
         return [text for source in sources for text in self.rows.get(source, [])]

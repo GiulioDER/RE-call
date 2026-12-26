@@ -20,11 +20,25 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
+import secrets
 import threading
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import Mock
 
+import httpx2
 import pytest
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from mcp.server.transport_security import TransportSecuritySettings
 
+from recall import memory_lifecycle, stated_facts
+from recall.embeddings import HashingEmbedder
+from recall_mcp import server
+from recall_mcp.auth import SCOPE_READ, SCOPE_WRITE
 from recall_mcp.server import build_server
+from recall_mcp.settings import Settings
 
 
 def _tools(server):
@@ -64,6 +78,7 @@ ALL_TOOLS = ORIGINAL_TOOLS | {
     "recall_current_facts",
     "recall_apply_fact",
     "recall_observe_fact",
+    "recall_approve_supersession",
     "recall_source_status",
     "recall_inventory",
     "recall_resolve_reference",
@@ -157,3 +172,115 @@ def test_tools_still_declare_their_schema(name):
     tool = _tools(build_server())[name]
     assert tool.description
     assert tool.parameters["type"] == "object"
+
+
+@pytest.fixture
+def index_receipt_call(tmp_path, monkeypatch):
+    source = tmp_path / "memo.md"
+    source.write_text("Synthetic receipt test.", encoding="utf-8")
+    scopes = {
+        "receipt-writer": [SCOPE_WRITE],
+        "receipt-owner": [SCOPE_READ, SCOPE_WRITE],
+    }
+    tokens = {actor: secrets.token_urlsafe(24) for actor in scopes}
+    token_file = tmp_path / "tokens.json"
+    token_file.write_text(json.dumps({
+        "principals": [
+            {"name": actor, "token": tokens[actor], "tenant": "fixture", "scopes": actor_scopes}
+            for actor, actor_scopes in scopes.items()
+        ],
+    }), encoding="utf-8")
+    token_file.chmod(0o600)
+    settings = Settings.from_env({
+        "RECALL_ENV": "development",
+        "RECALL_TRANSPORT": "streamable-http",
+        "RECALL_AUTH_MODE": "static",
+        "RECALL_AUTH_TOKENS_FILE": str(token_file),
+        "RECALL_AUTH_ISSUER_URL": "http://127.0.0.1",
+        "RECALL_AUTH_RESOURCE_URL": "http://127.0.0.1",
+        "RECALL_INDEX_ROOT": str(tmp_path),
+    })
+    ambiguous = Mock(return_value=[])
+    store = SimpleNamespace(
+        tenant="fixture",
+        source_content_hashes=lambda: {},
+        replace_sources=Mock(),
+        analyze_if_stale=Mock(),
+        held_supersessions=Mock(return_value=[]),
+    )
+    registry = SimpleNamespace(get=lambda tenant: store, get_shadow=lambda tenant: None, control_plane=None)
+    state = {"stores": registry, "embedder": HashingEmbedder(dim=64), "settings": settings}
+    monkeypatch.setattr(memory_lifecycle, "ambiguous_references", ambiguous)
+    monkeypatch.setattr(
+        stated_facts, "reconcile_stated_facts",
+        Mock(return_value=stated_facts.StatedFactsReport(False, "disabled in fixture")),
+    )
+
+    @asynccontextmanager
+    async def lifespan(_server):
+        yield state
+
+    monkeypatch.setattr(server, "_make_lifespan", lambda *_args: lifespan)
+    app = build_server(settings).streamable_http_app(
+        stateless_http=False,
+        transport_security=TransportSecuritySettings(allowed_hosts=["127.0.0.1"]),
+    )
+
+    async def call(route, actor, *, stored_replay=None):
+        arguments = {"path": str(source)}
+        if stored_replay is not None:
+            arguments["idempotency_key"] = "fixture-replay"
+            store.get_operation_receipt = Mock(return_value=stored_replay)
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app),
+                headers={"Authorization": f"Bearer {tokens[actor]}"},
+            ) as client,
+            streamable_http_client("http://127.0.0.1/mcp", http_client=client) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            result = await session.call_tool(route, arguments)
+        if stored_replay is not None:
+            store.get_operation_receipt.assert_called_once()
+            store.replace_sources.assert_not_called()
+        assert not result.is_error, result.content
+        if stored_replay is not None:
+            return result.content[0].text
+        receipt = json.loads(result.content[0].text)
+        assert receipt["files"] == receipt["chunks"] == 1
+        store.replace_sources.assert_called_once()
+        return ambiguous.call_count, store.held_supersessions.call_count
+
+    return call
+
+
+def test_recall_index_writer_skips_optional_corpus_diagnostics(index_receipt_call):
+    """Write access permits indexing. red_proofs.toml#index-receipt-diagnostics-require-read."""
+    diagnostics = asyncio.run(index_receipt_call("recall_index", "receipt-writer"))
+    assert diagnostics == (0, 0)
+
+
+def test_recall_index_owner_checks_optional_corpus_diagnostics(index_receipt_call):
+    """Both diagnostics reach the owner (`red_proofs.toml#index-receipt-owner-loses-diagnostics`)."""
+    diagnostics = asyncio.run(index_receipt_call("recall_index", "receipt-owner"))
+    assert all(diagnostics)
+
+
+def test_recall_index_replays_stored_json_array(index_receipt_call):
+    """A stored JSON array can be replayed. red_proofs.toml#index-receipt-replays-json-array."""
+    stored = '["Saved index status."]'
+    replayed = asyncio.run(
+        index_receipt_call("recall_index", "receipt-writer", stored_replay=stored)
+    )
+    assert replayed == stored
+
+
+def test_recall_index_replays_stored_non_string_message(index_receipt_call):
+    """Only a string message is shaped. red_proofs.toml#index-receipt-replays-non-string-message."""
+    stored = '{"files": 1, "chunks": 1, "message": null}'
+    replayed = asyncio.run(
+        index_receipt_call("recall_index", "receipt-writer", stored_replay=stored)
+    )
+    assert replayed == stored

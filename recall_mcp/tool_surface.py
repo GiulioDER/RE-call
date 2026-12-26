@@ -70,6 +70,9 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset(
         "recall_forget",
         # Erases as recall_forget does, then gives back what the memo superseded; same scope.
         "recall_withdraw",
+        # Asks the PERSON, in the client's dialog, to put a held `supersedes:` declaration into
+        # effect; the model names the memory and never answers.
+        "recall_approve_supersession",
         "recall_source_status",
         "recall_inventory",
         "recall_resolve_reference",

@@ -25,7 +25,7 @@ from recall.generation_types import (
 from recall.lineage import IndexManifestV1
 from recall.observability import get_logger
 from recall.store_sparse import _lock_sparse_writes
-from recall.supersession_records import pg_delete_removals, pg_record_removals
+from recall.supersession_records import pg_clear_pruned_holds, pg_delete_removals, pg_record_removals
 
 if TYPE_CHECKING:
     pass
@@ -309,9 +309,11 @@ class GenerationRetentionMixin:
                 withdraw=withdraw,
                 quote_table=True,
                 erased_texts=collect,
+                erase=True,
             )
             self._scrub_sparse_rows(conn, legacy_ids, legacy_table)
             return len(legacy_ids)
+        pg_clear_pruned_holds(conn, self.tenant_id, legacy_table, [source_uri], quote_table=True)
         return 0
 
     def _collect_generations(

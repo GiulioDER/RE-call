@@ -78,4 +78,5 @@ One file per feature id. The seven marked *walked* are also driven step by step 
 - [fact-observations](fact-observations.md): Fact observations and probes.
 - [Receipt evidence fields](receipt-fields.md)
 - [Exact source status](source-status.md)
+- [supersession-approval](supersession-approval.md): Approval of agent-written supersession.
 - [task-decisions](task-decisions.md): Task decisions.

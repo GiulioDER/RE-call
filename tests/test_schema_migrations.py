@@ -71,7 +71,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 48)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 49)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
@@ -109,6 +109,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     assert migrations[44].transactional  # 0045_redaction_marker_is_json_true
     assert migrations[45].transactional  # 0046_tenant_erase_covers_observations
     assert migrations[46].transactional  # 0047_fact_receipt_value_matching
+    assert migrations[47].transactional  # 0048_pruned_supersession_holds
     assert len({m.checksum for m in migrations}) == len(migrations)
 
 
@@ -166,11 +167,38 @@ def test_fresh_apply_repeated_apply_and_plan_is_read_only():
             store.check_schema()
 
 
+@requires_db
+def test_dropping_a_table_erases_only_its_pruned_supersession_holds(make_store) -> None:
+    """See `red_proofs.toml#supersession-prune-drop-leaves-archived-holds`."""
+    dropped, kept = make_store(DIM), make_store(DIM)
+    source = "/notes/revised.md"
+    note = Chunk("revised", source, "Revised note", {"file": "revised.md", "supersedes_held": "draft.md"})
+    scopes = [dropped.table, kept.table]
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (dropped.tenant,))
+        try:
+            for store in (dropped, kept):
+                store.upsert([note], [[1.0, 0.0, 0.0, 0.0]])
+                assert store.delete_sources([source]) == 1
+                assert store.pruned_sources_for_erasure([source]) == {source: [source]}
+
+            dropped.drop_table()
+            assert conn.execute("SELECT to_regclass(%s)", (dropped.table,)).fetchone()[0] is None
+            assert not dropped.pruned_sources_for_erasure([source]), "a dropped table retained its pruned hold"
+            assert kept.pruned_sources_for_erasure([source]) == {source: [source]}
+        finally:
+            conn.execute(
+                "DELETE FROM recall_pruned_supersession_holds WHERE tenant_id = %s AND scope = ANY(%s)",
+                (dropped.tenant, scopes),
+            )
+
+
 #: The tables `recall forget` deletes from or rewrites, besides the legacy table `--table` names
 #: (migration 0029's `recall_redact_fact_values`, and the generation erase path), and the
 #: observations `recall provenance erase` rewrites.
 _COMPACTED = (
     "recall_chunks_v1",
+    "recall_pruned_supersession_holds",
     "recall_fact_ledger_events",
     "recall_evidence_cards",
     "recall_fact_materialization_outbox",
@@ -640,6 +668,7 @@ def test_serving_role_has_dml_but_cannot_run_ddl():
                 conn.execute(
                     f'GRANT SELECT, INSERT, UPDATE ON TABLE recall_supersession_revisions TO "{role}"'
                 )
+                conn.execute(f'GRANT SELECT, DELETE ON TABLE recall_pruned_supersession_holds TO "{role}"')
             with PgVectorStore(serving_dsn, dim=DIM, table=table) as store:
                 store.check_schema()
                 assert store.upsert(
@@ -656,7 +685,7 @@ def test_serving_role_has_dml_but_cannot_run_ddl():
             with psycopg.connect(TEST_DSN, autocommit=True) as conn:
                 conn.execute(
                     f'REVOKE ALL PRIVILEGES ON TABLE {table}, {LEDGER_TABLE}, '
-                    f'recall_supersession_revisions FROM "{role}"'
+                    f'recall_supersession_revisions, recall_pruned_supersession_holds FROM "{role}"'
                 )
                 conn.execute(f'REVOKE USAGE ON SCHEMA public FROM "{role}"')
                 conn.execute(f'DROP ROLE IF EXISTS "{role}"')
@@ -692,6 +721,103 @@ def _fresh_database(prefix: str = "migdb_"):
             # could still fail with ObjectInUse from inside this finally, replacing the real
             # test failure and leaking a uniquely-named database on every retry.
             conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+@requires_db
+def test_non_bypass_migration_owner_can_drop_a_table_with_pruned_holds() -> None:
+    """The table owner can clear all its archived holds while the archive retains forced RLS."""
+    from psycopg import sql
+    from psycopg.conninfo import make_conninfo
+
+    role, password = _name("hold_owner_"), uuid.uuid4().hex
+    table, source = _name("drop_holds_"), "/notes/revised.md"
+    role_id = sql.Identifier(role)
+    with psycopg.connect(TEST_DSN, autocommit=True) as admin:
+        allowed = admin.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetchone()
+        if not allowed or not allowed[0]:
+            pytest.skip("RECALL_TEST_DSN role cannot transfer the isolated migration objects")
+        admin.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} NOSUPERUSER NOBYPASSRLS").format(
+            role_id, sql.Literal(password),
+        ))
+        try:
+            with _fresh_database(prefix="holdowner_") as dsn, psycopg.connect(dsn, autocommit=True) as conn:
+                apply_migrations(dsn, table="chunks", dim=DIM)
+                apply_migrations(dsn, table=table, dim=DIM)
+                conn.execute(sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(role_id))
+                for owned in (table, LEDGER_TABLE, "recall_sparse_v1", "recall_pruned_supersession_holds"):
+                    conn.execute(sql.SQL("ALTER TABLE {} OWNER TO {}").format(sql.Identifier(owned), role_id))
+                for tenant, scope in (("owner-a", table), ("owner-b", table), ("owner-a", "chunks")):
+                    conn.execute(
+                        "INSERT INTO recall_pruned_supersession_holds "
+                        "(tenant_id, scope, source, file, policy_digest, targets) "
+                        "VALUES (%s, %s, %s, 'revised.md', '', ARRAY['draft.md'])",
+                        (tenant, scope, source),
+                    )
+
+                owner_dsn = make_conninfo(dsn, user=role, password=password)
+                with PgVectorStore(owner_dsn, dim=DIM, table=table, tenant="owner-a") as store:
+                    assert store.check_rls_effective()
+                    assert store.pruned_sources_for_erasure([source]) == {source: [source]}
+                    failure = None
+                    try:
+                        store.drop_table()
+                    except psycopg.errors.InsufficientPrivilege as exc:
+                        failure = exc.diag.message_primary
+                    assert failure is None, f"the non-bypass migration owner could not drop its table: {failure}"
+
+                assert conn.execute("SELECT to_regclass(%s)", (table,)).fetchone() == (None,)
+                assert conn.execute(
+                    "SELECT tenant_id, scope FROM recall_pruned_supersession_holds WHERE source = %s",
+                    (source,),
+                ).fetchall() == [("owner-a", "chunks")]
+                assert conn.execute(
+                    "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                    "WHERE oid = 'recall_pruned_supersession_holds'::regclass"
+                ).fetchone() == (True, True)
+        finally:
+            admin.execute(sql.SQL("DROP ROLE {}").format(role_id))
+
+
+@requires_db
+def test_pruned_hold_migration_keeps_receipts_only_grants_scoped(monkeypatch) -> None:
+    """Upgrading a database keeps privileges assigned solely for the receipts table there.
+
+    Red proof (2026-12-24, remote Linux run `20261224T001431-199035`) failed on
+    "migration granted hold privileges to a receipts-only role". The migration 0048
+    fixture and its matching checksum occupy two files, so one ledger row cannot express it.
+    """
+    import recall.schema as schema_module
+
+    before_upgrade = tuple(migration for migration in load_migrations() if migration.version < "0048")
+    role = _name("receipt_grantee_")
+    with psycopg.connect(TEST_DSN, autocommit=True) as admin:
+        try:
+            admin.execute(f'CREATE ROLE "{role}"')
+        except psycopg.errors.InsufficientPrivilege:
+            pytest.skip("RECALL_TEST_DSN role cannot CREATE ROLE")
+        try:
+            with _fresh_database(prefix="holdgrants_") as dsn, psycopg.connect(dsn, autocommit=True) as conn:
+                with monkeypatch.context() as patch:
+                    patch.setattr(schema_module, "load_migrations", lambda: before_upgrade)
+                    apply_migrations(dsn, table="chunks", dim=DIM)
+                conn.execute(f'GRANT SELECT, INSERT, DELETE ON recall_idempotency_receipts TO "{role}"')
+                assert conn.execute(
+                    "SELECT has_table_privilege(%s, 'recall_idempotency_receipts', 'SELECT, INSERT, DELETE')", (role,)
+                ).fetchone() == (True,)
+
+                applied = apply_migrations(dsn, table="chunks", dim=DIM)
+                assert [migration.version for migration in applied] == ["0048"]
+                privilege = "SELECT has_table_privilege(%s, 'recall_pruned_supersession_holds', %s)"
+                privileges = ("SELECT", "INSERT", "DELETE")
+                assert conn.execute(privilege, (role, ", ".join(privileges))).fetchone() == (False,), (
+                    "migration granted hold privileges to a receipts-only role"
+                )
+                for grant in serving_grants(role):
+                    conn.execute(grant)
+                for verb in privileges:
+                    assert conn.execute(privilege, (role, verb)).fetchone() == (True,)
+        finally:
+            admin.execute(f'DROP ROLE IF EXISTS "{role}"')
 
 
 @requires_db
@@ -828,7 +954,7 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
         assert [migration.version for migration in applied] == [
             "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035",
             "0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045",
-            "0046", "0047",
+            "0046", "0047", "0048",
         ]
 
         with psycopg.connect(dsn, autocommit=True) as conn:
@@ -1550,6 +1676,66 @@ def test_mixed_case_target_uses_one_physical_migration_identity():
 
 
 @requires_db
+def test_pruned_holds_follow_the_physical_legacy_table_name(make_store) -> None:
+    """See `red_proofs.toml#supersession-prune-table-alias-hides-held-standing`."""
+    from recall.supersession_hold import SupersessionStanding
+
+    original, other = make_store(DIM), make_store(DIM)
+    source = "/notes/revised.md"
+    note = Chunk("revised", source, "Revised note", {"file": "revised.md", "supersedes_held": "draft.md"})
+    expected = {source: SupersessionStanding(held=("draft.md",))}
+    for store in (original, other):
+        store.upsert([note], [[1.0, 0.0, 0.0, 0.0]])
+        assert store.delete_sources([source]) == 1
+        assert store.supersession_standing([source]) == expected
+
+    with PgVectorStore(TEST_DSN, dim=DIM, table=original.table.upper()) as alternate:
+        alternate.check_schema()
+        assert alternate.supersession_standing([source]) == expected, "the table alias lost the pending hold"
+        assert alternate.delete_sources([source], erase=True) == 0
+    assert not original.supersession_standing([source]), "the table alias left the pending hold archived"
+    assert other.supersession_standing([source]) == expected
+
+
+@requires_db
+def test_pruned_holds_follow_the_server_truncated_legacy_table_name(make_store) -> None:
+    """See `red_proofs.toml#supersession-prune-table-clipping-hides-held-standing`."""
+    from psycopg import sql
+
+    from recall.supersession_hold import SupersessionStanding
+
+    original = make_store(DIM)
+    source = "/notes/revised.md"
+    chunk = Chunk("revised", source, "Revised note", {"file": "revised.md", "supersedes_held": "draft.md"})
+    expected = {source: SupersessionStanding(held=("draft.md",))}
+    rename = sql.SQL("ALTER TABLE {} RENAME TO {}")
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        limit = int(conn.execute("SHOW max_identifier_length").fetchone()[0])
+        physical = original.table.ljust(limit, "x")
+        first, second = physical + "_first", physical + "_second"
+        conn.execute(rename.format(sql.Identifier(original.table), sql.Identifier(physical)))
+        try:
+            assert conn.execute(
+                "SELECT to_regclass(%s) = to_regclass(%s), to_regclass(%s) = to_regclass(%s)",
+                (first, physical, second, physical),
+            ).fetchone() == (True, True)
+            with PgVectorStore(TEST_DSN, DIM, first) as writer, PgVectorStore(TEST_DSN, DIM, second) as reader:
+                writer.upsert([chunk], [[1.0, 0.0, 0.0, 0.0]])
+                assert writer.delete_sources([source]) == 1
+                assert writer.supersession_standing([source]) == expected
+                assert reader.supersession_standing([source]) == expected, "the truncated alias lost the pending hold"
+                assert reader.delete_sources([source], erase=True) == 0
+                assert not writer.supersession_standing([source]), "the truncated alias left the pending hold archived"
+        finally:
+            conn.execute(rename.format(sql.Identifier(physical), sql.Identifier(original.table)))
+            conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (original.tenant,))
+            conn.execute(
+                "DELETE FROM recall_pruned_supersession_holds WHERE tenant_id = %s AND scope = ANY(%s)",
+                (original.tenant, [physical, first, second]),
+            )
+
+
+@requires_db
 @pytest.mark.parametrize("surface", ["store", "status"])
 def test_serving_check_refuses_missing_upsert_arbiter(surface):
     """DAT-001: a current ledger cannot certify a missing conflict key.
@@ -1629,6 +1815,53 @@ def test_mixed_case_ledger_history_is_recognized_without_reapplying():
             with psycopg.connect(TEST_DSN, autocommit=True) as conn:
                 conn.execute(
                     f"DELETE FROM {LEDGER_TABLE} WHERE target_table = %s", (table.upper(),)
+                )
+
+
+@requires_db
+@pytest.mark.parametrize("uppercase", [False, True], ids=["lowercase", "uppercase"])
+def test_dropping_a_table_forgets_its_mixed_case_ledger_history(uppercase):
+    """A dropped table can be migrated again whatever case its ledger rows were stored in.
+
+    See `red_proofs.toml#store-drop-keeps-case-alias-ledger-rows`.
+    """
+    with _target() as table:
+        other = _name("mig_")
+        spellings = [table, table.upper()]
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        try:
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                conn.execute(
+                    f"UPDATE {LEDGER_TABLE} SET target_table = %s WHERE target_table = %s",
+                    (table.upper(), table),
+                )
+                conn.execute(
+                    f"INSERT INTO {LEDGER_TABLE} "
+                    "(target_table, version, filename, checksum, state) "
+                    f"SELECT %s, version, filename, checksum, state FROM {LEDGER_TABLE} "
+                    "WHERE target_table = %s AND version = '0001'",
+                    (other, table.upper()),
+                )
+            with PgVectorStore(TEST_DSN, dim=DIM, table=spellings[uppercase]) as store:
+                store.drop_table()
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                assert conn.execute("SELECT to_regclass(%s)", (table,)).fetchone() == (None,)
+                left = conn.execute(
+                    f"SELECT DISTINCT target_table FROM {LEDGER_TABLE} WHERE target_table = ANY(%s)",
+                    (spellings,),
+                ).fetchall()
+                assert left == [], "a dropped table kept its migration history"
+                assert conn.execute(
+                    f"SELECT version FROM {LEDGER_TABLE} WHERE target_table = %s", (other,)
+                ).fetchall() == [("0001",)]
+            apply_migrations(TEST_DSN, table=table, dim=DIM)
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                assert conn.execute("SELECT to_regclass(%s)", (table,)).fetchone() == (table,)
+        finally:
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                conn.execute(
+                    f"DELETE FROM {LEDGER_TABLE} WHERE target_table = ANY(%s)",
+                    ([table.upper(), other],),
                 )
 
 
