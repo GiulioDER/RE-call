@@ -505,7 +505,8 @@ def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;"],
+    "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;",
+             "**token:** ", "`token=`", "__token__=", "_"],
 )
 def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
     """A chain of labels or empty fields costs one scan, not one per label.
@@ -520,13 +521,77 @@ def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> Non
     assert time.process_time() - started < 2.0
 
 
-@pytest.mark.parametrize("stored", ["passwd=hunter22", "password=,hunter22", "token=;hunter22", "token=secret="])
-def test_text_stored_under_rules_version_2_is_redacted_again(
-    tmp_path, monkeypatch: pytest.MonkeyPatch, stored: str
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param(f"- **Password:** {_KEY} next", "- **[REDACTED:secret] next", id="bold-label-and-colon"),
+        pytest.param(f"- **Password**: {_KEY} next", "- **[REDACTED:secret] next", id="bold-label"),
+        pytest.param(f"**Staging DB password:** {_KEY} next", "**Staging DB [REDACTED:secret] next",
+                     id="bold-opens-before-the-name"),
+        pytest.param(f"***API key:*** {_KEY} next", "***[REDACTED:secret] next", id="bold-italic"),
+        pytest.param(f"*Secret*: {_KEY} next", "*[REDACTED:secret] next", id="italic"),
+        pytest.param(f"__Token:__ {_KEY} next", "__[REDACTED:secret] next", id="underscores"),
+        pytest.param(f"~~Token~~: {_KEY} next", "~~[REDACTED:secret] next", id="struck-through"),
+        pytest.param(f"`api_key`: `{_KEY}` next", "`[REDACTED:secret] next", id="code-label"),
+        pytest.param(f"`api_key:` {_KEY} next", "`[REDACTED:secret] next", id="code-label-and-colon"),
+        pytest.param(f"<b>Password:</b> {_KEY} next", "<b>[REDACTED:secret] next", id="html-bold"),
+        pytest.param(f"<strong>DB_PASSWORD</strong> = {_KEY} next", "<strong>[REDACTED:secret] next",
+                     id="html-strong"),
+        pytest.param(f'**Password:** "two words {_KEY}" next', "**[REDACTED:secret] next", id="quoted-value"),
+        pytest.param("**Authorization:** Basic dXNlcjpwYXNzd29yZA next",
+                     "**Authorization:** Basic [REDACTED:secret] next", id="bold-authorization"),
+        pytest.param("__Authorization__: Basic dXNlcjpwYXNzd29yZA next",
+                     "__Authorization__: Basic [REDACTED:secret] next", id="underscored-authorization"),
+    ],
+)
+def test_secret_rule_reads_a_label_through_its_markup(text: str, redacted: str) -> None:
+    """Emphasis or code marks around a label are not its value: the credential after them is hidden.
+
+    Proofs: red_proofs.toml#policy-secret-rule-reads-through-label-markup,
+    #policy-authorization-label-may-be-marked.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("password=*** next", "[REDACTED:secret] next", id="masked-value"),
+        pytest.param("password=__unset__ next", "[REDACTED:secret] next", id="underscored-value"),
+        pytest.param("the `token=` parameter is optional", "the `[REDACTED:secret] parameter is optional",
+                     id="code-label-in-prose"),
+        pytest.param("**Password** is required", "**Password** is required", id="bold-word-in-prose"),
+        pytest.param("**token_count:** 5 items", "**token_count:** 5 items", id="bold-setting"),
+        pytest.param("**Authorization:** see the docs", "**Authorization:** see the docs",
+                     id="bold-authorization-prose"),
+    ],
+)
+def test_secret_rule_takes_no_prose_for_markup(text: str, redacted: str) -> None:
+    """Marks nothing opened are a masked value, and a code label in prose does not cost a word.
+
+    Proofs: red_proofs.toml#policy-label-markup-needs-its-opener,
+    #policy-code-label-needs-a-token-shaped-value.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    ("stored", "version"),
+    [
+        pytest.param("passwd=hunter22", 2, id="passwd=hunter22"),
+        pytest.param("password=,hunter22", 2, id="password=,hunter22"),
+        pytest.param("token=;hunter22", 2, id="token=;hunter22"),
+        pytest.param("token=secret=", 2, id="token=secret="),
+        pytest.param("**token:** hunter22", 3, id="marked-label"),
+    ],
+)
+def test_text_stored_under_an_older_rules_version_is_redacted_again(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, stored: str, version: int
 ) -> None:
     """An unchanged file indexed while the secret rule missed a shape is not reused with that text.
 
-    Proof: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule.
+    Proofs: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule,
+    #policy-rules-version-covers-label-markup.
     """
     import recall.security_policy as security_policy
     from recall.lite.store import LiteStore
@@ -544,9 +609,9 @@ def test_text_stored_under_rules_version_2_is_redacted_again(
             security_context=AccessContext("alice", "tenant", clearance="confidential"),
         ).index_path(root)
 
-    with monkeypatch.context() as version_2:
-        version_2.setitem(security_policy._REDACTIONS, "secret", lambda text: iter(()))
-        version_2.setattr(security_policy, "_REDACTION_RULES_VERSION", 2)
+    with monkeypatch.context() as older:
+        older.setitem(security_policy._REDACTIONS, "secret", lambda text: iter(()))
+        older.setattr(security_policy, "_REDACTION_RULES_VERSION", version)
         index()
     assert any(stored in chunk.text for chunk in store.iter_chunks())
     index()
