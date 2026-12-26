@@ -490,6 +490,17 @@ def test_every_check_script_ci_runs_is_in_the_local_command() -> None:
     }
 
 
+def test_every_tool_ci_runs_is_run_the_same_way_locally() -> None:
+    """red_proofs.toml#contract-check-runs-ci-tool-commands"""
+    workflow = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    in_ci = set(re.findall(r"run: (?:python -m )?((?:ruff|vulture|deptry|lint-imports)\b.*)", workflow))
+    commands = [args for args, _fix in check.INDEPENDENT.values()]
+    local = {" ".join(args[1:]) for args in commands if args[0] == "-m"}
+    if ["-c", "from importlinter.cli import lint_imports_command; lint_imports_command()"] in commands:
+        local.add("lint-imports")
+    assert local == in_ci
+
+
 def test_new_launcher_preserves_the_map_and_writes_the_index(tmp_path: Path) -> None:
     """red_proofs.toml#contract-new-launches and red_proofs.toml#contract-new-preserves-toml."""
     formatted = FEATURE.replace('id = "search"', "id  =  'search'").replace(

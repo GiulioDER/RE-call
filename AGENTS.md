@@ -133,7 +133,7 @@ them all. Follow a failure's `fix:` instruction. Types and tests have their own 
 | Feature map | `architecture` | `scripts/check` |
 | Import graph | `architecture` | `scripts/check` with `grimp` installed |
 | Broad exceptions, import contracts, dead code, dependencies | `architecture` | `scripts/check` |
-| Structural and migration lint | `architecture` | CI only |
+| Structural and migration lint, optional imports, requirements hashes | `architecture` and their own jobs | CI only |
 | Public tree | `public-tree` | CI only: it needs a private deny list |
 | Citations | `citations`, `citation-anchors` | `scripts/check`, except in a shallow clone; a document with uncommitted edits is checked once committed |
 

@@ -4,8 +4,8 @@ The checks CI runs on the repository itself.
 
 ## Reach it
 
-`python scripts/check` runs every static gate that needs no database, secret or CI label, and names
-in a note each one whose tool or git history is missing. `AGENTS.md` lists the gates and their CI jobs.
+`python scripts/check` runs the gates that `AGENTS.md` marks `scripts/check`, and names in a note each
+one whose tool or git history is missing. `AGENTS.md` lists the gates and their CI jobs.
 
 ## Drive it
 

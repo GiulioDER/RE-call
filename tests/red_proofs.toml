@@ -3568,6 +3568,16 @@ tests = ["tests/test_contract_commands.py::test_check_rewrites_the_page_and_pass
 recorded = "2026-12-01"
 
 [[proof]]
+id = "contract-check-runs-ci-tool-commands"
+label = "a tool gate runs with other arguments than CI's, so a push it passes can still fail there"
+target = "scripts/contract_check.py"
+symbol = "INDEPENDENT"
+find = '''"--min-confidence", "80", "--sort-by-size"'''
+replace = '''"--min-confidence", "100", "--sort-by-size"'''
+tests = ["tests/test_contract_commands.py::test_every_tool_ci_runs_is_run_the_same_way_locally"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "contract-check-shallow-clone"
 label = "a shallow clone is not noticed, so the citation check fails there"
 target = "scripts/contract_check.py"

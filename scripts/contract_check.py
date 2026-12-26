@@ -2,7 +2,7 @@
 
 ``scripts/check`` first rewrites the two generated pages (``docs/FEATURE_MAP.md`` from
 ``docs/feature_map.toml``, ``docs/ARCHITECTURE_MAP_GENERATED.md`` from the import graph), then runs
-the documentation check and, side by side, every other static gate CI runs: lint, the citation
+the documentation check and, side by side, these static gates of CI's: lint, the citation
 checks, the size and comment ratchets, the red proof ledger, broad exceptions, import contracts,
 dead code and dependencies. The map and the documentation checks end every problem line with
 ``; fix: ``; for the others this module adds one fix line per failing check, after its output. A
@@ -11,8 +11,8 @@ check whose tool or git history is missing is named in a note and left to CI.
 It runs no tests. Every verify block and every checker test here is pytest, which this repository
 runs in CI and on its test host rather than wherever an agent happens to be; CI runs the checkers'
 tests and, on a pull request that touches the verify-recall skill or the map, the verify walk. Types
-are ``python -m mypy``. The public tree check, which needs a private deny list, and the ast-grep and
-migration lint rules also run in CI only.
+are ``python -m mypy``. The public tree check, which needs a private deny list, the ast-grep and
+migration lint rules, the optional import profiles and the requirements hashes also run in CI only.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ INDEPENDENT = {
     # `python -m importlinter.cli` exits 0 without checking anything, so the command is called.
     "import contracts": (["-c", "from importlinter.cli import lint_imports_command; lint_imports_command()"],
                          "remove the import that breaks the contract named above"),
-    "dead code": (["-m", "vulture", *PACKAGES, "--min-confidence", "80"], "delete the unused code"),
+    "dead code": (["-m", "vulture", *PACKAGES, "--min-confidence", "80", "--sort-by-size"], "delete the unused code"),
     "dependencies": (["-m", "deptry", *PACKAGES, "--no-ansi"],
                      "declare the dependency in pyproject.toml, or remove the one nothing imports"),
     "comment ratchet": (["scripts/check_comment_ratchet.py"],

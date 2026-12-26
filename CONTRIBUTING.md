@@ -240,8 +240,8 @@ risky one.
 ## Before opening a PR
 
 - `ruff check .`, `pytest -v` and `python scripts/check` pass locally. The last command runs
-  every static gate listed in `AGENTS.md` and rewrites the generated maps. Install `.[dev,analysis]`
-  so that it leaves none of them to CI.
+  the gates that `AGENTS.md` marks `scripts/check` and rewrites the generated maps. Install `.[dev,analysis]`
+  so that a missing tool leaves none of them to CI.
 - `uv lock --check` passes if you touched dependencies (or you ran `uv lock` and committed the
   result).
 - New behaviour has a test that would fail without the change. Prove that red state against the
