@@ -532,6 +532,7 @@ def _context(tenant: str = "tenant-a") -> AccessContext:
 
 
 def test_a_security_policy_scopes_retrieval_and_withholds_successors(calls):
+    """Red proof: `red_proofs.toml#trusted-search-policy-keeps-structural-expansion`."""
     calls.pools["main"] = [_hit("a", "a/x.md", 0.9), _hit("b", "a/old.md", 0.8)]
     store = _Store(calls, supersession={"a/old.md": "b/new.md"})
 
@@ -540,6 +541,7 @@ def test_a_security_policy_scopes_retrieval_and_withholds_successors(calls):
         security_policy=_policy(),
         access_context=_context(),
         document_expansion=DocumentExpansionPolicy(enabled=True),
+        structural_expansion=StructuralExpansionPolicy(enabled=True),
         successor_expansion=SuccessorExpansionPolicy(enabled=True),
     )
 

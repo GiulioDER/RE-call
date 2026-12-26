@@ -2,12 +2,13 @@
 
 Database-backed: one corpus is indexed under a policy that keeps `billing.md` for the principal
 `finance`, then read through each adapter's documented factory. CI does not install LlamaIndex, so
-its adapter runs there over a stand-in for the four host classes it uses.
+its adapter runs there over a stand-in for the host classes it imports.
 """
 from __future__ import annotations
 
 import importlib
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -18,8 +19,13 @@ import pytest
 from recall.calibration import Calibration
 from recall.guards import DEFAULT_GAP_THRESHOLD
 from recall.model_factories import make_embedder
-from recall.retriever import DocumentExpansionPolicy, StructuralExpansionPolicy
-from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+from recall.security_policy import (
+    SOURCE_POLICY_ENV,
+    AccessContext,
+    SourceRule,
+    SourceSecurityPolicy,
+    load_source_policy,
+)
 from recall.trust_policy import TrustPolicy
 from recall_mcp.indexing import index_memory
 from tests.conftest import requires_db
@@ -35,10 +41,6 @@ POLICY = SourceSecurityPolicy(
         SourceRule("billing.md", purposes=PURPOSES, principals=frozenset({"finance"})),
     )
 )
-EXPANSION = {
-    "document_expansion": DocumentExpansionPolicy(enabled=True),
-    "structural_expansion": StructuralExpansionPolicy(enabled=True),
-}
 
 
 class _HostRetriever:
@@ -122,15 +124,14 @@ def _found(adapter: Any, store: Any, query: str, **options: Any) -> tuple[str, s
     return returned, "\n".join(item.text for item in retriever.evidence(query).items)
 
 
-@pytest.mark.parametrize("expansion", [{}, EXPANSION], ids=["plain", "expanded"])
-def test_a_denied_source_reaches_neither_results_nor_evidence(adapter, store, expansion) -> None:
+def test_a_denied_source_reaches_neither_results_nor_evidence(adapter, store) -> None:
     """red_proofs.toml#langchain-retriever-ignores-source-policy and
     red_proofs.toml#llamaindex-retriever-ignores-source-policy"""
-    guest = {
-        "security_policy": POLICY, "access_context": AccessContext("guest", store.tenant), **expansion,
-    }
+    guest = {"security_policy": POLICY, "access_context": AccessContext("guest", store.tenant)}
     returned, evidence = _found(adapter, store, INVOICES, **guest)
-    assert "Invoices are generated" not in returned, "the retriever returned a source its policy denies"
+    assert "Invoices are generated" not in returned, (
+        "the retriever returned a source its policy denies"
+    )
     assert "Invoices are generated" not in evidence, "the evidence holds a source its policy denies"
     for text in _found(adapter, store, DEPLOY, **guest):
         assert "blue green switches" in text
@@ -147,3 +148,38 @@ def test_the_principal_a_rule_names_still_reads_the_source(adapter, store) -> No
 def test_without_a_policy_every_source_is_searched(adapter, store) -> None:
     for text in _found(adapter, store, INVOICES):
         assert "Invoices are generated" in text
+
+
+def test_the_policy_file_the_environment_names_is_not_applied(
+    adapter, store, tmp_path, monkeypatch
+) -> None:
+    """red_proofs.toml#langchain-retriever-reads-the-environment-policy and
+    red_proofs.toml#llamaindex-retriever-reads-the-environment-policy"""
+    rule = {"purposes": sorted(PURPOSES), "redactions": []}
+    rules = [
+        {"prefix": "deploy.md", "principals": [], **rule},
+        {"prefix": "billing.md", "principals": ["finance"], **rule},
+    ]
+    # The `store` fixture has already indexed this directory, so the file is not in the corpus.
+    policy_file = tmp_path / "source-policy.json"
+    policy_file.write_text(json.dumps({"default_deny": True, "rules": rules}), encoding="utf-8")
+    monkeypatch.setenv(SOURCE_POLICY_ENV, str(policy_file))
+    guest = AccessContext("guest", store.tenant)
+    assert not load_source_policy().decide("billing.md", guest).allowed
+    for text in _found(adapter, store, INVOICES, access_context=guest):
+        assert "Invoices are generated" in text
+
+
+def test_a_retrieval_under_a_policy_needs_a_caller(adapter, store) -> None:
+    """red_proofs.toml#langchain-retriever-skips-the-policy-without-a-caller and
+    red_proofs.toml#llamaindex-retriever-skips-the-policy-without-a-caller"""
+    with pytest.raises(ValueError, match="access_context is required"):
+        _found(adapter, store, INVOICES, security_policy=POLICY)
+
+
+def test_a_retrieval_for_a_caller_of_another_tenant_is_refused(adapter, store) -> None:
+    """red_proofs.toml#langchain-retriever-admits-another-tenant and
+    red_proofs.toml#llamaindex-retriever-admits-another-tenant"""
+    foreign = AccessContext("finance", "another-tenant")
+    with pytest.raises(PermissionError, match="does not match the serving store"):
+        _found(adapter, store, INVOICES, security_policy=POLICY, access_context=foreign)

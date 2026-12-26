@@ -20,4 +20,4 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 
 ## Gotchas
 
-- The framework adapters skip when their framework is not installed.
+- Most framework adapter tests skip when their framework is not installed. Without `langchain_core`, the LangChain cases of `tests/test_integrations_untrusted_hits.py` fail instead. Without LlamaIndex, the LlamaIndex cases of `tests/test_integrations_source_policy.py` run the adapter over a stand-in; that file needs a test database, and its LangChain cases skip without `langchain_core`.
