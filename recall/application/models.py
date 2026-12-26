@@ -57,6 +57,13 @@ class ImageReference(BaseModel):
     byte_size: int = Field(description="Size of the original image in bytes.")
 
 
+class HeldSupersessionModel(BaseModel):
+    """One claim that a memory replaces another, which no person has approved yet."""
+
+    source: str = Field(description="The memory that claims to replace the other.")
+    supersedes: str = Field(description="The memory it claims to replace, still served as current.")
+
+
 class SearchHit(BaseModel):
     revision: str | None = Field(default=None, description="SHA-256 of the indexed source representation, when known (Markdown normalizes BOM, NUL and newlines); a correction precondition, not a trust verdict.")
     chunk_id: str | None = Field(default=None, description="Stable retrieved chunk identifier.")
@@ -195,6 +202,12 @@ class SearchResult(BaseModel):
         "not searched. "
         "Retrieval eligibility only, not semantic answerability. Legacy payloads may omit it and "
         "yield null; do not infer support from hit count.",
+    )
+    held_supersessions: list[HeldSupersessionModel] = Field(
+        default_factory=list,
+        description="Claims that one memory replaces another which wait for a person's approval, "
+        "for the memories retrieved here (at most 10). They change no verdict: the older memory is "
+        "still current. Tell the user about the conflict; do not pick a side for them.",
     )
     abstained: bool = Field(
         description="True when no present-state hit is eligible for citation. Historical candidates, "
@@ -421,6 +434,12 @@ class EvidenceResult(BaseModel):
         default=None,
         description="Why an abstained bundle is empty: corpus_gap | no_supporting_evidence | "
         "evidence_budget_exhausted | out_of_scope. Null when the decision is 'answer'.",
+    )
+    held_supersessions: list[HeldSupersessionModel] = Field(
+        default_factory=list,
+        description="Claims that one memory replaces another which wait for a person's approval, "
+        "for the memories retrieved here (at most 10). They change no verdict: the older memory is "
+        "still current. Tell the user about the conflict; do not pick a side for them.",
     )
     calibrated: bool
     stale: bool

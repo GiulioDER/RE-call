@@ -7,6 +7,7 @@ imported from the modules that own them, so a test patches a collaborator on THI
 from __future__ import annotations
 
 from collections.abc import (
+    Callable,
     Mapping,
     Sequence,
 )
@@ -37,8 +38,9 @@ from recall.security_policy import (
     SourceSecurityPolicy,
 )
 from recall.store import PgVectorStore
+from recall.supersession_hold import held_note
 
-from recall_mcp.indexing import IndexPreflightError
+from recall_mcp.indexing import IndexPreflightError, IndexReceipt
 from recall.application.models import IndexResult
 from recall_mcp.settings import runtime_environment
 import hashlib
@@ -238,6 +240,13 @@ def _release_superseded(manager: GenerationManager, keep: str) -> int:
     return reclaimed
 
 
+def _held_note(manager: GenerationManager) -> str:
+    try:
+        return held_note(manager.held_supersessions())
+    except Exception:  # noqa: BLE001  # BROAD-CATCH: fail-open; the write has settled
+        return " Held supersession diagnostics unavailable."
+
+
 def _stage_job_files(
     active_objects: dict[str, ManifestObjectV1], job_files: Sequence[Path], category: str
 ) -> None:
@@ -303,6 +312,18 @@ def _require_upload_policy(
         raise IndexPreflightError("upload is outside the source security policy")
 
 
+def _upload_manager(store: PgVectorStore, env: Mapping[str, str] | None) -> GenerationManager:
+    values = runtime_environment() if env is None else env
+    return GenerationManager(
+        store._dsn,
+        store.tenant,
+        actor="recall-desktop",
+        serving_environment=values.get("RECALL_SERVING_ENV", values.get("RECALL_ENV")),
+        fact_write_env=values,
+        rescue_env=values,
+    )
+
+
 def generation_ingest(
     store: PgVectorStore,
     embedder: Embedder,
@@ -311,24 +332,24 @@ def generation_ingest(
     security_policy: SourceSecurityPolicy | None = None,
     security_context: AccessContext | None = None,
     env: Mapping[str, str] | None = None,
+    charge: Callable[[], None] | None = None,
+    *,
+    include_corpus_diagnostics: bool = True,
 ) -> IndexResult:
-    """Build, validate, and activate one local generation for a desktop upload."""
+    """Build, validate, and activate one local generation for a desktop upload.
+
+    `charge` runs once the tenant's ingest lock is held, so an upload refused as busy is not charged.
+    """
     job_root = Path(staged_root)
     tenant_root = job_root.parent
     job_files = sorted(path for path in job_root.rglob("*") if path.is_file())
     if not job_files:
         raise ValueError("the staged upload contains no files")
 
-    values = runtime_environment() if env is None else env
-    manager = GenerationManager(
-        store._dsn,
-        store.tenant,
-        actor="recall-desktop",
-        serving_environment=values.get("RECALL_SERVING_ENV", values.get("RECALL_ENV")),
-        fact_write_env=values,
-        rescue_env=values,
-    )
+    manager = _upload_manager(store, env)
     with manager.tenant_ingest_lock():
+        if charge is not None:
+            charge()
         try:
             base = manager.servable_manifest()
             active_objects, carried_roots, vanished, restamped = _carry_forward(
@@ -373,11 +394,9 @@ def generation_ingest(
                 policy_source_root=policy_root,
             )
             manager.validate(generation.generation_id)
-            refused = (
-                _certify_upload(store._dsn, store.tenant, generation.generation_id, embedder)
-                if manager.certification_required
-                else None
-            )
+            refused = None
+            if manager.certification_required:
+                refused = _certify_upload(store._dsn, store.tenant, generation.generation_id, embedder)
             if refused is None:
                 # Builds the compiled graph and, for a certified upload under an active rescue, the
                 # artifact first; a failed build fails the upload (`recall.generation_promotion`).
@@ -387,34 +406,34 @@ def generation_ingest(
                     generation_promotion.promote(manager, generation.generation_id, lambda: embedder)
                 except UnsafePromotion as exc:
                     refused = str(exc)
-            if refused is not None:
-                reclaimed = _release_superseded(manager, generation.generation_id)
-                return IndexResult(
-                    files=stats.objects,
-                    chunks=stats.chunks,
-                    message=(
-                        f"Indexed {stats.chunks} chunk(s) from {stats.objects} file(s) into "
-                        f"generation {generation.generation_id}, built and validated but not live. "
-                        f"It carries forward everything previously uploaded"
-                        + _vanished_note(vanished)
-                        + _restamped_note(restamped)
-                        + (f"; {reclaimed} superseded build(s) released" if reclaimed else "")
-                        + f". {refused}"
-                    ),
-                )
         except Exception as exc:  # BROAD-CATCH: fail-closed
             _reclaim_failed(manager, generation.generation_id, f"desktop upload failed: {exc}")
             raise
 
+        read_diagnostics = include_corpus_diagnostics and security_policy is None
+        if refused is not None:
+            reclaimed = _release_superseded(manager, generation.generation_id)
+            held = _held_note(manager) if read_diagnostics else ""
+            return IndexReceipt(
+                files=stats.objects, chunks=stats.chunks, corpus_diagnostics_note=held,
+                message=(
+                    f"Indexed {stats.chunks} chunk(s) from {stats.objects} file(s) into "
+                    f"generation {generation.generation_id}, built and validated but not live. "
+                    f"It carries forward everything previously uploaded"
+                    + _vanished_note(vanished) + _restamped_note(restamped)
+                    + (f"; {reclaimed} superseded build(s) released" if reclaimed else "")
+                    + f". {refused}" + held
+                ),
+            )
+
         _release_superseded(manager, generation.generation_id)
-        return IndexResult(
-            files=stats.objects,
-            chunks=stats.chunks,
+        held = _held_note(manager) if read_diagnostics else ""
+        return IndexReceipt(
+            files=stats.objects, chunks=stats.chunks, corpus_diagnostics_note=held,
             message=(
                 f"Built and activated generation {generation.generation_id} with "
                 f"{stats.chunks} chunk(s) from {stats.objects} file(s)."
-                + _vanished_note(vanished)
-                + _restamped_note(restamped)
+                + _vanished_note(vanished) + _restamped_note(restamped) + held
             ),
         )
 

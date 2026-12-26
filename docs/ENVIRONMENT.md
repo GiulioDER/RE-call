@@ -264,8 +264,13 @@ OPENROUTER_API_KEY=
 # RECALL_SEARCH_EVIDENCE is on; with it off, search is not judged and query_support stays
 # not_checked. With the judge on, each search with citable evidence SENDS THE QUERY
 # AND THE FULL TEXT AND SOURCE OF EVERY CITED PASSAGE TO OPENROUTER, a third party (see
-# docs/SECURITY_MODEL.md), in up to three paid calls when replies fail to parse
-# (deepseek/deepseek-v4-pro-0813, about USD 0.0023 and 1.4 s median per query as measured on
+# docs/SECURITY_MODEL.md), in up to three paid calls when replies fail to parse. With a source policy
+# (RECALL_SOURCE_POLICY_FILE), nothing is sent for a caller not allowed egress, in either mode: the
+# egress_allowed claim over MCP, RECALL_EGRESS_ALLOWED=1 for the CLI commands and
+# RecallAgentMemory. query_support is then not_checked and the calibrated threshold decides alone. A
+# library caller that does not pass the configured policy to the search is never judged either. The
+# model is
+# deepseek/deepseek-v4-pro-0813 (about USD 0.0023 and 1.4 s median per query as measured on
 # 2026-11-28; source: recall-lab research/preregistrations/2026-11-27-as0-luna-deepseek-judges.md,
 # result commit 2787ac36, rows in research/results/as0-ld/).
 # query_support reports its verdict: stated or not_stated, or failed or unparsed when
@@ -299,6 +304,10 @@ OPENROUTER_API_KEY=
 # RECALL_REASONING_ANSWER_ENABLED=1; with it unset the tool abstains with
 # refusal_reason="no_answer_provider", which is the shipped default. Provider failures are
 # sanitized and never promote evidence, and `recall_reasoning_audit` never uses a provider.
+# With a source policy (RECALL_SOURCE_POLICY_FILE), the answer, expansion and proof models are called
+# for a caller not allowed egress only at a localhost or loopback base URL, and never under an Ollama
+# cloud name (tag `cloud`, or a tag ending in `-cloud`); otherwise the answer and the proof report
+# egress_not_allowed (see docs/SECURITY_MODEL.md).
 # RECALL_REASONING_ANSWER_ENABLED=0
 # RECALL_REASONING_ANSWER_PROVIDER=ollama              # ollama | openrouter | openai; ollama is the default
 # RECALL_REASONING_ANSWER_MODEL=                       # REQUIRED when enabled; no default

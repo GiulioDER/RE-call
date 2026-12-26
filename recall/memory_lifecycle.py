@@ -24,6 +24,7 @@ from recall.security_policy import (
     SourceSecurityPolicy,
     refuse_foreign_context as _validate_security_context,
 )
+from recall.supersession_hold import HeldSupersession, claims_named
 from recall.uploads import delete_staged_sources
 from recall.memory_lifecycle_results import (
     CurrentStateRecordModel,
@@ -194,6 +195,11 @@ def _forget_retractions(
         ledger, store, shadow_store, named=requested, erased=to_delete, redactor=redactor,
         withdraw=withdraw,
     )
+
+
+def held_supersessions_named(store: PgVectorStore, name: str) -> list[HeldSupersession]:
+    """The `supersedes:` declarations of the source `name` spells that wait for a person."""
+    return claims_named(store.held_supersessions(), name)
 
 
 def forget_memory(
@@ -639,6 +645,12 @@ def resolve_erasure_sources(
         for identifier, values in shadow_resolved.items():
             bucket = resolved.setdefault(identifier, [])
             bucket.extend(value for value in values if value not in bucket)
+    for target in (store, shadow_store):
+        pruned = getattr(target, "pruned_sources_for_erasure", None)
+        if callable(pruned):
+            for identifier, values in pruned(requested).items():
+                bucket = resolved.setdefault(identifier, [])
+                bucket.extend(value for value in values if value not in bucket)
     if withdraw:
         # A memo forgotten or pruned earlier has no rows left, only the record that keeps what it
         # retired retired; withdrawing it by the name it had is how that is undone.
@@ -780,16 +792,27 @@ def _delete_chunks(
     """Delete the rows of `to_delete`, as the store's kind deletes them: the chunks removed."""
     from recall.generation_store import GenerationStore
     from recall.lite import LiteStore
+    from recall.store import PgVectorStore
 
     if to_delete and isinstance(store, GenerationStore) and shadow_store is None:
         return _delete_generation_sources(store, to_delete, withdraw=withdraw, erased=erased, roots=roots)
     if to_delete and shadow_store is not None:
+        if isinstance(store, PgVectorStore):
+            return store.delete_sources_across(
+                [store.table, shadow_store.table], to_delete, withdraw=withdraw, erase=True
+            )
+        if isinstance(store, LiteStore):
+            return store.delete_sources_across(
+                [store.table, shadow_store.table], to_delete, withdraw=withdraw, mark_forgotten=True
+            )
         return store.delete_sources_across(
             [store.table, shadow_store.table], to_delete, withdraw=withdraw
         )
     if isinstance(store, LiteStore):
         # A person's forget or withdraw, so the file stays out of the next refresh of its folder.
         return store.delete_sources(to_delete, withdraw=withdraw, mark_forgotten=True) if to_delete else 0
+    if isinstance(store, PgVectorStore):
+        return store.delete_sources(to_delete, withdraw=withdraw, erase=True) if to_delete else 0
     return store.delete_sources(to_delete, withdraw=withdraw) if to_delete else 0
 
 

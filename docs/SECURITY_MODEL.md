@@ -17,8 +17,9 @@ Pre-1.0, only the current `0.x` line gets fixes. There is no LTS branch.
 ## Source policy operation purposes
 
 Rules may restrict `retrieval`, `indexing`, `erasure`, or `compile` independently through their
-`purposes` array; `compile` admits a source to the compiled graph's hosted model (see "The compiled
-graph provider is a second egress boundary" below). The policy is enforced by legacy and generation CLI paths as well as MCP search, related,
+`purposes` array; `erasure` does not cover the rows an index run removes for files gone from disk
+(see "Deletion is exposed" below); `compile` admits a source to the compiled graph's hosted model
+(see "The compiled graph provider is a second egress boundary" below). The policy is enforced by legacy and generation CLI paths as well as MCP search, related,
 reasoning, inventory, indexing, ingest, and forget operations. Enterprise operators must set the
 policy before serving; malformed booleans and non string arrays are refused at load time.
 
@@ -51,7 +52,9 @@ permission. `secret` hides credential assignments (`API_KEY=...`, `passwd=...`, 
 the credential of an `Authorization` header of any scheme, and the userinfo of a URI; `phone`
 keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated
-principal and tenant. `recall.security_policy.SourceSecurityPolicy` is also available to library
+principal and tenant. `recall_agent.RecallAgentMemory` and the command line bind it to the operator
+the environment names (`RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, `RECALL_EGRESS_ALLOWED`).
+`recall.security_policy.SourceSecurityPolicy` is also available to library
 callers and to local indexing.
 
 Enterprise control plane startup refuses to proceed without this policy. The implementation is
@@ -213,7 +216,8 @@ every indexed document (`resolve_supersession_candidates` in `recall/supersessio
 the successor is more correct than its target. That is deliberate, because supersession exists so
 an author can retire a memory without deleting it, but it has a consequence worth stating plainly:
 
-**Anyone who can write a document into the corpus can demote any other document in it.** A planted
+**Anyone who can write a document into the corpus can demote any other document in it**, unless the
+document arrives through one of the two tools held below. A planted
 note that declares `supersedes: <stem of a true memory>` turns that memory's hits into
 `superseded`, and when a demoted hit cleared the calibrated threshold, the planted successor is
 served as `ok` even if its own score is below it (the `promoted_files` step in
@@ -235,24 +239,96 @@ by path let a planted root-level `notes.md` capture `supersedes: notes` meant fo
 `archive/notes.md`), so a planted `NOTES.md` collides with `notes.md` (ambiguity, a refusal) while
 a path-qualified reference names one file.
 
-**The agent-facing write paths carry the same authority.** `recall_ingest` indexes uploaded file
-contents through the same pipeline, and `recall_index` indexes files under `RECALL_INDEX_ROOT`, so
-a `supersedes:` line written by an agent counts exactly as one written by a person. Over `stdio`
-neither tool checks a scope; over authenticated HTTP both require `recall:write`. Both are in the
+**What an agent writes through the write tools waits for a person.** `recall_ingest` indexes uploaded
+file contents, and `recall_index` indexes files under `RECALL_INDEX_ROOT`. A `supersedes:` line that
+arrives through either is stored and held for a person's approval, within the limits below
+(`recall/supersession_hold.py`, on Lite and on PostgreSQL, generation stores included). While it
+waits, both memories are served on their own scores, and `recall_search` and `recall_evidence` list
+the pair in `held_supersessions` and say so in `advice`, so neither side of a genuine correction is
+hidden. Over authenticated HTTP, `recall_approve_supersession` returns CLI guidance. The operator
+approves with `recall supersession approve`. Over private stdio, the tool can open a form dialog
+and relies on the trusted local client to relay the person's response. A client without a form
+receives the CLI guidance. The rules:
+
+- A declaration already in effect for a source stays in effect when a tool indexes that source
+  again. A reference the new text adds is held.
+- A held declaration stays held through later writes to the same index, a folder refresh or
+  `recall index` included, while the note keeps its absolute path and every indexed version of it
+  still makes the declaration. Outside `uploads/<tenant>/`, a folder refresh or `recall index` can
+  put it into effect with no approval once the note is moved or renamed, once the reference is
+  written another way (with a folder added, for example), or once a version without the declaration
+  was indexed and the declaration is put back. A generation rebuild does not release one that came
+  from an upload. Anything under `uploads/<tenant>/` is held whichever command indexes it. An index
+  built apart from this one may not keep its holds: see the limits below.
+- Forgetting or withdrawing a source removes its hold with it. If the file stays in its folder with
+  the declaration, a later `recall index` or, on PostgreSQL, a folder refresh such as the
+  session-end hook's can put the declaration into effect with no approval. On Lite, that happens
+  only when the file is indexed by name.
+- To reject a declaration in a folder note, remove the line or delete the file, then index the
+  folder again. To reject one in an upload, forget the source: that also deletes the staged copy,
+  and the same text uploaded again is held again.
+- An approval applies to the text the person was shown. Text that changed since is refused, and
+  its declaration is still held.
+- `recall_remember` is not held. It already refuses to supersede a memo the assistant did not
+  write ([MEMO_CORRECTIONS.md](MEMO_CORRECTIONS.md)).
+
+**The hold covers those two tools and nothing else, and a default Lite install gains little from it.**
+An agent that can write files gets around it: a note written straight into the memory folder is
+indexed by the folder refresh that runs before a search, or by `recall index`, and its
+`supersedes:` line takes effect at once, because nothing there says who wrote the file. On a Lite
+install the agent usually can write to that folder. The hold protects where the agent's only way in
+is the tools: a shared server, an authenticated HTTP client, an agent with no file access. Other
+limits of the same kind:
+
+- An agent with a shell can run `recall supersession approve` itself.
+- Approval is given to one source. An agent that can write that source again can change its text
+  afterwards, and the approved reference stays in effect.
+- The hold is kept in the index, not in the note. A store built again from an empty file reads the
+  folder's notes as `recall index` does, so a declaration held for a folder note takes effect;
+  uploads are held again.
+- An operator's manifest build holds only what lies under `uploads/<tenant>/`.
+- Tools that read the files rather than the index (`recall lint`, `recall check`, the dashboard's
+  folder view) show the written declaration while it waits.
+- When a tenant's uploads move from the legacy table to their first generation, their declarations
+  are held again, those in effect included.
+- An enterprise cutover ([ENTERPRISE_RETRIEVAL.md](ENTERPRISE_RETRIEVAL.md)) does not compare holds
+  or approvals. If `recall index` filled the shadow table on its own, a folder note's declaration
+  that is held in the active table is in effect in the shadow, and the cutover serves it with no
+  approval. The other way round, an approval changes only the table it was given on, so a
+  declaration approved in the active table can be on hold again after the cutover. An upload indexed
+  into the shadow on its own is also on hold again. An index run that writes both tables while the
+  shadow is attached gives both the active table's holds and approvals, for the sources it writes; it can skip
+  a source that is already up to date in both, which leaves any difference in place.
+  `recall-enterprise replay` instead writes back those saved with the pending event, so an approval
+  given while an event is pending can be undone. Each table also keeps its own record of what
+  forgotten and pruned notes retired. When a note is forgotten or pruned from the shadow, a
+  declaration of it that is in effect there stays in effect, even if the active table only held it,
+  with no note left there to review. What a note retired before it was forgotten or pruned can be
+  missing from a shadow filled later, so the memory it retired can be served as current again after
+  the cutover. No command compares the two tables' holds and approvals, and no review of the notes
+  finds every difference, so do not rely on holds or approvals across a cutover or a rollback,
+  however the shadow was filled.
+- The hold is about `supersedes:` only. An upload that reuses a target's file name can still make a
+  bare reference ambiguous, as described above. A note's `recall_graph` statements reach the fact ledger by
+  that ledger's own rules, and an upload can still win or lose a search on its text.
+
+Over `stdio` neither write tool checks a scope; over authenticated HTTP both require
+`recall:write`, as `recall_approve_supersession` does with `recall:read`. Both write tools are in the
 default tool surface, and `RECALL_MCP_TOOLS=search` or `read` removes them. Provenance is handled
 differently: `Indexer.apply_provenance` in `recall/index.py` writes it last, so a document cannot
-relabel its own origin, but supersession does not consult provenance. In a memory corpus, where
-agents are the usual writers, the realistic form of this attack is an agent persuaded by text it
-retrieved or browsed into writing a memory that retires a true one.
+relabel its own origin, but supersession does not consult provenance. In a memory corpus,
+where agents are the usual writers, the realistic form of this attack is an agent persuaded by text
+it retrieved or browsed into writing a memory that retires a true one.
 
-**The write channel is recorded, not enforced.** Each chunk keeps `indexed_via`, the channel its
+**The write channel is recorded on every hit.** Each chunk keeps `indexed_via`, the channel its
 source first entered the index through: `cli_index` (`recall index`), `recall_index`,
 `recall_ingest`, `recall_remember` or `folder_refresh` (a lite folder refresh, the SessionEnd
 hook, setup). A re-index keeps the first value, so a person re-indexing a file an agent left for
 `recall_index` does not relabel it; a source forgotten and indexed again starts over. It is never
 read from front matter. `recall_search` returns it on every hit and the lite dashboard shows it
 beside each "Superseded by" link, so a planted successor reads as one that came through
-`recall_ingest`. It changes no verdict, and it names the tool, not the person or agent behind it:
+`recall_ingest`. The field itself changes no verdict (the hold above reads the channel of the write,
+not this record), and it names the tool, not the person or agent behind it:
 a file an agent writes to disk and a person indexes with `recall index` reads `cli_index`.
 Sources indexed before it existed, and generation builds, carry none.
 
@@ -285,8 +361,30 @@ or trust state with `memory`, `re-call-code-gen`, or `re-call-docs`.
 The opt-in answerability judge (`recall.answerability`, `RECALL_ANSWERABILITY_JUDGE=1`) is a
 third. On every `recall_search`, `recall_evidence` and `recall search` with citable evidence it
 sends the query and the chunk id, source label and full text of each passage the response cites to
-OpenRouter (`OPENROUTER_API_KEY`), which routes it to the judge model with no provider pin. It is
-process wide, for every tenant the process serves. Off by default.
+OpenRouter (`OPENROUTER_API_KEY`), which routes it to the judge model with no provider pin. In
+`gate` mode every trusted retrieval with an `ok` or `low_confidence` top hit, those of
+`recall_reasoning_query` and `recall reasoning query` included, also sends its top hits. The
+setting is process wide, for every tenant the process serves. Off by default. Without a source
+policy, the setting itself is the permission. With one, passages are sent only for a caller allowed
+egress: the `egress_allowed` claim over MCP, which stdio callers lack, or `RECALL_EGRESS_ALLOWED=1`
+for the CLI commands and `RecallAgentMemory`. Any other caller is answered on the calibrated
+threshold alone, in `gate` mode too, and the reply reports `query_support` as `not_checked`. While
+`RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded policy to the search (a
+library caller, for example) is never judged either, whatever `RECALL_EGRESS_ALLOWED` says.
+
+The opt-in models of `recall_reasoning_query` follow the same rule. The answer provider
+(`RECALL_REASONING_ANSWER_ENABLED=1`) and evidence proof (`RECALL_REASONING_PROOF_ENABLED=1`) send
+the query and retrieved passages to the configured endpoint; the rule also covers the query
+expansion provider (`RECALL_REASONING_EXPANSION=1`). With a source policy, a caller not allowed
+egress reaches only a model whose base URL is `localhost` or a loopback address; any other address,
+a private network one included, counts as leaving the host. So does a model name that Ollama runs on
+its cloud (tag `cloud`, or a tag ending in `-cloud`), even at a loopback address. RE-call recognises
+such a model by that name only: one stored under another name is not detected, and the operator must
+treat it as hosted. While `RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded
+policy also reaches only a model on this host. A model on this host is reached directly, without the
+proxy variables of the environment. RE-call cannot see where a local proxy or tunnel forwards to.
+When the model is withheld, the answer and the proof report `egress_not_allowed`, and expansion
+makes no model call. `recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
 
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with
@@ -553,9 +651,15 @@ choke point that authorises a call, so a tool cannot be metered-by-omission:
 
 The byte budget is the one that bounds **cost**: request count prices a 20 MB index and a
 200-byte one identically, so a caller staying under the per-request cap could previously call it
-in a loop. Bytes are charged pre-flight against the set about to be embedded, so a refusal has
-spent nothing. Budgets are keyed by **tenant**, not by principal — two tokens on one tenant are
-one bill, and letting a tenant mint another token to double its quota would make it advisory.
+in a loop. Bytes are charged pre-flight against the set about to be embedded, so a call refused by
+this budget has embedded nothing and is not charged. `recall_index` and `recall_ingest` charge them
+once the call holds the lock that serialises writes to that memory, so a call refused because another
+run holds it is not charged. A call over the budget therefore waits for that lock before it is refused,
+and is refused as busy if the other run does not finish. A charge is not refunded: an upload to the
+generation route that the source policy refuses, an upload whose `source_namespace` files cannot be
+published, and a run that fails while indexing all stay charged. Budgets are keyed by **tenant**, not
+by principal — two tokens on one tenant are one bill, and letting a tenant mint another token to
+double its quota would make it advisory.
 
 Set any of these to `off` to disable it. A malformed or non-positive value falls back to the
 default rather than being read as "unlimited": `0` means "no limit" to one reader and "nothing
@@ -586,10 +690,35 @@ dry-run by default — pass `--yes` to actually delete) and into the `recall_for
 tenant-scoped like every other write path. That closes the original gap — there is a supported
 way to make the system forget an indexed memory.
 
-Erasure has a second, automatic path: re-indexing removes rows for files that are **gone from
-disk**, so deleting a memo and re-syncing erases it without a separate `forget` call. The same
-mechanism handles the per-chunk case — a source's rows are replaced wholesale on re-index, so
-editing a paragraph out of a file and re-indexing removes exactly that chunk. Deleting a single
+Indexed rows have a second, automatic way out: re-indexing removes rows for files that are **gone
+from disk**, so a deleted memo stops being served without a separate `forget` call. This is not a
+forget. Values that applied facts took from the memo, evidence cards that cite it, cached vectors of
+its text and other data derived from it can remain. Once no served memo supports such a value,
+`recall_current_facts` stops listing it, but `recall provenance current`, which reads the fact
+ledger alone, still lists it.
+
+To erase those too, run `recall forget <source> --yes` while the memo's rows are still indexed,
+because `forget` finds the cached vectors through the rows. The order depends on the store:
+
+* On a Lite store, forget the memo first, then delete the file. A forgotten file stays out of later
+  folder refreshes, while an automatic refresh could remove the rows before the forget runs.
+* On PostgreSQL, delete the file first, then forget the memo before the next index run. An index run
+  between a forget and the deletion would index the file again.
+
+After an index run has removed the rows, `forget` still erases the fact values and the cards, but not
+the cached vectors. Give the memo's absolute source. Under a source policy whose rules name relative
+paths that name is refused: give the path the rules match, relative to the indexed folder. A value
+that another remaining memo also states is kept.
+
+An index run does not check the `erasure` purpose for these rows. When a folder is indexed, and
+within the guard described below, it removes the rows of files gone from disk under that folder,
+even when the policy does not grant the caller `erasure` or denies them that source. A denied file
+that is still on disk can make the policy refuse the run before anything is removed. The purpose
+governs `forget` and `withdraw`. An index run does not delete the file: whoever can delete files
+under that folder decides what the next run removes.
+
+The same mechanism handles the per-chunk case — a source's rows are replaced wholesale on re-index,
+so editing a paragraph out of a file and re-indexing removes exactly that chunk. Deleting a single
 chunk while leaving the file untouched is still not possible, and is not planned: the file is the
 record, and an index that disagreed with it would be the more dangerous state.
 

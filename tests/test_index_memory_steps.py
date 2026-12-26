@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -21,6 +22,8 @@ import recall.memory_lifecycle
 from recall.embeddings import HashingEmbedder
 from recall.index import IndexStats
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+from recall.store_sources import SourceCatalogMixin
+from recall.supersession import SupersessionGraph, resolve_supersession_graph
 from recall_mcp.indexing import IndexPreflightError, _index_memory_unlocked
 from recall.application.models import AmbiguousReference
 
@@ -29,6 +32,9 @@ class _Store:
     """A legacy (not lite) store the fake indexer never writes to."""
 
     tenant = "reader"
+
+    def held_supersessions(self) -> list[Any]:
+        return []
 
 
 def _store() -> Any:
@@ -61,13 +67,9 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         def __init__(self, store: object, embedder: object, **kwargs: Any) -> None:
             recorded.append(("init", {k: kwargs[k] for k in ("shadow", "indexed_via", "env")}))
 
-        def index_path(self, target: Path, *, files: list[Path], key_root: Path | None) -> IndexStats:
-            recorded.append(("index_path", (target, sorted(f.name for f in files), key_root)))
-            return IndexStats(files=2, chunks=5, skipped=1, deleted=3)
-
         def _index_path(self, target: Path, *, files: list[Path], key_root: Path | None) -> IndexStats:
             recorded.append(("_index_path", (target, sorted(f.name for f in files), key_root)))
-            return IndexStats(files=2, chunks=5)
+            return IndexStats(files=2, chunks=5, skipped=1, deleted=3)
 
     def reconcile(store: object, *, write_env: object) -> _Stated:
         recorded.append(("reconcile", write_env is not None))
@@ -138,7 +140,7 @@ def test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check(
     """red_proofs.toml#index-memory-step-policy-skips-ambiguity"""
     checked: list[object] = []
 
-    def record(store: object) -> list[AmbiguousReference]:
+    def record(store: object, **_kwargs: object) -> list[AmbiguousReference]:
         checked.append(store)
         return []
 
@@ -151,7 +153,7 @@ def test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check(
         env={"RECALL_INDEX_ROOT": str(root)}, security_policy=policy, security_context=context,
     )
 
-    assert calls[1] == ("index_path", (root.resolve() / "notes", ["a.md", "b.md"], root.resolve()))
+    assert calls[1] == ("_index_path", (root.resolve() / "notes", ["a.md", "b.md"], root.resolve()))
     assert checked == []
     assert result.ambiguous_references == []
 
@@ -181,7 +183,7 @@ def test_the_receipt_reports_each_count_and_a_failed_ambiguity_check(
     root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """red_proofs.toml#index-memory-step-receipt"""
-    def broken(store: object) -> list[AmbiguousReference]:
+    def broken(store: object, **_kwargs: object) -> list[AmbiguousReference]:
         raise RuntimeError("the store went away")
 
     monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", broken)
@@ -195,7 +197,7 @@ def test_the_receipt_reports_each_count_and_a_failed_ambiguity_check(
 
     assert measured == [(2, 25)]
     assert calls[0] == ("init", {"shadow": None, "indexed_via": "recall_index", "env": {"RECALL_INDEX_ROOT": str(root)}})
-    assert calls[1] == ("index_path", (root.resolve() / "notes", ["a.md", "b.md"], None))
+    assert calls[1] == ("_index_path", (root.resolve() / "notes", ["a.md", "b.md"], None))
     assert calls[2] == ("reconcile", True)
     assert (result.files, result.chunks, result.skipped, result.deleted) == (2, 5, 1, 3)
     assert result.message == (
@@ -213,7 +215,7 @@ def test_the_receipt_counts_ambiguous_references(
 ) -> None:
     """red_proofs.toml#index-memory-step-ambiguous-count"""
     found = [AmbiguousReference(memo="a.md", reference="old"), AmbiguousReference(memo="b.md", reference="old")]
-    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store: found)
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store, **_kwargs: found)
 
     result = _index_memory_unlocked(
         _store(), HashingEmbedder(dim=8), str(root / "notes"), env={"RECALL_INDEX_ROOT": str(root)},
@@ -224,6 +226,62 @@ def test_the_receipt_counts_ambiguous_references(
         " 2 supersedes reference(s) name more than one memo; rewrite each with the folder of the memo meant."
     )
     assert result.ambiguous_references == found
+
+
+def test_an_unchanged_index_receipt_reads_the_held_catalog_once(calls: list[tuple[str, Any]]) -> None:
+    """red_proofs.toml#index-memory-step-held-catalog-once"""
+    source = "file:///m/new.md"
+    graph = resolve_supersession_graph([
+        ("a/old.md", None, None, "file:///m/a/old.md"),
+        ("b/old.md", None, None, "file:///m/b/old.md"),
+        ("new.md", None, None, source),
+    ])
+    connection = Mock()
+    connection.execute.return_value.fetchall.return_value = [
+        (source, {"file": "new.md", "supersedes_held": "old"}),
+    ]
+
+    class CatalogStore(SourceCatalogMixin):
+        _SOURCE_COL = "source"
+        _table = "chunks"
+        _tenant = "reader"
+
+        def _with_retry(self, operation: Any) -> Any:
+            return operation(connection)
+
+        def _row_scope_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]:
+            return "", ()
+
+        def supersession_graph(self) -> SupersessionGraph:
+            return graph
+
+    store: Any = CatalogStore()
+    result = indexing._index_receipt(store, HashingEmbedder(dim=8), {}, IndexStats(0, 0, skipped=2), None)
+
+    assert result.ambiguous_references == [AmbiguousReference(memo="new.md", reference="old")]
+    assert "1 source(s) declare supersedes and wait for a person's approval" in result.message
+    assert connection.execute.call_count == 1
+
+
+def test_a_failed_approval_check_does_not_fail_a_committed_index(
+    root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#supersession-hold-receipt-fails-a-committed-index"""
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store, **_kwargs: [])
+
+    def broken(self: object) -> list[Any]:
+        raise RuntimeError("the store went away")
+
+    monkeypatch.setattr(_Store, "held_supersessions", broken)
+    result = failure = None
+    try:
+        result = _index_memory_unlocked(
+            _store(), HashingEmbedder(dim=8), str(root / "notes"), env={"RECALL_INDEX_ROOT": str(root)},
+        )
+    except RuntimeError as exc:
+        failure = exc
+    assert failure is None and result is not None, "an index that committed was reported as failed"
+    assert " Supersedes references were not checked (RuntimeError)." in result.message
 
 
 def test_a_malformed_budget_and_a_failed_walk_are_refused(root: Path) -> None:
@@ -250,7 +308,7 @@ def test_a_caller_walk_and_a_whole_shadow_reach_the_indexer(
     root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """red_proofs.toml#index-memory-step-shadow-and-walk"""
-    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store: [])
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda store, **_kwargs: [])
     shadow_store, shadow_embedder = _store(), HashingEmbedder(dim=8)
     control_plane: Any = object()
     asked: list[tuple[Path, ...]] = []
@@ -266,7 +324,7 @@ def test_a_caller_walk_and_a_whole_shadow_reach_the_indexer(
     )
 
     assert asked == [(root.resolve() / "notes", Path("*.md"))]
-    assert calls[1] == ("index_path", (root.resolve() / "notes", ["b.md"], None))
+    assert calls[1] == ("_index_path", (root.resolve() / "notes", ["b.md"], None))
     shadow = calls[0][1]["shadow"]
     assert (shadow.store, shadow.embedder, shadow.control_plane) == (
         shadow_store, shadow_embedder, control_plane,

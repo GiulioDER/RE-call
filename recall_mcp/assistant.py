@@ -42,7 +42,7 @@ from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, cast
 
 from recall.backends import write_session
-from recall.confinement import within
+from recall.confinement import anchored, within
 from recall.errors import RecallError
 from recall._env import strict_bool
 from recall.declared_keys import STATED_KEY_SUCCESSOR_RULE, settle_precondition, settle_target
@@ -722,11 +722,26 @@ class AssistantMemos(MemoFolder):
                 named[name] = (file, found[file][0])
         return named
 
+    def _held(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """The held claims by memo id, with visible relative paths for the approval lookup."""
+        held = []
+        for claim in payload.get("held_supersessions") or []:
+            source = claim["source"]
+            row = {"memo_id": self.memo_id(source), "supersedes": self.memo_id(claim["supersedes"])}
+            if (
+                source and source != "<withheld>" and not anchored(source)
+                and "://" not in source and not source.casefold().startswith("file:")
+            ):
+                row["approval_source"] = source
+            held.append(row)
+        return {"held_supersessions": held} if held else {}
+
     def render_search(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         """`recall_search`'s answer in the compact view."""
         return {
             **{k: payload.get(k) for k in SEARCH_FIELDS},
             **({"upcoming": payload["upcoming"]} if payload.get("upcoming") else {}),
+            **self._held(payload),
             "hits": [
                 {
                     "memo_id": self.memo_id(h["source"]),
@@ -748,6 +763,7 @@ class AssistantMemos(MemoFolder):
         prompts, which repeat the items inside a delimiter."""
         return {
             **{k: payload.get(k) for k in EVIDENCE_FIELDS},
+            **self._held(payload),
             "items": [
                 {
                     "chunk_id": i["chunk_id"],

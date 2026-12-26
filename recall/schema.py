@@ -79,6 +79,7 @@ FACT_REDACTION_TABLES = ("recall_fact_redactions",)
 #: Here, not beside the ledger's tables, because the ledger and the observations both name it in a trigger.
 REDACTION_SESSION_TABLE = "recall_redaction_session"
 SUPERSESSION_REVISION_TABLES = ("recall_supersession_revisions",)
+PRUNED_HOLD_TABLES = ("recall_pruned_supersession_holds",)
 #: Observations of a fact key (migration 0037, `recall.fact_observations`): read by every role,
 #: appended only through `FACT_OBSERVATION_APPEND_FUNCTION` and rewritten only by
 #: `TENANT_ERASE_FUNCTION`, both of which the controller role executes.
@@ -89,6 +90,7 @@ FACT_PROBE_RESERVATION_TABLES = ("recall_fact_probe_reservations",)
 #: and the observations `recall provenance erase` rewrites (migration 0046).
 COMPACT_TABLES = (
     "recall_chunks_v1",
+    *PRUNED_HOLD_TABLES,
     *FACT_LEDGER_TABLES,
     *EVIDENCE_CARD_TABLES,
     *FACT_MATERIALIZATION_TABLES,
@@ -141,6 +143,7 @@ MANAGED_RELATIONS = frozenset(
         *FACT_CURRENT_TABLES,
         *FACT_REDACTION_TABLES,
         *SUPERSESSION_REVISION_TABLES,
+        *PRUNED_HOLD_TABLES,
         *FACT_OBSERVATION_TABLES,
         *FACT_PROBE_RESERVATION_TABLES,
         *CONTROL_PLANE_READ_TABLES,
@@ -315,6 +318,7 @@ def serving_grants(
         "GRANT SELECT ON " + ", ".join(FACT_CURRENT_TABLES) + f" TO {role};",
         "GRANT SELECT ON " + ", ".join(FACT_REDACTION_TABLES) + f" TO {role};",
         "GRANT SELECT, INSERT, UPDATE ON " + ", ".join(SUPERSESSION_REVISION_TABLES) + f" TO {role};",
+        "GRANT SELECT, INSERT, DELETE ON " + ", ".join(PRUNED_HOLD_TABLES) + f" TO {role};",
         "GRANT SELECT ON " + ", ".join(FACT_OBSERVATION_TABLES) + f" TO {role};",
     ]
     if enterprise:
@@ -719,6 +723,7 @@ _FACT_STATE_OBJECTS: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...
         (("recall_fact_observations_no_update", "recall_fact_observations"),),
     ),
     "0039": (FACT_PROBE_RESERVATION_TABLES, ()),
+    "0048": (PRUNED_HOLD_TABLES, ()),
 }
 
 

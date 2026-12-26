@@ -133,6 +133,8 @@ TOOLS: dict[str, tuple[str, str, dict]] = {
     ),
     # WRITE: it appends one row to the audit ledger. It never edits a memo or a verdict.
     "recall_report_use": (SCOPE_WRITE, "write", {"task": "fix the port", "effect": "no_difference"}),
+    # WRITE: it puts a held declaration into effect, on the answer the person gives in the dialog.
+    "recall_approve_supersession": (SCOPE_WRITE, "write", {"source": "f.md"}),
     "recall_ingest": (SCOPE_WRITE, "write", {"files": [{"name": "memo.md", "content_b64": "bWVtb3J5"}]}),
     "recall_calibration_run": (SCOPE_WRITE, "write", {}),
     # ADMIN, not write: publishing flips what the whole tenant serves. `run` stays write
@@ -144,6 +146,13 @@ TOOLS: dict[str, tuple[str, str, dict]] = {
     "recall_withdraw": (SCOPE_FORGET, "forget", {"sources": ["f.md"]}),
 }
 CASES = [pytest.param(name, id=name) for name in TOOLS]
+
+
+def _scopes_for(name: str) -> list[str]:
+    """The scopes an authorised call carries: the tool's own, and `recall:read` for the one tool
+    that also shows the caller's client a memory's text."""
+    return [TOOLS[name][0], *([SCOPE_READ] if name == "recall_approve_supersession" else [])]
+
 
 #: A scope that is never the right one for any tool, used to prove each refuses a wrong scope
 #: without depending on which other scopes a token happens to carry.
@@ -359,7 +368,10 @@ def _state(registry: _Registry | None, limiter: _Limiter | None) -> dict:
 def _stop_at_the_service_boundary(monkeypatch) -> None:
     """Make every service entry point capture the store it was handed and stop there."""
 
-    def _capture(store, *args, **kwargs):
+    def _capture(store, *args, on_measured=None, **kwargs):
+        # The indexing service charges the byte quota itself, once it holds the writer's lock.
+        if on_measured is not None:
+            on_measured(1, 1)
         raise _ReachedService(store)
 
     entry_points = _service_entry_points()
@@ -573,24 +585,113 @@ def test_a_tool_debits_its_own_budget_for_the_callers_own_tenant(name, monkeypat
 
     The budget key is asserted per tool, so `recall_forget` metered as a `read` fails here even
     though scope authorisation would still refuse correctly.
+    `red_proofs.toml#index-tool-is-not-charged`, `red_proofs.toml#legacy-ingest-is-not-charged`.
     """
     _required, budget, _kwargs = TOOLS[name]
     registry, limiter = _Registry(), _Limiter()
-    token = _Token([TOOLS[name][0]], {"tenant": _CALLER})
+    token = _Token(_scopes_for(name), {"tenant": _CALLER})
 
     with pytest.raises(_ReachedService):
         _invoke(name, _state(registry, limiter), token, monkeypatch, stop_at_service=True)
 
-    # `recall_ingest` charges the byte quota IN THE TOOL BODY, before any embedding spend, so
-    # unlike `recall_index` (whose byte debit lives in the stubbed service call) it shows both
-    # debits here. That second debit is the fix for the upload path bypassing the index-bytes
-    # quota entirely; this assertion is its regression test.
+    # `recall_index` and `recall_ingest` also hand the service a byte debit, which it charges
+    # before any embedding spend, so both show it here. For `recall_ingest` that second debit is
+    # the fix for the upload path bypassing the index-bytes quota entirely; this assertion is its
+    # regression test.
     expected = [(_CALLER, budget)]
-    if name == "recall_ingest":
+    if name in {"recall_index", "recall_ingest"}:
         expected.append((_CALLER, "index_bytes"))
     assert limiter.debits == expected, (
         f"{name} debited {limiter.debits!r}; expected exactly {expected!r}"
     )
+
+
+def test_approval_needs_the_read_scope_too(monkeypatch) -> None:
+    """The dialog carries a memory's text to the caller's client.
+    `red_proofs.toml#supersession-approval-without-the-read-scope`."""
+    token = _Token([SCOPE_WRITE], {"tenant": _CALLER})
+    denied = False
+    try:
+        _invoke(
+            "recall_approve_supersession", _state(_Registry(), _Limiter()), token, monkeypatch, stop_at_service=True
+        )
+    except PermissionError as exc:
+        denied = SCOPE_READ in str(exc)
+    except _ReachedService:
+        denied = False
+    assert denied, "write permission alone reached a memory's text"
+
+
+@pytest.mark.parametrize(
+    ("held_revisions", "stored_revisions", "error"),
+    [
+        pytest.param(
+            ("rev-a", "rev-b"), ("rev-a", "rev-b"), "ambiguous_revision", id="ambiguous-revision"
+        ),
+        pytest.param(("rev-b",), ("rev-a",), "approval_excerpt_unavailable", id="missing-excerpt"),
+    ],
+)
+def test_approval_requires_one_displayable_revision(held_revisions, stored_revisions, error) -> None:
+    """See `red_proofs.toml#supersession-approval-dialog-shows-ambiguous-revision` and
+    `red_proofs.toml#supersession-approval-dialog-shows-missing-excerpt`.
+    """
+    import json
+    from unittest.mock import AsyncMock, Mock
+
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from recall.supersession_hold import HeldSupersession
+
+    source = "notes/schedule.md"
+    claims = [HeldSupersession(source, source, ("older.md",), revision) for revision in held_revisions]
+    excerpts = [(f"Schedule revision {revision}.", {"content_hash": revision}) for revision in stored_revisions]
+    approve = Mock()
+    state = _state(None, None)
+    state["store"] = SimpleNamespace(
+        tenant="fixture-tenant",
+        held_supersessions=lambda: claims,
+        texts_for_sources=lambda _sources: excerpts,
+        approve_supersession=approve,
+    )
+    decline = AsyncMock(return_value=SimpleNamespace(action="decline", data=None))
+    ctx = SimpleNamespace(
+        request_context=SimpleNamespace(lifespan_context=state),
+        client_capabilities=SimpleNamespace(elicitation=object()),
+        elicit=decline,
+    )
+    tools = {tool.name: tool for tool in build_server()._tool_manager.list_tools()}
+    refusal = None
+    try:
+        asyncio.run(tools["recall_approve_supersession"].fn(ctx=ctx, source=source))
+    except ToolError as exc:
+        refusal = exc
+
+    assert decline.await_count == 0, "review was requested without one displayable held revision"
+    approve.assert_not_called()
+    assert refusal is not None
+    assert json.loads(str(refusal))["error"] == error
+
+
+def test_approval_without_form_returns_fixed_operator_command() -> None:
+    """See `red_proofs.toml#supersession-approval-handoff-interpolates-a-source`."""
+    import json
+
+    from recall.supersession_hold import HeldSupersession
+
+    source = "notes/office-hours.md"
+    claim = HeldSupersession(source, source, ("prior-hours.md",), "rev-a")
+    state = _state(None, None)
+    state["store"] = SimpleNamespace(tenant="fixture-tenant", held_supersessions=lambda: [claim])
+    ctx = SimpleNamespace(
+        request_context=SimpleNamespace(lifespan_context=state),
+        client_capabilities=None,
+    )
+    tools = {tool.name: tool for tool in build_server()._tool_manager.list_tools()}
+    result = json.loads(asyncio.run(tools["recall_approve_supersession"].fn(ctx=ctx, source=source)))
+
+    assert result["decision"] == "not_asked"
+    assert result["source"] == source
+    assert result["person_runs"] == "recall supersession list"
 
 
 def test_read_scope_alone_cannot_disclose_source_status(monkeypatch) -> None:
@@ -618,7 +719,7 @@ def test_a_tool_uses_the_store_require_handed_back(name, monkeypatch) -> None:
     28 tests.
     """
     registry = _Registry()
-    token = _Token([TOOLS[name][0]], {"tenant": _CALLER})
+    token = _Token(_scopes_for(name), {"tenant": _CALLER})
 
     with pytest.raises(_ReachedService) as excinfo:
         _invoke(name, _state(registry, _Limiter()), token, monkeypatch, stop_at_service=True)
@@ -656,7 +757,7 @@ def test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant(name,
     """
     required, _budget, _kwargs = TOOLS[name]
     registry = _Registry()
-    token = _Token([required], {"tenant": _CALLER})
+    token = _Token(_scopes_for(name), {"tenant": _CALLER})
 
     with pytest.raises(_ReachedService):
         _invoke(name, _state(registry, _Limiter()), token, monkeypatch, stop_at_service=True)

@@ -83,8 +83,9 @@ The trust policy applies on every call, exactly as it does behind the MCP server
 
 ## Configuration
 
-Explicit arguments win; the environment is the fallback, and the variables are the same ones the
-MCP server reads, so pointing both surfaces at one corpus needs no extra configuration:
+Explicit arguments win; the environment is the fallback. The settings in this table use the same
+variables as the MCP server, so pointing both surfaces at one corpus needs no extra configuration
+when the server runs without authentication and serves the legacy table:
 
 | Setting | Falls back to |
 |---|---|
@@ -93,6 +94,54 @@ MCP server reads, so pointing both surfaces at one corpus needs no extra configu
 | `policy` | `RECALL_TRUST_MODE` |
 | `tenant` | `RECALL_TENANT` |
 | `table` | `RECALL_TABLE` |
+
+`RECALL_SOURCE_POLICY_FILE` applies here as it does on the command line, except for the path that
+indexing matches a rule's prefix against. `recall_index`, here and in the MCP server, uses each file's
+path relative to `RECALL_INDEX_ROOT`, whichever file or folder it is given. `recall index PATH` uses
+the path relative to `PATH`, or the bare file name when `PATH` is a single file. Under a policy,
+`recall_index` skips the `uploads` folder directly under `RECALL_INDEX_ROOT` and refuses a path inside
+it.
+
+Search and evidence leave out the sources the policy denies. When a rule allows a folder and another
+rule denies something below it, they also leave out everything in the folder that has no allowing
+rule of its own, so keep restricted sources outside an open folder, or give each open file, and each
+open subfolder with nothing denied below it, its own rule. Indexing a path that holds a denied
+source, or forgetting one, is refused as a whole. A policy file that cannot be read or parsed is
+refused when the object is constructed.
+
+Content indexed without the policy, or under an earlier version of it, is not found, and
+`recall_forget` cannot erase it by its file name. Index the same files again at the same path. For a
+folder that holds a denied source, either index it as a principal the policy allows to index every
+file in it (the `indexing` purpose; `retrieval` is not enough), or index the allowed files one by
+one, or a subfolder with no denied source.
+
+The caller is the operator the environment names: `RECALL_PRINCIPAL` (default `cli`),
+`RECALL_CLEARANCE` and `RECALL_EGRESS_ALLOWED`. The MCP server does not take its tool callers from
+these variables: a caller without a token is `local` there, so a rule that lists only `local` hides
+its sources from this object unless `RECALL_PRINCIPAL` is `local`. One object acts as one principal,
+so an application serving people with different rights needs one object for each:
+
+```python
+memory = RecallAgentMemory(
+    env={
+        **os.environ,
+        "RECALL_PRINCIPAL": user,
+        "RECALL_CLEARANCE": user_clearance,
+        "RECALL_EGRESS_ALLOWED": "0",
+    }
+)
+```
+
+Set all three for each user: a value you leave out is inherited from the process. A mapping without
+`RECALL_SOURCE_POLICY_FILE` applies no policy, and nothing warns you. A blank principal acts as
+`cli`, so refuse one before constructing the object.
+
+Under a policy, `RECALL_EGRESS_ALLOWED=1` admits this object to sources whose rule sets
+`allow_egress`, if the rule's other checks pass, and, when `RECALL_ANSWERABILITY_JUDGE=1` is set,
+lets its searches send the query and passages to OpenRouter. See
+[the security model](SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).
+
+The session start digest reports the tenant's total number of chunks, as `recall_stats` does.
 
 `use_generation_store=True` serves the generation-bound table and is a constructor decision,
 deliberately not an environment variable: which store class answers is something the host should
