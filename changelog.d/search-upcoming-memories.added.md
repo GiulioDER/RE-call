@@ -3,5 +3,6 @@
   only for a date inside its period. A memory that an approved successor replaces during any part of its
   period is left out. None are listed when the unknown-term check reports a term of the question absent
   from the memory. Without the switch, a model that follows `evidence.citable` can answer "unknown"
-  about a plan the store holds. The switch is off by default, and the answer is unchanged while it is
-  off. The Hermes and OpenCode integrations show these memories apart, with their dates.
+  about a plan the store holds. The switch is off by default. While it is off the answer is unchanged,
+  except that a localized one carries `upcoming: null`. The Hermes and OpenCode integrations show these
+  memories apart, with their dates.
