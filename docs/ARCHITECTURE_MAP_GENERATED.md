@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 595
-Cross package edges: 438
+Cross package edges: 439
 
 ## Highest fan in modules
 
@@ -74,12 +74,12 @@ Cross package edges: 438
 | 23 | `recall.application.reasoning_engine` |
 | 23 | `recall_mcp.indexing` |
 | 23 | `recall_mcp.server_ingest` |
+| 23 | `recall_mcp.server_memory_admin` |
 | 23 | `recall_mcp.settings` |
 | 22 | `recall` |
 | 22 | `recall.application.trusted_retrieval` |
 | 22 | `recall.cli_commands.provenance_cmd` |
 | 22 | `recall.generation_source_build` |
-| 22 | `recall_mcp.server_memory_admin` |
 | 21 | `recall.rewrite` |
 | 20 | `recall.doctor` |
 | 20 | `recall.store` |
@@ -407,6 +407,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_memory_admin` | `recall.source_status` |
 | `recall_mcp.server_memory_admin` | `recall.store` |
 | `recall_mcp.server_memory_admin` | `recall.supersession_hold` |
+| `recall_mcp.server_memory_admin` | `recall.trust` |
 | `recall_mcp.server_reasoning` | `recall.application.graph_projection` |
 | `recall_mcp.server_reasoning` | `recall.application.reasoning_admin` |
 | `recall_mcp.server_reasoning` | `recall.application.reasoning_api` |
@@ -1132,7 +1133,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_facts` | 7 | 296 |
 | `recall_mcp.server_ingest` | 23 | 328 |
 | `recall_mcp.server_lifespan` | 34 | 312 |
-| `recall_mcp.server_memory_admin` | 22 | 297 |
+| `recall_mcp.server_memory_admin` | 23 | 297 |
 | `recall_mcp.server_reasoning` | 28 | 329 |
 | `recall_mcp.server_search` | 25 | 308 |
 | `recall_mcp.server_task_decisions` | 19 | 314 |

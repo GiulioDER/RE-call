@@ -31,6 +31,7 @@ from recall.security_policy import AccessContext, SourceSecurityPolicy, stored_s
 from recall.source_status import source_status
 from recall.store import PgVectorStore
 from recall.supersession_hold import HeldSupersession, SupersessionNotHeld
+from recall.trust import terminal_safe
 from recall_mcp.assistant import WITHDRAW_DESCRIPTION, AssistantMemos, memo_ref
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE
 from recall.memory_lifecycle import (
@@ -428,30 +429,39 @@ class SupersessionApproval(BaseModel):
 _APPROVAL_EXCERPT = 400
 
 
+def _quoted(text: str) -> str:
+    """`text` with `> ` before each of its lines, blank ones dropped."""
+    lines = (terminal_safe(" ".join(line.split())) for line in text.splitlines())
+    return "\n".join(f"> {line}" for line in lines if line)
+
+
 def _approval_question(
     store: PgVectorStore, claim: HeldSupersession,
     policy: SourceSecurityPolicy | None, access: AccessContext | None,
 ) -> str:
-    """What the dialog asks, with the opening of the text the approval would put in force.
+    """What the dialog asks, then the opening of the text the approval would put in force.
 
     Under a policy only text indexed under it is quoted: an older generation can hold the same
     revision as it was before a redaction rule.
     """
     excerpt = next((
-        text[:_APPROVAL_EXCERPT] for text, metadata in store.texts_for_sources([claim.source])
+        quoted for text, metadata in store.texts_for_sources([claim.source])
         if claim.revision
         and metadata.get("content_hash") == claim.revision
         and (policy is None or access is not None
              and policy.allows_stored(*stored_subject(claim.source, metadata), access))
-        and text[:_APPROVAL_EXCERPT].strip()
+        and (quoted := _quoted(text[:_APPROVAL_EXCERPT]))
     ), "")
     if not excerpt:
         raise ToolError(json.dumps({"error": "approval_excerpt_unavailable"}))
-    older = ", ".join(dict.fromkeys(claim.targets))
+    older = "\n".join(_quoted(target) for target in dict.fromkeys(claim.targets))
     return (
-        f"An agent wrote {claim.file}, which claims to replace: {older}\n\n"
-        f"{claim.file} says: {excerpt}\n\n"
-        "If you approve, search stops serving the older memory as current."
+        "Should a newer memory, written through an agent's tool, replace an older one? "
+        "If you approve, search stops serving the older memory as current.\n\n"
+        "Every line marked > below comes from the newer memory.\n\n"
+        f"The newer memory:\n{_quoted(claim.file)}\n\n"
+        f"It claims to replace:\n{older}\n\n"
+        f"Its text, {_APPROVAL_EXCERPT} characters at most:\n{excerpt}"
     )
 
 

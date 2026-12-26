@@ -28373,6 +28373,16 @@ tests = ["tests/test_mcp_auth_hunt_regressions.py::test_http_supersession_approv
 recorded = "2026-12-23"
 
 [[proof]]
+id = "supersession-approval-dialog-line-marks"
+label = "the dialog leaves out its line marks"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_quoted"
+find = "f\"> {line}\""
+replace = "line"
+tests = ["tests/test_supersession_hold.py::test_the_dialog_marks_every_line_of_the_memory"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-approval-dialog-refuses-stdio"
 label = "the stdio tool skips a supported local dialog"
 target = "recall_mcp/server_memory_admin.py"
