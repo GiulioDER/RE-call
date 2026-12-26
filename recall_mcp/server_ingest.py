@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import cast
 
 import anyio.to_thread
 from anyio import CapacityLimiter
@@ -33,7 +33,7 @@ from recall.lite import LiteWriterBusy
 from recall.store import PgVectorStore
 from recall_mcp.auth import SCOPE_ADMIN, SCOPE_READ, SCOPE_WRITE
 from recall_mcp.limits import AsyncRateLimiter, INDEX_BYTES_BUDGET
-from recall_mcp.indexing import IndexPreflightError, index_memory
+from recall_mcp.indexing import CorpusDiagnosticOptions, IndexPreflightError, IndexReceipt, index_memory
 # Through the service facade on purpose: `tenant_scopes` is defined there and nowhere else.
 from recall_mcp.service import tenant_scopes
 from recall_mcp.status import JobLedger, job_status
@@ -47,6 +47,7 @@ from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import (
     _ToolDeps,
     _busy_refusal,
+    _caller_may_read,
     _mutation_fingerprint,
     _release_mutation_reservation,
     _release_without_receipt,
@@ -120,7 +121,7 @@ def _check_limiter_from_worker(
         asyncio.run(result)
 
 
-class _IngestNamespaceOptions(TypedDict, total=False):
+class _IngestNamespaceOptions(CorpusDiagnosticOptions, total=False):
     source_namespace: str
 
 
@@ -128,8 +129,19 @@ class _LegacyIngestOptions(_IngestNamespaceOptions, total=False):
     on_measured: Callable[[int, int], None]
 
 
-class _GenerationIngestOptions(TypedDict, total=False):
+class _GenerationIngestOptions(CorpusDiagnosticOptions, total=False):
     charge: Callable[[], None]
+
+
+def _legacy_ingest_options(
+    source_namespace: str | None, charge: Callable[[], None] | None, diagnostics: CorpusDiagnosticOptions
+) -> _LegacyIngestOptions:
+    options: _LegacyIngestOptions = {**diagnostics}
+    if source_namespace is not None:
+        options["source_namespace"] = source_namespace
+    if charge is not None:
+        options["on_measured"] = lambda _files, _bytes: charge()
+    return options
 
 
 def _check_source_namespace(category: str, source_namespace: str | None) -> None:
@@ -160,6 +172,8 @@ def ingest_into_serving_store(
     access_context: AccessContext | None = None,
     source_namespace: str | None = None,
     charge: Callable[[], None] | None = None,
+    *,
+    include_corpus_diagnostics: bool = True,
 ) -> IndexResult:
     """Index a staged upload into the store this server SERVES FROM.
 
@@ -202,8 +216,9 @@ def ingest_into_serving_store(
     security_policy = (
         raw_security_policy if isinstance(raw_security_policy, SourceSecurityPolicy) else None
     )
+    diagnostics: CorpusDiagnosticOptions = {} if include_corpus_diagnostics else {"include_corpus_diagnostics": False}
     if route.uses_generation:
-        charging: _GenerationIngestOptions = {} if charge is None else {"charge": charge}
+        charging: _GenerationIngestOptions = {**diagnostics, **({} if charge is None else {"charge": charge})}
         if security_policy is None and access_context is None:
             return generation_ingest(
                 store, embedder, staged_root, category, env=_runtime_env_for(state), **charging
@@ -227,9 +242,7 @@ def ingest_into_serving_store(
     #
     # The test that accompanied that fix asserted WHICH function was called and never what it was
     # called with, which is why neither it nor its mutation run could see this.
-    options: _LegacyIngestOptions = {} if source_namespace is None else {"source_namespace": source_namespace}
-    if charge is not None:
-        options["on_measured"] = lambda _files, _bytes: charge()
+    options = _legacy_ingest_options(source_namespace, charge, diagnostics)
     if security_policy is None and access_context is None:
         return index_memory(
             store,
@@ -354,10 +367,26 @@ async def _discard_failed_ingest_staging(state: dict, root: Path) -> None:
         await _to_thread(lambda: discard_staging(root))
 
 
-def _receipt_of(answer: str) -> str:
-    """An index answer as its receipt keeps it: with no `ambiguous_references`, which name memos by
-    file and as authored, while a forget deletes receipts by stored source."""
-    return json.dumps({**json.loads(answer), "ambiguous_references": []}, indent=2)
+def _receipt_of(answer: str, result: IndexResult | None = None) -> str:
+    """Keep write status in receipts that can outlive a caller's read access."""
+    payload = json.loads(answer)
+    if result is None and not (
+        isinstance(payload, dict)
+        and {"files", "chunks"} <= payload.keys()
+        and isinstance(payload.get("message"), str)
+    ):
+        return answer
+    message = payload["message"]
+    if isinstance(result, IndexReceipt):
+        message = message.removesuffix(result.corpus_diagnostics_note)
+    elif result is None:
+        # Older receipts stored diagnostics as a suffix of the write status.
+        message = re.split(
+            r" (?:\d+ supersedes reference\(s\) name more than one memo;|"
+            r"Supersedes references were not checked \(|\d+ source\(s\) declare supersedes and wait for)",
+            message, maxsplit=1,
+        )[0]
+    return json.dumps({**payload, "message": message, "ambiguous_references": []}, indent=2)
 
 
 def _record_ingest_job(
@@ -418,8 +447,9 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         if replay is not None:
-            return replay
+            return _receipt_of(replay)
         assert store is not None
+        include_corpus_diagnostics = _caller_may_read(state)
         limiter = state.get("limiter")
         tenant = _current_tenant(state)
         registry: StoreRegistry | None = state.get("stores")
@@ -436,7 +466,7 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
 
         try:
             with METRICS.timer("recall_tool_latency_ms", tool="index"):
-                payload = await _to_thread(
+                result = await _to_thread(
                     lambda: index_memory(
                         store,
                         state["embedder"],
@@ -448,7 +478,8 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                         security_policy=state.get("source_security_policy"),
                         security_context=_access_context(state, store, purpose="indexing"),
                         env=_runtime_env_for(state),
-                    ).model_dump_json(indent=2)
+                        include_corpus_diagnostics=include_corpus_diagnostics,
+                    )
                 )
         except _MutationPreflightFailure as exc:
             if idempotency_key:
@@ -467,11 +498,12 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             if isinstance(refused, IndexPreflightError):
                 raise
             raise _busy_refusal("index_busy", refused, "indexed nothing") from refused
+        payload = result.model_dump_json(indent=2)
         await _record_mutation_result(
             state,
             store.tenant,
             idempotency_key,
-            _receipt_of(payload),
+            _receipt_of(payload, result),
             idempotency_operation=operation,
             idempotency_fingerprint=fingerprint,
         )
@@ -569,8 +601,9 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         if replay is not None:
-            return replay
+            return _receipt_of(replay)
         assert store is not None
+        include_corpus_diagnostics = _caller_may_read(state)
         try:
             job_id, root, total_bytes = await _to_thread(lambda: stage_uploads(store.tenant, files))
         except BaseException:
@@ -587,6 +620,7 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     state, store, str(root), category,
                     access_context=_access_context(state, store, purpose="indexing"),
                     charge=partial(debit, len(files), total_bytes),
+                    include_corpus_diagnostics=include_corpus_diagnostics,
                     **({"source_namespace": source_namespace} if source_namespace is not None else {}),
                 )
             except (
@@ -628,7 +662,7 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             state,
             store.tenant,
             idempotency_key,
-            _receipt_of(response),
+            _receipt_of(response, result),
             idempotency_operation=operation,
             idempotency_fingerprint=fingerprint,
         )

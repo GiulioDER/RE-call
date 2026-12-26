@@ -10,7 +10,6 @@ import json
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
@@ -29,10 +28,10 @@ from recall_mcp.assistant import (
     memo_ref,
 )
 from recall.store import PgVectorStore
-from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE, authorize
+from recall_mcp.auth import SCOPE_FORGET, SCOPE_WRITE
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
-from recall_mcp.server_common import _ToolDeps, _busy_refusal, _runtime_env_for
+from recall_mcp.server_common import _ToolDeps, _busy_refusal, _caller_may_read, _runtime_env_for
 from recall_mcp.server_facts import _read_current_facts
 
 
@@ -70,25 +69,6 @@ class _HeldTools:
         if item == "_mcp":
             raise AttributeError("_HeldTools._mcp is unset; __init__ did not complete")
         return getattr(self._mcp, item)
-
-
-def _caller_may_read(state: dict) -> bool:
-    """Whether this call's caller holds SCOPE_READ, decided as `_require` decides it, debiting nothing.
-
-    `recall_remember` needs only SCOPE_WRITE, while its receipt's `fact_key` reports values and memos
-    `recall_current_facts` would serve under SCOPE_READ, so a writer without it gets its own key and
-    no more (security review of PR 990). An unauthenticated stdio server has one local caller.
-    """
-    if state.get("stores") is None:
-        return True
-    token = get_access_token()
-    if token is None:
-        return False
-    try:
-        authorize(token.scopes, token.claims, SCOPE_READ)
-    except PermissionError:
-        return False
-    return True
 
 
 def _register_assistant_tools(mcp: ToolRegistrar, deps: _ToolDeps, held: _HeldTools) -> None:

@@ -56,6 +56,23 @@ def test_authored_edges_reproduce_current_supersession_resolution() -> None:
     assert graph.inferred_candidate_edges == ()
 
 
+def test_authored_edges_keep_the_reference_for_each_qualified_target() -> None:
+    """See `red_proofs.toml#reasoning-graph-authored-references-share-a-stem`."""
+    chunks = [
+        _chunk("first", "one/notes.md"),
+        _chunk("second", "two/notes.md"),
+        Chunk("new", "/corpus/new.md", "Current notes", {
+            "file": "new.md", "supersedes": ["[[one/notes]]", "[[two/notes]]"],
+        }),
+    ]
+    graph = build_reasoning_graph(chunks, tenant_id="acme", generation_id="gen_1")
+
+    assert {edge.from_file: edge.authored_reference for edge in graph.authored_edges} == {
+        "one/notes.md": "[[one/notes]]",
+        "two/notes.md": "[[two/notes]]",
+    }
+
+
 def test_graph_preserves_exact_as_of_boundary_dates() -> None:
     chunks = [_chunk("a", "v1.md"), _chunk("b", "v2.md", supersedes="v1.md")]
     _expected, unresolved, candidates = resolve_supersession_candidates(

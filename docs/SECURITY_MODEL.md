@@ -216,7 +216,8 @@ every indexed document (`resolve_supersession_candidates` in `recall/supersessio
 the successor is more correct than its target. That is deliberate, because supersession exists so
 an author can retire a memory without deleting it, but it has a consequence worth stating plainly:
 
-**Anyone who can write a document into the corpus can demote any other document in it.** A planted
+**Anyone who can write a document into the corpus can demote any other document in it**, unless the
+document arrives through one of the two tools held below. A planted
 note that declares `supersedes: <stem of a true memory>` turns that memory's hits into
 `superseded`, and when a demoted hit cleared the calibrated threshold, the planted successor is
 served as `ok` even if its own score is below it (the `promoted_files` step in
@@ -238,24 +239,96 @@ by path let a planted root-level `notes.md` capture `supersedes: notes` meant fo
 `archive/notes.md`), so a planted `NOTES.md` collides with `notes.md` (ambiguity, a refusal) while
 a path-qualified reference names one file.
 
-**The agent-facing write paths carry the same authority.** `recall_ingest` indexes uploaded file
-contents through the same pipeline, and `recall_index` indexes files under `RECALL_INDEX_ROOT`, so
-a `supersedes:` line written by an agent counts exactly as one written by a person. Over `stdio`
-neither tool checks a scope; over authenticated HTTP both require `recall:write`. Both are in the
+**What an agent writes through the write tools waits for a person.** `recall_ingest` indexes uploaded
+file contents, and `recall_index` indexes files under `RECALL_INDEX_ROOT`. A `supersedes:` line that
+arrives through either is stored and held for a person's approval, within the limits below
+(`recall/supersession_hold.py`, on Lite and on PostgreSQL, generation stores included). While it
+waits, both memories are served on their own scores, and `recall_search` and `recall_evidence` list
+the pair in `held_supersessions` and say so in `advice`, so neither side of a genuine correction is
+hidden. Over authenticated HTTP, `recall_approve_supersession` returns CLI guidance. The operator
+approves with `recall supersession approve`. Over private stdio, the tool can open a form dialog
+and relies on the trusted local client to relay the person's response. A client without a form
+receives the CLI guidance. The rules:
+
+- A declaration already in effect for a source stays in effect when a tool indexes that source
+  again. A reference the new text adds is held.
+- A held declaration stays held through later writes to the same index, a folder refresh or
+  `recall index` included, while the note keeps its absolute path and every indexed version of it
+  still makes the declaration. Outside `uploads/<tenant>/`, a folder refresh or `recall index` can
+  put it into effect with no approval once the note is moved or renamed, once the reference is
+  written another way (with a folder added, for example), or once a version without the declaration
+  was indexed and the declaration is put back. A generation rebuild does not release one that came
+  from an upload. Anything under `uploads/<tenant>/` is held whichever command indexes it. An index
+  built apart from this one may not keep its holds: see the limits below.
+- Forgetting or withdrawing a source removes its hold with it. If the file stays in its folder with
+  the declaration, a later `recall index` or, on PostgreSQL, a folder refresh such as the
+  session-end hook's can put the declaration into effect with no approval. On Lite, that happens
+  only when the file is indexed by name.
+- To reject a declaration in a folder note, remove the line or delete the file, then index the
+  folder again. To reject one in an upload, forget the source: that also deletes the staged copy,
+  and the same text uploaded again is held again.
+- An approval applies to the text the person was shown. Text that changed since is refused, and
+  its declaration is still held.
+- `recall_remember` is not held. It already refuses to supersede a memo the assistant did not
+  write ([MEMO_CORRECTIONS.md](MEMO_CORRECTIONS.md)).
+
+**The hold covers those two tools and nothing else, and a default Lite install gains little from it.**
+An agent that can write files gets around it: a note written straight into the memory folder is
+indexed by the folder refresh that runs before a search, or by `recall index`, and its
+`supersedes:` line takes effect at once, because nothing there says who wrote the file. On a Lite
+install the agent usually can write to that folder. The hold protects where the agent's only way in
+is the tools: a shared server, an authenticated HTTP client, an agent with no file access. Other
+limits of the same kind:
+
+- An agent with a shell can run `recall supersession approve` itself.
+- Approval is given to one source. An agent that can write that source again can change its text
+  afterwards, and the approved reference stays in effect.
+- The hold is kept in the index, not in the note. A store built again from an empty file reads the
+  folder's notes as `recall index` does, so a declaration held for a folder note takes effect;
+  uploads are held again.
+- An operator's manifest build holds only what lies under `uploads/<tenant>/`.
+- Tools that read the files rather than the index (`recall lint`, `recall check`, the dashboard's
+  folder view) show the written declaration while it waits.
+- When a tenant's uploads move from the legacy table to their first generation, their declarations
+  are held again, those in effect included.
+- An enterprise cutover ([ENTERPRISE_RETRIEVAL.md](ENTERPRISE_RETRIEVAL.md)) does not compare holds
+  or approvals. If `recall index` filled the shadow table on its own, a folder note's declaration
+  that is held in the active table is in effect in the shadow, and the cutover serves it with no
+  approval. The other way round, an approval changes only the table it was given on, so a
+  declaration approved in the active table can be on hold again after the cutover. An upload indexed
+  into the shadow on its own is also on hold again. An index run that writes both tables while the
+  shadow is attached gives both the active table's holds and approvals, for the sources it writes; it can skip
+  a source that is already up to date in both, which leaves any difference in place.
+  `recall-enterprise replay` instead writes back those saved with the pending event, so an approval
+  given while an event is pending can be undone. Each table also keeps its own record of what
+  forgotten and pruned notes retired. When a note is forgotten or pruned from the shadow, a
+  declaration of it that is in effect there stays in effect, even if the active table only held it,
+  with no note left there to review. What a note retired before it was forgotten or pruned can be
+  missing from a shadow filled later, so the memory it retired can be served as current again after
+  the cutover. No command compares the two tables' holds and approvals, and no review of the notes
+  finds every difference, so do not rely on holds or approvals across a cutover or a rollback,
+  however the shadow was filled.
+- The hold is about `supersedes:` only. An upload that reuses a target's file name can still make a
+  bare reference ambiguous, as described above. A note's `recall_graph` statements reach the fact ledger by
+  that ledger's own rules, and an upload can still win or lose a search on its text.
+
+Over `stdio` neither write tool checks a scope; over authenticated HTTP both require
+`recall:write`, as `recall_approve_supersession` does with `recall:read`. Both write tools are in the
 default tool surface, and `RECALL_MCP_TOOLS=search` or `read` removes them. Provenance is handled
 differently: `Indexer.apply_provenance` in `recall/index.py` writes it last, so a document cannot
-relabel its own origin, but supersession does not consult provenance. In a memory corpus, where
-agents are the usual writers, the realistic form of this attack is an agent persuaded by text it
-retrieved or browsed into writing a memory that retires a true one.
+relabel its own origin, but supersession does not consult provenance. In a memory corpus,
+where agents are the usual writers, the realistic form of this attack is an agent persuaded by text
+it retrieved or browsed into writing a memory that retires a true one.
 
-**The write channel is recorded, not enforced.** Each chunk keeps `indexed_via`, the channel its
+**The write channel is recorded on every hit.** Each chunk keeps `indexed_via`, the channel its
 source first entered the index through: `cli_index` (`recall index`), `recall_index`,
 `recall_ingest`, `recall_remember` or `folder_refresh` (a lite folder refresh, the SessionEnd
 hook, setup). A re-index keeps the first value, so a person re-indexing a file an agent left for
 `recall_index` does not relabel it; a source forgotten and indexed again starts over. It is never
 read from front matter. `recall_search` returns it on every hit and the lite dashboard shows it
 beside each "Superseded by" link, so a planted successor reads as one that came through
-`recall_ingest`. It changes no verdict, and it names the tool, not the person or agent behind it:
+`recall_ingest`. The field itself changes no verdict (the hold above reads the channel of the write,
+not this record), and it names the tool, not the person or agent behind it:
 a file an agent writes to disk and a person indexes with `recall index` reads `cli_index`.
 Sources indexed before it existed, and generation builds, carry none.
 

@@ -76,7 +76,6 @@ from recall.index_graph import (  # noqa: F401  # re-exported: tests read it thr
     semantic_graph_marker as _semantic_graph_marker,
 )
 from recall.supersession_records import pg_record_removals
-from recall.types import Chunk
 
 if TYPE_CHECKING:
     from recall.calibration_v2 import CalibrationArtifactV2
@@ -131,23 +130,6 @@ class GenerationManager(
     def rescue_env(self) -> Mapping[str, str]:
         """The environment the atomic rescue mode, root and missing-artifact policy are read from."""
         return os.environ if self._rescue_env is None else self._rescue_env
-
-    def _generation_chunks(self, conn: psycopg.Connection, generation_id: str) -> list[Chunk]:
-        """Every chunk of one generation, in chunk-id order, as the graph builders read them.
-
-        One read for the build's graph step, validation and a graph rebuild: validation compares
-        its graph's fingerprint with the build's, so two copies of this read that decoded rows
-        differently would fail validation for nothing (CCA CODE-016).
-        """
-        rows = conn.execute(
-            "SELECT chunk_id, source_uri, text, metadata FROM recall_chunks_v1 "
-            "WHERE tenant_id = %s AND generation_id = %s ORDER BY chunk_id",
-            (self.tenant_id, generation_id),
-        ).fetchall()
-        return [
-            Chunk(str(row[0]), str(row[1]), str(row[2]), row[3] if isinstance(row[3], dict) else {})
-            for row in rows
-        ]
 
     def create(
         self,

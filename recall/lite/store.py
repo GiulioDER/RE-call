@@ -50,6 +50,7 @@ from recall.lite.store_calibration import (  # noqa: F401  # re-exported: public
     LiteCalibrationMixin,
 )
 from recall.lite.store_chunks import LiteChunkReadsMixin, _parse_time
+from recall.frontmatter import SUPERSEDES_HELD_KEY
 from recall.lite.store_mutations import LiteChunkMutationsMixin, _bound_text as _bound_text, _now, _supersession_rows
 from recall.lite.store_query import (
     ENGLISH_STOP_WORDS as ENGLISH_STOP_WORDS,
@@ -77,6 +78,7 @@ from recall.supersession import (
     SupersessionGraph,
     resolve_supersession_graph,
 )
+from recall.supersession_hold import with_held_claims
 from recall.supersession_records import (
     sqlite_records,
 )
@@ -484,6 +486,12 @@ class LiteStore(
                 preserved = {cid: first for cid, first, _, _ in rows}
                 replaced = [(text, json.loads(metadata)) for _, _, text, metadata in rows]
                 self._conn.execute("DELETE FROM chunks WHERE source IN (SELECT value FROM json_each(?))", (wanted,))
+                empty_sources = sorted(set(sources) - {chunk.source for chunk in chunks})
+                if empty_sources:
+                    self._conn.execute(
+                        "DELETE FROM pruned_supersession_holds WHERE source IN (SELECT value FROM json_each(?))",
+                        (json.dumps(empty_sources),),
+                    )
             # Rows of another root carry ids of another absolute path, so their first writes are kept
             # by root-relative file and ordinal. An ordinal they lacked is new text and keeps now(), as it
             # does when the same root re-indexes the file.
@@ -956,11 +964,22 @@ class LiteStore(
             # keys the records too.
             with self._lock:
                 records = sqlite_records(self._conn, self._table)
-            cached = (matrix.version, resolve_supersession_graph(rows, records, self._tenant))
+            graph = with_held_claims(
+                resolve_supersession_graph(rows, records, self._tenant),
+                [(row.metadata.get("file"), row.source, row.metadata.get(SUPERSEDES_HELD_KEY)) for row in matrix.rows],
+            )
+            cached = (matrix.version, graph)
             self._supersession_cache = cached
         return cached[1].copy()
 
     # ------------------------------------------------------------------ semantic graph
+
+    def _rebuild_semantic_graph_in_write(self, fingerprint: str) -> None:
+        """Store the graph of the updated chunks in the caller's write transaction."""
+        from recall.lite.graph import build_graph, write_graph
+
+        graph = build_graph(list(self.iter_chunks()), tenant=self._tenant, corpus_fingerprint=fingerprint)
+        write_graph(self._conn, graph, self.corpus_revision())
 
     def rebuild_semantic_graph(self) -> SemanticGraphProjection:
         """Build the semantic graph (`recall.lite.graph`) from the chunks and store it, unless the
