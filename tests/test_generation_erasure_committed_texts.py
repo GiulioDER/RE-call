@@ -33,6 +33,7 @@ def test_forget_purges_text_committed_after_its_initial_read(tmp_path, monkeypat
         cache.put_many([("old-key", [1.0]), ("late-key", [2.0])], texts=[old, embedded])
         assert len(cache.get_many(["old-key", "late-key"])) == 2
     monkeypatch.setattr(store, "sources_for_identifiers", lambda _: {source: [source]})
+    monkeypatch.setattr(store, "pruned_sources_for_erasure", lambda _: {})
     monkeypatch.setattr(store, "texts_for_sources", lambda _: [(old, {})])
     monkeypatch.setattr(lifecycle, "_forget_retractions", lambda *args: None)
     monkeypatch.setattr(lifecycle, "_erasure_lock", lambda _: nullcontext())
@@ -84,7 +85,11 @@ def test_manager_exposes_deleted_text_only_after_commit(monkeypatch, commit_fail
             if sql.startswith("DELETE FROM recall_chunks_v1"):
                 rows = [("chunk", *returned[0])] if "text, metadata" in sql else [("chunk",)]
             elif sql.startswith("WITH removed AS"):
-                rows = [("legacy", *([None] * 6), *returned[1])]
+                text, metadata = returned[1]
+                collected = (text,) if "source, metadata, text FROM removed" in sql else ()
+                rows = [("legacy", *([None] * 7), "source.md", metadata, *collected)]
+            elif sql.startswith("DELETE FROM recall_pruned_supersession_holds"):
+                assert params == ("synthetic", "legacy_chunks", ["source.md"]), params
             elif "to_regclass" in sql:
                 rows = [(True,)]
             return SimpleNamespace(fetchall=lambda: rows, fetchone=lambda: rows[0] if rows else None)
@@ -127,6 +132,7 @@ def test_later_source_failure_cleans_already_committed_erasure(tmp_path, monkeyp
     with EmbeddingCache(path) as cache:
         cache.put_many([("late-key", [1.0]), ("untouched-key", [2.0])], texts=[late, untouched])
     monkeypatch.setattr(store, "sources_for_identifiers", lambda _: {s: [s] for s in ("a.md", "b.md")})
+    monkeypatch.setattr(store, "pruned_sources_for_erasure", lambda _: {})
     monkeypatch.setattr(store, "texts_for_sources", lambda _: [("old first source", {}), (untouched, {})])
     monkeypatch.setattr(lifecycle, "_forget_retractions", lambda *args: None)
     monkeypatch.setattr(lifecycle, "_erasure_lock", lambda _: nullcontext())

@@ -54,6 +54,8 @@ LITE_SERVED: frozenset[str] = frozenset(
         "index", "search", "lite", "forget", "scopes", "doctor", "dashboard", "calibration", "provenance", "observations",
         # `forget`'s flow with a withdrawal: the same lite store path (`recall.lite.store`).
         "withdraw",
+        # Lists and approves held `supersedes:` declarations (`recall.supersession_hold`).
+        "supersession",
         # Exact lookup of audit records by key: metadata only, the same query on both stores.
         "records",
         # `rebuild` and `status` of the file's one corpus graph (`recall.lite.graph`); a

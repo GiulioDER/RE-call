@@ -304,6 +304,34 @@ def test_a_declared_pair_is_never_sent_to_the_model() -> None:
     assert {(v.older, v.newer) for v in run.verdicts} == {(OLD_B, NEW_B)}
 
 
+def test_a_qualified_declaration_only_matches_its_own_path() -> None:
+    """See `red_proofs.toml#supersession-arbiter-conflates-qualified-paths`."""
+    named_target = read_note("one/notes.md", "First notes")
+    namesake = read_note("two/notes.md", "Second notes")
+    qualified = read_note("new.md", "---\nsupersedes: [[one/Notes]]\n---\nCurrent notes")
+    bare = read_note("new.md", "---\nsupersedes: [[notes]]\n---\nCurrent notes")
+
+    assert arb.declared_pair(qualified, named_target)
+    assert arb.declared_pair(bare, namesake)
+    assert not arb.declared_pair(qualified, namesake)
+
+
+def test_a_declaration_resolved_to_a_moved_note_skips_the_model() -> None:
+    from recall.supersession import resolve_reference
+
+    documents = dict(BODIES)
+    moved = f"current/{OLD}"
+    former = f"archive/{OLD}"
+    documents[moved] = documents.pop(OLD)
+    documents[NEW] = f"---\nsupersedes: {former}\n---\n" + documents[NEW]
+
+    assert resolve_reference(former, documents, NEW) == ("resolved", [moved])
+    client = FakeClient()
+    run = arbiter(client).run(documents, focus=[NEW])
+
+    assert (run.already_declared, client.gate_calls) == (1, 0)
+
+
 def test_an_undirected_pair_is_dropped_before_the_call() -> None:
     same_day = {
         "2026-01-01-deploy-port.md": BODIES[OLD],

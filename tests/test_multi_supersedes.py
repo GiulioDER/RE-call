@@ -212,6 +212,89 @@ def test_the_graph_fallback_yields_one_edge_per_reference() -> None:
     assert graph.authored_supersession_map() == {"a.md": "new.md", "b.md": "new.md"}
 
 
+def test_held_response_lists_distinct_qualified_targets() -> None:
+    """See `red_proofs.toml#supersession-hold-qualified-targets-collapse`."""
+    from recall.application.response_shaping import _held_supersessions
+    from recall.supersession import SupersessionGraph
+    from recall.trust import evaluate
+
+    from .test_trust import CAL, NOW, _hit, _result
+
+    hits = [
+        _hit("older", "a/notes.md", 0.9),
+        _hit("newer", "new.md", 0.8, supersedes_held=["a/notes", "b/notes.md"]),
+    ]
+    graph = SupersessionGraph(held={"a/notes.md": ("new.md",), "b/notes.md": ("new.md",)})
+    judged = evaluate(_result(hits), graph, CAL, NOW).hits
+
+    assert [(claim.source, claim.supersedes) for claim in _held_supersessions(judged)] == [
+        ("new.md", "a/notes.md"),
+        ("new.md", "b/notes.md"),
+    ]
+
+
+@pytest.mark.parametrize("route", ["search_memory", "evidence_memory"])
+def test_held_response_lists_a_moved_target_once(route: str, tmp_path: Path) -> None:
+    from recall.application import retrieval
+    from recall.calibration import Calibration
+    from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+    from recall.trust_policy import TrustPolicy
+
+    security_policy = SourceSecurityPolicy([SourceRule("notes")])
+    metadata = {"security_policy_digest": security_policy.digest}
+    moved, former, new = "notes/current/old.md", "notes/archive/old.md", "notes/new.md"
+    chunks = [
+        _chunk(moved, metadata),
+        _chunk(new, {**metadata, "supersedes_held": former}),
+    ]
+    embedder = HashingEmbedder(dim=64)
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        store.upsert(chunks, embedder.embed([chunk.text for chunk in chunks]))
+        assert store.supersession_graph().held == {moved: (new,)}
+        result = getattr(retrieval, route)(
+            store, embedder, "text", k=2, env={},
+            calibration=Calibration(embedder="test-development", threshold=0.50),
+            policy=TrustPolicy.development(),
+            security_policy=security_policy,
+            access_context=AccessContext("reader", "default"),
+        )
+
+    assert [(claim.source, claim.supersedes) for claim in result.held_supersessions] == [(new, moved)]
+
+
+@pytest.mark.parametrize("route", ["search_memory", "evidence_memory"])
+def test_held_advice_under_source_policy(route: str, tmp_path: Path) -> None:
+    """Keep held claims visible (`red_proofs.toml#supersession-hold-advice-prescribes-approval`)."""
+    from recall.application import retrieval
+    from recall.calibration import Calibration
+    from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+    from recall.trust_policy import TrustPolicy
+
+    security_policy = SourceSecurityPolicy([SourceRule("notes")])
+    metadata = {"security_policy_digest": security_policy.digest}
+    old, new = "notes/old.md", "notes/new.md"
+    chunks = [
+        _chunk(old, metadata),
+        _chunk(new, {**metadata, "supersedes": old, "supersedes_held": old}),
+    ]
+    embedder = HashingEmbedder(dim=64)
+    with LiteStore(tmp_path / "memory.db", dim=64) as store:
+        store.upsert(chunks, embedder.embed([chunk.text for chunk in chunks]))
+        result = getattr(retrieval, route)(
+            store, embedder, "text", k=2, env={},
+            calibration=Calibration(embedder="test-development", threshold=0.50),
+            policy=TrustPolicy.development(),
+            security_policy=security_policy,
+            access_context=AccessContext("reader", "default"),
+        )
+
+    assert [(claim.source, claim.supersedes) for claim in result.held_supersessions] == [(new, old)]
+    assert "no person has approved it" in result.advice
+    assert "recall_approve_supersession" not in result.advice
+    assert "recall supersession approve" not in result.advice
+    assert "review the claim" in result.advice
+
+
 def test_a_compiled_aml_record_is_not_read_as_file_references() -> None:
     compiled = {"record_type": "compiled", "supersedes": ["a"], "file": "x.md"}
     assert chunk_supersedes_targets(compiled) == ()

@@ -50,21 +50,36 @@ def test_an_empty_serving_dsn_falls_through_to_recall_dsn(tmp_path: Path) -> Non
 
 
 class _Conn:
-    """Records every statement; answers each with `memo.md` present, so the request resolves."""
+    """Records every statement; answers each with `memo.md` present, so the request resolves.
+
+    The archived-hold lookup finds nothing, so only the indexed rows can resolve the request.
+    """
 
     def __init__(self) -> None:
         self.statements: list[str] = []
+        self.hold_lookups: list[tuple[str, object]] = []
 
     def execute(self, sql: str, params: object = None) -> Any:
         self.statements.append(" ".join(sql.split()))
         if "to_regclass" in sql:
             return SimpleNamespace(fetchone=lambda: (True,), fetchall=lambda: [(True,)])
+        if "FROM recall_pruned_supersession_holds" in sql:
+            self.hold_lookups.append((self.statements[-1], params))
+            return SimpleNamespace(fetchall=lambda: [], fetchone=lambda: None)
         rows = [] if "manifest" in sql else [("memo.md", "digest")]
         return SimpleNamespace(fetchall=lambda: rows, fetchone=lambda: rows[0] if rows else None)
 
 
 def _unscoped(statements: list[str]) -> list[str]:
     return [sql for sql in statements if "DISTINCT" in sql and "ANY(" not in sql]
+
+
+def _assert_holds_looked_up_by_name(conn: _Conn) -> None:
+    """The one archived-hold lookup filters on the requested names, as source and as file."""
+    assert len(conn.hold_lookups) == 1, conn.hold_lookups
+    statement, params = conn.hold_lookups[0]
+    assert "(source = ANY(%s) OR file = ANY(%s))" in statement, statement
+    assert params == ("t", "chunks", ["memo.md"], ["memo.md"]), params
 
 
 def _forget_args() -> argparse.Namespace:
@@ -117,6 +132,7 @@ def test_forget_on_postgresql_looks_up_only_the_named_sources(
     erasure._cmd_forget(_forget_args())
 
     assert _unscoped(conn.statements) == [], conn.statements
+    _assert_holds_looked_up_by_name(conn)
     assert "would forget 1 source(s): memo.md" in capsys.readouterr().out
 
 
@@ -160,6 +176,7 @@ def test_forget_on_the_generation_route_looks_up_only_the_named_sources(
     erasure._cmd_forget(_forget_args())
 
     assert _unscoped(conn.statements) == [], conn.statements
+    _assert_holds_looked_up_by_name(conn)
     assert "would forget 1 source(s): memo.md" in capsys.readouterr().out
 
 

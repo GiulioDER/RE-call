@@ -29,7 +29,7 @@ TABLE_AWARE = frozenset(
     {
         "calibrate", "calibration", "demo", "doctor", "forget", "generation", "graph",
         "idempotency", "image", "index", "lint", "lite", "provenance", "reasoning", "records", "schema", "scopes",
-        "search", "setup", "withdraw", "wizard",
+        "search", "setup", "supersession", "withdraw", "wizard",
     }
 )
 
