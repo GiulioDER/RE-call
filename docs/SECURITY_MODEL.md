@@ -52,6 +52,8 @@ permission. `secret` hides credential assignments (`API_KEY=...`, `passwd=...`, 
 also when Markdown or HTML marks wrap the name (`**Password:** ...`, `<b>Token</b>: ...`),
 under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `private_key`,
 `Pwd`, but not `PWD=/a/path`),
+after another separator (`password := ...`, `'password' => '...'`, a YAML block) or as the value of a
+command flag (`--password ...`, `"--token", "..."`; an arrow or `==` needs a quoted or token shaped value),
 the credential of an `Authorization` header of any scheme, the userinfo of a URI, and, with no
 label beside it, a token whose vendor's shape identifies it (AWS key ids, GitHub, Anthropic, OpenAI,
 Voyage, Slack, Google, Stripe, npm and PyPI tokens, JWTs) or a PEM private key. A credential with

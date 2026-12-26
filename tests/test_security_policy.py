@@ -508,7 +508,8 @@ def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
 @pytest.mark.parametrize(
     "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;",
              "**token:** ", "`token=`", "__token__=", "_",
-             "accessToken=", "x&_authToken=", "Pwd= ", "a__"],
+             "accessToken=", "x&_authToken=", "Pwd= ", "a__",
+             "token:=", "token => ", "--token ", "--token-", "token: |\n"],
 )
 def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
     """A chain of labels or empty fields costs one scan, not one per label.
@@ -734,6 +735,86 @@ def test_phone_rule_does_not_split_a_token(order: tuple[str, ...]) -> None:
 
 
 @pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param('password := "hunter pass" next', "[REDACTED:secret] next", id="walrus"),
+        pytest.param("DB_PASSWORD := hunterpass next", "[REDACTED:secret] next", id="walrus-unquoted"),
+        pytest.param("DB_PASSWORD ?= hunterpass next", "[REDACTED:secret] next", id="conditional"),
+        pytest.param("DB_PASSWORD += hunterpass next", "[REDACTED:secret] next", id="append"),
+        pytest.param('password <- "hunterpass" next', "[REDACTED:secret] next", id="left-arrow"),
+        pytest.param("password\uff1ahunterpass next", "[REDACTED:secret] next", id="full-width-colon"),
+        pytest.param("password\uff1dhunterpass next", "[REDACTED:secret] next", id="full-width-equals"),
+        pytest.param("'password' => 'hunterpass', 'user' => 'bob'", "'[REDACTED:secret], 'user' => 'bob'", id="hash-rocket"),
+        pytest.param(f"password => {_KEY} next", "[REDACTED:secret] next", id="hash-rocket-unquoted"),
+        pytest.param('if password == "hunterpass": go', "if [REDACTED:secret] go", id="comparison"),
+        pytest.param("password === 'hunterpass' next", "[REDACTED:secret] next", id="strict-comparison"),
+        pytest.param(f"password -> {_KEY} next", "[REDACTED:secret] next", id="arrow"),
+        pytest.param(f"password \u2192 {_KEY} next", "[REDACTED:secret] next", id="arrow-sign"),
+        pytest.param("password: |\n  hunterpass\nuser: bob", "[REDACTED:secret]\nuser: bob", id="yaml-block"),
+        pytest.param("password: >-\n  hunterpass\nuser: bob", "[REDACTED:secret]\nuser: bob", id="yaml-folded-block"),
+        pytest.param("**password** := hunterpass next", "**[REDACTED:secret] next", id="marked-label"),
+    ],
+)
+def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str) -> None:
+    """The value is hidden whatever sign stands between it and its name.
+
+    Proofs: red_proofs.toml#policy-secret-rule-reads-other-separators,
+    #policy-yaml-block-value-is-read.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("mysql --password hunterpass -u bob", "mysql --[REDACTED:secret] -u bob", id="long"),
+        pytest.param("tool -password hunterpass -u bob", "tool -[REDACTED:secret] -u bob", id="one-dash"),
+        pytest.param('tool --api-key "hunter pass" run', "tool --[REDACTED:secret] run", id="quoted"),
+        pytest.param("tool --db-password hunterpass run", "tool --db-[REDACTED:secret] run", id="prefixed"),
+        pytest.param("tool --token hunterpass; next", "tool --[REDACTED:secret]; next", id="then-delimiter"),
+        pytest.param('["tool", "--password", "hunterpass", "run"]', '["tool", "--[REDACTED:secret], "run"]', id="argument-list"),
+        pytest.param("tool --password \\\n  hunterpass run", "tool --[REDACTED:secret] run", id="next-line"),
+        pytest.param("tool --password to-morrow9 run", "tool --[REDACTED:secret] run", id="starts-with-a-common-word"),
+        pytest.param("tool --password '$ecret one' run", "tool --[REDACTED:secret] run", id="literal-dollar"),
+        pytest.param("tool --password '-dashed' run", "tool --[REDACTED:secret] run", id="quoted-dash"),
+        pytest.param("tool --token abc=defg run", "tool --[REDACTED:secret] run", id="holds-an-equals-sign"),
+    ],
+)
+def test_secret_rule_reads_the_value_of_a_command_flag(text: str, redacted: str) -> None:
+    """A flag and its value are two words of a command, with no sign between them.
+
+    Proofs: red_proofs.toml#policy-secret-rule-reads-flags, #policy-flag-value-in-an-argument-list,
+    #policy-flag-value-may-be-single-quoted.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("run tool --password --user bob", id="flag-then-flag"),
+        pytest.param("tool [--password] [--token]", id="usage-without-value"),
+        pytest.param("tool --token <token> --secret [value]", id="placeholder"),
+        pytest.param('tool --password $DB_PASS --token "${TOKEN}" --secret $(cat f)', id="shell-variable"),
+        pytest.param("the --password option and the --token flag are read", id="flag-in-prose"),
+        pytest.param("--password is required, --token or --secret must be set", id="flags-in-prose"),
+        pytest.param("docker build --secret id=npm,src=.npmrc .", id="docker-secret-mount"),
+        pytest.param("tool --password-file /run/pw --token-count 5", id="other-flags"),
+        pytest.param("the password hunterpass was typed", id="no-flag"),
+        pytest.param("token -> user, then token \u2192 session", id="arrow-in-prose"),
+        pytest.param("password != other.password", id="not-equal"),
+    ],
+)
+def test_secret_rule_takes_no_prose_for_a_flag_or_separator(text: str) -> None:
+    """A redaction cannot be undone, so text that names a flag and holds no value stays.
+
+    Proofs: red_proofs.toml#policy-flag-needs-a-value, #policy-flag-value-is-no-variable,
+    #policy-arrow-needs-a-token-shaped-value.
+    """
+    assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize(
     ("stored", "version"),
     [
         pytest.param("passwd=hunter22", 2, id="passwd=hunter22"),
@@ -743,6 +824,7 @@ def test_phone_rule_does_not_split_a_token(order: tuple[str, ...]) -> None:
         pytest.param("**token:** hunter22", 3, id="marked-label"),
         pytest.param("accessToken=hunter22", 4, id="camel-case-name"),
         pytest.param(LIVE["a GitHub token"], 5, id="bare-token"),
+        pytest.param("--password hunter22", 6, id="flag"),
     ],
 )
 def test_text_stored_under_an_older_rules_version_is_redacted_again(
@@ -752,7 +834,7 @@ def test_text_stored_under_an_older_rules_version_is_redacted_again(
 
     Proofs: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule,
     #policy-rules-version-covers-label-markup, #policy-rules-version-covers-the-wider-names,
-    #policy-rules-version-covers-bare-tokens.
+    #policy-rules-version-covers-bare-tokens, #policy-rules-version-covers-separators.
     """
     import recall.security_policy as security_policy
     from recall.lite.store import LiteStore

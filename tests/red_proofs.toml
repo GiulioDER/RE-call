@@ -17665,6 +17665,18 @@ tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_nev
 recorded = "2026-12-05"
 
 [[proof]]
+id = "policy-arrow-needs-a-token-shaped-value"
+label = "an arrow after a name in prose starts a value"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "(?=\" + _CODE_LABEL_VALUE.pattern + r\"))\""
+replace = "(?=[ \\t]*\\S))\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_flag_or_separator[arrow-in-prose]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-auth-credential-runs-to-a-delimiter"
 label = "a header credential stops at the first character outside token68"
 target = "recall/security_policy.py"
@@ -17966,6 +17978,54 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "policy-flag-needs-a-value"
+label = "a word that goes on a sentence is a flag's value"
+target = "recall/security_policy.py"
+symbol = "_FLAG"
+find = "    r\"|(?:is|are|and|or|to|"
+replace = "    r\"|(?:"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_flag_or_separator[flags-in-prose]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-flag-value-in-an-argument-list"
+label = "a flag in a list of quoted arguments has no value"
+target = "recall/security_policy.py"
+symbol = "_FLAG"
+find = "(?P<comma>,)(?=\\s*[\\\"'][^\\s\\\"'-])"
+replace = "(?P<comma>,)(?=\\s*[^\\s\\\"'-])"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[argument-list]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-flag-value-is-no-variable"
+label = "a shell variable is a flag's value"
+target = "recall/security_policy.py"
+symbol = "_FLAG"
+find = "|\\\"?\\$[a-z_{(]|id=\""
+replace = "|id=\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_flag_or_separator[shell-variable]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-flag-value-may-be-single-quoted"
+label = "a dollar in single quotes is a shell variable"
+target = "recall/security_policy.py"
+symbol = "_FLAG"
+find = "|\\\"?\\$[a-z_{(]|id=\""
+replace = "|[\\\"']?\\$[a-z_{(]|id=\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[literal-dollar]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-glued-prefix-is-read"
 label = "a prefix without an underscore hides the name"
 target = "recall/security_policy.py"
@@ -17998,7 +18058,7 @@ recorded = "2026-12-26"
 id = "policy-name-may-follow-underscores"
 label = "a leading underscore hides the name"
 target = "recall/security_policy.py"
-symbol = "_SECRET_PATTERN"
+symbol = "_NAME_AT_WORD"
 find = "(?:\\b|(?<=\\b_)|(?<=\\b__))"
 replace = "\\b"
 tests = [
@@ -18176,7 +18236,7 @@ id = "policy-rules-version-covers-bare-tokens"
 label = "the bare token reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 6"
+find = "_REDACTION_RULES_VERSION = 7"
 replace = "_REDACTION_RULES_VERSION = 5"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[bare-token]",
@@ -18188,10 +18248,22 @@ id = "policy-rules-version-covers-label-markup"
 label = "the label markup reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 6"
+find = "_REDACTION_RULES_VERSION = 7"
 replace = "_REDACTION_RULES_VERSION = 3"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-rules-version-covers-separators"
+label = "the separator and flag reading ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 7"
+replace = "_REDACTION_RULES_VERSION = 6"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[flag]",
 ]
 recorded = "2026-12-26"
 
@@ -18200,7 +18272,7 @@ id = "policy-rules-version-covers-the-wider-names"
 label = "the wider names ship under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 6"
+find = "_REDACTION_RULES_VERSION = 7"
 replace = "_REDACTION_RULES_VERSION = 4"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[camel-case-name]",
@@ -18212,7 +18284,7 @@ id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 6"
+find = "_REDACTION_RULES_VERSION = 7"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
@@ -18264,6 +18336,55 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-secret-rule-reads-flags"
+label = "the secret rule does not read command flags"
+target = "recall/security_policy.py"
+symbol = "_with_plain_separators"
+find = "    return _FLAG.sub(plain, text)\n"
+replace = "    return text\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[argument-list]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[holds-an-equals-sign]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[literal-dollar]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[long]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[next-line]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[one-dash]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[prefixed]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[quoted]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[quoted-dash]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[starts-with-a-common-word]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_value_of_a_command_flag[then-delimiter]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-secret-rule-reads-other-separators"
+label = "the secret rule reads `:` and `=` only"
+target = "recall/security_policy.py"
+symbol = "_with_plain_separators"
+find = "        text = _OTHER_SEPARATOR.sub(plain, text)\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[append]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[arrow]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[arrow-sign]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[comparison]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[conditional]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[full-width-colon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[full-width-equals]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[hash-rocket]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[hash-rocket-unquoted]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[left-arrow]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[marked-label]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[strict-comparison]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[walrus]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[walrus-unquoted]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[yaml-block]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[yaml-folded-block]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-secret-rule-reads-passwd"
 label = "the secret rule does not know the name passwd"
 target = "recall/security_policy.py"
@@ -18285,8 +18406,8 @@ id = "policy-secret-rule-reads-through-label-markup"
 label = "the marks around a label are read as its value"
 target = "recall/security_policy.py"
 symbol = "_secret_spans"
-find = "    for reading in {text, _without_label_marks(text)}:\n"
-replace = "    for reading in {text}:\n"
+find = "    for reading in {text, plain, _with_plain_separators(plain)}:\n"
+replace = "    for reading in {text, _with_plain_separators(text)}:\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-authorization]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-italic]",
@@ -18434,6 +18555,19 @@ find = "r\"_{0,2}(?:[a-z0-9]{1,48}"
 replace = "r\"(?:[a-z0-9]{1,48}"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_name_after_a_leading_underscore",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-yaml-block-value-is-read"
+label = "a YAML block mark is read as the value"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "|:[ \\t]*[|>][+-]?[0-9]?[+-]?[ \\t]*(?=\\r?\\n)\""
+replace = "\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[yaml-block]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[yaml-folded-block]",
 ]
 recorded = "2026-12-26"
 
