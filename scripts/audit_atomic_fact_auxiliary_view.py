@@ -9,12 +9,16 @@ import json
 import math
 from pathlib import Path
 import re
+import sys
 import unicodedata
 from typing import Any, Iterable
 
-from recall.context import document_title
-from recall.document import parse_document
-from recall.index import chunk_text
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from recall.context import document_title  # noqa: E402 (this checkout must be on sys.path first)
+from recall.document import parse_document  # noqa: E402 (this checkout must be on sys.path first)
+from recall.index import chunk_text  # noqa: E402 (this checkout must be on sys.path first)
 
 
 FROZEN_POOL_SHA256 = "66ec82a058c9b06cf80314a1001779a1608e5144e097ace28b91664a48ede855"
