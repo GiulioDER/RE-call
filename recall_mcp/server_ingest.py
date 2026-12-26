@@ -15,7 +15,8 @@ from functools import partial
 from pathlib import Path
 from typing import TypedDict, cast
 
-import anyio
+import anyio.to_thread
+from anyio import CapacityLimiter
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
@@ -53,6 +54,10 @@ from recall_mcp.server_common import (
 )
 
 _log = get_logger("mcp")
+
+# Dropping the files of an ingest that wrote nothing is shielded from cancellation. In the shared
+# pool it would wait, uncancellable, behind index and upload calls that hold every worker.
+STAGING_CLEANUP_LIMITER = CapacityLimiter(4)
 
 
 class _MutationPreflightFailure(RuntimeError, RecallError):
@@ -325,7 +330,7 @@ async def _undo_unwritten_ingest(
     caller gets the reason the ingest ended and not the release's error.
     """
     with anyio.CancelScope(shield=True):
-        await _to_thread(lambda: discard_staging(root))
+        await anyio.to_thread.run_sync(lambda: discard_staging(root), limiter=STAGING_CLEANUP_LIMITER)
         if idempotency_key:
             await _release_without_receipt(state, tenant, idempotency_key)
 
@@ -341,9 +346,7 @@ async def _discard_failed_ingest_staging(state: dict, root: Path) -> None:
     # deleting the tree here would erase the source of a generation the tenant is now
     # serving, and the next upload's carry-forward would drop it permanently. Leaving
     # a rare failed-generation staging tree behind is a small, forget-cleanable leak;
-    # deleting a servable generation's source is not. `except Exception`, not
-    # `BaseException`: a cancellation is deferred by anyio's shielded worker thread,
-    # so it cannot land mid-promote here.
+    # deleting a servable generation's source is not.
     route = state.get("route")
     if not isinstance(route, RuntimeRoute):
         route = _compat_route(state)
@@ -579,12 +582,20 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         def ingest() -> IndexResult:
             nonlocal started
             started = True
-            return ingest_into_serving_store(
-                state, store, str(root), category,
-                access_context=_access_context(state, store, purpose="indexing"),
-                charge=partial(debit, len(files), total_bytes),
-                **({"source_namespace": source_namespace} if source_namespace is not None else {}),
-            )
+            try:
+                return ingest_into_serving_store(
+                    state, store, str(root), category,
+                    access_context=_access_context(state, store, purpose="indexing"),
+                    charge=partial(debit, len(files), total_bytes),
+                    **({"source_namespace": source_namespace} if source_namespace is not None else {}),
+                )
+            except (
+                _MutationPreflightFailure, IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy
+            ):
+                # Refused before any write. The call may have been cancelled, and then only this
+                # worker is left to drop the files. A later failure may follow a write: keep them.
+                discard_staging(root)
+                raise
 
         try:
             with METRICS.timer("recall_tool_latency_ms", tool="ingest"):

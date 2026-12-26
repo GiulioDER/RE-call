@@ -13826,25 +13826,35 @@ id = "ingest-cleanup-discard-is-not-shielded"
 label = "a pending cancellation skips the discard of an upload that wrote nothing"
 target = "recall_mcp/server_ingest.py"
 symbol = "_undo_unwritten_ingest"
-find = "    with anyio.CancelScope(shield=True):\n        await _to_thread(lambda: discard_staging(root))\n"
-replace = "    await _to_thread(lambda: discard_staging(root))\n    with anyio.CancelScope(shield=True):\n"
+find = "    with anyio.CancelScope(shield=True):\n        await anyio.to_thread.run_sync(lambda: discard_staging(root), limiter=STAGING_CLEANUP_LIMITER)\n"
+replace = "    await anyio.to_thread.run_sync(lambda: discard_staging(root), limiter=STAGING_CLEANUP_LIMITER)\n    with anyio.CancelScope(shield=True):\n"
 tests = [
     "tests/test_index_busy_tools.py::test_an_upload_cancelled_while_it_is_staged_leaves_nothing_behind[lite]",
     "tests/test_index_busy_tools.py::test_an_upload_cancelled_while_it_is_staged_leaves_nothing_behind[postgres]",
-    "tests/test_index_busy_tools.py::test_an_upload_cancelled_and_then_refused_leaves_nothing_behind[lite-busy]",
-    "tests/test_index_busy_tools.py::test_an_upload_cancelled_and_then_refused_leaves_nothing_behind[lite-quota]",
-    "tests/test_index_busy_tools.py::test_an_upload_cancelled_and_then_refused_leaves_nothing_behind[postgres-busy]",
-    "tests/test_index_busy_tools.py::test_an_upload_cancelled_and_then_refused_leaves_nothing_behind[postgres-quota]",
 ]
 db = true
 recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-cleanup-discards-in-the-shared-pool"
+label = "a cancelled upload waits for a shared worker to delete its staged files"
+target = "recall_mcp/server_ingest.py"
+symbol = "_undo_unwritten_ingest"
+find = "        await anyio.to_thread.run_sync(lambda: discard_staging(root), limiter=STAGING_CLEANUP_LIMITER)\n"
+replace = "        await _to_thread(lambda: discard_staging(root))\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_in_the_queue_ends_while_every_worker_is_held[lite]",
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_in_the_queue_ends_while_every_worker_is_held[postgres]",
+]
+db = true
+recorded = "2026-12-26"
 
 [[proof]]
 id = "ingest-cleanup-discards-on-the-event-loop"
 label = "a refused upload's staged tree is deleted on the event loop's thread"
 target = "recall_mcp/server_ingest.py"
 symbol = "_undo_unwritten_ingest"
-find = "    with anyio.CancelScope(shield=True):\n        await _to_thread(lambda: discard_staging(root))\n"
+find = "    with anyio.CancelScope(shield=True):\n        await anyio.to_thread.run_sync(lambda: discard_staging(root), limiter=STAGING_CLEANUP_LIMITER)\n"
 replace = "    with anyio.CancelScope(shield=True):\n        discard_staging(root)\n"
 tests = [
     "tests/test_index_busy_tools.py::test_a_refused_upload_is_discarded_off_the_event_loop[lite]",
@@ -13890,11 +13900,11 @@ recorded = "2026-12-25"
 
 [[proof]]
 id = "ingest-quota-refusal-keeps-the-staged-files"
-label = "an upload refused by the byte quota stays staged"
-target = "recall_mcp/server_ingest.py"
-symbol = "_register_recall_ingest"
-find = "        except _MutationPreflightFailure as over_quota:\n            await _undo_unwritten_ingest(state, store.tenant, root, idempotency_key)\n"
-replace = "        except _MutationPreflightFailure as over_quota:\n            await _release_mutation_reservation(state, store.tenant, idempotency_key)\n"
+label = "discarding the staged files of an upload refused by the byte quota removes nothing"
+target = "recall/desktop/uploads.py"
+symbol = "discard_staging"
+find = "    shutil.rmtree(root, ignore_errors=True)\n"
+replace = "    return\n"
 tests = [
     "tests/test_index_busy_tools.py::test_an_upload_over_the_byte_quota_leaves_nothing_behind[legacy]",
     "tests/test_index_busy_tools.py::test_an_upload_over_the_byte_quota_leaves_nothing_behind[namespace]",
@@ -13955,6 +13965,52 @@ tests = [
     "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tools_register_in_their_original_order",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "ingest-worker-keeps-the-files-of-a-busy-generation-upload"
+label = "a generation upload refused as busy after its call was cancelled stays staged"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "                _MutationPreflightFailure, IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy\n"
+replace = "                _MutationPreflightFailure, IndexPreflightError, ConcurrentIndex, LiteWriterBusy\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_started_generation_upload_refused_after_its_cancellation_leaves_no_files",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-worker-keeps-the-files-of-a-refused-upload"
+label = "an upload refused after its call was cancelled stays staged"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "                discard_staging(root)\n                raise\n"
+replace = "                raise\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[lite-busy]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[lite-preflight]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[lite-quota]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[postgres-busy]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[postgres-preflight]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[postgres-quota]",
+    "tests/test_index_busy_tools.py::test_a_started_generation_upload_refused_after_its_cancellation_leaves_no_files",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-worker-keeps-the-files-of-an-upload-over-quota"
+label = "an upload over the byte quota whose call was cancelled stays staged"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "                _MutationPreflightFailure, IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy\n"
+replace = "                IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[lite-quota]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[postgres-quota]",
+]
+db = true
+recorded = "2026-12-25"
 
 [[proof]]
 id = "inmemory-outbox-status-missing"

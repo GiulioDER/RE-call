@@ -19,23 +19,25 @@ from typing import Any
 import anyio
 import anyio.from_thread
 import anyio.lowlevel
+import anyio.to_thread
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from recall.backends import write_session
-from recall.desktop.uploads import discard_staging, promote_uploads, stage_uploads
+from recall.desktop.uploads import discard_staging, stage_uploads
 from recall.embeddings import HashingEmbedder
 from recall.generations import ConcurrentIngest, GenerationManager, NoActiveGeneration
 from recall.index_lock import ENV_ALLOW_CONCURRENT, ConcurrentIndex, single_writer
 from recall.lite import LiteStore, LiteWriterBusy
 from recall.lite.refresh import _refresh_queue_purpose
 from recall.lite.writer_lock import lanes_dir
+from recall.runtime_route import RuntimeRoute
 from recall.store import PgVectorStore
 from recall_mcp import indexing
 from recall_mcp.auth import SCOPE_WRITE
 from recall_mcp.limits import INDEX_BYTES_BUDGET, RateLimited
 from recall_mcp.server import build_server
-from recall_mcp.server_ingest import _MutationPreflightFailure, ingest_into_serving_store
+from recall_mcp.server_ingest import _index_bytes_debit, _MutationPreflightFailure, ingest_into_serving_store
 from recall_mcp.settings import Settings
 from tests.conftest import TEST_DSN, requires_db
 from tests.server_modules import setattr_on_server
@@ -309,10 +311,9 @@ def test_an_upload_over_the_byte_quota_leaves_nothing_behind(
     )
     quota = RateLimited("byte budget exhausted", retry_after_seconds=1.5)
     limiter, key, tenant = _Limiter(quota), "retry-" + uuid.uuid4().hex, "quota-" + uuid.uuid4().hex[:8]
-    _job, published, _size = stage_uploads(
-        tenant, [{"name": "memo.md", "content_b64": base64.b64encode(b"The old text.").decode()}]
-    )
-    published = promote_uploads(tenant, published, "sync-memory-notes")
+    published = tmp_path / "uploads" / tenant / "sync-memory-notes"
+    published.mkdir(parents=True)
+    (published / "memo.md").write_bytes(b"The old text.")
     settings = Settings.from_env({"RECALL_TRANSPORT": "stdio", "RECALL_INDEX_ROOT": str(tmp_path)})
     fn = {t.name: t for t in build_server(settings)._tool_manager.list_tools()}["recall_ingest"].fn
     options = {"source_namespace": "notes"} if route == "namespace" else {}
@@ -400,13 +401,62 @@ def test_an_upload_cancelled_while_it_is_staged_leaves_nothing_behind(
     assert store.count() == 0
 
 
+def test_an_upload_cancelled_in_the_queue_ends_while_every_worker_is_held(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#ingest-cleanup-discards-in-the-shared-pool"""
+    limiter, key = _Limiter(), "retry-" + uuid.uuid4().hex
+    upload = _upload_call(store, tmp_path, limiter, key, monkeypatch)
+    free_the_pool = threading.Event()
+
+    async def cancel_in_the_queue() -> tuple[bool, bool, list[str], list[str]]:
+        # The blocker holds one worker, and the other is taken away once the upload is staged.
+        # The default limiter belongs to this event loop, so no other test sees the change.
+        workers = anyio.to_thread.current_default_thread_limiter()
+        workers.total_tokens = 2
+        scope, staged, ended = anyio.CancelScope(), anyio.Event(), anyio.Event()
+
+        def debit_after_staging(*args: Any) -> Any:
+            workers.total_tokens = 1
+            staged.set()
+            return _index_bytes_debit(*args)
+
+        async def call() -> None:
+            with scope:
+                await upload()
+            ended.set()
+
+        setattr_on_server(monkeypatch, "_index_bytes_debit", debit_after_staging)
+        async with anyio.create_task_group() as group:
+            try:
+                group.start_soon(anyio.to_thread.run_sync, free_the_pool.wait, 30)
+                group.start_soon(call)
+                with anyio.move_on_after(10):
+                    await staged.wait()
+                    await anyio.wait_all_tasks_blocked()
+                in_queue = workers.statistics().tasks_waiting == 1 and workers.borrowed_tokens == 1
+                files = _staged(tmp_path, store.tenant)
+                scope.cancel()
+                with anyio.move_on_after(5):
+                    await ended.wait()
+                left = _staged(tmp_path, store.tenant)
+                return in_queue and len(files) == 1, ended.is_set(), left, [*limiter.released]
+            finally:
+                free_the_pool.set()
+
+    queued, ended, left, released = asyncio.run(cancel_in_the_queue())
+    assert queued, "the upload was not waiting for a worker when it was cancelled"
+    assert ended, "the cancelled upload waited for another call to free a worker"
+    assert left == [], "the cancelled upload stayed staged"
+    assert released == [key], "the cancelled call kept its idempotency key"
+    assert store.count() == 0
+
+
 @pytest.mark.parametrize("refusal", ["busy", "quota"])
 def test_an_upload_cancelled_and_then_refused_leaves_nothing_behind(
     store: Any, refusal: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """red_proofs.toml#ingest-cleanup-discard-is-not-shielded
-    red_proofs.toml#ingest-cleanup-release-is-not-shielded
-    """
+    """red_proofs.toml#ingest-cleanup-release-is-not-shielded"""
     quota = RateLimited("byte budget exhausted", retry_after_seconds=1.5)
     limiter, key = _Limiter(quota if refusal == "quota" else None), "retry-" + uuid.uuid4().hex
     upload = _upload_call(store, tmp_path, limiter, key, monkeypatch)
@@ -477,26 +527,32 @@ def test_an_index_cancelled_and_then_refused_frees_its_key(
     assert store.count() == 0
 
 
-def test_a_cancellation_leaves_a_started_upload_its_files(
-    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """red_proofs.toml#ingest-cancellation-cleans-up-a-started-run
+def _cancel_a_started_upload(
+    upload: Callable[[], Awaitable[str]], staged: Callable[[], list[str]], monkeypatch: pytest.MonkeyPatch,
+    ingest: Callable[..., Any] = ingest_into_serving_store,
+) -> tuple[list[str], Exception | None]:
+    """Cancel the call's task once its worker runs `ingest`, and return when that worker has ended.
 
     `task.cancel()` ends the tool while its worker thread still runs; an anyio scope waits for it.
+    Returns what was staged when the call ended, and what `ingest` raised after that.
     """
-    limiter, key = _Limiter(), "retry-" + uuid.uuid4().hex
-    upload = _upload_call(store, tmp_path, limiter, key, monkeypatch)
     started, resume, finished = threading.Event(), threading.Event(), threading.Event()
+    workers: list[threading.Thread] = []
+    raised: list[Exception] = []
 
-    def ingest(*args: Any, **kwargs: Any) -> Any:
+    def run(*args: Any, **kwargs: Any) -> Any:
+        workers.append(threading.current_thread())
         started.set()
         try:
             assert resume.wait(30)
-            return ingest_into_serving_store(*args, **kwargs)
+            return ingest(*args, **kwargs)
+        except Exception as exc:
+            raised.append(exc)
+            raise
         finally:
             finished.set()
 
-    setattr_on_server(monkeypatch, "ingest_into_serving_store", ingest)
+    setattr_on_server(monkeypatch, "ingest_into_serving_store", run)
 
     async def cancel_after_the_start() -> list[str]:
         call = asyncio.ensure_future(upload())
@@ -505,15 +561,84 @@ def test_a_cancellation_leaves_a_started_upload_its_files(
             call.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await call
-            return _staged(tmp_path, store.tenant)
+            return staged()
         finally:
             resume.set()
             assert await asyncio.to_thread(finished.wait, 30)
 
     left = asyncio.run(cancel_after_the_start())
+    # The end of the loop stops its idle workers, so the join returns once the tool's own code ended.
+    workers[0].join(30)
+    assert not workers[0].is_alive()
+    return left, raised[0] if raised else None
+
+
+def test_a_cancellation_leaves_a_started_upload_its_files(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#ingest-cancellation-cleans-up-a-started-run"""
+    limiter, key = _Limiter(), "retry-" + uuid.uuid4().hex
+    upload = _upload_call(store, tmp_path, limiter, key, monkeypatch)
+
+    left, refused = _cancel_a_started_upload(upload, lambda: _staged(tmp_path, store.tenant), monkeypatch)
+    assert refused is None
     assert len(left) == 1, "the cancellation deleted the files of a run that had yet to read them"
+    assert _staged(tmp_path, store.tenant) == left, "a run that indexed its files lost them"
     assert limiter.released == [], "the key of a run that may still write was freed"
     assert store.count() == 1
+
+
+@pytest.mark.parametrize("refusal", ["busy", "preflight", "quota"])
+def test_a_started_upload_refused_after_its_cancellation_leaves_no_files(
+    store: Any, refusal: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#ingest-worker-keeps-the-files-of-a-refused-upload
+    red_proofs.toml#ingest-worker-keeps-the-files-of-an-upload-over-quota
+    """
+    quota = RateLimited("byte budget exhausted", retry_after_seconds=1.5)
+    limiter = _Limiter(quota if refusal == "quota" else None)
+    upload = _upload_call(store, tmp_path, limiter, "retry-" + uuid.uuid4().hex, monkeypatch)
+    expected = {
+        "busy": (ConcurrentIndex, LiteWriterBusy),
+        "preflight": indexing.IndexPreflightError,
+        "quota": _MutationPreflightFailure,
+    }[refusal]
+
+    def ingest(state: Any, *args: Any, **kwargs: Any) -> Any:
+        if refusal == "preflight":
+            route = RuntimeRoute("legacy", "production", "test", "chunks", explicit=True, enterprise=True)
+            state = {**state, "route": route}
+        return ingest_into_serving_store(state, *args, **kwargs)
+
+    with _another_run(store) if refusal == "busy" else nullcontext():
+        left, refused = _cancel_a_started_upload(
+            upload, lambda: _staged(tmp_path, store.tenant), monkeypatch, ingest
+        )
+    assert isinstance(refused, expected), f"the worker ended with {refused!r}"
+    assert len(left) == 1, "the files were gone before the worker was refused"
+    assert _staged(tmp_path, store.tenant) == [], "the refused upload stayed staged"
+    assert store.count() == 0
+
+
+@requires_db
+def test_a_started_generation_upload_refused_after_its_cancellation_leaves_no_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#ingest-worker-keeps-the-files-of-a-busy-generation-upload
+    red_proofs.toml#ingest-worker-keeps-the-files-of-a-refused-upload
+    """
+    monkeypatch.setattr(
+        GenerationManager, "tenant_ingest_lock",
+        partialmethod(GenerationManager.tenant_ingest_lock, wait_seconds=0.0),
+    )
+    tenant, key = "busy-" + uuid.uuid4().hex[:8], "retry-" + uuid.uuid4().hex
+    with PgVectorStore(TEST_DSN, dim=DIM, tenant=tenant) as store:
+        upload = _upload_call(store, tmp_path, _Limiter(), key, monkeypatch, generation_mode=True)
+        with GenerationManager(TEST_DSN, tenant).tenant_ingest_lock():
+            left, refused = _cancel_a_started_upload(upload, lambda: _staged(tmp_path, tenant), monkeypatch)
+    assert isinstance(refused, ConcurrentIngest), f"the worker ended with {refused!r}"
+    assert len(left) == 1, "the files were gone before the worker was refused"
+    assert _staged(tmp_path, tenant) == [], "the refused upload stayed staged"
 
 
 def test_a_refused_upload_is_discarded_off_the_event_loop(
@@ -530,8 +655,8 @@ def test_a_refused_upload_is_discarded_off_the_event_loop(
     setattr_on_server(monkeypatch, "discard_staging", discard)
     with _another_run(store), pytest.raises(ToolError):
         asyncio.run(upload())
-    assert len(threads) == 1
-    assert threads != [threading.get_ident()], "the staged tree was deleted on the event loop's thread"
+    assert threads, "the refused upload was never discarded"
+    assert threading.get_ident() not in threads, "the staged tree was deleted on the event loop's thread"
     assert _staged(tmp_path, store.tenant) == []
 
 
