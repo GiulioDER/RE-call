@@ -1527,6 +1527,133 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "busy-generation-upload-is-charged-before-the-lock"
+label = "a generation upload is charged for its bytes before the ingest lock is tried"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "    with manager.tenant_ingest_lock():\n        if charge is not None:\n            charge()\n"
+replace = "    if charge is not None:\n        charge()\n    with manager.tenant_ingest_lock():\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_generation_ingest_is_refused_and_leaves_nothing_behind",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "busy-generation-upload-is-refused-without-a-log"
+label = "a busy generation upload leaves no server log naming the tenant"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "            if isinstance(refused, ConcurrentIngest):\n                _log.warning(\"recall_ingest refused as busy: %s\", refused)\n"
+replace = ""
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_generation_ingest_is_refused_and_leaves_nothing_behind",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-index-is-charged-before-the-lock"
+label = "a legacy index is charged for its bytes before the writer lock is tried"
+target = "recall_mcp/indexing.py"
+symbol = "_index_memory_unlocked"
+find = "    with lock:\n        if on_measured is not None:\n            on_measured(len(files), total_bytes)\n"
+replace = "    if on_measured is not None:\n        on_measured(len(files), total_bytes)\n    with lock:\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-index-is-logged-twice"
+label = "the tool logs a busy index that index_memory already logged"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "if isinstance(refused, ConcurrentIngest):"
+replace = "if not isinstance(refused, IndexPreflightError):"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-legacy-index-is-refused-without-a-log"
+label = "a busy PostgreSQL index leaves no server log naming the holder"
+target = "recall_mcp/indexing.py"
+symbol = "index_memory"
+find = "except (ConcurrentIndex, LiteWriterBusy) as busy:"
+replace = "except LiteWriterBusy as busy:"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest-namespace]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-lite-index-is-refused-without-a-log"
+label = "a busy Lite index leaves no server log naming the holder"
+target = "recall_mcp/indexing.py"
+symbol = "index_memory"
+find = "except (ConcurrentIndex, LiteWriterBusy) as busy:"
+replace = "except ConcurrentIndex as busy:"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest-namespace]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-refusal-names-the-other-process"
+label = "a busy refusal tells the client whose process and host holds the lock"
+target = "recall_mcp/server_common.py"
+symbol = "_busy_refusal"
+find = "so this call {outcome}. Retry when it finishes.\""
+replace = "so this call {outcome}. Retry when it finishes. {busy}\""
+tests = [
+    "tests/test_assistant_surface.py::test_a_busy_forget_memo_deletes_nothing_and_does_not_name_the_other_process",
+    "tests/test_index_busy_tools.py::test_a_busy_generation_ingest_is_refused_and_leaves_nothing_behind",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "busy-refusal-prints-a-missing-purpose"
+label = "a busy refusal prints None for a holder that recorded no purpose"
+target = "recall_mcp/server_common.py"
+symbol = "_busy_refusal"
+find = "str(busy.holder.get(\"purpose\") or \"\")"
+replace = "str(busy.holder.get(\"purpose\"))"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_refusal_names_the_operation_without_its_queue_key[missing]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "busy-refusal-prints-the-queue-key"
+label = "a busy refusal prints the coalescing key of the refresh that holds the lane"
+target = "recall_mcp/server_common.py"
+symbol = "_busy_refusal"
+find = ".partition(\":\")[0]\n        if operation:"
+replace = "\n        if operation:"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_refusal_names_the_operation_without_its_queue_key[coalescing]",
+    "tests/test_index_busy_tools.py::test_a_busy_refusal_names_the_operation_without_its_queue_key[explicit]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "calibration-admin-lite-export-not-flagged"
 label = "a lite export through the admin seam is not flagged artifact-only"
 target = "recall/lite/calibration_admin.py"
@@ -10942,6 +11069,19 @@ tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_forget_uses_curre
 recorded = "2026-12-02"
 
 [[proof]]
+id = "forget-memo-hides-a-busy-erasure-lock"
+label = "recall_forget_memo lets a busy erasure lock out as a crash"
+target = "recall_mcp/server_assistant.py"
+symbol = "_register_assistant_tools"
+find = "        except ErasureLockBusy as busy:\n"
+replace = "        except ErasureLockBusy as busy:\n            raise\n"
+tests = [
+    "tests/test_assistant_postgres.py::test_a_forget_memo_that_gives_up_on_the_erasure_lock_says_so_and_deletes_nothing",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
 id = "forget-misses-late-committed-generation-text"
 label = "a generation forget erases only the text it read before the delete, not what the delete committed"
 target = "recall/memory_lifecycle.py"
@@ -11307,6 +11447,18 @@ tests = ["tests/test_cli_input_diagnostics.py::test_generation_auto_recalibrates
 recorded = "2026-12-13"
 
 [[proof]]
+id = "generation-boundary-drops-the-charge"
+label = "the generation boundary drops the byte charge of an upload"
+target = "recall_mcp/generation_admin.py"
+symbol = "generation_ingest"
+find = "        env=env,\n        charge=charge,\n"
+replace = "        env=env,\n"
+tests = [
+    "tests/test_mcp_architecture_seams.py::test_generation_boundary_forwards_every_option",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "generation-build-refuses-empty-s3-manifest"
 label = "an S3 manifest with no objects reaches the embedder and the writer"
 target = "recall/cli_commands/generation_cmd.py"
@@ -11556,6 +11708,19 @@ tests = [
     "tests/test_calibration_v2.py::test_generation_gc_removes_only_unreferenced_calibration_query_sets",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "generation-ingest-is-not-charged"
+label = "a generation upload that gets the lock is never charged for its bytes"
+target = "recall_mcp/server_ingest.py"
+symbol = "ingest_into_serving_store"
+find = "{} if charge is None else {\"charge\": charge}"
+replace = "{}"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_generation_ingest_is_refused_and_leaves_nothing_behind",
+]
+db = true
+recorded = "2026-12-24"
 
 [[proof]]
 id = "generation-manifest-reports-numeric-overflow"
@@ -13504,6 +13669,19 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "index-memory-takes-the-lock-twice"
+label = "an index run enters the writer lock again inside the one it holds"
+target = "recall_mcp/indexing.py"
+symbol = "_run_indexer"
+find = "            return indexer._index_path(\n"
+replace = "            return indexer.index_path(\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_unlocked_index_run_warns_once",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
 id = "index-progress-output-error-takes-precedence"
 label = "Rescue failure masks the earlier output error"
 target = "recall/cli_commands/index_cmd.py"
@@ -13525,6 +13703,270 @@ tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_after_the_summ
 recorded = "2026-12-12"
 
 [[proof]]
+id = "index-tool-hides-a-busy-writer"
+label = "recall_index lets a busy writer's lock error out as a crash"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_index"
+find = "            raise _busy_refusal(\"index_busy\", refused, \"indexed nothing\") from refused\n        await _record_mutation_result(\n"
+replace = "            raise\n        await _record_mutation_result(\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "index-tool-is-not-charged"
+label = "recall_index never hands the service its byte charge"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_index"
+find = "                        on_measured=_debit,\n"
+replace = ""
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_index]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "index-tool-keeps-the-key-of-a-busy-write"
+label = "recall_index keeps the idempotency key of a refused write"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_index"
+find = "            # the writer's lock refuses before the lock is held, so before any write too.\n            if idempotency_key:\n                with anyio.CancelScope(shield=True):\n                    await _release_without_receipt(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+replace = "            # the writer's lock refuses before the lock is held, so before any write too.\n            if idempotency_key and isinstance(refused, IndexPreflightError):\n                await _release_without_receipt(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "index-tool-quota-release-error-replaces-the-refusal"
+label = "recall_index releases the key of an over quota call unshielded, and a failed release replaces the quota error"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_index"
+find = "        except _MutationPreflightFailure as exc:\n            if idempotency_key:\n                with anyio.CancelScope(shield=True):\n                    await _release_without_receipt(state, store.tenant, idempotency_key)\n"
+replace = "        except _MutationPreflightFailure as exc:\n            await _release_mutation_reservation(state, store.tenant, idempotency_key)\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_failed_key_release_does_not_replace_how_the_upload_ended[lite-recall_index-quota]",
+    "tests/test_index_busy_tools.py::test_a_failed_key_release_does_not_replace_how_the_upload_ended[postgres-recall_index-quota]",
+    "tests/test_index_busy_tools.py::test_an_index_cancelled_and_then_refused_frees_its_key[lite-quota]",
+    "tests/test_index_busy_tools.py::test_an_index_cancelled_and_then_refused_frees_its_key[postgres-quota]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "index-tool-quota-release-is-not-shielded"
+label = "a pending cancellation interrupts the key release of an over quota recall_index"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_index"
+find = "        except _MutationPreflightFailure as exc:\n            if idempotency_key:\n                with anyio.CancelScope(shield=True):\n                    await _release_without_receipt(state, store.tenant, idempotency_key)\n"
+replace = "        except _MutationPreflightFailure as exc:\n            if idempotency_key:\n                await _release_without_receipt(state, store.tenant, idempotency_key)\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_index_cancelled_and_then_refused_frees_its_key[lite-quota]",
+    "tests/test_index_busy_tools.py::test_an_index_cancelled_and_then_refused_frees_its_key[postgres-quota]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "index-tool-release-error-replaces-the-refusal"
+label = "a failed key release replaces the busy refusal of recall_index"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_index"
+find = "            # the writer's lock refuses before the lock is held, so before any write too.\n            if idempotency_key:\n                with anyio.CancelScope(shield=True):\n                    await _release_without_receipt(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+replace = "            # the writer's lock refuses before the lock is held, so before any write too.\n            await _release_mutation_reservation(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_index]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_index]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "index-tool-release-is-not-shielded"
+label = "a pending cancellation interrupts the key release of a refused recall_index"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_index"
+find = "            # the writer's lock refuses before the lock is held, so before any write too.\n            if idempotency_key:\n                with anyio.CancelScope(shield=True):\n                    await _release_without_receipt(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+replace = "            # the writer's lock refuses before the lock is held, so before any write too.\n            if idempotency_key:\n                await _release_without_receipt(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_index_cancelled_and_then_refused_frees_its_key[lite-busy]",
+    "tests/test_index_busy_tools.py::test_an_index_cancelled_and_then_refused_frees_its_key[lite-preflight]",
+    "tests/test_index_busy_tools.py::test_an_index_cancelled_and_then_refused_frees_its_key[postgres-busy]",
+    "tests/test_index_busy_tools.py::test_an_index_cancelled_and_then_refused_frees_its_key[postgres-preflight]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-cancellation-cleans-up-a-started-run"
+label = "a cancelled upload deletes its staged files while its worker still runs"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "            if not started:\n"
+replace = "            if True:\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_cancellation_leaves_a_started_upload_its_files[lite]",
+    "tests/test_index_busy_tools.py::test_a_cancellation_leaves_a_started_upload_its_files[postgres]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-cancelled-before-it-starts-keeps-the-staged-files"
+label = "an upload cancelled between staging and indexing stays staged"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "            if not started:\n                await _undo_unwritten_ingest(state, store.tenant, root, idempotency_key)\n            raise\n"
+replace = "            raise\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_while_it_is_staged_leaves_nothing_behind[lite]",
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_while_it_is_staged_leaves_nothing_behind[postgres]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-cleanup-discard-is-not-shielded"
+label = "a pending cancellation skips the discard of an upload that wrote nothing"
+target = "recall_mcp/server_ingest.py"
+symbol = "_undo_unwritten_ingest"
+find = "    with anyio.CancelScope(shield=True):\n        await anyio.to_thread.run_sync(lambda: discard_staging(root), limiter=STAGING_CLEANUP_LIMITER)\n"
+replace = "    await anyio.to_thread.run_sync(lambda: discard_staging(root), limiter=STAGING_CLEANUP_LIMITER)\n    with anyio.CancelScope(shield=True):\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_while_it_is_staged_leaves_nothing_behind[lite]",
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_while_it_is_staged_leaves_nothing_behind[postgres]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-cleanup-discards-in-the-shared-pool"
+label = "a cancelled upload waits for a shared worker to delete its staged files"
+target = "recall_mcp/server_ingest.py"
+symbol = "_undo_unwritten_ingest"
+find = "        await anyio.to_thread.run_sync(lambda: discard_staging(root), limiter=STAGING_CLEANUP_LIMITER)\n"
+replace = "        await _to_thread(lambda: discard_staging(root))\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_in_the_queue_ends_while_every_worker_is_held[lite]",
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_in_the_queue_ends_while_every_worker_is_held[postgres]",
+]
+db = true
+recorded = "2026-12-26"
+
+[[proof]]
+id = "ingest-cleanup-discards-on-the-event-loop"
+label = "a refused upload's staged tree is deleted on the event loop's thread"
+target = "recall_mcp/server_ingest.py"
+symbol = "_undo_unwritten_ingest"
+find = "    with anyio.CancelScope(shield=True):\n        await anyio.to_thread.run_sync(lambda: discard_staging(root), limiter=STAGING_CLEANUP_LIMITER)\n"
+replace = "    with anyio.CancelScope(shield=True):\n        discard_staging(root)\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_refused_upload_is_discarded_off_the_event_loop[lite]",
+    "tests/test_index_busy_tools.py::test_a_refused_upload_is_discarded_off_the_event_loop[postgres]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-cleanup-release-error-replaces-the-answer"
+label = "a failed key release replaces the cancellation, quota error or busy refusal of an upload"
+target = "recall_mcp/server_ingest.py"
+symbol = "_undo_unwritten_ingest"
+find = "            await _release_without_receipt(state, tenant, idempotency_key)\n"
+replace = "            await _release_mutation_reservation(state, tenant, idempotency_key)\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_failed_key_release_does_not_replace_how_the_upload_ended[lite-cancelled]",
+    "tests/test_index_busy_tools.py::test_a_failed_key_release_does_not_replace_how_the_upload_ended[lite-quota]",
+    "tests/test_index_busy_tools.py::test_a_failed_key_release_does_not_replace_how_the_upload_ended[postgres-cancelled]",
+    "tests/test_index_busy_tools.py::test_a_failed_key_release_does_not_replace_how_the_upload_ended[postgres-quota]",
+    "tests/test_index_busy_tools.py::test_a_failed_key_release_does_not_replace_a_busy_generation_refusal",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-cleanup-release-is-not-shielded"
+label = "a pending cancellation skips only the key release of an upload that wrote nothing"
+target = "recall_mcp/server_ingest.py"
+symbol = "_undo_unwritten_ingest"
+find = "        if idempotency_key:\n            await _release_without_receipt(state, tenant, idempotency_key)\n"
+replace = "    if idempotency_key:\n        await _release_without_receipt(state, tenant, idempotency_key)\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_while_it_is_staged_leaves_nothing_behind[lite]",
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_while_it_is_staged_leaves_nothing_behind[postgres]",
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_and_then_refused_leaves_nothing_behind[lite-busy]",
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_and_then_refused_leaves_nothing_behind[lite-quota]",
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_and_then_refused_leaves_nothing_behind[postgres-busy]",
+    "tests/test_index_busy_tools.py::test_an_upload_cancelled_and_then_refused_leaves_nothing_behind[postgres-quota]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-quota-refusal-keeps-the-staged-files"
+label = "discarding the staged files of an upload refused by the byte quota removes nothing"
+target = "recall/desktop/uploads.py"
+symbol = "discard_staging"
+find = "    shutil.rmtree(root, ignore_errors=True)\n"
+replace = "    return\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_upload_over_the_byte_quota_leaves_nothing_behind[legacy]",
+    "tests/test_index_busy_tools.py::test_an_upload_over_the_byte_quota_leaves_nothing_behind[namespace]",
+    "tests/test_index_busy_tools.py::test_an_upload_over_the_byte_quota_leaves_nothing_behind[generation]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-tool-hides-a-busy-generation-upload"
+label = "recall_ingest lets another upload's generation lock error out as a crash"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "        except (IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy) as refused:\n"
+replace = "        except (IndexPreflightError, ConcurrentIndex, LiteWriterBusy) as refused:\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_generation_ingest_is_refused_and_leaves_nothing_behind",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "ingest-tool-hides-a-busy-writer"
+label = "recall_ingest lets a busy writer's lock error out as a crash"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "            raise _busy_refusal(\"index_busy\", refused, \"indexed nothing\") from refused\n        except Exception:  # BROAD-CATCH: fail-closed\n"
+replace = "            raise\n        except Exception:  # BROAD-CATCH: fail-closed\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+]
+db = true
+recorded = "2026-12-24"
+
+[[proof]]
+id = "ingest-tool-keeps-the-key-of-a-busy-write"
+label = "recall_ingest keeps the idempotency key of a refused write"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "            await _undo_unwritten_ingest(state, store.tenant, root, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+replace = "            discard_staging(root)\n            if isinstance(refused, IndexPreflightError):\n                await _release_mutation_reservation(state, store.tenant, idempotency_key)\n            if isinstance(refused, IndexPreflightError):\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
 id = "ingest-tools-register-out-of-order"
 label = "the ingest family registers recall_tenants before recall_index"
 target = "recall_mcp/server_ingest.py"
@@ -13535,6 +13977,52 @@ tests = [
     "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tools_register_in_their_original_order",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "ingest-worker-keeps-the-files-of-a-busy-generation-upload"
+label = "a generation upload refused as busy after its call was cancelled stays staged"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "                _MutationPreflightFailure, IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy\n"
+replace = "                _MutationPreflightFailure, IndexPreflightError, ConcurrentIndex, LiteWriterBusy\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_started_generation_upload_refused_after_its_cancellation_leaves_no_files",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-worker-keeps-the-files-of-a-refused-upload"
+label = "an upload refused after its call was cancelled stays staged"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "                discard_staging(root)\n                raise\n"
+replace = "                raise\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[lite-busy]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[lite-preflight]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[lite-quota]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[postgres-busy]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[postgres-preflight]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[postgres-quota]",
+    "tests/test_index_busy_tools.py::test_a_started_generation_upload_refused_after_its_cancellation_leaves_no_files",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "ingest-worker-keeps-the-files-of-an-upload-over-quota"
+label = "an upload over the byte quota whose call was cancelled stays staged"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_recall_ingest"
+find = "                _MutationPreflightFailure, IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy\n"
+replace = "                IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[lite-quota]",
+    "tests/test_index_busy_tools.py::test_a_started_upload_refused_after_its_cancellation_leaves_no_files[postgres-quota]",
+]
+db = true
+recorded = "2026-12-25"
 
 [[proof]]
 id = "inmemory-outbox-status-missing"
@@ -13707,6 +14195,22 @@ find = "            _lock_sparse_writes(conn, legacy_table, self.tenant_id, excl
 replace = ""
 tests = ["tests/test_store.py::test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row"]
 recorded = "2026-12-17"
+
+[[proof]]
+id = "legacy-ingest-is-not-charged"
+label = "a legacy upload that gets the lock is never charged for its bytes"
+target = "recall_mcp/server_ingest.py"
+symbol = "ingest_into_serving_store"
+find = "    if charge is not None:\n        options[\"on_measured\"] = lambda _files, _bytes: charge()\n"
+replace = ""
+tests = [
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[lite-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest]",
+    "tests/test_index_busy_tools.py::test_a_busy_index_is_refused_with_a_reason_and_can_be_retried[postgres-recall_ingest-namespace]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_ingest]",
+]
+db = true
+recorded = "2026-12-24"
 
 [[proof]]
 id = "lessons-block-limits-checked-without-hits"
@@ -16266,6 +16770,19 @@ find = "unserved = sorted(name for name in named if not resolved.get(name))"
 replace = "unserved = sorted(named)"
 tests = ["tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store"]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "namespaced-upload-is-published-before-its-charge"
+label = "a namespaced upload replaces the published files before its bytes are charged"
+target = "recall_mcp/indexing.py"
+symbol = "_index_memory_unlocked"
+find = "        if on_measured is not None:\n            on_measured(len(files), total_bytes)\n        if _publication_namespace is not None:\n            target, files = _publish_staged_upload(root, target, files, _publication_namespace)\n"
+replace = "        if _publication_namespace is not None:\n            target, files = _publish_staged_upload(root, target, files, _publication_namespace)\n        if on_measured is not None:\n            on_measured(len(files), total_bytes)\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_upload_over_the_byte_quota_leaves_nothing_behind[namespace]",
+]
+db = true
+recorded = "2026-12-24"
 
 [[proof]]
 id = "near-miss-embeds-each-probe-alone"
@@ -19827,6 +20344,32 @@ find = "            if target\n"
 replace = "            if target is None\n"
 tests = ["tests/test_quickstart_transcript.py::test_remove_with_nothing_to_remove_says_so"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "quota-refusal-keeps-the-tenant-ingest-lock"
+label = "a generation upload refused by the byte quota keeps the tenant's lock"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "    with manager.tenant_ingest_lock():\n        if charge"
+replace = "    held = manager.tenant_ingest_lock()\n    globals().setdefault(\"_kept\", []).append(held) or held.__enter__()\n    if True:\n        if charge"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_upload_over_the_byte_quota_leaves_nothing_behind[generation]",
+]
+db = true
+recorded = "2026-12-25"
+
+[[proof]]
+id = "quota-refusal-keeps-the-writer-lock"
+label = "an upload refused by the byte quota keeps the writer's lock"
+target = "recall_mcp/indexing.py"
+symbol = "_index_memory_unlocked"
+find = "    with lock:\n"
+replace = "    globals().setdefault(\"_kept\", []).append(lock) or lock.__enter__()\n    if True:\n"
+tests = [
+    "tests/test_index_busy_tools.py::test_an_upload_over_the_byte_quota_leaves_nothing_behind[legacy]",
+]
+db = true
+recorded = "2026-12-25"
 
 [[proof]]
 id = "qwen-reranker-truncates-the-suffix"
