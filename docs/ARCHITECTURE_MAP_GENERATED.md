@@ -845,8 +845,8 @@ They are observations, not automatic failures.
 | `recall.index_lock` | 4 | 4 |
 | `recall.index_pruning` | 2 | 2 |
 | `recall.integrations` | 2 | 5 |
-| `recall.integrations.langchain` | 10 | 167 |
-| `recall.integrations.llamaindex` | 10 | 167 |
+| `recall.integrations.langchain` | 11 | 167 |
+| `recall.integrations.llamaindex` | 11 | 167 |
 | `recall.jsonb_values` | 0 | 0 |
 | `recall.lessons` | 6 | 24 |
 | `recall.lineage` | 6 | 19 |

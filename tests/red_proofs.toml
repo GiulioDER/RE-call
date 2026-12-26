@@ -14346,6 +14346,71 @@ db = true
 recorded = "2026-12-09"
 
 [[proof]]
+id = "langchain-retriever-admits-another-tenant"
+label = "the LangChain retriever answers a caller of another tenant"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = "access_context=access_context and AccessContext(access_context.principal, store.tenant),"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_for_a_caller_of_another_tenant_is_refused[langchain]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "langchain-retriever-drops-the-caller"
+label = "the LangChain retriever applies the policy for another principal than its caller"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = 'access_context=access_context and AccessContext("cli", access_context.tenant),'
+tests = ["tests/test_integrations_source_policy.py::test_the_principal_a_rule_names_still_reads_the_source[langchain]"]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "langchain-retriever-ignores-source-policy"
+label = "the LangChain retriever returns a source its policy denies"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_denied_source_reaches_neither_results_nor_evidence[langchain]",
+]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "langchain-retriever-reads-the-environment-policy"
+label = "the LangChain retriever applies the policy file the environment names"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = 'security_policy=security_policy or __import__("recall.security_policy", fromlist=["_"]).load_source_policy(),'
+tests = [
+    "tests/test_integrations_source_policy.py::test_the_policy_file_the_environment_names_is_not_applied[langchain]",
+]
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "langchain-retriever-skips-the-policy-without-a-caller"
+label = "the LangChain retriever searches every source when its policy has no caller"
+target = "recall/integrations/langchain.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=security_policy if access_context else None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_under_a_policy_needs_a_caller[langchain]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
 id = "ledger-valid-sees-the-anchor-count"
 label = "every anchor found once is reported as a problem"
 target = "scripts/red_proof/rows.py"
@@ -16354,6 +16419,71 @@ find = "with self._outbox_session(tenant) as conn:\n            self._require_no
 replace = "with self._connect() as conn:\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
 tests = ["tests/test_enterprise_control_plane.py::test_live_index_writes_hold_the_tenant_outbox_lock"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "llamaindex-retriever-admits-another-tenant"
+label = "the LlamaIndex retriever answers a caller of another tenant"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = "access_context=access_context and AccessContext(access_context.principal, store.tenant),"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_for_a_caller_of_another_tenant_is_refused[llamaindex]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-drops-the-caller"
+label = "the LlamaIndex retriever applies the policy for another principal than its caller"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "access_context=access_context,"
+replace = 'access_context=access_context and AccessContext("cli", access_context.tenant),'
+tests = ["tests/test_integrations_source_policy.py::test_the_principal_a_rule_names_still_reads_the_source[llamaindex]"]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-ignores-source-policy"
+label = "the LlamaIndex retriever returns a source its policy denies"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_denied_source_reaches_neither_results_nor_evidence[llamaindex]",
+]
+recorded = "2026-12-25"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-reads-the-environment-policy"
+label = "the LlamaIndex retriever applies the policy file the environment names"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = 'security_policy=security_policy or __import__("recall.security_policy", fromlist=["_"]).load_source_policy(),'
+tests = [
+    "tests/test_integrations_source_policy.py::test_the_policy_file_the_environment_names_is_not_applied[llamaindex]",
+]
+recorded = "2026-12-26"
+db = true
+
+[[proof]]
+id = "llamaindex-retriever-skips-the-policy-without-a-caller"
+label = "the LlamaIndex retriever searches every source when its policy has no caller"
+target = "recall/integrations/llamaindex.py"
+symbol = "RecallRetriever.from_store"
+find = "security_policy=security_policy,"
+replace = "security_policy=security_policy if access_context else None,"
+tests = [
+    "tests/test_integrations_source_policy.py::test_a_retrieval_under_a_policy_needs_a_caller[llamaindex]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-26"
+db = true
 
 [[proof]]
 id = "locomo-run-coherence-check"
@@ -30406,6 +30536,18 @@ tests = ["tests/test_trust_rescue_parent_loading.py::test_a_store_without_parent
 recorded = "2026-12-10"
 
 [[proof]]
+id = "trusted-search-caller-without-policy-is-scoped"
+label = "a caller given without a policy counts as a scope, so atomic rescue and the graph step are off"
+target = "recall/trust.py"
+symbol = "_run_trusted_stages"
+find = "        security_policy is None,"
+replace = "        security_policy is None and access_context is None,"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_context_without_a_policy_changes_nothing",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "trusted-search-degradation-keeps-verdicts"
 label = "development degradation without a calibration keeps the verdicts the uncalibrated floor produced"
 target = "recall/trust.py"
@@ -30463,6 +30605,31 @@ tests = [
     "tests/test_trusted_search_stages.py::test_a_transform_that_fills_an_empty_pool_reads_the_edges_after_it",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "trusted-search-policy-keeps-structural-expansion"
+label = "a policy request keeps the structural expansion its caller enabled"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = "structural_expansion = None"
+replace = "structural_expansion = structural_expansion"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_security_policy_scopes_retrieval_and_withholds_successors",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "trusted-search-policy-scope-reported-empty"
+label = "a policy request's scope is reported as empty, so atomic rescue and the graph step run on it"
+target = "recall/trust.py"
+symbol = "_search_shape"
+find = "    return search_kwargs, source_only_scope and effective.source is None and unconstrained"
+replace = "    return search_kwargs, effective.source is None"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_policy_keeps_both_steps_off",
+    "tests/test_trusted_search_stages.py::test_a_security_policy_scopes_retrieval_and_withholds_successors",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "trusted-search-stemmer-drift-is-not-lineage"

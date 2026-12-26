@@ -164,6 +164,58 @@ Both adapters use the same trusted retrieval path. If trust abstains, they retur
 default, and returned documents retain verdict, confidence, cosine, and supersession metadata.
 See [docs/API.md](API.md) for the supported classes and methods.
 
+##### Source policy in a retriever
+
+The retrievers do not read `RECALL_SOURCE_POLICY_FILE`. To apply a
+[source policy](SECURITY_MODEL.md#the-corpus-is-the-asset), pass it to `from_store` together with the
+caller it is decided for. Here `store` and `embedder` are your application's open store and the
+embedder it was indexed with:
+
+```python
+from recall.integrations.langchain import RecallRetriever  # or recall.integrations.llamaindex
+from recall.security_policy import AccessContext, load_source_policy
+
+retriever = RecallRetriever.from_store(
+    store,
+    embedder,
+    security_policy=load_source_policy(),  # reads the file RECALL_SOURCE_POLICY_FILE names
+    access_context=AccessContext(principal="alice", tenant=store.tenant),
+)
+```
+
+`load_source_policy()` returns `None` when the variable is unset or blank, and a retriever built
+with `None` searches every source without a warning. An application that requires a policy must
+refuse `None` itself. With a policy:
+
+- Sources it denies to that caller are left out of the returned documents or nodes and of
+  `evidence()`, `include_untrusted=True` included. When a rule allows a folder and another rule
+  denies this caller something below it, everything in that folder without an allowing rule of its
+  own is left out too. The [Agent SDK guide](USING_WITH_AGENT_SDK.md#configuration) says how to
+  arrange the rules.
+- `document_expansion` and `structural_expansion` do nothing, as in every search under a policy.
+- A query raises `ValueError` without an `access_context`, and `PermissionError` when the context
+  names another tenant than the store.
+- Content indexed without the policy, or under any other version of it, is not found until it is
+  indexed again under this same policy, by a caller the policy admits:
+  - `recall index` with `RECALL_SOURCE_POLICY_FILE` set. It acts as the caller that
+    `RECALL_PRINCIPAL` (default `cli`), `RECALL_CLEARANCE` and `RECALL_EGRESS_ALLOWED` name, for the
+    `indexing` purpose, which the rules must list. If the policy denies that caller any file of the
+    run, it refuses the whole run before it changes the index.
+  - `Indexer`, with the policy as `security_policy` and the caller as `security_context`.
+  - For a corpus served from immutable generations, where neither of those works,
+    `recall generation build` with the same variables, then validate, calibrate and promote the
+    result ([GENERATIONS.md](GENERATIONS.md)).
+
+A retriever acts for the one caller it was built with. An application that serves people with
+different rights builds one for each; they can share the store and the embedder.
+
+The retrievers do not read `RECALL_PRINCIPAL`, `RECALL_CLEARANCE` or `RECALL_EGRESS_ALLOWED` either.
+An `AccessContext` defaults to `clearance="internal"` and `egress_allowed=False`, so the caller
+above is denied a source classified `confidential` or `restricted`, and one whose rule sets
+`allow_egress`, which requires a caller with `egress_allowed=True`. Set both for each caller. A
+process that acts for one operator can pass `access_context_from_environment(store.tenant)`, from
+the same module, which reads the three variables.
+
 ### If an install is not working
 
 ```bash
