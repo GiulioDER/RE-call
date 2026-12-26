@@ -10,10 +10,12 @@ red_proofs.toml#red-proof-citation-names-a-row, red_proofs.toml#red-proof-citati
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 import pytest
 
+from scripts.red_proof import rows as rows_module
 from scripts.red_proof.rows import LedgerError, Row, citation_problems, load_ledger, order_problems, symbol_span, validate
 
 MODULE = """\
@@ -102,6 +104,30 @@ def test_a_valid_row_has_no_problems(root: Path) -> None:
         recorded="2026-11-28",
     )
     assert validate(rows, root) == []
+
+
+def test_a_source_shared_by_two_rows_is_parsed_once(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check reads thousands of rows over a few hundred files, and parsing was most of its time.
+    red_proofs.toml#rows-parse-each-source-once"""
+    (root / "tests").mkdir()
+    (root / "tests" / "test_a.py").write_text("def test_one():\n    pass\n", encoding="utf-8")
+    first = load_ledger(_write_ledger(root))
+    second = load_ledger(_write_ledger(
+        root, id="second-adds-two", symbol="second", find="    marker_two = 2", replace="    marker_two = 0"))
+    parsed: list[str] = []
+    parse = ast.parse
+
+    def counting(source: str) -> ast.Module:
+        parsed.append(source)
+        return parse(source)
+
+    rows_module._tree.cache_clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(rows_module.ast, "parse", counting)
+        problems = validate([*first, *second], root)
+    assert problems == []
+    assert len(parsed) == 2
+    assert rows_module._tree.cache_info().currsize == 0, "the trees must not outlive the check"
 
 
 def test_a_test_that_cites_a_missing_row_is_a_problem(root: Path) -> None:

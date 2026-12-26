@@ -845,8 +845,8 @@ They are observations, not automatic failures.
 | `recall.index_lock` | 4 | 4 |
 | `recall.index_pruning` | 2 | 2 |
 | `recall.integrations` | 2 | 5 |
-| `recall.integrations.langchain` | 10 | 167 |
-| `recall.integrations.llamaindex` | 10 | 167 |
+| `recall.integrations.langchain` | 11 | 167 |
+| `recall.integrations.llamaindex` | 11 | 167 |
 | `recall.jsonb_values` | 0 | 0 |
 | `recall.lessons` | 6 | 24 |
 | `recall.lineage` | 6 | 19 |
@@ -974,7 +974,7 @@ They are observations, not automatic failures.
 | `recall.seed` | 5 | 163 |
 | `recall.semantic_lint` | 9 | 174 |
 | `recall.served_gap` | 0 | 0 |
-| `recall.setup` | 13 | 286 |
+| `recall.setup` | 14 | 286 |
 | `recall.setup_choices` | 3 | 30 |
 | `recall.setup_files` | 7 | 185 |
 | `recall.source_conditioning` | 1 | 1 |
