@@ -72,24 +72,45 @@ _CLASSIFICATIONS: tuple[Classification, ...] = get_args(Classification)
 _CLEARANCE_ORDER: dict[Classification, int] = {
     level: rank for rank, level in enumerate(_CLASSIFICATIONS)
 }
-#: The word that makes a name a credential. `pgpassword` because libpq's own variable has no
-#: separator before the word (`PGPASSWORD=`), so the prefix rule below never reached it.
+#: The word that makes a name a credential.
 #: `/etc/passwd:` and `/usr/bin/passwd:` name the file and the command, not a credential.
-_CREDENTIAL_WORD = r"(?:api[_ -]?key|token|secret|pgpassword|password|(?<!/etc/|/bin/)passwd)"
+#: `PWD` is also the working directory, so a path after it is no password. `pass` alone counts
+#: passed tests or names a step (`first_pass`), so it needs a service or account before it;
+#: `.pgpass:` names a file.
+_CREDENTIAL_WORD = (
+    r"(?:(?:api|private|access|account)[_ -]?key|token|secret|passwords?|passphrase"
+    r"|(?<!/etc/|/bin/)passwd"
+    r"|pwd(?![\"']?\s*[:=]\s*[\"']?(?:(?:~|\.{1,2})?/|\$(?:[({]|(?-i:[A-Z]))|[a-z]:[\\/]))"
+    r"|(?:db|database|sql|mysql|mssql|(?<!\.)pg|postgres|mongo|redis|smtp|imap|mail|email|ftp|sftp"
+    r"|ssh|ldap|proxy|admin|root|user)_?pass)"
+)
 #: A credential name: the word with an optional prefix (`OPENAI_API_KEY`, `DB_PASSWORD`: `_` is a
 #: word character, so a bare `\b` never matched inside one) and an optional suffix from a closed
 #: list that must END in key, token, secret or value (`AWS_SECRET_ACCESS_KEY`), or `_id`
-#: straight after secret (`CLIENT_SECRET_ID`). So a setting such as `token_count: 5`,
+#: straight after secret (`CLIENT_SECRET_ID`), or `_base` after secret key. A number may follow
+#: (`DB_PASSWORD_2`), but `token1` and `token_2` are words of a text, so a numbered token needs a
+#: prefix (`GH_TOKEN_2`). So a setting such as `token_count: 5`,
 #: `token_id: 12` or `password_auth: enabled` stays readable. Bounded, so the check below,
 #: which runs at every character of a value, stays linear.
 _CREDENTIAL_SUFFIX = (
-    r"(?:(?:_(?:access|private|signing|client|session|refresh|auth)){0,4}_(?:key|token|secret|value)"
-    r"|(?<=secret)_id)?"
+    r"(?:(?:[_ -]?(?:access|private|signing|client|session|refresh|auth)){0,4}"
+    r"[_ -]?(?:key|token|secret|value)|(?<=secret)_id)?(?:(?<=secret_key)_base)?"
+    r"(?:(?:(?<!token)_?|(?<=[a-z0-9]_token)_)[0-9]{1,3})?"
 )
-_CREDENTIAL_NAME = r"(?:[a-z0-9]{1,48}_){0,12}" + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
+#: A prefix written without `_`: anything before password, secret or a key (`PGPASSWORD`,
+#: `clientSecret`), and before token a capital `T` or a known word (`accessToken`, `authtoken`).
+_GLUED_PREFIX = (
+    r"(?:[a-z0-9]{1,48}(?=password|secret|passphrase|(?:private|access|account)key"
+    r"|(?-i:(?<=[a-z0-9])Token))|(?:access|auth|refresh|session)(?=token))?"
+)
+_CREDENTIAL_NAME = (
+    r"_{0,2}(?:[a-z0-9]{1,48}_{1,2}){0,12}" + _GLUED_PREFIX + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
+)
 #: Where a match STARTS the prefix is unbounded, as it always was: the `\b` before it sits only
 #: at the start of a word run, so that scan is linear. Only the stop check below is bounded.
-_CREDENTIAL_NAME_START = r"(?:[a-z0-9]+_)*" + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
+_CREDENTIAL_NAME_START = (
+    r"(?:[a-z0-9]+_{1,2})*" + _GLUED_PREFIX + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
+)
 #: Where a value must stop: at the start of another credential assignment glued to it
 #: (`password=abc&token=xyz`, `password':a}token =x`), so that one is matched on its own and
 #: its value is redacted too, instead of being swallowed as part of the first value.
@@ -124,7 +145,7 @@ _EMPTY_ASSIGNMENT = (
     r"[ \t]*+" + _CREDENTIAL_NAME + r"[\"']?[ \t]*+[:=](?!\s*+[^\s,;]|" + _LEADING_DELIMITER + r")"
 )
 _SECRET_PATTERN = (
-    r"(?i)(?:\b" + _CREDENTIAL_NAME_START + r"[\"']?\s*[:=](?:" + _EMPTY_ASSIGNMENT
+    r"(?i)(?:(?:\b|(?<=\b_)|(?<=\b__))" + _CREDENTIAL_NAME_START + r"[\"']?\s*[:=](?:" + _EMPTY_ASSIGNMENT
     + r"|(?:" + _LEADING_DELIMITER + r"|\s*)"
     # A value that STARTS with a quote is a run of closed quoted segments and ordinary
     # characters (`TOKEN="abc"'def'` is abcdef to a shell). Any other value is the old unquoted
@@ -328,7 +349,8 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: 3: the secret rule reads `passwd`, a value starting with `,` or `;`, and an empty assignment
 #: as a value.
 #: 4: the secret rule reads a label through the Markdown or HTML marks around it.
-_REDACTION_RULES_VERSION = 4
+#: 5: the secret rule reads camelCase, numbered and further credential names.
+_REDACTION_RULES_VERSION = 5
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.
