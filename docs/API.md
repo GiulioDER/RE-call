@@ -607,6 +607,14 @@ it held then. These candidates never expand present-state citations. Setting
 `RECALL_SEARCH_EVIDENCE` to `off` (or `0`, `false`, `no`) sets both evidence fields to null and
 removes their citation advice.
 
+With `RECALL_UPCOMING_EVIDENCE=on` (default off), search also lists individually relevant, certified
+hits whose `valid_from` is still ahead (verdict `not_yet_valid`) in `upcoming.candidates`, with scope
+`upcoming_only`, and `advice` ends with how to use them. Use one only for a question about a time
+between its `valid_from` and `valid_until`. For the present, and for any other date, answer from
+`evidence.citable` as if it were not listed. The field is absent (null in a
+localized answer) when there is no such hit, when the switch is off, or when search evidence is off.
+`recall_evidence` does not list these memories: its items stay the citable ones.
+
 MCP operators can enable [compact evidence](ENVIRONMENT.md#mcp-compact-evidence) for one approved
 tenant. The canonical reader message then has an 8,000-token cap when the retrieval is on that
 tenant, calibrated, fresh, not abstained and bound to a generation, `RECALL_FEDERATION_MODE` is

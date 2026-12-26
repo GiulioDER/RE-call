@@ -119,12 +119,13 @@ def test_compatibility_serialization_omits_empty_additive_fields() -> None:
         explanation=None,
         related_items=[],
         related_diagnostics=[],
+        upcoming=None,
         model_dump_json=lambda **kwargs: captured.update(kwargs) or "{}",
     )
 
     assert compat.serving_json(result) == "{}"
 
-    assert captured["exclude"] == {"explanation", "related_items", "related_diagnostics"}
+    assert captured["exclude"] == {"explanation", "related_items", "related_diagnostics", "upcoming"}
 
 
 def test_service_result_models_are_compatibility_aliases() -> None:

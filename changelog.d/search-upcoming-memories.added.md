@@ -1,0 +1,5 @@
+* `recall_search` can list memories whose period has not started. With `RECALL_UPCOMING_EVIDENCE=on`,
+  relevant and certified ones appear in `upcoming.candidates`, and the advice tells the model to use one
+  only for a date inside its period. Without it, a model that follows `evidence.citable` can answer
+  "unknown" about a plan the store holds. The switch is off by default, and the answer is unchanged
+  while it is off. The Hermes and OpenCode integrations show these memories apart, with their dates.

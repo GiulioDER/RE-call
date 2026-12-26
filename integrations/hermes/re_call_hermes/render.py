@@ -1,10 +1,12 @@
 """Turn RE-call's compact `recall_search` answer into the block Hermes injects before a turn.
 
-Three outcomes, and the model must be able to tell them apart:
+Four outcomes, and the model must be able to tell them apart:
 
 - citable hits: the ones RE-call says a present-state answer may cite (`evidence.citable`);
 - retired hits: superseded or expired memories the server returned, flagged so the model does not
   state them as current;
+- upcoming hits: memories whose period has not started, sent by a server that runs with
+  RECALL_UPCOMING_EVIDENCE=on (`upcoming.candidates`);
 - abstention: nothing cleared RE-call's calibrated threshold for this message.
 """
 
@@ -27,6 +29,10 @@ CITABLE_LEAD = (
     "Name the memo id when you rely on one."
 )
 RETIRED_LEAD = "Retired memories (superseded or expired): do not state these as current."
+UPCOMING_LEAD = (
+    "Upcoming memories (their period has not started): use one only for a date inside its period, "
+    "never for the present or another date."
+)
 
 
 @dataclass(frozen=True)
@@ -69,18 +75,27 @@ def _citable_ids(answer: Mapping[str, Any]) -> set[str] | None:
     return {str(c) for c in evidence.get("citable") or []}
 
 
+def _upcoming_ids(answer: Mapping[str, Any]) -> set[str]:
+    upcoming = answer.get("upcoming")
+    return {str(c) for c in upcoming.get("candidates") or []} if isinstance(upcoming, Mapping) else set()
+
+
 def render_search(answer: Mapping[str, Any]) -> Rendered:
     """The prefetch block for one compact `recall_search` answer."""
     hits = [h for h in answer.get("hits") or [] if isinstance(h, Mapping)]
     citable_ids = _citable_ids(answer)
+    upcoming_ids = _upcoming_ids(answer)
     abstained = bool(answer.get("abstained"))
 
     citable: list[Mapping[str, Any]] = []
     retired: list[Mapping[str, Any]] = []
+    upcoming: list[Mapping[str, Any]] = []
     for hit in hits:
         verdict = str(hit.get("verdict") or "")
         if verdict in RETIRED_VERDICTS:
             retired.append(hit)
+        elif verdict == "not_yet_valid" and str(hit.get("chunk_id")) in upcoming_ids:
+            upcoming.append(hit)
         elif not abstained and verdict == "ok" and (
             citable_ids is None or str(hit.get("chunk_id")) in citable_ids
         ):
@@ -102,6 +117,11 @@ def render_search(answer: Mapping[str, Any]) -> Rendered:
                 f"- [{h.get('verdict')}{replaced}] memo {h.get('memo_id')}{_validity(h)}: "
                 f"{_clip(h.get('text', ''))}"
             )
+            lines += _scope_lines(h)
+    if upcoming:
+        lines.append(UPCOMING_LEAD)
+        for h in upcoming:
+            lines.append(f"- [not_yet_valid] memo {h.get('memo_id')}{_validity(h)}: {_clip(h.get('text', ''))}")
             lines += _scope_lines(h)
     return Rendered(text="\n".join(lines), citable=len(citable))
 

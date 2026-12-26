@@ -295,6 +295,9 @@
       ],
       "hit_when_stated": [
         "rule_scope"
+      ],
+      "top_when_present": [
+        "upcoming"
       ]
     },
     "recall_evidence": {
