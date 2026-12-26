@@ -6,6 +6,9 @@
   which sent candidates from the whole tenant. Both are now sent only for a caller with
   `egress_allowed`, and never when the configured policy was not passed. Any other search is ordered
   by the local cross-encoder that already covers a Voyage outage, or keeps its fused order when an
-  application supplied a `VoyageReranker` alone. MCP over stdio carries no such claim, so there the
-  local cross-encoder is used once a source policy is configured. Without a source policy nothing
-  changes. See [the security model](docs/SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).
+  application supplied a `VoyageReranker` alone. The same rule now covers a hosted re-ranker inside
+  `TimedReranker` and a `VisionReranker` passed to `trusted_search`, and an application's own
+  re-ranker class can declare `on_host()` to be covered too. MCP over stdio carries no such claim,
+  so there the local cross-encoder is used once a source policy is configured. Without a source
+  policy nothing changes. See
+  [the security model](docs/SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).

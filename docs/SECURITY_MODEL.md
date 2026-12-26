@@ -394,8 +394,12 @@ egress is sent, and the candidates are only those that caller may read. Any othe
 one made without passing the policy `RECALL_SOURCE_POLICY_FILE` names, is ordered by the local
 cross-encoder that also covers a Voyage outage. `recall.trust.trusted_search` applies the rule, so it
 holds for a `VoyageReranker` a library caller passes too; with no local re-ranker beside it, that
-search keeps its fused order. A re-ranker class an application wrote itself is not recognised as
-hosted: whether it may send passages is the application's decision.
+search keeps its fused order. The rule covers every re-ranker class RE-call ships, wrappers such as
+`TimedReranker` included; the hosted `VisionReranker`, passed as the search time re-ranker, is
+dropped the same way and only the on-host part of its `inner` is kept. A re-ranker class an
+application wrote itself is not recognised as hosted unless it declares `on_host()`, which returns
+the part that sends nothing off the host, or `None`: otherwise, whether it may send passages is the
+application's decision.
 
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with
