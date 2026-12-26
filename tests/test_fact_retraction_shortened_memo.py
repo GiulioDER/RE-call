@@ -134,7 +134,7 @@ def test_control_forgetting_the_shortened_memo_erases_its_lost_chunks_fact(
 def test_control_a_memo_forgotten_then_written_again_and_shortened_is_forgotten_again(
     store: LiteStore, folder: Path
 ) -> None:
-    """red_proofs.toml#shortened-memo-forgotten-again-by-name"""
+    """Control: the first forget recorded the same chunk ids, so the second reaches the fact by them too."""
     b = folder / "b.md"
     _index(store, folder)
     _apply(store, b, "r1")
@@ -313,7 +313,7 @@ def test_a_bare_name_two_pruned_memos_carried_keeps_both_receipts(store: LiteSto
 
     /B/x.md was forgotten, written again and pruned; /A/x.md was only pruned. Both prune records
     hold the name `x.md`, yet a pruned memo no card cites loses its receipts only when the call names
-    its absolute source (`_named_and_pruned`)."""
+    its absolute source (`_named_and_gone`)."""
     b = _root(store, tmp_path / "B", SHORT)
     _written_again(store, b)
     _drop(store, b, "unlinked")
@@ -364,11 +364,11 @@ def _forget_its_names(store: LiteStore, memo: Path) -> None:
         store._conn.commit()
 
 
-def _kept_note(verb: str) -> str:
+def _kept_note(verb: str, *names: str) -> str:
     return (
-        " NOTE: under a name that more than one memo had ('x.md'), "
-        f"this {verb} left in place a fact of a memo no longer indexed under it; to {verb} that memo, "
-        "repeat with its full source path."
+        f" NOTE: this {verb} left in place a fact or saved evidence of a memo that had the file name "
+        f"{' or '.join(map(repr, names))}, "
+        f"which is not enough to erase it; to {verb} that memo, repeat with its full source path."
     )
 
 
@@ -378,7 +378,7 @@ def test_a_forget_says_which_bare_name_it_declined(store: LiteStore, tmp_path: P
 
     message = forget_memory(store, ["x.md", "typo.md"]).message
 
-    assert _kept_note("forget") in message, f"the forget did not say it kept the cited memo's fact: {message}"
+    assert _kept_note("forget", "x.md") in message, f"the forget did not say it kept the cited memo's fact: {message}"
     assert str(a) not in message and str(b) not in message, "the note names a path the caller did not give"
 
 
@@ -394,7 +394,7 @@ def test_a_withdrawal_that_finds_only_the_namesake_says_the_name_was_declined(st
     result = withdraw_memory(store, ["x.md"])
 
     assert (result.sources_withdrawn, result.facts_withdrawn, _value_kept(store)) == (["x.md"], 0, True)
-    assert _kept_note("withdraw") in result.message, f"the withdrawal hid the fact it kept: {result.message}"
+    assert _kept_note("withdraw", "x.md") in result.message, f"the withdrawal hid the fact it kept: {result.message}"
 
 
 def test_a_forget_that_erases_a_served_namesake_says_the_name_was_declined(store: LiteStore, tmp_path: Path) -> None:
@@ -407,7 +407,7 @@ def test_a_forget_that_erases_a_served_namesake_says_the_name_was_declined(store
 
     assert result.sources_removed == ["x.md"] and not store.chunk_ids_for_sources([str(a)])
     assert (result.facts_retracted, _value_kept(store)) == (0, True), result.message
-    assert _kept_note("forget") in result.message, f"the forget hid the pruned namesake's fact: {result.message}"
+    assert _kept_note("forget", "x.md") in result.message, f"the forget hid the pruned namesake's fact: {result.message}"
 
 
 def test_a_name_declined_for_one_chunk_is_reported_though_another_name_decides_the_memo(
@@ -435,10 +435,10 @@ def test_a_name_declined_for_one_chunk_is_reported_though_another_name_decides_t
     kinds = {chunk: record.kind for chunk, record in store.latest_chunk_records([lost, last]).items()}
     assert kinds == {lost: "prune_source_chunks", last: "forget_source_chunks"}, result.message
     assert (result.facts_retracted, _value_kept(store)) == (0, True), result.message
-    assert _kept_note("forget") in result.message, f"the forget hid the chunk it left undecided: {result.message}"
+    assert _kept_note("forget", "B/x.md", "x.md") in result.message, f"the forget hid the chunk it left undecided: {result.message}"
 
     by_source = forget_memory(store, [str(b)])
-    assert by_source.facts_retracted == 1 and "NOTE: under a name" not in by_source.message, by_source.message
+    assert by_source.facts_retracted == 1 and "left in place" not in by_source.message, by_source.message
 
 
 @pytest.mark.parametrize("named", ["cited", "cited-and-bare", "uncited"])
@@ -450,7 +450,7 @@ def test_a_forget_by_absolute_source_reports_no_declined_name(store: LiteStore, 
     result = forget_memory(store, names)
 
     assert result.facts_retracted == (0 if named == "uncited" else 1), result.message
-    assert "NOTE: under a name" not in result.message, f"a name nobody was left to decide was reported: {result.message}"
+    assert "left in place" not in result.message, f"a name nobody was left to decide was reported: {result.message}"
 
 
 def test_a_failed_retraction_reports_no_declined_name(
@@ -466,7 +466,7 @@ def test_a_failed_retraction_reports_no_declined_name(
     message = forget_memory(store, ["x.md"]).message
 
     assert "retracting the facts these sources supported failed" in message
-    assert "NOTE: under a name" not in message, f"a failed erasure claimed what it kept: {message}"
+    assert "left in place" not in message, f"a failed erasure claimed what it kept: {message}"
 
 
 def test_a_corrupt_supersession_record_does_not_stop_a_forget(store: LiteStore, folder: Path) -> None:

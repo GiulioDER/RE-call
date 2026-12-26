@@ -1174,44 +1174,6 @@ tests = ["tests/test_production_resilience.py::test_backup_restore_requires_conf
 recorded = "2026-12-13"
 
 [[proof]]
-id = "bare-name-decides-no-recorded-memo"
-label = "a file name decides no pruned memo, even one no other memo shares it with"
-target = "recall/fact_retraction.py"
-symbol = "_pruned_and_decided"
-find = "return name in asked and set(resolved.get(name, ())) | under[name] == {record.source}"
-replace = "return False"
-tests = [
-    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[lite-forget]",
-    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[lite-withdraw]",
-    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[pg-forget]",
-    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[pg-withdraw]",
-]
-recorded = "2026-12-23"
-
-[[proof]]
-id = "bare-name-ignores-the-pruned-namesakes"
-label = "a pruned memo no card cites does not make its file name ambiguous"
-target = "recall/fact_retraction.py"
-symbol = "_pruned_and_decided"
-find = "(\"sources_forgotten_as\", \"sources_once_named\")"
-replace = "(\"sources_forgotten_as\",)"
-tests = [
-    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-forget-plain]",
-    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-forget-declares]",
-    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-withdraw-plain]",
-    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-forget-plain]",
-    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-forget-declares]",
-    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-withdraw-plain]",
-    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-forget-plain]",
-    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-forget-declares]",
-    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-withdraw-plain]",
-    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-forget-plain]",
-    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-forget-declares]",
-    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-withdraw-plain]",
-]
-recorded = "2026-12-23"
-
-[[proof]]
 id = "base-any-base-result-is-broken"
 label = "a row the base kills is still reported broken on base"
 target = "scripts/red_proof/base.py"
@@ -1765,6 +1727,41 @@ tests = ["tests/test_search_evidence.py::test_a_sampled_shadow_that_kept_no_cand
 recorded = "2026-12-09"
 
 [[proof]]
+id = "card-name-reaches-a-memo-the-call-does-not-decide"
+label = "a requested name decides every chunk a card cites under it, whichever memo the chunk belongs to"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "if name in nameless and chunk_id in memo_of"
+replace = "if name in {*nameless, *named} and chunk_id in memo_of"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[pg-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[lite-forget-two-memos]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[lite-withdraw-two-memos]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[pg-forget-two-memos]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[pg-withdraw-two-memos]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[lite-forget-card]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[lite-withdraw-card]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[pg-forget-card]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[pg-withdraw-card]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[lite-card-of-a-served-memo-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[lite-card-of-a-served-memo-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[pg-card-of-a-served-memo-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[pg-card-of-a-served-memo-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[lite-card-of-a-pruned-memo-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[lite-card-of-a-pruned-memo-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[pg-card-of-a-pruned-memo-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[pg-card-of-a-pruned-memo-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[lite-records-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[lite-records-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[pg-records-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[pg-records-recall_withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "carry-provenance-drops-parent-separability"
 label = "a carried artifact stops recording the parent's separability on either store"
 target = "recall/calibration_v2_bounds.py"
@@ -2127,6 +2124,150 @@ tests = [
     "tests/test_citation_anchors.py::test_planting_a_stale_citation_in_a_real_document_is_detected",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "cited-name-decides-a-memo-recorded-under-another"
+label = "a file name only a card holds decides a memo stored or recorded under another"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "if name in nameless and chunk_id in memo_of"
+replace = "if chunk_id in memo_of and (name in nameless or memos.named.get(name) == {memo_of[chunk_id]})"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[lite-pruned-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[lite-pruned-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[pg-pruned-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[pg-pruned-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[lite-shortened-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[lite-shortened-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[pg-shortened-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[pg-shortened-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_only_a_card_holds_keeps_the_fact_of_a_shortened_memo[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_only_a_card_holds_keeps_the_fact_of_a_shortened_memo[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_only_a_card_holds_keeps_the_fact_of_a_shortened_memo[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_only_a_card_holds_keeps_the_fact_of_a_shortened_memo[pg-withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "cited-name-decides-any-gone-memo"
+label = "a file name only a card holds decides a gone memo whose records hold another"
+target = "recall/fact_retraction.py"
+symbol = "_names_of_nameless_memos"
+find = "if source in known and known[source] <= {source, name}}"
+replace = "if source in known}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[lite-pruned-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[lite-pruned-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[pg-pruned-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_only_a_card_holds_does_not_erase_a_memo_the_policy_denies[pg-pruned-recall_withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "cited-name-decides-no-nameless-memo"
+label = "a memo an older release removed is no longer erased by its name"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "if name in nameless and chunk_id in memo_of"
+replace = "if name in () and chunk_id in memo_of"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_the_one_gone_memo_whose_records_hold_none[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_the_one_gone_memo_whose_records_hold_none[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_the_one_gone_memo_whose_records_hold_none[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_the_one_gone_memo_whose_records_hold_none[pg-withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "cited-name-decides-one-of-two-cited-memos"
+label = "a file name cited for two nameless memos decides them"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "if not resolved.get(name) and len(sources) == 1"
+replace = "if not resolved.get(name)"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[lite-forget-cited]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[lite-withdraw-cited]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[pg-forget-cited]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[pg-withdraw-cited]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "cited-name-ignores-a-memo-stored-under-another"
+label = "a file name decides a gone memo though a card cites it for one stored under another name with no record"
+target = "recall/fact_retraction.py"
+symbol = "_cited_memos"
+find = "    for target in targets if unrecorded else ():"
+replace = "    for target in ():"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_cited_for_a_memo_stored_under_another_decides_no_gone_one[lite-forget-names]",
+    "tests/test_erasure_by_file_name.py::test_a_name_cited_for_a_memo_stored_under_another_decides_no_gone_one[lite-withdraw-names]",
+    "tests/test_erasure_by_file_name.py::test_a_name_cited_for_a_memo_stored_under_another_decides_no_gone_one[pg-forget-names]",
+    "tests/test_erasure_by_file_name.py::test_a_name_cited_for_a_memo_stored_under_another_decides_no_gone_one[pg-withdraw-names]",
+    "tests/test_erasure_by_file_name.py::test_a_name_cited_for_a_memo_stored_under_another_decides_no_gone_one[lite-forget-no-name]",
+    "tests/test_erasure_by_file_name.py::test_a_name_cited_for_a_memo_stored_under_another_decides_no_gone_one[lite-withdraw-no-name]",
+    "tests/test_erasure_by_file_name.py::test_a_name_cited_for_a_memo_stored_under_another_decides_no_gone_one[pg-forget-no-name]",
+    "tests/test_erasure_by_file_name.py::test_a_name_cited_for_a_memo_stored_under_another_decides_no_gone_one[pg-withdraw-no-name]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-forget-stored-with-no-record]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-withdraw-stored-with-no-record]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-forget-stored-with-no-record]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-withdraw-stored-with-no-record]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "cited-name-ignores-a-supersession-record"
+label = "a cited name decides a nameless memo whose supersession record holds another"
+target = "recall/fact_retraction.py"
+symbol = "recorded_names"
+find = "for found in (target.names_once_recorded(sources), target.erasure_subjects(sources, recorded=True)):"
+replace = "for found in (target.names_once_recorded(sources),):"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_holds_a_denied_one[lite-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_holds_a_denied_one[lite-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_holds_a_denied_one[pg-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_holds_a_denied_one[pg-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[lite-forget-primary]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[lite-withdraw-primary]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[pg-forget-primary]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[pg-withdraw-primary]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[lite-forget-shadow]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[lite-withdraw-shadow]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[pg-forget-shadow]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[pg-withdraw-shadow]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cited-name-ignores-the-forgotten-namesakes"
+label = "a cited name decides a nameless memo though a forget recorded it for another"
+target = "recall/fact_retraction.py"
+symbol = "_cited_memos"
+find = "for recorded in (reader.sources_forgotten_as(names), reader.sources_once_named(names)):"
+replace = "for recorded in (reader.sources_once_named(names),):"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[lite-forget-forgotten]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[lite-withdraw-forgotten]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[pg-forget-forgotten]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[pg-withdraw-forgotten]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "cited-name-reads-the-primary-records-only"
+label = "a cited name decides a memo whose other name only the shadow store records"
+target = "recall/fact_retraction.py"
+symbol = "_names_of_nameless_memos"
+find = "recorded_names(targets, sorted(set(gone.values())))"
+replace = "recorded_names(targets[:1], sorted(set(gone.values())))"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[lite-forget-shadow]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[lite-withdraw-shadow]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[pg-forget-shadow]",
+    "tests/test_erasure_by_file_name.py::test_a_cited_name_erases_no_nameless_memo_whose_supersession_record_either_store_holds[pg-withdraw-shadow]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "classify-any-failure-matches"
@@ -3775,6 +3916,232 @@ tests = ["tests/test_current_state.py::test_current_state_refuses_known_as_of_on
 recorded = "2026-12-14"
 
 [[proof]]
+id = "cut-erasure-card-decided-by-the-fact"
+label = "one statement taken back erases the cards of every other statement of its fact"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.left_by_a_cut_erasure"
+find = "keys = retracted_keys(events)"
+replace = "lost = {key[0] for key in retracted_keys(events)}\n        keys = {retraction_key(event) for event in events if event.fact_id in lost}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_leaves_the_value_another_memo_stated_on_its_own[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_leaves_the_value_another_memo_stated_on_its_own[pg]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_nothing_back_does_not_complete_a_cut_one[lite]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_nothing_back_does_not_complete_a_cut_one[pg]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-card-not-erased"
+label = "the card a cut erasure left is no longer kept but not erased either"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.redact"
+find = "erased_chunk=lambda chunk_id: chunk_id in left or self.chunk_gone(chunk_id),"
+replace = "erased_chunk=self.chunk_gone,"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-withdraw-together-other-name]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-card-not-read"
+label = "the card a cut erasure left under another name is not read from the card table"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.redact"
+find = "chunk_ids=sorted(self.decided | left),"
+replace = "chunk_ids=sorted(self.decided),"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-withdraw-together-other-name]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-card-of-a-pruned-memo-erased"
+label = "a statement taken back loses the evidence of a memo only pruned since"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.left_by_a_cut_erasure"
+find = "if record.kind == FORGET_SOURCE_CHUNKS and chunk_id not in self.decided and"
+replace = "if chunk_id not in self.decided and"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_memo_indexed_again_keeps_the_evidence_of_a_statement_taken_back[lite-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_memo_indexed_again_keeps_the_evidence_of_a_statement_taken_back[pg-pruned]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-card-of-a-refusal-kept"
+label = "a fact is taken back for good and a refused application of it keeps the value a cut erasure left"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.left_by_a_cut_erasure"
+find = "supporting = cited(event for event in events if event.fact_id in facts)"
+replace = "supporting = cited(event for event in taken_back if event.fact_id in facts)"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_refused_application_holds[lite-forget-abstained]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_refused_application_holds[lite-forget-rejected]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_refused_application_holds[lite-withdraw-abstained]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_refused_application_holds[lite-withdraw-rejected]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_refused_application_holds[pg-forget-abstained]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_refused_application_holds[pg-forget-rejected]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_refused_application_holds[pg-withdraw-abstained]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_refused_application_holds[pg-withdraw-rejected]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-card-of-a-standing-statement-erased"
+label = "the card a cut erasure left is erased though a statement that stands cites its chunk"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.left_by_a_cut_erasure"
+find = " - cited(event for event in asserted if retraction_key(event) not in keys)"
+replace = ""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_fact_that_stands_on_a_chunk_of_a_cut_erasure_keeps_its_value[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_fact_that_stands_on_a_chunk_of_a_cut_erasure_keeps_its_value[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_fact_that_stands_on_a_chunk_of_a_cut_erasure_keeps_its_value[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_fact_that_stands_on_a_chunk_of_a_cut_erasure_keeps_its_value[pg-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_refused_application_does_not_erase_the_evidence_of_a_fact_that_stands[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_refused_application_does_not_erase_the_evidence_of_a_fact_that_stands[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_refused_application_does_not_erase_the_evidence_of_a_fact_that_stands[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_refused_application_does_not_erase_the_evidence_of_a_fact_that_stands[pg-withdraw]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-card-of-a-stored-memo-erased"
+label = "a statement taken back loses the evidence of a memo indexed again"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.left_by_a_cut_erasure"
+find = " and chunk_id not in self.decided and chunk_id not in self.present()"
+replace = " and chunk_id not in self.decided"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_memo_indexed_again_keeps_the_evidence_of_a_statement_taken_back[lite-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_memo_indexed_again_keeps_the_evidence_of_a_statement_taken_back[pg-stored]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-card-still-kept"
+label = "the card a cut erasure left is erased and kept at once, so it stays"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.redact"
+find = "kept_chunk=lambda chunk_id: chunk_id not in left and self.kept_chunk(chunk_id),"
+replace = "kept_chunk=self.kept_chunk,"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-forget-apart]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-forget-together]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-withdraw-together]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-forget-apart]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-forget-together]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-withdraw-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-forget-apart]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-forget-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-withdraw-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-apart]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-withdraw-together]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-completed-by-a-call-that-takes-nothing-back"
+label = "an erasure that takes no statement of a fact back erases the cards another one left of it"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.left_by_a_cut_erasure"
+find = "facts = {event.fact_id for event in taken_back if any("
+replace = "facts = {event.fact_id for event in asserted if any("
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_nothing_back_does_not_complete_a_cut_one[lite]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_nothing_back_does_not_complete_a_cut_one[pg]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-keeps-a-value-taken-back"
+label = "a fact is taken back for good and the memo whose erasure was cut keeps its value"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.redact"
+find = "left = self.left_by_a_cut_erasure()"
+replace = "left: set[str] = set()"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-forget-apart]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-forget-together]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[lite-withdraw-together]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-forget-apart]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-forget-together]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_after_a_cut_redaction_erases_the_value_an_earlier_cut_erasure_left[pg-withdraw-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-forget-apart]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-forget-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-withdraw-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-apart]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-withdraw-together]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-of-another-fact-completed"
+label = "an erasure completes the cut one of a memo that states another fact"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.left_by_a_cut_erasure"
+find = "supporting = cited(event for event in events if event.fact_id in facts)"
+replace = "supporting = cited(events)"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_erasure_of_another_fact_does_not_complete_a_cut_one[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_of_another_fact_does_not_complete_a_cut_one[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_of_another_fact_does_not_complete_a_cut_one[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_of_another_fact_does_not_complete_a_cut_one[pg-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_nothing_back_does_not_complete_a_cut_one[lite]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_nothing_back_does_not_complete_a_cut_one[pg]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "cut-erasure-value-read-from-the-ledger-before"
+label = "the cards of a fact taken back are looked for in the ledger as it was before the retraction"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.left_by_a_cut_erasure"
+find = "events = tuple(self.ledger.events)"
+replace = "events = self.events"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-forget-apart]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-forget-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[lite-withdraw-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-apart-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-apart]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-forget-together]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-withdraw-together-other-name]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_that_takes_a_fact_back_erases_the_value_a_cut_one_left[pg-withdraw-together]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "cutover-check-holds-outbox-lock"
 label = "the final cutover check does not exclude outbox writers"
 target = "recall/control_plane.py"
@@ -4112,25 +4479,25 @@ id = "declined-bare-name-is-reported"
 label = "an erasure keeps a cited pruned memo's fact and never says the name was declined"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = "withdrew=prepared.withdrew, shared_names=shared,"
-replace = "withdrew=prepared.withdrew,"
+find = "shared_names=prepared.shared_names, "
+replace = ""
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_a_forget_says_which_bare_name_it_declined",
     "tests/test_fact_retraction_shortened_memo.py::test_a_withdrawal_that_finds_only_the_namesake_says_the_name_was_declined",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-26"
 
 [[proof]]
 id = "declined-name-hidden-by-another-name"
 label = "a declined name goes unreported when another name decides a different chunk of the same memo"
 target = "recall/fact_retraction.py"
-symbol = "_pruned_and_decided"
-find = "if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
-replace = "if name in asked and chunk_id in pruned and pruned[chunk_id].source not in decided"
+symbol = "_names_that_left_a_fact"
+find = "    left = {cited.memo_of[chunk] for _, chunk in references if chunk in cited.memo_of and chunk not in decided}"
+replace = "    left = {cited.memo_of[chunk] for _, chunk in references if chunk in cited.memo_of and chunk not in decided} - {\n        cited.memo_of[chunk] for chunk in decided if chunk in cited.memo_of\n    }"
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_a_name_declined_for_one_chunk_is_reported_though_another_name_decides_the_memo",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "declined-name-hidden-when-a-namesake-is-erased"
@@ -4149,12 +4516,12 @@ id = "declined-name-note-says-withdraw"
 label = "the note of a withdrawal tells the caller to forget the memo"
 target = "recall/memory_lifecycle.py"
 symbol = "_shared_names_note"
-find = "    call = \"withdraw\" if withdraw else \"forget\"\n    return (\n        f\" NOTE: under a name"
-replace = "    call = \"forget\"\n    return (\n        f\" NOTE: under a name"
+find = "    call = \"withdraw\" if withdraw else \"forget\"\n    return (\n        f\" NOTE: this {call}"
+replace = "    call = \"forget\"\n    return (\n        f\" NOTE: this {call}"
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_a_withdrawal_that_finds_only_the_namesake_says_the_name_was_declined",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "declined-name-reported-after-a-failure"
@@ -4164,33 +4531,37 @@ symbol = "_shared_names_note"
 find = "if not outcome.shared_names or min(outcome.facts_retracted, outcome.facts_redacted) < 0:"
 replace = "if not outcome.shared_names:"
 tests = [
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[pg-withdraw]",
     "tests/test_fact_retraction_shortened_memo.py::test_a_failed_retraction_reports_no_declined_name",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-26"
 
 [[proof]]
 id = "declined-name-reported-though-decided"
 label = "a bare name is reported declined though the same call decided its memo by its absolute source"
 target = "recall/fact_retraction.py"
-symbol = "_pruned_and_decided"
-find = "if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
-replace = "if name in asked and chunk_id in pruned"
+symbol = "_names_that_left_a_fact"
+find = " and chunk not in decided}"
+replace = "}"
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_a_forget_by_absolute_source_reports_no_declined_name[cited-and-bare]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "declined-name-reported-unasked"
 label = "a name the caller never gave is reported declined"
 target = "recall/fact_retraction.py"
-symbol = "_pruned_and_decided"
-find = "if name in asked and chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
-replace = "if chunk_id in pruned and chunk_id not in decided.get(pruned[chunk_id].source, ())"
+symbol = "_cited_memos"
+find = "names = _file_names(requested)"
+replace = "names = _file_names({*requested, *(name for name, _ in references)})"
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_a_forget_by_absolute_source_reports_no_declined_name[uncited]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "deferred-lint-advisory-retains-case-distinct-paths"
@@ -5415,9 +5786,9 @@ recorded = "2026-12-05"
 id = "erased-chunk-stored-again-keeps-an-old-card"
 label = "a card of an erased memo survives because another memo reuses its chunk id"
 target = "recall/fact_retraction.py"
-symbol = "_PreparedErasure.kept_chunk"
-find = "chunk_id not in self.erased_chunks and chunk_id in self.present()"
-replace = "chunk_id in self.present()"
+symbol = "_cited_memos"
+find = "stored.get(chunk_id) != latest[chunk_id].source"
+replace = "False"
 tests = [
     "tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence",
 ]
@@ -5433,6 +5804,8 @@ replace = "        if gone and not withdraw:\n"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_name_is_refused_when_the_memo_once_had_a_denied_name[lite]",
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_name_is_refused_when_the_memo_once_had_a_denied_name[pg]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_is_refused_when_the_memo_had_a_denied_one[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_is_refused_when_the_memo_had_a_denied_one[pg]",
 ]
 recorded = "2026-12-23"
 
@@ -5941,16 +6314,6 @@ tests = [
 recorded = "2026-12-24"
 
 [[proof]]
-id = "erasure-records-only-cited-aliases"
-label = "an erasure records only cited card names as aliases, so a re-run by the name typed cannot find its source"
-target = "recall/fact_retraction.py"
-symbol = "prepare_fact_erasure"
-find = "asked = sorted(cited | set(named))"
-replace = "asked = names"
-tests = ["tests/test_withdraw_retry_by_name.py::test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source"]
-recorded = "2026-12-04"
-
-[[proof]]
 id = "erasure-refusal-tells-a-recorded-name"
 label = "the refusal of a memo gone tells the denied name its record holds"
 target = "recall/memory_lifecycle.py"
@@ -5981,6 +6344,21 @@ tests = [
 ]
 db = true
 recorded = "2026-12-22"
+
+[[proof]]
+id = "erasure-resolves-only-cited-names"
+label = "a name no card cites is taken for one no stored memo has"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "_resolve_names(store, shadow_store, sorted(cited | set(named)))"
+replace = "_resolve_names(store, shadow_store, sorted(cited))"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_a_stored_memo_has_does_not_stand_for_the_gone_one_recorded_under_it[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_a_stored_memo_has_does_not_stand_for_the_gone_one_recorded_under_it[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_a_stored_memo_has_does_not_stand_for_the_gone_one_recorded_under_it[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_a_stored_memo_has_does_not_stand_for_the_gone_one_recorded_under_it[pg-withdraw]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "erasure-trace-patch-undone"
@@ -6996,12 +7374,12 @@ id = "fact-erasure-step-prepare-shadow-resolution"
 label = "the names the shadow store serves are not resolved before the deletion"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = "    resolved = _resolve_names(store, shadow_store, asked)"
-replace = "    resolved = _resolve_names(store, None, asked)"
+find = "_resolve_names(store, shadow_store, sorted(cited | set(named)))"
+replace = "_resolve_names(store, None, sorted(cited | set(named)))"
 tests = [
     "tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store",
 ]
-recorded = "2026-12-09"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "fact-erasure-step-served-admission-fails-closed"
@@ -10177,13 +10555,13 @@ recorded = "2026-12-17"
 id = "fact-retraction-named-or-erased-union-per-reference"
 label = "each pruned reference builds the union of the named and erased sources again"
 target = "recall/fact_retraction.py"
-symbol = "_pruned_and_decided"
-find = "if record.source in asked or record.source in gone_sources:"
-replace = "if record.source in asked | gone_sources:"
+symbol = "prepare_fact_erasure"
+find = "if source in decided_sources}"
+replace = "if source in gone_sources.union(named, by_name)}"
 tests = [
     "tests/test_fact_retraction.py::test_pruned_references_do_not_rebuild_the_named_and_erased_union",
 ]
-recorded = "2026-12-22"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "fact-retraction-replaced-duplicate-counts-as-support"
@@ -11505,16 +11883,16 @@ recorded = "2026-12-23"
 id = "forget-record-recovers-no-chunks"
 label = "a repeat of an erasure cut after the deletion does not read back the chunks it recorded"
 target = "recall/fact_retraction.py"
-symbol = "_record_erased_chunks"
-find = "erased_chunks.update(recover_chunks(recalled))"
-replace = "recover_chunks(recalled)"
+symbol = "_cited_memos"
+find = "memo_of = {chunk_id: record.source for chunk_id, record in latest.items()}"
+replace = "memo_of = {chunk_id: record.source for chunk_id, record in latest.items() if record.kind == PRUNE_SOURCE_CHUNKS}"
 tests = [
     "tests/test_erasure_by_file_name.py::test_an_erasure_by_path_cut_after_the_deletion_completes_on_a_repeat[lite-forget]",
     "tests/test_erasure_by_file_name.py::test_an_erasure_by_path_cut_after_the_deletion_completes_on_a_repeat[lite-withdraw]",
     "tests/test_erasure_by_file_name.py::test_an_erasure_by_path_cut_after_the_deletion_completes_on_a_repeat[pg-forget]",
     "tests/test_erasure_by_file_name.py::test_an_erasure_by_path_cut_after_the_deletion_completes_on_a_repeat[pg-withdraw]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "forget-record-trusts-an-unverified-name"
@@ -11606,6 +11984,189 @@ find = "    names = sorted({*targets.requested, *targets.to_delete})"
 replace = "    names = sorted(targets.to_delete)"
 tests = ["tests/test_forget_erasure_steps.py::test_a_forget_that_finds_nothing_deletes_nothing_and_still_sweeps_by_name"]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "forgotten-fact-reached-beside-a-denied-recorded-name"
+label = "an allowed name reaches the forgotten fact of a memo recorded under a denied one too"
+target = "recall/fact_retraction.py"
+symbol = "forgotten_under_allowed_names"
+find = "for name in used | (names - {source})"
+replace = "for name in used"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[lite-indexed-again-and-pruned-beside-a-namesake]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[pg-indexed-again-and-pruned-beside-a-namesake]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "forgotten-fact-reached-by-path-rule-only"
+label = "a caller cannot withdraw by its name the forgotten fact of their own memo, whose path is refused"
+target = "recall/memory_lifecycle.py"
+symbol = "_prepared_fact_erasure"
+find = " or forgotten_under_allowed_names(store, shadow_store, s, decide)"
+replace = ""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_caller_completes_the_cut_erasure_of_their_memo_by_a_name_another_of_theirs_had[lite-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_completes_the_cut_erasure_of_their_memo_by_a_name_another_of_theirs_had[lite-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_completes_the_cut_erasure_of_their_memo_by_a_name_another_of_theirs_had[pg-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_completes_the_cut_erasure_of_their_memo_by_a_name_another_of_theirs_had[pg-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_forgotten_memo_by_its_name[lite-alice]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_forgotten_memo_by_its_name[lite-operator-before-the-policy]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_forgotten_memo_by_its_name[pg-alice]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_forgotten_memo_by_its_name[pg-operator-before-the-policy]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_by_its_name[name-declares]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_by_its_name[name-plain]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "forgotten-fact-reached-in-a-record-with-no-name"
+label = "an allowed name reaches the forgotten fact of a memo whose records kept no file name"
+target = "recall/fact_retraction.py"
+symbol = "forgotten_under_allowed_names"
+find = " and names != {source}"
+replace = ""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_withdraws_no_forgotten_fact_when_the_erasure_left_nothing_to_vouch_for_the_memo[lite-0.19.2-twice]",
+    "tests/test_erasure_by_file_name.py::test_a_name_withdraws_no_forgotten_fact_when_the_erasure_left_nothing_to_vouch_for_the_memo[lite-0.19.2]",
+    "tests/test_erasure_by_file_name.py::test_a_name_withdraws_no_forgotten_fact_when_the_erasure_left_nothing_to_vouch_for_the_memo[pg-0.19.2-twice]",
+    "tests/test_erasure_by_file_name.py::test_a_name_withdraws_no_forgotten_fact_when_the_erasure_left_nothing_to_vouch_for_the_memo[pg-0.19.2]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[lite-indexed-again-and-pruned-with-no-name]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[lite-pruned-with-no-name-beside-a-namesake]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[lite-pruned-with-no-name]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[lite-with-another-name-on-a-row]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[pg-indexed-again-and-pruned-with-no-name]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[pg-pruned-with-no-name-beside-a-namesake]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[pg-pruned-with-no-name]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[pg-with-another-name-on-a-row]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "forgotten-fact-reached-of-a-memo-stored-again"
+label = "an allowed name reaches the forgotten fact of a memo stored again under a denied one"
+target = "recall/fact_retraction.py"
+symbol = "forgotten_under_allowed_names"
+find = "    if any(target.erasure_subjects([source]) for target in targets):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[lite-stored-again-under-a-name-no-policy-verified]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[pg-stored-again-under-a-name-no-policy-verified]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "forgotten-fact-reached-only-without-a-nameless-record"
+label = "a record with no name refuses the name a later record of the memo kept"
+target = "recall/fact_retraction.py"
+symbol = "forgotten_under_allowed_names"
+find = " and names != {source}"
+replace = " and source not in names"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_old_record_with_no_name_does_not_hide_the_name_a_later_one_kept[lite-alice-by-name]",
+    "tests/test_erasure_by_file_name.py::test_an_old_record_with_no_name_does_not_hide_the_name_a_later_one_kept[lite-operator-by-path]",
+    "tests/test_erasure_by_file_name.py::test_an_old_record_with_no_name_does_not_hide_the_name_a_later_one_kept[pg-alice-by-name]",
+    "tests/test_erasure_by_file_name.py::test_an_old_record_with_no_name_does_not_hide_the_name_a_later_one_kept[pg-operator-by-path]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_completes_the_cut_erasure_of_their_memo_by_a_name_another_of_theirs_had[lite-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_completes_the_cut_erasure_of_their_memo_by_a_name_another_of_theirs_had[lite-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_completes_the_cut_erasure_of_their_memo_by_a_name_another_of_theirs_had[pg-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_completes_the_cut_erasure_of_their_memo_by_a_name_another_of_theirs_had[pg-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_forgotten_memo_by_its_name[lite-alice]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_forgotten_memo_by_its_name[lite-operator-before-the-policy]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_forgotten_memo_by_its_name[pg-alice]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_forgotten_memo_by_its_name[pg-operator-before-the-policy]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "forgotten-fact-reached-though-a-rule-denies-the-path"
+label = "an allowed name reaches the forgotten fact of a memo in a folder a rule denies"
+target = "recall/fact_retraction.py"
+symbol = "forgotten_under_allowed_names"
+find = "    if path.classification is not None and not path.allowed:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_whose_path_a_rule_denies[lite]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_whose_path_a_rule_denies[pg]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "forgotten-fact-reached-whatever-its-erasure-used"
+label = "an allowed name reaches the forgotten fact of a memo erased by a path no rule allows"
+target = "recall/fact_retraction.py"
+symbol = "forgotten_under_allowed_names"
+find = "for name in used | (names - {source})"
+replace = "for name in names - {source}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_withdraws_no_forgotten_fact_when_the_erasure_left_nothing_to_vouch_for_the_memo[lite-by-path-before-the-policy]",
+    "tests/test_erasure_by_file_name.py::test_a_name_withdraws_no_forgotten_fact_when_the_erasure_left_nothing_to_vouch_for_the_memo[pg-by-path-before-the-policy]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[lite-pruned-by-0.19.2-then-denied]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[pg-pruned-by-0.19.2-then-denied]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_by_its_name[path-declares]",
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_by_its_name[path-plain]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "former-name-decides-a-stored-memos-fact"
+label = "a former name decides the facts of a memo still stored under another"
+target = "recall/fact_retraction.py"
+symbol = "_of_gone_memos"
+find = "for name, source in sources.items() if source not in stored"
+replace = "for name, source in sources.items()"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_keeps_the_fact_of_text_it_lost[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_keeps_the_fact_of_text_it_lost[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_keeps_the_fact_of_text_it_lost[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_keeps_the_fact_of_text_it_lost[pg-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[lite-forget-stored-itself]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[lite-withdraw-stored-itself]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[pg-forget-stored-itself]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[pg-withdraw-stored-itself]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "former-name-erases-a-stored-memo"
+label = "a name the records of one memo alone hold erases that memo, stored under another name"
+target = "recall/memory_lifecycle.py"
+symbol = "resolve_erasure_sources"
+find = "resolved = store.sources_for_identifiers(requested)"
+replace = """resolved = store.sources_for_identifiers(requested)
+    for name, sources in store.sources_once_named([name for name in requested if name not in resolved]).items():
+        if len(sources) == 1:
+            resolved[name] = sorted(sources)"""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_stored_memo_beside_a_cited_namesake_no_record_names[lite-forget-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_stored_memo_beside_a_cited_namesake_no_record_names[lite-forget-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_stored_memo_beside_a_cited_namesake_no_record_names[lite-withdraw-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_stored_memo_beside_a_cited_namesake_no_record_names[lite-withdraw-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_stored_memo_beside_a_cited_namesake_no_record_names[pg-forget-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_stored_memo_beside_a_cited_namesake_no_record_names[pg-forget-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_stored_memo_beside_a_cited_namesake_no_record_names[pg-withdraw-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_stored_memo_beside_a_cited_namesake_no_record_names[pg-withdraw-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_erases_nothing_and_its_path_erases_it[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_erases_nothing_and_its_path_erases_it[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_erases_nothing_and_its_path_erases_it[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_erases_nothing_and_its_path_erases_it[pg-withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "former-name-of-a-stored-memo-is-not-counted"
+label = "a name a stored memo also had stands for the gone one alone"
+target = "recall/fact_retraction.py"
+symbol = "_named_by_a_record"
+find = "return {source for name, source in sole.items() if source in sources and cited.named[name] == {source}}"
+replace = "return {s for tied in cited.named.values() for s in tied & sources}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_a_stored_memo_also_had_does_not_erase_the_fact_of_a_gone_one[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_a_stored_memo_also_had_does_not_erase_the_fact_of_a_gone_one[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_a_stored_memo_also_had_does_not_erase_the_fact_of_a_gone_one[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_a_stored_memo_also_had_does_not_erase_the_fact_of_a_gone_one[pg-withdraw]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "frontmatter-bare-title-reads-indented-lines"
@@ -12205,6 +12766,21 @@ tests = [
     "tests/test_general_knowledge_cca_regressions.py::test_concurrent_claims_never_duplicate_or_lose_ids[y]",
 ]
 recorded = "2026-11-30"
+
+[[proof]]
+id = "gone-memo-decided-by-no-name"
+label = "no file name decides a memo no store holds"
+target = "recall/fact_retraction.py"
+symbol = "_of_gone_memos"
+find = "for name, source in sources.items() if source not in stored"
+replace = "for name, source in sources.items() if source in stored"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[pg-withdraw]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "graph-authored-point-after-rounding-dropped"
@@ -14098,6 +14674,82 @@ tests = [
     "tests/test_query_entity_resolution.py::test_a_year_followed_by_a_count_is_a_year_not_a_month",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "kept-evidence-note-claims-a-fact"
+label = "the note says that a fact was left when only a saved evidence card was"
+target = "recall/memory_lifecycle.py"
+symbol = "_shared_names_note"
+find = "left in place a fact or saved evidence of a memo"
+replace = "left in place a fact of a memo"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_only_saved_evidence_is_reported_as_that[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_only_saved_evidence_is_reported_as_that[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_only_saved_evidence_is_reported_as_that[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_only_saved_evidence_is_reported_as_that[pg-withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "kept-fact-note-counts-only-cited-names"
+label = "a name that left a fact in place goes unreported when no card cites it"
+target = "recall/fact_retraction.py"
+symbol = "_names_that_left_a_fact"
+find = "if not left.isdisjoint(sources)}"
+replace = "if not left.isdisjoint(sources) and name in {cited_as for cited_as, _ in references}}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-forget-renamed-and-gone]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-withdraw-renamed-and-gone]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-forget-renamed-and-gone]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-withdraw-renamed-and-gone]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-forget-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-withdraw-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-forget-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-withdraw-stored]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "kept-fact-note-skips-a-stored-memo"
+label = "a former name of a stored memo leaves its fact in place and says nothing"
+target = "recall/fact_retraction.py"
+symbol = "_cited_memos"
+find = "stored.get(chunk_id, \"\")"
+replace = "\"\""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-forget-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-withdraw-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-forget-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-withdraw-stored]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-forget-stored-with-no-record]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-withdraw-stored-with-no-record]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-forget-stored-with-no-record]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-withdraw-stored-with-no-record]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "kept-fact-note-skips-an-unfinished-erasure"
+label = "a name of a memo whose erasure was cut leaves its fact and says nothing"
+target = "recall/fact_retraction.py"
+symbol = "_names_that_left_a_fact"
+find = " and chunk not in decided}"
+replace = " and chunk not in decided and (\n        chunk not in cited.latest or cited.latest[chunk].kind == PRUNE_SOURCE_CHUNKS\n    )}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-forget-erasure-cut-short]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[lite-withdraw-erasure-cut-short]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-forget-erasure-cut-short]",
+    "tests/test_erasure_by_file_name.py::test_a_name_of_a_memo_that_keeps_its_fact_is_reported_whichever_name_the_fact_cites[pg-withdraw-erasure-cut-short]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[lite-forget-two-memos]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[lite-withdraw-two-memos]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[pg-forget-two-memos]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[pg-withdraw-two-memos]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[lite-forget-card]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[lite-withdraw-card]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[pg-forget-card]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[pg-withdraw-card]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "key-receipt-compares-with-the-first-value-only"
@@ -16776,25 +17428,23 @@ id = "named-pruned-memo-loses-its-receipts"
 label = "a pruned memo no card cites keeps its receipts when a forget names its source"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = " | set(decided) | named_pruned"
-replace = " | set(decided)"
+find = " | pruned | _named_and_gone(named, targets, resolved)"
+replace = " | pruned"
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_pruned_memo_by_its_source_deletes_its_receipts[forgotten-emptied]",
     "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_pruned_memo_by_its_source_deletes_its_receipts[forgotten-unlinked]",
     "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_pruned_memo_by_its_source_deletes_its_receipts[indexed-emptied]",
     "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_pruned_memo_by_its_source_deletes_its_receipts[indexed-unlinked]",
 ]
-recorded = "2026-12-22"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "named-pruned-memo-only-by-its-source"
 label = "a bare name reaches a pruned memo no card cites through the forget and supersession records"
 target = "recall/fact_retraction.py"
-symbol = "_named_and_pruned"
-find = "    latest = reader.latest_source_records(unserved)\n"
-replace = '''    by_name = [*reader.sources_forgotten_as(unserved).values(), *reader.recorded_sources_for_identifiers(unserved).values()]
-    latest = reader.latest_source_records(sorted({*unserved, *(source for sources in by_name for source in sources)}))
-'''
+symbol = "_named_and_gone"
+find = "    return set(reader.latest_source_records(unserved))\n"
+replace = "    by_name = [*reader.sources_forgotten_as(unserved).values(), *reader.recorded_sources_for_identifiers(unserved).values()]\n    return set(reader.latest_source_records(sorted({*unserved, *(source for sources in by_name for source in sources)})))\n"
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_keeps_an_uncited_pruned_memos_receipts[forgotten-emptied]",
     "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_keeps_an_uncited_pruned_memos_receipts[forgotten-unlinked]",
@@ -16802,7 +17452,7 @@ tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_two_pruned_memos_carried_keeps_both_receipts",
     "tests/test_fact_retraction_shortened_memo.py::test_a_corrupt_supersession_record_does_not_stop_a_forget",
 ]
-recorded = "2026-12-22"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "named-pruned-memo-served-again-keeps-receipts"
@@ -16818,11 +17468,11 @@ recorded = "2026-12-22"
 id = "named-pruned-memo-skips-served-names"
 label = "a name that still serves a memo is looked up again among the pruned ones"
 target = "recall/fact_retraction.py"
-symbol = "_named_and_pruned"
+symbol = "_named_and_gone"
 find = "unserved = sorted(name for name in named if not resolved.get(name))"
 replace = "unserved = sorted(named)"
 tests = ["tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store"]
-recorded = "2026-12-22"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "near-miss-embeds-each-probe-alone"
@@ -19708,9 +20358,9 @@ recorded = "2026-12-24"
 id = "prune-record-trusts-an-unverified-name"
 label = "a prune records the names of its rows without who verified them"
 target = "recall/application/index_pruning.py"
-symbol = "_IndexPruning._record_pruned_chunks"
-find = "names = self._read_by_source(\"names_to_record\", vanished)"
-replace = "names = self._read_by_source(\"erasure_subjects\", vanished)"
+symbol = "_IndexPruning._append_chunk_records"
+find = "sorted(names.get(source, {source}))"
+replace = "sorted(names.get(source, {source}) - {source} or {source})"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_memo_no_policy_verified_is_refused_by_its_path_served_and_pruned[lite-recall_forget]",
     "tests/test_erasure_by_file_name.py::test_a_memo_no_policy_verified_is_refused_by_its_path_served_and_pruned[lite-recall_withdraw]",
@@ -21931,12 +22581,65 @@ tests = [
 recorded = "2026-12-22"
 
 [[proof]]
+id = "recorded-erasure-reached-by-a-card-name"
+label = "a name an erasure recorded only from a card completes that erasure"
+target = "recall/fact_retraction.py"
+symbol = "_erased_under_a_name"
+find = "if source not in kept and (name in known.get(source, ()) or known.get(source, set()) <= {source})"
+replace = "if source not in kept"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[lite-forget-card]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[lite-withdraw-card]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[pg-forget-card]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_fact_cites_does_not_complete_the_cut_erasure_of_its_memo[pg-withdraw-card]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "recorded-erasure-reached-without-the-policy"
+label = "a shared name completes the cut erasure of a memo the policy denies"
+target = "recall/fact_retraction.py"
+symbol = "_erased_under_a_name"
+find = "        and may_use(name)\n"
+replace = ""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[lite-records-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[lite-records-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[pg-records-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[pg-records-recall_withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "recorded-erasure-reaches-a-memo-stored-again"
+label = "a name an erasure recorded decides its memo though that is stored again under another"
+target = "recall/fact_retraction.py"
+symbol = "_erased_under_a_name"
+find = "kept = {source for target in targets for source in target.chunk_ids_for_sources(sources)}"
+replace = "kept: set[str] = set()"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_fact_of_a_memo_indexed_again_after_a_forget[lite-forget-alone]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_fact_of_a_memo_indexed_again_after_a_forget[lite-withdraw-alone]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_fact_of_a_memo_indexed_again_after_a_forget[pg-forget-alone]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_fact_of_a_memo_indexed_again_after_a_forget[pg-withdraw-alone]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_fact_of_a_memo_indexed_again_after_a_forget[lite-forget-a-memo-of-that-name]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_fact_of_a_memo_indexed_again_after_a_forget[lite-withdraw-a-memo-of-that-name]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_fact_of_a_memo_indexed_again_after_a_forget[pg-forget-a-memo-of-that-name]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_erases_no_fact_of_a_memo_indexed_again_after_a_forget[pg-withdraw-a-memo-of-that-name]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_that_leaves_a_fact_of_a_memo_indexed_again_is_reported[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_that_leaves_a_fact_of_a_memo_indexed_again_is_reported[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_that_leaves_a_fact_of_a_memo_indexed_again_is_reported[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_that_leaves_a_fact_of_a_memo_indexed_again_is_reported[pg-withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "recorded-name-decides-an-uncited-memo"
 label = "a file name decides the one memo recorded under it though no card cites it"
 target = "recall/fact_retraction.py"
 symbol = "_named_by_a_record"
-find = "if source in cited and name not in shared"
-replace = "if name not in shared"
+find = "if source in sources and cited.named[name]"
+replace = "if cited.named[name]"
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_keeps_an_uncited_pruned_memos_receipts[forgotten-emptied]",
     "tests/test_fact_retraction_shortened_memo.py::test_a_bare_name_keeps_an_uncited_pruned_memos_receipts[forgotten-unlinked]",
@@ -21949,28 +22652,17 @@ id = "recorded-name-decides-no-memo"
 label = "a file name recorded for one gone memo does not decide it"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = "named = {*named, *_named_by_a_record(named, references, targets, resolved)}"
-replace = "named = {*named}"
+find = "by_name = _named_by_a_record(memos, targets, resolved) | _erased_under_a_name("
+replace = "by_name = _erased_under_a_name("
 tests = [
     "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_pruned_memo_erases_its_fact[lite-forget]",
     "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_pruned_memo_erases_its_fact[lite-withdraw]",
     "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_pruned_memo_erases_its_fact[pg-forget]",
     "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_pruned_memo_erases_its_fact[pg-withdraw]",
-]
-recorded = "2026-12-25"
-
-[[proof]]
-id = "recorded-name-finds-no-served-memo"
-label = "the earlier name of a served memo finds nothing to erase"
-target = "recall/memory_lifecycle.py"
-symbol = "resolve_erasure_sources"
-find = "for name, source in sole.items() if source in stored"
-replace = "for name, source in sole.items() if False"
-tests = [
-    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_served_memo_erases_the_memo[lite-forget]",
-    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_served_memo_erases_the_memo[lite-withdraw]",
-    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_served_memo_erases_the_memo[pg-forget]",
-    "tests/test_erasure_by_file_name.py::test_an_earlier_name_of_a_served_memo_erases_the_memo[pg-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_the_owner_completes_the_cut_erasure_of_a_memo_the_policy_denies_to_others[lite-recorded-name-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_the_owner_completes_the_cut_erasure_of_a_memo_the_policy_denies_to_others[lite-recorded-name-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_the_owner_completes_the_cut_erasure_of_a_memo_the_policy_denies_to_others[pg-recorded-name-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_the_owner_completes_the_cut_erasure_of_a_memo_the_policy_denies_to_others[pg-recorded-name-recall_withdraw]",
 ]
 recorded = "2026-12-25"
 
@@ -21979,8 +22671,8 @@ id = "recorded-name-ignores-a-cited-namesake"
 label = "a recorded name decides its memo though a card cites it for another"
 target = "recall/fact_retraction.py"
 symbol = "_named_by_a_record"
-find = "if source in cited and name not in shared"
-replace = "if source in cited"
+find = " and cited.named[name] == {source}"
+replace = ""
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_recorded_name_is_ambiguous_beside_a_cited_memo_whose_record_kept_none[lite-forget]",
     "tests/test_erasure_by_file_name.py::test_a_recorded_name_is_ambiguous_beside_a_cited_memo_whose_record_kept_none[lite-withdraw]",
@@ -21990,17 +22682,40 @@ tests = [
 recorded = "2026-12-25"
 
 [[proof]]
+id = "recorded-name-of-two-memos-decides-one"
+label = "a file name the records of two gone memos hold decides one of them"
+target = "recall/fact_retraction.py"
+symbol = "_named_by_a_record"
+find = "return {source for name, source in sole.items() if source in sources and cited.named[name] == {source}}"
+replace = "return {s for tied in cited.named.values() for s in tied & sources}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[lite-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_two_pruned_memos_carried_erases_neither[pg-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[lite-withdraw-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-forget-plain]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-forget-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-withdraw-plain]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "recorded-sources-keep-pruned-ones"
 label = "a bare name reads an earlier forget of a namesake pruned since as this erasure's evidence and withdraws its fact"
 target = "recall/fact_retraction.py"
-symbol = "_recorded_sources"
-find = "found = {s for s in found if s not in latest or latest[s].kind != PRUNE_SOURCE_CHUNKS}"
-replace = "found = found"
+symbol = "_erased_under_a_name"
+find = "    kept.update(source for source, record in latest.items() if record.kind == PRUNE_SOURCE_CHUNKS)\n"
+replace = ""
 tests = [
     "tests/test_fact_retraction_shortened_memo.py::test_forgetting_a_served_namesake_keeps_the_pruned_memos_receipts",
     "tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake",
 ]
-recorded = "2026-12-04"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "records-legacy-shared-read-snapshot"
@@ -22093,6 +22808,62 @@ find = "        if cited not in ids\n"
 replace = "        if cited in ()\n"
 tests = ["tests/test_red_proof_rows.py::test_a_test_that_cites_a_missing_row_is_a_problem"]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "redacted-card-name-no-record-holds-is-allowed"
+label = "a withdrawal by a name no record holds withdraws the forgotten fact of a memo the policy denies"
+target = "recall/memory_lifecycle.py"
+symbol = "_prepared_fact_erasure"
+find = "return bool(had) and all(by_path"
+replace = "return all(by_path"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_no_record_ties_to_a_memo_withdraws_none_of_its_forgotten_facts[lite-name]",
+    "tests/test_erasure_by_file_name.py::test_a_name_no_record_ties_to_a_memo_withdraws_none_of_its_forgotten_facts[lite-path]",
+    "tests/test_erasure_by_file_name.py::test_a_name_no_record_ties_to_a_memo_withdraws_none_of_its_forgotten_facts[pg-name]",
+    "tests/test_erasure_by_file_name.py::test_a_name_no_record_ties_to_a_memo_withdraws_none_of_its_forgotten_facts[pg-path]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "redacted-card-never-reached-by-name"
+label = "a withdrawal by name never reaches the fact of a memo already forgotten"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.touched"
+find = "return card.source in self.redacted_names"
+replace = "return False"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_owner_withdraws_the_forgotten_fact_by_the_name_it_cites[lite]",
+    "tests/test_erasure_by_file_name.py::test_the_owner_withdraws_the_forgotten_fact_by_the_name_it_cites[pg]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "redacted-card-path-judged-as-a-file-name"
+label = "the path a redacted card cites is refused like a file name no record holds"
+target = "recall/memory_lifecycle.py"
+symbol = "_prepared_fact_erasure"
+find = "        if anchored(name) or \"://\" in name:\n            return by_path(had)\n"
+replace = ""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_path_a_redacted_card_cites_withdraws_its_fact_though_no_record_holds_it[lite]",
+    "tests/test_erasure_by_file_name.py::test_the_path_a_redacted_card_cites_withdraws_its_fact_though_no_record_holds_it[pg]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "redacted-card-reached-without-the-policy"
+label = "a withdrawal by a shared name withdraws the forgotten fact of a memo the policy denies"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "_redacted_names(events) if may_use(name)}"
+replace = "_redacted_names(events)}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_shared_name_leaves_the_forgotten_fact_of_a_memo_the_policy_denies[lite-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_shared_name_leaves_the_forgotten_fact_of_a_memo_the_policy_denies[lite-served]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_shared_name_leaves_the_forgotten_fact_of_a_memo_the_policy_denies[pg-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_shared_name_leaves_the_forgotten_fact_of_a_memo_the_policy_denies[pg-served]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "redaction-marker-fact-built-twice"
@@ -23129,31 +23900,41 @@ recorded = "2026-11-29"
 
 [[proof]]
 id = "rerun-chunk-ignores-reindex"
-label = "an erased chunk id served again counts as gone, so the fact a reused chunk supports is withdrawn"
+label = "an erased chunk stored again before the fact step counts as gone, so the fact it supports is taken back"
 target = "recall/fact_retraction.py"
 symbol = "_PreparedErasure.chunk_gone"
-find = "return chunk_id in self.erased_chunks and chunk_id not in self.present()"
-replace = "return chunk_id in self.erased_chunks"
-tests = ["tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence"]
-recorded = "2026-12-04"
+find = "return chunk_id in self.decided and chunk_id not in self.present()"
+replace = "return chunk_id in self.decided"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_chunk_stored_again_after_the_deletion_is_evidence_again[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_chunk_stored_again_after_the_deletion_is_evidence_again[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_chunk_stored_again_after_the_deletion_is_evidence_again[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_chunk_stored_again_after_the_deletion_is_evidence_again[pg-withdraw]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "rerun-skips-recorded-sources"
-label = "a re-run by the name a search shows recovers nothing the first attempt recorded, so a card naming the stored source keeps its fact"
+label = "a repeat by a name two memos had does not find what the first run recorded"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = "recalled = sorted(set(named) | gone_sources | recorded_sources(named))"
-replace = "recalled = sorted(named)"
-tests = ["tests/test_withdraw_retry_by_name.py::test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source"]
-recorded = "2026-12-04"
+find = " | _erased_under_a_name(store, targets, named, may_use)"
+replace = ""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_completes_the_erasure_of_a_memo_cited_by_its_path[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_completes_the_erasure_of_a_memo_cited_by_its_path[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_completes_the_erasure_of_a_memo_cited_by_its_path[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_completes_the_erasure_of_a_memo_cited_by_its_path[pg-withdraw]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "rerun-skips-the-erased-source"
 label = "an erasure does not recall what an earlier one recorded for the source it erases"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = "set(named) | gone_sources | recorded_sources(named)"
-replace = "set(named) | recorded_sources(named)"
+find = "decided_sources = gone_sources.union(named, by_name)"
+replace = "decided_sources = {*named, *by_name}"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_cut_erasure_is_completed_by_the_name_a_later_index_gave_the_memo[lite-forget]",
     "tests/test_erasure_by_file_name.py::test_a_cut_erasure_is_completed_by_the_name_a_later_index_gave_the_memo[lite-withdraw]",
@@ -26785,6 +27566,19 @@ tests = ["tests/test_red_proof_shard.py::test_shards_balance_rows_not_node_sets"
 recorded = "2026-12-11"
 
 [[proof]]
+id = "shared-name-checked-again-for-each-memo-that-had-it"
+label = "an erasure by a file name decides every memo recorded under it once for each of them"
+target = "recall/memory_lifecycle.py"
+symbol = "_prepared_fact_erasure"
+find = "    @cache\n    def may_use(name: str) -> bool:\n"
+replace = "    def may_use(name: str) -> bool:\n"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_asks_the_policy_about_each_memo_a_fixed_number_of_times[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_asks_the_policy_about_each_memo_a_fixed_number_of_times[pg]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "shared-name-erasure-is-silent"
 label = "an erasure by a name two memos had does not say that a fact stayed"
 target = "recall/memory_lifecycle.py"
@@ -26812,49 +27606,83 @@ tests = [
 recorded = "2026-12-23"
 
 [[proof]]
+id = "shared-name-is-refused-for-a-memo-the-policy-denies"
+label = "a file name two gone memos had is refused, which tells a caller the policy denies one that it exists"
+target = "recall/fact_retraction.py"
+symbol = "sole_recorded_sources"
+find = "        name: next(iter(sources)) for name, sources in reader.sources_once_named(asked).items()\n        if len(sources | forgotten.get(name, set())) == 1\n"
+replace = "        name: max(sources) for name, sources in reader.sources_once_named(asked).items()\n"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_the_policy_hides_a_memo_that_had_it[lite-name-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_the_policy_hides_a_memo_that_had_it[lite-name-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_the_policy_hides_a_memo_that_had_it[pg-name-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_the_policy_hides_a_memo_that_had_it[pg-name-recall_withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "shared-name-note-denies-a-completed-erasure"
 label = "the shared name note says that no fact was erased when a repeat completes an erasure"
 target = "recall/memory_lifecycle.py"
 symbol = "_shared_names_note"
-find = "left in place a fact of a memo no longer indexed under it"
-replace = "erased no fact of a memo no longer indexed"
+find = "left in place a fact or saved evidence of a memo that had the file name"
+replace = "erased no fact or saved evidence of a memo that had the file name"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_that_completes_an_erasure_says_what_it_left[lite-forget]",
     "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_that_completes_an_erasure_says_what_it_left[lite-withdraw]",
     "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_that_completes_an_erasure_says_what_it_left[pg-forget]",
     "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_that_completes_an_erasure_says_what_it_left[pg-withdraw]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "shared-name-note-dropped-for-a-kept-card"
+label = "a finished redaction drops the note for a name whose memo keeps another card"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.redact"
+find = "        for name in self.shared_names.keys() - self.names_left(self.decided | left).keys():\n            del self.shared_names[name]\n"
+replace = "        self.shared_names.clear()\n"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_memo_keeps_another_card_is_still_reported[lite-forget-another-chunk]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_memo_keeps_another_card_is_still_reported[lite-forget-standing-fact]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_memo_keeps_another_card_is_still_reported[lite-withdraw-another-chunk]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_memo_keeps_another_card_is_still_reported[lite-withdraw-standing-fact]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_memo_keeps_another_card_is_still_reported[pg-forget-another-chunk]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_memo_keeps_another_card_is_still_reported[pg-forget-standing-fact]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_memo_keeps_another_card_is_still_reported[pg-withdraw-another-chunk]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_memo_keeps_another_card_is_still_reported[pg-withdraw-standing-fact]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "shared-name-note-for-a-name-not-asked"
 label = "a shared name the call did not ask for is reported"
 target = "recall/fact_retraction.py"
-symbol = "_pruned_and_decided"
-find = "if name in asked and chunk_id in pruned"
-replace = "if chunk_id in pruned"
+symbol = "_cited_memos"
+find = "names = _file_names(requested)"
+replace = "names = _file_names({*requested, *(name for name, _ in references)})"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_no_fact_behind_is_not_reported_as_shared[lite-forget]",
     "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_no_fact_behind_is_not_reported_as_shared[lite-withdraw]",
     "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_no_fact_behind_is_not_reported_as_shared[pg-forget]",
     "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_no_fact_behind_is_not_reported_as_shared[pg-withdraw]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "shared-name-note-for-an-erased-fact"
 label = "a name is reported as shared though the call erased the fact under it"
 target = "recall/fact_retraction.py"
-symbol = "_pruned_and_decided"
-find = " and chunk_id not in decided.get(pruned[chunk_id].source, ())"
-replace = ""
+symbol = "_names_that_left_a_fact"
+find = " and chunk not in decided}"
+replace = "}"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_no_fact_behind_is_not_reported_as_shared[lite-forget]",
     "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_no_fact_behind_is_not_reported_as_shared[lite-withdraw]",
     "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_no_fact_behind_is_not_reported_as_shared[pg-forget]",
     "tests/test_erasure_by_file_name.py::test_a_name_that_leaves_no_fact_behind_is_not_reported_as_shared[pg-withdraw]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "shared-name-note-ignores-a-denied-name"
@@ -26887,12 +27715,69 @@ tests = [
 recorded = "2026-12-23"
 
 [[proof]]
+id = "shared-name-note-misses-a-recorded-namesake"
+label = "a memo only a record gives the shared name does not count beside the one a card cites"
+target = "recall/fact_retraction.py"
+symbol = "_cited_memos"
+find = "for recorded in (reader.sources_forgotten_as(names), reader.sources_once_named(names)):"
+replace = "for recorded in (reader.sources_forgotten_as(names),):"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[lite-forget-recorded]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[lite-withdraw-recorded]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[pg-forget-recorded]",
+    "tests/test_erasure_by_file_name.py::test_the_name_a_card_cites_erases_no_nameless_memo_still_stored_or_beside_a_namesake[pg-withdraw-recorded]",
+    "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_nothing_cites_the_denied_memo[lite-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_nothing_cites_the_denied_memo[lite-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_nothing_cites_the_denied_memo[pg-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_nothing_cites_the_denied_memo[pg-recall_withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "shared-name-note-outlives-the-value"
+label = "a name is said to leave a fact in place though the call erased the last value under it"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.redact"
+find = "        for name in self.shared_names.keys() - self.names_left(self.decided | left).keys():\n            del self.shared_names[name]\n"
+replace = ""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[pg-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_last_value_this_call_erased_is_not_said_to_leave_one[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_last_value_this_call_erased_is_not_said_to_leave_one[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_last_value_this_call_erased_is_not_said_to_leave_one[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_last_value_this_call_erased_is_not_said_to_leave_one[pg-withdraw]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "shared-name-note-read-before-the-redaction"
+label = "the message lists the names that left a fact as they were before the redaction"
+target = "recall/memory_lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "shared_names=[name for name in shared_names if erasure is not None and name in erasure.shared_names],"
+replace = "shared_names=shared_names,"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_failed_redaction_reports_no_shared_name_and_its_repeat_none_either[pg-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_last_value_this_call_erased_is_not_said_to_leave_one[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_last_value_this_call_erased_is_not_said_to_leave_one[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_last_value_this_call_erased_is_not_said_to_leave_one[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_whose_last_value_this_call_erased_is_not_said_to_leave_one[pg-withdraw]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "shared-name-note-tells-of-a-denied-memo"
 label = "a shared name is reported to a caller the policy hides a memo from"
 target = "recall/memory_lifecycle.py"
 symbol = "_may_erase_each_by_path"
-find = "    if security_policy is None:\n"
-replace = "    if True:\n"
+find = "    if security_policy is None:\n        return True\n    assert"
+replace = "    if True:\n        return True\n    assert"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_the_policy_hides_a_memo_that_had_it[lite-name-recall_forget]",
     "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_the_policy_hides_a_memo_that_had_it[lite-name-recall_withdraw]",
@@ -26906,8 +27791,16 @@ tests = [
     "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_the_policy_hides_a_memo_that_had_it[pg-folder-recall_withdraw]",
     "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_the_policy_hides_a_memo_that_had_it[pg-name-in-an-allowed-folder-recall_forget]",
     "tests/test_erasure_by_file_name.py::test_a_shared_name_is_answered_like_an_unknown_one_when_the_policy_hides_a_memo_that_had_it[pg-name-in-an-allowed-folder-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_is_answered_like_an_unknown_one_when_the_policy_denies_the_memo[lite-card-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_is_answered_like_an_unknown_one_when_the_policy_denies_the_memo[lite-card-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_is_answered_like_an_unknown_one_when_the_policy_denies_the_memo[lite-record-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_is_answered_like_an_unknown_one_when_the_policy_denies_the_memo[lite-record-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_is_answered_like_an_unknown_one_when_the_policy_denies_the_memo[pg-card-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_is_answered_like_an_unknown_one_when_the_policy_denies_the_memo[pg-card-recall_withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_is_answered_like_an_unknown_one_when_the_policy_denies_the_memo[pg-record-recall_forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_of_a_stored_memo_is_answered_like_an_unknown_one_when_the_policy_denies_the_memo[pg-record-recall_withdraw]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "shared-pool-idle-session-timeout"
@@ -26955,14 +27848,19 @@ tests = [
 recorded = "2026-12-19"
 
 [[proof]]
-id = "shortened-memo-forgotten-again-by-name"
-label = "a forget never decides a chunk whose latest record is a prune"
+id = "shortened-memo-keeps-a-lost-chunk-fact"
+label = "erasing a stored memo by its name leaves the fact of text it had lost"
 target = "recall/fact_retraction.py"
-symbol = "_pruned_and_decided"
-find = "        if record is not None and names_it(name, record):\n"
-replace = "        if record is not None and False:\n"
-tests = ["tests/test_fact_retraction_shortened_memo.py::test_control_a_memo_forgotten_then_written_again_and_shortened_is_forgotten_again"]
-recorded = "2026-12-22"
+symbol = "prepare_fact_erasure"
+find = "decided_sources = gone_sources.union(named, by_name)"
+replace = "decided_sources = {*named, *by_name}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_former_name_only_a_card_holds_keeps_the_fact_of_a_shortened_memo[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_only_a_card_holds_keeps_the_fact_of_a_shortened_memo[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_only_a_card_holds_keeps_the_fact_of_a_shortened_memo[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_former_name_only_a_card_holds_keeps_the_fact_of_a_shortened_memo[pg-withdraw]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "shortened-memo-lock-covers-the-replacement"
@@ -27564,13 +28462,13 @@ id = "stated-fact-return-restates-for-an-unrelated-withdrawal"
 label = "a withdrawal of no statement records the stated facts when the ledger holds any earlier withdrawal"
 target = "recall/fact_retraction.py"
 symbol = "_PreparedErasure.withdrew"
-find = "            and any(\n                card.source in self.touched_names or card.chunk_id in self.erased_chunks\n                for card in event.evidence_cards\n            )\n"
+find = "            and any(self.touched(card) for card in event.evidence_cards)\n"
 replace = "            and True\n"
 tests = [
     "tests/test_stated_facts_return_cca.py::test_only_a_withdrawal_that_withdrew_a_statement_records_the_stated_facts[lite]",
     "tests/test_stated_facts_return_cca.py::test_only_a_withdrawal_that_withdrew_a_statement_records_the_stated_facts[postgres]",
 ]
-recorded = "2026-12-18"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "stated-fact-return-restates-for-names-never-withdrawn"
@@ -27607,12 +28505,12 @@ id = "stated-fact-return-withdrew-reads-presence"
 label = "whether a withdrawal freed a value reads chunk presence, whose failure makes the answer raise"
 target = "recall/fact_retraction.py"
 symbol = "_PreparedErasure.withdrew"
-find = "            and any(\n                card.source in self.touched_names or card.chunk_id in self.erased_chunks\n                for card in event.evidence_cards\n            )\n"
-replace = "            and any(self.touched(card) for card in event.evidence_cards)\n"
+find = "            and any(self.touched(card) for card in event.evidence_cards)\n"
+replace = "            and any(self.touched(card) and self.gone(card) for card in event.evidence_cards)\n"
 tests = [
     "tests/test_stated_facts_return_cca.py::test_a_withdrawal_whose_presence_read_failed_still_says_it_freed_a_value",
 ]
-recorded = "2026-12-18"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "stated-hash-lookup-generation-unfiltered"
@@ -27836,21 +28734,6 @@ tests = [
     "tests/test_store_query_latency.py::test_store_query_legs_matches_the_actual_timer_labels",
 ]
 recorded = "2026-12-07"
-
-[[proof]]
-id = "stored-chunk-reads-as-gone"
-label = "a card of a chunk still stored reads as gone because no memo has its name"
-target = "recall/fact_retraction.py"
-symbol = "_PreparedErasure.kept_chunk"
-find = "return chunk_id in self.pruned or chunk_id not in self.erased_chunks and chunk_id in self.present()"
-replace = "return chunk_id in self.pruned"
-tests = [
-    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[lite-forget]",
-    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[lite-withdraw]",
-    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[pg-forget]",
-    "tests/test_erasure_by_file_name.py::test_a_name_two_memos_had_leaves_the_fact_of_the_one_served_under_another[pg-withdraw]",
-]
-recorded = "2026-12-25"
 
 [[proof]]
 id = "successor-expansion-keeps-the-scope"
@@ -29571,6 +30454,21 @@ expect = "did-not-raise"
 recorded = "2026-12-12"
 
 [[proof]]
+id = "unrecorded-cited-chunks-read-one-by-one"
+label = "an erasure reads one row per cited chunk that no record names"
+target = "recall/fact_retraction.py"
+symbol = "_cited_memos"
+find = "        stored.update((chunk_id, chunk.source) for chunk_id, chunk in target._chunks_by_ids(unrecorded).items())\n"
+replace = "        for asked in unrecorded:\n            stored.update((chunk_id, chunk.source) for chunk_id, chunk in target._chunks_by_ids([asked]).items())\n"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_reads_of_an_erasure_do_not_grow_with_the_cited_chunks_no_record_names[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_the_reads_of_an_erasure_do_not_grow_with_the_cited_chunks_no_record_names[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_the_reads_of_an_erasure_do_not_grow_with_the_cited_chunks_no_record_names[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_the_reads_of_an_erasure_do_not_grow_with_the_cited_chunks_no_record_names[pg-withdraw]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "untrusted-evidence-cards-are-accepted"
 label = "untrusted evidence cards are accepted"
 target = "recall/provenance_controller.py"
@@ -31204,53 +32102,85 @@ tests = [
 recorded = "2026-12-25"
 
 [[proof]]
+id = "withdrawal-by-a-record-name-deletes-a-stored-memo"
+label = "a supersession record gives its name to a memo stored again under another"
+target = "recall/memory_lifecycle.py"
+symbol = "resolve_erasure_sources"
+find = "gone = declared - stored"
+replace = "gone = declared"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_supersession_record_does_not_lend_its_name_to_a_memo_stored_under_another[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_supersession_record_does_not_lend_its_name_to_a_memo_stored_under_another[pg]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "withdrawal-by-an-earlier-name-keeps-the-supersession"
+label = "a withdrawal finds a gone memo by the last name of its supersession record only"
+target = "recall/memory_lifecycle.py"
+symbol = "resolve_erasure_sources"
+find = "gone.isdisjoint(memos)"
+replace = "gone.isdisjoint(recorded.get(name, ()))"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_gone_memo_is_withdrawn_whole_by_an_earlier_name[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_gone_memo_is_withdrawn_whole_by_an_earlier_name[pg]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[lite-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[lite-served]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[lite-renamed]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[pg-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[pg-served]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[pg-renamed]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "withdrawal-name-counts-namesakes-of-a-served-memo"
 label = "a pruned namesake makes the name of a served memo ambiguous"
 target = "recall/memory_lifecycle.py"
 symbol = "resolve_erasure_sources"
-find = "        unserved = [name for name in requested if name not in resolved]"
-replace = "        unserved = list(requested)"
+find = "            if not gone.isdisjoint(memos):"
+replace = "            if not gone.isdisjoint(memos) or name in resolved:"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_served_memo_is_withdrawn_by_its_name_beside_a_pruned_namesake[lite]",
     "tests/test_erasure_by_file_name.py::test_a_served_memo_is_withdrawn_by_its_name_beside_a_pruned_namesake[pg]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "withdrawal-name-joins-without-a-supersession-record"
 label = "a withdrawal finds a memo that left no supersession record"
 target = "recall/memory_lifecycle.py"
 symbol = "resolve_erasure_sources"
-find = "        shared = [name for name in unserved if name in resolved and name not in resolved[name]]\n"
-replace = "        shared = [name for name in unserved if name not in resolved.setdefault(name, [])]\n"
+find = "            if not gone.isdisjoint(memos):"
+replace = "            if not gone.isdisjoint(memos) or name not in resolved:"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_name_with_no_supersession_record_finds_nothing[lite]",
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_name_with_no_supersession_record_finds_nothing[pg]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "withdrawal-name-misses-supersession-records"
 label = "a withdrawal of a memo with no rows does not read its supersession record"
 target = "recall/memory_lifecycle.py"
 symbol = "resolve_erasure_sources"
-find = "recorded(requested)"
-replace = "recorded([])"
+find = "recorded = _read_each(targets, (\"recorded_sources_for_identifiers\",), known)"
+replace = "recorded = _read_each(targets, (\"recorded_sources_for_identifiers\",), [])"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_sole_memo_is_withdrawn_by_its_name_again_after_a_cut_and_after_success[lite-served]",
     "tests/test_erasure_by_file_name.py::test_a_sole_memo_is_withdrawn_by_its_name_again_after_a_cut_and_after_success[lite-pruned]",
     "tests/test_erasure_by_file_name.py::test_a_sole_memo_is_withdrawn_by_its_name_again_after_a_cut_and_after_success[pg-served]",
     "tests/test_erasure_by_file_name.py::test_a_sole_memo_is_withdrawn_by_its_name_again_after_a_cut_and_after_success[pg-pruned]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "withdrawal-name-skips-plain-namesakes"
 label = "a withdrawal takes the one memo with a supersession record as the only one of its name"
 target = "recall/memory_lifecycle.py"
 symbol = "resolve_erasure_sources"
-find = "                if not shared or not callable(read):"
-replace = "                if shared or not callable(read):"
+find = ", *had.get(name, ())}"
+replace = "}"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_name_a_plain_pruned_memo_also_had_is_refused[lite]",
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_name_a_plain_pruned_memo_also_had_is_refused[pg]",
@@ -31261,21 +32191,27 @@ tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-withdraw-declares]",
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_a_served_memo_is_erased_by_path[lite-withdraw-declares]",
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_a_served_memo_is_erased_by_path[pg-withdraw-declares]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[lite-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[lite-served]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[lite-renamed]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[pg-pruned]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[pg-served]",
+    "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_an_earlier_name_another_memo_also_had_is_refused[pg-renamed]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "withdrawal-path-read-as-a-shared-name"
 label = "a memo's own path is refused when another memo carried it as its name"
 target = "recall/memory_lifecycle.py"
 symbol = "resolve_erasure_sources"
-find = " and name not in resolved[name]]"
-replace = "]"
+find = "            memos = {name} if name in memos else memos\n"
+replace = ""
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_path_another_memo_carried_as_its_name_still_withdraws_its_own_memo[lite]",
     "tests/test_erasure_by_file_name.py::test_a_path_another_memo_carried_as_its_name_still_withdraws_its_own_memo[pg]",
 ]
-recorded = "2026-12-23"
+recorded = "2026-12-25"
 
 [[proof]]
 id = "withdrawal-that-deleted-rows-warns-of-its-facts"

@@ -647,17 +647,6 @@ class LiteStore(
         )
         return latest_chunk_records(rows)
 
-    def forgotten_source_chunks(self, sources: Sequence[str]) -> set[str]:
-        """Recover the chunk ids recorded before these exact sources were forgotten."""
-        if not sources:
-            return set()
-        rows = self._metadata_values(
-            "SELECT payload FROM audit_events WHERE event_type = ? "
-            "AND source_uri IN (SELECT value FROM json_each(?))", (FORGET_SOURCE_CHUNKS, json.dumps(list(sources))),
-        )
-        return {chunk for (payload,) in rows for chunk in json.loads(payload).get("chunk_ids", ())
-                if isinstance(chunk, str)}
-
     def ensure_schema(self, script: str) -> None:
         """Run `IF NOT EXISTS` DDL for a table another `recall.lite` module owns (facts, receipts).
 

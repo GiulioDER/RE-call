@@ -89,7 +89,7 @@ class _Rows:
         return {source: {source} for source in sources}
 
     def _erasure_subject_rows(self, sources: list[str]) -> list[tuple[str, str, str]]:
-        return [(source, source, "digest") for source in sources]
+        return [(source, source, "digest") for source in sources if source in self.rows]
 
 
 class _Rescue:
@@ -212,7 +212,7 @@ def steps(monkeypatch: pytest.MonkeyPatch, log: list[tuple[Any, ...]]) -> Steps:
 
     def plan(
         store: Any, shadow: Any, requested: list[str], to_delete: list[str], withdraw: bool = False,
-        ledger: Any = None,
+        ledger: Any = None, may_use: Any = None,
     ) -> Any:
         log.append(("plan", tuple(requested), tuple(to_delete), withdraw))
         if isinstance(steps.plan, Exception):

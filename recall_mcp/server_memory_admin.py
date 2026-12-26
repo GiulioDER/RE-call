@@ -391,7 +391,11 @@ def _register_recall_withdraw(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         states stays current and can keep retiring that value; naming every memory that states it
         in one call takes them all back. A memory forgotten earlier can be withdrawn by its file name
         if no other memory had that name, otherwise by its full source path; a generation store decides
-        facts by memory name, which a full path does not separate. Scoped to the caller's tenant.
+        facts by memory name, which a full path does not separate. On every store the facts of a
+        memory already forgotten are decided by its memory name, so withdrawing any memory that had
+        that name, by its full source path too, can also withdraw them, under a source policy only
+        when a memory is recorded under that name and the caller may erase each one. Scoped to the
+        caller's tenant.
 
         Args:
             sources: one or more source values to withdraw, exactly as they appear in

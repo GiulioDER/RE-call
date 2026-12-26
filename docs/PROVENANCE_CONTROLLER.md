@@ -296,16 +296,25 @@ The erasure then follows these rules:
 
 - Every evidence card citing a forgotten memo, in `recall_evidence_cards` and inside every ledger
   event, becomes a marker keeping only its tenant, generation and memo name.
-- On a lite store and the legacy table a card is decided by the chunk it cites: a card citing a
+- On a lite store and the legacy table a card is decided by the memo its chunk belongs to, stored or
+  recorded, and by its name only when the store knows nothing of the chunk: a card citing a
   chunk the forget erased counts as forgotten even when another root still serves a memo under
   the same root-relative name, and the forget records the erased chunk ids first, so a re-run
-  after a failure completes the erasure. A generation store reads chunks one generation at a
-  time, so there a card is decided by its memo name, and a namesake under another root keeps it.
+  after a failure completes the erasure. The memo's full source path completes it. While the memo stays
+  gone, so does a file name recorded for it that no other memo has or had. One that another memo has or had
+  completes it only if it is the name the memo had when it was erased, and a card cited it or the call gave
+  it, or, for a memo already pruned then, a recorded name a card cited; under a source policy the caller must
+  also be allowed every memo recorded under it, as for a card a redaction left, below. A name only the card
+  holds does not complete it, except for some memos an older release removed. Under a source policy these rules
+  do not all hold for an erasure that RE-call 0.19.2 or older left unfinished: see the known limits in
+  [SECURITY_MODEL.md](SECURITY_MODEL.md#source-policy-operation-purposes). A generation store reads chunks one
+  generation at a time, so there a card is decided by its memo name, and a namesake under another root keeps it.
 - A memo deleted from disk and pruned by an index is not forgotten. On those same stores the index
   records the chunk ids lost under the memo's own absolute source, for a deleted memo and for a memo
   indexed again with fewer chunks, so a card citing one stays evidence until its own memo is
   forgotten. It records the memo's file names with them, as an erasure does. An index run from another
-  folder, which gives the memo another file name, records the name it loses. Rows another root held for the same project file are not recorded. On the legacy
+  folder, which gives the memo another file name, records the name it loses. Rows another root held for
+  the same project file are not recorded. On the legacy
   PostgreSQL table, with `RECALL_FACT_WRITE_DSN` set, an index that prunes a memo, makes one lose
   chunks or changes its recorded file name connects with that DSN, and stops with the rows kept if it
   is refused, cannot be reached or names another database.
@@ -313,28 +322,48 @@ The erasure then follows these rules:
   stored tool receipts naming that source. One a card cites is named by its root-relative name too,
   when no other memo is served under that name, was forgotten under it, or was pruned, erased or
   renamed while it had it, cited or not (owner decision 2026-11-07). Any of its recorded names will do,
-  not only the one the card cites. A name that two memos no longer
-  served carried erases the facts of neither: use the absolute source. The message says that a fact
-  was left in place, as it does when a served memo with that name is erased and the fact of one no longer
-  served stays, and when a repeat completes that erasure; a call whose fact step failed asks for a repeat
-  instead. Under a source
+  not only the one the card cites; a withdrawal by any of them also takes back what the memo superseded.
+  A name only cards hold decides no fact, except for some memos no longer indexed, mainly those an older
+  release removed.
+  A card a redaction left holds a name and no chunk, so a withdrawal by any memo that had the name can
+  take back its fact on every store. Under a source policy a file name does so only when a memo is recorded
+  under it and the caller may erase each one, by its path or, for a forgotten memo, by every name recorded for
+  it; [SECURITY_MODEL.md](SECURITY_MODEL.md#source-policy-operation-purposes) gives the check, what it
+  leaves out of reach and its known limits. On a generation store a source policy does not separate memos that
+  had the same name: allow the `erasure` purpose only to callers who may erase all of them.
+  On a lite store and the legacy table, a name that two memos no longer
+  served carried erases the facts of neither: use the absolute source. On a generation store, once no stored
+  memo has the name, it erases the facts of every memo that had it, with no note, and an absolute source does
+  not separate them. On the other two stores, whenever a name the call gives is
+  or was a memo's, by the records or by a card, and a fact or saved evidence citing that memo stays, the
+  message says so and asks for the full source path, whichever name the card cites. That includes a name an
+  index took from a memo still stored, and a name whose served memo the call erases while another
+  memo that had it keeps a fact or saved evidence. A call whose fact step failed asks for a repeat instead. Under a source
   policy that may deny the caller one of the memos that had the name, the message is the one for an
-  unknown name, since the note would tell that the memo exists. A withdrawal refuses such a
-  name when either memo declared `supersedes:`. It says the name is ambiguous and lists both sources,
+  unknown name, since the note would tell that the memo exists. On every store, a
+  withdrawal refuses a name that several memos have or had when one that declared `supersedes:` is no longer
+  served. It says the name is ambiguous and lists both sources,
   under a source policy only to a caller who may erase each by its path; any other caller is told only
   that the name is not authorized (see [SECURITY_MODEL.md](SECURITY_MODEL.md)). A withdrawal that failed
-  after the deletion can be refused by that name when it is repeated: use the absolute source. A name a served
-  memo carries stands for that memo, whose facts are erased; a withdrawal still refuses it when a memo
-  no longer served that declared `supersedes:` also had it. A name a served memo had before an index
-  renamed it erases that memo, when no other memo had the name; when another did, it erases neither, and
-  a card of a chunk still stored stays evidence. A memo pruned or erased by a release that
-  did not record file names counts only when a card cites it or a forget recorded that name.
+  after the deletion can be refused by that name when it is repeated: use the absolute source. Any other
+  name that one served memo alone carries stands for that memo, whose facts are erased. On a generation store that refusal
+  sees a memo no generation holds any more only by a name it was erased by, a name a fact cited when it was erased, or its
+  last name if it declared `supersedes:`. On the other two stores, a name a stored memo had before an index
+  renamed it erases neither that memo nor its facts, whether or not another memo had the name: use the
+  absolute source. A memo pruned or erased by a release that
+  did not record file names counts only when a card cites it or a forget recorded that name; so does one
+  such a release indexed again under another name, stored or not. A memo pruned before 0.15.0 left no record
+  at all, so the name its fact cites erases that fact even when another memo had the name.
 - A withdrawal of a memo whose rows are gone, with no record of its chunks, cannot find a fact that
   cites it under a name the call did not use. Its message names each such memo as the caller did,
   whatever other memos the call withdrew. On a generation store, which keeps no such records, it does not.
 - A fact value is erased when every card on every event holding it (asserted, DUPLICATE, rejected,
   abstained, and a `superseded` event written by an older SQLite ledger) cites a forgotten memo:
   its payload becomes `{fact_id, redacted, redaction_id}`. A value another surviving memo states stays.
+- On a lite store and the legacy table, another memo's erasure whose fact step failed can leave cards of the
+  same fact. A forget or withdrawal that takes that fact back also erases those of them whose chunk supports
+  no statement that still stands. The others stay: repeat that memo's own erasure. A generation store
+  records no chunks, so there each card is decided by its memo name.
 - When a forget erases a fact that supersedes another, its marker keeps the fact's `valid_from`
   and `valid_until`, each only when the fact had a value for it (migration 0043, owner decision
   2026-12-18). The window bounds what the fact, as a successor, hides: an erased successor still

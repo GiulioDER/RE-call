@@ -78,10 +78,10 @@ Cross package edges: 426
 | 22 | `recall.index` |
 | 22 | `recall.lite.store` |
 | 22 | `recall_mcp.indexing` |
+| 21 | `recall.fact_retraction` |
 | 21 | `recall.rewrite` |
 | 21 | `recall_mcp.server_ingest` |
 | 20 | `recall.doctor` |
-| 20 | `recall.fact_retraction` |
 | 20 | `recall.generations` |
 | 19 | `recall.cli_commands.graph_cmd` |
 | 19 | `recall.cli_commands.search_cmd` |
@@ -792,7 +792,7 @@ They are observations, not automatic failures.
 | `recall.fact_probes` | 6 | 129 |
 | `recall.fact_projection` | 2 | 6 |
 | `recall.fact_redaction` | 15 | 141 |
-| `recall.fact_retraction` | 20 | 141 |
+| `recall.fact_retraction` | 21 | 141 |
 | `recall.federation` | 4 | 163 |
 | `recall.file_lock` | 0 | 0 |
 | `recall.fix` | 11 | 34 |

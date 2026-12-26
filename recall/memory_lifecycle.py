@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,7 +17,9 @@ from recall.cache import erase_cached_digests, text_digests
 from recall.confinement import anchored
 from recall.current_state import MAX_CURRENT_STATE_RECORDS, project_current_state
 from recall.errors import RecallError
-from recall.fact_retraction import FactErasure, fact_ledger_for, prepare_fact_erasure
+from recall.fact_retraction import (
+    FactErasure, fact_ledger_for, forgotten_under_allowed_names, prepare_fact_erasure, recorded_names,
+)
 from recall.lineage import canonical_sha256
 from recall.observability import get_logger
 from recall.provenance_controller import erasure_lock_for
@@ -183,6 +186,7 @@ def _forget_retractions(
     to_delete: list[str],
     withdraw: bool = False,
     ledger: Any | None = None,
+    may_use: Callable[[str], bool] = lambda _name: True,
 ) -> FactErasure | None:
     """Prepare, before any chunk is deleted, the retraction and redaction this forget owes the
     fact ledger (with `withdraw`, a withdrawal in place of the retraction).
@@ -200,7 +204,7 @@ def _forget_retractions(
     redactor = fact_redactor_for(store, runtime_environment())
     return prepare_fact_erasure(
         ledger, store, shadow_store, named=requested, erased=to_delete, redactor=redactor,
-        withdraw=withdraw,
+        withdraw=withdraw, may_use=may_use,
     )
 
 
@@ -375,7 +379,9 @@ def withdraw_memory(
     head of a line makes its predecessor current, withdrawing the middle splices the chain, and a
     memo forgotten or pruned earlier can be withdrawn by its file name if no other memo had that name,
     otherwise by its full source path; a generation store decides facts by memo name, which a full path
-    does not separate.
+    does not separate. On every store the facts of a memo already forgotten are decided by its memo
+    name, so withdrawing any memo that had that name, by its full source path too, can also withdraw
+    them, under a source policy only when a memo is recorded under that name and the caller may erase each.
 
     `erase_memo_requests=False` is for an assistant memo withdrawn by its id
     (`recall_mcp.assistant.AssistantMemos.withdraw`), as `forget_memory`'s is for one forgotten.
@@ -518,16 +524,8 @@ def _denied_by_a_recorded_name(
     here: it refuses a path no rule allows (`denied_erasure_requests`), never a file name."""
     targets = [target for target in (store, shadow_store) if target is not None]
     held = {row[0] for target in targets if sources for row in target._erasure_subject_rows(sources)}
-    gone = [source for source in sources if source not in held]
-    if not gone:
-        return []
-    names: dict[str, set[str]] = {}
-    for target in targets:
-        for known in (target.erasure_subjects(gone, recorded=True), target.names_once_recorded(gone)):
-            for source, found in known.items():
-                names.setdefault(source, set()).update(found)
     return [
-        source for source, known_as in names.items()
+        source for source, known_as in recorded_names(targets, [name for name in sources if name not in held]).items()
         if any(not security_policy.decide(name, security_context).allowed for name in known_as - {source})
     ]
 
@@ -737,6 +735,16 @@ def _erase_compiled_graph(store: PgVectorStore, sources: list[str]) -> tuple[int
     return removed, [*unreached, *unread]
 
 
+def _read_each(targets: Sequence[PgVectorStore | None], readers: tuple[str, ...], names: list[str]) -> dict[str, set[str]]:
+    """`{name: {source, ...}}`: what every one of `readers` that a store of `targets` has answers `names`."""
+    found: dict[str, set[str]] = {}
+    for target in targets:
+        for read in (getattr(target, reader, None) for reader in readers):
+            for name, sources in read(names).items() if callable(read) else ():
+                found.setdefault(name, set()).update(sources)
+    return found
+
+
 def resolve_erasure_sources(
     store: PgVectorStore,
     requested: list[str],
@@ -749,12 +757,10 @@ def resolve_erasure_sources(
 
     The one resolution `recall forget` previews and `forget_memory` and `withdraw_memory` erase by:
     a name matches a row's `source` or its root-relative `file`, which is what a search hit shows.
-    A withdrawal also finds a memo with no rows by its supersession record, and then every other
-    memo recorded under that name, so that `refuse_ambiguous_names` sees them all. A file name no
-    stored memo has finds the memo stored under another one, when the records say it alone had it.
+    A withdrawal also finds a memo with no rows that left a supersession record, by any name recorded
+    for it, and then every other memo recorded under that name, so that `refuse_ambiguous_names` sees
+    them all. A name recorded only for a memo that still has rows under another finds nothing.
     """
-    from recall.fact_retraction import chunk_targets, sole_recorded_sources
-
     resolved = store.sources_for_identifiers(requested)
     if shadow_store is not None:
         shadow_resolved = shadow_store.sources_for_identifiers(requested)
@@ -763,30 +769,21 @@ def resolve_erasure_sources(
             bucket.extend(value for value in values if value not in bucket)
     if withdraw:
         # A memo forgotten or pruned earlier has no rows left, only the record that keeps what it
-        # retired retired; withdrawing it by the name it had is how that is undone.
-        unserved = [name for name in requested if name not in resolved]
-        for target in (store, shadow_store):
-            recorded = getattr(target, "recorded_sources_for_identifiers", None)
-            if target is None or not callable(recorded):
-                continue
-            for identifier, values in recorded(requested).items():
-                bucket = resolved.setdefault(identifier, [])
-                bucket.extend(value for value in values if value not in bucket)
-        # Only a memo that declared `supersedes:` left such a record, so alone it makes a name another
-        # memo also had look unique. A name that is itself the memo's source names no other memo.
-        shared = [name for name in unserved if name in resolved and name not in resolved[name]]
-        for target in (store, shadow_store):
-            for reader in ("sources_once_named", "sources_forgotten_as"):
-                read = getattr(target, reader, None)
-                if not shared or not callable(read):
-                    continue
-                for identifier, sources in read(shared).items():
-                    resolved[identifier].extend(sorted(sources - set(resolved[identifier])))
-    targets = chunk_targets(store, shadow_store)
-    sole = sole_recorded_sources(targets, [name for name in requested if name not in resolved])
-    renamed = sorted(set(sole.values()))
-    stored = {source for target in targets if renamed for source in target.chunk_ids_for_sources(renamed)}
-    resolved.update({name: [source] for name, source in sole.items() if source in stored})
+        # retired retired; withdrawing it by a name it had is how that is undone.
+        targets = [target for target in (store, shadow_store) if target is not None]
+        had = _read_each(targets, ("sources_once_named", "sources_forgotten_as"), requested)
+        known = sorted({*requested, *(source for sources in had.values() for source in sources)})
+        recorded = _read_each(targets, ("recorded_sources_for_identifiers",), known)
+        declared = {source for sources in recorded.values() for source in sources}
+        # Rows, not `sources_for_identifiers`: that also finds a forgotten memo a manifest still lists.
+        stored = {row[0] for target in targets if declared for row in target._erasure_subject_rows(sorted(declared))}
+        gone = declared - stored
+        for name in requested:
+            memos = {*resolved.get(name, ()), *recorded.get(name, ()), *had.get(name, ())}
+            # A name that is itself the memo's source names no other memo.
+            memos = {name} if name in memos else memos
+            if not gone.isdisjoint(memos):
+                resolved[name] = sorted(memos)
     return resolved
 
 
@@ -883,15 +880,31 @@ def _erasure_targets(
 
 
 def _prepared_fact_erasure(
-    store: PgVectorStore,
-    shadow_store: PgVectorStore | None,
-    targets: _ErasureTargets,
-    withdraw: bool,
-    ledger: Any | None,
+    store: PgVectorStore, shadow_store: PgVectorStore | None, targets: _ErasureTargets,
+    withdraw: bool, ledger: Any | None,
+    security_policy: SourceSecurityPolicy | None, security_context: AccessContext | None,
 ) -> FactErasure | None:
-    """`_forget_retractions` for `targets`, which raises, before any chunk is deleted, when it fails."""
+    """`_forget_retractions` for `targets`, which raises, before any chunk is deleted, when it fails.
+
+    Under a policy a file name reaches what an earlier erasure left, a redacted card or an unfinished
+    fact step, only when a record gives a memo that name and the caller could erase each such memo by its
+    full path or by every name known of it (`forgotten_under_allowed_names`)."""
+
+    @cache
+    def may_use(name: str) -> bool:
+        if security_policy is None:
+            return True
+        assert security_context is not None
+        decide = partial(security_policy.decide, context=security_context)
+        had = sorted(_read_each([store, shadow_store], ("sources_once_named", "sources_forgotten_as"), [name]).get(name, ()))
+        by_path = partial(_may_erase_each_by_path, store, shadow_store,
+                          security_policy=security_policy, security_context=security_context, withdraw=withdraw)
+        if anchored(name) or "://" in name:
+            return by_path(had)
+        return bool(had) and all(by_path([s]) or forgotten_under_allowed_names(store, shadow_store, s, decide) for s in had)
+
     try:
-        return _forget_retractions(store, shadow_store, targets.requested, targets.to_delete, withdraw, ledger)
+        return _forget_retractions(store, shadow_store, targets.requested, targets.to_delete, withdraw, ledger, may_use)
     except Exception:  # BROAD-CATCH: error-translation
         _log.exception(
             "fact retraction plan failed before chunk deletion for tenant %r",
@@ -911,11 +924,11 @@ def _reportable_shared_names(
     *,
     withdraw: bool,
 ) -> list[str]:
-    """The names of `FactErasure.shared_names` this caller may be told were shared.
+    """The names of `FactErasure.shared_names` this caller may be told left a fact or saved evidence in place.
 
-    That a name was shared says another memo had it, so under a policy it is said only when the
-    policy would let the caller erase every one of those memos by its full source path. Any other
-    name is answered like one no memo had.
+    That says a memo had the name, so under a policy it is said only when the policy would let the
+    caller erase every memo that had it by its full source path. Any other name is answered like one
+    no memo had.
     """
     return [
         name for name in sorted(shared_names)
@@ -1194,7 +1207,7 @@ def _forget_memory_unlocked(
     targets = _erasure_targets(
         store, sources, shadow_store, security_policy, security_context, withdraw=withdraw, verb=verb
     )
-    erasure = _prepared_fact_erasure(store, shadow_store, targets, withdraw, ledger)
+    erasure = _prepared_fact_erasure(store, shadow_store, targets, withdraw, ledger, security_policy, security_context)
     if erasures is not None and erasure is not None:
         erasures.append(erasure)
     shared_names = _reportable_shared_names(
@@ -1247,7 +1260,7 @@ def _forget_memory_unlocked(
         compiled_graph_removed=compiled_graph_removed,
         compiled_graph_unreached=compiled_graph_unreached,
         memo_requests_erased=memo_requests_erased,
-        shared_names=shared_names,
+        shared_names=[name for name in shared_names if erasure is not None and name in erasure.shared_names],
         untraced_names=untraced_names,
     )
     return ForgetResult(
@@ -1312,15 +1325,15 @@ def _untraced_facts_note(outcome: _ErasureOutcome) -> str:
 
 
 def _shared_names_note(outcome: _ErasureOutcome, withdraw: bool) -> str:
-    """The note for names that left a fact in place because more than one memo had them. None when the
-    fact step failed: its warning asks for a repeat, which says it."""
+    """The note for the file names that left a fact or saved evidence in place (`FactErasure.shared_names`).
+    None when the fact step failed: its warning asks for a repeat, which says it."""
     if not outcome.shared_names or min(outcome.facts_retracted, outcome.facts_redacted) < 0:
         return ""
     call = "withdraw" if withdraw else "forget"
     return (
-        f" NOTE: under a name that more than one memo had ({', '.join(map(repr, outcome.shared_names))}), "
-        f"this {call} left in place a fact of a memo no longer indexed under it; to {call} that memo, "
-        "repeat with its full source path."
+        f" NOTE: this {call} left in place a fact or saved evidence of a memo that had the file name "
+        f"{' or '.join(map(repr, outcome.shared_names))}, which is not enough to erase it; "
+        f"to {call} that memo, repeat with its full source path."
     )
 
 

@@ -451,7 +451,8 @@ def test_a_withdrawal_whose_presence_read_failed_still_says_it_freed_a_value() -
     prepared = _PreparedErasure(
         ledger=None, events=(asserted, withdrawn), store=None, shadow_store=None, redactor=None,  # type: ignore[arg-type]  # arg-type: the events are doubles with a fact event's fields
         withdraw=True, names=[], known=set(), touched_names={"/root/memory/change.md"},
-        erased_chunks={"chunk-1"}, pruned={}, forgotten=set(), targets=[], present=_settled(unreadable),
+        redacted_names=set(), latest={}, memo_of={"chunk-1": "/root/memory/change.md"}, decided={"chunk-1"}, forgotten=set(), targets=[], present=_settled(unreadable),
+        names_left=lambda _chunks: {},
     )
     failure: Exception | None = None
     answer: bool | None = None
