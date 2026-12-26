@@ -17,8 +17,9 @@ Pre-1.0, only the current `0.x` line gets fixes. There is no LTS branch.
 ## Source policy operation purposes
 
 Rules may restrict `retrieval`, `indexing`, `erasure`, or `compile` independently through their
-`purposes` array; `compile` admits a source to the compiled graph's hosted model (see "The compiled
-graph provider is a second egress boundary" below). The policy is enforced by legacy and generation CLI paths as well as MCP search, related,
+`purposes` array; `erasure` does not cover the rows an index run removes for files gone from disk
+(see "Deletion is exposed" below); `compile` admits a source to the compiled graph's hosted model
+(see "The compiled graph provider is a second egress boundary" below). The policy is enforced by legacy and generation CLI paths as well as MCP search, related,
 reasoning, inventory, indexing, ingest, and forget operations. Enterprise operators must set the
 policy before serving; malformed booleans and non string arrays are refused at load time.
 
@@ -51,7 +52,9 @@ permission. `secret` hides credential assignments (`API_KEY=...`, `passwd=...`, 
 the credential of an `Authorization` header of any scheme, and the userinfo of a URI; `phone`
 keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated
-principal and tenant. `recall.security_policy.SourceSecurityPolicy` is also available to library
+principal and tenant. `recall_agent.RecallAgentMemory` and the command line bind it to the operator
+the environment names (`RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, `RECALL_EGRESS_ALLOWED`).
+`recall.security_policy.SourceSecurityPolicy` is also available to library
 callers and to local indexing.
 
 Enterprise control plane startup refuses to proceed without this policy. The implementation is
@@ -291,13 +294,27 @@ OpenRouter (`OPENROUTER_API_KEY`), which routes it to the judge model with no pr
 setting is process wide, for every tenant the process serves. Off by default. Without a source
 policy, the setting itself is the permission. With one, passages are sent only for a caller allowed
 egress: the `egress_allowed` claim over MCP, which stdio callers lack, or `RECALL_EGRESS_ALLOWED=1`
-for the CLI commands. Any other caller is answered on the calibrated threshold alone, in `gate` mode
-too, and the reply reports `query_support` as `not_checked`. While `RECALL_SOURCE_POLICY_FILE`
-is set, a caller that does not pass the loaded policy to the search (a library caller, for example)
-is never judged either, whatever `RECALL_EGRESS_ALLOWED` says.
+for the CLI commands and `RecallAgentMemory`. Any other caller is answered on the calibrated
+threshold alone, in `gate` mode too, and the reply reports `query_support` as `not_checked`. While
+`RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded policy to the search (a
+library caller, for example) is never judged either, whatever `RECALL_EGRESS_ALLOWED` says.
+
+The opt-in models of `recall_reasoning_query` follow the same rule. The answer provider
+(`RECALL_REASONING_ANSWER_ENABLED=1`) and evidence proof (`RECALL_REASONING_PROOF_ENABLED=1`) send
+the query and retrieved passages to the configured endpoint; the rule also covers the query
+expansion provider (`RECALL_REASONING_EXPANSION=1`). With a source policy, a caller not allowed
+egress reaches only a model whose base URL is `localhost` or a loopback address; any other address,
+a private network one included, counts as leaving the host. So does a model name that Ollama runs on
+its cloud (tag `cloud`, or a tag ending in `-cloud`), even at a loopback address. RE-call recognises
+such a model by that name only: one stored under another name is not detected, and the operator must
+treat it as hosted. While `RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded
+policy also reaches only a model on this host. A model on this host is reached directly, without the
+proxy variables of the environment. RE-call cannot see where a local proxy or tunnel forwards to.
+When the model is withheld, the answer and the proof report `egress_not_allowed`, and expansion
+makes no model call. `recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
 
 The hosted text re-ranker (`RECALL_RERANK=1` with `RECALL_RERANK_MODEL=voyage` or `voyage:<model>`)
-is a fourth. It sends the query and the full text of every candidate of a search, more passages than
+is another. It sends the query and the full text of every candidate of a search, more passages than
 the response returns, to Voyage (`VOYAGE_API_KEY`). It is process wide and off by default. The rule is
 the judge's: without a source policy the setting is the permission; with one, only a caller allowed
 egress is sent, and the candidates are only those that caller may read. Any other search, including
@@ -572,9 +589,15 @@ choke point that authorises a call, so a tool cannot be metered-by-omission:
 
 The byte budget is the one that bounds **cost**: request count prices a 20 MB index and a
 200-byte one identically, so a caller staying under the per-request cap could previously call it
-in a loop. Bytes are charged pre-flight against the set about to be embedded, so a refusal has
-spent nothing. Budgets are keyed by **tenant**, not by principal — two tokens on one tenant are
-one bill, and letting a tenant mint another token to double its quota would make it advisory.
+in a loop. Bytes are charged pre-flight against the set about to be embedded, so a call refused by
+this budget has embedded nothing and is not charged. `recall_index` and `recall_ingest` charge them
+once the call holds the lock that serialises writes to that memory, so a call refused because another
+run holds it is not charged. A call over the budget therefore waits for that lock before it is refused,
+and is refused as busy if the other run does not finish. A charge is not refunded: an upload to the
+generation route that the source policy refuses, an upload whose `source_namespace` files cannot be
+published, and a run that fails while indexing all stay charged. Budgets are keyed by **tenant**, not
+by principal — two tokens on one tenant are one bill, and letting a tenant mint another token to
+double its quota would make it advisory.
 
 Set any of these to `off` to disable it. A malformed or non-positive value falls back to the
 default rather than being read as "unlimited": `0` means "no limit" to one reader and "nothing
@@ -605,10 +628,35 @@ dry-run by default — pass `--yes` to actually delete) and into the `recall_for
 tenant-scoped like every other write path. That closes the original gap — there is a supported
 way to make the system forget an indexed memory.
 
-Erasure has a second, automatic path: re-indexing removes rows for files that are **gone from
-disk**, so deleting a memo and re-syncing erases it without a separate `forget` call. The same
-mechanism handles the per-chunk case — a source's rows are replaced wholesale on re-index, so
-editing a paragraph out of a file and re-indexing removes exactly that chunk. Deleting a single
+Indexed rows have a second, automatic way out: re-indexing removes rows for files that are **gone
+from disk**, so a deleted memo stops being served without a separate `forget` call. This is not a
+forget. Values that applied facts took from the memo, evidence cards that cite it, cached vectors of
+its text and other data derived from it can remain. Once no served memo supports such a value,
+`recall_current_facts` stops listing it, but `recall provenance current`, which reads the fact
+ledger alone, still lists it.
+
+To erase those too, run `recall forget <source> --yes` while the memo's rows are still indexed,
+because `forget` finds the cached vectors through the rows. The order depends on the store:
+
+* On a Lite store, forget the memo first, then delete the file. A forgotten file stays out of later
+  folder refreshes, while an automatic refresh could remove the rows before the forget runs.
+* On PostgreSQL, delete the file first, then forget the memo before the next index run. An index run
+  between a forget and the deletion would index the file again.
+
+After an index run has removed the rows, `forget` still erases the fact values and the cards, but not
+the cached vectors. Give the memo's absolute source. Under a source policy whose rules name relative
+paths that name is refused: give the path the rules match, relative to the indexed folder. A value
+that another remaining memo also states is kept.
+
+An index run does not check the `erasure` purpose for these rows. When a folder is indexed, and
+within the guard described below, it removes the rows of files gone from disk under that folder,
+even when the policy does not grant the caller `erasure` or denies them that source. A denied file
+that is still on disk can make the policy refuse the run before anything is removed. The purpose
+governs `forget` and `withdraw`. An index run does not delete the file: whoever can delete files
+under that folder decides what the next run removes.
+
+The same mechanism handles the per-chunk case — a source's rows are replaced wholesale on re-index,
+so editing a paragraph out of a file and re-indexing removes exactly that chunk. Deleting a single
 chunk while leaving the file untouched is still not possible, and is not planned: the file is the
 record, and an index that disagreed with it would be the more dangerous state.
 

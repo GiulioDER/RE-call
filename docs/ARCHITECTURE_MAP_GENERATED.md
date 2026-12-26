@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 592
-Cross package edges: 426
+Cross package edges: 433
 
 ## Highest fan in modules
 
@@ -70,6 +70,7 @@ Cross package edges: 426
 | 25 | `recall_mcp.server_search` |
 | 23 | `recall.application.provenance` |
 | 23 | `recall.application.reasoning_engine` |
+| 23 | `recall_mcp.server_ingest` |
 | 23 | `recall_mcp.settings` |
 | 22 | `recall` |
 | 22 | `recall.application.trusted_retrieval` |
@@ -79,7 +80,6 @@ Cross package edges: 426
 | 22 | `recall.lite.store` |
 | 22 | `recall_mcp.indexing` |
 | 21 | `recall.rewrite` |
-| 21 | `recall_mcp.server_ingest` |
 | 20 | `recall.doctor` |
 | 20 | `recall.generations` |
 | 19 | `recall.cli_commands.graph_cmd` |
@@ -121,6 +121,7 @@ They are observations, not automatic failures.
 | `recall_agent.memory` | `recall.memory_lifecycle` |
 | `recall_agent.memory` | `recall.model_factories` |
 | `recall_agent.memory` | `recall.observability` |
+| `recall_agent.memory` | `recall.security_policy` |
 | `recall_agent.memory` | `recall.store` |
 | `recall_agent.memory` | `recall.trust_policy` |
 | `recall_agent.memory` | `recall_mcp.indexing` |
@@ -319,6 +320,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server` | `recall.version` |
 | `recall_mcp.server_assistant` | `recall.lite` |
 | `recall_mcp.server_assistant` | `recall.lite.refresh` |
+| `recall_mcp.server_assistant` | `recall.memory_lifecycle` |
 | `recall_mcp.server_assistant` | `recall.observability` |
 | `recall_mcp.server_assistant` | `recall.store` |
 | `recall_mcp.server_auth` | `recall.observability` |
@@ -336,8 +338,11 @@ They are observations, not automatic failures.
 | `recall_mcp.server_caller_model` | `recall.sqlite_planning` |
 | `recall_mcp.server_caller_model` | `recall.store` |
 | `recall_mcp.server_caller_model` | `recall.trust_policy` |
+| `recall_mcp.server_common` | `recall.generation_types` |
 | `recall_mcp.server_common` | `recall.idempotency_receipts` |
+| `recall_mcp.server_common` | `recall.index_lock` |
 | `recall_mcp.server_common` | `recall.lineage` |
+| `recall_mcp.server_common` | `recall.lite` |
 | `recall_mcp.server_common` | `recall.observability` |
 | `recall_mcp.server_common` | `recall.security_policy` |
 | `recall_mcp.server_common` | `recall.store` |
@@ -350,7 +355,9 @@ They are observations, not automatic failures.
 | `recall_mcp.server_ingest` | `recall.desktop.uploads` |
 | `recall_mcp.server_ingest` | `recall.embeddings` |
 | `recall_mcp.server_ingest` | `recall.errors` |
+| `recall_mcp.server_ingest` | `recall.generation_types` |
 | `recall_mcp.server_ingest` | `recall.index` |
+| `recall_mcp.server_ingest` | `recall.index_lock` |
 | `recall_mcp.server_ingest` | `recall.lite` |
 | `recall_mcp.server_ingest` | `recall.model_factories` |
 | `recall_mcp.server_ingest` | `recall.observability` |
@@ -1050,7 +1057,7 @@ They are observations, not automatic failures.
 | `recall_agent` | 1 | 288 |
 | `recall_agent._descriptions` | 0 | 0 |
 | `recall_agent._sdk` | 2 | 287 |
-| `recall_agent.memory` | 13 | 287 |
+| `recall_agent.memory` | 14 | 287 |
 | `recall_agent.rendering` | 2 | 86 |
 | `recall_consistency` | 0 | 0 |
 | `recall_consistency.__main__` | 8 | 168 |
@@ -1109,13 +1116,13 @@ They are observations, not automatic failures.
 | `recall_mcp.related_api` | 8 | 150 |
 | `recall_mcp.rescue_builder` | 7 | 96 |
 | `recall_mcp.server` | 30 | 355 |
-| `recall_mcp.server_assistant` | 10 | 295 |
+| `recall_mcp.server_assistant` | 11 | 295 |
 | `recall_mcp.server_auth` | 5 | 205 |
 | `recall_mcp.server_calibration` | 6 | 307 |
 | `recall_mcp.server_caller_model` | 19 | 311 |
-| `recall_mcp.server_common` | 11 | 291 |
+| `recall_mcp.server_common` | 14 | 291 |
 | `recall_mcp.server_facts` | 7 | 294 |
-| `recall_mcp.server_ingest` | 21 | 326 |
+| `recall_mcp.server_ingest` | 23 | 326 |
 | `recall_mcp.server_lifespan` | 34 | 310 |
 | `recall_mcp.server_memory_admin` | 19 | 295 |
 | `recall_mcp.server_reasoning` | 28 | 327 |

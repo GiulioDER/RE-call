@@ -15,7 +15,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -32,7 +32,7 @@ from recall.reasoning import ReasoningResponse
 from recall.evidence import AnswerProfile, EvidenceBundle
 from recall.current_state import MAX_CURRENT_STATE_RECORDS
 from recall.observability import METRICS
-from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_provider
 from recall.lite import LiteStore
 from recall_mcp.assistant import REPORT_STALE_DESCRIPTION, REPORT_USE_DESCRIPTION, AssistantMemos
 from recall.store import PgVectorStore
@@ -391,7 +391,8 @@ def _register_current_state(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
 
 
 def _proof_response(
-    execute_reasoning: Callable[[str, str], ReasoningResponse], query: str, state: dict
+    execute_reasoning: Callable[[str, str], ReasoningResponse], query: str, state: dict,
+    access_context: AccessContext | None,
 ) -> dict[str, object]:
     """The retrieval only response to ``query`` with its evidence proof receipt attached."""
     initial_response = execute_reasoning("retrieval_only", query)
@@ -405,11 +406,11 @@ def _proof_response(
             raise ValueError("proof repair crossed a tenant or generation boundary")
         return repaired_response.trusted_evidence
 
-    proof = run_proof_obligations(
-        initial_response.trusted_evidence,
-        cast(ProofProvider | None, state.get("proof_provider")),
-        repair,
-    )
+    configured = cast(ProofProvider | None, state.get("proof_provider"))
+    provider = caller_provider(configured, state.get("source_security_policy"), access_context)
+    proof = run_proof_obligations(initial_response.trusted_evidence, provider, repair)
+    if configured is not None and proof.reason_code == "no_proof_provider":
+        proof = replace(proof, reason_code="egress_not_allowed")
     payload = initial_response.to_dict()
     payload["proof_obligations"] = _proof_payload(proof)
     return payload
@@ -510,7 +511,11 @@ def _register_reasoning_query(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             if mode == "evidence_proof":
                 return await _proof_to_thread(
                     lambda: json.dumps(
-                        _proof_response(execute_reasoning, query, state), indent=2, default=str
+                        _proof_response(
+                            execute_reasoning, query, state, _access_context(state, store)
+                        ),
+                        indent=2,
+                        default=str,
                     )
                 )
             return await _to_thread(

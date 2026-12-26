@@ -20,6 +20,7 @@ from recall.index_budget import DEFAULT_MAX_INDEX_FILES as DEFAULT_MAX_INDEX_FIL
 from recall.index_budget import budget_from_env, budget_refusal
 from recall.errors import RecallError
 from recall.index import Chunker, Indexer, IndexStats, ShadowIndexTarget, candidate_files, chunk_text
+from recall.index_lock import ConcurrentIndex, single_writer
 from recall.observability import get_logger
 from recall.runtime_route import RouteConfigurationError, resolve_runtime_route
 from recall.security_policy import AccessContext, SourceSecurityPolicy
@@ -108,9 +109,12 @@ def index_memory(
 
     On a lite store the whole run (read hashes, embed, write, prune, calibrate) holds the file's
     write lane, so two servers indexing one file take turns (`recall.lite.writer_lock`).
+
+    `on_measured` receives the file count and total bytes once the writer's lock is held and before
+    anything is written, so a caller that charges there never charges a run refused as busy.
     """
     from recall.backends import write_session
-    from recall.index_lock import single_writer
+    from recall.lite import LiteWriterBusy
 
     if source_namespace is not None:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", source_namespace):
@@ -121,15 +125,19 @@ def index_memory(
                 "use a reviewed source manifest instead"
             )
 
-    with write_session(store, lane_purpose):
-        guard = single_writer(store, env=env) if source_namespace is not None and not _is_lite(store) else nullcontext()
-        with guard:
-            return _index_memory_unlocked(
-                store, embedder, path, on_measured, shadow_store, shadow_embedder, control_plane, glob,
-                chunker, security_policy, security_context, env, candidate_files_fn,
-                lane_purpose=lane_purpose,
-                _publication_namespace=source_namespace,
-            )
+    try:
+        with write_session(store, lane_purpose):
+            guard = single_writer(store, env=env) if source_namespace is not None and not _is_lite(store) else nullcontext()
+            with guard:
+                return _index_memory_unlocked(
+                    store, embedder, path, on_measured, shadow_store, shadow_embedder, control_plane, glob,
+                    chunker, security_policy, security_context, env, candidate_files_fn,
+                    lane_purpose=lane_purpose,
+                    _publication_namespace=source_namespace,
+                )
+    except (ConcurrentIndex, LiteWriterBusy) as busy:
+        _log.warning("index of %r failed: %s", path, busy)
+        raise
 
 
 def _index_memory_unlocked(
@@ -171,23 +179,23 @@ def _index_memory_unlocked(
     if security_policy is not None:
         _refuse_denied_sources(files, key_root, target, security_policy, security_context)
 
-    if _publication_namespace is not None:
-        target, files = _publish_staged_upload(root, target, files, _publication_namespace)
-
-    if on_measured is not None:
-        on_measured(len(files), total_bytes)
-
-    stats = _run_indexer(
-        store, embedder, path, root, target, files, key_root, values,
-        shadow_store=shadow_store,
-        shadow_embedder=shadow_embedder,
-        control_plane=control_plane,
-        chunker=chunker,
-        security_policy=security_policy,
-        security_context=security_context,
-        lane_purpose=lane_purpose,
-        published=_publication_namespace is not None,
-    )
+    # `index_memory` already holds the lock of a namespaced upload, and it is not reentrant.
+    lock = single_writer(store, env=values) if _publication_namespace is None else nullcontext()
+    with lock:
+        if on_measured is not None:
+            on_measured(len(files), total_bytes)
+        if _publication_namespace is not None:
+            target, files = _publish_staged_upload(root, target, files, _publication_namespace)
+        stats = _run_indexer(
+            store, embedder, path, root, target, files, key_root, values,
+            shadow_store=shadow_store,
+            shadow_embedder=shadow_embedder,
+            control_plane=control_plane,
+            chunker=chunker,
+            security_policy=security_policy,
+            security_context=security_context,
+            lane_purpose=lane_purpose,
+        )
     return _index_receipt(store, embedder, values, stats, security_policy)
 
 
@@ -350,7 +358,6 @@ def _run_indexer(
     security_policy: SourceSecurityPolicy | None,
     security_context: AccessContext | None,
     lane_purpose: str,
-    published: bool,
 ) -> IndexStats:
     """Index the measured files, scrubbing server paths from any failure it raises."""
     try:
@@ -380,10 +387,9 @@ def _run_indexer(
                 env=values,
                 indexed_via="recall_ingest" if lane_purpose == "ingest" else "recall_index",
             )
-            # Publication already holds this same guard; a second PostgreSQL
-            # connection would contend with the caller's non-reentrant lock.
-            index_path = indexer._index_path if published else indexer.index_path
-            return index_path(
+            # The caller has already entered `single_writer`, which `index_path` would enter again:
+            # a second PostgreSQL connection would contend with the caller's non-reentrant lock.
+            return indexer._index_path(
                 target,
                 files=files,
                 key_root=key_root,
