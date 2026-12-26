@@ -132,7 +132,8 @@ pass an explicit environment mapping, which takes precedence over the process en
 
 The gate checks entity-like query tokens against the entire Lite FTS5 vocabulary using its own
 tokenizer and stemming. Tokens have at least three characters and contain a letter and a digit,
-are all-capital names, or contain an inner capital. Plain words are not checked. An absent token
+are all-capital names, or contain an inner capital. Plain words are not checked, and neither are
+ordinals, clock times and decades (`5th`, `10am`, `1990s`). An absent token
 demotes otherwise `ok` hits to `unknown_term` and abstains. It is a vocabulary heuristic and
 cannot establish that a passage states an answer, resolve aliases, or reject every near-miss.
 

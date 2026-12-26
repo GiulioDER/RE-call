@@ -30953,6 +30953,28 @@ expect = "did-not-raise"
 recorded = "2026-12-12"
 
 [[proof]]
+id = "unknown-term-date-word-is-a-name"
+label = "an ordinal or a clock time in a question is checked as a name"
+target = "recall/term_presence.py"
+symbol = "entity_like_tokens"
+find = "        if len(token) < _MIN_LENGTH or _DATE_WORD.fullmatch(token):"
+replace = "        if len(token) < _MIN_LENGTH:"
+tests = [
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[5th]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[21st]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2nd]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[3RD]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[10am]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[3PM]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[14h30]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[1990s]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[90s]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2027-01-05T10:00:00Z]",
+    "tests/test_unknown_terms.py::test_an_ordinal_date_the_memory_spells_otherwise_keeps_its_answer",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "untrusted-evidence-cards-are-accepted"
 label = "untrusted evidence cards are accepted"
 target = "recall/provenance_controller.py"

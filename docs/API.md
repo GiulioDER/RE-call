@@ -89,7 +89,9 @@ lookup. Lite supports it through FTS5, and a PostgreSQL generation store through
 generation's full-text index (`tsv`, its own configuration); the legacy PostgreSQL route does not.
 The heuristic selects tokens of at
 least three characters containing a letter and a digit, all-capital names, or an inner capital.
-Plain words are not checked. An absent token demotes otherwise `ok` hits to `unknown_term` and
+Plain words are not checked, and neither are ordinals, clock times and decades (`5th`, `10am`,
+`1990s`), which say when rather than what. A period code such as `FY27` or `2027Q1` is checked.
+An absent token demotes otherwise `ok` hits to `unknown_term` and
 the result abstains. Other verdicts and raw candidate scores retain their existing meaning.
 
 Python results expose `diagnostics.unknown_term_check` and `diagnostics.unknown_terms`. Search
