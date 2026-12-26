@@ -2,15 +2,33 @@
 from __future__ import annotations
 
 import math
+import re
 import threading
 import time
 from collections import deque
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 from urllib import request
 from urllib.parse import urlparse
 
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+#: The value of an API key variable for a server that needs none. `recall setup` writes it.
+LOCAL_API_KEY = "unused-local-key"
+
+#: The private and link-local ranges, and the shared range Tailscale assigns addresses from.
+_LOCAL_NETWORKS = tuple(
+    ip_network(block)
+    for block in (
+        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10",
+        "fc00::/7", "fe80::/10",
+    )
+)
+#: One label that is not a number (a resolver reads `0x08080808` as an address), or a local suffix.
+_LOCAL_NAME = re.compile(
+    r"(?!0x)(?=.*[a-z])[a-z0-9_-]+|[a-z0-9._-]+\.(local|lan|home\.arpa|ts\.net)"
+    r"|host\.docker\.internal"
+)
 
 #: Disables the ceiling. A word, not a number: `0` reads as both "no limit" and "nothing
 #: allowed", and in a spend control that ambiguity is how a cap gets removed by mistake.
@@ -156,6 +174,36 @@ def model_is_local(client: object, model_id: str) -> bool:
     tag = suffix.strip().lower()
     cloud = colon == ":" and (tag == "cloud" or (tag.endswith("-cloud") and "/" not in tag))
     return client_is_local(client) and not cloud
+
+
+def check_key_transport(name: str, url: str, *, api_key: str) -> None:
+    """Refuse, under ``name``, a ``url`` that is not absolute http(s), or whose plain http would
+    expose ``api_key`` or the request.
+
+    Plain http is for this machine, and for a server on the local network that needs no key.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"{name} must be an absolute http(s) URL")
+    host = parsed.hostname or ""
+    if parsed.scheme == "https" or host_is_local(host):
+        return
+    if api_key != LOCAL_API_KEY:
+        raise ValueError(
+            f"{name} must use https, because the API key is sent to it; for a server on the local "
+            f"network that needs no key, set the key to {LOCAL_API_KEY}"
+        )
+    try:
+        address = ip_address(host)
+    except ValueError:
+        local = _LOCAL_NAME.fullmatch(host) is not None
+    else:
+        local = any(address in network for network in _LOCAL_NETWORKS)
+    if not local:
+        raise ValueError(
+            f"{name} must use https, because its host is not recognized as this machine or a "
+            "server on the local network; for this machine, use localhost"
+        )
 
 
 class _NoRedirect(request.HTTPRedirectHandler):
