@@ -477,7 +477,7 @@ def add_memos_withdrawn_by_record(
 
 
 def forgotten_under_allowed_names(
-    store: ErasureStore, shadow_store: ErasureStore | None, source: str, decide: Callable[[str], PolicyDecision],
+    store: PgVectorStore, shadow_store: PgVectorStore | None, source: str, decide: Callable[[str], PolicyDecision],
 ) -> bool:
     """Whether what an erasure left of the memo `source` may be reached by a file name, though its path is
     refused: it has no row, no rule denies its path, and `decide` allows every name an erasure of it used
@@ -488,7 +488,7 @@ def forgotten_under_allowed_names(
     if path.classification is not None and not path.allowed:
         return False
     targets = [target for target in (store, shadow_store) if target is not None]
-    if any(target.erasure_subjects([source]) for target in targets):
+    if any(stored_subject_rows(target, [source]) for target in targets):
         return False
     used = {name for target in targets for name in target.forgotten_source_aliases([source])}
     names = recorded_names(targets, [source]).get(source, set())

@@ -15,14 +15,17 @@ import pytest
 
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
-from recall.memory_lifecycle import ErasureNotAuthorized, withdraw_memory
+from recall.memory_lifecycle import ErasureNotAuthorized, forget_memory, withdraw_memory
+from recall.provenance_controller import DecisionCode
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.types import Chunk
+from tests.fact_fixtures import NOW
 from tests.test_erasure_by_file_name import (
     ERASERS, NOTES_POLICY, SUPERSEDES, TOOLS, _ambiguous, _call_tool, _index, _index_as_owner,
-    _index_from_subfolder, _nested, _not_by_that_name, _prune, _refusal, _refused, _rule, _state_door, _values, _write,
+    _index_from_subfolder, _nested, _not_by_that_name, _policed_memo, _prune, _refusal, _refused, _rule, _state_door,
+    _values, _withdrawn, _write,
 )
-from tests.test_fact_redaction import CITY, Backend, backend as backend
+from tests.test_fact_redaction import CITY, Backend, _fact, backend as backend
 
 
 def _index_as_an_agent(backend: Backend, root: Path, **policy: Any) -> None:
@@ -311,6 +314,89 @@ def test_a_held_memo_is_erased_under_a_policy_newer_than_its_prune(
     answer = _call_tool(backend, monkeypatch, tool, "alice", "notes/x.md", policy)
 
     assert (_values(backend), _held(backend, held)) == ([], ()), answer
+
+
+def _forgotten_then_pruned_again(backend: Backend, root: Path, header: str) -> str:
+    """`root`/notes/x.md, forgotten by its name after its DOOR replaced 1111, then indexed again with `header`, as
+    `x.md` and as `notes/x.md`, and pruned; all under no policy. Its stored source."""
+    memo = root / "notes" / "x.md"
+    memo.parent.mkdir(parents=True)
+    memo.with_name("b-other.md").write_text("an unrelated memo\n", encoding="utf-8")
+    memo.write_text("door_code: 4512\n", encoding="utf-8")
+    _index_as_an_agent(backend, root)
+    backend.remember("old.md")
+    assert backend.apply(_fact("door_code", "1111"), "old.md", "apply-old-door") == DecisionCode.APPLIED
+    _state_door(backend, str(memo), cited="notes/x.md", links=("old.md",))
+    forget_memory(backend.store, ["notes/x.md"])
+    assert (_values(backend), _current(backend)) == (["1111"], []), "the forget did not leave 1111 superseded"
+    # A lite store leaves a forgotten file out of an index of its folder until the file itself is indexed.
+    for indexed, text in ((memo, "new text\n"), (root, "new text\nedited\n")):
+        memo.write_text(f"{header}{text}", encoding="utf-8")
+        _index_as_an_agent(backend, indexed)
+        assert backend.store.sources_present([str(memo)]) == {str(memo)}, "the memo was not indexed again"
+    memo.unlink()
+    _index_as_an_agent(backend, root)
+    assert backend.store.sources_present([str(memo)]) == set(), "the memo was not pruned"
+    assert _held(backend, str(memo)) == (("old.md",) if header else ())
+    return str(memo)
+
+
+def _current(backend: Backend) -> list[object]:
+    return [event.fact.object for event in backend.ledger().current(tenant_id=backend.tenant, now=NOW) if event.fact]
+
+
+def _notes_policy_and_x_md_for(*principals: str) -> SourceSecurityPolicy:
+    return SourceSecurityPolicy((*NOTES_POLICY.rules, _rule("x.md", *principals)))
+
+
+@pytest.mark.parametrize("header", [SUPERSEDES, ""], ids=["held", "plain"])
+def test_an_allowed_name_withdraws_the_forgotten_fact_of_a_held_memo(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, header: str
+) -> None:
+    """Route: the MCP tool recall_withdraw. User: alice, allowed every recorded name while no rule matches the
+    path. A memo that declared nothing gives the same answer
+    (`red_proofs.toml#held-memo-keeps-its-forgotten-fact`)."""
+    source = _forgotten_then_pruned_again(backend, tmp_path / "b", header)
+    policy = _notes_policy_and_x_md_for("alice", "owner")
+
+    answer = _call_tool(backend, monkeypatch, "recall_withdraw", "alice", "notes/x.md", policy)
+
+    assert (_withdrawn(backend), _current(backend)) == (1, ["1111"]), f"the forgotten fact stays: {answer}"
+    assert _held(backend, source) == ()
+
+
+def test_an_allowed_name_leaves_the_forgotten_fact_of_a_held_memo_with_a_denied_name(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Route: the MCP tool recall_withdraw. User: alice, denied `x.md`, which the memo was before its last name
+    (`red_proofs.toml#held-memo-asked-for-a-reindex`)."""
+    source = _forgotten_then_pruned_again(backend, tmp_path / "b", SUPERSEDES)
+    policy = _notes_policy_and_x_md_for("owner")
+
+    answer = _call_tool(backend, monkeypatch, "recall_withdraw", "alice", "notes/x.md", policy)
+
+    assert (_held(backend, source), _withdrawn(backend), _current(backend)) == (("old.md",), 0, []), answer
+    assert answer == "REFUSED: " + _not_by_that_name("notes/x.md")
+
+
+@pytest.mark.parametrize(
+    ("allowed", "facts"), [(("owner",), (0, [])), (("alice", "owner"), (1, ["1111"]))], ids=["denied", "allowed"]
+)
+def test_a_callers_own_memo_reaches_the_forgotten_fact_of_a_held_namesake_only_by_allowed_names(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allowed: tuple[str, ...],
+    facts: tuple[int, list[str]],
+) -> None:
+    """Route: the MCP tool recall_withdraw. User: alice, whose stored k/notes/x.md the name stands for. The held
+    memo was `x.md` before it had that name too, so its forgotten fact is withdrawn, and 1111 is current again,
+    only when she is allowed `x.md` (`red_proofs.toml#forgotten-fact-reached-beside-a-denied-recorded-name`)."""
+    policy = _notes_policy_and_x_md_for(*allowed)
+    held = _forgotten_then_pruned_again(backend, tmp_path / "b", SUPERSEDES)
+    own = _policed_memo(backend, tmp_path / "k", "city: Turin\n", policy)
+
+    answer = _call_tool(backend, monkeypatch, "recall_withdraw", "alice", "notes/x.md", policy)
+
+    assert (_withdrawn(backend), _current(backend)) == facts, answer
+    assert (_held(backend, held), backend.store.sources_present([own])) == (("old.md",), set()), answer
 
 
 @TOOLS

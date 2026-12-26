@@ -67,10 +67,13 @@ def _prune(backend: Backend, root: Path) -> None:
     assert backend.store.chunk_ids_for_sources([str(root / "x.md")]) == {}, "the memo was not pruned"
 
 
-def _state_door(backend: Backend, source: str, cited: str = "x.md", fact: AtomicFact = DOOR) -> None:
-    """Apply `fact` on the evidence of the memo stored as `source`, cited as `cited`."""
+def _state_door(
+    backend: Backend, source: str, cited: str = "x.md", fact: AtomicFact = DOOR, links: tuple[str, ...] = ()
+) -> None:
+    """Apply `fact` on the evidence of the memo stored as `source`, cited as `cited`; `links` are the memos it
+    supersedes."""
     chunk = next(iter(backend.store.chunk_ids_for_sources([source])[source]))
-    card = evidence_card(fact, tenant=backend.tenant, generation=GEN, chunk=chunk, source=cited)
+    card = evidence_card(fact, tenant=backend.tenant, generation=GEN, chunk=chunk, source=cited, links=links)
     backend.cards.put((card,))
     decision = ProvenanceController(
         tenant_id=backend.tenant, generation_id=GEN, cards=backend.cards, ledger=backend.ledger(),

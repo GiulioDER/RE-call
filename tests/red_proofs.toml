@@ -12450,6 +12450,8 @@ replace = "for name in used"
 tests = [
     "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[lite-indexed-again-and-pruned-beside-a-namesake]",
     "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[pg-indexed-again-and-pruned-beside-a-namesake]",
+    "tests/test_erasure_of_held_memos.py::test_a_callers_own_memo_reaches_the_forgotten_fact_of_a_held_namesake_only_by_allowed_names[lite-denied]",
+    "tests/test_erasure_of_held_memos.py::test_a_callers_own_memo_reaches_the_forgotten_fact_of_a_held_namesake_only_by_allowed_names[pg-denied]",
 ]
 recorded = "2026-12-26"
 
@@ -12502,7 +12504,7 @@ id = "forgotten-fact-reached-of-a-memo-stored-again"
 label = "an allowed name reaches the forgotten fact of a memo stored again under a denied one"
 target = "recall/fact_retraction.py"
 symbol = "forgotten_under_allowed_names"
-find = "    if any(target.erasure_subjects([source]) for target in targets):\n"
+find = "    if any(stored_subject_rows(target, [source]) for target in targets):\n"
 replace = "    if False:\n"
 tests = [
     "tests/test_erasure_by_file_name.py::test_an_allowed_name_withdraws_no_forgotten_fact_of_a_memo_that_may_be_denied[lite-stored-again-under-a-name-no-policy-verified]",
@@ -13868,6 +13870,8 @@ tests = [
     "tests/test_erasure_of_held_memos.py::test_a_refusal_does_not_tell_the_denied_name_of_a_held_memo[lite-recall_withdraw]",
     "tests/test_erasure_of_held_memos.py::test_a_refusal_does_not_tell_the_denied_name_of_a_held_memo[pg-recall_forget]",
     "tests/test_erasure_of_held_memos.py::test_a_refusal_does_not_tell_the_denied_name_of_a_held_memo[pg-recall_withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_an_allowed_name_leaves_the_forgotten_fact_of_a_held_memo_with_a_denied_name[lite]",
+    "tests/test_erasure_of_held_memos.py::test_an_allowed_name_leaves_the_forgotten_fact_of_a_held_memo_with_a_denied_name[pg]",
 ]
 recorded = "2026-12-26"
 
@@ -13896,6 +13900,19 @@ tests = [
     "tests/test_erasure_of_held_memos.py::test_a_name_a_held_memo_shared_with_a_gone_one_erases_neither[lite-withdraw]",
     "tests/test_erasure_of_held_memos.py::test_a_name_a_held_memo_shared_with_a_gone_one_erases_neither[pg-forget]",
     "tests/test_erasure_of_held_memos.py::test_a_name_a_held_memo_shared_with_a_gone_one_erases_neither[pg-withdraw]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "held-memo-keeps-its-forgotten-fact"
+label = "an allowed name of a pruned memo whose declaration waits withdraws no fact an earlier forget left"
+target = "recall/fact_retraction.py"
+symbol = "forgotten_under_allowed_names"
+find = "    if any(stored_subject_rows(target, [source]) for target in targets):"
+replace = "    if any(target.erasure_subjects([source]) for target in targets):"
+tests = [
+    "tests/test_erasure_of_held_memos.py::test_an_allowed_name_withdraws_the_forgotten_fact_of_a_held_memo[lite-held]",
+    "tests/test_erasure_of_held_memos.py::test_an_allowed_name_withdraws_the_forgotten_fact_of_a_held_memo[pg-held]",
 ]
 recorded = "2026-12-26"
 
