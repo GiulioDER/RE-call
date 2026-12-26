@@ -18097,6 +18097,7 @@ tests = [
     "tests/test_answer_key_transport.py::test_ollama_needs_https_outside_the_local_network[http://gateway.example:11434]",
     "tests/test_answer_key_transport.py::test_ollama_needs_https_outside_the_local_network[http://203.0.113.7:11434/v1]",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-26"
 
 [[proof]]
@@ -20812,7 +20813,7 @@ label = "an answer or proof model that Ollama runs on its cloud counts as a mode
 target = "recall/answer_provider.py"
 symbol = "OllamaAnswerProvider.is_local"
 find = "return model_is_local(self.client, self.model_id)"
-replace = "return client_is_local(self.client)"
+replace = "return model_is_local(self.client, \"\")"
 tests = [
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_answer_model_behind_this_host[suffix]",
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_answer_model_behind_this_host[tag]",
@@ -20820,7 +20821,7 @@ tests = [
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_answer_model_behind_this_host[space]",
     "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[cloud-name]",
 ]
-recorded = "2026-12-25"
+recorded = "2026-12-26"
 
 [[proof]]
 id = "reasoning-answer-normalization-unreported"
@@ -21422,14 +21423,14 @@ label = "an expansion model that Ollama runs on its cloud counts as a model on t
 target = "recall/reasoning_expansion.py"
 symbol = "OpenAIExpansionProvider.is_local"
 find = "return model_is_local(self.client, self.model_id)"
-replace = "return client_is_local(self.client)"
+replace = "return model_is_local(self.client, \"\")"
 tests = [
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host[suffix]",
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host[tag]",
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host[capital]",
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host[space]",
 ]
-recorded = "2026-12-25"
+recorded = "2026-12-26"
 
 [[proof]]
 id = "reasoning-expansion-refuses-every-model"
