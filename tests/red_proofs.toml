@@ -2306,6 +2306,16 @@ tests = [
 recorded = "2026-12-08"
 
 [[proof]]
+id = "citations-git-calls-overlap"
+label = "one worker, so each git call waits for the one before it"
+target = "scripts/check_doc_citations.py"
+symbol = "GIT_WORKERS"
+find = "GIT_WORKERS = 8"
+replace = "GIT_WORKERS = 1"
+tests = ["tests/test_doc_citations.py::test_the_git_calls_overlap_and_the_findings_keep_document_order"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "classify-any-failure-matches"
 label = "a failure of another type counts as the expected one"
 target = "scripts/red_proof/classify.py"
@@ -25107,6 +25117,16 @@ find = "if row.id < previous:"
 replace = "if False:"
 tests = ["tests/test_red_proof_rows.py::test_rows_out_of_id_order_are_refused"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "rows-parse-each-source-once"
+label = "the parsed source is not kept, so each row parses its files again"
+target = "scripts/red_proof/rows.py"
+symbol = "_tree"
+find = "@lru_cache(maxsize=None)"
+replace = "@lru_cache(maxsize=0)"
+tests = ["tests/test_red_proof_rows.py::test_a_source_shared_by_two_rows_is_parsed_once"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "rows-unparsable-target-reported-valid"
