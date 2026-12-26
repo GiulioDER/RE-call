@@ -3264,6 +3264,18 @@ tests = ["tests/test_compatibility_modules.py::test_compatibility_modules_pass_o
 recorded = "2026-12-22"
 
 [[proof]]
+id = "compiled-graph-active-keeps-the-order"
+label = "the active graph step reports its promotions but returns the order it was given"
+target = "recall/compiled_graph/search_step.py"
+symbol = "promotion_step"
+find = "        return promotion.hits"
+replace = "        return ranked"
+tests = [
+    "tests/test_compiled_graph_lite_hooks.py::test_a_trusted_search_on_lite_reports_the_graph_step",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "compiled-graph-off-loaded-at-server-import"
 label = "the expansion entry imports the mentions module at its top"
 target = "recall/compiled_graph/admission.py"
