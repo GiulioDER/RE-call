@@ -5,7 +5,9 @@ import math
 import threading
 import time
 from collections import deque
+from ipaddress import ip_address
 from urllib import request
+from urllib.parse import urlparse
 
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -129,6 +131,33 @@ def configure_call_rate(gate: CallRateGate, raw: str, default: float, *, fixed: 
     gate.configure(parse_call_rate(gate.variable, raw, default), fixed=fixed)
 
 
+def host_is_local(host: str | None) -> bool:
+    """Whether a host is this machine: ``localhost`` or a loopback IP address."""
+    try:
+        return host == "localhost" or ip_address(host or "").is_loopback
+    except ValueError:
+        return False
+
+
+def client_is_local(client: object) -> bool:
+    """Whether a model client's address is this host. An address it does not expose is not."""
+    url = getattr(client, "endpoint", None) or getattr(client, "base_url", None) or ""
+    return host_is_local(urlparse(str(url)).hostname)
+
+
+def model_is_local(client: object, model_id: str) -> bool:
+    """Whether a model runs on this host: a local client, and not a name Ollama runs on its cloud.
+
+    The Ollama daemon on this host forwards a cloud model to Ollama's servers. The name rule is
+    `parseSourceSuffix` in Ollama's `internal/modelref/modelref.go`: the text after the last colon
+    is `cloud`, or ends in `-cloud` and holds no slash, whatever its case.
+    """
+    _, colon, suffix = model_id.rpartition(":")
+    tag = suffix.strip().lower()
+    cloud = colon == ":" and (tag == "cloud" or (tag.endswith("-cloud") and "/" not in tag))
+    return client_is_local(client) and not cloud
+
+
 class _NoRedirect(request.HTTPRedirectHandler):
     """Refuse every redirect, so the 30x surfaces as an ``HTTPError``.
 
@@ -142,3 +171,6 @@ class _NoRedirect(request.HTTPRedirectHandler):
 
 
 NO_REDIRECT_OPENER = request.build_opener(_NoRedirect)
+
+#: For a client that `client_is_local`: the environment's proxy variables do not apply to it.
+DIRECT_OPENER = request.build_opener(request.ProxyHandler({}), _NoRedirect)

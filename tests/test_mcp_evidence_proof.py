@@ -143,17 +143,20 @@ class _Provider:
         return _assessment(date_supported=True, repair=None)
 
 
-def _invoke(monkeypatch, retriever: _Retriever, provider: object | None, **kwargs) -> dict:
+def _invoke(
+    monkeypatch, retriever: _Retriever, provider: object | None, *, state: dict | None = None, **kwargs
+) -> dict:
     setattr_on_server(monkeypatch, "get_access_token", lambda: None)
     setattr_on_server(monkeypatch, "reasoning_query", retriever)
-    state = {
+    lifespan = {
         "store": SimpleNamespace(tenant="acme"),
         "embedder": object(),
         "proof_provider": provider,
         "settings": Settings.from_env({}),
+        **(state or {}),
     }
     tools = {t.name: t for t in build_server()._tool_manager.list_tools()}
-    ctx = SimpleNamespace(request_context=SimpleNamespace(lifespan_context=state))
+    ctx = SimpleNamespace(request_context=SimpleNamespace(lifespan_context=lifespan))
 
     async def run() -> str:
         return await tools["recall_reasoning_query"].fn(

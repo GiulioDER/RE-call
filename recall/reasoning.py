@@ -125,7 +125,9 @@ def _answer_from_evidence(
         return respond(
             outcome="abstained",
             answer=None,
-            refusal_reason="no_answer_provider",
+            refusal_reason=(
+                "egress_not_allowed" if request.providers.answer_withheld else "no_answer_provider"
+            ),
             generator_invoked=False,
             citations_normalized=False,
         )

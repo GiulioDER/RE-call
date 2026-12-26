@@ -16,7 +16,7 @@ there, as it must, and its red proof is by mutation: with `off` parsed as the de
 failed on the 31st call. Production symbols targeted: `OllamaAnswerProvider.__call__` and
 `resolve_answer_provider`.
 
-The transport is faked where the module calls it, `urllib.request.urlopen` for Ollama and
+The transport is faked where the module calls it, `DIRECT_OPENER.open` for local Ollama and
 `NO_REDIRECT_OPENER.open` for OpenRouter, so both clients run their real code and no request
 leaves the process.
 """
@@ -63,7 +63,7 @@ def transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
             raw = {"choices": [{"message": {"content": _CONTENT}}], "usage": {"total_tokens": 2}}
         return io.BytesIO(json.dumps(raw).encode("utf-8"))
 
-    monkeypatch.setattr(ap.request, "urlopen", _urlopen)
+    monkeypatch.setattr(ap.DIRECT_OPENER, "open", _urlopen)
     monkeypatch.setattr(ap.NO_REDIRECT_OPENER, "open", _urlopen)
     yield sent
     # The ceiling is process-wide by design, so leave it unconfigured for the next test.

@@ -19,6 +19,7 @@ from pydantic.json_schema import WithJsonSchema
 from recall.observability import METRICS
 from recall.lite import LiteWriterBusy
 from recall.lite.refresh import refresh_access_context
+from recall.memory_lifecycle import ErasureLockBusy
 from recall_mcp.assistant import (
     FORGET_DESCRIPTION,
     REMEMBER_DESCRIPTION,
@@ -31,7 +32,7 @@ from recall.store import PgVectorStore
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE, authorize
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
-from recall_mcp.server_common import _ToolDeps, _runtime_env_for
+from recall_mcp.server_common import _ToolDeps, _busy_refusal, _runtime_env_for
 from recall_mcp.server_facts import _read_current_facts
 
 
@@ -194,7 +195,11 @@ def _register_assistant_tools(mcp: ToolRegistrar, deps: _ToolDeps, held: _HeldTo
                 )
 
         except LiteWriterBusy as busy:
-            raise ToolError(json.dumps({"error": "lite_writer_busy", "message": str(busy)})) from busy
+            raise _busy_refusal("lite_writer_busy", busy, "deleted nothing") from busy
+        except ErasureLockBusy as busy:
+            raise ToolError(json.dumps({
+                "error": "erasure_lock_busy", "message": f"{busy}; nothing was deleted, so try again",
+            }, sort_keys=True)) from busy
         return assistant_dumps(result)
 
     _register_assistant_views(held, deps, assistant)
