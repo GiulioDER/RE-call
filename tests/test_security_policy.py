@@ -14,6 +14,7 @@ from recall.embeddings import HashingEmbedder
 from recall.index import IndexStats, Indexer
 from recall.extraction import ExtractedBlock
 from recall.generations import _secure_generation_text
+from tests.test_hosted_screening import LIVE
 
 
 class _Store:
@@ -654,6 +655,72 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
     assert _redact("secret", text) == text
 
 
+_KEY_BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\nq83Zk1w="
+_KEY_BEGIN, _KEY_END = ("-----" + edge + " PRIVATE KEY-----" for edge in ("BEGIN", "END"))
+
+
+@pytest.mark.parametrize("rule", sorted(set(LIVE) - {"a private key"}))
+def test_secret_rule_hides_a_bare_token(rule: str) -> None:
+    """A token its vendor's shape identifies is hidden whole with no label beside it.
+
+    Proofs: red_proofs.toml#policy-secret-rule-reads-bare-tokens,
+    #token-span-covers-a-jwt-signature.
+    """
+    assert _redact("secret", f"Use {LIVE[rule]} for the deploy.") == "Use [REDACTED:secret] for the deploy."
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param(f"a\n{_KEY_BEGIN}\n{_KEY_BODY}\n{_KEY_END}\nb", "a\n[REDACTED:secret]\nb", id="pem"),
+        pytest.param(f"> {_KEY_BEGIN}\n> {_KEY_BODY[:32]}\n> {_KEY_END}\nb", "> [REDACTED:secret]\nb", id="quoted"),
+        pytest.param(f"'{_KEY_BEGIN}\\n{_KEY_BODY[:32]}\\n{_KEY_END}'", "'[REDACTED:secret]'", id="escaped-breaks"),
+        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:65]}\n\nThe rest is lost.",
+                     "[REDACTED:secret]\n\nThe rest is lost.", id="no-end-line"),
+        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n{_KEY_BEGIN}\n{_KEY_BODY}\n{_KEY_END} b",
+                     "[REDACTED:secret]\n[REDACTED:secret] b", id="cut-key-then-whole-key"),
+    ],
+)
+def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -> None:
+    """The key is its body, not the line that announces it.
+
+    Proofs: red_proofs.toml#token-span-covers-a-key-to-its-end-line,
+    #token-span-covers-a-key-with-no-end-line.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("The example key is AKIA" + "IOSFODNN7EXAMPLE.", id="documented-example"),
+        pytest.param(f"A file that starts with `{_KEY_BEGIN}` is refused.", id="begin-line-in-prose"),
+        pytest.param(f"It sits between `{_KEY_BEGIN}` and `{_KEY_END}`.", id="both-lines-in-prose"),
+        pytest.param("Commit 541d5dcd7f0a4b1e8c93d2f6a7b8c9d0e1f2a3b4 fixed it.", id="git-sha"),
+    ],
+)
+def test_secret_rule_leaves_text_about_tokens_alone(text: str) -> None:
+    """Text about a token holds none.
+
+    Proofs: red_proofs.toml#token-span-skips-placeholders, #token-span-needs-a-key-body,
+    #token-span-skips-a-lone-first-line.
+    """
+    assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize("order", [("phone", "secret"), ("secret", "phone")])
+def test_phone_rule_does_not_split_a_token(order: tuple[str, ...]) -> None:
+    """A phone number inside a token would leave the token's tail readable to the rule after it.
+
+    Proof: red_proofs.toml#policy-phone-spares-a-token.
+    """
+    token = "xox" + "b-123456789012-1234567890123-" + _KEY
+    policy = SourceSecurityPolicy((SourceRule("notes", redactions=order),))
+    text = f"Use {token} or call 555 123 4567 now"
+    redacted = policy.redact("notes/a.md", text, AccessContext("alice", "t"))[0]
+    assert redacted == "Use [REDACTED:secret] or call [REDACTED:phone] now"
+
+
 @pytest.mark.parametrize(
     ("stored", "version"),
     [
@@ -663,6 +730,7 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
         pytest.param("token=secret=", 2, id="token=secret="),
         pytest.param("**token:** hunter22", 3, id="marked-label"),
         pytest.param("accessToken=hunter22", 4, id="camel-case-name"),
+        pytest.param(LIVE["a GitHub token"], 5, id="bare-token"),
     ],
 )
 def test_text_stored_under_an_older_rules_version_is_redacted_again(
@@ -671,7 +739,8 @@ def test_text_stored_under_an_older_rules_version_is_redacted_again(
     """An unchanged file indexed while the secret rule missed a shape is not reused with that text.
 
     Proofs: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule,
-    #policy-rules-version-covers-label-markup, #policy-rules-version-covers-the-wider-names.
+    #policy-rules-version-covers-label-markup, #policy-rules-version-covers-the-wider-names,
+    #policy-rules-version-covers-bare-tokens.
     """
     import recall.security_policy as security_policy
     from recall.lite.store import LiteStore

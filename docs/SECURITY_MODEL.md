@@ -52,7 +52,11 @@ permission. `secret` hides credential assignments (`API_KEY=...`, `passwd=...`, 
 also when Markdown or HTML marks wrap the name (`**Password:** ...`, `<b>Token</b>: ...`),
 under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `private_key`,
 `Pwd`, but not `PWD=/a/path`),
-the credential of an `Authorization` header of any scheme, and the userinfo of a URI; `phone`
+the credential of an `Authorization` header of any scheme, the userinfo of a URI, and, with no
+label beside it, a token whose vendor's shape identifies it (AWS key ids, GitHub, Anthropic, OpenAI,
+Voyage, Slack, Google, Stripe, npm and PyPI tokens, JWTs) or a PEM private key. A credential with
+neither a label nor such a shape stays readable, as does a documented example such as
+`AKIAIOSFODNN7EXAMPLE`; `phone`
 keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated
 principal and tenant. `recall_agent.RecallAgentMemory` and the command line bind it to the operator

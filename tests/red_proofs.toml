@@ -18133,6 +18133,18 @@ tests = ["tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_numb
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-phone-spares-a-token"
+label = "the phone rule hides digits inside a token"
+target = "recall/security_policy.py"
+symbol = "_phone_spans"
+find = "        chars[first:last] = \"x\" * (last - first)\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_security_policy.py::test_phone_rule_does_not_split_a_token[order0]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-pwd-before-a-path-is-a-directory"
 label = "the working directory is read as a password"
 target = "recall/security_policy.py"
@@ -18160,11 +18172,23 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-rules-version-covers-bare-tokens"
+label = "the bare token reading ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 6"
+replace = "_REDACTION_RULES_VERSION = 5"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[bare-token]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-rules-version-covers-label-markup"
 label = "the label markup reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 3"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
@@ -18176,7 +18200,7 @@ id = "policy-rules-version-covers-the-wider-names"
 label = "the wider names ship under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 4"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[camel-case-name]",
@@ -18188,7 +18212,7 @@ id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 5"
+find = "_REDACTION_RULES_VERSION = 6"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
@@ -18207,6 +18231,35 @@ find = "(?:(?<=secret_key)_base)?"
 replace = ""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[secret_key_base]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-secret-rule-reads-bare-tokens"
+label = "the secret rule reads labelled credentials only"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "    yield from token_spans(text)\n"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a GitHub fine-grained token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a GitHub token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Google API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a PyPI API token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Slack token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Stripe secret key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a Voyage API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a signed token (JWT)]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an AWS access key id]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an Anthropic API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an OpenAI API key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an npm access token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[pem]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
+    "tests/test_security_policy.py::test_phone_rule_does_not_split_a_token[order1]",
 ]
 recorded = "2026-12-26"
 
@@ -28720,6 +28773,83 @@ find = "        return observed if isinstance(observed, str) else None"
 replace = "        return None"
 tests = ["tests/test_timing.py::test_timed_embedder_keeps_the_inner_embedders_fingerprint"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "token-span-covers-a-jwt-signature"
+label = "a JWT's span stops before its signature"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "                end = signature.end()\n"
+replace = "                end = match.end()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[a signed token (JWT)]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-covers-a-key-to-its-end-line"
+label = "a private key's end line is not looked for"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "    if closing is not None:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[pem]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-covers-a-key-with-no-end-line"
+label = "a private key that lost its end line has no span"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "    return lines.end()\n"
+replace = "    return start\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-needs-a-key-body"
+label = "the two edge lines of a key in prose count as a key"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "        return closing.end() if _KEY_RUN.search(text, start, dashes) else start\n"
+replace = "        return closing.end()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[both-lines-in-prose]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-skips-a-lone-first-line"
+label = "a key's first line in prose counts as a key"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "                if end == first_line:\n"
+replace = "                if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[begin-line-in-prose]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[both-lines-in-prose]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-skips-placeholders"
+label = "a documented example counts as a token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            if _is_placeholder(match.group(token)):\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[documented-example]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "touch-files-bumps-supersession-revision"
