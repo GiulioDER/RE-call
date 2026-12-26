@@ -377,8 +377,8 @@ cannot tell how it was minted.
 
 With a source policy configured, the caller's egress permission controls whether hosted models may
 read its passages, whether or not any rule sets `allow_egress`: the answerability judge, the task
-decisions model, and the answer, query expansion and evidence proof models of
-`recall_reasoning_query`. A reasoning model on this host needs no egress: see
+decisions model, the text re-ranker (`RECALL_RERANK_MODEL=voyage`), and the answer, query expansion
+and evidence proof models of `recall_reasoning_query`. A reasoning model on this host needs no egress: see
 [the security model](SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).
 
 ## Limits of the static token scheme

@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from recall.embedding_core import Embedder, EmbeddingProfile, embed_passages, embed_query
+from recall.security_policy import on_host_part
 from recall.timing_stats import TimingStats as TimingStats
 from recall.timing_stats import timed_call as timed_call
 from recall.types import ScoredChunk
@@ -68,3 +69,14 @@ class TimedReranker:
 
     def rerank(self, query: str, hits: list[ScoredChunk]) -> list[ScoredChunk]:
         return timed_call(self.stats, lambda: self._inner.rerank(query, hits))
+
+    def on_host(self) -> Reranker | None:
+        """The inner re-ranker's on-host part, timed into these same `stats`; None without one."""
+        inner = on_host_part(self._inner)
+        if inner is self._inner:
+            return self
+        if inner is None:
+            return None
+        timed = TimedReranker(inner)
+        timed.stats = self.stats
+        return timed

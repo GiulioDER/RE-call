@@ -8,13 +8,14 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Literal, TypeVar, get_args
+from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, get_args, runtime_checkable
 
 from recall._env import strict_bool
 from recall.source_scope import Scope, _normalize_path
 from recall_rules import secrets_in
 
 if TYPE_CHECKING:
+    from recall.rerank_base import Reranker
     from recall.types import Chunk
 
 Classification = Literal["public", "internal", "confidential", "restricted"]
@@ -643,6 +644,20 @@ def caller_provider(
     return provider if local or caller_may_egress(os.environ, policy, context) else None
 
 
+@runtime_checkable
+class DeclaresOnHost(Protocol):
+    """A re-ranker that can send passages off the host, itself or through one it holds."""
+
+    def on_host(self) -> Reranker | None:
+        """The part that sends nothing off the host: `self` when no part sends any, None
+        when there is no such part. Any other object counts as a hosted part withheld."""
+
+
+def on_host_part(reranker: Reranker | None) -> Reranker | None:
+    """What `reranker` declares as its on-host part; one that declares nothing counts as on host."""
+    return reranker.on_host() if isinstance(reranker, DeclaresOnHost) else reranker
+
+
 def access_context_from_environment(
     tenant: str, env: dict[str, str] | None = None, *, purpose: str = "retrieval"
 ) -> AccessContext:
@@ -669,6 +684,7 @@ def access_context_from_environment(
 __all__ = [
     "AccessContext",
     "Classification",
+    "DeclaresOnHost",
     "PolicyDecision",
     "SourceRule",
     "SOURCE_POLICY_ENV",
@@ -681,6 +697,7 @@ __all__ = [
     "credential_value",
     "load_source_policy",
     "may_leave_host",
+    "on_host_part",
     "personal_spans",
     "refuse_foreign_context",
     "source_policy_configured",

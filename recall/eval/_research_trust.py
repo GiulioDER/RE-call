@@ -30,8 +30,12 @@ If you are writing a *serving* path and you find yourself importing this, that i
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
 from typing import Any
 
+from recall.rerank import Reranker
+from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_may_egress, on_host_part
 from recall.trust import trusted_search
 from recall.trust_policy import TrustPolicy
 from recall.types import TrustedResult
@@ -40,11 +44,29 @@ from recall.types import TrustedResult
 RESEARCH_POLICY = TrustPolicy.development()
 
 
+def refuse_withheld_reranker(
+    reranker: Reranker | None,
+    env: Mapping[str, str] | None = None,
+    policy: SourceSecurityPolicy | None = None,
+    context: AccessContext | None = None,
+) -> None:
+    """Raise when `trusted_search` would replace or drop `reranker`, so no result names one that did not run."""
+    on_host = on_host_part(reranker)
+    if on_host is not reranker and not caller_may_egress(os.environ if env is None else env, policy, context):
+        raise ValueError(
+            "this search may not send text off the host, so it would not run the hosted re-ranker "
+            "it was given. Evaluate without a source policy (RECALL_SOURCE_POLICY_FILE), or with a "
+            "re-ranker that runs on this host."
+        )
+
+
 def research_search(*args: Any, **kwargs: Any) -> TrustedResult:
     """`trusted_search` in development mode, for benchmark and evaluation harnesses only.
 
     A caller that passes its own `policy` keeps it, so a harness that deliberately wants to
-    measure strict-mode refusal behaviour can still do so.
+    measure strict-mode refusal behaviour can still do so. A withheld `reranker` is refused.
     """
+    policy, context = kwargs.get("security_policy"), kwargs.get("access_context")
+    refuse_withheld_reranker(kwargs.get("reranker"), kwargs.get("env"), policy, context)
     kwargs.setdefault("policy", RESEARCH_POLICY)
     return trusted_search(*args, **kwargs)
