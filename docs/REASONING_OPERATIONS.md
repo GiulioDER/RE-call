@@ -190,6 +190,7 @@ Privacy erasure and rebuild:
 | --- | --- | --- | --- |
 | Empty query | needs clarification | `empty_query` | no |
 | Retrieval only policy | abstained | `retrieval_only_policy` | citable evidence may be returned as data |
+| Source policy configured, caller not allowed egress, and the answer model not on this host | abstained without calling the model, trusted evidence kept as data | `egress_not_allowed` | no |
 | Missing calibration in strict mode | abstained or `TrustRefusal` | `CALIBRATION_MISSING` or `uncertified_evidence` | no strict error text |
 | Stale or uncertified calibration | abstained or `TrustRefusal` | `CALIBRATION_STALE` or `CALIBRATION_UNCERTIFIED` | no strict error text |
 | Missing generation identity in production | refusal | `INDEX_NOT_READY` | no |
