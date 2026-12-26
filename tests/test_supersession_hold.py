@@ -46,10 +46,12 @@ from recall.index_lock import ENV_ALLOW_CONCURRENT, ConcurrentIndex, single_writ
 from recall.lite import LiteWriterBusy
 from recall.lite.store import LiteStore
 from recall.memory_inspection import ambiguous_references
+from recall.security_policy import SOURCE_POLICY_ENV
 from recall.store import PgVectorStore
 from recall.supersession_hold import HeldSupersession, SupersessionNotHeld, held_note, hold_unapproved, standing_of
 from recall.trust import evaluate
 from recall.types import ScoredChunk
+from recall_agent import RecallAgentMemory
 
 from .conftest import TEST_DSN, requires_db
 from .test_lite_calibration import _write_memos
@@ -143,6 +145,30 @@ def test_a_tool_written_declaration_waits_for_approval(store: Any, tmp_path: Pat
 
     assert _state(store) == IN_EFFECT, "an approved declaration did not take effect"
     assert store.held_supersessions() == []
+
+
+@pytest.mark.parametrize("restricted", [False, True], ids=["no-policy", "source-policy"])
+def test_a_declaration_the_in_process_agent_indexes_waits_for_approval(
+    store: Any, tmp_path: Path, restricted: bool,
+) -> None:
+    """H1, through `RecallAgentMemory`, whose `recall_index` tool runs inside the host application.
+    red_proofs.toml#supersession-hold-misses-the-in-process-agent"""
+    folder = _notes(tmp_path)
+    env = {"RECALL_INDEX_ROOT": str(folder)}
+    if restricted:
+        rules = [
+            {"prefix": name, "principals": [], "purposes": ["indexing"], "redactions": []}
+            for name in ("old.md", "new.md")
+        ]
+        policy = tmp_path / "policy.json"
+        policy.write_text(json.dumps({"default_deny": True, "rules": rules}), encoding="utf-8")
+        env[SOURCE_POLICY_ENV] = str(policy)
+    memory = RecallAgentMemory(store=store, embedder=HashingEmbedder(dim=DIM), env=env)
+
+    receipt = asyncio.run(memory._recall_index({"path": str(folder)}))
+
+    assert not receipt.get("isError"), receipt
+    assert _state(store) == HELD, "a declaration the in-process agent indexed took effect unapproved"
 
 
 @pytest.mark.parametrize("via", ["cli_index", "folder_refresh"])

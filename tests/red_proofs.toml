@@ -27809,6 +27809,22 @@ db = true
 recorded = "2026-12-23"
 
 [[proof]]
+id = "supersession-hold-misses-the-in-process-agent"
+label = "the shared index path stops naming the agent's channel, so an in-process agent's declaration takes effect"
+target = "recall_mcp/indexing.py"
+symbol = "_run_indexer"
+find = 'indexed_via="recall_ingest" if lane_purpose == "ingest" else "recall_index",'
+replace = 'indexed_via="recall_ingest" if lane_purpose == "ingest" else "cli_index",'
+tests = [
+    "tests/test_supersession_hold.py::test_a_declaration_the_in_process_agent_indexes_waits_for_approval[lite-no-policy]",
+    "tests/test_supersession_hold.py::test_a_declaration_the_in_process_agent_indexes_waits_for_approval[lite-source-policy]",
+    "tests/test_supersession_hold.py::test_a_declaration_the_in_process_agent_indexes_waits_for_approval[postgres-no-policy]",
+    "tests/test_supersession_hold.py::test_a_declaration_the_in_process_agent_indexes_waits_for_approval[postgres-source-policy]",
+]
+db = true
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-hold-moved-target-appears-twice"
 label = "a held result lists a resolved moved target and its authored alias as separate declarations"
 target = "recall/application/response_shaping.py"
