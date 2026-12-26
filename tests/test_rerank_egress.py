@@ -6,6 +6,8 @@ Voyage HTTP client and the local cross-encoder's model are replaced, so nothing 
 
 from __future__ import annotations
 
+import sys
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,12 +17,13 @@ import pytest
 
 import recall.embeddings as embeddings
 import recall.rerank as rerank
+import recall.rerank_cross_encoder as rerank_cross_encoder
 import recall.vision_rerank as vision
 from recall.application.trusted_retrieval import _retrieve_trusted
 from recall.embeddings import HashingEmbedder
 from recall.lite import LiteStore
-from recall.model_factories import _reset_reranker_cache
-from recall.rerank import FallbackReranker, Reranker, VoyageReranker
+from recall.model_factories import _build_reranker, _reset_reranker_cache
+from recall.rerank import FallbackReranker, Reranker, VoyageReranker, caller_reranker
 from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceRule, SourceSecurityPolicy
 from recall.timing import TimedReranker
 from recall.trust import trusted_search
@@ -120,6 +123,127 @@ def test_the_hosted_reranker_reads_only_what_the_caller_may(store, sent, env, po
 
 class LocalModelFailed(RuntimeError):
     """The local model's own error, so no other failure can stand in for it."""
+
+
+class LocalModel:
+    """The model inside the real cross-encoder. `most` is how many predicts were in it at once: a
+    predict waits at `meet` for a second one, and goes on alone when none comes."""
+
+    def __init__(self) -> None:
+        self.meet = threading.Barrier(2, timeout=3)
+        self.error: Exception | None = None
+        self.hosted_calls = self.inside = self.most = 0
+        self._count = threading.Lock()
+
+    def predict(self, pairs: list[tuple[str, str]]) -> list[float]:
+        with self._count:
+            self.inside += 1
+            self.most = max(self.most, self.inside)
+        try:
+            self.meet.wait()
+        except threading.BrokenBarrierError:
+            pass
+        finally:
+            with self._count:
+                self.inside -= 1
+        if self.error is not None:
+            raise self.error
+        return [float(text == RANKED[0]) for _query, text in pairs]
+
+
+#: The order `LocalModel` gives the passages of `SHARED`, the reverse of their fused order.
+RANKED = [f"{QUERY} two", f"{QUERY} one"]
+
+
+@pytest.fixture
+def model(monkeypatch: pytest.MonkeyPatch) -> Iterator[LocalModel]:
+    """The real factory and cross-encoder over a stub model, with Voyage down. The process's turn is
+    a new lock for each test, so a turn one test never gives back cannot stop the next."""
+    stub = LocalModel()
+
+    class Client:
+        def __init__(self, **_settings: Any) -> None:
+            """Accepts the key and timeout the real client takes."""
+
+        def rerank(self, *_args: Any, **_options: Any) -> SimpleNamespace:
+            stub.hosted_calls += 1
+            raise RuntimeError("voyage is down")
+
+    loader = SimpleNamespace(CrossEncoder=lambda *_args, **_settings: stub)
+    monkeypatch.setitem(sys.modules, "sentence_transformers", loader)
+    monkeypatch.setattr(rerank_cross_encoder, "_TURN", threading.Lock(), raising=False)
+    monkeypatch.setattr(embeddings, "_voyage_client_class", lambda _name: Client)
+    _reset_reranker_cache()
+    yield stub
+    _reset_reranker_cache()
+
+
+def _at_once(*searches: Callable[[], object]) -> list[object]:
+    """What each search returned or raised, each run on a thread of its own."""
+    outcomes: list[object] = ["never finished"] * len(searches)
+
+    def run(index: int) -> None:
+        try:
+            outcomes[index] = searches[index]()
+        except Exception as exc:  # BROAD-CATCH: the caller's assertion shows it
+            outcomes[index] = exc
+
+    threads = [threading.Thread(target=run, args=(index,), daemon=True) for index in range(len(searches))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+    return outcomes
+
+
+def _texts(reranker: Reranker) -> list[str]:
+    """The passages of `SHARED`, handed over in the reverse of `RANKED`, as `reranker` orders them."""
+    hits = [ScoredChunk(Chunk(text, "shared/a.md", text, {}), 0.5) for text in reversed(RANKED)]
+    return [hit.chunk.text for hit in reranker.rerank(QUERY, hits)]
+
+
+@pytest.mark.parametrize(
+    ("egress", "hosted_calls"), [(False, 0), (True, 2)], ids=["no-egress", "voyage-outage"]
+)
+def test_the_local_stand_in_for_voyage_scores_one_search_at_a_time(model, egress, hosted_calls) -> None:
+    """red_proofs.toml#rerank-local-stand-in-overlaps, red_proofs.toml#rerank-one-at-a-time-ignored
+    and red_proofs.toml#rerank-one-at-a-time-never-released"""
+    caller = AccessContext("alice", "default", egress_allowed=egress)
+    pair = caller_reranker(_build_reranker(env=CONFIGURED), CONFIGURED, POLICY, caller)
+    outcomes = _at_once(lambda: _texts(pair), lambda: _texts(pair))
+    assert model.most == 1, "two searches were inside the local model at once"
+    assert outcomes == [RANKED, RANKED]
+    assert model.hosted_calls == hosted_calls
+
+
+def test_stand_ins_built_for_different_environments_share_one_turn(model) -> None:
+    """red_proofs.toml#rerank-one-at-a-time-per-instance, red_proofs.toml#rerank-local-stand-in-overlaps,
+    red_proofs.toml#rerank-one-at-a-time-ignored and red_proofs.toml#rerank-one-at-a-time-never-released"""
+    one = _build_reranker(env={**CONFIGURED, "RECALL_ATOMIC_RESCUE_MODE": "off"})
+    other = _build_reranker(env={**CONFIGURED, "RECALL_ATOMIC_RESCUE_MODE": "shadow"})
+    assert one is not other
+    outcomes = _at_once(lambda: _texts(one), lambda: _texts(other))
+    assert model.most == 1, "two searches were inside the local model at once"
+    assert outcomes == [RANKED, RANKED]
+
+
+def test_a_failed_local_score_lets_the_next_search_in(model) -> None:
+    """red_proofs.toml#rerank-one-at-a-time-never-released"""
+    model.meet = threading.Barrier(1)
+    local = caller_reranker(_build_reranker(env=CONFIGURED), CONFIGURED, POLICY, AccessContext("alice", "default"))
+    model.error = LocalModelFailed()
+    assert _at_once(lambda: _texts(local)) == [model.error]
+    model.error = None
+    assert _at_once(lambda: _texts(local)) == [RANKED], "a failed score kept the next search out"
+
+
+def test_a_cross_encoder_built_alone_still_scores_searches_together(model) -> None:
+    """Control: only the stand-in for Voyage is held to one search at a time."""
+    model.meet = threading.Barrier(2, timeout=20)
+    alone = rerank.CrossEncoderReranker()
+    outcomes = _at_once(lambda: _texts(alone), lambda: _texts(alone))
+    assert model.most == 2
+    assert outcomes == [RANKED, RANKED]
 
 
 class FailingLocal:

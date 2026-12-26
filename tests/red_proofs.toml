@@ -23672,6 +23672,61 @@ tests = [
 recorded = "2026-12-25"
 
 [[proof]]
+id = "rerank-local-stand-in-overlaps"
+label = "the local cross-encoder standing in for Voyage scores several searches at once"
+target = "recall/model_factories.py"
+symbol = "_new_reranker"
+find = ", one_at_a_time=True"
+replace = ""
+tests = [
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[no-egress]",
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[voyage-outage]",
+    "tests/test_rerank_egress.py::test_stand_ins_built_for_different_environments_share_one_turn",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-one-at-a-time-ignored"
+label = "a cross-encoder asked for one search at a time takes no turn"
+target = "recall/rerank_cross_encoder.py"
+symbol = "CrossEncoderReranker.rerank"
+find = "with self._turn:"
+replace = "if True:"
+tests = [
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[no-egress]",
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[voyage-outage]",
+    "tests/test_rerank_egress.py::test_stand_ins_built_for_different_environments_share_one_turn",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-one-at-a-time-never-released"
+label = "a turn is never given back, so every later search waits forever"
+target = "recall/rerank_cross_encoder.py"
+symbol = "CrossEncoderReranker.rerank"
+find = "with self._turn:"
+replace = "if self._turn.__enter__() is not self:"
+tests = [
+    "tests/test_rerank_egress.py::test_a_failed_local_score_lets_the_next_search_in",
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[no-egress]",
+    "tests/test_rerank_egress.py::test_the_local_stand_in_for_voyage_scores_one_search_at_a_time[voyage-outage]",
+    "tests/test_rerank_egress.py::test_stand_ins_built_for_different_environments_share_one_turn",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-one-at-a-time-per-instance"
+label = "each stand-in built for another environment takes a turn of its own, so they score at once"
+target = "recall/rerank_cross_encoder.py"
+symbol = "CrossEncoderReranker.__init__"
+find = "_TURN if one_at_a_time"
+replace = "threading.Lock() if one_at_a_time"
+tests = [
+    "tests/test_rerank_egress.py::test_stand_ins_built_for_different_environments_share_one_turn",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "rerank-timed-wrapper-kept"
 label = "a timed hosted re-ranker reads passages of a caller without egress permission"
 target = "recall/timing.py"

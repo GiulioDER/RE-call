@@ -392,7 +392,9 @@ the response returns, to Voyage (`VOYAGE_API_KEY`). It is process wide and off b
 the judge's: without a source policy the setting is the permission; with one, only a caller allowed
 egress is sent, and the candidates are only those that caller may read. Any other search, including
 one made without passing the policy `RECALL_SOURCE_POLICY_FILE` names, is ordered by the local
-cross-encoder that also covers a Voyage outage. `recall.trust.trusted_search` applies the rule, so it
+cross-encoder that also covers a Voyage outage. That cross-encoder scores one search at a time in
+each process, so other searches that need it wait, during an outage too.
+`recall.trust.trusted_search` applies the rule, so it
 holds for a `VoyageReranker` a library caller passes too; with no local re-ranker beside it, that
 search keeps its fused order. The rule covers every re-ranker class RE-call ships, wrappers such as
 `TimedReranker` included; the hosted `VisionReranker`, passed as the search time re-ranker, is

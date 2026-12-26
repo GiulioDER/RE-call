@@ -374,7 +374,7 @@ def _new_reranker(
         return FallbackReranker(
             primary=reranker_from_name(model, api_key=values.get("VOYAGE_API_KEY")),
             fallback=CrossEncoderReranker(
-                model=DEFAULT_RERANKER_MODEL, revision=DEFAULT_RERANKER_REVISION
+                model=DEFAULT_RERANKER_MODEL, revision=DEFAULT_RERANKER_REVISION, one_at_a_time=True
             ),
         )
 
