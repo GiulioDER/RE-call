@@ -334,7 +334,7 @@ def test_the_native_ollama_schema_follows_the_profile(monkeypatch: pytest.Monkey
         formats.append(json.loads(getattr(req, "data").decode())["format"])
         return _Response()
 
-    monkeypatch.setattr(answer_provider.request, "urlopen", _urlopen)
+    monkeypatch.setattr(answer_provider.DIRECT_OPENER, "open", _urlopen)
     provider = OllamaAnswerProvider(
         answer_provider._NativeOllamaClient("http://127.0.0.1:11434/v1", timeout=12), model_id="qwen3:4b"
     )

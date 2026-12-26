@@ -375,6 +375,12 @@ A principal or subject not listed is `internal` with no egress, the policy's own
 `clearance` claim is ignored for the same reason the tenant claim needs a binding: the server
 cannot tell how it was minted.
 
+With a source policy configured, the caller's egress permission controls whether hosted models may
+read its passages, whether or not any rule sets `allow_egress`: the answerability judge, the task
+decisions model, and the answer, query expansion and evidence proof models of
+`recall_reasoning_query`. A reasoning model on this host needs no egress: see
+[the security model](SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).
+
 ## Limits of the static token scheme
 
 Stated plainly, because the alternative is discovering them in production. Every one of these is a

@@ -153,7 +153,7 @@ def test_native_ollama_client_sends_strict_schema_and_thinking_switch(monkeypatc
         seen["timeout"] = timeout
         return _Response()
 
-    monkeypatch.setattr(answer_provider.request, "urlopen", _urlopen)
+    monkeypatch.setattr(answer_provider.DIRECT_OPENER, "open", _urlopen)
     client = answer_provider._NativeOllamaClient("http://127.0.0.1:11434/v1", timeout=12)
     response = client.chat(
         model="qwen3:4b",
@@ -191,7 +191,7 @@ def test_ollama_answer_provider_native_path_uses_native_client_contract(
                 {"message": {"content": '{"answer":"ok"}'}, "eval_count": 1}
             ).encode()
 
-    monkeypatch.setattr(answer_provider.request, "urlopen", lambda req, *, timeout: _Response())
+    monkeypatch.setattr(answer_provider.DIRECT_OPENER, "open", lambda req, *, timeout: _Response())
     client = answer_provider._NativeOllamaClient("http://127.0.0.1:11434/v1", timeout=12)
     provider = OllamaAnswerProvider(client, model_id="qwen3:4b")
 

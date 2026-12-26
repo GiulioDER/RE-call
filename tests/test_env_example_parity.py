@@ -151,3 +151,24 @@ def test_env_example_documents_every_reasoning_variable_the_code_reads():
         f".env.example: {missing}. Add them there, or to REASONING_UNDOCUMENTED_ON_PURPOSE in "
         f"this test with the reason they are deliberately undocumented."
     )
+
+
+_JUDGE_BLOCK = re.compile(
+    r"^# Optional answerability judge\b.*?^# RECALL_ANSWERABILITY_JUDGE=0$", re.MULTILINE | re.DOTALL
+)
+
+#: The settings that decide, beside the flag itself, whether `recall search` is judged.
+_JUDGE_PREREQUISITES = {"OPENROUTER_API_KEY", "RECALL_SOURCE_POLICY_FILE", "RECALL_EGRESS_ALLOWED"}
+
+
+def test_the_answerability_judge_block_names_every_setting_it_needs():
+    """With a source policy set, the judge stays off until egress is allowed.
+
+    Red proof, 2026-12-25, against `.env.example` at 402bf2a0d: failed on the last assertion,
+    missing `RECALL_EGRESS_ALLOWED` and `RECALL_SOURCE_POLICY_FILE`. No row can hold it: a target
+    must parse as Python.
+    """
+    block = _JUDGE_BLOCK.search(ENV_EXAMPLE.read_text(encoding="utf-8"))
+    assert block, "the answerability judge block was not found in .env.example"
+    missing = sorted(_JUDGE_PREREQUISITES - set(re.findall(r"\b[A-Z][A-Z0-9_]+\b", block.group())))
+    assert not missing, f"the answerability judge block of .env.example does not name: {missing}"

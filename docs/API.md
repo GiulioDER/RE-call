@@ -579,7 +579,7 @@ profile and feature configuration. The API drift test checks this list against t
 | `recall_sum_receipt_items` | Registered only when `RECALL_MCP_RECEIPT_SUM` is on. Sums all item lines from one complete verified receipt in printed integer units. Requires an exact canonical source and `scope="whole_receipt"`. See [Receipt evidence fields](#receipt-evidence-fields). Scope `recall:read`. |
 | `recall_task_decisions` | Experimental. Registered only when `RECALL_TASK_DECISIONS` is on. Retrieves trusted memory for a task and asks a hosted model which past decisions govern it. Sends the task and the full text of each cited source to OpenRouter. See [Task decisions](#task-decisions). Scope `recall:read`. |
 | `recall_remember` | Assistant surface (`RECALL_ASSISTANT_MEMOS` names a memo folder inside `RECALL_INDEX_ROOT`): write ONE fact as one memo, with `valid_from` and `valid_until` (a date, read as a UTC day, or a date-time with its offset; a date-time without one is refused), `supersedes` (only a memo the assistant wrote: of this folder by its memo id, or of another assistant's memo folder under the same `RECALL_INDEX_ROOT` by the id search names it by, such as `agent-b/note-0001`; written into the memo as the target's path under the index root), an optional `scope` (where the fact's rule applies, written as the memo's [`scope:` line](#memo-scope); a bad one is refused and nothing is written; an empty or blank string means none) and an optional structured `fact`, and, on a lite store, index it before returning `{memo_id}` (on PostgreSQL the memo is left to the next build of the corpus, a receipt says `index_state` `pending`, and `settle` reads only what the served generation holds; a legacy call raises if indexing fails; with a receipt the failure is reported as `index_state`, see [Memo corrections](MEMO_CORRECTIONS.md)). Optional `request_id`, `expected_revision` and `include_receipt` provide recoverable corrections as described below. With `include_receipt` and a `fact`, the receipt's `fact_key` names the fact's key, its `state` (`current`, `contested`, `not_in_force`, `not_single_valued` or `unchecked`), the values `in_force` with their memos, and the `proposals` rule `deterministic.stated_key_successor` makes (each `requires_review`): of the memos stating one single-valued key, each supersedes the one of the latest earlier `valid_from`, whatever the value. Optional `settle` writes that proposal into the new memo as its `supersedes`, when the operator has set `RECALL_ASSISTANT_SETTLE_SUCCESSORS` (otherwise the call is refused): only when the writer named no `supersedes`, the caller has the read scope, no source security policy is configured, the memo is dated, RE-call's predicate table calls the predicate single-valued (spaces and hyphens in it read as underscores, so `phone number` is the table's `phone_number`), the one earlier memo it would supersede is the only memo holding the key, and that memo is an assistant memo file with no successor yet, indexed or not. The answer's `settle` is `{"settled": <memo id>}`, `{"settled": null}` (nothing to settle) or `{"declined": <reason>}` (`writer_named_supersedes`, `no_fact`, `unchecked`, `invalid`, `not_single_in_table`, `not_single_valued`, `undated`, `several_older_memos`, `other_memos_hold_key`, `not_assistant_memo`, `target_has_successor`, `target_missing`), and a declined call is written without the edge. Each settled memo is listed under `settled` in the folder's authorship ledger. With the surface on, `recall_search`, `recall_evidence`, `recall_current_facts` and `recall_apply_fact` answer in a compact view naming each hit by its memo id; the `assistant` preset serves exactly these six tools. Unset, none of this is registered. Scope `recall:write`. |
-| `recall_forget_memo` | Assistant surface: forget one memo of the memo folder by its id, retracting the facts whose only evidence it was and erasing their values from the fact ledger, then delete its file. `{deleted: 0}` for an id that names no memo there. Scope `recall:forget`. |
+| `recall_forget_memo` | Assistant surface: forget one memo of the memo folder by its id, retracting the facts whose only evidence it was and erasing their values from the fact ledger, then delete its file. `{deleted: 0}` for an id that names no memo there. While another run holds the memory it fails with `lite_writer_busy`, or `erasure_lock_busy` for the tenant's erasure lock; nothing was deleted, so retry. Scope `recall:forget`. |
 
 For an evaluation that replays simulated days, `RECALL_EVAL_CLOCK=<file>` (lite only) makes the
 server read "now" from that file, one ISO 8601 time with an offset, re-read on every call: search
@@ -688,6 +688,15 @@ provide an idempotency key, and reusing a key with a different category or file 
 `ambiguous_references` list is empty. The response is the same bounded indexing result used by
 `recall_index`, with the staged job id included when the ingest path creates an asynchronous job.
 See `docs/ENVIRONMENT.md` for the upload limits.
+
+When another run is writing the same memory and does not finish within the wait, `recall_index` and
+`recall_ingest` fail with the error code `index_busy`. The wait is a fixed 20 seconds on PostgreSQL;
+on Lite it is `RECALL_LITE_WRITE_WAIT` seconds, 300 by default (see
+[ENVIRONMENT.md](ENVIRONMENT.md)). The call indexed nothing and its idempotency key is free again,
+so retry with the same key once that run ends; if the server could not free the key, a retry with it
+is answered `reconciliation_required` and needs a new key. A call refused this way is not charged to
+the tenant's byte quota. The quota is checked after the wait, so a call over it waits for the other
+run too, and is answered `index_busy` if that run does not finish.
 
 The CLI accepts the same additive presentation option, for example:
 
@@ -799,6 +808,8 @@ correct. Callers must establish support for each claim from the eligible passage
 With the opt-in answerability judge off (the default) it is `not_checked` with `method` and `model`
 null, on certified, degraded and empty results alike. It is also `not_checked` on `recall_search`
 while `RECALL_SEARCH_EVIDENCE=off`: that response cites no passages, so the judge is not called.
+With a source policy configured it is `not_checked` for a caller not allowed egress as well, because
+the judge is hosted: see [the security model](SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).
 With `RECALL_ANSWERABILITY_JUDGE=1` the judge reads the passages the response cites and `status` is
 its verdict, `stated` or `not_stated`, or `failed` (the call raised, timed out or was refused by the
 judge's limits) or `unparsed` (no reply passed the strict parser) when it gave none; `method` is
@@ -881,7 +892,9 @@ an `answer check:` line and each `ok` hit as `ok?`. Verdicts, `evidence.citable`
 items and the rendered prompt do not change, so a client that ignores the field reads the response
 as before; one that omitted it reads `not_applicable`. `recall search --evidence` adds the same
 `answer_check` to its JSON. The optional answerability judge requires `RECALL_ANSWERABILITY_JUDGE=1`
-and `OPENROUTER_API_KEY`. It sends the query and passage text to OpenRouter.
+and `OPENROUTER_API_KEY`. When a source policy is configured, `recall search` and
+`RecallAgentMemory` also require `RECALL_EGRESS_ALLOWED=1`, and an MCP caller the `egress_allowed`
+claim. The judge sends the query and passage text to OpenRouter.
 
 ## Assistant memo corrections
 
