@@ -903,6 +903,16 @@ tests = ["tests/test_fix.py::test_apply_proposal_supports_a_memo_at_the_filename
 recorded = "2026-12-13"
 
 [[proof]]
+id = "atomic-write-keeps-linux-attributes"
+label = "replacing a file drops its Linux ACL and extended attributes"
+target = "recall/atomic_write.py"
+symbol = "atomic_write_bytes"
+find = "            if sys.platform == \"linux\":\n                # Before copymode"
+replace = "            if False:\n                # Before copymode"
+tests = ["tests/test_atomic_write_attributes.py::test_a_replacement_keeps_the_files_attributes[user-attribute]", "tests/test_atomic_write_attributes.py::test_a_replacement_keeps_the_files_attributes[access-acl]", "tests/test_atomic_write_attributes.py::test_a_replacement_does_not_take_the_folders_acl", "tests/test_atomic_write_attributes.py::test_an_attribute_that_cannot_be_kept_leaves_the_file_as_it_was"]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "atomic-write-keeps-short-staging-paths"
 label = "the staging name consumes extra directory path space for short targets"
 target = "recall/atomic_write.py"
@@ -932,6 +942,26 @@ replace = ""
 tests = ["tests/test_fix.py::test_atomic_replacement_refuses_hard_linked_targets[False]","tests/test_fix.py::test_atomic_replacement_refuses_hard_linked_targets[True]"]
 expect = "did-not-raise"
 recorded = "2026-12-13"
+
+[[proof]]
+id = "atomic-write-sets-the-acl-before-the-mode"
+label = "the new content is open to the owning group until its ACL is set"
+target = "recall/atomic_write.py"
+symbol = "atomic_write_bytes"
+find = "                _copy_output_xattrs(path, tmp_name)"
+replace = "                shutil.copymode(path, tmp_name)\n                _copy_output_xattrs(path, tmp_name)"
+tests = ["tests/test_atomic_write_attributes.py::test_the_new_content_is_closed_to_the_group_until_the_acl_is_set"]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "atomic-write-sets-the-acl-last"
+label = "a read-only ACL is set before the user attributes that need write access"
+target = "recall/atomic_write.py"
+symbol = "_copy_output_xattrs"
+find = "sorted(desired, key=lambda name: (name == \"system.posix_acl_access\", name))"
+replace = "sorted(desired)"
+tests = ["tests/test_atomic_write_attributes.py::test_a_read_only_file_keeps_its_acl_and_its_attributes"]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "auditor-brief-launching-run-decides"

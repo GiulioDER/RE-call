@@ -39,9 +39,11 @@ def atomic_write_bytes(
 ) -> None:
     """Replace `path` atomically, preserving the original on failures before replacement.
 
-    Existing files with multiple hard links are refused. With ``private=True``, retain the
-    staging file's owner and permissions for credentials. With ``require_directory_sync=True``,
-    a parent-directory sync error after replacement propagates to the caller.
+    Existing files with multiple hard links are refused. An existing file keeps its owner, group
+    and mode, and on Linux its ACL and the other extended attributes this process can list; the
+    write is refused if one of them cannot be kept. With ``private=True``, retain the staging
+    file's owner and permissions for credentials. With ``require_directory_sync=True``, a
+    parent-directory sync error after replacement propagates to the caller.
 
     `Path.write_bytes` opens the target with mode ``'wb'``, which truncates it to zero bytes at
     open — before a single byte of new content is written. A crash / disk-full / I/O error in that
@@ -70,6 +72,10 @@ def atomic_write_bytes(
             if sys.platform != "win32":
                 # chown can clear special mode bits, so preserve ownership before copymode.
                 os.chown(tmp_name, existing.st_uid, existing.st_gid)
+            if sys.platform == "linux":
+                # Before copymode: the group bits of a file with an ACL are the ACL's mask, so
+                # setting them first would open the new content to a group the ACL refuses.
+                _copy_output_xattrs(path, tmp_name)
             # The temp file is created 0600 by mkstemp; carry the original's permission bits over
             # so the atomic swap does not silently tighten the user's memo.
             shutil.copymode(path, tmp_name)
@@ -172,23 +178,24 @@ def _preserve_output_metadata(path: Path, staged: Path, staged_fd: int) -> None:
         os.close(fd)
 
 
-def _output_xattr_names(fd: int) -> set[str]:
+def _output_xattr_names(file: Path | str | int) -> set[str]:
     try:
-        return set(os.listxattr(fd))
+        return set(os.listxattr(file))
     except OSError as exc:
         if exc.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
             raise
         return set()
 
 
-def _copy_output_xattrs(source: int, staged: int) -> None:
+def _copy_output_xattrs(source: Path | int, staged: str | int) -> None:
     # Creation can inherit an ACL or label from the directory. Reconcile attributes
-    # after chown and chmod, which can clear or rewrite some of them.
+    # after chown, which can clear some of them. The ACL goes last: it can take away the
+    # owner's write access, which setting a user attribute needs.
     desired = _output_xattr_names(source)
     inherited = _output_xattr_names(staged)
     for name in sorted(inherited - desired):
         os.removexattr(staged, name)
-    for name in sorted(desired):
+    for name in sorted(desired, key=lambda name: (name == "system.posix_acl_access", name)):
         value = os.getxattr(source, name)
         if name not in inherited or value != os.getxattr(staged, name):
             os.setxattr(staged, name, value)
