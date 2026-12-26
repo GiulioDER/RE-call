@@ -368,7 +368,10 @@ def _state(registry: _Registry | None, limiter: _Limiter | None) -> dict:
 def _stop_at_the_service_boundary(monkeypatch) -> None:
     """Make every service entry point capture the store it was handed and stop there."""
 
-    def _capture(store, *args, **kwargs):
+    def _capture(store, *args, on_measured=None, **kwargs):
+        # The indexing service charges the byte quota itself, once it holds the writer's lock.
+        if on_measured is not None:
+            on_measured(1, 1)
         raise _ReachedService(store)
 
     entry_points = _service_entry_points()
@@ -582,6 +585,7 @@ def test_a_tool_debits_its_own_budget_for_the_callers_own_tenant(name, monkeypat
 
     The budget key is asserted per tool, so `recall_forget` metered as a `read` fails here even
     though scope authorisation would still refuse correctly.
+    `red_proofs.toml#index-tool-is-not-charged`, `red_proofs.toml#legacy-ingest-is-not-charged`.
     """
     _required, budget, _kwargs = TOOLS[name]
     registry, limiter = _Registry(), _Limiter()
@@ -590,12 +594,12 @@ def test_a_tool_debits_its_own_budget_for_the_callers_own_tenant(name, monkeypat
     with pytest.raises(_ReachedService):
         _invoke(name, _state(registry, limiter), token, monkeypatch, stop_at_service=True)
 
-    # `recall_ingest` charges the byte quota IN THE TOOL BODY, before any embedding spend, so
-    # unlike `recall_index` (whose byte debit lives in the stubbed service call) it shows both
-    # debits here. That second debit is the fix for the upload path bypassing the index-bytes
-    # quota entirely; this assertion is its regression test.
+    # `recall_index` and `recall_ingest` also hand the service a byte debit, which it charges
+    # before any embedding spend, so both show it here. For `recall_ingest` that second debit is
+    # the fix for the upload path bypassing the index-bytes quota entirely; this assertion is its
+    # regression test.
     expected = [(_CALLER, budget)]
-    if name == "recall_ingest":
+    if name in {"recall_index", "recall_ingest"}:
         expected.append((_CALLER, "index_bytes"))
     assert limiter.debits == expected, (
         f"{name} debited {limiter.debits!r}; expected exactly {expected!r}"

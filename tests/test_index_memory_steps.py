@@ -67,13 +67,9 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         def __init__(self, store: object, embedder: object, **kwargs: Any) -> None:
             recorded.append(("init", {k: kwargs[k] for k in ("shadow", "indexed_via", "env")}))
 
-        def index_path(self, target: Path, *, files: list[Path], key_root: Path | None) -> IndexStats:
-            recorded.append(("index_path", (target, sorted(f.name for f in files), key_root)))
-            return IndexStats(files=2, chunks=5, skipped=1, deleted=3)
-
         def _index_path(self, target: Path, *, files: list[Path], key_root: Path | None) -> IndexStats:
             recorded.append(("_index_path", (target, sorted(f.name for f in files), key_root)))
-            return IndexStats(files=2, chunks=5)
+            return IndexStats(files=2, chunks=5, skipped=1, deleted=3)
 
     def reconcile(store: object, *, write_env: object) -> _Stated:
         recorded.append(("reconcile", write_env is not None))
@@ -157,7 +153,7 @@ def test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check(
         env={"RECALL_INDEX_ROOT": str(root)}, security_policy=policy, security_context=context,
     )
 
-    assert calls[1] == ("index_path", (root.resolve() / "notes", ["a.md", "b.md"], root.resolve()))
+    assert calls[1] == ("_index_path", (root.resolve() / "notes", ["a.md", "b.md"], root.resolve()))
     assert checked == []
     assert result.ambiguous_references == []
 
@@ -201,7 +197,7 @@ def test_the_receipt_reports_each_count_and_a_failed_ambiguity_check(
 
     assert measured == [(2, 25)]
     assert calls[0] == ("init", {"shadow": None, "indexed_via": "recall_index", "env": {"RECALL_INDEX_ROOT": str(root)}})
-    assert calls[1] == ("index_path", (root.resolve() / "notes", ["a.md", "b.md"], None))
+    assert calls[1] == ("_index_path", (root.resolve() / "notes", ["a.md", "b.md"], None))
     assert calls[2] == ("reconcile", True)
     assert (result.files, result.chunks, result.skipped, result.deleted) == (2, 5, 1, 3)
     assert result.message == (
@@ -328,7 +324,7 @@ def test_a_caller_walk_and_a_whole_shadow_reach_the_indexer(
     )
 
     assert asked == [(root.resolve() / "notes", Path("*.md"))]
-    assert calls[1] == ("index_path", (root.resolve() / "notes", ["b.md"], None))
+    assert calls[1] == ("_index_path", (root.resolve() / "notes", ["b.md"], None))
     shadow = calls[0][1]["shadow"]
     assert (shadow.store, shadow.embedder, shadow.control_plane) == (
         shadow_store, shadow_embedder, control_plane,

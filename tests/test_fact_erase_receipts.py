@@ -352,9 +352,6 @@ def _call_naming_tool(
     async def require_mutation(*_args: object, **_kwargs: object) -> tuple[Any, None]:
         return backend.store, None
 
-    async def no_debit(*_args: object) -> None:
-        return None
-
     def then_between(function: Callable[..., Any]) -> Callable[..., Any]:
         def run(*args: object, **kwargs: object) -> Any:
             result = function(*args, **kwargs)
@@ -373,7 +370,6 @@ def _call_naming_tool(
     monkeypatch.setattr(server_ingest, "index_memory", then_between(indexed))
     monkeypatch.setattr(server_ingest, "stage_uploads", lambda *_args: ("job", tmp_path, 1))
     monkeypatch.setattr(server_ingest, "ingest_into_serving_store", then_between(indexed))
-    monkeypatch.setattr(server_ingest, "_debit_ingest_bytes", no_debit)
     mcp = cast(Any, SimpleNamespace(tool=tool))
     deps = cast(Any, SimpleNamespace(
         require_mutation=require_mutation, record_mutation_result=_record_mutation_result, assistant=None,

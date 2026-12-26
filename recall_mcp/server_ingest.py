@@ -13,16 +13,20 @@ import re
 from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import cast
 
+import anyio.to_thread
+from anyio import CapacityLimiter
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
 from recall.embeddings import Embedder
 from recall.errors import RecallError
+from recall.generation_types import ConcurrentIngest
 from recall.index import chunk_code, chunk_text
-from recall.observability import METRICS
+from recall.index_lock import ConcurrentIndex
+from recall.observability import METRICS, get_logger
 from recall.runtime_route import RuntimeRoute
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.lite import LiteWriterBusy
@@ -42,12 +46,19 @@ from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import (
     _ToolDeps,
+    _busy_refusal,
     _caller_may_read,
-    _check_limiter_async,
     _mutation_fingerprint,
     _release_mutation_reservation,
+    _release_without_receipt,
     _runtime_env_for,
 )
+
+_log = get_logger("mcp")
+
+# Dropping the files of an ingest that wrote nothing is shielded from cancellation. In the shared
+# pool it would wait, uncancellable, behind index and upload calls that hold every worker.
+STAGING_CLEANUP_LIMITER = CapacityLimiter(4)
 
 
 class _MutationPreflightFailure(RuntimeError, RecallError):
@@ -110,8 +121,27 @@ def _check_limiter_from_worker(
         asyncio.run(result)
 
 
-class _IngestNamespaceOptions(TypedDict, total=False):
+class _IngestNamespaceOptions(CorpusDiagnosticOptions, total=False):
     source_namespace: str
+
+
+class _LegacyIngestOptions(_IngestNamespaceOptions, total=False):
+    on_measured: Callable[[int, int], None]
+
+
+class _GenerationIngestOptions(CorpusDiagnosticOptions, total=False):
+    charge: Callable[[], None]
+
+
+def _legacy_ingest_options(
+    source_namespace: str | None, charge: Callable[[], None] | None, diagnostics: CorpusDiagnosticOptions
+) -> _LegacyIngestOptions:
+    options: _LegacyIngestOptions = {**diagnostics}
+    if source_namespace is not None:
+        options["source_namespace"] = source_namespace
+    if charge is not None:
+        options["on_measured"] = lambda _files, _bytes: charge()
+    return options
 
 
 def _check_source_namespace(category: str, source_namespace: str | None) -> None:
@@ -141,10 +171,13 @@ def ingest_into_serving_store(
     category: str,
     access_context: AccessContext | None = None,
     source_namespace: str | None = None,
+    charge: Callable[[], None] | None = None,
     *,
     include_corpus_diagnostics: bool = True,
 ) -> IndexResult:
     """Index a staged upload into the store this server SERVES FROM.
+
+    `charge` runs once the writer's lock is held and before any write.
 
     ⚠️ **`recall_ingest` used to call `generation_ingest` unconditionally**, so a server serving the
     legacy `chunks` table accepted an upload, built and activated a generation, and then could not
@@ -185,9 +218,10 @@ def ingest_into_serving_store(
     )
     diagnostics: CorpusDiagnosticOptions = {} if include_corpus_diagnostics else {"include_corpus_diagnostics": False}
     if route.uses_generation:
+        charging: _GenerationIngestOptions = {**diagnostics, **({} if charge is None else {"charge": charge})}
         if security_policy is None and access_context is None:
             return generation_ingest(
-                store, embedder, staged_root, category, env=_runtime_env_for(state), **diagnostics
+                store, embedder, staged_root, category, env=_runtime_env_for(state), **charging
             )
         return generation_ingest(
             store,
@@ -197,7 +231,7 @@ def ingest_into_serving_store(
             security_policy=security_policy,
             security_context=access_context,
             env=_runtime_env_for(state),
-            **diagnostics,
+            **charging,
         )
     # ⚠️ **`category` must reach BOTH branches.** The first version of this function passed it to
     # `generation_ingest` and dropped it here, so the legacy branch fell back to `chunk_text` while
@@ -208,9 +242,7 @@ def ingest_into_serving_store(
     #
     # The test that accompanied that fix asserted WHICH function was called and never what it was
     # called with, which is why neither it nor its mutation run could see this.
-    namespace_options: _IngestNamespaceOptions = {}
-    if source_namespace is not None:
-        namespace_options["source_namespace"] = source_namespace
+    options = _legacy_ingest_options(source_namespace, charge, diagnostics)
     if security_policy is None and access_context is None:
         return index_memory(
             store,
@@ -219,8 +251,7 @@ def ingest_into_serving_store(
             chunker=chunk_code if category == "code" else chunk_text,
             env=_runtime_env_for(state),
             lane_purpose="ingest",
-            **namespace_options,
-            **diagnostics,
+            **options,
         )
     return index_memory(
         store,
@@ -231,8 +262,7 @@ def ingest_into_serving_store(
         security_context=access_context,
         env=_runtime_env_for(state),
         lane_purpose="ingest",
-        **namespace_options,
-        **diagnostics,
+        **options,
     )
 
 
@@ -303,28 +333,19 @@ def _index_bytes_debit(
     return _debit
 
 
-async def _debit_ingest_bytes(
-    state: dict, tenant: str, root: Path, total_bytes: int, idempotency_key: str | None
+async def _undo_unwritten_ingest(
+    state: dict, tenant: str, root: Path, idempotency_key: str | None
 ) -> None:
-    # Same quota `recall_index` debits, for the same reason and at the same moment:
-    # after per-request caps, before any embedding spend. Without this debit an upload
-    # loop under the 50 MiB per-request cap ingests unmetered.
-    limiter = state.get("limiter")
-    if limiter is not None:
-        try:
-            await _check_limiter_async(
-                limiter,
-                tenant,
-                INDEX_BYTES_BUDGET,
-                float(total_bytes),
-                read_only=False,
-            )
-        except BaseException:
-            # Synchronous on purpose: this handler also sees a cancellation, and an awaited
-            # worker call would hit anyio's checkpoint and skip the cleanup.
-            discard_staging(root)
-            await _release_mutation_reservation(state, tenant, idempotency_key)
-            raise
+    """Drop the staged files of an ingest that wrote nothing, and free its key for a retry.
+
+    A cancellation may be pending here, and it would skip any unshielded await, so both steps are
+    shielded; the cancellation still reaches the caller. A release that fails is logged, so the
+    caller gets the reason the ingest ended and not the release's error.
+    """
+    with anyio.CancelScope(shield=True):
+        await anyio.to_thread.run_sync(lambda: discard_staging(root), limiter=STAGING_CLEANUP_LIMITER)
+        if idempotency_key:
+            await _release_without_receipt(state, tenant, idempotency_key)
 
 
 async def _discard_failed_ingest_staging(state: dict, root: Path) -> None:
@@ -338,9 +359,7 @@ async def _discard_failed_ingest_staging(state: dict, root: Path) -> None:
     # deleting the tree here would erase the source of a generation the tenant is now
     # serving, and the next upload's carry-forward would drop it permanently. Leaving
     # a rare failed-generation staging tree behind is a small, forget-cleanable leak;
-    # deleting a servable generation's source is not. `except Exception`, not
-    # `BaseException`: a cancellation is deferred by anyio's shielded worker thread,
-    # so it cannot land mid-promote here.
+    # deleting a servable generation's source is not.
     route = state.get("route")
     if not isinstance(route, RuntimeRoute):
         route = _compat_route(state)
@@ -463,16 +482,22 @@ def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     )
                 )
         except _MutationPreflightFailure as exc:
-            await _release_mutation_reservation(state, store.tenant, idempotency_key)
+            if idempotency_key:
+                with anyio.CancelScope(shield=True):
+                    await _release_without_receipt(state, store.tenant, idempotency_key)
             # Re-raises the ORIGINAL exception unchanged. `from` would overwrite its own __cause__.
             raise exc.cause  # noqa: B904
-        except (IndexPreflightError, LiteWriterBusy):
+        except (IndexPreflightError, ConcurrentIndex, LiteWriterBusy) as refused:
             # The service marks path, security, filesystem, and size refusals that occur before
             # the indexer's first write. Runtime, database, and later file-read failures remain
-            # reconciliation-required because they may follow a partial commit. A lite store's
-            # busy write lane refuses before the lane is held, so before any write too.
-            await _release_mutation_reservation(state, store.tenant, idempotency_key)
-            raise
+            # reconciliation-required because they may follow a partial commit. Another run holding
+            # the writer's lock refuses before the lock is held, so before any write too.
+            if idempotency_key:
+                with anyio.CancelScope(shield=True):
+                    await _release_without_receipt(state, store.tenant, idempotency_key)
+            if isinstance(refused, IndexPreflightError):
+                raise
+            raise _busy_refusal("index_busy", refused, "indexed nothing") from refused
         payload = result.model_dump_json(indent=2)
         await _record_mutation_result(
             state,
@@ -584,26 +609,53 @@ def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         except BaseException:
             await _release_mutation_reservation(state, store.tenant, idempotency_key)
             raise
-        await _debit_ingest_bytes(state, store.tenant, root, total_bytes, idempotency_key)
+        debit = _index_bytes_debit(state.get("limiter"), store.tenant)
+        started = False
+
+        def ingest() -> IndexResult:
+            nonlocal started
+            started = True
+            try:
+                return ingest_into_serving_store(
+                    state, store, str(root), category,
+                    access_context=_access_context(state, store, purpose="indexing"),
+                    charge=partial(debit, len(files), total_bytes),
+                    include_corpus_diagnostics=include_corpus_diagnostics,
+                    **({"source_namespace": source_namespace} if source_namespace is not None else {}),
+                )
+            except (
+                _MutationPreflightFailure, IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy
+            ):
+                # Refused before any write. The call may have been cancelled, and then only this
+                # worker is left to drop the files. A later failure may follow a write: keep them.
+                discard_staging(root)
+                raise
+
         try:
             with METRICS.timer("recall_tool_latency_ms", tool="ingest"):
-                result = await _to_thread(
-                    lambda: ingest_into_serving_store(
-                        state, store, str(root), category,
-                        access_context=_access_context(state, store, purpose="indexing"),
-                        include_corpus_diagnostics=include_corpus_diagnostics,
-                        **({"source_namespace": source_namespace} if source_namespace is not None else {}),
-                    )
-                )
-        except (IndexPreflightError, LiteWriterBusy):
-            # Refused before any write (a preflight refusal, or the lite store's write lane busy),
-            # so nothing was indexed: drop the staged files and the reservation, so a retry can
-            # run instead of being told the mutation may have committed.
-            await _to_thread(lambda: discard_staging(root))
-            await _release_mutation_reservation(state, store.tenant, idempotency_key)
-            raise
+                result = await _to_thread(ingest)
+        except _MutationPreflightFailure as over_quota:
+            await _undo_unwritten_ingest(state, store.tenant, root, idempotency_key)
+            # Re-raises the ORIGINAL exception unchanged. `from` would overwrite its own __cause__.
+            raise over_quota.cause  # noqa: B904
+        except (IndexPreflightError, ConcurrentIndex, ConcurrentIngest, LiteWriterBusy) as refused:
+            # Refused before any write (a preflight refusal, or another run holding the writer's
+            # lock or the tenant's ingest lock), so nothing was indexed: drop the staged files and
+            # the reservation, so a retry can run instead of being told the mutation may have committed.
+            await _undo_unwritten_ingest(state, store.tenant, root, idempotency_key)
+            if isinstance(refused, IndexPreflightError):
+                raise
+            if isinstance(refused, ConcurrentIngest):
+                _log.warning("recall_ingest refused as busy: %s", refused)
+            raise _busy_refusal("index_busy", refused, "indexed nothing") from refused
         except Exception:  # BROAD-CATCH: fail-closed
             await _discard_failed_ingest_staging(state, root)
+            raise
+        except BaseException:
+            # A cancellation. `task.cancel()` ends this call while its worker still runs, so once
+            # the worker started, the files and the key belong to a run that may yet write.
+            if not started:
+                await _undo_unwritten_ingest(state, store.tenant, root, idempotency_key)
             raise
         response = _record_ingest_job(state, store.tenant, job_id, category, result)
         await _record_mutation_result(

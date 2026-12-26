@@ -7,6 +7,7 @@ imported from the modules that own them, so a test patches a collaborator on THI
 from __future__ import annotations
 
 from collections.abc import (
+    Callable,
     Mapping,
     Sequence,
 )
@@ -311,6 +312,18 @@ def _require_upload_policy(
         raise IndexPreflightError("upload is outside the source security policy")
 
 
+def _upload_manager(store: PgVectorStore, env: Mapping[str, str] | None) -> GenerationManager:
+    values = runtime_environment() if env is None else env
+    return GenerationManager(
+        store._dsn,
+        store.tenant,
+        actor="recall-desktop",
+        serving_environment=values.get("RECALL_SERVING_ENV", values.get("RECALL_ENV")),
+        fact_write_env=values,
+        rescue_env=values,
+    )
+
+
 def generation_ingest(
     store: PgVectorStore,
     embedder: Embedder,
@@ -319,26 +332,24 @@ def generation_ingest(
     security_policy: SourceSecurityPolicy | None = None,
     security_context: AccessContext | None = None,
     env: Mapping[str, str] | None = None,
+    charge: Callable[[], None] | None = None,
     *,
     include_corpus_diagnostics: bool = True,
 ) -> IndexResult:
-    """Build, validate, and activate one local generation for a desktop upload."""
+    """Build, validate, and activate one local generation for a desktop upload.
+
+    `charge` runs once the tenant's ingest lock is held, so an upload refused as busy is not charged.
+    """
     job_root = Path(staged_root)
     tenant_root = job_root.parent
     job_files = sorted(path for path in job_root.rglob("*") if path.is_file())
     if not job_files:
         raise ValueError("the staged upload contains no files")
 
-    values = runtime_environment() if env is None else env
-    manager = GenerationManager(
-        store._dsn,
-        store.tenant,
-        actor="recall-desktop",
-        serving_environment=values.get("RECALL_SERVING_ENV", values.get("RECALL_ENV")),
-        fact_write_env=values,
-        rescue_env=values,
-    )
+    manager = _upload_manager(store, env)
     with manager.tenant_ingest_lock():
+        if charge is not None:
+            charge()
         try:
             base = manager.servable_manifest()
             active_objects, carried_roots, vanished, restamped = _carry_forward(
