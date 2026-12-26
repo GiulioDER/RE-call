@@ -10,6 +10,7 @@ that owns it (`_retrieval._retrieve_trusted`) is patched on that module, its one
 from __future__ import annotations
 
 import copy
+import os
 import time
 from collections.abc import (
     Mapping,
@@ -67,6 +68,7 @@ from recall.reasoning_proposals import (
 from recall.security_policy import (
     AccessContext,
     SourceSecurityPolicy,
+    caller_may_egress,
     caller_provider,
 )
 from recall.source_conditioning import SourceConditioningArtifactError, source_conditioning_mode
@@ -831,7 +833,8 @@ def _execute_reasoning_query(
         generation=generation,
     )
     expansion_provider = caller_provider(
-        resolve_expansion_provider() if expand_retrieval else None, security_policy, access_context
+        resolve_expansion_provider(may_egress=caller_may_egress(os.environ, security_policy, access_context))
+        if expand_retrieval else None, security_policy, access_context
     )
     allowed_answer = caller_provider(answer_provider, security_policy, access_context)
     request = ReasoningRequest(

@@ -291,18 +291,20 @@ class OpenAIExpansionProvider:
 
 
 def _direct_http_client(openai: Any, base_url: str) -> Any:
-    """A transport without the environment's proxy for a model on this host, else ``None``, the
-    SDK's own. The explicit context still reads ``SSL_CERT_FILE`` and ``SSL_CERT_DIR``."""
+    """For a model on this host, a transport that ignores the environment's proxy, follows no
+    redirect and still reads ``SSL_CERT_FILE`` and ``SSL_CERT_DIR``, through its explicit context;
+    else ``None``, the SDK's own."""
     if not client_is_local(SimpleNamespace(base_url=base_url)):
         return None
-    return openai.DefaultHttpxClient(trust_env=False, verify=ssl.create_default_context())
+    return openai.DefaultHttpxClient(
+        trust_env=False, follow_redirects=False, verify=ssl.create_default_context()
+    )
 
 
 def resolve_expansion_provider(
-    env: Mapping[str, str] | None = None,
+    env: Mapping[str, str] | None = None, *, may_egress: bool = True
 ) -> OpenAIExpansionProvider | None:
-    """Resolve the explicitly enabled cheap expansion model, otherwise return ``None``."""
-
+    """The explicitly enabled cheap expansion model, or ``None``, also if hosted without `may_egress`."""
     source = env if env is not None else os.environ
     enabled = source.get("RECALL_REASONING_EXPANSION", "0").strip().lower()
     if enabled in {"", "0", "false", "no", "off"}:
@@ -383,6 +385,8 @@ def resolve_expansion_provider(
         import openai
     except ImportError as exc:
         raise ValueError("the openai extra is required for reasoning expansion") from exc
+    if not may_egress and not model_is_local(SimpleNamespace(base_url=base_url), model):
+        return None
     client = openai.OpenAI(
         api_key=key,
         base_url=base_url,

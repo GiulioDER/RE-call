@@ -1,7 +1,9 @@
 """With a source policy, reasoning sends evidence to a hosted model only for a caller with egress.
 
-The answer and expansion tests run `_execute_reasoning_query` with the real providers; the proof
-tests run the registered MCP tool. Only retrieval and the network are replaced.
+Most answer and expansion tests run `_execute_reasoning_query`; the others call the provider or its
+resolver directly. The proof tests run the registered MCP tool with an injected caller, so they do
+not cover the server's `_access_context`. Retrieval is a stand-in, and a test may also replace the
+provider, its client or the network.
 """
 
 from __future__ import annotations
@@ -178,6 +180,27 @@ def test_a_model_on_this_host_needs_no_egress(monkeypatch, sent, name, base_url,
     assert (len(sent), response.outcome, response.answer) == (1, "answered", "Ada.")
 
 
+@pytest.mark.parametrize(
+    ("declared", "calls"),
+    [({}, 0), ({"is_local": lambda: False}, 0), ({"is_local": True}, 1)],
+    ids=["undeclared", "method", "local"],
+)
+def test_only_a_provider_that_declares_itself_local_needs_no_egress(monkeypatch, declared, calls) -> None:
+    """red_proofs.toml#reasoning-undeclared-provider-read-as-local and
+    red_proofs.toml#reasoning-truthy-is-local-read-as-local"""
+    prompts: list[str] = []
+
+    def answer(system: str, user: str) -> str:
+        prompts.append(user)
+        return REPLY
+
+    vars(answer).update(declared)
+    response = _ask(monkeypatch, POLICY, NO_EGRESS, answer=answer)
+    assert len(prompts) == calls, f"{len(prompts)} answer calls, expected {calls}"
+    expected = ("answered", "Ada.", None) if calls else ("abstained", None, "egress_not_allowed")
+    assert (response.outcome, response.answer, response.refusal_reason) == expected
+
+
 def _expansion(monkeypatch: pytest.MonkeyPatch, base_url: str, model: str = "m") -> list[str]:
     prompts: list[str] = []
 
@@ -192,7 +215,7 @@ def _expansion(monkeypatch: pytest.MonkeyPatch, base_url: str, model: str = "m")
     )
     monkeypatch.setattr(
         reasoning_engine, "resolve_expansion_provider",
-        lambda: OpenAIExpansionProvider(client, model_id=model),
+        lambda **_options: OpenAIExpansionProvider(client, model_id=model),
     )
     return prompts
 
@@ -253,9 +276,9 @@ def test_expansion_runs_when_evidence_may_go_there(monkeypatch, policy, caller, 
 
 
 @contextmanager
-def _listener(delay: float = 0) -> Iterator[SimpleNamespace]:
+def _listener(delay: float = 0, redirect: str = "") -> Iterator[SimpleNamespace]:
     """A loopback server that records the address each chat request asks for, and answers it after
-    `delay` seconds unless the block has ended by then."""
+    `delay` seconds unless the block has ended by then, with a 307 to `redirect` if one is given."""
     received: list[str] = []
     arrived = threading.Event()
     ended = threading.Event()
@@ -266,6 +289,12 @@ def _listener(delay: float = 0) -> Iterator[SimpleNamespace]:
             received.append(self.path)
             arrived.set()
             if ended.wait(delay):
+                return
+            if redirect:
+                self.send_response(307)
+                self.send_header("Location", redirect + self.path)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
                 return
             message = {"role": "assistant", "content": REPLY}
             body = json.dumps({"message": message, "choices": [{"message": message}]}).encode()
@@ -312,15 +341,19 @@ def proxied(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[SimpleNamespace, 
         yield proxy, model
 
 
+def _configure_expansion(monkeypatch: pytest.MonkeyPatch, base_url: str, model: str = "m") -> None:
+    monkeypatch.setenv("RECALL_REASONING_EXPANSION", "1")
+    monkeypatch.setenv("RECALL_REASONING_EXPANSION_MODEL", model)
+    monkeypatch.setenv("RECALL_REASONING_EXPANSION_API_KEY", "test-key")
+    monkeypatch.setenv("RECALL_REASONING_EXPANSION_BASE_URL", base_url)
+
+
 def _reach(monkeypatch: pytest.MonkeyPatch, name: str, base_url: str, caller: AccessContext) -> None:
     if name != "expansion":
         _ask(monkeypatch, POLICY, caller, answer=_provider(name, base_url))
         return
     pytest.importorskip("openai")
-    monkeypatch.setenv("RECALL_REASONING_EXPANSION", "1")
-    monkeypatch.setenv("RECALL_REASONING_EXPANSION_MODEL", "m")
-    monkeypatch.setenv("RECALL_REASONING_EXPANSION_API_KEY", "test-key")
-    monkeypatch.setenv("RECALL_REASONING_EXPANSION_BASE_URL", base_url)
+    _configure_expansion(monkeypatch, base_url)
     _ask(monkeypatch, POLICY, caller, expand=True)
 
 
@@ -371,7 +404,8 @@ def test_a_silent_model_on_this_host_times_out(name) -> None:
 def test_only_a_local_expansion_client_ignores_the_proxy(monkeypatch, base_url, local) -> None:
     """red_proofs.toml#reasoning-local-expansion-uses-the-proxy,
     red_proofs.toml#reasoning-local-expansion-reads-the-environment,
-    red_proofs.toml#reasoning-local-expansion-drops-the-certificate-settings and
+    red_proofs.toml#reasoning-local-expansion-drops-the-certificate-settings,
+    red_proofs.toml#reasoning-local-expansion-follows-redirects and
     red_proofs.toml#reasoning-remote-expansion-skips-the-proxy"""
     built: list[SimpleNamespace] = []
 
@@ -392,7 +426,35 @@ def test_only_a_local_expansion_client_ignores_the_proxy(monkeypatch, base_url, 
     assert (transport.get("trust_env"), type(transport.get("verify"))) == (
         (False, ssl.SSLContext) if local else (None, type(None))
     )
+    assert transport.get("follow_redirects") is (False if local else None)
     assert built[0].timeout == 30
+
+
+@pytest.mark.parametrize(
+    ("policy", "caller", "base_url", "model", "clients"),
+    [
+        (POLICY, None, HOSTED, "m", 0), (POLICY, NO_EGRESS, HOSTED, "m", 0),
+        (POLICY, NO_EGRESS, LOOPBACK, "x:cloud", 0), (POLICY, EGRESS, HOSTED, "m", 1),
+        (None, None, HOSTED, "m", 1), (POLICY, NO_EGRESS, LOOPBACK, "m", 1),
+    ],
+    ids=["unidentified", "no-egress", "cloud-name", "egress", "no-policy", "local-model"],
+)
+def test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it(
+    monkeypatch, policy, caller, base_url, model, clients
+) -> None:
+    """red_proofs.toml#reasoning-expansion-builds-a-withheld-client,
+    red_proofs.toml#reasoning-expansion-withholds-a-local-model and
+    red_proofs.toml#reasoning-expansion-withholds-from-every-caller"""
+    built: list[str] = []
+
+    def client(**options: Any) -> SimpleNamespace:
+        built.append(options["base_url"])
+        return SimpleNamespace(base_url=options["base_url"])
+
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=client, DefaultHttpxClient=dict))
+    _configure_expansion(monkeypatch, base_url, model)
+    _ask(monkeypatch, policy, caller, expand=True)
+    assert built == [base_url] * clients, f"{len(built)} clients were built, expected {clients}"
 
 
 def test_an_unusable_proxy_does_not_stop_a_local_expansion_model(monkeypatch) -> None:
@@ -406,6 +468,13 @@ def test_an_unusable_proxy_does_not_stop_a_local_expansion_model(monkeypatch) ->
         except ValueError as exc:
             refused = str(exc)
     assert (refused, model.received) == (None, ["/v1/chat/completions"])
+
+
+def test_a_local_expansion_model_that_redirects_is_not_followed(monkeypatch) -> None:
+    """red_proofs.toml#reasoning-local-expansion-follows-redirects"""
+    with _listener() as other, _listener(redirect=other.url) as model:
+        _reach(monkeypatch, "expansion", f"{model.url}/v1", NO_EGRESS)
+        assert (model.received, other.received) == (["/v1/chat/completions"], [])
 
 
 @pytest.mark.parametrize(

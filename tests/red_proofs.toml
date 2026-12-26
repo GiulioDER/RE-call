@@ -20523,6 +20523,20 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-expansion-builds-a-withheld-client"
+label = "a client is built for an expansion model that the caller may not use"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "may_egress=caller_may_egress(os.environ, security_policy, access_context)"
+replace = ""
+tests = [
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[unidentified]",
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[no-egress]",
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[cloud-name]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "reasoning-expansion-depth-evidence-dropped"
 label = "a model round that retrieves nothing after a depth round drops what the depth round accepted"
 target = "recall/reasoning_expansion_service.py"
@@ -20578,8 +20592,8 @@ id = "reasoning-expansion-refuses-every-model"
 label = "query expansion never calls its model"
 target = "recall/application/reasoning_engine.py"
 symbol = "_execute_reasoning_query"
-find = "resolve_expansion_provider() if expand_retrieval else None, security_policy, access_context"
-replace = "None, security_policy, access_context"
+find = "resolve_expansion_provider(may_egress=caller_may_egress(os.environ, security_policy, access_context))"
+replace = "None"
 tests = [
     "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[no-policy]",
     "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[egress]",
@@ -20588,7 +20602,32 @@ tests = [
     "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[tagged]",
     "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[no-colon]",
 ]
-recorded = "2026-12-24"
+recorded = "2026-12-26"
+
+[[proof]]
+id = "reasoning-expansion-withholds-a-local-model"
+label = "an expansion model on this host is withheld from a caller without egress"
+target = "recall/reasoning_expansion.py"
+symbol = "resolve_expansion_provider"
+find = "if not may_egress and not model_is_local(SimpleNamespace(base_url=base_url), model):"
+replace = "if not may_egress:"
+tests = [
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[local-model]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "reasoning-expansion-withholds-from-every-caller"
+label = "a hosted expansion model is withheld from a caller that may use it"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "caller_may_egress(os.environ, security_policy, access_context)"
+replace = "False"
+tests = [
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[egress]",
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[no-policy]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "reasoning-graph-cycle-diagnostic-from-canonical-rotation"
@@ -20654,6 +20693,18 @@ label = "an expansion model on this host is reached without the certificate sett
 target = "recall/reasoning_expansion.py"
 symbol = "_direct_http_client"
 find = ", verify=ssl.create_default_context()"
+replace = ""
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[local]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-expansion-follows-redirects"
+label = "an expansion model on this host that answers with a redirect is followed to another address"
+target = "recall/reasoning_expansion.py"
+symbol = "_direct_http_client"
+find = "follow_redirects=False, "
 replace = ""
 tests = [
     "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[local]",
@@ -20873,6 +20924,18 @@ tests = [
 recorded = "2026-12-25"
 
 [[proof]]
+id = "reasoning-truthy-is-local-read-as-local"
+label = "a model whose is_local is a method is read as a model on this host"
+target = "recall/security_policy.py"
+symbol = "caller_provider"
+find = 'local = getattr(provider, "is_local", False) is True'
+replace = 'local = bool(getattr(provider, "is_local", False))'
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_provider_that_declares_itself_local_needs_no_egress[method]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "reasoning-unapplied-policy-refuses-a-local-model"
 label = "a configured source policy the caller did not pass withholds evidence from a model on this host"
 target = "recall/security_policy.py"
@@ -20881,6 +20944,18 @@ find = "return provider if local or caller_may_egress(os.environ, policy, contex
 replace = "return provider if caller_may_egress(os.environ, policy, context) else None"
 tests = ["tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_still_allows_models_on_this_host"]
 recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-undeclared-provider-read-as-local"
+label = "a model that does not declare is_local is read as a model on this host"
+target = "recall/security_policy.py"
+symbol = "caller_provider"
+find = 'local = getattr(provider, "is_local", False) is True'
+replace = 'local = getattr(provider, "is_local", True) is True'
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_provider_that_declares_itself_local_needs_no_egress[undeclared]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "recall-agent-forget-ignores-source-policy"
