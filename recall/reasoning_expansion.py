@@ -9,11 +9,13 @@ import hashlib
 import json
 import math
 import os
+import ssl
 import time
+from types import SimpleNamespace
 from typing import Any, Literal, Protocol
 from urllib.parse import urlparse
 
-from recall.model_http import CallRateGate, configure_call_rate
+from recall.model_http import CallRateGate, client_is_local, configure_call_rate, model_is_local
 from recall.errors import RecallError
 from recall.provider_metadata import ProviderMetadata
 from recall.reasoning_proposals import ProviderFailure
@@ -182,6 +184,10 @@ class OpenAIExpansionProvider:
             prompt_digest=EXPANSION_PROMPT_DIGEST,
         )
 
+    @property
+    def is_local(self) -> bool:
+        return model_is_local(self.client, self.model_id)
+
     def __call__(self, request: ExpansionRequest) -> ExpansionReport:
         user = json.dumps(
             {
@@ -284,11 +290,21 @@ class OpenAIExpansionProvider:
         return self._last_metadata
 
 
-def resolve_expansion_provider(
-    env: Mapping[str, str] | None = None,
-) -> OpenAIExpansionProvider | None:
-    """Resolve the explicitly enabled cheap expansion model, otherwise return ``None``."""
+def _direct_http_client(openai: Any, base_url: str) -> Any:
+    """For a model on this host, a transport that ignores the environment's proxy, follows no
+    redirect and still reads ``SSL_CERT_FILE`` and ``SSL_CERT_DIR``, through its explicit context;
+    else ``None``, the SDK's own."""
+    if not client_is_local(SimpleNamespace(base_url=base_url)):
+        return None
+    return openai.DefaultHttpxClient(
+        trust_env=False, follow_redirects=False, verify=ssl.create_default_context()
+    )
 
+
+def resolve_expansion_provider(
+    env: Mapping[str, str] | None = None, *, may_egress: bool = True
+) -> OpenAIExpansionProvider | None:
+    """The explicitly enabled cheap expansion model, or ``None``, also if hosted without `may_egress`."""
     source = env if env is not None else os.environ
     enabled = source.get("RECALL_REASONING_EXPANSION", "0").strip().lower()
     if enabled in {"", "0", "false", "no", "off"}:
@@ -366,14 +382,17 @@ def resolve_expansion_provider(
         DEFAULT_EXPANSION_CALLS_PER_MIN,
     )
     try:
-        from openai import OpenAI
+        import openai
     except ImportError as exc:
         raise ValueError("the openai extra is required for reasoning expansion") from exc
-    client = OpenAI(
+    if not may_egress and not model_is_local(SimpleNamespace(base_url=base_url), model):
+        return None
+    client = openai.OpenAI(
         api_key=key,
         base_url=base_url,
         max_retries=0,
         timeout=timeout,
+        http_client=_direct_http_client(openai, base_url),
     )
     return OpenAIExpansionProvider(
         client,

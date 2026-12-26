@@ -164,21 +164,21 @@ id = "answer-legacy-address-needs-https"
 label = "the legacy key goes to its own address over plain http"
 target = "recall/answer_provider.py"
 symbol = "_resolve_endpoint"
-find = "        if not _is_this_machine(server[1]):"
+find = "        if not host_is_local(server[1]):"
 replace = "        if False:"
 tests = ["tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://gateway.example/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://192.168.1.20/v1]", "tests/test_answer_provider.py::test_the_legacy_address_is_refused_over_plain_http[http://localhost.example/v1]"]
 expect = "did-not-raise"
-recorded = "2026-12-25"
+recorded = "2026-12-26"
 
 [[proof]]
 id = "answer-legacy-address-stays-local"
 label = "the legacy address on this machine is refused over plain http"
 target = "recall/answer_provider.py"
 symbol = "_resolve_endpoint"
-find = "        if not _is_this_machine(server[1]):"
+find = "        if not host_is_local(server[1]):"
 replace = "        if True:"
 tests = ["tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[localhost]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv4]", "tests/test_answer_provider.py::test_the_legacy_address_may_use_plain_http_on_this_machine[ipv6]"]
-recorded = "2026-12-25"
+recorded = "2026-12-26"
 
 [[proof]]
 id = "answer-legacy-key-brings-its-address"
@@ -405,8 +405,8 @@ recorded = "2026-12-24"
 [[proof]]
 id = "answerability-judge-ignores-unapplied-policy"
 label = "the judge reads passages for a caller that did not pass the configured source policy"
-target = "recall/answerability.py"
-symbol = "caller_judge"
+target = "recall/security_policy.py"
+symbol = "caller_may_egress"
 find = "if policy is None and source_policy_configured(env):"
 replace = "if False:"
 tests = [
@@ -20676,6 +20676,39 @@ tests = ["tests/test_ops_health.py::test_in_flight_readiness_does_not_publish_ac
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-answer-ignores-caller-egress"
+label = "reasoning sends evidence to a hosted answer model for a caller without egress"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "allowed_answer = caller_provider(answer_provider, security_policy, access_context)"
+replace = "allowed_answer = answer_provider"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[openrouter-unidentified]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[openrouter-no-egress]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[openai-unidentified]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[openai-no-egress]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[remote-ollama-unidentified]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_answer_model[remote-ollama-no-egress]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "reasoning-answer-ignores-the-cloud-name"
+label = "an answer or proof model that Ollama runs on its cloud counts as a model on this host"
+target = "recall/answer_provider.py"
+symbol = "OllamaAnswerProvider.is_local"
+find = "return model_is_local(self.client, self.model_id)"
+replace = "return client_is_local(self.client)"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_answer_model_behind_this_host[suffix]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_answer_model_behind_this_host[tag]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_answer_model_behind_this_host[capital]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_answer_model_behind_this_host[space]",
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[cloud-name]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "reasoning-answer-normalization-unreported"
 label = "a reasoning answer whose citations were normalized reports them as unchanged"
 target = "recall/reasoning.py"
@@ -20684,6 +20717,39 @@ find = "    return envelope, envelope.citations != raw.citations, grounded\n"
 replace = "    return envelope, False, grounded\n"
 tests = ["tests/test_reasoning_exit_table.py::test_each_reasoning_exit_carries_its_own_fields[citations normalized]"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-answer-refuses-a-local-model"
+label = "an answer model on this host is treated as hosted"
+target = "recall/answer_provider.py"
+symbol = "OllamaAnswerProvider.is_local"
+find = "return model_is_local(self.client, self.model_id)"
+replace = "return False"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[ollama-ipv4]",
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[ollama-localhost]",
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[openai-ipv6]",
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[tagged]",
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[no-colon]",
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[registry-port]",
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[local-model]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "reasoning-answer-refuses-every-hosted-model"
+label = "no caller reaches a hosted answer model"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "allowed_answer = caller_provider(answer_provider, security_policy, access_context)"
+replace = "allowed_answer = None"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_permitted_caller_reaches_the_hosted_answer_model[no-policy]",
+    "tests/test_reasoning_egress.py::test_a_permitted_caller_reaches_the_hosted_answer_model[egress]",
+    "tests/test_reasoning_egress.py::test_a_permitted_caller_reaches_a_cloud_model_through_this_host[no-policy]",
+    "tests/test_reasoning_egress.py::test_a_permitted_caller_reaches_a_cloud_model_through_this_host[egress]",
+]
+recorded = "2026-12-24"
 
 [[proof]]
 id = "reasoning-audit-reads-three-generations"
@@ -20706,6 +20772,46 @@ find = "        if depth_result is not None:\n            # The depth round cost
 replace = "        if depth_result is None:\n            # The depth round cost zero model calls"
 tests = ["tests/test_reasoning_depth_expansion_exits.py::test_no_model_budget_without_a_depth_round_skips_expansion"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-cloud-name-after-a-registry-port"
+label = "a registry port before a model path is read as the start of an Ollama cloud tag"
+target = "recall/model_http.py"
+symbol = "model_is_local"
+find = "(tag.endswith(\"-cloud\") and \"/\" not in tag)"
+replace = "tag.endswith(\"-cloud\")"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[registry-port]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-cloud-name-read-literally"
+label = "an Ollama cloud tag with a capital or a space counts as a model on this host"
+target = "recall/model_http.py"
+symbol = "model_is_local"
+find = "tag = suffix.strip().lower()"
+replace = "tag = suffix"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_answer_model_behind_this_host[capital]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_answer_model_behind_this_host[space]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host[capital]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host[space]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-cloud-name-without-a-colon"
+label = "a model name without a tag that ends in -cloud is treated as hosted"
+target = "recall/model_http.py"
+symbol = "model_is_local"
+find = "cloud = colon == \":\" and ("
+replace = "cloud = ("
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_needs_no_egress[no-colon]",
+    "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[no-colon]",
+]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "reasoning-decoder-citation-source-unchecked"
@@ -21147,6 +21253,20 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-expansion-builds-a-withheld-client"
+label = "a client is built for an expansion model that the caller may not use"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "may_egress=caller_may_egress(os.environ, security_policy, access_context)"
+replace = ""
+tests = [
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[unidentified]",
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[no-egress]",
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[cloud-name]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "reasoning-expansion-depth-evidence-dropped"
 label = "a model round that retrieves nothing after a depth round drops what the depth round accepted"
 target = "recall/reasoning_expansion_service.py"
@@ -21168,6 +21288,76 @@ tests = [
     "tests/test_reasoning_model_expansion_branches.py::test_a_model_round_after_a_depth_round_merges_both_and_counts_two_rounds",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-expansion-ignores-caller-egress"
+label = "query expansion sends evidence to a hosted model for a caller without egress"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "if expand_retrieval else None, security_policy, access_context"
+replace = "if expand_retrieval else None, None, None"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_expansion_model[unidentified]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_expansion_model[no-egress]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "reasoning-expansion-ignores-the-cloud-name"
+label = "an expansion model that Ollama runs on its cloud counts as a model on this host"
+target = "recall/reasoning_expansion.py"
+symbol = "OpenAIExpansionProvider.is_local"
+find = "return model_is_local(self.client, self.model_id)"
+replace = "return client_is_local(self.client)"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host[suffix]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host[tag]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host[capital]",
+    "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_cloud_expansion_model_behind_this_host[space]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-expansion-refuses-every-model"
+label = "query expansion never calls its model"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "resolve_expansion_provider(may_egress=caller_may_egress(os.environ, security_policy, access_context))"
+replace = "None"
+tests = [
+    "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[no-policy]",
+    "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[egress]",
+    "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[local-model]",
+    "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[egress-cloud-name]",
+    "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[tagged]",
+    "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[no-colon]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "reasoning-expansion-withholds-a-local-model"
+label = "an expansion model on this host is withheld from a caller without egress"
+target = "recall/reasoning_expansion.py"
+symbol = "resolve_expansion_provider"
+find = "if not may_egress and not model_is_local(SimpleNamespace(base_url=base_url), model):"
+replace = "if not may_egress:"
+tests = [
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[local-model]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "reasoning-expansion-withholds-from-every-caller"
+label = "a hosted expansion model is withheld from a caller that may use it"
+target = "recall/application/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "caller_may_egress(os.environ, security_policy, access_context)"
+replace = "False"
+tests = [
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[egress]",
+    "tests/test_reasoning_egress.py::test_an_expansion_client_is_built_only_for_a_caller_that_may_use_it[no-policy]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "reasoning-graph-authored-references-share-a-stem"
@@ -21223,6 +21413,128 @@ tests = ["tests/test_reasoning_graph.py::test_graph_identity_pins_each_kind_of_a
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-ignores-unapplied-policy"
+label = "reasoning sends evidence to a hosted model for a caller that did not pass the configured source policy"
+target = "recall/security_policy.py"
+symbol = "caller_provider"
+find = "caller_may_egress(os.environ, policy, context)"
+replace = "may_leave_host(policy, context)"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_keeps_evidence_from_a_hosted_answer_model[unidentified]",
+    "tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_keeps_evidence_from_a_hosted_answer_model[egress]",
+    "tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_keeps_evidence_from_a_hosted_expansion_model[unidentified]",
+    "tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_keeps_evidence_from_a_hosted_expansion_model[egress]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-expansion-drops-the-certificate-settings"
+label = "an expansion model on this host is reached without the certificate settings of the environment"
+target = "recall/reasoning_expansion.py"
+symbol = "_direct_http_client"
+find = ", verify=ssl.create_default_context()"
+replace = ""
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[local]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-expansion-follows-redirects"
+label = "an expansion model on this host that answers with a redirect is followed to another address"
+target = "recall/reasoning_expansion.py"
+symbol = "_direct_http_client"
+find = "follow_redirects=False, "
+replace = ""
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[local]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-expansion-reads-the-environment"
+label = "an expansion model on this host is reached by a transport that reads the proxy variables"
+target = "recall/reasoning_expansion.py"
+symbol = "_direct_http_client"
+find = "trust_env=False, "
+replace = ""
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[local]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-expansion-uses-the-proxy"
+label = "an expansion model on this host is reached through the proxy of the environment"
+target = "recall/reasoning_expansion.py"
+symbol = "_direct_http_client"
+find = "if not client_is_local(SimpleNamespace(base_url=base_url)):"
+replace = "if True:"
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[local]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-ollama-drops-its-timeout"
+label = "a silent Ollama model on this host is waited for without a limit"
+target = "recall/answer_provider.py"
+symbol = "_NativeOllamaClient.chat"
+find = "DIRECT_OPENER.open(req, timeout=self.timeout)"
+replace = "DIRECT_OPENER.open(req)"
+tests = ["tests/test_reasoning_egress.py::test_a_silent_model_on_this_host_times_out[ollama]"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-ollama-uses-the-proxy"
+label = "an Ollama model on this host is reached through the proxy of the environment"
+target = "recall/answer_provider.py"
+symbol = "_NativeOllamaClient.chat"
+find = "            if client_is_local(self)\n            else request.urlopen"
+replace = "            if False\n            else request.urlopen"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_is_reached_without_the_proxy[ollama]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-openai-drops-its-timeout"
+label = "a silent OpenAI compatible answer model on this host is waited for without a limit"
+target = "recall/answer_provider.py"
+symbol = "_OpenRouterClient.chat"
+find = "opener.open(req, timeout=self.timeout)"
+replace = "opener.open(req)"
+tests = ["tests/test_reasoning_egress.py::test_a_silent_model_on_this_host_times_out[openai]"]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-openai-uses-the-proxy"
+label = "an OpenAI compatible answer model on this host is reached through the proxy of the environment"
+target = "recall/answer_provider.py"
+symbol = "_OpenRouterClient.chat"
+find = "opener = DIRECT_OPENER if client_is_local(self) else NO_REDIRECT_OPENER"
+replace = "opener = NO_REDIRECT_OPENER"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_is_reached_without_the_proxy[openai]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-local-opener-reads-the-proxy"
+label = "the opener for a model on this host reads the proxy variables of the environment"
+target = "recall/model_http.py"
+symbol = "DIRECT_OPENER"
+find = "request.build_opener(request.ProxyHandler({}), _NoRedirect)"
+replace = "request.build_opener(_NoRedirect)"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_is_reached_without_the_proxy[ollama]",
+    "tests/test_reasoning_egress.py::test_a_model_on_this_host_is_reached_without_the_proxy[openai]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "reasoning-projection-keeps-authorized-supersession-dates"
 label = "the scoped graph omits the first write times of authorized rows"
 target = "recall/reasoning_graph.py"
@@ -21256,6 +21568,33 @@ tests = ["tests/test_mcp_graph_projection_cache.py::test_reasoning_projection_re
 recorded = "2026-12-17"
 
 [[proof]]
+id = "reasoning-proof-ignores-caller-egress"
+label = "evidence proof sends evidence to a hosted model for a caller without egress"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_proof_response"
+find = "provider = caller_provider(configured, state.get(\"source_security_policy\"), access_context)"
+replace = "provider = configured"
+tests = [
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[unidentified]",
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[no-egress]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
+id = "reasoning-proof-refuses-every-caller"
+label = "evidence proof never calls its model"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_proof_response"
+find = "provider = caller_provider(configured, state.get(\"source_security_policy\"), access_context)"
+replace = "provider = None"
+tests = [
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[egress]",
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[no-policy]",
+    "tests/test_reasoning_egress.py::test_evidence_proof_asks_the_caller_before_a_hosted_model[local-model]",
+]
+recorded = "2026-12-24"
+
+[[proof]]
 id = "reasoning-proposal-stop-drops-failures"
 label = "a reasoning run stopped by a proposal provider failure reports no provider failures"
 target = "recall/reasoning.py"
@@ -21286,6 +21625,77 @@ find = "description=None if deps.assistant is None else REPORT_USE_DESCRIPTION,"
 replace = "description=None,"
 tests = ["tests/test_mcp_reasoning_registration.py::test_the_reasoning_tools_register_in_order_with_their_declarations"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-remote-expansion-skips-the-proxy"
+label = "an expansion model on another host is reached without the proxy of the environment"
+target = "recall/reasoning_expansion.py"
+symbol = "_direct_http_client"
+find = "if not client_is_local(SimpleNamespace(base_url=base_url)):"
+replace = "if False:"
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[remote]",
+    "tests/test_reasoning_egress.py::test_only_a_local_expansion_client_ignores_the_proxy[hosted]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-remote-ollama-skips-the-proxy"
+label = "an Ollama model on another host is reached without the proxy of the environment"
+target = "recall/answer_provider.py"
+symbol = "_NativeOllamaClient.chat"
+find = "            if client_is_local(self)\n            else request.urlopen"
+replace = "            if True\n            else request.urlopen"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_another_host_is_reached_through_the_proxy[ollama]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-remote-openai-skips-the-proxy"
+label = "an OpenAI compatible answer model on another host is reached without the proxy of the environment"
+target = "recall/answer_provider.py"
+symbol = "_OpenRouterClient.chat"
+find = "opener = DIRECT_OPENER if client_is_local(self) else NO_REDIRECT_OPENER"
+replace = "opener = DIRECT_OPENER"
+tests = [
+    "tests/test_reasoning_egress.py::test_a_model_on_another_host_is_reached_through_the_proxy[openai]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-truthy-is-local-read-as-local"
+label = "a model whose is_local is a method is read as a model on this host"
+target = "recall/security_policy.py"
+symbol = "caller_provider"
+find = 'local = getattr(provider, "is_local", False) is True'
+replace = 'local = bool(getattr(provider, "is_local", False))'
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_provider_that_declares_itself_local_needs_no_egress[method]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "reasoning-unapplied-policy-refuses-a-local-model"
+label = "a configured source policy the caller did not pass withholds evidence from a model on this host"
+target = "recall/security_policy.py"
+symbol = "caller_provider"
+find = "return provider if local or caller_may_egress(os.environ, policy, context) else None"
+replace = "return provider if caller_may_egress(os.environ, policy, context) else None"
+tests = ["tests/test_reasoning_egress.py::test_a_configured_policy_not_passed_still_allows_models_on_this_host"]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "reasoning-undeclared-provider-read-as-local"
+label = "a model that does not declare is_local is read as a model on this host"
+target = "recall/security_policy.py"
+symbol = "caller_provider"
+find = 'local = getattr(provider, "is_local", False) is True'
+replace = 'local = getattr(provider, "is_local", True) is True'
+tests = [
+    "tests/test_reasoning_egress.py::test_only_a_provider_that_declares_itself_local_needs_no_egress[undeclared]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "recall-agent-forget-ignores-source-policy"
