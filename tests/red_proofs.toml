@@ -5658,6 +5658,16 @@ tests = ["tests/test_enterprise_cli.py::test_tenant_status_reports_an_unusable_r
 recorded = "2026-12-12"
 
 [[proof]]
+id = "env-docs-generator-reads-another-checkout"
+label = "the environment reference is generated from whichever recall_mcp is installed"
+target = "scripts/generate_env_docs.py"
+symbol = "main"
+find = "    sys.path.insert(0, str(ROOT))\n"
+replace = ""
+tests = ["tests/test_settings.py::test_env_docs_generator_reads_its_own_checkout"]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "env-loader-test-leaks-loaded-key"
 label = "dotenv keys survive pytest teardown when the environment fixture stops running automatically"
 target = "tests/test_env_loader.py"
