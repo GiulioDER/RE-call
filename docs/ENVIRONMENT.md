@@ -716,6 +716,15 @@ RECALL_RETRIEVAL_PLANS_JSON=
 RECALL_RERANK_THREADS=1
 RECALL_RERANK_PATH=
 RECALL_RERANK_SHA256=
+# Hosted text re-ranker, off by default. With RECALL_RETRIEVAL_PROFILE unset or hosted-quality,
+# RECALL_RERANK=1 and RECALL_RERANK_MODEL=voyage or voyage:<model> SEND THE QUERY AND THE FULL TEXT
+# OF EVERY CANDIDATE TO VOYAGE, a third party (VOYAGE_API_KEY). With a source policy
+# (RECALL_SOURCE_POLICY_FILE), only for a caller allowed egress: the egress_allowed claim over MCP,
+# RECALL_EGRESS_ALLOWED=1 for RecallAgentMemory, for `recall reasoning query`, `trace` and `audit`,
+# and for `recall provenance apply` on a managed or lite store when it needs a fresh search. With a
+# source policy, any other search that would use this re-ranker is ordered by the local
+# cross-encoder instead and counted in the metric recall_rerank_withheld_total (see
+# docs/SECURITY_MODEL.md). `recall search` does not re-rank, so none of this applies to it.
 # Code reranking uses the bounded `code` profile. `coreb-code` expands to the pinned
 # hq-bench/coreb-code-reranker revision and uses the Qwen yes/no causal-LM scoring path.
 # RECALL_RETRIEVAL_PROFILE=code
