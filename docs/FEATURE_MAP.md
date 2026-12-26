@@ -855,9 +855,9 @@ A supersedes declaration written through recall_ingest or recall_index is held f
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall supersession`, `recall_approve_supersession`
-- **Files:** `recall/supersession_hold.py`, `recall/cli_commands/supersession_cmd.py`, `recall_mcp/server_memory_admin.py#async def recall_approve_supersession`
-- **Tests:** `tests/test_supersession_hold.py`
-- **Docs:** `docs/API.md`, `docs/SECURITY_MODEL.md`
+- **Files:** `recall/supersession_hold.py`, `recall/supersession_carry.py`, `recall/cli_commands/supersession_cmd.py`, `recall_mcp/server_memory_admin.py#async def recall_approve_supersession`
+- **Tests:** `tests/test_supersession_hold.py`, `tests/test_supersession_route_change.py`, `tests/test_supersession_policy.py`
+- **Docs:** `docs/API.md`, `docs/SECURITY_MODEL.md`, `docs/ENTERPRISE_RETRIEVAL.md`
 - **Verify:** [`docs/verify/supersession-approval.md`](../docs/verify/supersession-approval.md)
 - **Change also:** the command-and-tool recipe, and `docs/verify/supersession-approval.md`
 

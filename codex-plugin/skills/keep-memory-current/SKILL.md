@@ -60,10 +60,16 @@ the next session can find it.
 ### When a new memo changes an older one
 
 If you know which memo the new one replaces, declare it: `supersedes: <older memo>` in the new
-memo's frontmatter. Otherwise RE-call may propose one: the search after you write lists it under
-`pending_supersessions` with evidence from both memos, and the prompt hook can supply the claim
-reference. Call `recall_decide_supersession` if the tool is available. The person sees the evidence
-and decides in a form dialog. If that path is unavailable, ask the person to run
+memo's frontmatter. A declaration written through `recall_ingest` or `recall_index` waits for a
+person: until they approve it, both memos are served and searches list the pair under
+`held_supersessions`. Tell the person, and call `recall_approve_supersession` if the tool is
+available; otherwise ask them to run `recall supersession list`. Never run the approval command
+yourself.
+
+If you do not know which memo it replaces, RE-call may propose one: the search after you write lists
+it under `pending_supersessions` with evidence from both memos, and the prompt hook can supply the
+claim reference. Call `recall_decide_supersession` if the tool is available. The person sees the
+evidence and decides in a form dialog. If that path is unavailable, ask the person to run
 `recall lite review list` against the same Lite store.
 
 ## What good looks like

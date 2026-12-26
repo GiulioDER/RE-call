@@ -1,0 +1,227 @@
+"""Approving a held `supersedes:` declaration while a source policy is configured.
+
+The command and the tool used to refuse under any policy, because their listing could not enforce
+one, so a held declaration had no way out. They now list and approve what the policy lets the
+caller read, and never mention the rest.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from recall.cli import main as cli_main
+from recall.embeddings import HashingEmbedder
+from recall.index import Indexer
+from recall.lite.store import LiteStore
+from recall.memory_lifecycle import reviewable_supersessions
+from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceRule, SourceSecurityPolicy
+from recall.supersession_hold import HeldSupersession
+
+from .conftest import requires_db
+from .test_lite_mcp import lite_env  # noqa: F401  # lite_env is a fixture this file requests
+from .test_supersession_hold import _approve_through_dialog
+
+DIM = 64
+PURPOSES = frozenset({"retrieval", "indexing"})
+#: Each claimant and what it replaces. `reader` may read `open/` only.
+NOTES = {
+    "open/old.md": "The billing port is 5401.\n",
+    "open/new.md": "---\nsupersedes: open/old\n---\nThe billing port is 5402.\n",
+    "secret/plan.md": "The launch is in May.\n",
+    "secret/plan-two.md": "---\nsupersedes: secret/plan\n---\nThe launch is in June.\n",
+    "open/reach.md": "---\nsupersedes: secret/plan\n---\nThe launch was cancelled.\n",
+}
+
+
+def _policy(*, redactions: tuple[str, ...] = ()) -> SourceSecurityPolicy:
+    return SourceSecurityPolicy((
+        SourceRule("open", purposes=PURPOSES, redactions=redactions),
+        SourceRule("secret", principals=frozenset({"operator"}), purposes=PURPOSES),
+    ))
+
+
+@pytest.fixture(params=["lite", pytest.param("postgres", marks=requires_db)])
+def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
+    """The notes above, each declaration held, on both stores."""
+    folder = tmp_path / "mem"
+    for name, text in NOTES.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text, encoding="utf-8")
+
+    def fill(opened: Any) -> Any:
+        Indexer(
+            opened, HashingEmbedder(dim=DIM), indexed_via="recall_index", security_policy=_policy(),
+            security_context=AccessContext("operator", opened.tenant, purpose="indexing"),
+        ).index_path(folder)
+        return opened
+
+    if request.param == "lite":
+        with LiteStore(tmp_path / "store" / "memory.db", dim=DIM) as opened:
+            yield fill(opened)
+    else:
+        yield fill(request.getfixturevalue("make_store")(DIM))
+
+
+def _listed(store: Any, principal: str, policy: SourceSecurityPolicy) -> set[str]:
+    claims = reviewable_supersessions(
+        store, security_policy=policy, access_context=AccessContext(principal, store.tenant)
+    )
+    return {claim.file for claim in claims}
+
+
+def test_a_caller_decides_only_what_the_policy_lets_them_read(store: Any) -> None:
+    """Neither a note they may not read nor one that would retire such a note.
+
+    red_proofs.toml#supersession-review-ignores-the-policy
+    red_proofs.toml#supersession-review-retires-an-unreadable-memo
+    """
+    assert _listed(store, "operator", _policy()) == {"open/new.md", "secret/plan-two.md", "open/reach.md"}
+    assert _listed(store, "reader", _policy()) == {"open/new.md"}
+
+
+def test_a_note_indexed_under_another_policy_is_not_listed(store: Any) -> None:
+    """Its stored text was not redacted by the rules in force now.
+
+    red_proofs.toml#supersession-review-accepts-a-stale-policy
+    """
+    assert _listed(store, "operator", _policy(redactions=("secret",))) == set()
+
+
+def test_a_context_for_another_tenant_is_refused(store: Any) -> None:
+    with pytest.raises(PermissionError, match="tenant"):
+        reviewable_supersessions(
+            store, security_policy=_policy(), access_context=AccessContext("operator", "someone-else")
+        )
+
+
+@pytest.fixture
+def policy_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    rules = [
+        {"prefix": "open", "classification": "internal", "principals": [], "purposes": sorted(PURPOSES),
+         "redactions": [], "allow_egress": False},
+        {"prefix": "secret", "classification": "internal", "principals": ["operator"], "purposes": sorted(PURPOSES),
+         "redactions": [], "allow_egress": False},
+        {"prefix": "sealed", "classification": "internal", "principals": [], "purposes": ["indexing"],
+         "redactions": [], "allow_egress": False},
+    ]
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps({"default_deny": True, "rules": rules}), encoding="utf-8")
+    monkeypatch.setenv(SOURCE_POLICY_ENV, str(path))
+    monkeypatch.setattr("recall.cli._DOTENV_ERROR", None)
+    return path
+
+
+def _supersession(database: Path, *arguments: str) -> None:
+    cli_main(["--dsn", f"sqlite:///{database.as_posix()}", "supersession", *arguments])
+
+
+def test_the_command_lists_and_approves_under_a_policy(
+    policy_env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#supersession-cli-lists-past-the-policy
+    red_proofs.toml#supersession-cli-approves-past-the-policy"""
+    from recall.security_policy import load_source_policy
+
+    folder, database = tmp_path / "mem", tmp_path / "store" / "memory.db"
+    for name, text in NOTES.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text, encoding="utf-8")
+    with LiteStore(database, dim=DIM) as opened:
+        tenant = opened.tenant
+        Indexer(
+            opened, HashingEmbedder(dim=DIM), indexed_via="recall_index", security_policy=load_source_policy(),
+            security_context=AccessContext("operator", tenant, purpose="indexing"),
+        ).index_path(folder)
+
+    monkeypatch.setenv("RECALL_PRINCIPAL", "reader")
+    _supersession(database, "list")
+    listing = capsys.readouterr().out
+    assert "open/new.md claims to replace" in listing
+    assert "secret" not in listing, "the listing named a note the policy denies this operator"
+
+    refusal = ""
+    try:
+        _supersession(database, "approve", "secret/plan-two.md")
+    except SystemExit as exc:
+        refusal = str(exc)
+    assert "holds no declaration that waits" in refusal
+    revision = re.search(r"revision=(\S+)", listing)
+    assert revision is not None
+    _supersession(database, "approve", "open/new.md", "--revision", revision[1])
+    with LiteStore(database, dim=DIM, tenant=tenant) as opened:
+        assert dict(opened.supersession_graph().edges) == {"open/old.md": "open/new.md"}
+
+
+def _ask(env: dict[str, str], source: str) -> tuple[dict[str, Any], list[str]]:
+    """The tool's answer, a refusal included, when the person says yes to every dialog."""
+    from recall_mcp.server_memory_admin import SupersessionApproval
+
+    async def index(call: Any) -> None:
+        await call("recall_index", path=env["RECALL_INDEX_ROOT"])
+
+    yes = SimpleNamespace(action="accept", data=SupersessionApproval(approve=True))
+    try:
+        return _approve_through_dialog(env, source, yes, before=index)
+    except ToolError as refusal:
+        return json.loads(str(refusal)), []
+
+
+@pytest.fixture
+def served(policy_env: Path, lite_env: dict[str, str]) -> dict[str, str]:  # noqa: F811  # the fixture imported above
+    """A lite server's environment: the `open/` notes under its index root, and the policy."""
+    for name in ("open/old.md", "open/new.md"):
+        note = Path(lite_env["RECALL_INDEX_ROOT"]) / name
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text(NOTES[name], encoding="utf-8")
+    return {**lite_env, SOURCE_POLICY_ENV: str(policy_env)}
+
+
+def test_the_dialog_opens_under_a_policy(served: dict[str, str]) -> None:
+    """red_proofs.toml#supersession-dialog-refuses-under-a-policy"""
+    out, asked = _ask(served, "open/new.md")
+
+    assert out.get("decision") == "approved", out
+    assert len(asked) == 1 and "The billing port is 5402." in asked[0]
+
+
+def test_the_dialog_never_opens_on_a_claim_about_a_note_the_caller_may_not_read(served: dict[str, str]) -> None:
+    """The refusal is the one for a note that declares nothing.
+
+    red_proofs.toml#supersession-dialog-names-past-the-policy
+    """
+    root = Path(served["RECALL_INDEX_ROOT"])
+    (root / "sealed").mkdir()
+    (root / "sealed/plan.md").write_text(NOTES["secret/plan.md"], encoding="utf-8")
+    (root / "open/reach.md").write_text(NOTES["open/reach.md"].replace("secret", "sealed"), encoding="utf-8")
+
+    out, asked = _ask(served, "open/reach.md")
+
+    assert (out.get("error"), asked) == ("no_held_supersession", [])
+
+
+def test_the_dialog_quotes_only_text_indexed_under_the_policy() -> None:
+    """An older generation can hold the revision as it was before a redaction rule.
+
+    red_proofs.toml#supersession-dialog-quotes-a-stale-policy-text
+    """
+    from recall_mcp.server_memory_admin import _approval_question
+
+    policy = _policy()
+    row = {"file": "open/new.md", "content_hash": "r1"}
+    store: Any = SimpleNamespace(texts_for_sources=lambda _sources: [
+        ("the launch code is 1234", {**row, "security_policy_digest": "an earlier policy"}),
+        ("the launch code is [redacted]", {**row, "security_policy_digest": policy.digest}),
+    ])
+    claim = HeldSupersession("/mem/open/new.md", "open/new.md", ("open/old",), "r1")
+
+    question = _approval_question(store, claim, policy, AccessContext("reader", "default"))
+
+    assert "[redacted]" in question and "1234" not in question

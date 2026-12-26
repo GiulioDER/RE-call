@@ -163,6 +163,25 @@ def pending_records(
     return records
 
 
+def pg_append_records(
+    conn: Any, *, tenant: str, scope: str, records: Sequence[SupersessionRecord], actor: str,
+) -> None:
+    """Append `records` for the table `scope`, inside the caller's transaction.
+
+    Stamped when written, not when the transaction began: two writers of one source take their
+    turns on a lock, and the one that waited may have begun first. The latest record decides.
+    """
+    from psycopg.types.json import Jsonb  # here, so a lite store never loads psycopg for this
+
+    for record in records:
+        conn.execute(
+            "INSERT INTO recall_audit_events "
+            "(tenant_id, event_id, event_type, actor, generation_id, source_uri, payload, created_at) "
+            "VALUES (%s, %s, %s, %s, NULL, %s, %s, clock_timestamp())",
+            (tenant, f"evt_{uuid4().hex}", record.kind, actor, record.source, Jsonb(record.payload(scope))),
+        )
+
+
 def pg_record_removals(
     conn: Any,
     *,
@@ -181,8 +200,6 @@ def pg_record_removals(
     `scope` and `params` select the rows about to be deleted (the alias is ``c``); the caller
     deletes them after this, in the same transaction. Returns how many records were appended.
     """
-    from psycopg.types.json import Jsonb  # here, so a lite store never loads psycopg for this
-
     if rows is None:
         rows = conn.execute(
             supersession_rows_sql(table, source_column=source_column, scope=scope, include_approval=True),
@@ -192,13 +209,7 @@ def pg_record_removals(
     standing = pg_records(conn, tenant, target, sources)
     records = pending_records(rows, sources, withdraw=withdraw, standing=standing)
     actor = WITHDRAW_ACTOR if withdraw else FORGET_ACTOR
-    for record in records:
-        conn.execute(
-            "INSERT INTO recall_audit_events "
-            "(tenant_id, event_id, event_type, actor, generation_id, source_uri, payload) "
-            "VALUES (%s, %s, %s, %s, NULL, %s, %s)",
-            (tenant, f"evt_{uuid4().hex}", record.kind, actor, record.source, Jsonb(record.payload(target))),
-        )
+    pg_append_records(conn, tenant=tenant, scope=target, records=records, actor=actor)
     return len(records)
 
 
@@ -240,16 +251,10 @@ def pg_delete_removals(
     if erase or withdraw:
         pg_clear_pruned_holds(conn, tenant, table, sources, quote_table=quote_table)
     elif deleted:
-        pg_clear_pruned_holds(conn, tenant, table, sorted({row[8] for row in deleted}), quote_table=quote_table)
-        archived = pruned_hold_rows((row[8], row[9] or {}) for row in deleted)
-        if archived:
-            with conn.cursor() as cur:
-                cur.executemany(
-                    "INSERT INTO recall_pruned_supersession_holds "
-                    "(tenant_id, scope, source, file, policy_digest, targets) "
-                    f"VALUES (%s, {pg_pruned_hold_scope_sql(quote_table=quote_table)}, %s, %s, %s, %s)",
-                    [(tenant, table, *row) for row in archived],
-                )
+        pg_archive_pruned_holds(
+            conn, tenant, table, pruned_hold_rows((row[8], row[9] or {}) for row in deleted),
+            replacing=sorted({row[8] for row in deleted}), quote_table=quote_table,
+        )
     pg_record_removals(
         conn, tenant=tenant, table=table, source_column="source", scope="true", params=(),
         sources=sources, withdraw=withdraw, rows=rows,
@@ -275,6 +280,22 @@ def pg_clear_pruned_holds(
         f"WHERE tenant_id = %s AND scope = {pg_pruned_hold_scope_sql(quote_table=quote_table)} AND source = ANY(%s)",
         (tenant, scope, list(sources)),
     )
+
+
+def pg_archive_pruned_holds(
+    conn: Any, tenant: str, scope: str, rows: Sequence[tuple[str, str, str, list[str]]], *,
+    replacing: Sequence[str], quote_table: bool = False,
+) -> None:
+    """Make `rows` (`pruned_hold_rows`) the archived pending standing of the sources `replacing`."""
+    pg_clear_pruned_holds(conn, tenant, scope, replacing, quote_table=quote_table)
+    if rows:
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO recall_pruned_supersession_holds "
+                "(tenant_id, scope, source, file, policy_digest, targets) "
+                f"VALUES (%s, {pg_pruned_hold_scope_sql(quote_table=quote_table)}, %s, %s, %s, %s)",
+                [(tenant, scope, *row) for row in rows],
+            )
 
 
 def pg_pruned_hold_subjects(
@@ -468,6 +489,8 @@ __all__ = [
     "WITHDRAW_ACTOR",
     "erasure_subjects",
     "pending_records",
+    "pg_append_records",
+    "pg_archive_pruned_holds",
     "pg_delete_removals",
     "pg_record_revision",
     "pg_record_removals",

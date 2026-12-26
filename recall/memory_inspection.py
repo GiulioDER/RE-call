@@ -124,6 +124,40 @@ def resolve_served_reference(
     return ReferenceResolution(reference=reference, status=status, candidates=candidates, write=write, message=message)
 
 
+def reviewable_supersessions(
+    store: PgVectorStore,
+    *,
+    security_policy: SourceSecurityPolicy | None = None,
+    access_context: AccessContext | None = None,
+) -> list[HeldSupersession]:
+    """The held `supersedes:` declarations the caller may decide on.
+
+    Under a policy, only a declaration whose every indexed row the caller may read, as retrieval
+    decides it, and which names no memo the caller may not read: approving it would retire that
+    memo. One left out is not mentioned, because saying so would say the unreadable memo exists.
+    """
+    _check_access(store, security_policy, access_context)
+    claims = store.held_supersessions()
+    if security_policy is None or access_context is None:
+        return claims
+    graph = stored_supersession_graph(store)
+    if graph is None or graph.references is None:
+        return []
+    index = graph.references
+
+    def readable(claim: HeldSupersession) -> bool:
+        named = {
+            key for target in claim.targets for key in index.match(target, graph.key(claim.file, claim.source))[1]
+        }
+        return (
+            bool(claim.subjects)
+            and all(security_policy.allows_stored(name, digest, access_context) for name, digest in claim.subjects)
+            and all(security_policy.decide(index.nodes[key][0], access_context).allowed for key in named)
+        )
+
+    return [claim for claim in claims if readable(claim)]
+
+
 def ambiguous_references(
     store: object,
     *,

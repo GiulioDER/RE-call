@@ -24,13 +24,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 from uuid import uuid4
 
 from recall.errors import RecallError
 from recall.frontmatter import SUPERSEDES, SUPERSEDES_HELD_KEY, supersedes_targets
+from recall.security_policy import stored_subject
 from recall.supersession import (
     FORGOTTEN_RECORD,
     SupersessionGraph,
@@ -62,12 +63,14 @@ class SupersessionStanding(NamedTuple):
 @dataclass(frozen=True)
 class HeldSupersession:
     """One source's held references. `revision` is the content hash they were read with, so an
-    approval applies to the text the person was shown and to no later one."""
+    approval applies to the text the person was shown and to no later one. `subjects` are what a
+    source policy authorizes its rows by (`recall.security_policy.stored_subject`)."""
 
     source: str
     file: str
     targets: tuple[str, ...]
     revision: str | None = None
+    subjects: frozenset[tuple[str, str | None]] = field(default=frozenset(), compare=False)
 
 
 class SupersessionNotHeld(ValueError, RecallError):
@@ -175,10 +178,11 @@ def held_claims(rows: Iterable[tuple[str, Mapping[str, Any]]]) -> list[HeldSuper
         targets = held_targets(metadata)
         if targets:
             revision, file = metadata.get("content_hash"), metadata.get("file")
-            found.setdefault((source, revision), HeldSupersession(
+            claim = found.setdefault((source, revision), HeldSupersession(
                 source, file if isinstance(file, str) else source, targets,
                 revision if isinstance(revision, str) else None,
             ))
+            found[source, revision] = replace(claim, subjects=claim.subjects | {stored_subject(source, metadata)})
     return sorted(found.values(), key=lambda claim: (claim.file, claim.source))
 
 

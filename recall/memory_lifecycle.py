@@ -38,6 +38,7 @@ from recall.memory_inspection import (
     memory_inventory as memory_inventory,
     memory_stats as memory_stats,
     resolve_served_reference as resolve_served_reference,
+    reviewable_supersessions as reviewable_supersessions,
 )
 
 if TYPE_CHECKING:
@@ -197,9 +198,17 @@ def _forget_retractions(
     )
 
 
-def held_supersessions_named(store: PgVectorStore, name: str) -> list[HeldSupersession]:
-    """The `supersedes:` declarations of the source `name` spells that wait for a person."""
-    return claims_named(store.held_supersessions(), name)
+def held_supersessions_named(
+    store: PgVectorStore,
+    name: str,
+    *,
+    security_policy: SourceSecurityPolicy | None = None,
+    access_context: AccessContext | None = None,
+) -> list[HeldSupersession]:
+    """The `supersedes:` declarations of the source `name` spells that the caller may decide on."""
+    return claims_named(
+        reviewable_supersessions(store, security_policy=security_policy, access_context=access_context), name
+    )
 
 
 def forget_memory(

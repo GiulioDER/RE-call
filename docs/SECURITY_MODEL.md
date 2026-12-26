@@ -269,6 +269,10 @@ receives the CLI guidance. The rules:
   and the same text uploaded again is held again.
 - An approval applies to the text the person was shown. Text that changed since is refused, and
   its declaration is still held.
+- Under a source policy, the command and the tool list and approve only a declaration whose note the
+  caller may read, indexed under the current policy, and whose targets the caller may read too. The
+  command takes the caller from `RECALL_PRINCIPAL` and `RECALL_CLEARANCE`. A declaration left out is
+  not mentioned.
 - `recall_remember` is not held. It already refuses to supersede a memo the assistant did not
   write ([MEMO_CORRECTIONS.md](MEMO_CORRECTIONS.md)).
 
@@ -291,23 +295,14 @@ limits of the same kind:
   folder view) show the written declaration while it waits.
 - When a tenant's uploads move from the legacy table to their first generation, their declarations
   are held again, those in effect included.
-- An enterprise cutover ([ENTERPRISE_RETRIEVAL.md](ENTERPRISE_RETRIEVAL.md)) does not compare holds
-  or approvals. If `recall index` filled the shadow table on its own, a folder note's declaration
-  that is held in the active table is in effect in the shadow, and the cutover serves it with no
-  approval. The other way round, an approval changes only the table it was given on, so a
-  declaration approved in the active table can be on hold again after the cutover. An upload indexed
-  into the shadow on its own is also on hold again. An index run that writes both tables while the
-  shadow is attached gives both the active table's holds and approvals, for the sources it writes; it can skip
-  a source that is already up to date in both, which leaves any difference in place.
-  `recall-enterprise replay` instead writes back those saved with the pending event, so an approval
-  given while an event is pending can be undone. Each table also keeps its own record of what
-  forgotten and pruned notes retired. When a note is forgotten or pruned from the shadow, a
-  declaration of it that is in effect there stays in effect, even if the active table only held it,
-  with no note left there to review. What a note retired before it was forgotten or pruned can be
-  missing from a shadow filled later, so the memory it retired can be served as current again after
-  the cutover. No command compares the two tables' holds and approvals, and no review of the notes
-  finds every difference, so do not rely on holds or approvals across a cutover or a rollback,
-  however the shadow was filled.
+- An enterprise cutover or rollback ([ENTERPRISE_RETRIEVAL.md](ENTERPRISE_RETRIEVAL.md)) gives the
+  promoted table the holds, the approvals and the records of removed notes the outgoing table had
+  (`recall/supersession_carry.py`). It matches notes by absolute path, so a note indexed from another
+  folder is a new note there. A declaration only the promoted table has keeps that table's standing:
+  one that `recall index` wrote is in effect with no approval. An approval given while the route is
+  changing can land on the outgoing table only; list the declarations again after the change.
+  `recall-enterprise replay` writes back the holds and approvals saved with the pending event, so an
+  approval given while an event is pending can be undone.
 - The hold is about `supersedes:` only. An upload that reuses a target's file name can still make a
   bare reference ambiguous, as described above. A note's `recall_graph` statements reach the fact ledger by
   that ledger's own rules, and an upload can still win or lose a search on its text.

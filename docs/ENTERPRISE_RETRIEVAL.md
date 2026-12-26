@@ -321,9 +321,6 @@ against `chunks_g2026_08`.
 
 ### 4 and 5. Build, then mark ready with measured counts
 
-If this tenant relies on supersession holds or approvals, read the warning at the cutover step below
-before you build: a shadow built here does not get the active table's holds or approvals.
-
 ```console
 recall-enterprise mark-ready g2026_08 --chunks 1000000 --sources 120000
 ```
@@ -456,13 +453,13 @@ against the source corpus before resuming the migration.
 
 ### 10. Cutover, then verify
 
-⚠️ **Cutover does not compare or carry supersession holds and approvals.** The build fills the
-shadow before the shadow is attached, so that run does not see the active table's holds. If it used
-`recall index`, a folder note's `supersedes:` line is in effect in the shadow even when the active
-table holds it for a person's approval. A declaration approved in the active table can be on hold
-again, and what a forgotten or pruned note had retired can differ too. Neither `parity` nor
-`readiness` reports any of this. If this tenant relies on holds or approvals, read the cutover entry
-in [SECURITY_MODEL.md](SECURITY_MODEL.md) first.
+**The cutover carries the tenant's supersession standing.** In the transaction that swaps the route,
+the promoted generation takes over what the outgoing one served: a `supersedes:` declaration held for
+a person's approval stays held, an approved one stays approved with its original time, and what a
+forgotten or pruned note had retired stays retired. This holds however the shadow was filled. Neither
+`parity` nor `readiness` compares any of this beforehand, and the two generations may differ until
+the swap. [SECURITY_MODEL.md](SECURITY_MODEL.md#supersession-is-an-assertion-by-whoever-writes-the-corpus)
+lists what the carry does not cover.
 
 ```console
 recall-enterprise cutover acme
@@ -525,10 +522,9 @@ recall-enterprise set-route acme g2026_07 --shadow-generation g2026_08
 recall-enterprise status --tenant acme      # expect active=g2026_07 shadow=g2026_08
 ```
 
-⚠️ **A rollback may not bring back the holds and approvals from before the cutover.** `set-route`
-does not compare them either. An approval given since the cutover changed only the promoted
-generation, and an index run that wrote both generations since then gave the old one the promoted
-one's holds and approvals, for the sources it wrote.
+`set-route` carries the supersession standing as the cutover does, from the generation that was
+serving to the one it names: an approval given, or a note forgotten, since the cutover still counts
+after the rollback. It carries nothing when the outgoing generation holds nothing for the tenant.
 
 The serving path independently refuses a retired or failed generation, per request, so a retired
 table cannot be reached even if a route still names it. This works only before step 11.

@@ -1015,9 +1015,9 @@ kind = "command-and-tool"
 verify = "docs/verify/supersession-approval.md"
 cli = ["supersession"]
 mcp = ["recall_approve_supersession"]
-modules = ["recall/supersession_hold.py", "recall/cli_commands/supersession_cmd.py", "recall_mcp/server_memory_admin.py#async def recall_approve_supersession"]
-tests = ["tests/test_supersession_hold.py"]
-docs = ["docs/API.md", "docs/SECURITY_MODEL.md"]
+modules = ["recall/supersession_hold.py", "recall/supersession_carry.py", "recall/cli_commands/supersession_cmd.py", "recall_mcp/server_memory_admin.py#async def recall_approve_supersession"]
+tests = ["tests/test_supersession_hold.py", "tests/test_supersession_route_change.py", "tests/test_supersession_policy.py"]
+docs = ["docs/API.md", "docs/SECURITY_MODEL.md", "docs/ENTERPRISE_RETRIEVAL.md"]
 change = ["docs/verify/supersession-approval.md"]
 
 [[feature]]
