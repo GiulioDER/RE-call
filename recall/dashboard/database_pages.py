@@ -27,6 +27,44 @@ MAX_CHUNK_CHARS = 4000
 MAX_COUNTED_SEARCHES = 500
 
 
+def _source_facts(found: Mapping[str, Any]) -> str:
+    state = found["state"]
+    return "".join(
+        f"<div><span class='eyebrow'>{_e(label)}</span><b>{value}</b></div>"
+        for label, value in (
+            ("state", f"<span class='state state-{_e(state)}'>{_e(state)}</span>"),
+            ("chunks", _e(found["chunk_count"])),
+            ("type", _e(found["type"] or "none declared")),
+            ("valid", _e(" to ".join(v for v in (found["valid_from"] or "", found["valid_until"] or "") if v) or "no dates declared")),
+            ("indexed", _e(f"{found['first_indexed']} first, {found['last_indexed']} last")),
+            ("project", _e(found["project"] or "")),
+            ("commit", f"<code>{_e((found['indexed_commit'] or '')[:12])}</code>"),
+            ("generation", f"<code>{_e(found['generation'][:20])}</code>"),
+        )
+    )
+
+
+def _source_entities(found: Mapping[str, Any]) -> str:
+    return "".join(
+        f"<li><code>{_e(e['name'])}</code> <span class='muted'>{_e(e['kind'])} · {_e(e['mentions'])}</span></li>"
+        for e in found["entities"]
+    ) or "<li class='muted'>No entity was extracted from this file.</li>"
+
+
+def _source_chunks(found: Mapping[str, Any]) -> str:
+    chunks = "".join(
+        "<details class='card'" + (" open" if i < 3 else "") + "><summary>"
+        f"<b>#{_e(c['ordinal'])}</b> {_e(' › '.join(c['headings']) or '(no heading)')}</summary>"
+        f"<pre class='chunk'>{_e(c['text'][:MAX_CHUNK_CHARS])}{'…' if len(c['text']) > MAX_CHUNK_CHARS else ''}</pre></details>"
+        for i, c in enumerate(found["chunks"])
+    )
+    more = (
+        f"<p class='muted'>Showing the first {len(found['chunks'])} of {found['chunk_count']} chunks.</p>"
+        if found["chunk_count"] > len(found["chunks"]) else ""
+    )
+    return more + chunks
+
+
 class DatabasePagesMixin:
     if TYPE_CHECKING:  # what this mixin uses of the app it is mixed into
         root: Path
@@ -285,20 +323,25 @@ class DatabasePagesMixin:
             return self._not_connected(title, "graph", "A source in the corpus", detail=str(exc))
         if found is None:
             return self._error(HTTPStatus.NOT_FOUND, f"No file {file!r} in the {tenant} corpus's active generation.")
-        state = found["state"]
-        facts = "".join(
-            f"<div><span class='eyebrow'>{_e(label)}</span><b>{value}</b></div>"
-            for label, value in (
-                ("state", f"<span class='state state-{_e(state)}'>{_e(state)}</span>"),
-                ("chunks", _e(found["chunk_count"])),
-                ("type", _e(found["type"] or "none declared")),
-                ("valid", _e(" to ".join(v for v in (found["valid_from"] or "", found["valid_until"] or "") if v) or "no dates declared")),
-                ("indexed", _e(f"{found['first_indexed']} first, {found['last_indexed']} last")),
-                ("project", _e(found["project"] or "")),
-                ("commit", f"<code>{_e((found['indexed_commit'] or '')[:12])}</code>"),
-                ("generation", f"<code>{_e(found['generation'][:20])}</code>"),
+        body = (
+            f"<div class='muted'>{self._source_links(found, tenant)}</div>"
+            f"<div class='card'><div class='names big'>{_e(found['file'])}</div>"
+            f"<div class='facts'>{_source_facts(found)}</div>{self._source_supersession(found)}</div>"
+            f"<h2 class='sec'>Relations · {len(found['relations'])}</h2>{self._source_relations(found)}"
+            f"<h2 class='sec'>Names it mentions · {len(found['entities'])}</h2><ul class='plain cols'>{_source_entities(found)}</ul>"
+            f"<h2 class='sec'>Chunks · {found['chunk_count']}</h2>{_source_chunks(found)}"
+        )
+        return self._html(
+            self._shell(
+                title=title, active="graph", root=self.root, pending=0,
+                eyebrow=f"corpus · {tenant} · from the database", heading=PurePosixPath(found["file"]).name or found["file"],
+                lede="One file as the corpus holds it: what replaces it, what it relates to, and the chunks search reads.",
+                body=body,
             )
         )
+
+    def _source_supersession(self, found: Mapping[str, Any]) -> str:
+        """What replaces the file, what it replaces, and the claims that replace nothing."""
         lines: list[str] = []
         forgotten = set(found.get("supersedes_forgotten") or ())
         if found["superseded_by"] and found.get("superseded_by_forgotten"):
@@ -319,57 +362,35 @@ class DatabasePagesMixin:
                 "so the claim replaces none of them: "
                 + ", ".join(f"<code>{_e(name)}</code>" for name in found["unresolved_claims"]) + ".</p>"
             )
+        return "".join(lines)
+
+    def _source_links(self, found: Mapping[str, Any], tenant: str) -> str:
         # A path several roots hold names no single memo here: linking it would open another file.
         local = None if found.get("collided") else self._memo_for_source(found["source_uri"])
-        links = " · ".join(
+        return " · ".join(
             part for part in (
                 f"<a href='/graph?{_e(urlencode({'corpus': tenant}))}#memo={_e(quote(found['file'], safe=''))}'>see it in the corpus graph</a>",
                 f"<a href='/control/memo?{_e(urlencode({'source': found['source_uri']}))}'>how search used it</a>",
                 f"<a href='/read?{_e(urlencode({'path': local}))}'>read the memo file</a>" if local else "",
             ) if part
         )
-        entities = "".join(
-            f"<li><code>{_e(e['name'])}</code> <span class='muted'>{_e(e['kind'])} · {_e(e['mentions'])}</span></li>"
-            for e in found["entities"]
-        ) or "<li class='muted'>No entity was extracted from this file.</li>"
-        relations = "".join(
-            "<tr><td>"
-            + (self._corpus_source_link(r["subject"]) if r["subject_kind"] == "file" else f"<code>{_e(r['subject'])}</code>")
-            + f"</td><td><span class='chip'>{_e(r['relation'])}</span> <span class='muted'>{_e(r['status'])}</span></td><td>"
-            + (self._corpus_source_link(r["object"]) if r["object_kind"] == "file" else f"<code>{_e(r['object'])}</code>")
-            + "</td></tr>"
+
+    def _source_relations(self, found: Mapping[str, Any]) -> str:
+        def end(relation: Mapping[str, Any], side: str) -> str:
+            name = relation[side]
+            return self._corpus_source_link(name) if relation[f"{side}_kind"] == "file" else f"<code>{_e(name)}</code>"
+
+        rows = "".join(
+            f"<tr><td>{end(r, 'subject')}</td><td><span class='chip'>{_e(r['relation'])}</span> "
+            f"<span class='muted'>{_e(r['status'])}</span></td><td>{end(r, 'object')}</td></tr>"
             for r in found["relations"]
         )
-        relation_html = f"<table class='grid'>{relations}</table>" if relations else "<p class='muted'>This file takes part in no authored relation.</p>"
+        html = f"<table class='grid'>{rows}</table>" if rows else "<p class='muted'>This file takes part in no authored relation.</p>"
         for label, names in (("Imports", found["imports"]), ("Imported by", found["imported_by"])):
             if names:
                 items = "".join(f"<li>{self._corpus_source_link(name)}</li>" for name in names[:200])
-                relation_html += f"<h3>{label} · {len(names)}</h3><ul class='plain cols'>{items}</ul>"
-        chunks = "".join(
-            "<details class='card'" + (" open" if i < 3 else "") + "><summary>"
-            f"<b>#{_e(c['ordinal'])}</b> {_e(' › '.join(c['headings']) or '(no heading)')}</summary>"
-            f"<pre class='chunk'>{_e(c['text'][:MAX_CHUNK_CHARS])}{'…' if len(c['text']) > MAX_CHUNK_CHARS else ''}</pre></details>"
-            for i, c in enumerate(found["chunks"])
-        )
-        more = (
-            f"<p class='muted'>Showing the first {len(found['chunks'])} of {found['chunk_count']} chunks.</p>"
-            if found["chunk_count"] > len(found["chunks"]) else ""
-        )
-        body = (
-            f"<div class='muted'>{links}</div>"
-            f"<div class='card'><div class='names big'>{_e(found['file'])}</div><div class='facts'>{facts}</div>{''.join(lines)}</div>"
-            f"<h2 class='sec'>Relations · {len(found['relations'])}</h2>{relation_html}"
-            f"<h2 class='sec'>Names it mentions · {len(found['entities'])}</h2><ul class='plain cols'>{entities}</ul>"
-            f"<h2 class='sec'>Chunks · {found['chunk_count']}</h2>{more}{chunks}"
-        )
-        return self._html(
-            self._shell(
-                title=title, active="graph", root=self.root, pending=0,
-                eyebrow=f"corpus · {tenant} · from the database", heading=PurePosixPath(found["file"]).name or found["file"],
-                lede="One file as the corpus holds it: what replaces it, what it relates to, and the chunks search reads.",
-                body=body,
-            )
-        )
+                html += f"<h3>{label} · {len(names)}</h3><ul class='plain cols'>{items}</ul>"
+        return html
 
     def _corpus_switch(self, corpus: str) -> str:
         """Links between the memo files' graph and each database corpus's graph."""

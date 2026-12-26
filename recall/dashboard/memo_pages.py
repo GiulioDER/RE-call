@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
@@ -25,6 +26,76 @@ MAX_FIND_HITS = 60
 #: How much of the memo the Find page shows before and after a match.
 FIND_SNIPPET_BEFORE = 80
 FIND_SNIPPET_AFTER = 160
+
+
+_KIND_LABELS = {
+    "project": "project fact", "feedback": "how to work", "reference": "pointer to elsewhere", "user": "about the user",
+}
+
+
+@dataclass(frozen=True)
+class _Relations:
+    """The memos one memo is joined to in the graph, each list by name."""
+
+    replaced_by: list[str]
+    replaces: list[str]
+    linked_from: list[str]
+    links_to: list[str]
+    indexed_in: list[str]
+
+    @classmethod
+    def of(cls, name: str, graph: Mapping[str, Any]) -> _Relations:
+        hubs = {n["id"] for n in graph["nodes"] if n.get("hub")}
+
+        def sources(kind: str) -> set[str]:
+            return {e["source"] for e in graph["edges"] if e["kind"] == kind and e["target"] == name}
+
+        def targets(kind: str) -> list[str]:
+            return sorted({e["target"] for e in graph["edges"] if e["kind"] == kind and e["source"] == name})
+
+        linking = sources("link")
+        return cls(
+            replaced_by=sorted(sources("supersedes")), replaces=targets("supersedes"),
+            linked_from=sorted(linking - hubs), links_to=targets("link"), indexed_in=sorted(linking & hubs),
+        )
+
+
+def _link_resolver(root: Path, name: str, names: Collection[str]) -> Callable[[str], str | None]:
+    """How a link in the memo `name` finds another memo: by its path from there, else by a file name
+    only one memo has."""
+    by_key: dict[str, list[str]] = {}
+    for other in names:
+        by_key.setdefault(supersedes_key(Path(other).name), []).append(other)
+
+    def resolve(target: str) -> str | None:
+        text = target.strip()
+        if not text or "://" in text:
+            return None
+        if not _anchored(text):
+            candidate = within(root, root / Path(name).parent / text)
+            if candidate is not None and candidate.relative_to(root).as_posix() in names:
+                return candidate.relative_to(root).as_posix()
+        found = by_key.get(supersedes_key(Path(text).name), [])
+        return found[0] if len(found) == 1 else None
+
+    return resolve
+
+
+def _meta_line(node: Mapping[str, Any]) -> str:
+    facts = [("dated", node.get("born") or "")]
+    if node.get("valid_from") or node.get("valid_until"):
+        facts.append(("valid", f"{node.get('valid_from') or 'from the start'} to {node.get('valid_until') or 'now'}"))
+    if node.get("type"):
+        facts.append(("kind", _KIND_LABELS.get(node["type"], node["type"])))
+    return " · ".join(f"<span><span class='eyebrow'>{_e(k)}</span> {_e(v)}</span>" for k, v in facts if v)
+
+
+def _reader_heading(name: str, title: str) -> str:
+    """The memo's title, or its file name in words when it has none of its own."""
+    if title != Path(name).stem:
+        return title
+    words = title.replace("_", " ").replace("-", " ").strip()
+    return words[:1].upper() + words[1:]
 
 
 class MemoPagesMixin:
@@ -58,79 +129,51 @@ class MemoPagesMixin:
             raw = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError) as exc:
             return self._error(HTTPStatus.NOT_FOUND, f"That memo cannot be read: {exc}")
-        document = parse_document(raw)
-        names = {n["id"] for n in graph["nodes"]}
-        hubs = {n["id"] for n in graph["nodes"] if n.get("hub")}
-        by_key: dict[str, list[str]] = {}
-        for other in names:
-            by_key.setdefault(supersedes_key(Path(other).name), []).append(other)
-
-        def resolve(target: str) -> str | None:
-            text = target.strip()
-            if not text or "://" in text:
-                return None
-            if not _anchored(text):
-                candidate = within(self.root, self.root / Path(name).parent / text)
-                if candidate is not None and candidate.relative_to(self.root).as_posix() in names:
-                    return candidate.relative_to(self.root).as_posix()
-            found = by_key.get(supersedes_key(Path(text).name), [])
-            return found[0] if len(found) == 1 else None
-
-        edges = graph["edges"]
-        replaced_by = sorted({e["source"] for e in edges if e["kind"] == "supersedes" and e["target"] == name})
-        replaces = sorted({e["target"] for e in edges if e["kind"] == "supersedes" and e["source"] == name})
-        linked_from = sorted({e["source"] for e in edges if e["kind"] == "link" and e["target"] == name and e["source"] not in hubs})
-        indexed_in = sorted({e["source"] for e in edges if e["kind"] == "link" and e["target"] == name and e["source"] in hubs})
-        links_to = sorted({e["target"] for e in edges if e["kind"] == "link" and e["source"] == name})
-
-        banners = []
-        if replaced_by:
-            newer = ", ".join(self._memo_link(n) for n in replaced_by)
-            banners.append(f"<div class='card banner tone-warn'><b>Another memo declares a replacement.</b> {newer} declares that it supersedes this file. These are the files on disk; search also depends on validity dates and the indexed corpus.</div>")
-        if node["state"] == "expired":
-            banners.append(f"<div class='card banner tone-warn'><b>This memo has expired.</b> It was valid until {_e(node['valid_until'])}.</div>")
-        if replaces:
-            older = ", ".join(self._memo_link(n) for n in replaces)
-            banners.append(f"<div class='card banner tone-quiet'>It replaces {older}.</div>")
-
-        facts = [("dated", node.get("born") or "")]
-        if node.get("valid_from") or node.get("valid_until"):
-            facts.append(("valid", f"{node.get('valid_from') or 'from the start'} to {node.get('valid_until') or 'now'}"))
-        if node.get("type"):
-            facts.append(("kind", {"project": "project fact", "feedback": "how to work", "reference": "pointer to elsewhere", "user": "about the user"}.get(node["type"], node["type"])))
-        meta_line = " · ".join(f"<span><span class='eyebrow'>{_e(k)}</span> {_e(v)}</span>" for k, v in facts if v)
-
-        def link_list(title: str, items: list[str], note: str = "") -> str:
-            if not items:
-                return ""
-            shown = "".join(f"<li>{self._memo_link(n)}</li>" for n in items[:MAX_LINKS_LISTED])
-            more = f"<li class='muted'>and {len(items) - MAX_LINKS_LISTED} more</li>" if len(items) > MAX_LINKS_LISTED else ""
-            return f"<div class='card'><span class='eyebrow'>{_e(title)}</span>{f'<p class=muted>{_e(note)}</p>' if note else ''}<ul class='plain'>{shown}{more}</ul></div>"
-
-        side = (
-            link_list("linked from", linked_from, "Memos that point at this one while explaining something.")
-            + link_list("links to", links_to)
-            + link_list("listed in", indexed_in, "Index pages.")
-        ) or "<div class='card muted'>No other memo links to this one, and it links to none.</div>"
-        actions = (
-            f"<a class='button' href='/memo?{_e(urlencode({'path': name}))}'>Edit what it declares</a>"
-            f"<a class='button quiet' href='/graph#memo={_e(quote(name, safe=''))}'>See it in the graph</a>"
-        )
-        article = render(document.human_body, resolve, skip_title=node["title"])
+        relations = _Relations.of(name, graph)
+        resolve = _link_resolver(self.root, name, {n["id"] for n in graph["nodes"]})
+        article = render(parse_document(raw).human_body, resolve, skip_title=node["title"])
         body = (
-            f"<div class='reader-meta'>{meta_line}</div>{''.join(banners)}"
+            f"<div class='reader-meta'>{_meta_line(node)}</div>{self._reader_banners(node, relations)}"
             f"<div class='reader'><article class='card prose'>{article or '<p class=muted>This memo has no text.</p>'}</article>"
-            f"<aside>{side}<div class='actions'>{actions}</div>"
+            f"<aside>{self._reader_side(name, relations)}"
             f"<p class='muted small'>File: <code>{_e(name)}</code>. To change the text itself, edit the file in your editor; this page only reads it.</p></aside></div>"
         )
-        heading = node["title"]
-        if heading == Path(name).stem:
-            words = heading.replace("_", " ").replace("-", " ").strip()
-            heading = words[:1].upper() + words[1:]
+        heading = _reader_heading(name, node["title"])
         return self._html(self._shell(
             title=f"RE-call · {heading}", active="", root=self.root, pending=0,
             eyebrow="memo", heading=heading, lede=node["description"] or "", body=body,
         ))
+
+    def _reader_banners(self, node: Mapping[str, Any], relations: _Relations) -> str:
+        banners = []
+        if relations.replaced_by:
+            newer = ", ".join(self._memo_link(n) for n in relations.replaced_by)
+            banners.append(f"<div class='card banner tone-warn'><b>Another memo declares a replacement.</b> {newer} declares that it supersedes this file. These are the files on disk; search also depends on validity dates and the indexed corpus.</div>")
+        if node["state"] == "expired":
+            banners.append(f"<div class='card banner tone-warn'><b>This memo has expired.</b> It was valid until {_e(node['valid_until'])}.</div>")
+        if relations.replaces:
+            older = ", ".join(self._memo_link(n) for n in relations.replaces)
+            banners.append(f"<div class='card banner tone-quiet'>It replaces {older}.</div>")
+        return "".join(banners)
+
+    def _link_list(self, title: str, items: list[str], note: str = "") -> str:
+        if not items:
+            return ""
+        shown = "".join(f"<li>{self._memo_link(n)}</li>" for n in items[:MAX_LINKS_LISTED])
+        more = f"<li class='muted'>and {len(items) - MAX_LINKS_LISTED} more</li>" if len(items) > MAX_LINKS_LISTED else ""
+        return f"<div class='card'><span class='eyebrow'>{_e(title)}</span>{f'<p class=muted>{_e(note)}</p>' if note else ''}<ul class='plain'>{shown}{more}</ul></div>"
+
+    def _reader_side(self, name: str, relations: _Relations) -> str:
+        side = (
+            self._link_list("linked from", relations.linked_from, "Memos that point at this one while explaining something.")
+            + self._link_list("links to", relations.links_to)
+            + self._link_list("listed in", relations.indexed_in, "Index pages.")
+        ) or "<div class='card muted'>No other memo links to this one, and it links to none.</div>"
+        return (
+            f"{side}<div class='actions'>"
+            f"<a class='button' href='/memo?{_e(urlencode({'path': name}))}'>Edit what it declares</a>"
+            f"<a class='button quiet' href='/graph#memo={_e(quote(name, safe=''))}'>See it in the graph</a></div>"
+        )
 
     def _find_page(self, q: str) -> Response:
         needle = q.strip().lower()
