@@ -24,6 +24,14 @@ def _resolve_answer(url: str, key: str, provider: str = "openai") -> object:
     )
 
 
+def _refusal(url: str, key: str) -> str | None:
+    try:
+        _resolve_answer(url, key)
+    except ValueError as error:
+        return str(error)
+    return None
+
+
 @pytest.mark.parametrize("provider", ["openai", "openrouter"])
 @pytest.mark.parametrize(
     "url", ["http://gateway.example/v1", "http://192.168.1.20/v1", "http://localhost.example/v1"]
@@ -80,6 +88,15 @@ def test_a_server_without_a_key_needs_https_outside_the_local_network(url: str) 
 
 
 @pytest.mark.parametrize(
+    "url", ["http://localhost./v1", "http://box.local./v1", "http://[0:0:0:0:0:ffff:192.168.1.5]/v1"]
+)
+def test_a_refused_local_spelling_is_called_not_recognized(url: str) -> None:
+    """Red proof: `red_proofs.toml#keyless-http-refusal-says-not-recognized`."""
+    with pytest.raises(ValueError, match="its host is not recognized as"):
+        _resolve_answer(url, LOCAL_API_KEY)
+
+
+@pytest.mark.parametrize(
     ("url", "key"),
     [
         ("https://gateway.example/v1", "a-key"),
@@ -88,25 +105,27 @@ def test_a_server_without_a_key_needs_https_outside_the_local_network(url: str) 
         ("http://[::1]:8000/v1", "a-key"),
         ("http://192.168.1.20:8000/v1", LOCAL_API_KEY),
         ("http://100.64.0.0:8000/v1", LOCAL_API_KEY),
-        ("http://[fd00::1]:8000/v1", LOCAL_API_KEY),
+        ("http://[fd00:0:0:0:0:0:0:1]:8000/v1", LOCAL_API_KEY),
         ("http://workstation:8000/v1", LOCAL_API_KEY),
         ("http://box.local:8000/v1", LOCAL_API_KEY),
         ("http://host.docker.internal:8000/v1", LOCAL_API_KEY),
+        ("http://10.0.0.5:8000/v1", LOCAL_API_KEY),
+        ("http://172.16.0.5:8000/v1", LOCAL_API_KEY),
+        ("http://169.254.1.5:8000/v1", LOCAL_API_KEY),
+        ("http://[fe80:0:0:0:0:0:0:1]:8000/v1", LOCAL_API_KEY),
+        ("http://box.lan:8000/v1", LOCAL_API_KEY),
+        ("http://box.home.arpa:8000/v1", LOCAL_API_KEY),
     ],
 )
 def test_https_this_machine_and_a_keyless_local_server_are_accepted(url: str, key: str) -> None:
+    """Red proof: `red_proofs.toml#keyless-http-reaches-every-private-range`,
+    `red_proofs.toml#keyless-http-reaches-lan-and-home-arpa-names`."""
+    assert _refusal(url, key) is None
     assert isinstance(_resolve_answer(url, key), OpenRouterAnswerProvider)
 
 
 def test_a_full_tailscale_name_is_local_only_without_a_key() -> None:
     """Red proof: `red_proofs.toml#tailscale-names-are-local`."""
-
-    def refusal(key: str) -> str | None:
-        try:
-            _resolve_answer("http://box.tail1234.ts.net:8000/v1", key)
-        except ValueError as error:
-            return str(error)
-        return None
-
-    assert refusal(LOCAL_API_KEY) is None
-    assert "must use https" in (refusal("a-key") or "")
+    url = "http://box.tail1234.ts.net:8000/v1"
+    assert _refusal(url, LOCAL_API_KEY) is None
+    assert "must use https" in (_refusal(url, "a-key") or "")

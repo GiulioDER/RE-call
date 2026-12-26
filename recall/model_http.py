@@ -175,7 +175,10 @@ def check_key_transport(name: str, url: str, *, api_key: str) -> None:
             f"network that needs no key, set the key to {LOCAL_API_KEY}"
         )
     if not local:
-        raise ValueError(f"{name} must use https, because its host is not on the local network")
+        raise ValueError(
+            f"{name} must use https, because its host is not recognized as this machine or a "
+            "server on the local network; for this machine, use localhost"
+        )
 
 
 class _NoRedirect(request.HTTPRedirectHandler):

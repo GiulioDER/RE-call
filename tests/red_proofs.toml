@@ -13546,6 +13546,39 @@ tests = ["tests/test_fact_value_spellings.py::test_the_receipt_of_a_key_written_
 recorded = "2026-12-19"
 
 [[proof]]
+id = "keyless-http-reaches-every-private-range"
+label = "a server without a key in any private, link local or Tailscale address range is refused over plain http"
+target = "recall/model_http.py"
+symbol = "_LOCAL_NETWORKS"
+find = "\"10.0.0.0/8\", \"172.16.0.0/12\", \"192.168.0.0/16\", \"169.254.0.0/16\", \"100.64.0.0/10\",\n        \"fc00::/7\", \"fe80::/10\","
+replace = ""
+tests = ["tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://10.0.0.5:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://172.16.0.5:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://169.254.1.5:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://192.168.1.20:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://100.64.0.0:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://[fd00:0:0:0:0:0:0:1]:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://[fe80:0:0:0:0:0:0:1]:8000/v1-unused-local-key]"]
+expect = "assertion"
+recorded = "2026-12-26"
+
+[[proof]]
+id = "keyless-http-reaches-lan-and-home-arpa-names"
+label = "a server without a key named under .lan or .home.arpa is refused over plain http"
+target = "recall/model_http.py"
+symbol = "_LOCAL_NAME"
+find = "(local|lan|home\\.arpa|ts\\.net)"
+replace = "(local|ts\\.net)"
+tests = ["tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://box.lan:8000/v1-unused-local-key]", "tests/test_answer_key_transport.py::test_https_this_machine_and_a_keyless_local_server_are_accepted[http://box.home.arpa:8000/v1-unused-local-key]"]
+expect = "assertion"
+recorded = "2026-12-26"
+
+[[proof]]
+id = "keyless-http-refusal-says-not-recognized"
+label = "the refusal of a keyless plain http URL says a local host in an unrecognized spelling is not on the local network"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "its host is not recognized as this machine or a "
+replace = "its host is not on the local network, not a "
+tests = ["tests/test_answer_key_transport.py::test_a_refused_local_spelling_is_called_not_recognized[http://localhost./v1]", "tests/test_answer_key_transport.py::test_a_refused_local_spelling_is_called_not_recognized[http://box.local./v1]", "tests/test_answer_key_transport.py::test_a_refused_local_spelling_is_called_not_recognized[http://[0:0:0:0:0:ffff:192.168.1.5]/v1]"]
+expect = "assertion"
+recorded = "2026-12-26"
+
+[[proof]]
 id = "keyless-http-stays-on-the-local-network"
 label = "a request without a key goes over plain http to a public host"
 target = "recall/model_http.py"
