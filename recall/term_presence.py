@@ -15,6 +15,12 @@ from recall.support_model import UnknownTermGate
 #: "A-320" yields "A" and "320", which the length floor then drops or keeps on their own.
 _TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
 _MIN_LENGTH = 3
+#: A whole token that says when, not what: an ordinal, a clock time, a decade, or a piece of an ISO
+#: timestamp. A plain number is never checked, and these are numbers with their unit attached.
+_DATE_WORD = re.compile(
+    r"\d+(?:st|nd|rd|th)|\d{1,2}(?:am|pm)|\d{1,2}h\d{2}|(?:\d{2})?\d0s|\d{2}T\d{2}|\d{2}Z",
+    re.IGNORECASE,
+)
 
 GATE_ENV = "RECALL_UNKNOWN_TERM_GATE"
 
@@ -23,7 +29,7 @@ def entity_like_tokens(text: str) -> list[str]:
     """The query's tokens that name something, in first-seen order, without repeats."""
     seen: dict[str, None] = {}
     for token in _TOKEN.findall(text):
-        if len(token) < _MIN_LENGTH:
+        if len(token) < _MIN_LENGTH or _DATE_WORD.fullmatch(token):
             continue
         has_letter = any(c.isalpha() for c in token)
         has_digit = any(c.isdigit() for c in token)

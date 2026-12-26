@@ -85,6 +85,35 @@ def test_only_entity_like_tokens_are_checked() -> None:
     assert entity_like_tokens("What is worth doing when nothing happens?") == []
 
 
+@pytest.mark.parametrize("word", [
+    "5th", "21st", "2nd", "3RD", "10am", "3PM", "14h30", "1990s", "90s",
+    "2027-01-05T10:00:00Z",
+])
+def test_a_date_or_time_word_names_nothing(word: str) -> None:
+    """A date or a time says when, not what, however it is spelled (red_proofs.toml#unknown-term-date-word-is-a-name)."""
+    assert entity_like_tokens(f"Where is the meeting on {word}?") == []
+
+
+@pytest.mark.parametrize("name", ["FY27", "2027Q1", "QQ01", "A320", "B2B", "5thGen", "x10am"])
+def test_a_name_holding_date_like_letters_is_still_checked(name: str) -> None:
+    """The exemption is for the whole word, so an identifier around one stays a name."""
+    assert entity_like_tokens(f"What about {name} here?") == [name]
+
+
+def test_an_ordinal_date_the_memory_spells_otherwise_keeps_its_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A question's "5th" does not refuse a memory that wrote the date with a plain 5
+    (red_proofs.toml#unknown-term-date-word-is-a-name)."""
+    monkeypatch.delenv("RECALL_UNKNOWN_TERM_GATE", raising=False)
+    store = _store(tmp_path)
+    result = dev_search(store, HashingEmbedder(dim=DIM), f"{REAL} on the 5th", k=2)
+    assert result.diagnostics.unknown_term_check == "checked"
+    assert result.diagnostics.unknown_terms == ()
+    assert result.hits[0].verdict == "ok", "the date word refused an answerable question"
+    assert result.abstained is False
+
+
 def test_lite_store_names_the_tokens_it_never_saw(tmp_path: Path) -> None:
     store = _store(tmp_path)
     assert store.unknown_terms(["AR25", "ACTION3", "QQ01", "CN04"]) == ["QQ01"]

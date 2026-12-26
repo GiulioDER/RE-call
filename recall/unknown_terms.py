@@ -10,7 +10,8 @@ no hit can be about that subject, however similar the rest of the sentence is.
 
 Only ENTITY-LIKE tokens are checked: a token of three or more characters that contains both a
 letter and a digit (``QQ01``, ``A320``), is written in capitals (``SKU``, ``CERBERUS``), or has a
-capital after its first letter (``PgVector``). Plain words are never checked, because a question
+capital after its first letter (``PgVector``). Ordinals and times (``5th``, ``10am``, ``1990s``) say
+when, not what, so they are not checked. Plain words are never checked, because a question
 is phrased in words its answer need not contain ("happens", "worth", a misspelling), and refusing
 on those would refuse real answers. This covers the near-miss whose subject is a name the memory
 lacks. It does not cover a near-miss built entirely from the memory's own words ("the URL of the
