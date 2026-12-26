@@ -15,12 +15,21 @@ is refused at the point the reader is chosen rather than discovered later as a r
 from __future__ import annotations
 
 import hashlib
+import io
 import pathlib
 
 import pytest
 
+from recall.extraction import DocumentExtractionError
 from recall.lineage import IndexManifestV1, ManifestObjectV1
-from recall.manifest import LocalObjectReader, reader_for_manifest
+from recall.manifest import (
+    LocalObjectReader,
+    ManifestVerificationError,
+    ObjectReader,
+    S3Allowlist,
+    S3ObjectReader,
+    reader_for_manifest,
+)
 
 
 def _s3_entry(key: str = "k") -> ManifestObjectV1:
@@ -102,3 +111,67 @@ def test_the_s3_reader_is_not_built_for_a_local_manifest(
         _manifest(_file_entry(tmp_path)), local_roots=(tmp_path,), s3_factory=_boom
     )
     assert isinstance(reader, LocalObjectReader)
+
+
+class _S3Client:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def get_object(self, **_kwargs: object) -> dict[str, object]:
+        return {"Body": io.BytesIO(self.body), "ContentLength": len(self.body), "VersionId": "v1"}
+
+
+def _reader_and_entry(
+    scheme: str, body: bytes, tmp_path: pathlib.Path
+) -> tuple[ObjectReader, ManifestObjectV1]:
+    """The reader the manifest chooses for one HTML object holding `body`, and that object."""
+    digest = hashlib.sha256(body).hexdigest()
+    if scheme == "s3":
+        entry = ManifestObjectV1("s3://b/page.html", "v1", "text/html", len(body), digest)
+    else:
+        page = tmp_path / "page.html"
+        page.write_bytes(body)
+        entry = ManifestObjectV1(page.as_uri(), digest, "text/html", len(body), digest)
+    reader = reader_for_manifest(
+        _manifest(entry),
+        local_roots=(tmp_path,),
+        s3_factory=lambda: S3ObjectReader(_S3Client(body), S3Allowlist.parse("b/")),
+    )
+    return reader, entry
+
+
+@pytest.mark.parametrize("scheme", ["s3", "file"])
+def test_a_refused_document_is_named_with_the_reason(scheme: str, tmp_path: pathlib.Path) -> None:
+    """Whichever store holds it, the error says which document was refused and why.
+
+    red_proofs.toml#manifest-extraction-refusal-drops-reason
+    """
+    reader, entry = _reader_and_entry(scheme, b"<html><body></body></html>", tmp_path)
+
+    with pytest.raises((DocumentExtractionError, ManifestVerificationError)) as refused:
+        reader.fetch(entry)
+
+    assert str(refused.value) == (
+        f"could not extract {entry.uri}: HTML did not contain extractable text or tables"
+    )
+    assert isinstance(refused.value, DocumentExtractionError)
+
+
+@pytest.mark.parametrize("scheme", ["s3", "file"])
+def test_an_unexpected_extraction_error_is_named_by_type_only(
+    scheme: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A parser's own error text may quote the document, so only its type is reported.
+
+    red_proofs.toml#manifest-extraction-error-quotes-parser
+    """
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise KeyError("text from inside the document")
+
+    reader, entry = _reader_and_entry(scheme, b"<html><body>x</body></html>", tmp_path)
+    monkeypatch.setattr("recall.manifest_readers.extract_document", broken)
+
+    with pytest.raises(ManifestVerificationError) as refused:
+        reader.fetch(entry)
+
+    assert str(refused.value) == f"could not extract {entry.uri}: KeyError"
