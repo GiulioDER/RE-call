@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 from recall._env import strict_bool
 from recall.source_scope import Scope, _normalize_path
-from recall_rules import secrets_in
+from recall_rules import secrets_in, token_spans
 
 if TYPE_CHECKING:
     from recall.types import Chunk
@@ -314,6 +314,7 @@ def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
         yield from (match.span() for match in _SECRET_ASSIGNMENT.finditer(reading))
         yield from _authorization_spans(reading)
     yield from _userinfo_spans(text)
+    yield from token_spans(text)
 
 
 def contains_credential(text: str) -> bool:
@@ -333,7 +334,15 @@ _PHONE_PATTERN = re.compile(r"(?<![\w+])\+?\d[\d ()-]{7,}\d(?!\w)")
 
 
 def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
-    """Phones found between dates: a date splits a digit run, so it and its time survive."""
+    """Phones found between dates: a date splits a digit run, so it and its time survive.
+
+    Digits inside a bare token are no phone: hiding them would leave the token's tail readable, in
+    a shape the `secret` rule no longer knows when it runs after this one.
+    """
+    chars = list(text)
+    for first, last in token_spans(text):
+        chars[first:last] = "x" * (last - first)
+    text = "".join(chars)
     start = 0
     for date in [*_ISO_DATE.finditer(text), None]:
         end = len(text) if date is None else date.start()
@@ -350,7 +359,8 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: as a value.
 #: 4: the secret rule reads a label through the Markdown or HTML marks around it.
 #: 5: the secret rule reads camelCase, numbered and further credential names.
-_REDACTION_RULES_VERSION = 5
+#: 6: the secret rule reads bare tokens and private keys, and the phone rule leaves them whole.
+_REDACTION_RULES_VERSION = 6
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.

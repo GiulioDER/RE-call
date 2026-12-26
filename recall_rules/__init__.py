@@ -40,7 +40,9 @@ of the model.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import product
 
 #: `(rule name, pattern)`. The name is what a person is shown, so it says what was found rather
 #: than which regex fired.
@@ -171,4 +173,54 @@ def secrets_in(text: str) -> list[Finding]:
     return findings
 
 
-__all__ = ["LITERALS", "PLACEHOLDERS", "RULES", "Finding", "normalise", "secrets_in"]
+#: What a rule's match leaves of its credential: a JWT's signature, and a private key after its
+#: first line.
+_JWT_SIGNATURE = re.compile(r"[A-Za-z0-9_\-]*")
+_KEY_RUN = re.compile(r"[A-Za-z0-9+/=]{16}")
+_KEY_END = re.compile(r"-----END (?:[A-Z ]+ )?PRIVATE KEY-----")
+#: The lines of a key that lost its end line, quoted (`> `) or not. A break may be written `\n`, as
+#: in a JSON string.
+_KEY_LINES = re.compile(r"(?:(?:[\s>]|\\[nr])*+[A-Za-z0-9+/=]{16,}+)*")
+
+#: Markdown underscores at the edge of a word, which hide the word edge a rule starts or ends at.
+_EDGE_UNDERSCORES = re.compile(r"(?<!\w)_{1,3}(?!_)|(?<!_)_{1,3}(?!\w)")
+
+
+def _private_key_end(text: str, start: int) -> int:
+    """Where the key whose first line ends at `start` ends; `start` itself when no key follows."""
+    dashes = text.find("-----", start)
+    closing = _KEY_END.match(text, dashes) if dashes >= 0 else None
+    if closing is not None:
+        return closing.end() if _KEY_RUN.search(text, start, dashes) else start
+    lines = _KEY_LINES.match(text, start)
+    assert lines is not None  # a `*` pattern always matches
+    return lines.end()
+
+
+def token_spans(text: str) -> Iterator[tuple[int, int]]:
+    """The whole span of each credential `secrets_in` reports in `text`, in no particular order.
+
+    Wider than the rule's match where the match only identifies the credential. A private key's
+    first line with no key after it is text about keys, so it has no span.
+    """
+    if not any(literal in text for literal in LITERALS):
+        return
+    plain = _EDGE_UNDERSCORES.sub(lambda mark: " " * len(mark.group()), text)
+    for pattern, reading in product((pattern for _rule, pattern in RULES), {text, plain}):
+        for match in pattern.finditer(reading):
+            token = pattern.groupindex.get("token", 0)
+            if _is_placeholder(match.group(token)):
+                continue
+            start, end = match.span(token)
+            if token:
+                signature = _JWT_SIGNATURE.match(text, end)
+                assert signature is not None  # a `*` pattern always matches
+                end = signature.end()
+            elif text.startswith("-----BEGIN", start):
+                first_line, end = end, _private_key_end(text, end)
+                if end == first_line:
+                    continue
+            yield start, end
+
+
+__all__ = ["LITERALS", "PLACEHOLDERS", "RULES", "Finding", "normalise", "secrets_in", "token_spans"]
