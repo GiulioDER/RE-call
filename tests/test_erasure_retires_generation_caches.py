@@ -88,7 +88,7 @@ class _StubGenerationStore(GenerationStore):
         # none here, and a count of none, so only the chunk scan answers rows.
         if "recall_audit_events" in sql:
             return _Rows([(0,)] if "count(*)" in sql else [])
-        return _Rows([("old.md", "new.md", None)])
+        return _Rows([("old.md", "new.md", None, None, None, None, None)])
 
 
 def test_supersession_closure_is_rescanned_after_an_erasure() -> None:

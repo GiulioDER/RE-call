@@ -32,6 +32,7 @@ from recall.supersession import (
     as_supersession_graph,
     resolve_successor,
 )
+from recall.supersession_hold import held_targets
 from recall.trust_verdicts import abstain_reason, decision_state_for
 from recall.types import (
     Authority,
@@ -244,7 +245,7 @@ def evaluate(
     trusted = _promote_successors(trusted, keys, cal.threshold)
     evaluated = _trusted_result(
         result,
-        trusted,
+        _with_held_reference_matches(trusted, keys, resolved),
         calibration,
         calibration_id,
         calibration_status,
@@ -313,6 +314,8 @@ def _judge_hit(
         windows=windows,
         key=key,
     )
+    if key is not None and (claimants := resolved.held.get(key)):
+        validity = replace(validity, held_superseded_by=claimants)
     meta = hit.chunk.metadata
     authority: Authority = "unknown"
     dependencies: tuple[str, ...] = ()
@@ -377,6 +380,35 @@ def _promote_successors(
         )
         for h, key in zip(trusted, keys, strict=True)
     ]
+
+
+def _with_held_reference_matches(
+    hits: list[TrustedHit], keys: list[str | None], graph: SupersessionGraph,
+) -> list[TrustedHit]:
+    """Keep the identity of held references only when their resolved target was retrieved."""
+    references = graph.references
+    if references is None or not graph.held:
+        return hits
+    target_ids: dict[str, list[str]] = {}
+    for hit, key in zip(hits, keys, strict=True):
+        if key is not None and key in graph.held:
+            target_ids.setdefault(key, []).append(hit.chunk.id)
+    if not target_ids:
+        return hits
+
+    projected = []
+    for hit, key in zip(hits, keys, strict=True):
+        matches: list[tuple[str, str, str]] = []
+        if key is not None:
+            for reference in held_targets(hit.chunk.metadata):
+                kind, candidates = references.match(reference, key)
+                if kind != "resolved":
+                    continue
+                target = candidates[0]
+                if key in graph.held.get(target, ()):
+                    matches.extend((reference, key, chunk_id) for chunk_id in target_ids.get(target, ()))
+        projected.append(replace(hit, _held_reference_matches=tuple(matches)) if matches else hit)
+    return projected
 
 
 def _trusted_result(

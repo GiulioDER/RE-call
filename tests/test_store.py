@@ -1125,11 +1125,13 @@ def test_upsert_uses_one_round_trip_per_batch_not_per_row(make_store, monkeypatc
 
     monkeypatch.setattr(store._conn, "cursor", lambda *a, **k: CountingCursor(real_cursor()))
     store.upsert(
-        [Chunk(f"c{i}", "f.md", f"text {i}") for i in range(50)],
+        [Chunk(f"c{i}", f"f{i}.md", f"text {i}") for i in range(50)],
         [[1.0, 0.0, 0.0]] * 50,
     )
     assert calls["executemany"] == 1
-    assert calls["execute"] == 1  # one tenant revision update, independent of batch size
+    # One DELETE clearing the archived holds of all the batch's sources, and one tenant revision
+    # update: two statements, independent of how many rows or sources the batch has.
+    assert calls["execute"] == 2
 
 
 @requires_db

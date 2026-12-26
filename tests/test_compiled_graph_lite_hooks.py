@@ -12,9 +12,7 @@ was built"; with the ``erase_forgotten_sources`` block removed from
 at "an artifact quoting the forgotten memo is left". CLI (``recall.cli_commands.graph_cmd``): the
 off check made ``if False`` fails ``test_cli_compile_refuses_when_off``; the Lite dry-run branch
 removed fails ``test_cli_dry_run_sends_nothing``; the ``compile`` dispatch removed fails
-``test_cli_compile_reports_the_artifact_in_force``. The active branch of
-``recall.compiled_graph.search.compiled_graph_step`` returning the input order fails
-``test_a_trusted_search_on_lite_reports_the_graph_step`` (CCA CODE-001) on ranks 9 and 10.
+``test_cli_compile_reports_the_artifact_in_force``.
 """
 
 from __future__ import annotations
@@ -361,8 +359,43 @@ def test_cli_compile_reports_the_artifact_in_force(built, monkeypatch: pytest.Mo
     assert "compiled graph in force" in out, out
 
 
-def test_a_trusted_search_on_lite_reports_the_graph_step(built, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]  # fixture
-    """The real trust path loads the artifact the write built: active reports, off and shadow keep order."""
+GRAPH_QUERY = "ops log incident"
+LATE_MEMOS = [f"late-{n:02d}.md" for n in range(10)]
+OPENING_MEMOS = ["opening-0.md", "opening-1.md"]
+
+
+def _names(result) -> list[str]:  # type: ignore[no-untyped-def]  # a trusted search result
+    return [Path(hit.chunk.source).name for hit in result.hits]
+
+
+@pytest.fixture
+def ranked_memos(tmp_path: Path) -> None:
+    """Twelve memos `GRAPH_QUERY` puts in one strict order, in the folder `built` indexes.
+
+    Each is 60 words in one chunk and holds the query words often enough for an `ok` verdict: the
+    trust gate lists every other hit after the `ok` ones, whatever the graph step did. Ten hold
+    them 16 times down to 7, after the first 60 characters, so the record the transport quotes from
+    the opening holds none of them. Two hold them 5 and 4 times and open with them, so their
+    records match best. Equal scores would leave the order to chunk ids, a hash of the folder's path.
+    """
+    memos = tmp_path / "m"
+    memos.mkdir()
+    terms = GRAPH_QUERY.split()
+    plan = [(name, 0, 16 - n) for n, name in enumerate(LATE_MEMOS)]
+    plan += [(name, 2 - n, 5 - n) for n, name in enumerate(OPENING_MEMOS)]
+    for m, (name, opening, repeats) in enumerate(plan):
+        lead = [f"m{m:02d}lead{k}" for k in range(8)]
+        rest = [f"m{m:02d}rest{k:02d}" for k in range(52 - 3 * repeats)]
+        words = terms * opening + lead + terms * (repeats - opening) + rest
+        (memos / name).write_text(" ".join(words) + "\n", encoding="utf-8")
+
+
+def test_a_trusted_search_on_lite_reports_the_graph_step(ranked_memos: None, built, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]  # fixture
+    """The real trust path loads the artifact the write built: active moves the two linked memos to
+    ranks 9 and 10, off and shadow keep order.
+
+    red_proofs.toml#compiled-graph-active-keeps-the-order
+    """
     from typing import Any, cast
 
     from recall.trust import trusted_search
@@ -370,20 +403,21 @@ def test_a_trusted_search_on_lite_reports_the_graph_step(built, monkeypatch: pyt
 
     store, root = built
     env = _compile_env(root)
-    off = trusted_search(cast(Any, store), ContentWordEmbedder(), "ops log incident", k=12,
+    off = trusted_search(cast(Any, store), ContentWordEmbedder(), GRAPH_QUERY, k=12,
                          env={**env, "RECALL_COMPILED_GRAPH_MODE": "off"})
-    shadow = trusted_search(cast(Any, store), ContentWordEmbedder(), "ops log incident", k=12,
+    shadow = trusted_search(cast(Any, store), ContentWordEmbedder(), GRAPH_QUERY, k=12,
                             env={**env, "RECALL_COMPILED_GRAPH_MODE": "shadow"})
-    active = trusted_search(cast(Any, store), ContentWordEmbedder(), "ops log incident", k=12, env=env)
+    active = trusted_search(cast(Any, store), ContentWordEmbedder(), GRAPH_QUERY, k=12, env=env)
     assert off.diagnostics.compiled_graph == ""
     assert shadow.diagnostics.compiled_graph.startswith("shadow:would_promote=")
     assert active.diagnostics.compiled_graph.startswith("active:promoted=")
     promoted = int(active.diagnostics.compiled_graph.partition("=")[2])
-    assert promoted >= 1, active.diagnostics.compiled_graph
+    assert promoted == len(OPENING_MEMOS), active.diagnostics.compiled_graph
     assert shadow.diagnostics.compiled_graph == f"shadow:would_promote={promoted}"
-    assert [hit.chunk.id for hit in shadow.hits] == [hit.chunk.id for hit in off.hits]
-    assert [hit.chunk.id for hit in active.hits][:8] == [hit.chunk.id for hit in off.hits][:8]
-    assert [hit.chunk.id for hit in active.hits][8:10] != [hit.chunk.id for hit in off.hits][8:10]
+    assert {hit.verdict for hit in off.hits} == {"ok"}
+    assert _names(off) == [*LATE_MEMOS, *OPENING_MEMOS]
+    assert _names(shadow) == _names(off)
+    assert _names(active) == [*LATE_MEMOS[:8], *OPENING_MEMOS, *LATE_MEMOS[8:]]
 
 
 def test_a_lite_store_compiles_only_policy_admitted_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

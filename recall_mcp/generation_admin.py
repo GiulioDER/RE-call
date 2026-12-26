@@ -26,6 +26,8 @@ def generation_ingest(
     security_context: AccessContext | None = None,
     env: Mapping[str, str] | None = None,
     charge: Callable[[], None] | None = None,
+    *,
+    include_corpus_diagnostics: bool = True,
 ) -> IndexResult:
     """Build, validate, and activate a staged generation."""
     from recall_mcp import desktop_ingest
@@ -39,6 +41,7 @@ def generation_ingest(
         security_context=security_context,
         env=env,
         charge=charge,
+        include_corpus_diagnostics=include_corpus_diagnostics,
     )
 
 

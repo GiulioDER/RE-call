@@ -116,6 +116,7 @@ _COMMAND_REGISTRATIONS: tuple[tuple[frozenset[str], str, str], ...] = (
     (frozenset({"graph"}), "recall.cli_commands.graph_cmd", "register"),
     (frozenset({"index"}), "recall.cli_commands.index_cmd", "register"),
     (frozenset({"forget", "withdraw"}), "recall.cli_commands.erasure", "register"),
+    (frozenset({"supersession"}), "recall.cli_commands.supersession_cmd", "register"),
     (frozenset({"search"}), "recall.cli_commands.search_cmd", "register"),
     (frozenset({"scopes"}), "recall.cli_commands.scopes_cmd", "register"),
     (frozenset({"reasoning"}), "recall.cli_commands.reasoning_cmd", "register"),

@@ -360,11 +360,11 @@ def _call_naming_tool(
         return run
 
     def indexed(*_args: object, **_kwargs: object) -> IndexResult:
-        committed = cast(Any, SimpleNamespace(tenant=backend.tenant))
+        committed = cast(Any, SimpleNamespace(tenant=backend.tenant, held_supersessions=list))
         return indexing._index_receipt(committed, HashingEmbedder(dim=DIM), {}, IndexStats(files=1, chunks=1), None)
 
     found = [AmbiguousReference(memo=MEMO, reference="old.md")]
-    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda _store: found)
+    monkeypatch.setattr(recall.memory_lifecycle, "ambiguous_references", lambda _store, **_kwargs: found)
     monkeypatch.setattr(server_reasoning, "report_use", then_between(server_reasoning.report_use))
     monkeypatch.setattr(server_reasoning, "report_stale", then_between(server_reasoning.report_stale))
     monkeypatch.setattr(server_ingest, "index_memory", then_between(indexed))
@@ -481,8 +481,9 @@ def test_an_index_receipt_does_not_name_the_ambiguous_references(
     """They are named by file and as authored, spellings a forget does not delete by: the answer lists
     them and its receipt does not, so it is kept whenever the declaring memo was forgotten (CCA SEC-001
     and DAT-002 of run 20261222T142114Z; `red_proofs.toml#receipt-of-recall-index-names-its-references`,
-    `red_proofs.toml#receipt-of-recall-ingest-names-its-references`). The message both carry does not
-    point at the list the receipt lacks (`red_proofs.toml#receipt-message-points-at-a-dropped-list`)."""
+    `red_proofs.toml#receipt-of-recall-ingest-names-its-references`). The fresh answer gives rewrite
+    guidance (`red_proofs.toml#receipt-message-points-at-a-dropped-list`) and the stored message
+    reports the write status."""
     def between() -> None:
         if forgotten == "before-receipt":
             _forget_memo(backend, tmp_path, "file")
@@ -494,7 +495,11 @@ def test_an_index_receipt_does_not_name_the_ambiguous_references(
     assert answer["ambiguous_references"] == [{"memo": MEMO, "reference": "old.md"}]
     assert stored is not None, "an index left no receipt"
     assert "a.md" not in stored and "old.md" not in stored, f"the receipt names a memo: {stored}"
-    assert json.loads(stored) == {**answer, "ambiguous_references": []}
+    assert json.loads(stored) == {
+        **answer,
+        "message": "Indexed 1 chunk(s) from 1 file(s) into memory.",
+        "ambiguous_references": [],
+    }
     assert " 1 supersedes reference(s) name more than one memo;" in answer["message"], answer["message"]
     assert "ambiguous_references" not in answer["message"], f"the receipt points at a list it lacks: {stored}"
     assert limiter.cached == [stored]

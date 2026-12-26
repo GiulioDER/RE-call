@@ -134,12 +134,15 @@ def _generation_store(read: list[list[str]]):  # noqa: ANN202
         def sources_for_identifiers(self, requested: list[str]) -> dict[str, list[str]]:
             return {source: [source] for source in requested}
 
+        def pruned_sources_for_erasure(self, identifiers: list[str]) -> dict[str, list[str]]:
+            return {}
+
         def texts_for_sources(self, sources: list[str]) -> list[tuple[str, dict[str, object]]]:
             read.append(list(sources))
             return [("the forgotten memo's text", {})]
 
         def delete_sources(
-            self, sources: list[str], *, withdraw: bool = False,
+            self, sources: list[str], *, withdraw: bool = False, erase: bool = True,
             erased_texts: list[tuple[str, dict[str, object]]] | None = None,
         ) -> int:
             # Protocol-only fixture update for committed DELETE payloads; root assertions stay unchanged.
