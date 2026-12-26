@@ -87,7 +87,8 @@ def _cmd_list(args: argparse.Namespace) -> None:
     if policy is not None:
         print(
             "A source policy is configured: this lists only the declarations this operator may read "
-            "(RECALL_PRINCIPAL, RECALL_CLEARANCE), indexed under the current policy"
+            "(RECALL_PRINCIPAL, RECALL_CLEARANCE), indexed under the current policy, whose targets are "
+            "indexed and readable too"
         )
 
 

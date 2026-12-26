@@ -270,9 +270,9 @@ receives the CLI guidance. The rules:
 - An approval applies to the text the person was shown. Text that changed since is refused, and
   its declaration is still held.
 - Under a source policy, the command and the tool list and approve only a declaration whose note the
-  caller may read, indexed under the current policy, and whose targets the caller may read too. The
-  command takes the caller from `RECALL_PRINCIPAL` and `RECALL_CLEARANCE`. A declaration left out is
-  not mentioned.
+  caller may read, indexed under the current policy, and whose targets are indexed and readable to
+  the caller too. The command takes the caller from `RECALL_PRINCIPAL` and `RECALL_CLEARANCE`. A
+  declaration left out is not mentioned.
 - `recall_remember` is not held. It already refuses to supersede a memo the assistant did not
   write ([MEMO_CORRECTIONS.md](MEMO_CORRECTIONS.md)).
 

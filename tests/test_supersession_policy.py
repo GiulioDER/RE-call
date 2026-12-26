@@ -37,6 +37,7 @@ NOTES = {
     "open/new.md": "---\nsupersedes: open/old\n---\nThe billing port is 5402.\n",
     "secret/plan.md": "The launch is in May.\n",
     "secret/plan-two.md": "---\nsupersedes: secret/plan\n---\nThe launch is in June.\n",
+    "open/early.md": "---\nsupersedes: secret/later\n---\nThe party is in July.\n",
     "open/reach.md": "---\nsupersedes: secret/plan\n---\nThe launch was cancelled.\n",
 }
 
@@ -78,8 +79,10 @@ def _listed(store: Any, principal: str, policy: SourceSecurityPolicy) -> set[str
 
 
 def test_a_caller_decides_only_what_the_policy_lets_them_read(store: Any) -> None:
-    """Neither a note they may not read nor one that would retire such a note.
+    """Neither a note they may not read nor one that would retire such a note. `open/early.md` names
+    a note that is not indexed, so nobody can say yet who may read it.
 
+    red_proofs.toml#supersession-review-offers-an-unindexed-target
     red_proofs.toml#supersession-review-ignores-the-policy
     red_proofs.toml#supersession-review-retires-an-unreadable-memo
     """

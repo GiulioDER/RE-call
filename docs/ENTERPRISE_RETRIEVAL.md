@@ -456,9 +456,9 @@ against the source corpus before resuming the migration.
 **The cutover carries the tenant's supersession standing.** In the transaction that swaps the route,
 the promoted generation takes over what the outgoing one served: a `supersedes:` declaration held for
 a person's approval stays held, an approved one stays approved with its original time, and what a
-forgotten or pruned note had retired stays retired. This holds however the shadow was filled. Neither
-`parity` nor `readiness` compares any of this beforehand, and the two generations may differ until
-the swap. [SECURITY_MODEL.md](SECURITY_MODEL.md#supersession-is-an-assertion-by-whoever-writes-the-corpus)
+forgotten or pruned note had retired stays retired. It does not matter when, or by which command, the
+shadow was filled. Neither `parity` nor `readiness` compares any of this beforehand, and the two
+generations may differ until the swap. [SECURITY_MODEL.md](SECURITY_MODEL.md#supersession-is-an-assertion-by-whoever-writes-the-corpus)
 lists what the carry does not cover.
 
 ```console
@@ -524,7 +524,8 @@ recall-enterprise status --tenant acme      # expect active=g2026_07 shadow=g202
 
 `set-route` carries the supersession standing as the cutover does, from the generation that was
 serving to the one it names: an approval given, or a note forgotten, since the cutover still counts
-after the rollback. It carries nothing when the outgoing generation holds nothing for the tenant.
+after the rollback. It carries nothing when the outgoing generation holds nothing for the tenant, and
+it logs a warning and carries nothing when the table of either generation no longer exists.
 
 The serving path independently refuses a retired or failed generation, per request, so a retired
 table cannot be reached even if a route still names it. This works only before step 11.

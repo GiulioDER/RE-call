@@ -29508,12 +29508,25 @@ tests = ["tests/test_supersession_proposals.py::test_the_review_command"]
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-review-offers-an-unindexed-target"
+label = "the review offers a declaration whose target is not indexed, so nothing says who may read it"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "            and all(named)\n"
+replace = ""
+tests = [
+    "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[lite]",
+    "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[postgres]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-review-retires-an-unreadable-memo"
 label = "the review offers a declaration that would retire a memo the caller may not read"
 target = "recall/memory_inspection.py"
 symbol = "reviewable_supersessions"
-find = "            and all(security_policy.decide(index.nodes[key][0], access_context).allowed for key in named)\n"
-replace = ""
+find = "security_policy.decide(index.nodes[key][0], access_context).allowed for keys"
+replace = "True for keys"
 tests = [
     "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[lite]",
     "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[postgres]",
