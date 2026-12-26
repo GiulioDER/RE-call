@@ -114,6 +114,23 @@ def test_standing_keeps_distinct_raw_references_in_chunk_order() -> None:
     assert metadata == {"supersedes": "./Old.MD", "supersedes_held": "./Waiting.MD"}
 
 
+def test_one_module_holds_the_statement_that_advances_the_revision() -> None:
+    """An approval and an ordinary write advance the tenant's revision with the same statement.
+
+    A second copy lets one path change without the other, and the two feed one graph freshness key.
+    red_proofs.toml#supersession-revision-statement-has-two-copies
+    """
+    root = Path(__file__).resolve().parents[1]
+    statement = "INSERT INTO recall_supersession_revisions"
+    copies = {
+        path.relative_to(root).as_posix(): count
+        for package in ("recall", "recall_mcp", "recall_agent")
+        for path in (root / package).rglob("*.py")
+        if (count := path.read_text(encoding="utf-8").count(statement))
+    }
+    assert copies == {"recall/supersession_hold.py": 1}
+
+
 @pytest.mark.parametrize("via", ["recall_ingest", "recall_index"])
 def test_a_tool_written_declaration_waits_for_approval(store: Any, tmp_path: Path, via: str) -> None:
     """H1 and H2, at the store. red_proofs.toml#supersession-hold-ignores-the-write-channel"""

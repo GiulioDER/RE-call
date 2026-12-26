@@ -45,7 +45,7 @@ HOLDING_CHANNELS = frozenset({"recall_ingest", "recall_index"})
 #: The audit event an approval appends: who approved, and which references of which source.
 APPROVED_EVENT = "supersession_approved"
 
-_BUMP_REVISION_SQL = (
+BUMP_REVISION_SQL = (
     "INSERT INTO recall_supersession_revisions (tenant_id, revision) VALUES (%s, 1) "
     "ON CONFLICT (tenant_id) DO UPDATE SET revision = recall_supersession_revisions.revision + 1"
 )
@@ -270,7 +270,7 @@ def pg_approve(
             changed.append(tuple(ids))
     if not changed:
         raise SupersessionNotHeld(claim)
-    revision = conn.execute(_BUMP_REVISION_SQL + " RETURNING revision", (tenant,)).fetchone()
+    revision = conn.execute(BUMP_REVISION_SQL + " RETURNING revision", (tenant,)).fetchone()
     assert revision is not None
     payload = approval_payload(claim, approved_by, table)
     payload["record_revision"] = int(revision[0])

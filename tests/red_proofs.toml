@@ -28353,6 +28353,16 @@ tests = ["tests/test_supersession_proposals.py::test_the_review_command"]
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-revision-statement-has-two-copies"
+label = "the store writes its own copy of the statement that advances the supersession revision"
+target = "recall/store.py"
+symbol = "PgVectorStore._bump_supersession_revision"
+find = "        cur.execute(BUMP_REVISION_SQL, (self._tenant,))"
+replace = "        cur.execute(\n            \"INSERT INTO recall_supersession_revisions (tenant_id, revision) VALUES (%s, 1) \"\n            \"ON CONFLICT (tenant_id) DO UPDATE \"\n            \"SET revision = recall_supersession_revisions.revision + 1\",\n            (self._tenant,),\n        )"
+tests = ["tests/test_supersession_hold.py::test_one_module_holds_the_statement_that_advances_the_revision"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-search-depends-on-auto-refresh"
 label = "manual proposals are missing when automatic refresh is disabled"
 target = "recall_mcp/server_search.py"

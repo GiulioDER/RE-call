@@ -23,7 +23,7 @@ from recall.generation_validation import SUPERSESSION_HOLD_REVISION
 from recall.generations import GenerationManager
 from recall.lineage import GenerationState, IndexManifestV1, ManifestObjectV1
 from recall.manifest import S3Allowlist, S3ObjectReader
-from recall.supersession_hold import _BUMP_REVISION_SQL
+from recall.supersession_hold import BUMP_REVISION_SQL
 from recall.supersession_records import pg_record_revision
 from tests.conftest import TEST_DSN, _db_available, db_unreachable_reason, requires_db
 from tests.test_generations import _S3, _ContextGroupEmbedder, _Embedder, _pipeline
@@ -140,7 +140,7 @@ def test_an_ungrouped_build_takes_each_branch_in_manifest_order(fixed_manager, m
     )
     second = manager.create(manifest, pipeline)
     with manager._connect() as conn:
-        conn.execute(_BUMP_REVISION_SQL, (manager.tenant_id,))
+        conn.execute(BUMP_REVISION_SQL, (manager.tenant_id,))
     trace = _Trace()
     embedder = _Embedder(2)
     stats = manager.build(second.generation_id, reader, embedder, _chunker, progress=trace)

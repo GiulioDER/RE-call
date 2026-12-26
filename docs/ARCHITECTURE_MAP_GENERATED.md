@@ -82,12 +82,12 @@ Cross package edges: 431
 | 21 | `recall_mcp.server_ingest` |
 | 21 | `recall_mcp.server_memory_admin` |
 | 20 | `recall.doctor` |
+| 20 | `recall.store` |
 | 19 | `recall.cli_commands.graph_cmd` |
 | 19 | `recall.cli_commands.search_cmd` |
 | 19 | `recall.fact_retraction` |
 | 19 | `recall.generations` |
 | 19 | `recall.lite.refresh` |
-| 19 | `recall.store` |
 | 19 | `recall.wizard.headless_services` |
 | 19 | `recall_mcp.server_caller_model` |
 | 19 | `recall_mcp.server_task_decisions` |
@@ -983,7 +983,7 @@ They are observations, not automatic failures.
 | `recall.state_dir` | 0 | 0 |
 | `recall.stated_facts` | 13 | 145 |
 | `recall.stating_rule` | 5 | 126 |
-| `recall.store` | 19 | 47 |
+| `recall.store` | 20 | 47 |
 | `recall.store_chunks` | 3 | 7 |
 | `recall.store_connection` | 4 | 6 |
 | `recall.store_dense` | 5 | 14 |

@@ -53,6 +53,7 @@ from recall.store_dense import (  # noqa: F401  # re-exported: imported from rec
     _ef_search_multiplier,
 )
 from recall.store_mutation import SourceMutationMixin, _chunk_identity  # noqa: F401  # re-exported: _chunk_identity is read from recall.store by tests/test_lite_store.py
+from recall.supersession_hold import BUMP_REVISION_SQL
 from recall.supersession_records import pg_clear_pruned_holds, pg_pruned_hold_scope_sql
 from recall.store_receipts import ReceiptsAuditMixin
 from recall.store_scope import ScopeAnalyticsMixin
@@ -696,12 +697,7 @@ class PgVectorStore(
         cached graph on `(max(indexed_at), count(*), revision)`, and a write can leave the first
         two unchanged. Transaction-start timestamps can commit out of order; the revision cannot.
         """
-        cur.execute(
-            "INSERT INTO recall_supersession_revisions (tenant_id, revision) VALUES (%s, 1) "
-            "ON CONFLICT (tenant_id) DO UPDATE "
-            "SET revision = recall_supersession_revisions.revision + 1",
-            (self._tenant,),
-        )
+        cur.execute(BUMP_REVISION_SQL, (self._tenant,))
 
     def analyze(self) -> bool:
         """Refresh the planner's statistics for this table. Best-effort; never raises.
