@@ -9,16 +9,20 @@ import json
 import math
 from pathlib import Path
 import re
+import sys
 import unicodedata
 from typing import Any, Iterable, Mapping, Sequence
 
-from recall.context import (
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from recall.context import (  # noqa: E402 (this checkout must be on sys.path first)
     SECTION_DEGRADED_MAX_CHARS,
     SECTION_MAX_CHARS,
     document_title,
 )
-from recall.document import parse_document
-from recall.index import chunk_text
+from recall.document import parse_document  # noqa: E402 (this checkout must be on sys.path first)
+from recall.index import chunk_text  # noqa: E402 (this checkout must be on sys.path first)
 
 
 INPUT_HASHES = {

@@ -17,11 +17,13 @@ import tomllib
 from pathlib import Path
 from types import ModuleType
 
-from recall.atomic_write import atomic_write_bytes
-from recall.state_dir import make_parent
-from recall.wizard import config_lock
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from recall.atomic_write import atomic_write_bytes  # noqa: E402 (this checkout must be on sys.path first)
+from recall.state_dir import make_parent  # noqa: E402 (this checkout must be on sys.path first)
+from recall.wizard import config_lock  # noqa: E402 (this checkout must be on sys.path first)
+
 ID = re.compile(r"[a-z][a-z0-9-]*")
 RESERVED_ID = re.compile(r"(?:aux|con|nul|prn|com[1-9]|lpt[1-9])")
 INDEX_ENTRY = re.compile(r"^[*+-] \[")
