@@ -302,7 +302,10 @@ limits of the same kind:
   (`recall/supersession_carry.py`). It matches notes by absolute path, so a note indexed from another
   folder is a new note there. A declaration only the promoted table has keeps that table's standing:
   one that `recall index` wrote is in effect with no approval. An approval given while the route is
-  changing can land on the outgoing table only; list the declarations again after the change.
+  changing can land on the outgoing table only; list the declarations again after the change. When
+  the promoted table's version of a note does not declare an approved reference, the approval waits
+  for the note to be indexed again with it. It is lost, and must be given again, if the note is
+  removed first, or if the route first moves away and comes back from a table without that approval.
   `recall-enterprise replay` writes back the holds and approvals saved with the pending event, so an
   approval given while an event is pending can be undone.
 - The hold is about `supersedes:` only. An upload that reuses a target's file name can still make a

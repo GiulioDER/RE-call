@@ -26,6 +26,7 @@ pytestmark = requires_db
 
 OLD = "The billing port is 5401.\n"
 NEW = "---\nsupersedes: old\n---\nThe billing port is 5402.\n"
+UNDECLARED = "The billing port is 5402.\n"
 State = tuple[dict[str, str], dict[str, tuple[str, ...]]]
 HELD: State = ({}, {"old.md": ("new.md",)})
 IN_EFFECT: State = ({"old.md": "new.md"}, {})
@@ -47,6 +48,13 @@ class Tenant:
 
     def index(self, store: PgVectorStore, via: str) -> None:
         Indexer(store, HashingEmbedder(dim=DIM), indexed_via=via).index_path(self.folder)
+
+    def index_undeclared(self, store: PgVectorStore) -> None:
+        """Index `new.md` at a revision without its `supersedes:` line, then put the file back."""
+        text = self.new.read_text(encoding="utf-8")
+        self.new.write_text(UNDECLARED, encoding="utf-8")
+        self.index(store, "cli_index")
+        self.new.write_text(text, encoding="utf-8")
 
     def forget_from_both(self, store: PgVectorStore) -> None:
         tables = [self.enterprise.active_table, self.enterprise.shadow_table]
@@ -245,6 +253,120 @@ def test_a_reference_added_in_the_new_corpus_keeps_its_own_hold(tenant: Tenant) 
     tenant.cut_over(divergent=True)
 
     assert _state(tenant.shadow) == ({"old.md": "new.md"}, {"older.md": ("new.md",)})
+
+
+def test_a_hold_outlives_a_promoted_revision_that_does_not_declare_it(tenant: Tenant) -> None:
+    """red_proofs.toml#supersession-carry-forgets-an-undeclared-reference"""
+    tenant.index(tenant.active, "recall_index")
+    tenant.index_undeclared(tenant.shadow)
+
+    tenant.cut_over(divergent=True)
+    assert (_state(tenant.shadow), tenant.shadow.held_supersessions()) == (NEITHER, [])
+    tenant.index(tenant.shadow, "cli_index")
+
+    assert _state(tenant.shadow) == HELD
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_an_effective_reference_outlives_a_promoted_revision_that_does_not_declare_it(
+    tenant: Tenant, approved: bool,
+) -> None:
+    """With the time it was approved, or none when `recall index` put it in effect.
+
+    red_proofs.toml#supersession-carry-forgets-an-undeclared-reference
+    """
+    tenant.index(tenant.active, "recall_index" if approved else "cli_index")
+    if approved:
+        _approve(tenant.active)
+    times = _approval_times(tenant.active, tenant.new)
+    assert bool(times) == approved
+    tenant.index_undeclared(tenant.shadow)
+
+    tenant.cut_over(divergent=True)
+    assert _state(tenant.shadow) == NEITHER
+    tenant.index(tenant.shadow, "recall_index")
+
+    assert _state(tenant.shadow) == IN_EFFECT
+    assert _approval_times(tenant.shadow, tenant.new) == times
+
+
+def test_an_undeclared_hold_and_approval_cross_two_route_changes(tenant: Tenant) -> None:
+    """red_proofs.toml#supersession-carry-forgets-a-carried-reference"""
+    (tenant.folder / "older.md").write_text("The billing port is 5400.\n", encoding="utf-8")
+    tenant.index(tenant.active, "recall_index")
+    _approve(tenant.active)
+    times = _approval_times(tenant.active, tenant.new)
+    tenant.new.write_text(NEW.replace("old", "[old, older]"), encoding="utf-8")
+    tenant.index(tenant.active, "recall_index")
+    expected: State = ({"old.md": "new.md"}, {"older.md": ("new.md",)})
+    assert _state(tenant.active) == expected
+
+    tenant.index_undeclared(tenant.shadow)
+    tenant.cut_over(divergent=True)
+    tenant.index_undeclared(tenant.active)
+    tenant.route_to_active()
+    assert _state(tenant.active) == NEITHER
+    tenant.index(tenant.active, "cli_index")
+
+    assert _state(tenant.active) == expected
+    assert _approval_times(tenant.active, tenant.new) == times
+
+
+@pytest.mark.parametrize(
+    ("declared", "remaining", "expected"),
+    [
+        (NEW, UNDECLARED, HELD),
+        (
+            NEW.replace("old", "[old, older]"), NEW.replace("old", "older"),
+            ({"older.md": "new.md"}, {"old.md": ("new.md",)}),
+        ),
+    ],
+    ids=["no-reference-left", "one-reference-left"],
+)
+def test_a_carried_approval_ends_when_the_served_note_drops_the_reference(
+    tenant: Tenant, declared: str, remaining: str, expected: State,
+) -> None:
+    """red_proofs.toml#supersession-carry-keeps-an-ended-approval
+    red_proofs.toml#supersession-carry-skips-a-note-that-declares-nothing"""
+    (tenant.folder / "older.md").write_text("The billing port is 5400.\n", encoding="utf-8")
+    tenant.new.write_text(declared, encoding="utf-8")
+    tenant.index(tenant.active, "recall_index")
+    _approve(tenant.active)
+    tenant.index_undeclared(tenant.shadow)
+    tenant.cut_over(divergent=True)
+    tenant.control.set_route(tenant.enterprise.tenant, tenant.enterprise.active_id)
+    tenant.new.write_text(remaining, encoding="utf-8")
+    tenant.index(tenant.active, "recall_index")
+
+    tenant.control.set_route(tenant.enterprise.tenant, tenant.enterprise.shadow_id)
+    tenant.new.write_text(declared, encoding="utf-8")
+    tenant.index(tenant.shadow, "recall_index")
+
+    assert _state(tenant.shadow) == expected
+
+
+def test_a_pruned_notes_hold_reaches_a_live_revision_that_does_not_declare_it(tenant: Tenant) -> None:
+    """red_proofs.toml#supersession-carry-forgets-an-undeclared-reference"""
+    tenant.index(tenant.active, "recall_index")
+    tenant.active.delete_sources([str(tenant.new)])
+    tenant.index_undeclared(tenant.shadow)
+
+    tenant.cut_over(divergent=True)
+    tenant.index(tenant.shadow, "cli_index")
+
+    assert _state(tenant.shadow) == HELD
+
+
+def test_pruning_a_revision_that_does_not_declare_a_carried_hold_keeps_it(tenant: Tenant) -> None:
+    """red_proofs.toml#supersession-prune-forgets-a-carried-hold"""
+    tenant.index(tenant.active, "recall_index")
+    tenant.index_undeclared(tenant.shadow)
+    tenant.cut_over(divergent=True)
+
+    tenant.shadow.delete_sources([str(tenant.new)])
+    tenant.index(tenant.shadow, "cli_index")
+
+    assert _state(tenant.shadow) == HELD
 
 
 def test_leaving_a_generation_that_never_held_the_tenant_changes_nothing(tenant: Tenant) -> None:

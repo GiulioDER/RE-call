@@ -10,6 +10,10 @@ The outgoing generation decides, because it is what was served and what a person
 
 - a reference it has in effect or on hold has that standing in the incoming generation too, with
   the time it was approved. A reference it does not know keeps the incoming generation's standing;
+- where the incoming generation has the note at a revision that does not declare the reference, its
+  rows keep that standing apart (`SUPERSEDES_CARRIED_KEY`): it retires nothing and is not listed,
+  and the next write of the note applies it. The next route change into that generation keeps the
+  holds among it, and an approval only where the generation it leaves still has one;
 - its record for a removed memo becomes the incoming generation's record. A record only the
   incoming generation has is voided: it retires a memo that was served as current;
 - a memo it holds and the incoming generation left out counts as pruned, as a memo a promoted
@@ -19,16 +23,25 @@ The outgoing generation decides, because it is what was served and what a person
 # ruff: noqa: S608
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from recall.frontmatter import SUPERSEDES, SUPERSEDES_HELD_KEY, reference_path_key
+from recall.frontmatter import SUPERSEDES, SUPERSEDES_CARRIED_KEY, SUPERSEDES_HELD_KEY, reference_path_key
 from recall.sql_identifiers import validate_table_name
 from recall.store_sparse import _lock_sparse_writes
-from recall.supersession import FORGOTTEN_RECORD, SupersessionRecord, supersession_rows_sql
+from recall.supersession import (
+    FORGOTTEN_RECORD,
+    SupersessionRecord,
+    chunk_supersedes_targets,
+    supersession_rows_sql,
+)
 from recall.supersession_hold import (
     BUMP_REVISION_SQL,
     SupersessionStanding,
+    _carried,
+    carry_undeclared,
+    held_targets,
     hold_unapproved,
     pruned_hold_rows,
     standing_of,
@@ -39,13 +52,17 @@ from recall.supersession_records import pending_records, pg_append_records, pg_a
 CARRY_ACTOR = "route_change"
 
 
-def _declaring_rows(conn: Any, tenant: str, table: str, lock: str) -> list[tuple[str, str, dict[str, Any]]]:
-    """`(id, source, metadata)` of every chunk that declares a reference, locked to the end of the
-    transaction, so an approval either commits before this read or waits for the route."""
+def _declaring_rows(
+    conn: Any, tenant: str, table: str, lock: str, sources: Iterable[str],
+) -> list[tuple[str, str, dict[str, Any]]]:
+    """`(id, source, metadata)` of every chunk that declares or carries a reference, and of every
+    chunk of `sources`, locked to the end of the transaction, so an approval either commits before
+    this read or waits for the route."""
     rows: list[tuple[str, str, dict[str, Any]]] = conn.execute(
         f"SELECT id, source, metadata FROM {table} WHERE tenant_id = %s "
-        f"AND (metadata ? '{SUPERSEDES}' OR metadata ? '{SUPERSEDES_HELD_KEY}') ORDER BY id FOR {lock}",
-        (tenant,),
+        f"AND (metadata ? '{SUPERSEDES}' OR metadata ? '{SUPERSEDES_HELD_KEY}' "
+        f"OR metadata ? '{SUPERSEDES_CARRIED_KEY}' OR source = ANY(%s)) ORDER BY id FOR {lock}",
+        (tenant, sorted(sources)),
     ).fetchall()
     return rows
 
@@ -94,7 +111,9 @@ def carry_supersession_state(conn: Any, tenant: str, outgoing: str, incoming: st
     if not (has_rows or served_records or served_pruned):
         return
 
-    served_rows = [(source, metadata) for _id, source, metadata in _declaring_rows(conn, tenant, outgoing, "SHARE")]
+    served_rows = [
+        (source, metadata) for _id, source, metadata in _declaring_rows(conn, tenant, outgoing, "SHARE", ())
+    ]
     removed = {*served_records, *(row[0] for row in served_pruned)}
     gone = removed - _live(conn, tenant, outgoing, removed)
     standing = standing_of(
@@ -118,17 +137,27 @@ def carry_supersession_state(conn: Any, tenant: str, outgoing: str, incoming: st
 def _carry_declarations(
     conn: Any, tenant: str, incoming: str, standing: Mapping[str, SupersessionStanding],
 ) -> bool:
-    """Apply `standing` to the declarations indexed in `incoming`; whether any row changed."""
+    """Apply `standing` to the notes indexed in `incoming`; whether any row changed."""
     from psycopg.types.json import Jsonb  # here, so a lite store never loads psycopg for this
 
-    rows = _declaring_rows(conn, tenant, incoming, "UPDATE")
-    own = standing_of((source, metadata) for _id, source, metadata in rows)
+    rows = _declaring_rows(conn, tenant, incoming, "UPDATE", standing)
+    own = standing_of(
+        ((source, {**metadata, SUPERSEDES_CARRIED_KEY: None}) for _id, source, metadata in rows),
+        pruned_holds=[(source, held_targets(_carried(metadata))) for _id, source, metadata in rows],
+    )
+    declared: defaultdict[str, set[str]] = defaultdict(set)
+    for _id, source, metadata in rows:
+        declared[source].update(
+            reference_path_key(target) for target in (*chunk_supersedes_targets(metadata), *held_targets(metadata))
+        )
     changed = False
     for chunk_id, source, metadata in rows:
-        if source not in standing:
+        if source not in standing and SUPERSEDES_CARRIED_KEY not in metadata:
             continue
         before = dict(metadata)
-        hold_unapproved(metadata, _merged(own[source], standing[source]), hold_new=False)
+        merged = _merged(own[source], standing.get(source, SupersessionStanding()))
+        hold_unapproved(metadata, merged, hold_new=False)
+        carry_undeclared(metadata, merged, declared[source])
         if metadata != before:
             conn.execute(
                 f"UPDATE {incoming} SET metadata = %s WHERE tenant_id = %s AND id = %s",

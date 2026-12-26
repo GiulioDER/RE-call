@@ -29232,6 +29232,16 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "supersession-carry-forgets-a-carried-reference"
+label = "a second route change forgets what the first one carried"
+target = "recall/supersession_carry.py"
+symbol = "_declaring_rows"
+find = "OR metadata ? '{SUPERSEDES_CARRIED_KEY}' OR source"
+replace = "OR source"
+tests = ["tests/test_supersession_route_change.py::test_an_undeclared_hold_and_approval_cross_two_route_changes"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-carry-forgets-a-dropped-note"
 label = "a note the promoted corpus left out leaves no removal record"
 target = "recall/supersession_carry.py"
@@ -29242,12 +29252,28 @@ tests = ["tests/test_supersession_route_change.py::test_a_note_the_new_corpus_dr
 recorded = "2026-12-26"
 
 [[proof]]
+id = "supersession-carry-forgets-an-undeclared-reference"
+label = "the carry drops the standing of a reference the promoted revision does not declare"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = "        carry_undeclared(metadata, merged, declared[source])\n"
+replace = ""
+tests = [
+    "tests/test_supersession_route_change.py::test_a_hold_outlives_a_promoted_revision_that_does_not_declare_it",
+    "tests/test_supersession_route_change.py::test_an_effective_reference_outlives_a_promoted_revision_that_does_not_declare_it[True]",
+    "tests/test_supersession_route_change.py::test_an_effective_reference_outlives_a_promoted_revision_that_does_not_declare_it[False]",
+    "tests/test_supersession_route_change.py::test_an_undeclared_hold_and_approval_cross_two_route_changes",
+    "tests/test_supersession_route_change.py::test_a_pruned_notes_hold_reaches_a_live_revision_that_does_not_declare_it",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-carry-holds-an-unknown-declaration"
 label = "the carry holds a declaration in effect in a note the served corpus never had"
 target = "recall/supersession_carry.py"
 symbol = "_carry_declarations"
-find = "        if source not in standing:\n            continue\n        before = dict(metadata)\n        hold_unapproved(metadata, _merged(own[source], standing[source]), hold_new=False)\n"
-replace = "        before = dict(metadata)\n        hold_unapproved(metadata, standing.get(source, SupersessionStanding()), hold_new=True)\n"
+find = "        if source not in standing and SUPERSEDES_CARRIED_KEY not in metadata:\n            continue\n        before = dict(metadata)\n        merged = _merged(own[source], standing.get(source, SupersessionStanding()))\n        hold_unapproved(metadata, merged, hold_new=False)\n"
+replace = "        before = dict(metadata)\n        merged = standing.get(source, SupersessionStanding())\n        hold_unapproved(metadata, merged, hold_new=True)\n"
 tests = ["tests/test_supersession_route_change.py::test_a_note_only_the_new_corpus_has_keeps_its_own_standing[cli_index-expected1]"]
 recorded = "2026-12-26"
 
@@ -29262,12 +29288,25 @@ tests = ["tests/test_supersession_route_change.py::test_a_declaration_nobody_app
 recorded = "2026-12-26"
 
 [[proof]]
+id = "supersession-carry-keeps-an-ended-approval"
+label = "an approval an earlier route change carried counts as the promoted table's own"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = "    own = standing_of(\n        ((source, {**metadata, SUPERSEDES_CARRIED_KEY: None}) for _id, source, metadata in rows),\n        pruned_holds=[(source, held_targets(_carried(metadata))) for _id, source, metadata in rows],\n    )\n"
+replace = "    own = standing_of((source, metadata) for _id, source, metadata in rows)\n"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_carried_approval_ends_when_the_served_note_drops_the_reference[no-reference-left]",
+    "tests/test_supersession_route_change.py::test_a_carried_approval_ends_when_the_served_note_drops_the_reference[one-reference-left]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-carry-releases-an-added-reference"
 label = "the carry releases a held reference the served version of the note did not make"
 target = "recall/supersession_carry.py"
 symbol = "_carry_declarations"
-find = "_merged(own[source], standing[source])"
-replace = "standing[source]"
+find = "_merged(own[source], standing.get(source, SupersessionStanding()))"
+replace = "standing.get(source, SupersessionStanding())"
 tests = ["tests/test_supersession_route_change.py::test_a_reference_added_in_the_new_corpus_keeps_its_own_hold"]
 recorded = "2026-12-26"
 
@@ -29276,9 +29315,19 @@ id = "supersession-carry-releases-an-unknown-hold"
 label = "the carry releases the hold of a note the served corpus never had"
 target = "recall/supersession_carry.py"
 symbol = "_carry_declarations"
-find = "        if source not in standing:\n            continue\n        before = dict(metadata)\n        hold_unapproved(metadata, _merged(own[source], standing[source]), hold_new=False)\n"
-replace = "        before = dict(metadata)\n        hold_unapproved(metadata, standing.get(source, SupersessionStanding()), hold_new=False)\n"
+find = "        if source not in standing and SUPERSEDES_CARRIED_KEY not in metadata:\n            continue\n        before = dict(metadata)\n        merged = _merged(own[source], standing.get(source, SupersessionStanding()))\n        hold_unapproved(metadata, merged, hold_new=False)\n"
+replace = "        before = dict(metadata)\n        merged = standing.get(source, SupersessionStanding())\n        hold_unapproved(metadata, merged, hold_new=False)\n"
 tests = ["tests/test_supersession_route_change.py::test_a_note_only_the_new_corpus_has_keeps_its_own_standing[recall_index-expected0]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-skips-a-note-that-declares-nothing"
+label = "the carry skips a carried approval when the served note declares nothing"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = "        if source not in standing and SUPERSEDES_CARRIED_KEY not in metadata:\n"
+replace = "        if source not in standing:\n"
+tests = ["tests/test_supersession_route_change.py::test_a_carried_approval_ends_when_the_served_note_drops_the_reference[no-reference-left]"]
 recorded = "2026-12-26"
 
 [[proof]]
@@ -30051,6 +30100,16 @@ db = true
 recorded = "2026-12-24"
 
 [[proof]]
+id = "supersession-prune-forgets-a-carried-hold"
+label = "pruning a note loses the hold a route change left on it"
+target = "recall/supersession_hold.py"
+symbol = "pruned_hold_rows"
+find = "held_targets(metadata), held_targets(_carried(metadata)),"
+replace = "held_targets(metadata),"
+tests = ["tests/test_supersession_route_change.py::test_pruning_a_revision_that_does_not_declare_a_carried_hold_keeps_it"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-prune-loses-held-standing"
 label = "a routine prune drops a held reference"
 target = "recall/supersession_hold.py"
@@ -30311,10 +30370,10 @@ id = "supersession-standing-repeats-declared-references"
 label = "supersession standing repeats the same raw effective references from each stored chunk"
 target = "recall/supersession_hold.py"
 symbol = "standing_of"
-find = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    for source, metadata in rows:\n        effective, held = found[source]\n        for target in chunk_supersedes_targets(metadata):\n            when = supersession_approval_time(metadata, target)\n            prior = effective.get(target, when)\n            effective[target] = min(prior, when) if prior is not None and when is not None else None\n        for target in held_targets(metadata):\n            held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(tuple(effective), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
-replace = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    declared: dict[str, tuple[str, ...]] = {}\n    for source, metadata in rows:\n        effective, held = found[source]\n        targets = chunk_supersedes_targets(metadata)\n        declared[source] = (*declared.get(source, ()), *targets)\n        for target in targets:\n            when = supersession_approval_time(metadata, target)\n            prior = effective.get(target, when)\n            effective[target] = min(prior, when) if prior is not None and when is not None else None\n        for target in held_targets(metadata):\n            held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(declared.get(source, tuple(effective)), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
+find = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    for source, metadata in rows:\n        effective, held = found[source]\n        for claims in (metadata, _carried(metadata)):\n            for target in chunk_supersedes_targets(claims):\n                when = supersession_approval_time(claims, target)\n                prior = effective.get(target, when)\n                effective[target] = min(prior, when) if prior is not None and when is not None else None\n            for target in held_targets(claims):\n                held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(tuple(effective), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
+replace = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    declared: dict[str, tuple[str, ...]] = {}\n    for source, metadata in rows:\n        effective, held = found[source]\n        for claims in (metadata, _carried(metadata)):\n            targets = chunk_supersedes_targets(claims)\n            declared[source] = (*declared.get(source, ()), *targets)\n            for target in targets:\n                when = supersession_approval_time(claims, target)\n                prior = effective.get(target, when)\n                effective[target] = min(prior, when) if prior is not None and when is not None else None\n            for target in held_targets(claims):\n                held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(declared.get(source, tuple(effective)), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
 tests = ["tests/test_supersession_hold.py::test_standing_keeps_distinct_raw_references_in_chunk_order"]
-recorded = "2026-12-23"
+recorded = "2026-12-26"
 
 [[proof]]
 id = "supersession-upgrade-drops-unavailable-mount"

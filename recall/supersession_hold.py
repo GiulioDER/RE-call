@@ -23,14 +23,14 @@ A file written straight into an indexed folder is therefore outside the hold: th
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 from uuid import uuid4
 
 from recall.errors import RecallError
-from recall.frontmatter import SUPERSEDES, SUPERSEDES_HELD_KEY, supersedes_targets
+from recall.frontmatter import SUPERSEDES, SUPERSEDES_CARRIED_KEY, SUPERSEDES_HELD_KEY, supersedes_targets
 from recall.security_policy import stored_subject
 from recall.supersession import (
     FORGOTTEN_RECORD,
@@ -88,6 +88,12 @@ def held_targets(metadata: Mapping[str, object]) -> tuple[str, ...]:
     return supersedes_targets(metadata.get(SUPERSEDES_HELD_KEY))
 
 
+def _carried(metadata: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The standing a route change left in this chunk for references it does not declare."""
+    carried = metadata.get(SUPERSEDES_CARRIED_KEY)
+    return carried if isinstance(carried, Mapping) else {}
+
+
 def _set_targets(metadata: dict[str, Any], key: str, targets: Sequence[str]) -> None:
     """Write `targets` in the shape the frontmatter parser stores: one as text, several as a list."""
     if targets:
@@ -123,6 +129,19 @@ def hold_unapproved(metadata: dict[str, Any], standing: SupersessionStanding, *,
         metadata.pop(SUPERSEDES_APPROVED_AT_KEY, None)
 
 
+def carry_undeclared(metadata: dict[str, Any], standing: SupersessionStanding, declared: Set[str]) -> None:
+    """Keep in `metadata` the part of `standing` whose reference path keys are not in `declared`."""
+    carried: dict[str, Any] = {}
+    _set_targets(carried, SUPERSEDES, [
+        target for target in (*standing.effective, *standing.held) if reference_path_key(target) not in declared
+    ])
+    if not carried:
+        metadata.pop(SUPERSEDES_CARRIED_KEY, None)
+        return
+    hold_unapproved(carried, standing, hold_new=False)
+    metadata[SUPERSEDES_CARRIED_KEY] = carried
+
+
 def standing_of(
     rows: Iterable[tuple[str, Mapping[str, Any]]], records: Iterable[SupersessionRecord] = (),
     pruned_holds: Iterable[tuple[str, Sequence[str]]] = (),
@@ -131,12 +150,13 @@ def standing_of(
     found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))
     for source, metadata in rows:
         effective, held = found[source]
-        for target in chunk_supersedes_targets(metadata):
-            when = supersession_approval_time(metadata, target)
-            prior = effective.get(target, when)
-            effective[target] = min(prior, when) if prior is not None and when is not None else None
-        for target in held_targets(metadata):
-            held[target] = None
+        for claims in (metadata, _carried(metadata)):
+            for target in chunk_supersedes_targets(claims):
+                when = supersession_approval_time(claims, target)
+                prior = effective.get(target, when)
+                effective[target] = min(prior, when) if prior is not None and when is not None else None
+            for target in held_targets(claims):
+                held[target] = None
     for record in records:
         if record.kind == FORGOTTEN_RECORD:
             stamps = dict(record.approved_at)
@@ -162,7 +182,9 @@ def pruned_hold_rows(
         file, digest = metadata.get("file"), metadata.get("security_policy_digest")
         name = file if isinstance(file, str) and file else source
         policy = digest if isinstance(digest, str) else ""
-        subjects.setdefault(source, {}).setdefault((name, policy), set()).update(held_targets(metadata))
+        subjects.setdefault(source, {}).setdefault((name, policy), set()).update(
+            held_targets(metadata), held_targets(_carried(metadata)),
+        )
     return [
         (source, file, digest, sorted(targets))
         for source, source_subjects in subjects.items()
