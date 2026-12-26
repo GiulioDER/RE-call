@@ -28827,6 +28827,31 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "token-span-reads-a-quoted-key"
+label = "a quote mark ends a key that lost its end line"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "(?:[\\s>]|"
+replace = "(?:[\\s]|"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted-with-no-end-line]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-reads-through-underscores"
+label = "a token in Markdown underscores is not read"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain}"
+replace = "{text}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics[_]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics[__]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "token-span-skips-a-lone-first-line"
 label = "a key's first line in prose counts as a key"
 target = "recall_rules/__init__.py"

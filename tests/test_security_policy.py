@@ -655,6 +655,16 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
     assert _redact("secret", text) == text
 
 
+@pytest.mark.parametrize("mark", ["_", "__"])
+def test_secret_rule_hides_a_token_in_italics(mark: str) -> None:
+    """An underscore is a word character, so a token in `_..._` has no word edge of its own.
+
+    Proof: red_proofs.toml#token-span-reads-through-underscores.
+    """
+    text = f"Use {mark}{LIVE['a GitHub token']}{mark} now"
+    assert _redact("secret", text) == f"Use {mark}[REDACTED:secret]{mark} now"
+
+
 _KEY_BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\nq83Zk1w="
 _KEY_BEGIN, _KEY_END = ("-----" + edge + " PRIVATE KEY-----" for edge in ("BEGIN", "END"))
 
@@ -677,6 +687,8 @@ def test_secret_rule_hides_a_bare_token(rule: str) -> None:
         pytest.param(f"'{_KEY_BEGIN}\\n{_KEY_BODY[:32]}\\n{_KEY_END}'", "'[REDACTED:secret]'", id="escaped-breaks"),
         pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:65]}\n\nThe rest is lost.",
                      "[REDACTED:secret]\n\nThe rest is lost.", id="no-end-line"),
+        pytest.param(f"> {_KEY_BEGIN}\n> {_KEY_BODY[:32]}\n\nThe rest is lost.",
+                     "> [REDACTED:secret]\n\nThe rest is lost.", id="quoted-with-no-end-line"),
         pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n{_KEY_BEGIN}\n{_KEY_BODY}\n{_KEY_END} b",
                      "[REDACTED:secret]\n[REDACTED:secret] b", id="cut-key-then-whole-key"),
     ],
@@ -685,7 +697,7 @@ def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -
     """The key is its body, not the line that announces it.
 
     Proofs: red_proofs.toml#token-span-covers-a-key-to-its-end-line,
-    #token-span-covers-a-key-with-no-end-line.
+    #token-span-covers-a-key-with-no-end-line, #token-span-reads-a-quoted-key.
     """
     assert _redact("secret", text) == redacted
 

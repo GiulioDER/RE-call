@@ -42,6 +42,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import product
 
 #: `(rule name, pattern)`. The name is what a person is shown, so it says what was found rather
 #: than which regex fired.
@@ -177,8 +178,12 @@ def secrets_in(text: str) -> list[Finding]:
 _JWT_SIGNATURE = re.compile(r"[A-Za-z0-9_\-]*")
 _KEY_RUN = re.compile(r"[A-Za-z0-9+/=]{16}")
 _KEY_END = re.compile(r"-----END (?:[A-Z ]+ )?PRIVATE KEY-----")
-#: The lines of a key that lost its end line. A break may be written `\n`, as in a JSON string.
-_KEY_LINES = re.compile(r"(?:(?:\s|\\[nr])*+[A-Za-z0-9+/=]{16,}+)*")
+#: The lines of a key that lost its end line, quoted (`> `) or not. A break may be written `\n`, as
+#: in a JSON string.
+_KEY_LINES = re.compile(r"(?:(?:[\s>]|\\[nr])*+[A-Za-z0-9+/=]{16,}+)*")
+
+#: Markdown underscores at the edge of a word, which hide the word edge a rule starts or ends at.
+_EDGE_UNDERSCORES = re.compile(r"(?<!\w)_{1,3}(?!_)|(?<!_)_{1,3}(?!\w)")
 
 
 def _private_key_end(text: str, start: int) -> int:
@@ -200,8 +205,9 @@ def token_spans(text: str) -> Iterator[tuple[int, int]]:
     """
     if not any(literal in text for literal in LITERALS):
         return
-    for _rule, pattern in RULES:
-        for match in pattern.finditer(text):
+    plain = _EDGE_UNDERSCORES.sub(lambda mark: " " * len(mark.group()), text)
+    for pattern, reading in product((pattern for _rule, pattern in RULES), {text, plain}):
+        for match in pattern.finditer(reading):
             token = pattern.groupindex.get("token", 0)
             if _is_placeholder(match.group(token)):
                 continue
