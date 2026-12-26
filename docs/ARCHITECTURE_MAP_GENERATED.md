@@ -749,7 +749,7 @@ They are observations, not automatic failures.
 | `recall.errors` | 0 | 0 |
 | `recall.eval` | 0 | 0 |
 | `recall.eval.__main__` | 3 | 200 |
-| `recall.eval._research_trust` | 3 | 166 |
+| `recall.eval._research_trust` | 5 | 166 |
 | `recall.eval._scoring` | 0 | 0 |
 | `recall.eval._show_ids` | 1 | 163 |
 | `recall.eval.arm_check` | 5 | 70 |
@@ -774,7 +774,7 @@ They are observations, not automatic failures.
 | `recall.eval.promotion.manifest` | 0 | 0 |
 | `recall.eval.promotion.records` | 0 | 0 |
 | `recall.eval.promotion.run` | 4 | 6 |
-| `recall.eval.promotion.search` | 9 | 205 |
+| `recall.eval.promotion.search` | 10 | 205 |
 | `recall.eval.provenance` | 0 | 0 |
 | `recall.eval.reasoning_session1` | 0 | 0 |
 | `recall.eval.reasoning_session3` | 4 | 146 |

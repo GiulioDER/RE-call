@@ -23,6 +23,7 @@ from recall.application.trusted_retrieval import _retrieve_trusted
 from recall.embeddings import HashingEmbedder
 from recall.lite import LiteStore
 from recall.model_factories import _build_reranker, _reset_reranker_cache
+from recall.observability import METRICS
 from recall.rerank import FallbackReranker, Reranker, VoyageReranker, caller_reranker
 from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceRule, SourceSecurityPolicy
 from recall.timing import TimedReranker
@@ -387,3 +388,39 @@ def test_a_hosted_reranker_without_a_local_one_leaves_the_order_alone(store, sen
     assert sent["hosted"] == [], "a source policy was configured and passages left the host"
     assert {hit.chunk.text for hit in result.hits} == SHARED
     assert not result.diagnostics.reranking_ran
+
+
+def _withheld_by_one_search(store: LiteStore, reranker: Reranker | None, *, egress: bool = False) -> int:
+    """How many hosted re-rankers the process counted as withheld during one search."""
+
+    def count() -> int:
+        return METRICS.snapshot()["counters"].get("recall_rerank_withheld_total", 0)
+
+    before = count()
+    trusted_search(
+        store, HashingEmbedder(dim=DIM), QUERY, reranker=reranker, policy=TrustPolicy.development(),
+        security_policy=POLICY, access_context=AccessContext("alice", "default", egress_allowed=egress),
+    )
+    return count() - before
+
+
+@pytest.mark.parametrize("wrap", [_pair, lambda hosted: hosted], ids=["voyage-and-local", "voyage-alone"])
+def test_a_withheld_hosted_reranker_is_counted_once(store, sent, wrap) -> None:
+    """red_proofs.toml#rerank-withheld-uncounted"""
+    counted = _withheld_by_one_search(store, wrap(VoyageReranker(api_key="test-key")))
+    assert sent["hosted"] == []
+    assert counted == 1, "a search lost its hosted re-ranker and the process did not count one"
+
+
+@pytest.mark.parametrize(
+    ("build", "egress"),
+    [
+        (lambda: _pair(VoyageReranker(api_key="test-key")), True),
+        (lambda: None, False),
+        (lambda: _pair(rerank.CrossEncoderReranker()), False),
+    ],
+    ids=["egress-allowed", "no-reranker", "all-local"],
+)
+def test_a_search_that_keeps_its_reranker_counts_nothing_withheld(store, sent, build, egress) -> None:
+    """Control: nothing was withheld. red_proofs.toml#rerank-withheld-counts-every-search"""
+    assert _withheld_by_one_search(store, build(), egress=egress) == 0

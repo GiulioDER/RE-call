@@ -7,11 +7,18 @@ covered before a merge rather than after a published run.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from recall.embeddings import HashingEmbedder
+from recall.lite import LiteStore
+from recall.observability import METRICS
+from recall.rerank import FallbackReranker
+from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceRule, SourceSecurityPolicy
 from recall.trust_policy import TrustMode, TrustPolicy
+from recall.types import Chunk
 
 #: Benchmark-harness coverage, not product coverage; product CI can deselect with
 #: `-m 'not benchharness'`.
@@ -219,3 +226,75 @@ def test_a_patch_active_at_first_import_does_not_stick(monkeypatch: pytest.Monke
 
     assert sys.modules["benchmarks._trust"] is original
     assert benchmarks._trust is original
+
+
+class _LocalReranker:
+    """Keeps the order and counts its calls."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def rerank(self, _query: str, hits: list[Any]) -> list[Any]:
+        self.calls += 1
+        return hits
+
+
+class _HostedReranker(_LocalReranker):
+    """One that sends passages off the host, by its own declaration."""
+
+    def on_host(self) -> None:
+        return None
+
+
+@pytest.mark.parametrize("paired", [True, False], ids=["hosted-and-local", "hosted-alone"])
+def test_a_harness_search_refuses_a_reranker_the_source_policy_would_withhold(monkeypatch, paired) -> None:
+    """red_proofs.toml#research-search-skips-the-withheld-check"""
+    from recall.eval._research_trust import research_search
+
+    searched = _capture(monkeypatch)
+    monkeypatch.setenv(SOURCE_POLICY_ENV, "policy.json")
+    hosted, local = _HostedReranker(), _LocalReranker()
+    reranker = FallbackReranker(hosted, local) if paired else hosted
+    withheld = METRICS.snapshot()["counters"].get("recall_rerank_withheld_total", 0)
+    with pytest.raises(ValueError, match="with a re-ranker that runs on this host"):
+        research_search(object(), _FakeEmbedder(), "q", reranker=reranker)
+    assert (searched, hosted.calls, local.calls) == ({}, 0, 0)
+    assert METRICS.snapshot()["counters"].get("recall_rerank_withheld_total", 0) == withheld
+
+
+POLICY = SourceSecurityPolicy((SourceRule("shared"),))
+EGRESS = {
+    "security_policy": POLICY,
+    "access_context": AccessContext("bob", "default", egress_allowed=True),
+}
+
+
+@pytest.mark.parametrize(
+    ("make_reranker", "policy_configured", "caller"),
+    [
+        (_LocalReranker, True, {}),
+        (_HostedReranker, False, {}),
+        (_HostedReranker, True, EGRESS),
+        (lambda: None, True, {}),
+    ],
+    ids=["on-host-with-policy", "hosted-without-policy", "hosted-with-egress", "no-reranker"],
+)
+def test_a_harness_search_runs_when_nothing_is_withheld(
+    monkeypatch, tmp_path: Path, make_reranker, policy_configured, caller
+) -> None:
+    """red_proofs.toml#promotion-search-refuses-every-reranker and
+    red_proofs.toml#research-search-ignores-the-callers-egress; `no-reranker` is a control."""
+    from recall.eval._research_trust import research_search
+
+    monkeypatch.setenv(SOURCE_POLICY_ENV, "policy.json" if policy_configured else "")
+    embedder, reranker, failure = HashingEmbedder(dim=64), make_reranker(), None
+    metadata = {"file": "shared/a.md", "security_policy_digest": POLICY.digest}
+    with LiteStore(tmp_path / "m.db", dim=64) as store:
+        store.upsert([Chunk("a", "shared/a.md", "rotor bearing", metadata)], embedder.embed(["rotor bearing"]))
+        try:
+            result = research_search(store, embedder, "rotor bearing", reranker=reranker, **caller)
+        except ValueError as exc:
+            failure = exc
+    assert failure is None, "a search that would have run its re-ranker was refused"
+    assert [hit.chunk.id for hit in result.hits] == ["a"]
+    assert reranker is None or reranker.calls == 1

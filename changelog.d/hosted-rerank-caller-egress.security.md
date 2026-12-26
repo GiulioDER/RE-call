@@ -11,6 +11,9 @@
   The same rule now covers a hosted re-ranker inside
   `TimedReranker` and a `VisionReranker` passed to `trusted_search`, and an application's own
   re-ranker class can declare `on_host()` to be covered too. MCP over stdio carries no such claim,
-  so there the local cross-encoder is used once a source policy is configured. Without a source
-  policy nothing changes. See
+  so there the local cross-encoder is used once a source policy is configured. Each search whose
+  hosted re-ranker is withheld counts in `recall_rerank_withheld_total`. The promotion harness
+  and benchmark searches made through `research_search` refuse to run when the rule would withhold
+  their re-ranker; a benchmark that calls the retriever directly, or uses the classes in
+  `benchmarks/voyage_rerank.py`, is not covered. Without a source policy nothing changes. See
   [the security model](docs/SECURITY_MODEL.md#cloud-embeddings-are-a-real-egress-boundary).

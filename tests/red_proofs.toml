@@ -1341,6 +1341,31 @@ tests = ["tests/test_bench_trust_helper.py::test_a_patch_active_at_first_import_
 recorded = "2026-12-05"
 
 [[proof]]
+id = "benchd-setup-refuses-every-arm"
+label = "a Bench'd arm that searches the retriever directly is refused the hosted re-ranker it would run"
+target = "benchmarks/benchd/recall_adapter.py"
+symbol = "RecallAdapter.setup"
+find = "if self._sparse not in RETRIEVER_ARMS:"
+replace = "if True:"
+tests = [
+    "tests/test_benchd_adapter.py::test_setup_accepts_a_reranker_the_arm_would_run[splade-with-policy]",
+    "tests/test_benchd_adapter.py::test_setup_accepts_a_reranker_the_arm_would_run[both-with-policy]",
+    "tests/test_benchd_adapter.py::test_setup_accepts_a_reranker_the_arm_would_run[dense-with-policy]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "benchd-setup-skips-the-withheld-check"
+label = "a Bench'd run ingests for a hosted re-ranker the source policy keeps out of every search"
+target = "benchmarks/benchd/recall_adapter.py"
+symbol = "RecallAdapter.setup"
+find = "refuse_withheld_reranker(self._reranker)"
+replace = "pass"
+expect = "did-not-raise"
+tests = ["tests/test_benchd_adapter.py::test_setup_refuses_a_reranker_the_source_policy_would_withhold"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "benchmark-index-root-accepts-a-rewritten-path"
 label = "an index root Git Bash rewrote into a Windows path is passed to the remote server"
 target = "scripts/run_live_tty_graph_precision.py"
@@ -19380,6 +19405,63 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "promotion-search-refuses-every-reranker"
+label = "a promotion arm with a re-ranker the search would have run is refused"
+target = "recall/eval/_research_trust.py"
+symbol = "refuse_withheld_reranker"
+find = "if on_host is not reranker and not caller_may_egress(os.environ if env is None else env, policy, context):"
+replace = "if reranker is not None:"
+tests = [
+    "tests/test_promotion_aggregate.py::test_a_search_runs_a_reranker_nothing_withholds[on-host-with-policy]",
+    "tests/test_promotion_aggregate.py::test_a_search_runs_a_reranker_nothing_withholds[hosted-without-policy]",
+    "tests/test_bench_trust_helper.py::test_a_harness_search_runs_when_nothing_is_withheld[on-host-with-policy]",
+    "tests/test_bench_trust_helper.py::test_a_harness_search_runs_when_nothing_is_withheld[hosted-without-policy]",
+    "tests/test_bench_trust_helper.py::test_a_harness_search_runs_when_nothing_is_withheld[hosted-with-egress]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "promotion-search-runs-with-a-withheld-reranker"
+label = "a promotion arm is scored although the source policy keeps its hosted re-ranker out"
+target = "recall/eval/_research_trust.py"
+symbol = "refuse_withheld_reranker"
+find = "if on_host is not reranker and not caller_may_egress(os.environ if env is None else env, policy, context):"
+replace = "if False:"
+expect = "did-not-raise"
+tests = [
+    "tests/test_promotion_aggregate.py::test_a_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-and-local]",
+    "tests/test_promotion_aggregate.py::test_a_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-alone]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "promotion-search-skips-the-withheld-check"
+label = "a promotion arm never asks whether its hosted re-ranker would be withheld"
+target = "recall/eval/promotion/search.py"
+symbol = "StoreSearch.__call__"
+find = 'refuse_withheld_reranker(self.reranker)'
+replace = 'pass'
+expect = "did-not-raise"
+tests = [
+    "tests/test_promotion_aggregate.py::test_a_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-and-local]",
+    "tests/test_promotion_aggregate.py::test_a_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-alone]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "promotion-search-swaps-a-pair-for-its-local-half"
+label = "a promotion arm naming a hosted and local pair is scored with the local one alone"
+target = "recall/eval/_research_trust.py"
+symbol = "refuse_withheld_reranker"
+find = "if on_host is not reranker and not caller_may_egress(os.environ if env is None else env, policy, context):"
+replace = "if reranker is not None and on_host is None and not caller_may_egress(os.environ if env is None else env, policy, context):"
+expect = "did-not-raise"
+tests = [
+    "tests/test_promotion_aggregate.py::test_a_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-and-local]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "prompt-time-ambiguous-replacement-hidden"
 label = "a reference that fits two memos leaves both looking current"
 target = "recall_hooks/prompt_time.py"
@@ -23649,8 +23731,8 @@ id = "rerank-hosted-refuses-every-caller"
 label = "the hosted re-ranker is off for a caller allowed egress and without a source policy"
 target = "recall/rerank.py"
 symbol = "caller_reranker"
-find = "return reranker if caller_may_egress(env, policy, context) else on_host_part(reranker)"
-replace = "return on_host_part(reranker)"
+find = "allowed = reranker if caller_may_egress(env, policy, context) else on_host_part(reranker)"
+replace = "allowed = on_host_part(reranker)"
 tests = [
     "tests/test_rerank_egress.py::test_the_hosted_reranker_reads_only_what_the_caller_may[no-policy]",
     "tests/test_rerank_egress.py::test_the_hosted_reranker_reads_only_what_the_caller_may[egress-allowed]",
@@ -23780,6 +23862,33 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "rerank-withheld-counts-every-search"
+label = "a search that keeps its re-ranker counts as one whose hosted re-ranker was withheld"
+target = "recall/rerank.py"
+symbol = "caller_reranker"
+find = "if allowed is not reranker:"
+replace = "if True:"
+tests = [
+    "tests/test_rerank_egress.py::test_a_search_that_keeps_its_reranker_counts_nothing_withheld[egress-allowed]",
+    "tests/test_rerank_egress.py::test_a_search_that_keeps_its_reranker_counts_nothing_withheld[no-reranker]",
+    "tests/test_rerank_egress.py::test_a_search_that_keeps_its_reranker_counts_nothing_withheld[all-local]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "rerank-withheld-uncounted"
+label = "a hosted re-ranker is withheld from a search and the process counts nothing"
+target = "recall/rerank.py"
+symbol = "caller_reranker"
+find = "METRICS.increment(\"recall_rerank_withheld_total\")"
+replace = "pass"
+tests = [
+    "tests/test_rerank_egress.py::test_a_withheld_hosted_reranker_is_counted_once[voyage-and-local]",
+    "tests/test_rerank_egress.py::test_a_withheld_hosted_reranker_is_counted_once[voyage-alone]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "rerun-chunk-ignores-reindex"
 label = "an erased chunk id served again counts as gone, so the fact a reused chunk supports is withdrawn"
 target = "recall/fact_retraction.py"
@@ -23881,6 +23990,32 @@ find = "sibling.matrix.copy()"
 replace = "sibling.matrix"
 tests = ["tests/test_generation_rescue_release.py::test_recalibration_detaches_the_sibling_matrix"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "research-search-ignores-the-callers-egress"
+label = "a harness search by a caller allowed egress is refused its hosted re-ranker"
+target = "recall/eval/_research_trust.py"
+symbol = "research_search"
+find = 'refuse_withheld_reranker(kwargs.get("reranker"), kwargs.get("env"), policy, context)'
+replace = 'refuse_withheld_reranker(kwargs.get("reranker"), kwargs.get("env"))'
+tests = [
+    "tests/test_bench_trust_helper.py::test_a_harness_search_runs_when_nothing_is_withheld[hosted-with-egress]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "research-search-skips-the-withheld-check"
+label = "a harness search never asks whether its hosted re-ranker would be withheld"
+target = "recall/eval/_research_trust.py"
+symbol = "research_search"
+find = 'refuse_withheld_reranker(kwargs.get("reranker"), kwargs.get("env"), policy, context)'
+replace = 'pass'
+expect = "did-not-raise"
+tests = [
+    "tests/test_bench_trust_helper.py::test_a_harness_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-and-local]",
+    "tests/test_bench_trust_helper.py::test_a_harness_search_refuses_a_reranker_the_source_policy_would_withhold[hosted-alone]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "resolve-embedder-openai-direct-ignores-openrouter"

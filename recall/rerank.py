@@ -8,6 +8,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping
 
+from recall.observability import METRICS
 from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_may_egress, on_host_part
 from recall.types import ScoredChunk
 
@@ -145,8 +146,11 @@ def caller_reranker(
     context: AccessContext | None,
 ) -> Reranker | None:
     """`reranker` for one caller's search, without its hosted part when this caller's text must stay
-    here, which includes a configured source policy the caller did not pass."""
-    return reranker if caller_may_egress(env, policy, context) else on_host_part(reranker)
+    here, which includes a configured source policy the caller did not pass. A withheld part is counted."""
+    allowed = reranker if caller_may_egress(env, policy, context) else on_host_part(reranker)
+    if allowed is not reranker:
+        METRICS.increment("recall_rerank_withheld_total")
+    return allowed
 
 
 def reranker_kind(name: str) -> tuple[str, str]:

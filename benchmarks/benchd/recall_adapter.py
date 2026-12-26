@@ -72,6 +72,9 @@ from benchd_harness.adapters.base import BaseAdapter  # type: ignore[import-not-
 
 TENANT = "benchd-bench"
 
+#: The arms that search HybridRetriever directly; every other arm goes through `research_search`.
+RETRIEVER_ARMS = ("splade", "both", "none")
+
 SYNTH_PROMPT = """You are the retrieval layer of a memory system. Below are memory excerpts \
 retrieved for a question. Distill them into the shortest complete evidence digest that answers \
 the question.
@@ -171,11 +174,15 @@ class RecallAdapter(BaseAdapter):
         from recall.embeddings import resolve_embedder
         from recall.store import PgVectorStore
 
-        self._embedder = resolve_embedder(_env("RECALL_BENCHD_EMBEDDER", "voyage:voyage-4"))
         if self._reranker_name != "none":
             from recall.rerank import reranker_from_name
 
             self._reranker = reranker_from_name(self._reranker_name)
+            if self._sparse not in RETRIEVER_ARMS:
+                from recall.eval._research_trust import refuse_withheld_reranker
+
+                refuse_withheld_reranker(self._reranker)
+        self._embedder = resolve_embedder(_env("RECALL_BENCHD_EMBEDDER", "voyage:voyage-4"))
         if self._sparse in ("splade", "both"):
             from recall.sparse import SpladeEncoder
 
@@ -387,7 +394,7 @@ class RecallAdapter(BaseAdapter):
             return ""
         store = self._checkout_store(self._active)
         hits: List[Any]  # ScoredChunk on the retriever path, TrustedHit on the trust path
-        if self._sparse in ("splade", "both", "none"):
+        if self._sparse in RETRIEVER_ARMS:
             # The learned-sparse and dense-only legs live on HybridRetriever, not on the trust
             # entry point, so those arms search the retriever directly. Abstention does not
             # apply on this path; the retriever always answers.

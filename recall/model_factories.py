@@ -362,7 +362,8 @@ def _new_reranker(
 
     # Voyage primary, local cross-encoder fallback. The fallback is not politeness: a Voyage outage
     # would otherwise take retrieval down entirely, and reranking is the largest single measured
-    # retrieval gain. `FallbackReranker` counts and logs every fallback, so a run cannot silently
+    # retrieval gain. `FallbackReranker` counts and logs every fallback, and `caller_reranker`, the
+    # second route to the local one, counts in `recall_rerank_withheld_total`, so a run cannot silently
     # measure a blend of two rerankers — the confound named in this branch's pre-registration.
     #
     # The fallback is built EAGERLY, alongside the primary, rather than on first failure. Building a

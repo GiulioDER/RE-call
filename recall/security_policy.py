@@ -649,7 +649,8 @@ class DeclaresOnHost(Protocol):
     """A re-ranker that can send passages off the host, itself or through one it holds."""
 
     def on_host(self) -> Reranker | None:
-        """The part that sends nothing off the host; None when there is no such part."""
+        """The part that sends nothing off the host: `self` when no part sends any, None
+        when there is no such part. Any other object counts as a hosted part withheld."""
 
 
 def on_host_part(reranker: Reranker | None) -> Reranker | None:

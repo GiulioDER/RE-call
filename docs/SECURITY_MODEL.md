@@ -400,7 +400,8 @@ search keeps its fused order. The rule covers every re-ranker class RE-call ship
 `TimedReranker` included; the hosted `VisionReranker`, passed as the search time re-ranker, is
 dropped the same way and only the on-host part of its `inner` is kept. A re-ranker class an
 application wrote itself is not recognised as hosted unless it declares `on_host()`, which returns
-the part that sends nothing off the host, or `None`: otherwise, whether it may send passages is the
+the part that sends nothing off the host (the re-ranker itself when no part sends any, since any other
+object counts as a hosted part withheld), or `None`: otherwise, whether it may send passages is the
 application's decision.
 
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
