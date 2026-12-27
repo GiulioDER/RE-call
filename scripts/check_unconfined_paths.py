@@ -55,10 +55,13 @@ WRAPPERS = frozenset({"Path", "str", "fspath", "sorted", "list", "enumerate", "t
 METHODS = WALKS | {
     "open", "read_text", "read_bytes", "write_text", "write_bytes", "stat", "lstat", "exists", "is_file", "is_dir",
     "unlink", "mkdir", "touch", "rename", "replace", "chmod",
+    "rmdir", "symlink_to", "hardlink_to",
 }
 FUNCTIONS = frozenset({
     "open", "io.open", "os.open", "os.stat", "os.scandir", "os.walk", "os.replace", "os.unlink", "os.remove",
     "shutil.copy", "shutil.copyfile", "shutil.copytree", "shutil.move", "shutil.rmtree", "sqlite3.connect",
+    "os.listdir", "os.lstat", "os.chmod", "os.access", "os.mkdir", "os.makedirs", "os.rename", "os.rmdir",
+    "os.link", "os.symlink", "os.path.exists", "os.path.lexists", "os.path.isfile", "os.path.isdir", "shutil.copy2",
 })
 MARKER = re.compile(r"#\s*UNCONFINED:\s*(?=.*[A-Za-z]{3})")
 
@@ -167,12 +170,15 @@ class _Scope(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         self.generic_visit(node)
         name = _leaf(node.func)
-        on: ast.expr | None = None
+        given = [*node.args, *(keyword.value for keyword in node.keywords)]
+        paths: list[ast.expr] = []
         if ast.unparse(node.func) in FUNCTIONS or name.startswith(("atomic_write", "atomic_create")):
-            on = node.args[0] if node.args else None
+            paths = given
         elif isinstance(node.func, ast.Attribute) and name in METHODS:
-            on = node.func.value
-        if on is not None and self._by_hand(on):
+            paths = [node.func.value]
+            if name in {"replace", "rename"} and len(given) == 1:
+                paths += given
+        if any(self._by_hand(path) for path in paths):
             self.found.append(node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:

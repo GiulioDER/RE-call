@@ -75,6 +75,38 @@ def test_a_path_placed_under_a_root_by_hand_is_reported(body: str, expected: lis
 
 
 @pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param("os.replace(tmp, root / name)", id="os-replace"),
+        pytest.param("shutil.copy(name, root / name)", id="shutil-copy"),
+        pytest.param("tmp.replace(root / name)", id="path-replace"),
+        pytest.param("tmp.rename(root / name)", id="path-rename"),
+        pytest.param("tmp.replace(target=root / name)", id="path-replace-keyword"),
+        pytest.param("open(file=root / name)", id="open-keyword"),
+        pytest.param("atomic_write_bytes(path=root / name, data=data)", id="atomic-write-keyword"),
+    ],
+)
+def test_a_path_by_hand_is_reported_wherever_the_call_takes_it(call: str) -> None:
+    """red_proofs.toml#unconfined-paths-later-argument-ignored, red_proofs.toml#unconfined-paths-keyword-ignored,
+    red_proofs.toml#unconfined-paths-method-argument-ignored"""
+    assert _calls(call) == [call]
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        "os.listdir", "os.lstat", "os.chmod", "os.access", "os.mkdir", "os.makedirs", "os.rename", "os.rmdir",
+        "os.link", "os.symlink", "os.path.exists", "os.path.lexists", "os.path.isfile", "os.path.isdir", "shutil.copy2",
+        ".rmdir", ".symlink_to", ".hardlink_to",
+    ],
+)
+def test_each_ordinary_file_call_is_an_access(named: str) -> None:
+    """red_proofs.toml#unconfined-paths-function-missing, red_proofs.toml#unconfined-paths-method-missing"""
+    call = f"(root / name){named}(data)" if named.startswith(".") else f"{named}(root / name, data)"
+    assert _calls(call) == [call]
+
+
+@pytest.mark.parametrize(
     "body",
     [
         pytest.param("path = confined(root, name)\npath.read_bytes()", id="confined"),
@@ -86,12 +118,15 @@ def test_a_path_placed_under_a_root_by_hand_is_reported(body: str, expected: lis
         pytest.param("path = root / name\npath = resolved_within(root, path)\npath.open()", id="rebound"),
         pytest.param("return root / name", id="no-access"),
         pytest.param("name.replace('a', 'b')", id="string-method"),
+        pytest.param("text.replace(str(root / name), '')", id="string-replace-of-a-path"),
+        pytest.param("dataclasses.replace(item, path=root / name)", id="dataclass-replace"),
         pytest.param("# UNCONFINED: the folder is made by this process\n(root / name).read_bytes()", id="reasoned"),
     ],
 )
 def test_a_confined_or_reasoned_access_is_not_reported(body: str) -> None:
     """red_proofs.toml#unconfined-paths-rebinding-ignored,
-    red_proofs.toml#unconfined-paths-comprehension-element-ignored"""
+    red_proofs.toml#unconfined-paths-comprehension-element-ignored,
+    red_proofs.toml#unconfined-paths-any-replace-argument"""
     assert _calls(body) == []
 
 
@@ -103,6 +138,11 @@ def test_a_marker_without_a_reason_does_not_count(comment: str) -> None:
 
 def test_a_nested_function_is_reported_once() -> None:
     assert _calls("def g():\n    return (root / name).read_text()\nreturn g") == ["(root / name).read_text()"]
+
+
+def test_a_call_with_two_paths_by_hand_is_reported_once() -> None:
+    """red_proofs.toml#unconfined-paths-reported-per-path"""
+    assert _calls("os.replace(root / data, root / name)") == ["os.replace(root / data, root / name)"]
 
 
 def test_the_command_fails_on_a_new_site_and_passes_once_it_is_recorded(

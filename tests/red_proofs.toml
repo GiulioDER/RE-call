@@ -31453,6 +31453,19 @@ expect = "did-not-raise"
 recorded = "2026-12-12"
 
 [[proof]]
+id = "unconfined-paths-any-replace-argument"
+label = "a replace with several arguments counts as a move onto one of them"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = " and len(given) == 1:"
+replace = ":"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[string-replace-of-a-path]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[dataclass-replace]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "unconfined-paths-bare-marker"
 label = "an UNCONFINED marker counts without a reason"
 target = "scripts/check_unconfined_paths.py"
@@ -31502,6 +31515,87 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "unconfined-paths-function-missing"
+label = "the ordinary os and shutil calls behind the check's verbs are not in the table"
+target = "scripts/check_unconfined_paths.py"
+symbol = "FUNCTIONS"
+find = "    \"os.listdir\", \"os.lstat\", \"os.chmod\", \"os.access\", \"os.mkdir\", \"os.makedirs\", \"os.rename\", \"os.rmdir\",\n    \"os.link\", \"os.symlink\", \"os.path.exists\", \"os.path.lexists\", \"os.path.isfile\", \"os.path.isdir\", \"shutil.copy2\",\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.listdir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.lstat]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.chmod]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.access]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.mkdir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.makedirs]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.rename]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.rmdir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.link]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.symlink]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.path.exists]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.path.lexists]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.path.isfile]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.path.isdir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[shutil.copy2]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-keyword-ignored"
+label = "a path passed by keyword is not examined"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = ", *(keyword.value for keyword in node.keywords)]"
+replace = "]"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[path-replace-keyword]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[open-keyword]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[atomic-write-keyword]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-later-argument-ignored"
+label = "only the first positional argument of a call is examined"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = "given = [*node.args,"
+replace = "given = [*node.args[:1],"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[os-replace]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[shutil-copy]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-method-argument-ignored"
+label = "the destination given to a path's replace or rename is not examined"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = "paths += given"
+replace = "paths += []"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[path-replace]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[path-rename]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[path-replace-keyword]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-method-missing"
+label = "removing a folder and making a link are not in the table of methods"
+target = "scripts/check_unconfined_paths.py"
+symbol = "METHODS"
+find = "    \"rmdir\", \"symlink_to\", \"hardlink_to\",\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.rmdir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.symlink_to]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.hardlink_to]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "unconfined-paths-rebinding-ignored"
 label = "a name bound to the helper's answer still counts as a path placed by hand"
 target = "scripts/check_unconfined_paths.py"
@@ -31511,6 +31605,18 @@ replace = "self.by_hand.intersection"
 tests = [
     "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[walk-within]",
     "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[rebound]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-reported-per-path"
+label = "a call is reported once for each of its paths by hand"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = "if any(self._by_hand(path) for path in paths):"
+replace = "for _ in filter(self._by_hand, paths):"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_call_with_two_paths_by_hand_is_reported_once",
 ]
 recorded = "2026-12-27"
 
