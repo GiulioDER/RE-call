@@ -32,7 +32,7 @@ from recall.trust import trusted_search
 from recall.trust_gate import evaluate
 from recall.trust_policy import TrustPolicy, TrustRefusal
 from recall.types import Chunk, RetrievalResult, ScoredChunk, TrustedResult
-from recall_mcp import service
+from recall_mcp import service, settings
 from recall_mcp.assistant import AssistantMemos
 from recall_mcp.compat import serving_json
 from recall_mcp.settings import bootstrap_settings
@@ -628,8 +628,9 @@ def test_startup_refuses_a_value_a_request_would_refuse(monkeypatch: pytest.Monk
     def refuse(env: Mapping[str, str]) -> bool:
         raise ValueError(f"refused by the request path: {env['RECALL_UPCOMING_EVIDENCE']}")
 
-    # Replacing the function's code, not a module's name for it, reaches every caller that shares it.
-    monkeypatch.setattr(retrieval.upcoming_evidence_enabled, "__code__", refuse.__code__)
+    assert settings.upcoming_evidence_enabled is retrieval.upcoming_evidence_enabled
+    for module in (retrieval, settings):
+        monkeypatch.setattr(module, "upcoming_evidence_enabled", refuse)
     store: Any = _Store()
     embedder: Any = _Embedder()
     with pytest.raises(ValueError, match="refused by the request path: on"):
