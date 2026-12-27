@@ -692,6 +692,25 @@ def test_marked_label_keeps_a_code_paragraph_whole(paragraph: str, line_break: s
 
 
 @pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param(f"\"clientSecret\": ''&\"api_key\": \"{_KEY}\" next", '"[REDACTED:secret] next', id="after-an-empty-value"),
+        pytest.param(f"\"password\": ''&\"api_key\": \"{_KEY}\" next", '"[REDACTED:secret] next', id="after-an-older-name"),
+        pytest.param(f"'password': ''&'token' = '{_KEY}' next", "'[REDACTED:secret] next", id="single-quotes"),
+        pytest.param(f'clientSecret:\n"api_key": "{_KEY}" next', "[REDACTED:secret] next", id="after-an-empty-line"),
+        pytest.param('password="token" next', "[REDACTED:secret] next", id="quoted-name-as-the-value"),
+        pytest.param("password='it''token'x next", "[REDACTED:secret] next", id="quoted-name-inside-the-value"),
+    ],
+)
+def test_secret_value_ends_before_a_quoted_label(text: str, redacted: str) -> None:
+    """A quoted label after a value is read as a label, so the value it names is hidden too.
+
+    Proof: red_proofs.toml#policy-quoted-label-ends-a-value.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
     "name",
     [
         "Pwd",

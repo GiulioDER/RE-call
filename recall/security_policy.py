@@ -120,7 +120,8 @@ _CREDENTIAL_NAME_START = (
 #: `(?<!\w)` mirrors the `\b` a credential name starts at, so a value stops only where a
 #: match of its own can begin.
 _VALUE_CHAR = r"(?:(?!(?<!\w)" + _CREDENTIAL_NAME + r"[\"']?\s*[:=])[^\s,;])"
-_QUOTED = r"(?:\"[^\"\n]*\"|'[^'\n]*')"
+#: A quoted text that is itself the next label (`'token': ''&"api_key": "x"`) is no part of a value.
+_QUOTED = r"(?![\"']" + _CREDENTIAL_NAME + r"[\"']\s*[:=])(?:\"[^\"\n]*\"|'[^'\n]*')"
 #: A value may start with `,` or `;` (`password=,x`), but the same character ends an EMPTY field,
 #: so it counts only when a value follows it: not a blank (`f(token=, x)`, an INI `; comment`), a
 #: closing quote or bracket, or the next field's name (`Password=;Server=db`, while `==` is base64

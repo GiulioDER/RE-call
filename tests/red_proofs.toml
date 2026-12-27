@@ -19915,6 +19915,21 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-quoted-label-ends-a-value"
+label = "a value runs on through the quoted label after it"
+target = "recall/security_policy.py"
+symbol = "_QUOTED"
+find = "_QUOTED = r\"(?![\\\"']\" + _CREDENTIAL_NAME + r\"[\\\"']\\s*[:=])(?:"
+replace = "_QUOTED = r\"(?:"
+tests = [
+    "tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_label[after-an-empty-line]",
+    "tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_label[after-an-empty-value]",
+    "tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_label[after-an-older-name]",
+    "tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_label[single-quotes]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "policy-redaction-applies-a-repeated-name-again"
 label = "a rule a policy names twice is applied once"
 target = "recall/security_policy.py"
