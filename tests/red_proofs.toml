@@ -24802,7 +24802,7 @@ recorded = "2026-12-17"
 
 [[proof]]
 id = "remote-url-that-does-not-parse-raises"
-label = "a git remote URL that does not parse raises the parser's own error, which repeats part of the URL into the hook's log"
+label = "the hook logs the parser's error for an unparseable git remote URL, and that error can include part of the URL"
 target = "recall_hooks/config.py"
 symbol = "repo_identity"
 find = "        except ValueError:\n            return None"
