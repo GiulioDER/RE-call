@@ -19409,6 +19409,23 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "policy-redaction-reads-a-third-rule-after-two"
+label = "the search for hidden text stops after two rules"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "if state[1] and state not in seen:"
+replace = "if state[1] and hidden == () and state not in seen:"
+tests = [
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[email-phone-secret]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[email-secret-phone]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[phone-email-secret]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[phone-secret-email]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[secret-email-phone]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-redaction-reads-every-order"
 label = "a policy applies its rules in one order only, so one can cut what another needs whole"
 target = "recall/security_policy.py"

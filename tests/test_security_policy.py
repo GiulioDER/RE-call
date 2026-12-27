@@ -790,6 +790,12 @@ def test_a_policy_hides_the_same_text_in_every_order_of_its_rules(
     assert _redact_in_order(names, text) == redacted
 
 
+@pytest.mark.parametrize("names", list(permutations(("secret", "email", "phone"))), ids="-".join)
+def test_a_third_rule_reads_what_two_others_left(names: tuple[str, ...]) -> None:
+    """Proof: red_proofs.toml#policy-redaction-reads-a-third-rule-after-two."""
+    assert _redact_in_order(names, "Password=ops@x.org+555 123 4567!zebra") == "[REDACTED:secret]"
+
+
 @pytest.mark.parametrize(
     "names",
     [*permutations(("secret", "email")), *permutations(("secret", "email", "phone"))],
