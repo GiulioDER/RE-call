@@ -341,18 +341,22 @@ The erasure then follows these rules:
   memo that had it keeps a fact or saved evidence. A call whose fact step failed asks for a repeat instead. Under a source
   policy that may deny the caller one of the memos that had the name, the message is the one for an
   unknown name, since the note would tell that the memo exists. On every store, a
-  withdrawal refuses a name that several memos have or had when one that declared `supersedes:` is no longer
-  served. It says the name is ambiguous and lists both sources,
-  under a source policy only to a caller who may erase each by its path; any other caller is told only
-  that the name is not authorized (see [SECURITY_MODEL.md](SECURITY_MODEL.md)). A withdrawal that failed
+  withdrawal refuses a name that several memos have or had when one whose `supersedes:` was in effect is no
+  longer served. A forget or a withdrawal also refuses a name that several memos had and none has now while one
+  of them still waits for a person: it was pruned from a lite store or the legacy table while its `supersedes:`
+  waited, and has not been erased or indexed again since. The refusal says the name is ambiguous and lists
+  the sources, under a source policy only to a caller who may erase each by its path; any other caller is told only
+  that the name is not authorized (see [SECURITY_MODEL.md](SECURITY_MODEL.md)). An erasure that failed
   after the deletion can be refused by that name when it is repeated: use the absolute source. Any other
   name that one served memo alone carries stands for that memo, whose facts are erased. On a generation store that refusal
   sees a memo no generation holds any more only by a name it was erased by, a name a fact cited when it was erased, or its
-  last name if it declared `supersedes:`. On the other two stores, a name a stored memo had before an index
+  last name if its `supersedes:` was in effect. On the other two stores, a name a stored memo had before an index
   renamed it erases neither that memo nor its facts, whether or not another memo had the name: use the
   absolute source. A memo pruned or erased by a release that
   did not record file names counts only when a card cites it or a forget recorded that name; so does one
-  such a release indexed again under another name, stored or not. A memo pruned before 0.15.0 left no record
+  such a release indexed again under another name, stored or not. Beside a memo that still waits for a
+  person, or in a withdrawal one whose `supersedes:` was in effect, a card does not make it count: see the known limits in
+  [SECURITY_MODEL.md](SECURITY_MODEL.md#source-policy-operation-purposes). A memo pruned before 0.15.0 left no record
   at all, so the name its fact cites erases that fact even when another memo had the name.
 - A withdrawal of a memo whose rows are gone, with no record of its chunks, cannot find a fact that
   cites it under a name the call did not use. Its message names each such memo as the caller did,
