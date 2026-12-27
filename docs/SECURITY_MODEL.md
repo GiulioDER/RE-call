@@ -387,8 +387,9 @@ a private network one included, counts as leaving the host. So does a model name
 its cloud (tag `cloud`, or a tag ending in `-cloud`), even at a loopback address. RE-call recognises
 such a model by that name only: one stored under another name is not detected, and the operator must
 treat it as hosted. While `RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded
-policy also reaches only a model on this host. A model on this host is reached directly, without the
-proxy variables of the environment. RE-call cannot see where a local proxy or tunnel forwards to.
+policy also reaches only a model on this host. A model on this host, or over plain http, is reached
+directly, without the proxy variables of the environment. RE-call cannot see where a local proxy or
+tunnel forwards to.
 When the model is withheld, the answer and the proof report `egress_not_allowed`, and expansion
 makes no model call. `recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
 

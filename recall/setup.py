@@ -372,13 +372,16 @@ def probe_reasoning_model(
     def call() -> None:
         nonlocal outcome
         try:
-            from openai import OpenAI
+            import openai
 
-            client = OpenAI(
+            from recall.reasoning_expansion import _direct_http_client
+
+            client = openai.OpenAI(
                 api_key=api_key,
                 base_url=base_url,
                 timeout=timeout,
                 max_retries=0,
+                http_client=_direct_http_client(openai, base_url),
             )
             # No token cap is sent. `max_tokens` is rejected outright by OpenAI's o series and by
             # GPT-5, which want `max_completion_tokens`, so capping here would report a working

@@ -157,10 +157,19 @@ def host_is_local(host: str | None) -> bool:
         return False
 
 
+def _client_url(client: object) -> str:
+    return str(getattr(client, "endpoint", None) or getattr(client, "base_url", None) or "")
+
+
 def client_is_local(client: object) -> bool:
     """Whether a model client's address is this host. An address it does not expose is not."""
-    url = getattr(client, "endpoint", None) or getattr(client, "base_url", None) or ""
-    return host_is_local(urlparse(str(url)).hostname)
+    return host_is_local(urlparse(_client_url(client)).hostname)
+
+
+def client_is_direct(client: object) -> bool:
+    """Whether a model client skips the environment's proxy: it is on this host, or it uses plain
+    http, which a proxy can read."""
+    return client_is_local(client) or urlparse(_client_url(client)).scheme == "http"
 
 
 def model_is_local(client: object, model_id: str) -> bool:
@@ -220,5 +229,5 @@ class _NoRedirect(request.HTTPRedirectHandler):
 
 NO_REDIRECT_OPENER = request.build_opener(_NoRedirect)
 
-#: For a client that `client_is_local`: the environment's proxy variables do not apply to it.
+#: For a client that `client_is_direct`: the environment's proxy variables do not apply to it.
 DIRECT_OPENER = request.build_opener(request.ProxyHandler({}), _NoRedirect)

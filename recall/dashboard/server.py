@@ -79,6 +79,31 @@ _STATIC_FILES = {
     "/static/geist.woff2": ("geist.woff2", "font/woff2"),
     "/static/geist-mono.woff2": ("geist-mono.woff2", "font/woff2"),
 }
+#: The pages a GET reaches by path. Each entry looks its method up on the app it is called with.
+_PAGES: Mapping[str, Callable[[DashboardApp, Mapping[str, str], Mapping[str, str]], Response]] = {
+    "/overview": lambda app, query, cookies: app._overview_page(),
+    "/retrieval": lambda app, query, cookies: app._retrieval_page(query.get("q", "")),
+    "/retrieval/event": lambda app, query, cookies: app._retrieval_event_page(query.get("id", "")),
+    "/": lambda app, query, cookies: app._home_page(),
+    "/queue": lambda app, query, cookies: app._queue_page(query.get("done")),
+    "/control": lambda app, query, cookies: app._control_page(query.get("sort", "")),
+    "/control/memo": lambda app, query, cookies: app._control_memo_page(query.get("source", "")),
+    "/read": lambda app, query, cookies: app._read_page(query.get("path", "")),
+    "/find": lambda app, query, cookies: app._find_page(query.get("q", "")),
+    "/review": lambda app, query, cookies: app._review_page(query.get("claim", ""), cookies),
+    "/activity": lambda app, query, cookies: app._activity_page(),
+    "/health": lambda app, query, cookies: app._health_page(cookies),
+    "/config": lambda app, query, cookies: app._config_page(query.get("all", "") == "1"),
+    "/graph": lambda app, query, cookies: app._graph_page(app._corpus_param(query)),
+    "/api/graph.json": lambda app, query, cookies: app._graph_json(app._corpus_param(query)),
+    "/corpus/source": lambda app, query, cookies: app._corpus_source_page(query.get("file", "")),
+    "/memo": lambda app, query, cookies: app._memo_page(
+        query.get("path", ""), query.get("done"), cookies, query.get("add", "")
+    ),
+}
+_FORMS = frozenset(
+    ("/accept", "/reject", "/memo/preview", "/memo/apply", "/memo/undo", "/lint/dismiss", "/lint/restore")
+)
 _CSP = (
     "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
     "img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
@@ -435,54 +460,26 @@ class DashboardApp(
 
     def _route(self, method: str, path: str, query: Mapping[str, str], cookies: Mapping[str, str], body: bytes) -> Response:
         # `path` is the request path `handle` already split off: it carries no query to split again.
-        if method == "GET" and path == "/overview":
-            return self._overview_page()
-        if method == "GET" and path == "/retrieval":
-            return self._retrieval_page(query.get("q", ""))
-        if method == "GET" and path == "/retrieval/event":
-            return self._retrieval_event_page(query.get("id", ""))
-        if method == "GET" and path == "/":
-            return self._home_page()
-        if method == "GET" and path == "/queue":
-            return self._queue_page(query.get("done"))
-        if method == "GET" and path == "/control":
-            return self._control_page(query.get("sort", ""))
-        if method == "GET" and path == "/control/memo":
-            return self._control_memo_page(query.get("source", ""))
-        if method == "GET" and path == "/read":
-            return self._read_page(query.get("path", ""))
-        if method == "GET" and path == "/find":
-            return self._find_page(query.get("q", ""))
-        if method == "GET" and path == "/review":
-            return self._review_page(query.get("claim", ""), cookies)
-        if method == "GET" and path == "/activity":
-            return self._activity_page()
-        if method == "GET" and path == "/health":
-            return self._health_page(cookies)
-        if method == "GET" and path == "/config":
-            return self._config_page(query.get("all", "") == "1")
-        if method == "GET" and path == "/graph":
-            return self._graph_page(self._corpus_param(query))
-        if method == "GET" and path == "/api/graph.json":
-            return self._graph_json(self._corpus_param(query))
-        if method == "GET" and path == "/corpus/source":
-            return self._corpus_source_page(query.get("file", ""))
+        if method == "GET" and (page := _PAGES.get(path)) is not None:
+            return page(self, query, cookies)
         if method == "GET" and path in _STATIC_FILES:
             name, kind = _STATIC_FILES[path]
             return Response(HTTPStatus.OK, (STATIC / name).read_bytes(), (("Content-Type", kind),))
-        if method == "GET" and path == "/memo":
-            return self._memo_page(query.get("path", ""), query.get("done"), cookies, query.get("add", ""))
-        if method == "POST" and path in ("/accept", "/reject", "/memo/preview", "/memo/apply", "/memo/undo", "/lint/dismiss", "/lint/restore"):
-            fields = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
-            form = {k: v[0] for k, v in fields.items()}
-            if not secrets.compare_digest(form.get("csrf", "").encode("utf-8", "surrogatepass"), self.csrf.encode("ascii")):
-                return self._error(HTTPStatus.FORBIDDEN, "This form did not come from this page.")
-            if path.startswith("/memo/"):
-                return self._memo_action(path[len("/memo/"):], form, fields.get("remove", []))
-            if path.startswith("/lint/"):
-                return self._lint_action(path[len("/lint/"):], form)
-            return self._decide(path[1:], form)
+        if method == "POST" and path in _FORMS:
+            return self._submit(path, body)
         return self._error(HTTPStatus.NOT_FOUND, "No such page.")
+
+    def _submit(self, path: str, body: bytes) -> Response:
+        """Act on a form, once its secret shows that it came from this page."""
+        fields = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
+        form = {k: v[0] for k, v in fields.items()}
+        if not secrets.compare_digest(form.get("csrf", "").encode("utf-8", "surrogatepass"), self.csrf.encode("ascii")):
+            return self._error(HTTPStatus.FORBIDDEN, "This form did not come from this page.")
+        if path.startswith("/memo/"):
+            return self._memo_action(path[len("/memo/"):], form, fields.get("remove", []))
+        if path.startswith("/lint/"):
+            return self._lint_action(path[len("/lint/"):], form)
+        return self._decide(path[1:], form)
 
     def _memo_names(self) -> list[str]:
         return [encodable_name(p.relative_to(self.root).as_posix()) for p in review.memo_files(self.root)]
