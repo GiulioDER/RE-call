@@ -25,6 +25,7 @@ import errno
 import hashlib
 import os
 import re
+import secrets
 import shutil
 import stat
 import sys
@@ -122,7 +123,11 @@ def atomic_publish_bytes(path: Path, data: bytes) -> None:
         dir=target.parent, prefix=".recall-output-", ignore_cleanup_errors=True,
     ) as stage_dir:
         staged = Path(stage_dir) / "output"
-        with staged.open("wb") as handle:
+        if sys.platform == "win32":
+            stage = open(staged, "wb", opener=_open_unshared)
+        else:
+            stage = staged.open("wb")
+        with stage as handle:
             _keep_access_list(target, staged)
             handle.write(data)
             handle.flush()
@@ -257,10 +262,50 @@ def _keep_access_list(target: Path, staged: str | Path) -> None:
         raise ctypes.WinError(ctypes.get_last_error(), f"cannot keep the access list of {target}")
 
 
+def _open_unshared(path: str, flags: int = 0) -> int:
+    """Create `path` on Windows so that, until this handle closes, no other program can read, write
+    or delete it. Its attributes and permissions can still be opened, and it can still be hard
+    linked.
+    """
+    if sys.platform != "win32":
+        raise NotImplementedError("only Windows opens a file without sharing it")
+    if "\0" in path:
+        raise ValueError("embedded null character in path")
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = (
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    )
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    # Windows checks access only at open, so a handle opened before the list is set outlives it.
+    generic_write, share_none, create_new = 0x40000000, 0, 1
+    handle = kernel.CreateFileW(path, generic_write, share_none, None, create_new, 0, None)
+    if handle == wintypes.HANDLE(-1).value:
+        code = ctypes.get_last_error()
+        raise OSError(0, ctypes.FormatError(code), path, code)
+    try:
+        return msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY | os.O_NOINHERIT)
+    except BaseException:
+        kernel.CloseHandle(handle)
+        os.unlink(path)
+        raise
+
+
+def _new_stage(*, dir: Path, prefix: str, suffix: str) -> tuple[int, str]:
+    if sys.platform != "win32":
+        return tempfile.mkstemp(suffix, prefix, dir)
+    name = str(dir / f"{prefix}{secrets.token_hex(4)}{suffix}")
+    return _open_unshared(name), name
+
+
 @contextmanager
 def _staged_bytes(path: Path, data: bytes, *, replacing: bool = False) -> Iterator[str]:
     prefix = ".1" if path.name.startswith(".0") else ".0"
-    tmp_fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=prefix, suffix=".tmp")
+    tmp_fd, tmp_name = _new_stage(dir=path.parent, prefix=prefix, suffix=".tmp")
     try:
         try:
             handle = os.fdopen(tmp_fd, "wb")

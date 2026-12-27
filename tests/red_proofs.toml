@@ -16798,8 +16798,8 @@ id = "manifest-create-keeps-output-permissions"
 label = "new manifest mode ignores the normal file creation mask"
 target = "recall/atomic_write.py"
 symbol = "atomic_publish_bytes"
-find = "        with staged.open(\"wb\") as handle:"
-replace = "        with os.fdopen(os.open(staged, os.O_CREAT | os.O_WRONLY, 0o600), \"wb\") as handle:"
+find = "            stage = staged.open(\"wb\")"
+replace = "            stage = os.fdopen(os.open(staged, os.O_CREAT | os.O_WRONLY, 0o600), \"wb\")"
 tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_creation_and_replacement_permissions"]
 recorded = "2026-12-12"
 
