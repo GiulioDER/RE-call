@@ -291,10 +291,11 @@ OPENROUTER_API_KEY=
 # server refuses to start when the judge is on without it. The server `recall setup` registers
 # does not read .env. Setup forwards OPENROUTER_API_KEY. Set the two judge variables in that
 # server's environment.
-# The CLI can use the judge in `recall search` and, in gate mode, `recall provenance apply` and
-# `recall reasoning query`, `trace` and `audit`. `RecallAgentMemory` reads the judge settings
-# from its own environment. With a source policy, both need RECALL_EGRESS_ALLOWED=1 in their
-# respective environments.
+# The CLI can use the judge in `recall search` and, in gate mode, `recall provenance apply`,
+# `recall reasoning query`, `trace` and `audit`, and `recall calibration served-gap`, which can judge
+# each labelled query and refuses to run with a source policy. `RecallAgentMemory` reads the judge
+# settings from its own environment. With a source policy, it and the other commands need
+# RECALL_EGRESS_ALLOWED=1 in their respective environments.
 # RECALL_ANSWERABILITY_JUDGE=0
 # RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN=30      # ceiling on PAID judge calls, per PROCESS,
 #                                                      # in any 60 second span; over it a search
