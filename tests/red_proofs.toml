@@ -16801,6 +16801,16 @@ tests = [
 recorded = "2026-12-25"
 
 [[proof]]
+id = "manifest-local-refusal-discloses-path"
+label = "a local extraction refusal includes the absolute URI"
+target = "recall/manifest_readers.py"
+symbol = "ExtractingLocalObjectReader._extract"
+find = "refusal_label=repr(source_path.name)"
+replace = "refusal_label=entry.uri"
+tests = ["tests/test_reader_for_manifest.py::test_a_refused_document_is_named_with_the_reason[file]"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "manifest-publication-no-stage-alias"
 label = "a new manifest is briefly visible with a second link to its private stage"
 target = "recall/atomic_write.py"

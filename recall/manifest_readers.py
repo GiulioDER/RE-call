@@ -14,7 +14,9 @@ from recall.object_readers import (
 )
 
 
-def _extracted_view(entry: ManifestObjectV1, verified: VerifiedObject, path: Path) -> VerifiedObject:
+def _extracted_view(
+    entry: ManifestObjectV1, verified: VerifiedObject, path: Path, *, refusal_label: str
+) -> VerifiedObject:
     """The extracted text of `verified`, or an error naming the object and why it was refused.
 
     An extraction refusal is written for the user, so its reason is kept. Any other error comes from
@@ -23,7 +25,7 @@ def _extracted_view(entry: ManifestObjectV1, verified: VerifiedObject, path: Pat
     try:
         extracted = extract_document(path, verified.data)
     except DocumentExtractionError as exc:
-        raise DocumentExtractionError(f"could not extract {entry.uri}: {exc}") from exc
+        raise DocumentExtractionError(f"could not extract {refusal_label}: {exc}") from exc
     except Exception as exc:  # BROAD-CATCH: error-translation
         raise ManifestVerificationError(
             f"could not extract {entry.uri}: {type(exc).__name__}"
@@ -47,8 +49,9 @@ class ExtractingLocalObjectReader(LocalObjectReader):
         return super().fetch(entry)
 
     def _extract(self, entry: ManifestObjectV1, verified: VerifiedObject) -> VerifiedObject:
-        path = extraction_path_for(self._resolve(entry), entry.media_type)
-        return _extracted_view(entry, verified, path)
+        source_path = self._resolve(entry)
+        path = extraction_path_for(source_path, entry.media_type)
+        return _extracted_view(entry, verified, path, refusal_label=repr(source_path.name))
 
     def verify(self, manifest: IndexManifestV1) -> tuple[VerifiedObject, ...]:
         return tuple(LocalObjectReader.fetch(self, entry) for entry in manifest.objects)
@@ -69,7 +72,7 @@ class ExtractingS3ObjectReader:
 
     def _extract(self, entry: ManifestObjectV1, verified: VerifiedObject) -> VerifiedObject:
         name = extraction_path_for(Path(unquote(urlsplit(entry.uri).path)).name, entry.media_type)
-        return _extracted_view(entry, verified, Path(name))
+        return _extracted_view(entry, verified, Path(name), refusal_label=entry.uri)
 
     def verify(self, manifest: IndexManifestV1) -> tuple[VerifiedObject, ...]:
         return tuple(self._base.fetch(entry) for entry in manifest.objects)

@@ -147,14 +147,16 @@ def test_a_refused_document_is_named_with_the_reason(scheme: str, tmp_path: path
     """Whichever store holds it, the error says which document was refused and why.
 
     red_proofs.toml#manifest-extraction-refusal-drops-reason
+    red_proofs.toml#manifest-local-refusal-discloses-path
     """
     reader, entry = _reader_and_entry(scheme, b"<html><body></body></html>", tmp_path)
 
     with pytest.raises((DocumentExtractionError, ManifestVerificationError)) as refused:
         reader.fetch(entry)
 
+    label = entry.uri if scheme == "s3" else "'page.html'"
     assert str(refused.value) == (
-        f"could not extract {entry.uri}: HTML did not contain extractable text or tables"
+        f"could not extract {label}: HTML did not contain extractable text or tables"
     )
     assert isinstance(refused.value, DocumentExtractionError)
 
