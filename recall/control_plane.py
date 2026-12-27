@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import Literal
 from typing import TYPE_CHECKING
 import threading
@@ -16,6 +17,7 @@ import threading
 import psycopg
 from recall.db_constants import libpq_connect_timeout
 from recall.errors import RecallError
+from recall.index_lock import ConcurrentIndex, single_writer
 from recall.observability import get_logger
 from recall.sql_identifiers import _TABLE_NAME, validate_table_name  # noqa: F401  # re-exported
 
@@ -648,7 +650,13 @@ class ControlPlane:
         """Migration-role route update followed by a content-free notification."""
         if active_generation == shadow_generation:
             raise ValueError("the active and shadow generations must be distinct")
-        with self._outbox_session(tenant) as conn, conn.transaction():
+        before = self.route_summary(tenant)
+        outgoing = before["active"] if before else None
+        with (
+            self._index_locks(tenant, outgoing, active_generation),
+            self._outbox_session(tenant) as conn,
+            conn.transaction(),
+        ):
             state_rows = conn.execute(
                     "SELECT generation_id, state FROM recall_index_generations "
                     "WHERE generation_id = ANY(%s)",
@@ -662,8 +670,12 @@ class ControlPlane:
             routed = conn.execute(
                 "SELECT active_generation FROM recall_tenant_routes WHERE tenant_id = %s", (tenant,)
             ).fetchone()
-            if routed is not None and routed[0] != active_generation:
-                self._carry_supersession(conn, tenant, str(routed[0]), active_generation)
+            if (routed[0] if routed else None) != outgoing:
+                raise RuntimeError(
+                    "set-route refused: the tenant route changed while this command waited; re-run"
+                )
+            if outgoing is not None and outgoing != active_generation:
+                self._carry_supersession(conn, tenant, outgoing, active_generation)
             conn.execute(
                 "INSERT INTO recall_tenant_routes "
                 "(tenant_id, active_generation, shadow_generation) VALUES (%s, %s, %s) "
@@ -673,9 +685,47 @@ class ControlPlane:
             )
             conn.execute("SELECT pg_notify('recall_route_changed', %s)", (tenant,))
 
+    @contextmanager
+    def _index_locks(self, tenant: str, outgoing: str | None, incoming: str) -> Iterator[None]:
+        """Keep index runs off both tables of the carry, so none writes back standing it read before.
+
+        Enter this before the outbox lock. A dual write run holds its table's index lock while it
+        waits for the outbox lock, so the other order would leave each waiting for the other.
+        """
+        tables: tuple[str, ...] = ()
+        if outgoing is not None and outgoing != incoming:
+            with self._connect() as conn:
+                tables = self._carry_tables(conn, outgoing, incoming)
+        with ExitStack() as locks:
+            for table in sorted(tables):
+                corpus = SimpleNamespace(_dsn=self._dsn, _table=table, _tenant=tenant)
+                try:
+                    locks.enter_context(single_writer(corpus, purpose="route change", env={}))
+                except ConcurrentIndex as busy:
+                    raise ConcurrentIndex(
+                        f"the route of tenant {tenant!r} did not change: another process holds the "
+                        f"index lock of {table}: {busy.holder}. Try again when it finishes.",
+                        holder=busy.holder,
+                    ) from None
+            yield
+
     @staticmethod
+    def _carry_tables(
+        conn: "psycopg.Connection", outgoing: str, incoming: str
+    ) -> tuple[str, ...]:
+        """The tables of both generations, in that order, or none unless both exist."""
+        tables: dict[str, str] = dict(conn.execute(
+            "SELECT generation_id, physical_table FROM recall_index_generations "
+            "WHERE generation_id = ANY(%s) AND to_regclass(quote_ident(physical_table)) IS NOT NULL",
+            ([outgoing, incoming],),
+        ).fetchall())
+        if outgoing not in tables or incoming not in tables:
+            return ()
+        return tables[outgoing], tables[incoming]
+
+    @classmethod
     def _carry_supersession(
-        conn: "psycopg.Connection", tenant: str, outgoing: str, incoming: str
+        cls, conn: "psycopg.Connection", tenant: str, outgoing: str, incoming: str
     ) -> None:
         """Keep the tenant's supersession standing when its active generation changes.
 
@@ -684,13 +734,8 @@ class ControlPlane:
         """
         from recall.supersession_carry import carry_supersession_state
 
-        tables: dict[str, str] = dict(conn.execute(
-            "SELECT generation_id, physical_table FROM recall_index_generations "
-            "WHERE generation_id = ANY(%s) AND to_regclass(quote_ident(physical_table)) IS NOT NULL",
-            ([outgoing, incoming],),
-        ).fetchall())
-        if outgoing in tables and incoming in tables:
-            carry_supersession_state(conn, tenant, tables[outgoing], tables[incoming])
+        if tables := cls._carry_tables(conn, outgoing, incoming):
+            carry_supersession_state(conn, tenant, *tables)
         else:
             _log.warning(
                 "the route change of tenant %r carried no supersession holds, approvals or removal "
@@ -1021,7 +1066,8 @@ class ControlPlane:
 
         The swap carries the tenant's supersession standing (`recall.supersession_carry`) in the
         same transaction. That reads the tenant's rows for declarations, so it runs before the
-        route row is locked, under the outbox lock every other route change takes.
+        route row is locked, under the outbox lock every other route change takes and the index
+        locks of both tables.
         """
         with self._connect() as conn:
             self._set_tenant(conn, tenant)
@@ -1046,7 +1092,11 @@ class ControlPlane:
                 self._require_host_facts(conn, tenant, expected[0], expected[1])
             else:
                 self._require_parity(conn, tenant, expected[0], expected[1])
-        with self._outbox_session(tenant) as conn, conn.transaction():
+        with (
+            self._index_locks(tenant, *expected),
+            self._outbox_session(tenant) as conn,
+            conn.transaction(),
+        ):
             self._require_no_pending_events(conn, tenant)
             self._carry_supersession(conn, tenant, *expected)
             row = conn.execute(

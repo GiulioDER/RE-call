@@ -2614,6 +2614,20 @@ tests = ["tests/test_cli_command_branches.py::test_cli_driver_errors_use_safe_di
 recorded = "2026-12-12"
 
 [[proof]]
+id = "cli-enterprise-leaks-a-busy-table"
+label = "a route change that finds a table busy ends in a traceback"
+target = "recall/enterprise_cli.py"
+symbol = "_cmd_change_route"
+find = "except ConcurrentIndex as busy:"
+replace = "except ZeroDivisionError as busy:"
+tests = [
+    "tests/test_enterprise_cli.py::test_a_route_change_blocked_by_an_index_run_prints_why[cutover]",
+    "tests/test_enterprise_cli.py::test_a_route_change_blocked_by_an_index_run_prints_why[set-route]",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
 id = "cli-enterprise-retire-global-help"
 label = "retire help omits the database-wide effect"
 target = "recall/enterprise_cli.py"
@@ -3807,10 +3821,10 @@ id = "control-plane-set-route-lock"
 label = "assigning a route skips tenant exclusion"
 target = "recall/control_plane.py"
 symbol = "ControlPlane.set_route"
-find = "with self._outbox_session(tenant) as conn, conn.transaction():\n            state_rows = conn.execute("
-replace = "with self._connect() as conn, conn.transaction():\n            self._set_tenant(conn, tenant)\n            state_rows = conn.execute("
+find = "            self._index_locks(tenant, outgoing, active_generation),\n            self._outbox_session(tenant) as conn,\n            conn.transaction(),\n        ):\n            state_rows = conn.execute("
+replace = "            self._index_locks(tenant, outgoing, active_generation),\n            self._connect() as conn,\n            conn.transaction(),\n        ):\n            self._set_tenant(conn, tenant)\n            state_rows = conn.execute("
 tests = ["tests/test_enterprise_control_plane.py::test_route_assignment_and_retirement_share_tenant_exclusion[assign]"]
-recorded = "2026-12-10"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "control-plane-set-tenant-accepts-whitespace"
@@ -4044,10 +4058,10 @@ id = "cutover-check-holds-outbox-lock"
 label = "the final cutover check does not exclude outbox writers"
 target = "recall/control_plane.py"
 symbol = "ControlPlane.cutover"
-find = "with self._outbox_session(tenant) as conn, conn.transaction():\n            self._require_no_pending_events(conn, tenant)"
-replace = "with self._connect() as conn, conn.transaction():\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant)"
+find = "            self._index_locks(tenant, *expected),\n            self._outbox_session(tenant) as conn,\n            conn.transaction(),\n        ):\n            self._require_no_pending_events(conn, tenant)"
+replace = "            self._index_locks(tenant, *expected),\n            self._connect() as conn,\n            conn.transaction(),\n        ):\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant)"
 tests = ["tests/test_enterprise_control_plane.py::test_final_cutover_check_holds_the_tenant_outbox_lock"]
-recorded = "2026-12-10"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "cutover-flag-skips-host-facts"
@@ -4081,6 +4095,20 @@ tests = [
     "tests/test_cutover_host_facts.py::test_a_combined_refusal_reports_both_causes_without_naming_the_flag",
 ]
 recorded = "2026-12-14"
+
+[[proof]]
+id = "cutover-takes-the-outbox-lock-first"
+label = "a cutover asks for the index locks inside the outbox lock"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.cutover"
+find = "            self._index_locks(tenant, *expected),\n            self._outbox_session(tenant) as conn,\n"
+replace = "            self._outbox_session(tenant) as conn,\n            self._index_locks(tenant, *expected),\n"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-cutover]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[shadow-cutover]",
+]
+recorded = "2026-12-27"
+db = true
 
 [[proof]]
 id = "dashboard-accept-omits-older-version"
@@ -13802,6 +13830,28 @@ replace = "          AND true\n"
 tests = ["tests/test_index_lock.py::test_the_holder_lookup_ignores_the_same_key_held_in_another_database"]
 db = true
 recorded = "2026-12-14"
+
+[[proof]]
+id = "index-lock-offers-the-escape-against-any-holder"
+label = "a refused run is told to skip the lock whoever holds it"
+target = "recall/index_lock.py"
+symbol = "single_writer"
+find = "only if the holder is another index run and the two runs"
+replace = "if the two runs"
+tests = ["tests/test_index_lock.py::test_the_escape_is_offered_against_another_index_run_only"]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "index-lock-refusal-assumes-an-index-run"
+label = "the refusal calls every holder an index run"
+target = "recall/index_lock.py"
+symbol = "single_writer"
+find = "another process holds the index lock of "
+replace = "another process is already indexing "
+tests = ["tests/test_supersession_route_change.py::test_an_index_run_stopped_by_a_route_change_is_told_so"]
+recorded = "2026-12-27"
+db = true
 
 [[proof]]
 id = "index-memory-step-ambiguous-count"
@@ -25625,6 +25675,89 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "route-change-locks-an-unchanged-generation"
+label = "a route that keeps its active generation waits for index runs"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "if outgoing is not None and outgoing != incoming:"
+replace = "if outgoing is not None:"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_that_keeps_the_served_generation_waits_for_no_index_run",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "route-change-locks-the-promoted-table-only"
+label = "an index run on the outgoing table does not stop a route change"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "for table in sorted(tables):"
+replace = "for table in tables[1:]:"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-cutover]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-set-route]",
+]
+recorded = "2026-12-27"
+db = true
+expect = "did-not-raise"
+
+[[proof]]
+id = "route-change-names-itself-an-index-run"
+label = "a route change holds the lock under the name of an index run"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "purpose=\"route change\", "
+replace = ""
+tests = ["tests/test_supersession_route_change.py::test_an_index_run_stopped_by_a_route_change_is_told_so"]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "route-change-obeys-the-concurrent-index-escape"
+label = "the escape for index runs also lets a route change skip the locks"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "single_writer(corpus, purpose=\"route change\", env={})"
+replace = "single_writer(corpus, purpose=\"route change\")"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-cutover]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-set-route]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[shadow-cutover]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[shadow-set-route]",
+]
+recorded = "2026-12-27"
+db = true
+expect = "did-not-raise"
+
+[[proof]]
+id = "route-change-takes-no-index-lock"
+label = "a route change carries the standing while an index run is in flight"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "for table in sorted(tables):"
+replace = "for table in ():"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_hold_survives_an_index_run_the_route_change_met[cutover]",
+    "tests/test_supersession_route_change.py::test_a_hold_survives_an_index_run_the_route_change_met[set-route]",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "route-change-waits-with-nothing-to-carry"
+label = "leaving a generation whose table is gone waits for index runs on the other"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._carry_tables"
+find = "return ()"
+replace = "return tuple(tables.values())"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_leaves_a_generation_whose_table_is_gone_during_an_index_run",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
 id = "routing-mode-search-path-parses-itself"
 label = "the search path reads RECALL_ROUTING_MODE itself and accepts a value startup refuses"
 target = "recall/model_factories.py"
@@ -27671,6 +27804,34 @@ find = "role, table = _quoted_grantee(role), _chunk_table(table)"
 replace = "role, table = _quoted_grantee(role), table if table.isidentifier() else _chunk_table(table)"
 tests = ["tests/test_schema_migrations.py::test_serving_grants_name_the_table_as_the_migrator_folds_it"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "set-route-takes-the-outbox-lock-first"
+label = "set-route asks for the index locks inside the outbox lock"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.set_route"
+find = "            self._index_locks(tenant, outgoing, active_generation),\n            self._outbox_session(tenant) as conn,\n"
+replace = "            self._outbox_session(tenant) as conn,\n            self._index_locks(tenant, outgoing, active_generation),\n"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-set-route]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[shadow-set-route]",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "set-route-trusts-the-route-it-chose-locks-by"
+label = "set-route goes ahead after another command moved the route"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.set_route"
+find = "if (routed[0] if routed else None) != outgoing:"
+replace = "if False:"
+tests = [
+    "tests/test_supersession_route_change.py::test_set_route_refuses_when_the_route_moved_before_it_was_locked",
+]
+recorded = "2026-12-27"
+db = true
+expect = "did-not-raise"
 
 [[proof]]
 id = "setup-applies-the-https-rule"
@@ -30486,13 +30647,13 @@ id = "supersession-rollback-carries-nothing"
 label = "a rollback moves the route and leaves the supersession standing behind"
 target = "recall/control_plane.py"
 symbol = "ControlPlane.set_route"
-find = "self._carry_supersession(conn, tenant, str(routed[0]), active_generation)"
+find = "self._carry_supersession(conn, tenant, outgoing, active_generation)"
 replace = "pass"
 tests = [
     "tests/test_supersession_route_change.py::test_a_rollback_keeps_an_approval_given_since_the_cutover",
     "tests/test_supersession_route_change.py::test_a_rollback_keeps_retired_what_was_forgotten_since_the_cutover",
 ]
-recorded = "2026-12-26"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "supersession-search-depends-on-auto-refresh"

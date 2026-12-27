@@ -10,7 +10,8 @@ the carry is cited where the rule is tested.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ import pytest
 
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
+from recall.index_lock import ENV_ALLOW_CONCURRENT, ConcurrentIndex, single_writer
 from recall.store import PgVectorStore
 from recall.types import Chunk
 from tests.conftest import requires_db
@@ -69,6 +71,13 @@ class Tenant:
     def route_to_active(self) -> None:
         """The runbook's step 6, and its rollback."""
         self.control.set_route(self.enterprise.tenant, self.enterprise.active_id, self.enterprise.shadow_id)
+
+    def promote(self, command: str) -> None:
+        """Serve the tenant from the shadow, which is ready and in the shadow slot already."""
+        if command == "cutover":
+            self.control.cutover(self.enterprise.tenant, allow_divergent_corpus=True)
+        else:
+            self.control.set_route(self.enterprise.tenant, self.enterprise.shadow_id, self.enterprise.active_id)
 
 
 @pytest.fixture
@@ -484,3 +493,181 @@ def test_leaving_a_generation_that_never_held_the_tenant_changes_nothing(tenant:
     tenant.control.set_route(tenant.enterprise.tenant, tenant.enterprise.active_id)
 
     assert _state(tenant.active) == IN_EFFECT
+
+
+class _ActsWhileEmbedding(HashingEmbedder):
+    """Runs `action` once, inside the first embed call of an index run."""
+
+    def __init__(self, action: Callable[[], None]) -> None:
+        super().__init__(dim=DIM)
+        self._action: Callable[[], None] | None = action
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        action, self._action = self._action, None
+        if action is not None:
+            action()
+        return super().embed(texts)
+
+
+@pytest.fixture
+def no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuse a held index lock at the first try, whichever module asks for it."""
+    wrapped: Any = single_writer
+    monkeypatch.setitem(wrapped.__wrapped__.__kwdefaults__, "wait_seconds", 0.0)
+
+
+def _busy_refusal(change_route: Callable[[], None]) -> str | None:
+    """What the operator is told when an index lock stops `change_route`, or None if none does."""
+    try:
+        change_route()
+    except ConcurrentIndex as busy:
+        return str(busy)
+    return None
+
+
+@pytest.mark.parametrize("command", ["cutover", "set-route"])
+def test_a_hold_survives_an_index_run_the_route_change_met(
+    tenant: Tenant, no_wait: None, command: str,
+) -> None:
+    """The run read the promoted table's standing before the change and writes it back after.
+
+    red_proofs.toml#route-change-takes-no-index-lock
+    """
+    tenant.index(tenant.active, "recall_index")
+    tenant.index(tenant.shadow, "cli_index")
+    tenant.control.set_generation_state(tenant.enterprise.shadow_id, "ready")
+    tenant.route_to_active()
+    tenant.new.write_text(NEW.replace("5402", "5403"), encoding="utf-8")
+    refusals: list[str | None] = []
+
+    def change_route() -> None:
+        refusals.append(_busy_refusal(lambda: tenant.promote(command)))
+
+    Indexer(tenant.shadow, _ActsWhileEmbedding(change_route), indexed_via="cli_index").index_path(tenant.folder)
+    if refusals != [None]:
+        tenant.promote(command)
+
+    assert _state(tenant.shadow) == HELD
+    assert len(refusals) == 1 and refusals[0] is not None
+
+
+@pytest.mark.parametrize("command", ["cutover", "set-route"])
+@pytest.mark.parametrize("busy", ["active", "shadow"])
+def test_a_route_change_refuses_while_either_table_is_being_indexed(
+    tenant: Tenant, no_wait: None, monkeypatch: pytest.MonkeyPatch, busy: str, command: str,
+) -> None:
+    """The refusal precedes the outbox lock, which a dual write run waits for inside its own lock.
+
+    red_proofs.toml#route-change-locks-the-promoted-table-only
+    red_proofs.toml#route-change-obeys-the-concurrent-index-escape
+    red_proofs.toml#cutover-takes-the-outbox-lock-first
+    red_proofs.toml#set-route-takes-the-outbox-lock-first
+    """
+    for store in (tenant.active, tenant.shadow):
+        tenant.index(store, "cli_index")
+    tenant.control.set_generation_state(tenant.enterprise.shadow_id, "ready")
+    tenant.route_to_active()
+    outbox_session = tenant.control._outbox_session
+    outbox_locks: list[str] = []
+
+    def recorded(tenant_id: str) -> AbstractContextManager[Any]:
+        outbox_locks.append(tenant_id)
+        return outbox_session(tenant_id)
+
+    monkeypatch.setattr(tenant.control, "_outbox_session", recorded)
+    monkeypatch.setenv(ENV_ALLOW_CONCURRENT, "1")
+    store = getattr(tenant, busy)
+    with single_writer(store, env={}) as taken:
+        assert taken
+        with pytest.raises(ConcurrentIndex) as refusal:
+            tenant.promote(command)
+
+    assert outbox_locks == []
+    route = tenant.control.route(tenant.enterprise.tenant)
+    assert route is not None and route.active.generation_id == tenant.enterprise.active_id
+    message = str(refusal.value)
+    assert "did not change" in message and store._table in message and "pid " in message
+    assert ENV_ALLOW_CONCURRENT not in message
+
+
+def test_an_index_run_stopped_by_a_route_change_is_told_so(
+    tenant: Tenant, no_wait: None, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first line is all that `recall supersession approve` prints, so it must stand alone.
+
+    red_proofs.toml#index-lock-refusal-assumes-an-index-run
+    red_proofs.toml#route-change-names-itself-an-index-run
+    """
+    monkeypatch.delenv(ENV_ALLOW_CONCURRENT, raising=False)
+    tenant.control.set_generation_state(tenant.enterprise.shadow_id, "ready")
+    tenant.route_to_active()
+    outbox_session = tenant.control._outbox_session
+    refusals: list[str | None] = []
+
+    def an_index_run_starts(tenant_id: str) -> AbstractContextManager[Any]:
+        refusals.append(_busy_refusal(lambda: tenant.index(tenant.shadow, "cli_index")))
+        return outbox_session(tenant_id)
+
+    monkeypatch.setattr(tenant.control, "_outbox_session", an_index_run_starts)
+    tenant.promote("set-route")
+
+    refusal, = refusals
+    assert refusal is not None
+    first_line = refusal.partition("\n")[0]
+    assert "route change" in first_line and first_line.endswith(".")
+    assert "already indexing" not in refusal
+
+
+def test_a_route_that_keeps_the_served_generation_waits_for_no_index_run(tenant: Tenant, no_wait: None) -> None:
+    """Nor does a tenant's first route, which leaves no generation.
+
+    red_proofs.toml#route-change-locks-an-unchanged-generation
+    """
+    with single_writer(tenant.active), single_writer(tenant.shadow):
+        first = _busy_refusal(tenant.route_to_active)
+        detach = _busy_refusal(
+            lambda: tenant.control.set_route(tenant.enterprise.tenant, tenant.enterprise.active_id)
+        )
+
+    assert (first, detach) == (None, None)
+    route = tenant.control.route(tenant.enterprise.tenant)
+    assert route is not None and route.shadow is None
+
+
+def test_a_route_leaves_a_generation_whose_table_is_gone_during_an_index_run(
+    tenant: Tenant, no_wait: None,
+) -> None:
+    """Nothing can be carried, so there is nothing to wait for.
+
+    red_proofs.toml#route-change-waits-with-nothing-to-carry
+    """
+    tenant.control.set_generation_state(tenant.enterprise.shadow_id, "ready")
+    tenant.route_to_active()
+    tenant.active.drop_table()
+
+    with single_writer(tenant.shadow):
+        assert _busy_refusal(lambda: tenant.promote("set-route")) is None
+
+    route = tenant.control.route(tenant.enterprise.tenant)
+    assert route is not None and route.active.generation_id == tenant.enterprise.shadow_id
+
+
+def test_set_route_refuses_when_the_route_moved_before_it_was_locked(
+    tenant: Tenant, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#set-route-trusts-the-route-it-chose-locks-by"""
+    tenant.control.set_generation_state(tenant.enterprise.shadow_id, "ready")
+    tenant.route_to_active()
+    outbox_session = tenant.control._outbox_session
+
+    def another_operator_first(tenant_id: str) -> AbstractContextManager[Any]:
+        monkeypatch.setattr(tenant.control, "_outbox_session", outbox_session)
+        tenant.promote("set-route")
+        return outbox_session(tenant_id)
+
+    monkeypatch.setattr(tenant.control, "_outbox_session", another_operator_first)
+    with pytest.raises(RuntimeError, match="the tenant route changed"):
+        tenant.route_to_active()
+
+    route = tenant.control.route(tenant.enterprise.tenant)
+    assert route is not None and route.active.generation_id == tenant.enterprise.shadow_id

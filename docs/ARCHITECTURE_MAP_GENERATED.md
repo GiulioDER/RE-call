@@ -683,7 +683,7 @@ They are observations, not automatic failures.
 | `recall.confinement` | 0 | 0 |
 | `recall.constants` | 0 | 0 |
 | `recall.context` | 2 | 17 |
-| `recall.control_plane` | 8 | 51 |
+| `recall.control_plane` | 9 | 51 |
 | `recall.corpus_inventory` | 1 | 18 |
 | `recall.current_state` | 4 | 23 |
 | `recall.dashboard` | 0 | 0 |
@@ -747,7 +747,7 @@ They are observations, not automatic failures.
 | `recall.embedding_providers.voyage` | 2 | 3 |
 | `recall.embedding_registry` | 6 | 13 |
 | `recall.embeddings` | 8 | 14 |
-| `recall.enterprise_cli` | 8 | 103 |
+| `recall.enterprise_cli` | 10 | 161 |
 | `recall.errors` | 0 | 0 |
 | `recall.eval` | 0 | 0 |
 | `recall.eval.__main__` | 3 | 201 |

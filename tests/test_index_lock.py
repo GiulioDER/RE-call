@@ -127,6 +127,22 @@ def test_the_refusal_names_who_holds_the_lock(store):
     assert ENV_ALLOW_CONCURRENT in message
 
 
+@requires_db
+def test_the_escape_is_offered_against_another_index_run_only(store):
+    """Skipping the lock of a route change or an approval can undo it.
+
+    red_proofs.toml#index-lock-offers-the-escape-against-any-holder
+    """
+    with single_writer(store):
+        with pytest.raises(ConcurrentIndex) as excinfo:
+            with single_writer(store, wait_seconds=0.0):
+                pass
+    advice = [line for line in str(excinfo.value).splitlines() if ENV_ALLOW_CONCURRENT in line]
+    assert len(advice) == 1
+    assert "only if the holder is another index run" in advice[0]
+    assert "cannot touch the same files" in advice[0]
+
+
 def _non_ascii_host(monkeypatch):
     # Ten 2-byte characters: 20 bytes, which the server stores as 80 escaped characters.
     monkeypatch.setattr(index_lock.socket, "gethostname", lambda: "é" * 10)
