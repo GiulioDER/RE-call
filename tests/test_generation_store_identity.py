@@ -66,6 +66,7 @@ def test_fixed_generation_read_snapshot_rechecks_readable_state(
     store._closed = False
     pool = SimpleNamespace(tenant_transaction=lambda *_a, **_kw: nullcontext(object()))
     monkeypatch.setattr(store, "_shared", pool, raising=False)
+    monkeypatch.setattr(store, "_read_hidden_sources", frozenset)
 
     checks: list[tuple[str, bool]] = []
 

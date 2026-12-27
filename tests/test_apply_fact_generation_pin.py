@@ -61,6 +61,9 @@ class _PromotingGenerationStore(GenerationStore):
     def active_generation_id(self) -> str:
         return self._active_generation_state()[0]
 
+    def _read_hidden_sources(self) -> frozenset[str]:
+        return frozenset()
+
     def chunk_by_id(self, chunk_id: str) -> Chunk | None:
         self.seen.append(("chunk_by_id", self.generation_id))
         return Chunk(

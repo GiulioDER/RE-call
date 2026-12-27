@@ -45,6 +45,7 @@ from typing import Any, Literal, NamedTuple
 from recall.errors import RecallError
 from recall.frontmatter import RECORD_KEY, RECORD_LABEL_KEYS, supersedes_targets, validity_bounds
 from recall.generation_binding import store_generation_id
+from recall.hidden_sources import hidden_names
 from recall.observability import get_logger
 from recall.source_scope import Scope
 from recall.security_policy import AccessContext, SourceSecurityPolicy
@@ -686,6 +687,10 @@ def lookup_records(
         now=instant,
     )
     records, truncated = _within_limit(records, all_records, limit)
+    hidden = hidden_names(store, {record["superseded_by"] for record in records if record["superseded_by"]})
+    for record in records:
+        if record["superseded_by"] in hidden:
+            record["superseded_by"] = WITHHELD
     return {
         "tenant_id": str(getattr(store, "tenant", "")),
         "generation_id": generation_id,
@@ -894,11 +899,12 @@ def _record_chunks(store: Any, *, code_files: Collection[str] | None = None) -> 
         raise RecordsQueryError(f"{type(store).__name__} cannot answer a records lookup")
     table, tenant = store.table, store.tenant
     condition, params = record_rows_condition("postgres", code_files)
+    shown, shown_args = store._shown_args()
     rows = store._with_retry(
         lambda conn: conn.execute(
             f"SELECT id, source, metadata FROM {table} "  # noqa: S608  # a validated identifier
-            f"WHERE tenant_id = %s AND {condition} ORDER BY id",
-            (tenant, *params),
+            f"WHERE tenant_id = %s{shown} AND {condition} ORDER BY id",
+            (tenant, *shown_args, *params),
         ).fetchall()
     )
     return [Chunk(id=row[0], source=row[1], text="", metadata=row[2] or {}) for row in rows]

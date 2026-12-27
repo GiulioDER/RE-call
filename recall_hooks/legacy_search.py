@@ -7,6 +7,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from recall_rules.forget_requests import CLOSED_SUFFIX, FORGET_REQUEST_EVENT, HIDDEN_SOURCES_SQL
+
 from .config import WRITE_TIME_CONNECTION_MODES, load_config
 
 
@@ -126,7 +128,7 @@ def _search_connection(
     # Still one round trip for a generation install: the first column says whether the tenant
     # has an active generation, and the LEFT JOIN keeps that row when there are no hits.
     rows = connection.execute(
-        "SELECT g.has_active, h.source_uri, h.text, h.rank, h.metadata -> 'rule_scope' "
+        "SELECT g.has_active, h.source_uri, h.text, h.rank, h.metadata -> 'rule_scope' "  # noqa: S608  # a constant, values bound
         "FROM (SELECT EXISTS ("
         "        SELECT 1 FROM recall_generations "
         "        WHERE tenant_id = %s AND state = 'active') AS has_active) g "
@@ -139,8 +141,9 @@ def _search_connection(
         "            WHERE tenant_id = %s AND state = 'active' "
         "            ORDER BY created_at DESC LIMIT 1) "
         "      AND tsv @@ to_tsquery('english', %s) "
+        f"      AND source_uri <> ALL(ARRAY({HIDDEN_SOURCES_SQL})) "
         "    ORDER BY rank DESC LIMIT %s) h ON true",
-        (tenant, terms, tenant, tenant, terms, k),
+        (tenant, terms, tenant, tenant, terms, *_hidden_in(tenant, "recall_chunks_v1"), k),
     ).fetchall()
     if rows and rows[0][0]:
         return [
@@ -149,6 +152,11 @@ def _search_connection(
             if uri is not None
         ]
     return _search_legacy_table(connection, terms, tenant, str(config.get("table", "chunks")), k)
+
+
+def _hidden_in(tenant: str, scope: str) -> tuple[str, str, str, str]:
+    """The parameters of `HIDDEN_SOURCES_SQL` for one corpus of `tenant`."""
+    return (tenant, FORGET_REQUEST_EVENT, scope, CLOSED_SUFFIX)
 
 
 def _search_legacy_table(
@@ -166,13 +174,19 @@ def _search_legacy_table(
 
     statement = sql.SQL(
         "SELECT source, text, ts_rank(tsv, to_tsquery('english', %s)) AS rank, metadata -> 'rule_scope' "
-        "FROM {} WHERE tenant_id = %s AND tsv @@ to_tsquery('english', %s) "
+        "FROM {} WHERE tenant_id = %s AND tsv @@ to_tsquery('english', %s){} "
         "ORDER BY rank DESC LIMIT %s"
-    ).format(sql.Identifier(table))
+    )
     try:
         with connection.transaction():
             connection.execute("SELECT set_config(%s, %s, true)", (LEGACY_TENANT_GUC, tenant))
-            rows = connection.execute(statement, (terms, tenant, terms, k)).fetchall()
+            # A schema from before migration 0008 has nowhere to record a forget request.
+            audited = connection.execute("SELECT to_regclass('recall_audit_events')").fetchone()[0] is not None
+            shown = f" AND source <> ALL(ARRAY({HIDDEN_SOURCES_SQL}))" if audited else ""
+            rows = connection.execute(
+                statement.format(sql.Identifier(table), sql.SQL(shown)),
+                (terms, tenant, terms, *(_hidden_in(tenant, table) if audited else ()), k),
+            ).fetchall()
     except psycopg.errors.UndefinedTable:
         # A wizard install whose generation is not active yet has no legacy table: nothing to
         # find, and not a failure that should start the hook's cooldown.

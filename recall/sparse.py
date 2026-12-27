@@ -15,6 +15,7 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any, Protocol
 import hashlib
 from recall.errors import RecallError
+from recall.hidden_sources import including_hidden
 from recall.types import source_content_digest
 
 
@@ -551,6 +552,7 @@ def assert_sparse_coverage(
     )
 
 
+@including_hidden()
 def backfill_learned_sparse(
     store: Any,
     encoder: SparseEncoderProtocol,

@@ -76,6 +76,9 @@ class _Store(GenerationStore):
     def _with_retry(self, operation):  # type: ignore[no-untyped-def]
         return operation(self._connection)
 
+    def _read_hidden_sources(self) -> frozenset[str]:
+        return frozenset()
+
 
 def test_generation_store_caches_supersession_scan_per_generation() -> None:
     """The immutable serving store should transfer the full supersession result only once.
@@ -182,6 +185,7 @@ def test_generation_store_rereads_ready_marker_after_rebuild(monkeypatch) -> Non
     store._tenant = "tenant-1"
     store._init_generation_state()
     monkeypatch.setattr(store, "_active_generation_state", lambda: ("generation-1", "corpus-1"))
+    monkeypatch.setattr(store, "_read_hidden_sources", frozenset)
     monkeypatch.setattr(store, "_with_retry", lambda operation: operation(None))
     readiness = GraphReadiness(
         ready=True,

@@ -30,6 +30,7 @@ from typing import Any
 from recall.evidence import _evidence_links
 from recall.fact_projection import statements_in_force
 from recall.frontmatter import GRAPH_KEY, holds_nonfinite, validity_bounds
+from recall.hidden_sources import including_hidden
 from recall.observability import get_logger
 from recall.provenance_controller import (
     RETRACTION_REQUEST_PREFIX,
@@ -216,6 +217,7 @@ class StatedFactsReport:
         return f"stated facts {self.summary()}"
 
 
+@including_hidden()
 def _admitted_memos(store: Any, rule: StatingRule) -> list[tuple[str, Chunk]]:
     """`(name, first chunk)` of every served memo with a `recall_graph` the rule admits, by name."""
     chosen: dict[str, tuple[int, str, Chunk]] = {}

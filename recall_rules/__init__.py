@@ -5,6 +5,9 @@
 a package of their own so that neither side imports the other: the library must not load the
 hooks, and a hook must not load the library.
 
+`recall_rules.forget_requests` is here for the same reason: the prompt hook and the library read a
+user's forget request by one rule.
+
 **Nothing here imports `recall`, `recall_hooks`, or anything outside the standard library.**
 
 ## Screen the text the SERVER will store, not the text on disk

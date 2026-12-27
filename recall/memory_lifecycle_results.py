@@ -5,6 +5,12 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 
+def erasure_complete(message: str) -> bool:
+    """Whether an erasure's message reports no step that failed (a WARNING) and no place it could not
+    reach (a NOTE). A lite log another process kept open is neither: the next checkpoint clears it."""
+    return "WARNING:" not in message and "NOTE:" not in message
+
+
 class ForgetResult(BaseModel):
     chunks_removed: int = Field(
         description="Number of chunks permanently deleted, across every matched source."

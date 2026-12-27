@@ -56,6 +56,8 @@ LITE_SERVED: frozenset[str] = frozenset(
         "withdraw",
         # Lists and approves held `supersedes:` declarations (`recall.supersession_hold`).
         "supersession",
+        # Finds and decides a user's forget requests (`recall.forget_requests`).
+        "forget-requests",
         # Exact lookup of audit records by key: metadata only, the same query on both stores.
         "records",
         # `rebuild` and `status` of the file's one corpus graph (`recall.lite.graph`); a

@@ -49,6 +49,7 @@ from recall.observability import (
 from recall.observability import (
     get_logger as _get_logger,
 )
+from recall.hidden_sources import hidden_from_reader
 from recall.query_entity_resolution import resolve_query_entities
 from recall.reasoning import (
     ReasoningRequest,
@@ -69,6 +70,7 @@ from recall.index_graph import (
     RELATION_KINDS,
     SemanticGraphProjection,
     build_semantic_graph,
+    without_hidden_sources,
 )
 from recall.store import PgVectorStore
 from recall.trust import evaluate
@@ -296,10 +298,10 @@ _SEMANTIC_GRAPH_INDEXES: OrderedDict[
 ] = OrderedDict()
 _SEMANTIC_GRAPH_INDEX_CACHE_MAX = 4
 _SEMANTIC_GRAPH_CACHE: OrderedDict[
-    tuple[str, str, str | None, str | None, str | None], SemanticGraphProjection | None
+    tuple[str, str, str | None, str | None, str | None, frozenset[str]], SemanticGraphProjection | None
 ] = OrderedDict()
 _SEMANTIC_GRAPH_INFLIGHT: dict[
-    tuple[str, str, str | None, str | None, str | None], _SemanticGraphFlight
+    tuple[str, str, str | None, str | None, str | None, frozenset[str]], _SemanticGraphFlight
 ] = {}
 _SEMANTIC_GRAPH_CACHE_MAX = 4
 
@@ -473,6 +475,17 @@ def _invalidate_graph_readiness(store: PgVectorStore) -> None:
         invalidate()
 
 
+def _shown_graph(
+    store: PgVectorStore, generation_id: str, semantic: SemanticGraphProjection | None, hidden: frozenset[str]
+) -> SemanticGraphProjection | None:
+    """`semantic` without hidden memories. Only after the readiness check, which compares the whole
+    kept graph with its marker."""
+    if semantic is None or not hidden:
+        return semantic
+    with _generation_scope(store, generation_id):
+        return without_hidden_sources(semantic, store)
+
+
 def _cached_semantic_graph(
     store: PgVectorStore,
     generation_id: str,
@@ -481,12 +494,14 @@ def _cached_semantic_graph(
 ) -> SemanticGraphProjection | None:
     """Load the lazy semantic graph through a bounded generation and rebuild cache."""
     graph_fingerprint = getattr(readiness, "graph_fingerprint", None) if readiness else None
+    hidden = hidden_from_reader(store)
     key = (
         store.tenant,
         generation_id,
         _graph_projection._corpus_fingerprint(store, generation_id),
         graph_fingerprint,
         policy_fingerprint,
+        hidden,
     )
     with _GRAPH_PROJECTION_LOCK:
         if key in _SEMANTIC_GRAPH_CACHE:
@@ -556,6 +571,7 @@ def _cached_semantic_graph(
                     getattr(readiness, "schema_version", None),
                     generation_id,
                 )
+        semantic = _shown_graph(store, generation_id, semantic, hidden)
     except BaseException as exc:
         with _GRAPH_PROJECTION_LOCK:
             flight.error = exc
@@ -572,7 +588,7 @@ def _cached_semantic_graph(
     return semantic
 
 
-_ScopedKey = tuple[str, str, str, str, str, tuple[str, ...]]
+_ScopedKey = tuple[str, str, str, str, str, tuple[str, ...], frozenset[str]]
 _SCOPED_SEMANTIC_GRAPHS: OrderedDict[_ScopedKey, SemanticGraphProjection | None] = OrderedDict()
 _SCOPED_SEMANTIC_FLIGHTS: dict[_ScopedKey, _SemanticGraphFlight] = {}
 _MAX_SCOPED_GRAPH_ROWS = 100_000
@@ -642,7 +658,7 @@ def _scoped_semantic_graph(
     if corpus is None:
         projection, _ = project()
         return projection
-    key = (store.tenant, generation, corpus, semantic.graph_id, policy.digest, prefixes)
+    key = (store.tenant, generation, corpus, semantic.graph_id, policy.digest, prefixes, hidden_from_reader(store))
     with _GRAPH_PROJECTION_LOCK:
         if key in _SCOPED_SEMANTIC_GRAPHS:
             _SCOPED_SEMANTIC_GRAPHS.move_to_end(key)

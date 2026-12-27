@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from recall.chunk_records import FORGET_SOURCE_ALIASES, PRUNE_SOURCE_CHUNKS, sources_by_name
 from recall.frontmatter import SUPERSEDES_HELD_KEY
+from recall.hidden_sources import SourceRule, served_only
 from recall.lite.store_query import _json_text
 from recall.scope_predicates import FACET_METADATA_KEY, group_expression
 from recall.supersession import SupersessionRecord
@@ -41,6 +42,8 @@ class LiteSourceCatalogMixin:
         _table: str
 
         def _metadata_values(self, sql: str, params: Sequence[Any] = ()) -> list[tuple[Any, ...]]: ...
+        def _shown_sql(self, joiner: str, column: str = "source") -> tuple[str, tuple[str, ...]]: ...
+        def _source_rule(self) -> SourceRule | None: ...
 
     def forgotten_sources(self, sources: Sequence[str]) -> set[str]:
         """Those of `sources` a person forgot or withdrew and nobody has indexed by name since."""
@@ -160,7 +163,8 @@ class LiteSourceCatalogMixin:
         """
         group_expression(dimension, "chunks")  # refuses an unknown dimension with PostgreSQL's message
         key = "file" if dimension == "folder" else FACET_METADATA_KEY
-        for source, raw in self._metadata_values("SELECT source, metadata FROM chunks"):
+        shown, params = self._shown_sql("WHERE")
+        for source, raw in self._metadata_values(f"SELECT source, metadata FROM chunks{shown}", params):  # noqa: S608  # a fixed predicate, values bound
             metadata = json.loads(raw)
             text = _json_text(metadata, key)
             if text is None:
@@ -273,12 +277,12 @@ class LiteSourceCatalogMixin:
         )
 
     def served_sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
-        """`sources_for_identifiers`: every row of this file is served, as `PgVectorStore`'s."""
-        return self.sources_for_identifiers(list(identifiers))
+        """`sources_for_identifiers` less what a forget request hides, as `PgVectorStore`'s."""
+        return served_only(self.sources_for_identifiers(list(identifiers)), self._source_rule())
 
     def served_identifiers(self, identifiers: list[str]) -> set[str]:
-        """The identifiers this file serves now: every row is served, as `PgVectorStore`'s."""
-        return set(self.sources_for_identifiers(list(identifiers)))
+        """The keys of `served_sources_for_identifiers`, as `PgVectorStore`'s."""
+        return set(self.served_sources_for_identifiers(list(identifiers)))
 
     def forgotten_source_aliases(self, sources: Sequence[str]) -> set[str]:
         """Recover card names recorded before these exact sources were forgotten."""

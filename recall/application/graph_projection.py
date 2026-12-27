@@ -14,6 +14,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from recall.dependency_invalidation import source_file
+from recall.hidden_sources import hidden_from_reader
 from recall.observability import current_performance_trace
 from recall.reasoning_graph import ReasoningGraphProjection, project_store_graph
 from recall.security_policy import refuse_foreign_context as _validate_security_context
@@ -35,7 +36,7 @@ class _GraphProjectionFlight:
         self.error: BaseException | None = None
 
 
-_GraphProjectionKey = tuple[str, str, str | None, bool, str | None, str | None, str | None]
+_GraphProjectionKey = tuple[str, str, str | None, bool, str | None, frozenset[str], str | None, str | None]
 _GRAPH_PROJECTION_LOCK = threading.Lock()
 _GRAPH_PROJECTIONS: OrderedDict[_GraphProjectionKey, ReasoningGraphProjection] = OrderedDict()
 _GRAPH_PROJECTION_INFLIGHT: dict[_GraphProjectionKey, _GraphProjectionFlight] = {}
@@ -173,6 +174,7 @@ def _store_graph_with_readiness(
             _corpus_fingerprint(store, generation_id),
             include_text,
             fingerprint,
+            hidden_from_reader(store),
             authorization_scope,
             policy_fingerprint,
         )

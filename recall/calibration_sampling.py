@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from recall.calibration import best_threshold
 from recall.calibration_rates import fraction_true
 from recall.embeddings import Embedder, embed_query
+from recall.hidden_sources import including_hidden
 
 if TYPE_CHECKING:
     from recall.store import PgVectorStore
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 CALIBRATION_DENSE_K = 200
 
 
+@including_hidden()
 def measure_top_cosines(
     store: PgVectorStore, embedder: Embedder, queries: list[dict]
 ) -> tuple[list[float], list[float]]:

@@ -82,11 +82,11 @@ def _trusted(tmp_path, monkeypatch, placement: str) -> tuple[list[str], dict[str
 
     calls: dict[str, list[object]] = {"dense": [], "fused": []}
 
-    def dense_insert(artifact, query_vector, dense, loader):
+    def dense_insert(artifact, query_vector, dense, loader, _hidden):
         calls["dense"].append([hit.chunk.id for hit in dense])
         return [*dense[:5], loader("rescued", 0.75), *dense[5:]]
 
-    def fused_insert(artifact, query_vector, dense, ranked, loader):
+    def fused_insert(artifact, query_vector, dense, ranked, loader, _hidden):
         calls["fused"].append([hit.chunk.id for hit in ranked])
         return [*ranked[:5], loader("rescued", 0.75), *ranked[5:]]
 

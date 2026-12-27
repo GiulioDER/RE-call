@@ -43,6 +43,7 @@ def test_generation_related_chunks_uses_generation_scoped_columns(monkeypatch) -
     calls = []
     connection = _Connection(calls)
     monkeypatch.setattr(store, "_generation_id", lambda: "generation-1")
+    monkeypatch.setattr(store, "hidden_sources", frozenset)
     monkeypatch.setattr(store, "_with_retry", lambda operation: operation(connection))
 
     seed, related = store.related_chunks("seed", "source", 1)
@@ -85,6 +86,7 @@ def test_scored_chunk_by_id_fetches_exactly_one_generation_bound_parent(monkeypa
     store = object.__new__(GenerationStore)
     store._tenant = "tenant-a"
     monkeypatch.setattr(store, "_generation_id", lambda: "generation-1")
+    monkeypatch.setattr(store, "hidden_sources", frozenset)
     monkeypatch.setattr(store, "_with_retry", lambda operation: operation(Connection()))
 
     hit = store.scored_chunk_by_id("rescued", 0.75)
@@ -120,6 +122,7 @@ def test_both_postgres_ordinal_windows_follow_the_resolvers_constant(monkeypatch
     generation._tenant = "tenant-a"
     generation_calls = []
     monkeypatch.setattr(generation, "_generation_id", lambda: "generation-1")
+    monkeypatch.setattr(generation, "hidden_sources", frozenset)
     monkeypatch.setattr(generation, "_with_retry", lambda operation: operation(_Connection(generation_calls)))
     generation.related_chunks("seed", "ordinal", 3)
 
@@ -137,6 +140,7 @@ def test_both_postgres_ordinal_windows_follow_the_resolvers_constant(monkeypatch
     legacy._tenant = "tenant-a"
     legacy._table = "chunks"
     legacy_calls = []
+    monkeypatch.setattr(legacy, "hidden_sources", frozenset)
     monkeypatch.setattr(legacy, "_with_retry", lambda operation: operation(_LegacyConnection(legacy_calls)))
     legacy.related_chunks("seed", "ordinal", 3)
 

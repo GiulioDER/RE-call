@@ -39,6 +39,7 @@ def _bare_store() -> GenerationStore:
     store = GenerationStore.__new__(GenerationStore)
     store._tenant = "t"
     store._init_generation_state()
+    store._read_hidden_sources = frozenset  # type: ignore[method-assign]  # a stand-in: no request is open
     return store
 
 

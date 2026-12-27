@@ -357,7 +357,7 @@ def test_active_mode_reaches_real_fusion_and_trust(monkeypatch, tmp_path) -> Non
 
     inserted: list[list[str]] = []
 
-    def insert(artifact, query_vector, dense, loader):
+    def insert(artifact, query_vector, dense, loader, _hidden):
         del artifact, query_vector
         inserted.append([hit.chunk.id for hit in dense])
         return [*dense[:5], loader("rescued", 0.75), *dense[5:]]

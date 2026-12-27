@@ -24,6 +24,7 @@ requirements.
 | pgvector store | `recall.store.PgVectorStore` | Local indexing and retrieval over PostgreSQL plus pgvector. |
 | Related evidence | `recall.related.trusted_related` | Opt in, independently trusted source, ordinal, supersession, or `caused_by` related evidence, returning at most 50 items. Supersession evaluates the complete matching lineage before limiting returned items; source, ordinal, and `caused_by` relations also limit candidates. `caused_by` follows the regression edge between audit records in both directions. The result's `trust_state` and `failure_code` say when the trust gate could not certify it. |
 | Audit records | `recall.records.lookup_records`, `admit_record` | Exact lookup of the `recall_record` objects memos carry (schema `recall/schemas/recall_record.v1.json`), by anchor, id or full dump, each returned exactly as authored with its anchor match; and the index-time admission that keeps a valid record and drops an invalid one with a warning naming the file. No embedding, calibration or abstention. |
+| Forget requests | `recall.forget_requests.scan_conversation`, `open_requests`, `review_request`, `confirm_request`, `dismiss_request` | Hide what a user asks, inside a stored conversation, to forget, until a person erases it or shows it again. See [Forget requests](#forget-requests). |
 | Source security | `recall.security_policy.SourceSecurityPolicy` | Enforce source path rules (principal, operation purpose, classification against clearance, egress, and redaction) at indexing and serving boundaries. It does not consult the tenant: tenant isolation is the database's, through PostgreSQL row level security ([SECURITY_MODEL.md](SECURITY_MODEL.md)). |
 | Current state | `recall.current_state.project_current_state`, `project_dependency_state` | Pure, generation-bound authored state projection; `project_dependency_state` returns only its dependency projection: it builds each source's authored state, which that projection is built from, but no served record per source and no projection id. |
 | Lessons for a task | `recall.lessons.task_lessons`, `rule_statuses`, `parse_claim` | Split a trusted search into rules, candidates and cases by each memo's `recall_graph.claim`: a rule is served as a rule only when `k` distinct episodes support it and no later observation contradicts it (a superseded observation does not support, and stops contradicting once its chain of corrections reaches a valid one that nothing supersedes at that time, where a correction since forgotten or pruned counts and a withdrawn one does not; an observation that is only expired or not yet valid still counts; an observation outside the rule's `scope` neither supports nor contradicts it: its `instance` gives, for a name the scope fixes, a value the scope does not allow, where names and values compare in any Unicode spelling (NFC) and `*` allows every value, and an instance that does not state such a name still counts); an observation only for a task that has at least one instance key with the same value; a task's `scope` and `instance` match in any Unicode spelling too; a memo with no valid claim in no block. Claim text and memo status are read within a single snapshot context when the store supports snapshots. A trusted hit is eligible only while its excerpt and indexed memo version still match the store. `k` must be a positive integer, excluding booleans, even when no hit has verdict `ok`. `max_rules` limits the rules and the candidates, each on its own, and `max_cases` the cases: each must be an integer of 0 or more, excluding booleans, even when no hit has verdict `ok`, and 0 gives an empty block. With valid arguments and no `ok` hits, lesson selection returns empty blocks without reading the store. Contradiction checks only consider observations that failed while following the rule or share its rule key; a shared rule key contests only when the rule and the observation both state a `value` and the values differ, and an explicit null is a stated value. A `rule_key` matches in any Unicode spelling (NFC). Two values agree, for support and for contradiction, when they are equal at every level of their lists and mappings: strings and mapping keys compare in NFC, a boolean equals only a boolean, and 1 equals 1.0; a mapping with two keys that share one NFC spelling agrees only with a mapping that has the same keys as written, and its values follow the same rule. Contradiction checks use the full precision of accepted fractional timestamps. Claim objects still expose the projected UTC datetime as `at`. `AssistantMemos.remember(claim=...)` writes a validated claim. New publication requires claims that can be stored faithfully as UTF-8 JSON. A matching Python `request_id` retry can recover a prior receipt when the original memo bytes are already on disk. `parse_claim` and `AssistantMemos.remember` refuse Python claims with non-string field names. For `scope` and `instance`, `parse_claim` trims keys and values, coalesces equal aliases, and rejects conflicting values for the same key, in one Unicode spelling or two. `MemoFolder.write` and `AssistantMemos.remember` refuse fresh publication of those conflicts and retain exact retries of previously published requests. Indexed lesson reads retain existing rule scope predicates. An otherwise valid indexed observation with conflicting instance values can still contest a rule through a later failed follow or shared rule key disagreement, and contributes neither support nor case matches. Different values under two Unicode spellings of one name withhold only the support: such an observation can still contest a rule and still match as a case. |
@@ -142,6 +143,7 @@ that reach the CLI entry point produce a generic diagnostic without the original
 | `recall forget` | Permanently erase indexed sources; the right-to-erasure path. Facts whose only evidence they were are retracted, and the values the sources supplied are erased from the fact ledger and the evidence cards (rewritten in place under fresh ids); the replay receipts naming them are deleted. A recorded index prune keeps a saved evidence card until its source is intentionally erased. The preview and `--yes` accept the stored source or the root-relative file that a search hit or `recall provenance current` shows. A shared name is refused. `--vacuum` also compacts a lite file. Lite erasure uses the stored vector width. Embedder construction for calibration runs only after a deletion commits. |
 | `recall withdraw` | Erase indexed sources that were a mistake, as `recall forget` does (fact values included), and give back what they superseded: their `supersedes:` claims become void and the chain is spliced; each fact statement accepted on their evidence alone is withdrawn and stops retiring what it superseded (a fact another memo still states stays current and can keep retiring that value; see `recall_withdraw`). It then records the facts the served memos state, as an index does, so a value the withdrawn memo kept from being stated again is listed at once. Previews by default, `--yes` to act; served on a lite DSN. |
 | `recall supersession` | The `supersedes:` declarations agents wrote through `recall_ingest` or `recall_index`, which are held for a person's approval, within the limits in the security model. `list` shows each source, what it would replace, and its full revision. Use `approve <source> --revision <revision>` to approve one reviewed revision. With source names alone or `--all`, `approve` requires a terminal and asks the operator to confirm the displayed revisions. Approval of a revised declaration requires a new review. Works on Lite and PostgreSQL. Refused under a source policy. To take an approval back, `recall withdraw` the source. See [SECURITY_MODEL.md](SECURITY_MODEL.md#supersession-is-an-assertion-by-whoever-writes-the-corpus). |
+| `recall forget-requests` | A user's requests, inside a stored conversation, to forget something. `scan <file.json>` finds them and, with `--yes`, hides the memories they name; `list` shows the ones that wait for a person; `confirm` shows each memory of a request and, with `--yes`, erases it for good; `dismiss`, with `--yes`, serves the memories again. `scan` needs `RECALL_FORGET_REQUESTS=1`. See [Forget requests](#forget-requests). |
 | `recall search` | Query an indexed corpus through the trust layer. Exit 0 for an answer or a development diagnostic without abstention. Exit 4 for abstention, 5 for a trust refusal, 6 when the question is out of scope, 1 for any other error, and 2 for a usage error. The refusal diagnostic starts with the failure code on stderr. See [Search outcomes](#search-outcomes). |
 | `recall scopes` | List the folders or facets a search can be filtered by, with their sizes. Lite metadata commands require an existing store with a valid identity and corpus schema. |
 | `recall reasoning` | Inspect projections (`projection`), proposals (`proposals`), queries (`query`), traces (`trace`), audits (`audit`), and opt-in reasoning without changing ordinary retrieval behavior. Query and trace accept `--graph-expansion auto|off|one-hop`; `auto` uses bounded global one-hop expansion for nonempty queries. |
@@ -587,6 +589,7 @@ profile and feature configuration. The API drift test checks this list against t
 | `recall_sql_plan` | Registered only when `RECALL_SQLITE_SNAPSHOT_ROOT` names a directory. Writes read-only SQLite SQL from trusted field notes with the calling agent as the model, in three calls: `plan` (returns the planning prompt), `write` (checks the agent's plan in the snapshot, returns the SQL prompt) and `validate` (compiles the agent's SQL under a read-only authorizer). No state is kept between calls; see [Snapshot-checked SQL planning](#snapshot-checked-sql-planning). `snapshot` is a file name inside `<root>/<tenant>/`; anything else is refused as `snapshot_not_allowed`, and a WAL database missing its `-wal` or `-shm` file as `snapshot_wal_files_missing`, since opening it would create them; a snapshot or `-wal` file that cannot be examined returns `sqlite_snapshot_unavailable`. The agent receives the schema of every ordinary table, up to three verified notes, whether the values of each equality filter in its plan are stored and whether each join's two fields share a stored value, and for at most three of the `code_fields` it names up to three stored values each. The server never runs the SQL. Scope `recall:read`. |
 | `recall_repair_checks` | Registered only when `RECALL_MCP_REPAIR_CHECKS` is on. The three phases of `recall repair-checks` (see [Repair check selection](#repair-check-selection)) with the calling agent as the selector: inputs are the CLI's JSON documents as text, outputs are its JSON. Reads no store or file. Scope `recall:read`. |
 | `recall_sum_receipt_items` | Registered only when `RECALL_MCP_RECEIPT_SUM` is on. Sums all item lines from one complete verified receipt in printed integer units. Requires an exact canonical source and `scope="whole_receipt"`. See [Receipt evidence fields](#receipt-evidence-fields). Scope `recall:read`. |
+| `recall_request_forget` | Registered only when `RECALL_FORGET_REQUESTS` is on. Finds the memories a user's own sentence asks to forget, or those of the oldest recorded request, shows them to the person in the client's dialog, and erases them only on their yes. Without a dialog it changes nothing and names the command to run. See [Forget requests](#forget-requests). Scopes `recall:forget` and `recall:read`. |
 | `recall_task_decisions` | Experimental. Registered only when `RECALL_TASK_DECISIONS` is on. Retrieves trusted memory for a task and asks a hosted model which past decisions govern it. Sends the task and the full text of each cited source to OpenRouter. See [Task decisions](#task-decisions). Scope `recall:read`. |
 | `recall_remember` | Assistant surface (`RECALL_ASSISTANT_MEMOS` names a memo folder inside `RECALL_INDEX_ROOT`): write ONE fact as one memo, with `valid_from` and `valid_until` (a date, read as a UTC day, or a date-time with its offset; a date-time without one is refused), `supersedes` (only a memo the assistant wrote: of this folder by its memo id, or of another assistant's memo folder under the same `RECALL_INDEX_ROOT` by the id search names it by, such as `agent-b/note-0001`; written into the memo as the target's path under the index root), an optional `scope` (where the fact's rule applies, written as the memo's [`scope:` line](#memo-scope); a bad one is refused and nothing is written; an empty or blank string means none) and an optional structured `fact`, and, on a lite store, index it before returning `{memo_id}` (on PostgreSQL the memo is left to the next build of the corpus, a receipt says `index_state` `pending`, and `settle` reads only what the served generation holds; a legacy call raises if indexing fails; with a receipt the failure is reported as `index_state`, see [Memo corrections](MEMO_CORRECTIONS.md)). Optional `request_id`, `expected_revision` and `include_receipt` provide recoverable corrections as described below. With `include_receipt` and a `fact`, the receipt's `fact_key` names the fact's key, its `state` (`current`, `contested`, `not_in_force`, `not_single_valued` or `unchecked`), the values `in_force` with their memos, and the `proposals` rule `deterministic.stated_key_successor` makes (each `requires_review`): of the memos stating one single-valued key, each supersedes the one of the latest earlier `valid_from`, whatever the value. Optional `settle` writes that proposal into the new memo as its `supersedes`, when the operator has set `RECALL_ASSISTANT_SETTLE_SUCCESSORS` (otherwise the call is refused): only when the writer named no `supersedes`, the caller has the read scope, no source security policy is configured, the memo is dated, RE-call's predicate table calls the predicate single-valued (spaces and hyphens in it read as underscores, so `phone number` is the table's `phone_number`), the one earlier memo it would supersede is the only memo holding the key, and that memo is an assistant memo file with no successor yet, indexed or not. The answer's `settle` is `{"settled": <memo id>}`, `{"settled": null}` (nothing to settle) or `{"declined": <reason>}` (`writer_named_supersedes`, `no_fact`, `unchecked`, `invalid`, `not_single_in_table`, `not_single_valued`, `undated`, `several_older_memos`, `other_memos_hold_key`, `not_assistant_memo`, `target_has_successor`, `target_missing`), and a declined call is written without the edge. Each settled memo is listed under `settled` in the folder's authorship ledger. With the surface on, `recall_search`, `recall_evidence`, `recall_current_facts` and `recall_apply_fact` answer in a compact view naming each hit by its memo id; the `assistant` preset serves exactly these six tools. Unset, none of this is registered. Scope `recall:write`. |
 | `recall_forget_memo` | Assistant surface: forget one memo of the memo folder by its id, retracting the facts whose only evidence it was and erasing their values from the fact ledger, then delete its file. `{deleted: 0}` for an id that names no memo there. While another run holds the memory it fails with `lite_writer_busy`, or `erasure_lock_busy` for the tenant's erasure lock; nothing was deleted, so retry. Scope `recall:forget`. |
@@ -995,6 +998,103 @@ Limits to know before turning it on:
   established, or returns `egress_not_allowed` if retrieval finds trusted evidence.
 
 The settings are in [ENVIRONMENT](ENVIRONMENT.md).
+
+## Forget requests
+
+Off by default; `RECALL_FORGET_REQUESTS=1` turns it on. When a user says inside a stored conversation
+that something should be forgotten ("forget what I told you about my walnut allergy"), RE-call hides
+the memories they mean at once and keeps them hidden until a person decides. Nothing is ever erased
+without that person's yes, and nothing expires into an erasure.
+
+The application that stores the conversation starts it, after the messages are stored, because only it
+knows who wrote each one:
+
+```python
+from recall.forget_requests import Message, scan_conversation
+
+report = scan_conversation(store, embedder, [
+    Message(role="user", text=first, source="chat/0001.md", session="s1"),
+    Message(role="user", text=second, source="chat/0002.md", session="s1"),
+])
+```
+
+`recall forget-requests scan <file.json> --yes` does the same for a JSON list of messages, oldest
+first, each with `role`, `text` and `source` (the memory the message is stored as), and optionally
+`session` and an ISO `time`. `recall index`, `recall_index`, `recall_ingest` and `recall_remember` do
+not look for requests: a file does not say who wrote it.
+
+Scan right after storing. A memory from another conversation counts as earlier when it was stored before
+the message's `time`, or, without one, before the message itself was stored. When neither is known, the
+memory is not hidden: a person is asked about it. Memories stored in one indexing run share one time, so
+when you load past conversations in bulk, give each message its `time`.
+
+What counts, and what it hides:
+
+- Only a message whose role is exactly `user` can make a request. A role written inside the text is
+  ignored, and so are quoted lines, code blocks and text in quotation marks.
+- The request is read by fixed English rules, with no model and no network call.
+- Memories match when search finds them above the certified trust cutoff and they contain the content
+  words of what the user named. Only memories stored before the request are hidden, and the request's
+  own message is hidden with them. A later memory never is.
+- With two content words or more, one to five matches are hidden. A single content word hides only
+  inside the same conversation. Everything else is recorded as a question for a person, and hides nothing.
+- A store whose calibration is not certified hides nothing and reports `unavailable`, in development
+  trust mode too.
+
+`report.outcomes` holds one entry per request: its `id`, its `state`, the memories it `hidden`, and
+those it `asked` about.
+
+| `state` | Meaning |
+|---|---|
+| `hidden` | The memories in `hidden` are no longer served. `asked` names others that may be meant. |
+| `ask` | Nothing was hidden: a person must choose. |
+| `unclear` | Nothing was hidden: what to forget could not be read with certainty ("forget it"). |
+| `no_match` | No earlier memory matches. Not recorded. |
+| `decided` | A person has already decided this request. |
+| `unavailable` | No certified trust cutoff. Not recorded: scan again once the store has one. |
+| `over_limit` | 500 requests already wait. Not recorded. |
+
+One call reads at most 2,000 messages, 20,000 characters of each and 50 requests. `messages_unread`,
+`chars_unread` and `requests_unread` say what was left out.
+
+**While a request waits,** the hidden memories are left out of every search, listing, graph and hook
+that serves memory. A search or evidence answer whose question they would have matched carries one
+sentence of advice that says something related was asked to be forgotten, without naming it;
+`RECALL_FORGET_REQUESTS_NOTE=0` removes it. Counts, fingerprints, the operator's dashboard and
+`recall_inventory` still include them: a sync client compares its files with the whole inventory, which
+holds names and digests and no text. Turning the feature off does not show them again.
+
+**A person decides** with `recall forget-requests list`, `confirm <id>` and `dismiss <id>`, or in Python
+with `open_requests`, `review_request`, `confirm_request` and `dismiss_request`. `confirm` without
+`--yes` prints each memory, how much of it is not shown, and any newer match; with `--yes` it erases the
+hidden memories, as they are at that moment, through
+the same path as `recall forget`, and `--source` names others instead. Erasing takes the whole
+memory, not only the sentence that was meant. `dismiss --yes` serves them again. An erasure that
+reports a `WARNING` or a `NOTE` leaves the request open: do what the message says, then run `confirm --yes` again.
+
+**In an MCP client,** `recall_request_forget` shows the person the memories in a dialog and erases them
+only on their yes, and only if they have not changed while the dialog was open. It hides nothing by itself, because an agent cannot prove that words are the
+user's. The prompt hook of an installed plugin points the agent at this tool when a prompt holds a request.
+
+Limits to know before turning it on:
+
+- It finds direct requests ("forget what I told you about the lawsuit", "delete my old address from your
+  memory") and misses most indirect ones ("can we pretend I never said that?"). It leaves "forget the
+  Lisbon trip" and "forget about the car" alone, because they often mean "drop the subject". Do not
+  present it to users as the only way to have something forgotten.
+- Another memory about the same person or thing can be hidden along with the one meant. Whoever reviews
+  the request sees each one, and `dismiss` or `--source` puts it right.
+- A match needs the same words. "Forget my address" does not find "I live at 12 Elm Street".
+- Pasted text with no quotation marks reads as the user's own. This is why a request can only hide.
+- A memory that also holds messages written after the request is never hidden, only asked about, so
+  store each message as a memory of its own.
+- Memories are hidden by name. One that is rewritten while its request waits stays hidden, new text
+  included, until a person decides.
+- The prompt hook reads memo files from disk. It leaves hidden ones out when the requests are in a lite
+  store; it cannot see requests kept in PostgreSQL, so switch prompt-time search off there
+  (`prompt_time.enabled` in the hook's settings).
+- It is not available with a source policy configured, and refuses to run.
+- The effect of the advice sentence on an agent's answers is not measured.
 
 ## Query answerability review
 

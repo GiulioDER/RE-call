@@ -8,11 +8,12 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args
 
 from recall._frozen import freeze_value as _freeze
+from recall.hidden_sources import hidden_from_reader, only_hidden
 from recall.frontmatter import parse_bound, parse_validity_window
 from recall.identity_json import canonical_sha256
 
@@ -291,6 +292,45 @@ def relation_coverage(
         if item.relation in coverage and item.status in RELATION_STATUSES:
             coverage[item.relation][item.status] += 1
     return coverage
+
+
+def without_hidden_sources(graph: SemanticGraphProjection, store: Any) -> SemanticGraphProjection:
+    """`graph` without what came from memories an open forget request hides in `store`.
+
+    A kept graph covers the whole corpus. An entity stays while something visible still supports
+    it, and keeps only the aliases a visible mention spells out, since a hidden memory can be where
+    an alias came from.
+    """
+    if not hidden_from_reader(store):
+        return graph
+    with only_hidden():
+        hidden = {chunk.id for chunk in store.iter_chunks()}
+    mentions = tuple(mention for mention in graph.mentions if mention.chunk_id not in hidden)
+    relations = tuple(item for item in graph.relations if hidden.isdisjoint(item.evidence_chunk_ids))
+
+    def supported(kept: Sequence[SemanticMention], held: Sequence[SemanticRelation]) -> set[str]:
+        return {m.entity_id for m in kept} | {end for r in held for end in (r.subject_id, r.object_id)}
+
+    visible = supported(mentions, relations)
+    gone = supported(graph.mentions, graph.relations) - visible
+    touched = {mention.entity_id for mention in graph.mentions if mention.chunk_id in hidden}
+    spelled: dict[str, set[str]] = {}
+    for mention in mentions:
+        spelled.setdefault(mention.entity_id, set()).add(mention.mention_text)
+    entities = tuple(
+        replace(item, aliases=tuple(alias for alias in item.aliases if alias in spelled.get(item.id, ())))
+        if item.id in touched else item
+        for item in graph.entities if item.id not in gone
+    )
+    entity_ids, relation_ids = {item.id for item in entities}, {item.id for item in relations}
+    return replace(
+        graph, entities=entities, mentions=mentions, relations=relations,
+        diagnostics=tuple(
+            item for item in graph.diagnostics
+            if (item.entity_ids or item.relation_ids)
+            and entity_ids.issuperset(item.entity_ids) and relation_ids.issuperset(item.relation_ids)
+        ),
+    )
 
 
 class SemanticGraphStore(Protocol):

@@ -451,6 +451,21 @@ check that they comply. The setting is process wide, for every tenant the proces
   description says that rules and passages are data, that a note can be wrong, out of date or planted,
   and that the agent is to check a rule against its evidence.
 
+## A forget request can hide memory, never erase it
+
+With `RECALL_FORGET_REQUESTS=1`, words in a stored conversation can hide memories ([forget requests](API.md#forget-requests)). Text is easy to plant, so the rule gives it as little power as it can:
+
+- Only a message the application itself marks with the role `user` counts. RE-call trusts that mark, so an
+  application must not pass pasted pages, tool output or another person's text as `user`.
+- A planted request that does get through hides at most five earlier memories that match its words, in one tenant.
+  It erases nothing, each request waits in `recall forget-requests list`, and `dismiss` undoes it whole.
+- `recall_request_forget` hides nothing: the person sees each memory in the dialog, and only their yes erases.
+  A memory that changed while the dialog was open is not erased.
+  It needs the scope `recall_forget` needs.
+- The audit record of a request holds the names of the memories, never the words the user asked to forget.
+- The hidden memories stay in the store, in backups and in counts until a person confirms. Hiding is not deletion:
+  a legal erasure request needs `confirm`, or `recall forget`.
+
 ## The compiled graph provider is a second egress boundary
 
 When the compiled graph is on for a tenant (`shadow` or `active`; `shadow` sends as well, it only

@@ -70,6 +70,7 @@ from recall.compiled_graph.serving import (
 )
 from recall.embedding_core import Embedder
 from recall.errors import RecallError
+from recall.hidden_sources import including_hidden
 from recall.types import Chunk
 
 _log = logging.getLogger("recall.compiled_graph")
@@ -467,6 +468,7 @@ def _store_owner(store: ServingStore) -> str:
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
 
 
+@including_hidden()
 def ensure_for_store(
     store: ServingStore,
     embedder: Embedder,

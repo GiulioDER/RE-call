@@ -13,6 +13,7 @@ from recall.dependency_invalidation import (
 )
 from recall.frontmatter import supersedes_key, validity_bounds
 from recall.generation_binding import store_generation_id
+from recall.hidden_sources import including_hidden
 from recall.store_chunks import textless_chunk_rows
 from recall.supersession import (
     EdgeCandidates,
@@ -174,6 +175,7 @@ def _record(
         diagnostics=tuple(sorted(set(diagnostics))),
     )
 
+@including_hidden()
 def project_dependency_state(
     store: StateStore,
     as_of: datetime | None = None,
@@ -186,6 +188,9 @@ def project_dependency_state(
     authored state, the base states of the dependency projection, but skips each source's served
     record (`_projected_record`) and the projection id. ``as_of`` and ``known_as_of`` mean what
     they mean there.
+
+    It covers hidden memories, as a generation's stored edges do: were they left out, one forget
+    request would make the two differ and every search refuse. The gate withholds their names.
     """
     instant = _utc(as_of or datetime.now(UTC))
     known_instant = None if known_as_of is None else _utc(known_as_of)

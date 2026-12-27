@@ -416,11 +416,12 @@ class GenerationStore(GenerationReader):
 
         generation_id = self._generation_id()
         condition, params = record_rows_condition("postgres", code_files)
+        shown, shown_args = self._shown_args()
         rows = self._with_retry(
             lambda conn: conn.execute(
                 f"SELECT {self._ID_COL}, {self._SOURCE_COL}, metadata FROM {self._table} "  # noqa: S608  # a fixed condition, values bound
-                f"WHERE tenant_id = %s AND generation_id = %s AND {condition} ORDER BY {self._ID_COL}",
-                (self._tenant, generation_id, *params),
+                f"WHERE tenant_id = %s AND generation_id = %s{shown} AND {condition} ORDER BY {self._ID_COL}",
+                (self._tenant, generation_id, *shown_args, *params),
             ).fetchall()
         )
         return [
@@ -458,12 +459,13 @@ class GenerationStore(GenerationReader):
         if not wanted:
             return {}
         generation_id = self._generation_id()
+        shown, shown_args = self._shown_args()
         rows = self._with_retry(
             lambda conn: conn.execute(
                 f"SELECT DISTINCT {self._SOURCE_COL}, metadata->>'file' FROM {self._table} "
-                "WHERE tenant_id = %s AND generation_id = %s "
+                f"WHERE tenant_id = %s AND generation_id = %s{shown} "
                 f"AND (metadata->>'file' = ANY(%s) OR {self._SOURCE_COL} = ANY(%s))",
-                (self._tenant, generation_id, wanted, wanted),
+                (self._tenant, generation_id, *shown_args, wanted, wanted),
             ).fetchall()
         )
         return _bucket_sources(rows, set(wanted))
@@ -596,11 +598,12 @@ class GenerationStore(GenerationReader):
         if not isinstance(source, str) or not source:
             raise ValueError("source must be a non-empty string")
         generation_id = self._generation_id()
+        shown, shown_args = self._shown_args()
         rows = self._with_retry(
             lambda conn: conn.execute(
                 f"SELECT text FROM {self._table} "
-                f"WHERE tenant_id = %s AND generation_id = %s AND {self._SOURCE_COL} = %s ORDER BY chunk_ordinal, {self._ID_COL}",
-                (self._tenant, generation_id, source),
+                f"WHERE tenant_id = %s AND generation_id = %s{shown} AND {self._SOURCE_COL} = %s ORDER BY chunk_ordinal, {self._ID_COL}",
+                (self._tenant, generation_id, *shown_args, source),
             ).fetchall()
         )
         return [str(row[0]) for row in rows]

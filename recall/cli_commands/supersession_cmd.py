@@ -18,13 +18,12 @@ from recall.supersession_hold import HeldSupersession, SupersessionNotHeld, clai
 from recall.trust import terminal_safe
 
 
-def _open_store(args: argparse.Namespace) -> PgVectorStore:
+def _open_store(args: argparse.Namespace, command: str = "recall supersession") -> PgVectorStore:
     """The store the served route reads. No embedder is loaded: nothing here reads a vector, so
     PostgreSQL gets a sentinel width and a lite file its own."""
     from recall.generation_store import GenerationStore
     from recall.runtime_route import RouteConfigurationError
 
-    command = "recall supersession"
     _refuse_under_source_policy(command, "the listing cannot enforce source authorization")
     try:
         route = _runtime_route(args)

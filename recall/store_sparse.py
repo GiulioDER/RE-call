@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import psycopg
 from pgvector import SparseVector, Vector
@@ -158,6 +158,7 @@ class SparseSearchMixin:
         ) -> _T: ...
 
         def _rows_to_hits(self, rows: list[tuple]) -> list[ScoredChunk]: ...
+        def _shown(self, alias: str = "") -> tuple[str, dict[str, Any]]: ...
 
     def query_sparse(
         self,
@@ -220,6 +221,7 @@ class SparseSearchMixin:
         # already aliases the chunk table `c`, which is the alias the predicate is rendered for.
         effective = coerce_scope(scope, source)
         where, scope_params = effective.predicate("c")
+        shown, shown_params = self._shown("c.")
         # One CTE so the tsquery is built once and both the filter and the ranking see the
         # identical value; repeating the expression risked them drifting apart under edits.
         tsquery_cte = """
@@ -242,7 +244,7 @@ class SparseSearchMixin:
                            c.embedding,
                            ts_rank(c.tsv, q.tsq) + {numeric_boost} AS rank
                     FROM {t} c, q
-                    WHERE c.tenant_id = %(tenant)s
+                    WHERE c.tenant_id = %(tenant)s{shown}
                       AND c.tsv @@ q.tsq
                     {where}
                     ORDER BY rank DESC, {_lexical_tie_order("c.")}
@@ -256,7 +258,7 @@ class SparseSearchMixin:
                 SELECT c.id, c.source, c.text, c.metadata, c.indexed_at, c.first_indexed_at,
                        ts_rank(c.tsv, q.tsq) + {numeric_boost} AS score
                 FROM {t} c, q
-                WHERE c.tenant_id = %(tenant)s
+                WHERE c.tenant_id = %(tenant)s{shown}
                   AND c.tsv @@ q.tsq
                 {where}
                 ORDER BY score DESC, {_lexical_tie_order("c.")}
@@ -267,6 +269,7 @@ class SparseSearchMixin:
             "k": k,
             "tenant": self._tenant,
             "numeric_terms": numeric_terms,
+            **shown_params,
         }
         if vec is not None:
             params["vec"] = Vector(vec)
@@ -508,6 +511,7 @@ class SparseSearchMixin:
         # See `_query_dense`: one predicate, from `recall.scope`, every value bound.
         effective = coerce_scope(scope, source)
         where, scope_params = effective.predicate("c")
+        shown, shown_params = self._shown("c.")
         score_expr = (
             "1 - (c.embedding <=> %(dense)s)" if vec is not None else "-(s.vec <#> %(qvec)s)"
         )
@@ -525,7 +529,7 @@ class SparseSearchMixin:
               -- with the query — which then collect reciprocal-rank credit in RRF purely for
               -- having been returned. That is the fusion noise the MTRAGEval rank-1 team
               -- reported from ensembling weak retrievers, except manufactured by our own leg.
-              AND (s.vec <#> %(qvec)s) < 0
+              AND (s.vec <#> %(qvec)s) < 0{shown}
             {where}
             ORDER BY s.vec <#> %(qvec)s
             LIMIT %(k)s
@@ -536,6 +540,7 @@ class SparseSearchMixin:
             "tenant": self._tenant,
             "chunk_table": self._table,
             "profile": profile_id,
+            **shown_params,
         }
         if vec is not None:
             params["dense"] = Vector(vec)

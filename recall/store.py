@@ -24,6 +24,7 @@ from recall.db_constants import (  # noqa: F401  # re-exported: imported from re
     _schema_lock_timeout_ms,
     libpq_connect_timeout,
 )
+from recall.hidden_sources import HiddenSourcesMixin
 from recall.observability import METRICS, get_logger
 from recall.schema import _table_identifier
 from recall.source_scope import Scope, coerce_scope
@@ -187,6 +188,7 @@ class PgVectorStore(
     SourceCatalogMixin,
     StoreConnectionMixin,
     ScopeAnalyticsMixin,
+    HiddenSourcesMixin,
 ):
     """The single, production-grade vector store: PostgreSQL + pgvector."""
 
@@ -917,7 +919,7 @@ class PgVectorStore(
     def holds_record_type(self, record_type: str, *, scope: Scope | None = None) -> bool:
         """Whether the bound tenant, generation and source scope contain this record type."""
         where, scope_params = coerce_scope(scope, None).predicate("c", source_column=self._SOURCE_COL)
-        row_scope, row_params = self._row_scope("c.")
+        row_scope, row_params = self._shown_rows("c.")
         row = self._with_retry(
             lambda conn: conn.execute(
                 f"SELECT EXISTS (SELECT 1 FROM {self._table} c WHERE c.tenant_id = %(tenant)s"  # noqa: S608 (identifiers and predicates are validated; values are bound)

@@ -88,6 +88,9 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset(
         "recall_sum_receipt_items",
         # Experimental: calls a hosted model, so it is registered only with RECALL_TASK_DECISIONS=1.
         "recall_task_decisions",
+        # Asks the PERSON, in the client's dialog, before anything is erased; registered only with
+        # RECALL_FORGET_REQUESTS=1.
+        "recall_request_forget",
     }
 )
 

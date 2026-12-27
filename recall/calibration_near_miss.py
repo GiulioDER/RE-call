@@ -36,6 +36,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from recall.embedding_core import Embedder, embed_queries
+from recall.hidden_sources import including_hidden
 from recall.observability import get_logger
 from recall.security_policy import source_policy_configured
 from recall.term_presence import check_unknown_terms, gate_enabled
@@ -220,6 +221,7 @@ def near_miss_coverage(
     return report
 
 
+@including_hidden()
 def fit_coverage(
     store: Any,
     embedder: Embedder,

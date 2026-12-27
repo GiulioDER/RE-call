@@ -80,12 +80,12 @@ def _search(
         sources = {hit.chunk.source for hit in dense}
         return None if len(sources) > 1 else next(iter(sources))
 
-    def dense_insert(artifact, query_vector, dense, loader):
+    def dense_insert(artifact, query_vector, dense, loader, _hidden):
         del artifact, query_vector, loader
         ran_on.append(scope_of(dense))
         return list(dense)
 
-    def fused_insert(artifact, query_vector, dense, ranked, loader):
+    def fused_insert(artifact, query_vector, dense, ranked, loader, _hidden):
         del artifact, query_vector, loader
         ran_on.append(scope_of(dense))
         return list(ranked)

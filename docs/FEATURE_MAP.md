@@ -138,6 +138,7 @@ flowchart LR
     f_fact_observations["Fact observations and probes"]
     f_source_status["Exact source status"]
     f_supersession_approval["Approval of agent-written supersession"]
+    f_forget_requests["Forget requests in a conversation"]
   end
   subgraph a_5["Surfaces"]
     f_mcp_server["MCP server"]
@@ -211,6 +212,8 @@ flowchart LR
   s_cli --> f_supersession_approval
   s_mcp --> f_supersession_approval
   s_mcp --> f_task_decisions
+  s_cli --> f_forget_requests
+  s_mcp --> f_forget_requests
 ```
 
 ## Index
@@ -265,6 +268,7 @@ flowchart LR
 | [Exact source status](#source-status) | tool | Memory truth | `recall_source_status` |
 | [Approval of agent-written supersession](#supersession-approval) | command-and-tool | Memory truth | `recall supersession`, `recall_approve_supersession` |
 | [Task decisions](#task-decisions) | tool | Read path | `recall_task_decisions` |
+| [Forget requests in a conversation](#forget-requests) | command-and-tool | Memory truth | `recall forget-requests`, `recall_request_forget` |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -873,3 +877,16 @@ Experimental, opt-in: retrieve trusted memory for a task and ask a hosted model 
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/task-decisions.md`](../docs/verify/task-decisions.md)
 - **Change also:** the tool recipe, and `docs/verify/task-decisions.md`, `docs/SECURITY_MODEL.md`, `tests/fixtures/mcp_task_decisions_tool_schema.json`
+
+<a id="forget-requests"></a>
+## Forget requests in a conversation
+
+Opt-in: when a user says in a stored conversation that something should be forgotten, hide it until a person erases it or shows it again.
+
+- **Kind:** command-and-tool
+- **Entry points:** `recall forget-requests`, `recall_request_forget`
+- **Files:** `recall/forget_requests.py`, `recall/hidden_sources.py`, `recall/cli_commands/forget_requests_cmd.py`, `recall_mcp/server_forget_requests.py`, `recall_rules/forget_requests.py`
+- **Tests:** `tests/test_forget_requests.py`, `tests/test_forget_requests_surfaces.py`, `tests/test_forget_requests_postgres.py`, `tests/test_forget_request_rules.py`, `tests/test_hidden_sources.py`, `tests/test_hidden_sources_derived.py`
+- **Docs:** `docs/API.md`, `docs/SECURITY_MODEL.md`
+- **Verify:** [`docs/verify/forget-requests.md`](../docs/verify/forget-requests.md)
+- **Change also:** the command-and-tool recipe, and `docs/verify/forget-requests.md`, `tests/fixtures/mcp_forget_requests_tool_schema.json`

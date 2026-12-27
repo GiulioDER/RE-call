@@ -220,9 +220,9 @@ class DenseSearchMixin:
 
         def _with_retry(self, op: Callable[[psycopg.Connection], _T]) -> _T: ...
 
-        def _row_scope(self, alias: str = "") -> tuple[str, dict[str, Any]]: ...
+        def _shown_rows(self, alias: str = "") -> tuple[str, dict[str, Any]]: ...
 
-        def _row_scope_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]: ...
+        def _shown_rows_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]: ...
 
         def _hit_first_write(self, alias: str = "") -> str: ...
 
@@ -277,7 +277,7 @@ class DenseSearchMixin:
         t = self._table
         effective = coerce_scope(scope, source)
         where, scope_params = effective.predicate("c", source_column=self._SOURCE_COL)
-        rows_scope, rows_params = self._row_scope("c.")
+        rows_scope, rows_params = self._shown_rows("c.")
         sql = f"""
             SELECT c.{self._ID_COL}, c.{self._SOURCE_COL}, c.text, c.metadata, c.indexed_at,
                    {self._hit_first_write("c.")},
@@ -319,7 +319,7 @@ class DenseSearchMixin:
         # legacy rows (no `file` metadata) and absolute-path callers. Same rule as recall_forget.
         effective = coerce_scope(scope, source)
         where, scope_params = effective.predicate("c", source_column=self._SOURCE_COL)
-        rows_scope, rows_params = self._row_scope("c.")
+        rows_scope, rows_params = self._shown_rows("c.")
         # `hnsw.iterative_scan = relaxed_order` (the filtered default) lets the index walk return
         # rows slightly out of distance order, and every consumer ranks by position. pgvector's
         # documented remedy: take the walk's k rows in a MATERIALIZED CTE, which keeps the index
@@ -519,7 +519,7 @@ class DenseSearchMixin:
         `GenerationStore`'s override silently drops the series for the third time.
         """
 
-        rows_scope, rows_params = self._row_scope()
+        rows_scope, rows_params = self._shown_rows()
 
         def _op(conn: "psycopg.Connection") -> "tuple[Any, ...] | None":
             # SET LOCAL needs a transaction block (`_local_settings_scope`), as in the tuned
@@ -542,7 +542,7 @@ class DenseSearchMixin:
         # without reaching for a set (which would make the query non-deterministic to read).
         wanted = list(dict.fromkeys(str(i) for i in ids))
 
-        scope, scope_args = self._row_scope_args()
+        scope, scope_args = self._shown_rows_args()
 
         def _op(conn: "psycopg.Connection") -> list[tuple]:
             return conn.execute(

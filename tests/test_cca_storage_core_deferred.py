@@ -213,6 +213,7 @@ def _lexical_sql(vec: list[float] | None) -> str:
     store = PgVectorStore.__new__(PgVectorStore)
     store._table = "chunks"
     store._tenant = "t"
+    store.hidden_sources = frozenset  # type: ignore[method-assign]  # a stand-in: no request is open
     captured: list[str] = []
 
     class _Conn:
