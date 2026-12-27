@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from recall.guards import staleness
+from recall.hidden_sources import hidden_from_reader
 from recall.observability import METRICS
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.supersession import ReferenceIndex, reference_stem_key, stored_supersession_graph
@@ -102,9 +103,11 @@ def resolve_served_reference(
     ):
         written_in = ""
     status, keys = index.match(reference, written_in)
+    alone = status == "resolved"
     keys = [key for key in keys if key in index.nodes]
-    shown = _readable_keys(index, keys, security_policy, access_context)
-    if security_policy is not None and status in ("resolved", "ambiguous"):
+    hidden = hidden_from_reader(store)
+    shown = [key for key in _readable_keys(index, keys, security_policy, access_context) if index.nodes[key][2] not in hidden]
+    if (security_policy is not None or hidden) and status in ("resolved", "ambiguous"):
         status = "dangling" if not shown else "resolved" if len(shown) == 1 else "ambiguous"
     candidates = [ReferenceCandidate(file=index.nodes[key][0], source=index.nodes[key][2]) for key in sorted(shown)]
     write = None
@@ -113,10 +116,12 @@ def resolve_served_reference(
         stem = reference_stem_key(file)
         namesakes = sum(1 for named, _root, _source in index.nodes.values() if reference_stem_key(named) == stem)
         suggested = file.rsplit("/", 1)[-1] if namesakes == 1 else file
-        write = suggested if index.match(suggested, written_in) == ("resolved", shown) else reference
+        names_it = index.match(suggested, written_in) == ("resolved", shown)
+        write = suggested if names_it else reference if alone else None
     message = {
         "resolved": f"it names one memo. Write `supersedes: {write}`" if write is not None
-        else "it names one readable memo. The source policy withholds write advice",
+        else "it names one readable memo. The source policy withholds write advice" if security_policy is not None
+        else "it names one readable memo, and no reference names it alone",
         "ambiguous": f"it names {len(candidates)} memos",
         "dangling": "it names no memo in this tenant",
         "self": "it names the memo it would be written in",
@@ -145,6 +150,7 @@ def ambiguous_references(
     if graph is None or index is None:
         return []
     waiting: Sequence[HeldSupersession] = held if held is not None else getattr(store, "held_supersessions", list)()
+    hidden = hidden_from_reader(store)
     found = []
     for claimant, references in [
         *sorted(graph.ambiguous_claims.items()), *((graph.key(held.file, held.source), held.targets) for held in waiting)
@@ -154,6 +160,8 @@ def ambiguous_references(
         for reference in references:
             status, keys = index.match(reference, claimant)
             named = [claimant, *keys]
+            if any(index.nodes[key][2] in hidden for key in named if key in index.nodes):
+                continue
             if status == "ambiguous" and _readable_keys(index, named, security_policy, access_context) == named:
                 found.append(AmbiguousReference(memo=index.nodes[claimant][0], reference=reference))
     return found[:limit]

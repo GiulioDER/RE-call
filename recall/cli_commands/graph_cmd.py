@@ -13,6 +13,7 @@ import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING
 
+from recall.hidden_sources import including_hidden
 from recall.lite import is_lite_dsn, lite_dsn_path
 
 if TYPE_CHECKING:
@@ -179,6 +180,7 @@ def _iter_lite_compile_chunks(args: argparse.Namespace) -> Generator[Chunk, None
         raise ValueError(f"cannot read the Lite store ({type(exc).__name__})") from None
 
 
+@including_hidden()
 def _compile_estimate(args: argparse.Namespace, env: Mapping[str, str]) -> None:
     from recall.compiled_graph.artifact import CompiledGraphArtifactError
     from recall.compiled_graph.service import estimate_compile

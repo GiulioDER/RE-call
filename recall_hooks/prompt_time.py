@@ -106,6 +106,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from recall_rules.forget_requests import (
+    CLOSED_SUFFIX,
+    ENABLE_VARIABLE,
+    FORGET_REQUEST_EVENT,
+    LITE_HIDDEN_SOURCES_SQL,
+    detect,
+)
+
 from .config import LITE_DSN_PREFIX, claude_config_home, load_config, project_config_home
 from .note_text import QUOTED_NOTES_ARE_DATA, one_line
 
@@ -513,8 +521,46 @@ def read_store(store: Path) -> tuple[list[tuple[str, str, list[str]]], dict[str,
     return memos, claims
 
 
-def replacements(names: list[str], claims: dict[str, str], hits: list[str], store: Path) -> dict[str, str]:
-    """What the hook says about each of `hits` that a later memo replaces, by name.
+def _lite_stores(cwd: str, config: dict[str, Any]) -> set[Path]:
+    """The lite stores this session may be served from: those the hook's settings name, and the one
+    `recall setup --lite` makes in a project."""
+    configured = config.get("server_env")
+    environments = (os.environ, configured if isinstance(configured, dict) else {})
+    named = [config.get("dsn"), *(env.get(key) for env in environments for key in ("RECALL_SERVING_DSN", "RECALL_DSN"))]
+    stores = {Path(str(dsn)[len(LITE_DSN_PREFIX):]) for dsn in named if str(dsn).startswith(LITE_DSN_PREFIX)}
+    here = Path(os.path.realpath(cwd))
+    defaults = (directory / ".recall" / "memory.db" for directory in (here, *here.parents))
+    stores.update([path for path in defaults if path.is_file()][:1])
+    return {path for path in stores if path.is_file()}
+
+
+def hidden_memos(store: Path, names: list[str], cwd: str, config: dict[str, Any]) -> frozenset[str]:
+    """Those of `names` that an open forget request in a lite store hides.
+
+    A failure raises, and the hook then says nothing: a memo somebody asked to forget must not be
+    shown because its request could not be read. Requests kept in PostgreSQL are not seen here.
+    """
+    import sqlite3
+    from contextlib import closing
+
+    hidden: set[str] = set()
+    for db in _lite_stores(cwd, config):
+        with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=1.0)) as conn:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'audit_events'").fetchone() is None:
+                continue
+            rows = conn.execute(LITE_HIDDEN_SOURCES_SQL, (FORGET_REQUEST_EVENT, CLOSED_SUFFIX)).fetchall()
+            hidden.update(os.path.normcase(os.path.realpath(source)) for (source,) in rows)
+    if not hidden:
+        return frozenset()
+    root = os.path.realpath(store)
+    return frozenset(name for name in names if os.path.normcase(os.path.normpath(os.path.join(root, name + ".md"))) in hidden)
+
+
+def replacements(
+    names: list[str], claims: dict[str, str], hits: list[str], store: Path, hidden: frozenset[str] = frozenset()
+) -> dict[str, str]:
+    """What the hook says about each of `hits` that a later memo replaces, by name. A successor in
+    `hidden` is not named.
 
     Search's own resolver decides (`recall.supersession`), so the hook and `recall_search` agree on
     folders, chains, ambiguous names and a successor's validity window. It is imported only when a
@@ -546,7 +592,9 @@ def replacements(names: list[str], claims: dict[str, str], hits: list[str], stor
         for hit in hits:
             successor = graph.successor(f"{hit}.md", now=now)
             if successor is not None:
-                found[hit] = f"SUPERSEDED by {store / successor}"
+                found[hit] = "SUPERSEDED by " + (
+                    "a memo that is withheld" if successor.removesuffix(".md") in hidden else str(store / successor)
+                )
             elif f"{hit}.md" in graph.unresolved:
                 found[hit] = "may be superseded: a later record's reference fits more than one memo"
         return found
@@ -884,6 +932,29 @@ def pending_proposals(store: Path, env: dict[str, str] | None = None) -> str:
     return "\n".join(lines)
 
 
+#: What the agent is told when the user's prompt holds a forget request. The prompt may carry pasted
+#: text, so this only points at the tool that asks the person.
+FORGET_POINTER = (
+    "The user seems to ask you to forget something they told you. Call `recall_request_forget` with their "
+    "sentence as `words`: it shows them the memories and erases only what they confirm. If you do not have "
+    "that tool, tell them about `recall forget`."
+)
+
+
+def _write_context(text: str) -> None:
+    # `ensure_ascii` left at its default on purpose; see the module docstring's third property.
+    sys.stdout.write(
+        json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}})
+    )
+
+
+def _asks_to_forget(prompt: str, config: dict[str, Any]) -> bool:
+    server_env = config.get("server_env")
+    configured = server_env.get(ENABLE_VARIABLE) if isinstance(server_env, dict) else None
+    switch = str(os.environ.get(ENABLE_VARIABLE) or configured or "")
+    return switch.strip().lower() in {"1", "true", "yes", "on"} and bool(detect(prompt).requests)
+
+
 def user_prompt_submit(payload: dict[str, Any]) -> int:
     """Entry point. Returns 0 always: this hook may decline to speak, never to pass the prompt on."""
 
@@ -901,7 +972,13 @@ def user_prompt_submit(payload: dict[str, Any]) -> int:
         prompt = str(payload.get("prompt") or "").strip()
         config = load_config()
         options = settings(config)
-        if not options["enabled"] or len(prompt) < options["min_chars"]:
+        if not options["enabled"]:
+            return 0
+        if _asks_to_forget(prompt, config):
+            # Not followed by a memory search: it would put what to forget back in front of the agent.
+            _write_context(FORGET_POINTER)
+            return 0
+        if len(prompt) < options["min_chars"]:
             return 0
         if len(set(tokenize(prompt[:MAX_QUERY_CHARS]))) < MIN_QUERY_TOKENS:
             return 0
@@ -919,8 +996,10 @@ def user_prompt_submit(payload: dict[str, Any]) -> int:
             # exactly as it would without this hook.
             return 0
         memos, claims = read_store(store)
-        hits = rank(memos, prompt, options["k"])
-        replaced = replacements([memo[0] for memo in memos], claims, [hit[0] for hit in hits], store)
+        names = [memo[0] for memo in memos]
+        hidden = hidden_memos(store, names, str(payload.get("cwd") or ""), config)
+        hits = rank([memo for memo in memos if memo[0] not in hidden], prompt, options["k"])
+        replaced = replacements(names, claims, [hit[0] for hit in hits], store, hidden)
         extra = config.get("server_env") if override else None
         queue_env = {**os.environ, **extra} if isinstance(extra, dict) and all(
             isinstance(value, str) for value in extra.values()
@@ -928,18 +1007,9 @@ def user_prompt_submit(payload: dict[str, Any]) -> int:
         proposals = pending_proposals(store, queue_env)
         if not hits and not proposals:
             return 0
-        # `ensure_ascii` left at its default on purpose; see the module docstring's third property.
-        document = json.dumps(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "UserPromptSubmit",
-                    "additionalContext": "\n\n".join(
-                        part for part in (render(hits, store, replaced=replaced) if hits else "", proposals) if part
-                    ),
-                }
-            }
-        )
-        sys.stdout.write(document)
+        _write_context("\n\n".join(
+            part for part in (render(hits, store, replaced=replaced) if hits else "", proposals) if part
+        ))
     except Exception:  # noqa: BLE001 - a retrieval failure must never eat the user's message  # BROAD-CATCH: fail-open
         return 0
     return 0

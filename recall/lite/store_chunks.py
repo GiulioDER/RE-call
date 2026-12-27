@@ -30,6 +30,7 @@ class LiteChunkReadsMixin:
         def _load(self) -> _Matrix: ...
         def _metadata_values(self, sql: str, params: Sequence[Any] = ()) -> list[tuple[Any, ...]]: ...
         def snapshot(self) -> AbstractContextManager[None]: ...
+        def _shown_sql(self, joiner: str, column: str = "source") -> tuple[str, tuple[str, ...]]: ...
 
     def count(self) -> int:
         return int(self._metadata_values("SELECT count(*) FROM chunks")[0][0])
@@ -54,7 +55,9 @@ class LiteChunkReadsMixin:
         """
         if not isinstance(batch_size, int) or batch_size < 1:
             raise ValueError("batch_size must be a positive int")
-        yield from self._iter_chunk_rows("SELECT id, source, text, metadata FROM chunks ORDER BY id", (), batch_size)
+        shown, params = self._shown_sql("WHERE")
+        statement = f"SELECT id, source, text, metadata FROM chunks{shown} ORDER BY id"  # noqa: S608  # a fixed predicate, values bound
+        yield from self._iter_chunk_rows(statement, params, batch_size)
 
     def iter_scoped_chunks(
         self, scope: Scope, *, sources: Sequence[str] | None = None,
@@ -74,9 +77,8 @@ class LiteChunkReadsMixin:
         )
         yield from self._iter_timed_chunk_rows(statement, params, 1000)
 
-    @staticmethod
     def _scoped_chunk_statement(
-        scope: Scope, sources: Sequence[str] | None, basenames: Sequence[str],
+        self, scope: Scope, sources: Sequence[str] | None, basenames: Sequence[str],
         include_text: bool, *, with_first_write: bool = False,
     ) -> tuple[str, list[str]]:
         if scope.source is not None or scope.folder is not None or scope.facet is not None:
@@ -106,7 +108,9 @@ class LiteChunkReadsMixin:
                 f"{file} = p.value OR substr({file}, 1, length(p.value) + 1) = p.value || '/')"
             )
             params.append(json.dumps([_normalize_path(prefix) for prefix in scope.source_prefixes]))
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        shown, shown_params = self._shown_sql("AND" if clauses else "WHERE")
+        params.extend(shown_params)
+        where = (" WHERE " + " AND ".join(clauses) if clauses else "") + shown
         text_column = "text" if include_text else "''"
         time_column = ", first_indexed_at" if with_first_write else ""
         statement = f"SELECT id, source, {text_column}, metadata{time_column} FROM chunks{where} ORDER BY id"  # noqa: S608  # fixed clauses, bound data
@@ -127,8 +131,9 @@ class LiteChunkReadsMixin:
         if not isinstance(batch_size, int) or batch_size < 1:
             raise ValueError("batch_size must be a positive int")
         text_column = "text" if include_text else "''"
-        statement = f"SELECT id, source, {text_column}, metadata, first_indexed_at FROM chunks ORDER BY id"  # noqa: S608  # a fixed column choice, no data
-        yield from self._iter_timed_chunk_rows(statement, (), batch_size)
+        shown, params = self._shown_sql("WHERE")
+        statement = f"SELECT id, source, {text_column}, metadata, first_indexed_at FROM chunks{shown} ORDER BY id"  # noqa: S608  # a fixed column choice and predicate, values bound
+        yield from self._iter_timed_chunk_rows(statement, params, batch_size)
 
     def _iter_timed_chunk_rows(
         self, statement: str, params: Sequence[str], batch_size: int,
@@ -171,9 +176,10 @@ class LiteChunkReadsMixin:
         from recall.records import record_rows_condition
 
         condition, params = record_rows_condition("sqlite", code_files)
+        shown, shown_params = self._shown_sql("AND")
         rows = self._metadata_values(
-            f"SELECT id, source, metadata FROM chunks WHERE {condition} ORDER BY id",  # noqa: S608  # a fixed condition, values bound
-            params,
+            f"SELECT id, source, metadata FROM chunks WHERE {condition}{shown} ORDER BY id",  # noqa: S608  # a fixed condition, values bound
+            (*params, *shown_params),
         )
         return [Chunk(id=cid, source=source, text="", metadata=json.loads(metadata)) for cid, source, metadata in rows]
 
@@ -181,8 +187,10 @@ class LiteChunkReadsMixin:
         """One exact source's chunks in ingestion order, `(indexed_at, id)`, as Postgres orders them."""
         if not isinstance(source, str) or not source:
             raise ValueError("source must be a non-empty string")
+        shown, params = self._shown_sql("AND")
         rows = self._metadata_values(
-            "SELECT id, source, text, metadata FROM chunks WHERE source = ? ORDER BY indexed_at, id", (source,)
+            f"SELECT id, source, text, metadata FROM chunks WHERE source = ?{shown} ORDER BY indexed_at, id",  # noqa: S608  # a fixed predicate, values bound
+            (source, *params),
         )
         return [Chunk(id=cid, source=src, text=text, metadata=json.loads(metadata)) for cid, src, text, metadata in rows]
 
@@ -215,7 +223,11 @@ class LiteChunkReadsMixin:
         """One chunk by id without its embedding, as `PgVectorStore.chunk_by_id`; None when absent."""
         if not isinstance(chunk_id, str) or not chunk_id:
             raise ValueError("chunk_id must be a non-empty string")
-        rows = self._metadata_values("SELECT id, source, text, metadata FROM chunks WHERE id = ?", (chunk_id,))
+        shown, params = self._shown_sql("AND")
+        rows = self._metadata_values(
+            f"SELECT id, source, text, metadata FROM chunks WHERE id = ?{shown}",  # noqa: S608  # a fixed predicate, values bound
+            (chunk_id, *params),
+        )
         if not rows:
             return None
         cid, source, text, metadata = rows[0]
@@ -230,9 +242,10 @@ class LiteChunkReadsMixin:
         wanted = list(dict.fromkeys(chunk_ids))
         if not wanted:
             return {}
+        shown, params = self._shown_sql("AND")
         chunks = self._iter_chunk_rows(
-            "SELECT id, source, text, metadata FROM chunks WHERE id IN (SELECT value FROM json_each(?))",
-            (json.dumps(wanted),),
+            f"SELECT id, source, text, metadata FROM chunks WHERE id IN (SELECT value FROM json_each(?)){shown}",  # noqa: S608  # a fixed predicate, values bound
+            (json.dumps(wanted), *params),
             1000,
         )
         found = {chunk.id: chunk for chunk in chunks}

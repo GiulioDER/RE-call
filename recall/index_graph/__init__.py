@@ -33,6 +33,7 @@ from recall.index_graph._model import (
     normalize_entity_name,
     relation_coverage,
     semantic_graph_marker as semantic_graph_marker,
+    without_hidden_sources as without_hidden_sources,
 )
 from recall.index_graph._store import (
     delete_semantic_graph,

@@ -24,6 +24,7 @@ from recall.atomic_rescue_ranking import (
     insert_atomic_rescue_dense,
     insert_atomic_rescue_fused,
 )
+from recall.hidden_sources import hidden_from_reader, only_hidden
 from recall.types import ScoredChunk
 
 if TYPE_CHECKING:
@@ -34,8 +35,16 @@ DenseTransform = Callable[[list[float], list[ScoredChunk]], list[ScoredChunk]]
 PostFusionTransform = Callable[[list[float], list[ScoredChunk], list[ScoredChunk]], list[ScoredChunk]]
 
 
-def _corpus_within_protected_top(store: PgVectorStore) -> bool:
-    """Whether the bound corpus holds no parent past the protected top to rescue."""
+def _hidden_parents(store: PgVectorStore) -> list[str]:
+    """The chunks an open forget request hides, which a rescue must neither count nor pick."""
+    if not hidden_from_reader(store):
+        return []
+    with only_hidden():
+        return [chunk.id for chunk in store.iter_chunks()]
+
+
+def _corpus_within_protected_top(store: PgVectorStore, hidden: int) -> bool:
+    """Whether the bound corpus shows no parent past the protected top to rescue."""
 
     # A certified inventory of at most five chunks has no sixth parent to rescue. Count the
     # actual bound corpus inside its snapshot, since a dense shortlist can omit stored rows.
@@ -43,11 +52,11 @@ def _corpus_within_protected_top(store: PgVectorStore) -> bool:
     bounded = getattr(store, "count_up_to", None)
     corpus_size = None
     if callable(counter):
-        corpus_size = bounded(RESCUE_PROTECTED_TOP + 1) if callable(bounded) else counter()
+        corpus_size = bounded(RESCUE_PROTECTED_TOP + hidden + 1) if callable(bounded) else counter()
     return (
         isinstance(corpus_size, int)
         and not isinstance(corpus_size, bool)
-        and 0 <= corpus_size <= RESCUE_PROTECTED_TOP
+        and 0 <= corpus_size <= RESCUE_PROTECTED_TOP + hidden
     )
 
 
@@ -111,8 +120,9 @@ def prepare_atomic_rescue(
 ) -> tuple[DenseTransform | None, PostFusionTransform | None, str]:
     """Return a dense transform, a fused transform, and any reason the rescue was skipped."""
     atomic_skipped = ""
+    hidden = _hidden_parents(store)
     if calibration_is_certified and calibration_id is not None:
-        if _corpus_within_protected_top(store):
+        if _corpus_within_protected_top(store, len(hidden)):
             return None, None, ""
     artifact_root = environment_source.get(
         "RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT", ""
@@ -182,7 +192,7 @@ def prepare_atomic_rescue(
             query_vector: list[float], dense: list[ScoredChunk], ranked: list[ScoredChunk]
         ) -> list[ScoredChunk]:
             return insert_atomic_rescue_fused(
-                artifact, query_vector, dense, ranked, parent_loader(query_vector, dense)
+                artifact, query_vector, dense, ranked, parent_loader(query_vector, dense), hidden
             )
 
         return None, post_fusion_transform, ""
@@ -195,5 +205,6 @@ def prepare_atomic_rescue(
             query_vector,
             dense,
             parent_loader(query_vector, dense),
+            hidden,
         )
     return dense_transform, None, ""

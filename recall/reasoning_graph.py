@@ -30,7 +30,8 @@ from recall.reasoning_graph_model import (
     ReasoningGraphProjection,
     _fingerprint_value,
 )
-from recall.index_graph import SemanticGraphProjection
+from recall.hidden_sources import WITHHELD, hidden_from_reader, hidden_names
+from recall.index_graph import SemanticGraphProjection, without_hidden_sources
 from recall.supersession import (
     EdgeCandidates,
     SupersessionGraph,
@@ -979,15 +980,23 @@ def project_store_graph(
         unresolved = None
         candidates = None
         first_writes: dict[str, datetime] = {}
-        if chunk_reader is None:
+        reader = chunk_reader
+        part_hidden = reader is None and bool(hidden_from_reader(store))
+        if part_hidden:
+            reader = cast(Any, store).iter_chunks_with_times
+        if reader is None:
             _edges, unresolved, candidates = store.supersession_all()
             chunks = list(store.iter_chunks())
         else:
             chunks = []
-            for chunk, first_write in chunk_reader():
+            for chunk, first_write in reader():
                 chunks.append(chunk)
                 if first_write is not None:
                     first_writes[chunk.id] = first_write
+        if part_hidden:
+            visible = resolve_supersession_graph(_supersession_rows(chunks, first_writes))
+            unresolved = visible.unresolved
+            candidates = _without_hidden_claimants(store, store.supersession_all()[2], chunks, visible)
         generation = store.generation_id if generation_id is None else generation_id
         return build_reasoning_graph(
             chunks,
@@ -1010,8 +1019,28 @@ def project_store_graph(
     return project()
 
 
+def _without_hidden_claimants(
+    store: ChunkIterable, candidates: EdgeCandidates, chunks: list[Chunk], visible: SupersessionGraph
+) -> EdgeCandidates:
+    """A memory a hidden one replaced stays replaced, without saying by what.
+
+    The keys are the visible graph's: two memories of one file are each known by their source only
+    while both are there.
+    """
+    keys = {chunk.source: visible.key(chunk.metadata.get("file") or chunk.source, chunk.source) for chunk in chunks}
+    named = {name for target, claims in candidates.items() for name in (target, *(claim[0] for claim in claims))}
+    hidden = hidden_names(store, named)
+    return {
+        keys.get(target, target): [
+            (WITHHELD if claimant in hidden else keys.get(claimant, claimant), at) for claimant, at in claims
+        ]
+        for target, claims in candidates.items() if target not in hidden
+    }
+
+
 def _load_semantic_graph(store: ChunkIterable, generation_id: str) -> SemanticGraphProjection | None:
     loader = getattr(store, "load_semantic_graph", None)
     if not callable(loader):
         return None
-    return cast(SemanticGraphProjection | None, loader(generation_id))
+    graph = cast(SemanticGraphProjection | None, loader(generation_id))
+    return None if graph is None else without_hidden_sources(graph, store)

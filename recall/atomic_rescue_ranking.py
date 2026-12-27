@@ -124,17 +124,21 @@ def select_atomic_rescue(
     artifact: _RankingArtifact,
     query_vector: Sequence[float],
     dense: Sequence[ScoredChunk],
+    hidden: Sequence[str] = (),
 ) -> AtomicRescueSelection:
-    """Select one exact winner while bounding concurrent matrix CPU contention."""
+    """Select one exact winner while bounding concurrent matrix CPU contention.
+
+    ``hidden`` are the parents an open forget request hides, which are never selected."""
 
     with _SELECTION_LOCK:
-        return _select_atomic_rescue_unlocked(artifact, query_vector, dense)
+        return _select_atomic_rescue_unlocked(artifact, query_vector, dense, hidden)
 
 
 def _select_atomic_rescue_unlocked(
     artifact: _RankingArtifact,
     query_vector: Sequence[float],
     dense: Sequence[ScoredChunk],
+    hidden: Sequence[str],
 ) -> AtomicRescueSelection:
     """Select the exact best atomic parent outside the first five dense parents."""
 
@@ -146,7 +150,7 @@ def _select_atomic_rescue_unlocked(
         ) from exc
     dense_ids = _protected_parent_ids(dense)
     scores = _query_view_scores(np, artifact, query_vector)
-    valid = ~_excluded_views(np, artifact, dense_ids)
+    valid = ~_excluded_views(np, artifact, [*dense_ids, *hidden])
     if not np.any(valid):
         raise AtomicRescueSelectionError("atomic rescue has no parent outside dense top five")
     best_score = np.max(scores[valid])
@@ -220,10 +224,11 @@ def insert_atomic_rescue_dense(
     query_vector: Sequence[float],
     dense: Sequence[ScoredChunk],
     hit_loader: Callable[[str, float], ScoredChunk | None],
+    hidden: Sequence[str] = (),
 ) -> list[ScoredChunk]:
     """Move the exact atomic winner to dense rank six and retain every other parent."""
 
-    selection = select_atomic_rescue(artifact, query_vector, dense)
+    selection = select_atomic_rescue(artifact, query_vector, dense, hidden)
     return place_atomic_selection_dense(selection, dense, hit_loader)
 
 
@@ -256,6 +261,7 @@ def insert_atomic_rescue_fused(
     dense: Sequence[ScoredChunk],
     ranked: Sequence[ScoredChunk],
     hit_loader: Callable[[str, float], ScoredChunk | None],
+    hidden: Sequence[str] = (),
 ) -> list[ScoredChunk]:
     """Place the exact atomic winner at FINAL rank six, after fusion, leaving the top five fixed.
 
@@ -267,7 +273,7 @@ def insert_atomic_rescue_fused(
     excluding the dense top-five parents.
     """
 
-    selection = select_atomic_rescue(artifact, query_vector, dense)
+    selection = select_atomic_rescue(artifact, query_vector, dense, hidden)
     return place_atomic_selection_fused(selection, ranked, hit_loader)
 
 

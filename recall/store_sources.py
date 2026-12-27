@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import psycopg
 
 from recall.frontmatter import SUPERSEDES_HELD_KEY
+from recall.hidden_sources import served_only, source_rule
 from recall.index_lock import single_writer
 from recall.supersession_hold import HeldSupersession, SupersessionStanding, held_claims, pg_approve, standing_of
 from recall.supersession_records import (
@@ -26,6 +27,7 @@ class SourceCatalogMixin:
 
         def _with_retry(self, op: Callable[[psycopg.Connection], _T]) -> _T: ...
         def _row_scope_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]: ...
+        def hidden_sources(self) -> frozenset[str]: ...
 
         @property
         def record_scope(self) -> str: ...
@@ -120,17 +122,17 @@ class SourceCatalogMixin:
     def served_sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
         """`sources_for_identifiers`: every row of this table is served, so the erasure resolver
         is also the read-time one (`recall.fact_retraction.served_sources`); `GenerationStore`
-        narrows it to its pinned generation."""
-        return self.sources_for_identifiers(list(identifiers))
+        narrows it to its pinned generation. A source hidden by a forget request is not served."""
+        return served_only(self.sources_for_identifiers(list(identifiers)), source_rule(self.hidden_sources))
 
     def served_identifiers(self, identifiers: list[str]) -> set[str]:
         """The identifiers (a row's `file` or its `source`) this store serves now.
 
         What `recall_current_facts` asks to hide a fact whose every memo is gone
         (`recall.provenance_controller.absent_fact_ids`). Here every row is served, so it is the
-        keys of `sources_for_identifiers`; `GenerationStore` narrows it to its pinned generation.
+        keys of `served_sources_for_identifiers`; `GenerationStore` narrows it to its pinned generation.
         """
-        return set(self.sources_for_identifiers(list(identifiers)))
+        return set(self.served_sources_for_identifiers(list(identifiers)))
 
     def project_file_hashes(self, project: str) -> dict[str, str]:
         """`{root-relative file: content hash}` for one declared project.

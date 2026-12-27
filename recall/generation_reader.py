@@ -97,6 +97,9 @@ class GenerationReader(_GenerationQueries):
         self._pinned_corpus: ContextVar[tuple[str, str] | None] = ContextVar(
             f"recall_generation_corpus_{uuid.uuid4().hex}", default=None
         )
+        self._pinned_hidden: ContextVar[frozenset[str] | None] = ContextVar(
+            f"recall_hidden_sources_{uuid.uuid4().hex}", default=None
+        )
         self._fixed_generation: str | None = None
         self._graph_readiness_cache: ContextVar[
             tuple[tuple[str, str], object, GraphReadiness] | None
@@ -125,6 +128,10 @@ class GenerationReader(_GenerationQueries):
 
     def _row_scope_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]:
         return f" AND {alias}generation_id = %s", (self._generation_id(),)
+
+    def hidden_sources(self) -> frozenset[str]:
+        pinned = self._pinned_hidden.get()
+        return self._read_hidden_sources() if pinned is None else pinned
 
     def _served_memo_scope(self, alias: str) -> tuple[str, tuple[Any, ...]]:
         """With no readable generation this store serves no memo, so the scope matches no row."""
@@ -250,6 +257,8 @@ class GenerationReader(_GenerationQueries):
 
     @contextmanager
     def _activate_generation_pin(self, generation_id: str, fingerprint: str) -> Iterator[None]:
+        # One answer for the whole snapshot, or two legs of one search could disagree about a request.
+        hidden_token = self._pinned_hidden.set(self._read_hidden_sources())
         token = self._pinned_generation.set(generation_id)
         corpus_token = self._pinned_corpus.set((generation_id, fingerprint))
         readiness_token = self._graph_readiness_cache.set(None)
@@ -259,6 +268,7 @@ class GenerationReader(_GenerationQueries):
             self._graph_readiness_cache.reset(readiness_token)
             self._pinned_corpus.reset(corpus_token)
             self._pinned_generation.reset(token)
+            self._pinned_hidden.reset(hidden_token)
 
     def _generation_id(self) -> str:
         pinned = self._pinned_generation.get()

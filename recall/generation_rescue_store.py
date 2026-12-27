@@ -43,6 +43,7 @@ from recall.atomic_artifact import (
 )
 from recall.file_lock import try_lock, unlock
 from recall.generation_lifecycle import rescue_prunable
+from recall.hidden_sources import including_hidden
 from recall.observability import get_logger
 from recall.rescue_build import (
     ROOT_ENV,
@@ -237,7 +238,7 @@ class _GenerationTarget:
             GenerationRepository(self.dsn, self.tenant, actor="recall-atomic-rescue").record_rescue_root(
                 self.generation_id, str(self.root)
             )
-            yield self.lineage, lambda: rescue_parents(store.iter_chunks())
+            yield self.lineage, including_hidden()(lambda: rescue_parents(store.iter_chunks()))
 
     def serves(self, lineage: Lineage, embedder: Embedder) -> bool:
         return artifact_serves(artifact_manifest(self.root, self.generation_id, self.calibration_id), lineage, embedder)
@@ -245,6 +246,7 @@ class _GenerationTarget:
     def siblings(self) -> list[Path]:
         return generation_artifact_dirs(self.root, self.generation_id)
 
+    @including_hidden()
     def moved(self, parents: Parents, *, written: Path | None = None) -> bool:
         """See `RescueTarget.moved`. A generation gc collected meanwhile has no rows to compare, so
         its committed tombstones name what was forgotten, and NoActiveGeneration is raised."""

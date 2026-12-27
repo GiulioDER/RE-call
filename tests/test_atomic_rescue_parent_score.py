@@ -58,13 +58,13 @@ def _search(monkeypatch, tmp_path, store: _WeakStore, placement: str):
         def assert_lineage(self, **kwargs):
             del kwargs
 
-    def dense_insert(artifact, query_vector, dense, loader):
+    def dense_insert(artifact, query_vector, dense, loader, _hidden):
         rescue = loader("rescued", 0.99)
         if rescue is None:
             raise AtomicRescueSelectionError("atomic rescue selected parent is unavailable")
         return [*dense[:5], rescue, *dense[5:]]
 
-    def fused_insert(artifact, query_vector, dense, ranked, loader):
+    def fused_insert(artifact, query_vector, dense, ranked, loader, _hidden):
         rescue = loader("rescued", 0.99)
         if rescue is None:
             raise AtomicRescueSelectionError("atomic rescue selected parent is unavailable")
@@ -170,7 +170,7 @@ def _search_rescuing(monkeypatch, tmp_path, store, parent: str):
         def assert_lineage(self, **kwargs):
             del kwargs
 
-    def fused_insert(artifact, query_vector, dense, ranked, loader):
+    def fused_insert(artifact, query_vector, dense, ranked, loader, _hidden):
         rescue = loader(parent, 0.99)
         if rescue is None:
             raise AtomicRescueSelectionError("atomic rescue selected parent is unavailable")

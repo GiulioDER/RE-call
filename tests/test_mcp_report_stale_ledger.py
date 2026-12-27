@@ -296,6 +296,7 @@ class _Rows:
 def test_source_chunk_texts_reads_one_source_of_the_pinned_generation(monkeypatch) -> None:
     store = object.__new__(GenerationStore)
     store._tenant = "tenant-a"
+    monkeypatch.setattr(store, "hidden_sources", frozenset)
     calls: list[tuple[str, tuple[Any, ...]]] = []
 
     class Connection:

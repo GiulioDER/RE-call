@@ -57,18 +57,20 @@ class ChunkReadMixin:
 
         def _with_retry(self, op: Callable[[psycopg.Connection], _T]) -> _T: ...
         def _borrowed(self) -> AbstractContextManager[psycopg.Connection]: ...
-        def _row_scope(self, alias: str = "") -> tuple[str, dict[str, Any]]: ...
-        def _row_scope_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]: ...
+        def _shown_rows(self, alias: str = "") -> tuple[str, dict[str, Any]]: ...
+        def _shown_rows_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]: ...
+        def _shown_args(self, alias: str = "") -> tuple[str, tuple[Any, ...]]: ...
 
     def chunk_by_id(self, chunk_id: str) -> Chunk | None:
         """Return one tenant and generation bound chunk without exposing its embedding."""
         if not isinstance(chunk_id, str) or not chunk_id:
             raise ValueError("chunk_id must be a non-empty string")
+        shown, shown_args = self._shown_args()
         row = self._with_retry(
             lambda conn: conn.execute(
                 f"SELECT id, source, text, metadata FROM {self._table} "
-                "WHERE tenant_id = %s AND id = %s",
-                (self._tenant, chunk_id),
+                f"WHERE tenant_id = %s{shown} AND id = %s",
+                (self._tenant, *shown_args, chunk_id),
             ).fetchone()
         )
         if row is None:
@@ -85,7 +87,7 @@ class ChunkReadMixin:
         wanted = _wanted_chunk_ids(chunk_ids)
         if not wanted:
             return {}
-        scope, scope_args = self._row_scope_args()
+        scope, scope_args = self._shown_rows_args()
         rows = self._with_retry(
             lambda conn: conn.execute(
                 f"SELECT {self._ID_COL}, {self._SOURCE_COL}, text, metadata FROM {self._table} "
@@ -103,7 +105,7 @@ class ChunkReadMixin:
         wanted = _wanted_chunk_ids(chunk_ids)
         if not wanted:
             return {}
-        scope, scope_args = self._row_scope_args()
+        scope, scope_args = self._shown_rows_args()
         rows = self._with_retry(
             lambda conn: conn.execute(
                 f"SELECT {self._ID_COL}, {self._SOURCE_COL}, metadata FROM {self._table} "
@@ -125,11 +127,12 @@ class ChunkReadMixin:
         """
         if not isinstance(source, str) or not source:
             raise ValueError("source must be a non-empty string")
+        shown, shown_args = self._shown_args()
         rows = self._with_retry(
             lambda conn: conn.execute(
                 f"SELECT id, source, text, metadata FROM {self._table} "
-                "WHERE tenant_id = %s AND source = %s ORDER BY indexed_at, id",
-                (self._tenant, source),
+                f"WHERE tenant_id = %s{shown} AND source = %s ORDER BY indexed_at, id",
+                (self._tenant, *shown_args, source),
             ).fetchall()
         )
         return [Chunk(id=row[0], source=row[1], text=row[2], metadata=row[3] or {}) for row in rows]
@@ -197,11 +200,12 @@ class ChunkReadMixin:
         if limit <= 0:
             raise ValueError("limit must be positive")
         cursor = "" if before is None else " AND (indexed_at, id) < (%s, %s)"
-        params: tuple[Any, ...] = (self._tenant, source, *(before or ()), limit)
+        shown, shown_args = self._shown_args()
+        params: tuple[Any, ...] = (self._tenant, *shown_args, source, *(before or ()), limit)
         rows = self._with_retry(
             lambda conn: conn.execute(
                 f"SELECT id, source, text, metadata, indexed_at FROM {self._table} "
-                "WHERE tenant_id = %s AND source = %s "
+                f"WHERE tenant_id = %s{shown} AND source = %s "
                 f"AND metadata->>'record_type' = 'compiled'{cursor} "
                 "ORDER BY indexed_at DESC, id DESC LIMIT %s",
                 params,
@@ -234,7 +238,7 @@ class ChunkReadMixin:
         # would restart it from the top on the new session and yield the earlier rows a second
         # time; a caller building an index over the result would silently double-count. A lost
         # connection raises here instead, which is the honest outcome.
-        scope, scope_args = self._row_scope_args()
+        scope, scope_args = self._shown_rows_args()
         with self._borrowed() as conn:
             # An explicit transaction even though the connection is autocommit: a server-side
             # cursor is transaction-scoped, and under autocommit each FETCH would otherwise land
@@ -277,7 +281,7 @@ class ChunkReadMixin:
         include_text: bool, *, with_first_write: bool = False,
     ) -> "Iterator[Iterable[tuple[Any, ...]]]":
         policy_sql, policy_args = scope.predicate("c", self._SOURCE_COL)
-        row_sql, row_args = self._row_scope("c.")
+        row_sql, row_args = self._shown_rows("c.")
         text_column = "c.text" if include_text else "''"
         time_column = f", {_first_write_sql('c.')}" if with_first_write else ""
         source_sql = ""
@@ -326,7 +330,7 @@ class ChunkReadMixin:
         if not isinstance(batch_size, int) or batch_size < 1:
             raise ValueError("batch_size must be a positive int")
         text_column = "text" if include_text else "''"
-        scope, scope_args = self._row_scope_args()
+        scope, scope_args = self._shown_rows_args()
         with self._borrowed() as conn:
             with conn.transaction():
                 with conn.cursor(name=f"recall_iter_times_{uuid4().hex[:12]}") as cur:
@@ -366,11 +370,12 @@ class ChunkReadMixin:
         if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 1:
             raise ValueError("max_items must be a positive int")
 
+        shown, shown_args = self._shown_args()
         seed_row = self._with_retry(
             lambda conn: conn.execute(
                 f"SELECT id, source, text, metadata FROM {self._table} "
-                "WHERE tenant_id = %s AND id = %s",
-                (self._tenant, seed_chunk_id),
+                f"WHERE tenant_id = %s{shown} AND id = %s",
+                (self._tenant, *shown_args, seed_chunk_id),
             ).fetchone()
         )
         if seed_row is None:

@@ -41,6 +41,7 @@ class _RecordingStore(GenerationStore):
         self._tenant = "acme"
         self._pinned_generation = ContextVar("pinned_generation", default="gen-1")
         self._fixed_generation = None
+        self._pinned_hidden = ContextVar("pinned_hidden", default=frozenset())  # a stand-in: no request is open
         self.statements: list[str] = []
 
     def _with_retry(self, op):  # type: ignore[no-untyped-def]

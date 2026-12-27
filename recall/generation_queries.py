@@ -139,9 +139,10 @@ class _GenerationQueries(PgVectorStore):
         if not tokens:
             return []
         generation_id = self._generation_id()
-        sql = """
+        shown, shown_params = self._shown("c.")
+        sql = f"""
             WITH config AS (
-                SELECT (pipeline_identity #>> '{fts_configuration,language}')::regconfig AS language
+                SELECT (pipeline_identity #>> '{{fts_configuration,language}}')::regconfig AS language
                 FROM recall_generations
                 WHERE tenant_id = %(tenant)s AND generation_id = %(generation)s
             ), lex AS (
@@ -155,23 +156,23 @@ class _GenerationQueries(PgVectorStore):
             FROM lex
             WHERE NOT EXISTS (
                 SELECT 1 FROM recall_chunks_v1 c
-                WHERE c.tenant_id = %(tenant)s AND c.generation_id = %(generation)s
+                WHERE c.tenant_id = %(tenant)s AND c.generation_id = %(generation)s{shown}
                   AND c.tsv @@ quote_literal(lex.lexeme)::tsquery
             )
             GROUP BY lex.token
             ORDER BY ord
         """
-        params = {"tokens": list(tokens), "tenant": self._tenant, "generation": generation_id}
+        params = {"tokens": list(tokens), "tenant": self._tenant, "generation": generation_id, **shown_params}
         rows = self._with_retry(lambda conn: conn.execute(sql, params).fetchall())
         missing = [str(row[0]) for row in rows]
         if not missing:
             return []
-        confirm = """
+        confirm = f"""
             SELECT t.token
             FROM unnest(%(tokens)s::text[]) WITH ORDINALITY AS t(token, ord)
             WHERE NOT EXISTS (
                 SELECT 1 FROM recall_chunks_v1 c
-                WHERE c.tenant_id = %(tenant)s AND c.generation_id = %(generation)s
+                WHERE c.tenant_id = %(tenant)s AND c.generation_id = %(generation)s{shown}
                   AND c.text ~* ('(^|[^[:alnum:]])' || t.token || '([^[:alnum:]]|$)')
             )
             ORDER BY t.ord
@@ -194,6 +195,7 @@ class _GenerationQueries(PgVectorStore):
         source_filter, scope_params = coerce_scope(scope, source).predicate(
             "c", source_column="source_uri"
         )
+        shown, shown_params = self._shown("c.")
         score = "1 - (embedding <=> %(vec)s)" if vec is not None else "rank"
         sql = f"""
             WITH config AS (
@@ -211,7 +213,7 @@ class _GenerationQueries(PgVectorStore):
                        {_first_write_sql("c.")} AS first_indexed_at,
                        c.embedding, ts_rank(c.tsv, q.tsq) AS rank
                 FROM recall_chunks_v1 c, q
-                WHERE c.tenant_id = %(tenant)s AND c.generation_id = %(generation)s
+                WHERE c.tenant_id = %(tenant)s AND c.generation_id = %(generation)s{shown}
                   AND c.tsv @@ q.tsq {source_filter}
                 ORDER BY rank DESC, {_lexical_tie_order("c.", "source_uri", "chunk_id")}
                 LIMIT %(k)s
@@ -225,6 +227,7 @@ class _GenerationQueries(PgVectorStore):
             "k": k,
             "tenant": self._tenant,
             "generation": generation_id,
+            **shown_params,
         }
         if vec is not None:
             params["vec"] = Vector(vec)
@@ -250,11 +253,12 @@ class _GenerationQueries(PgVectorStore):
             raise ValueError("max_items must be a positive int")
 
         generation_id = self._generation_id()
+        shown, shown_args = self._shown_args()
         seed_row = self._with_retry(
             lambda conn: conn.execute(
                 "SELECT chunk_id, source_uri, text, metadata FROM recall_chunks_v1 "
-                "WHERE tenant_id = %s AND generation_id = %s AND chunk_id = %s",
-                (self._tenant, generation_id, seed_chunk_id),
+                f"WHERE tenant_id = %s AND generation_id = %s{shown} AND chunk_id = %s",
+                (self._tenant, generation_id, *shown_args, seed_chunk_id),
             ).fetchone()
         )
         if seed_row is None:
@@ -324,13 +328,14 @@ class _GenerationQueries(PgVectorStore):
         if not isinstance(chunk_id, str) or not chunk_id:
             raise ValueError("chunk_id must be a non-empty string")
         generation_id = self._generation_id()
+        shown, shown_args = self._shown_args()
         row = self._with_retry(
             lambda conn: conn.execute(
                 "SELECT chunk_id, source_uri, text, metadata, indexed_at, "
                 f"{_first_write_sql()} "
-                "FROM recall_chunks_v1 WHERE tenant_id = %s AND generation_id = %s "
+                f"FROM recall_chunks_v1 WHERE tenant_id = %s AND generation_id = %s{shown} "
                 "AND chunk_id = %s",
-                (self._tenant, generation_id, chunk_id),
+                (self._tenant, generation_id, *shown_args, chunk_id),
             ).fetchone()
         )
         if row is None:
@@ -349,13 +354,14 @@ class _GenerationQueries(PgVectorStore):
         if not isinstance(chunk_id, str) or not chunk_id:
             raise ValueError("chunk_id must be a non-empty string")
         generation_id = self._generation_id()
+        shown, shown_args = self._shown_args()
         row = self._with_retry(
             lambda conn: conn.execute(
                 "SELECT chunk_id, source_uri, text, metadata, indexed_at, "
                 f"{_first_write_sql()}, 1 - (embedding <=> %s) AS score "
-                "FROM recall_chunks_v1 WHERE tenant_id = %s AND generation_id = %s "
+                f"FROM recall_chunks_v1 WHERE tenant_id = %s AND generation_id = %s{shown} "
                 "AND chunk_id = %s",
-                (Vector(vector), self._tenant, generation_id, chunk_id),
+                (Vector(vector), self._tenant, generation_id, *shown_args, chunk_id),
             ).fetchone()
         )
         if row is None:

@@ -22,7 +22,7 @@ class ScopeAnalyticsMixin:
         _SOURCE_COL: str
 
         def _with_retry(self, op: Callable[[psycopg.Connection], _T]) -> _T: ...
-        def _row_scope(self, alias: str = "") -> tuple[str, dict[str, Any]]: ...
+        def _shown_rows(self, alias: str = "") -> tuple[str, dict[str, Any]]: ...
         def _cosines_for(self, ids: Sequence[str], vec: list[float]) -> dict[str, float]: ...
 
     def scope_inventory(self, dimension: str = "folder") -> list[tuple[str, int, int]]:
@@ -43,7 +43,7 @@ class ScopeAnalyticsMixin:
         """
         t = self._table
         value_sql = group_expression(dimension, "c")
-        rows_scope, rows_params = self._row_scope("c.")
+        rows_scope, rows_params = self._shown_rows("c.")
         sql = f"""
             SELECT {value_sql} AS scope_value,
                    count(*) AS chunks,
@@ -68,7 +68,7 @@ class ScopeAnalyticsMixin:
         """
         t = self._table
         value_sql = group_expression(dimension, "c")
-        rows_scope, rows_params = self._row_scope("c.")
+        rows_scope, rows_params = self._shown_rows("c.")
         sql = f"""
             SELECT count(*) FROM {t} c
             WHERE c.tenant_id = %(tenant)s{rows_scope} AND {value_sql} IS NULL
@@ -106,7 +106,7 @@ class ScopeAnalyticsMixin:
         # `group_expression` looks the dimension up in a fixed table and raises on anything else,
         # so no caller string reaches the statement. The tenant travels as a bound parameter.
         value_sql = group_expression(dimension, "c")
-        rows_scope, rows_params = self._row_scope("c.")
+        rows_scope, rows_params = self._shown_rows("c.")
         request_scope, request_params = (scope or Scope()).predicate(
             "c", source_column=self._SOURCE_COL
         )

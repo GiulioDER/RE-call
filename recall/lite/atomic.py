@@ -59,6 +59,7 @@ from recall.atomic_artifact import (
     rescue_parents,
     resolve_atomic_rescue_manifest,
 )
+from recall.hidden_sources import including_hidden
 from recall.observability import get_logger
 from recall.rescue_build import (
     CLI_RESCUE_KEYS,
@@ -252,6 +253,7 @@ class _LiteTarget:
     def siblings(self) -> list[Path]:
         return sorted(self.manifest.parent.parent.glob(f"{self.generation_id}.*"))
 
+    @including_hidden()
     def parents(self) -> Parents:
         return rescue_parents(self.store.iter_chunks())
 
@@ -294,6 +296,7 @@ def _publication_lock(store: LiteStore, folder: Path) -> Iterator[None]:
         yield
 
 
+@including_hidden()
 def _erase_stale_views(store: LiteStore, root: Path, parents: Parents) -> None:
     """Erase committed view batches for texts a concurrent forget removed."""
     from recall.atomic_view_store import AtomicViewStore, chunk_view_digest

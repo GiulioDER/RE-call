@@ -31,6 +31,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from recall.hidden_sources import SourceRule
 from recall.scope_predicates import FACET_METADATA_KEY, _source_prefix_regex_pattern
 from recall.source_scope import Scope, coerce_scope
 from recall.types import ScoredChunk
@@ -117,7 +118,7 @@ class _Matrix:
     #: Row positions each scope allows, as int64 arrays, filled by `LiteStore._allowed`. A write
     #: replaces the whole matrix, so an entry can never outlive the rows it was computed on (CCA
     #: PERF-004). An array, so a search indexes with it directly (CCA PERF-002).
-    allowed: dict[Scope, Any] = field(default_factory=dict, compare=False, repr=False)
+    allowed: dict[tuple[Scope, SourceRule | None], Any] = field(default_factory=dict, compare=False, repr=False)
 
 
 #: Distinct scopes `_Matrix.allowed` keeps per corpus version. A source policy gives every search
@@ -232,19 +233,27 @@ class LiteQueryMixin:
 
         def _hit(self, row: _Row, score: float) -> ScoredChunk: ...
 
+        def _source_rule(self) -> SourceRule | None: ...
+
+        def _shown_sql(self, joiner: str, column: str = "source") -> tuple[str, tuple[str, ...]]: ...
+
     def _allowed(self, matrix: _Matrix, scope: Scope) -> Any:
-        """Row positions the scope allows, an int64 array, or None for every row; kept on `matrix` per scope."""
+        """Row positions the scope allows and no forget request hides, an int64 array, or None for
+        every row; kept on `matrix` per scope and set of hidden sources."""
         import numpy as np
 
-        if scope.is_empty:
+        rule = self._source_rule()
+        if scope.is_empty and rule is None:
             return None
-        allowed = matrix.allowed.get(scope)
+        allowed = matrix.allowed.get((scope, rule))
         if allowed is None:
             allowed = np.fromiter(
-                (i for i, row in enumerate(matrix.rows) if _matches(scope, row)), dtype=np.int64
+                (i for i, row in enumerate(matrix.rows)
+                 if (rule is None or rule.admits(row.source)) and _matches(scope, row)),
+                dtype=np.int64,
             )
             if len(matrix.allowed) < _ALLOWED_CACHE_ENTRIES:
-                matrix.allowed[scope] = allowed
+                matrix.allowed[(scope, rule)] = allowed
         return allowed
 
     def query_dense(
@@ -299,7 +308,11 @@ class LiteQueryMixin:
         queries = [(chunk_id, matrix.by_id[chunk_id]) for chunk_id in query_ids if chunk_id in matrix.by_id]
         if not queries:
             return rankings
-        eligible_positions = [position for position, row in enumerate(matrix.rows) if row.source in eligible]
+        rule = self._source_rule()
+        eligible_positions = [
+            position for position, row in enumerate(matrix.rows)
+            if row.source in eligible and (rule is None or rule.admits(row.source))
+        ]
         if not eligible_positions:
             return rankings
         import numpy as np
@@ -322,24 +335,37 @@ class LiteQueryMixin:
 
     def top_cosine(self, vector: list[float]) -> float:
         """The best cosine any chunk has with `vector`, exactly; 0.0 for an empty store."""
-        return _top_cosine(self._load(), self._query_vector(vector))
+        matrix, q = self._load(), self._query_vector(vector)
+        allowed = self._allowed(matrix, Scope())
+        if allowed is None:
+            return _top_cosine(matrix, q)
+        return float((matrix.vectors @ q)[allowed].max()) if allowed.size else 0.0
 
     def cosines_for(self, ids: Sequence[str], vec: list[float]) -> dict[str, float]:
         matrix = self._load()
         q = self._query_vector(vec)
+        rule = self._source_rule()
         found: dict[str, float] = {}
         for cid in dict.fromkeys(str(i) for i in ids):
             position = matrix.by_id.get(cid)
-            if position is not None:
+            if position is not None and (rule is None or rule.admits(matrix.rows[position].source)):
                 found[cid] = float(matrix.vectors[position] @ q)
         return found
+
+    def _shown_position(self, matrix: _Matrix, chunk_id: str) -> int | None:
+        """`_chunk_position`, or None for a chunk a forget request hides."""
+        position = _chunk_position(matrix, chunk_id)
+        rule = self._source_rule()
+        if position is None or rule is None or rule.admits(matrix.rows[position].source):
+            return position
+        return None
 
     def scored_chunk_by_id(self, chunk_id: str, score: float) -> ScoredChunk | None:
         """One chunk carrying `score`, as `GenerationStore.scored_chunk_by_id`; None when absent.
 
         The atomic rescue's parent loader (`recall.trust`), which scores it by its own cosine."""
         matrix = self._load()
-        position = _chunk_position(matrix, chunk_id)
+        position = self._shown_position(matrix, chunk_id)
         return None if position is None else self._hit(matrix.rows[position], score)
 
     def scored_chunk_for_query(self, chunk_id: str, vector: list[float]) -> ScoredChunk | None:
@@ -349,7 +375,7 @@ class LiteQueryMixin:
         another order, a few float32 ulps away, and this score meets a calibrated threshold. The
         product of the search that just ran with this query is reused (CCA PERF-003)."""
         matrix = self._load()
-        position = _chunk_position(matrix, chunk_id)
+        position = self._shown_position(matrix, chunk_id)
         if position is None:
             return None
         q = self._query_vector(vector)
@@ -398,6 +424,8 @@ class LiteQueryMixin:
         `recall.unknown_terms`; a store without this method is reported as unable to check.
         """
         unknown: list[str] = []
+        shown, params = self._shown_sql("AND doc IN (SELECT rowid FROM chunks WHERE")
+        holds = f"SELECT 1 FROM chunks_vocab WHERE term = ?{shown}{')' if shown else ''} LIMIT 1"  # noqa: S608  # a fixed predicate, values bound
         with self._lock:
             self._ensure_query_tables()
             for token in tokens:
@@ -406,8 +434,7 @@ class LiteQueryMixin:
                 terms = [str(row[0]) for row in self._conn.execute("SELECT term FROM temp.query_vocab")]
                 self._conn.execute("DELETE FROM temp.query_terms")
                 absent = not terms or any(
-                    self._conn.execute("SELECT 1 FROM chunks_vocab WHERE term = ? LIMIT 1", (term,)).fetchone()
-                    is None
+                    self._conn.execute(holds, (term, *params)).fetchone() is None
                     for term in terms
                 )
                 if absent:
@@ -435,6 +462,7 @@ class LiteQueryMixin:
         with self._read():
             matrix = self._load()
             effective = coerce_scope(scope, source)
+            rule = self._source_rule()
             weight: dict[int, float] = {}
             with self._lock:
                 for term in terms:
@@ -450,6 +478,8 @@ class LiteQueryMixin:
                 if position is None:
                     continue
                 row = matrix.rows[position]
+                if rule is not None and not rule.admits(row.source):
+                    continue
                 if not effective.is_empty and not _matches(effective, row):
                     continue
                 rank = _DEFAULT_LEXEME_WEIGHT * total / _ZETA_TWO / len(terms)

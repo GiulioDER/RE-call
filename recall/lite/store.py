@@ -41,6 +41,7 @@ from recall.chunk_records import (
 )
 from recall.db_constants import DEFAULT_TABLE
 from recall.errors import LiteStoreError as LiteStoreError
+from recall.hidden_sources import LiteHiddenSourcesMixin, including_hidden
 from recall.idempotency_receipts import ANY_OPERATION
 from recall.lite.graph import GRAPH_SCHEMA, clear_graph
 from recall.lite.store_calibration import (  # noqa: F401  # re-exported: public names of this module
@@ -278,6 +279,7 @@ def _chunk_identity(chunks: Sequence[Chunk]) -> tuple[str | None, list[str]]:
 
 class LiteStore(
     LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin, LiteChunkReadsMixin, LiteChunkMutationsMixin,
+    LiteHiddenSourcesMixin,
 ):
     """One tenant's chunks in one SQLite file. See the module docstring."""
 
@@ -974,6 +976,7 @@ class LiteStore(
 
     # ------------------------------------------------------------------ semantic graph
 
+    @including_hidden()
     def _rebuild_semantic_graph_in_write(self, fingerprint: str) -> None:
         """Store the graph of the updated chunks in the caller's write transaction."""
         from recall.lite.graph import build_graph, write_graph
@@ -981,6 +984,7 @@ class LiteStore(
         graph = build_graph(list(self.iter_chunks()), tenant=self._tenant, corpus_fingerprint=fingerprint)
         write_graph(self._conn, graph, self.corpus_revision())
 
+    @including_hidden()
     def rebuild_semantic_graph(self) -> SemanticGraphProjection:
         """Build the semantic graph (`recall.lite.graph`) from the chunks and store it, unless the
         corpus moved while it was built (another process wrote), in which case it is returned and

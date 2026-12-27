@@ -55,6 +55,7 @@ from recall.dependency_invalidation import (
 from recall.embedding_core import profile_lineage_mismatch
 from recall.embeddings import Embedder, embed_query, embedding_profile_id
 from recall.guards import DEFAULT_GAP_THRESHOLD
+from recall.hidden_sources import hidden_names
 from recall.observability import get_logger
 from recall.rerank import Reranker, caller_reranker
 from recall.retriever import (
@@ -165,6 +166,27 @@ def _withhold_unauthorized_names(
         file = place_graph_key(key, file_of_source, collided)
         return file is None or not security_policy.decide(file, access_context).allowed
 
+    return _withhold_names(trusted, denied)
+
+
+def _withhold_hidden_names(trusted: TrustedResult, store: PgVectorStore) -> TrustedResult:
+    """Replace each successor or dependency an open forget request hides with `_WITHHELD`: the
+    memory it replaced stays replaced, without saying by what."""
+    named = {
+        name
+        for hit in trusted.hits
+        for name in (
+            hit.validity.superseded_by, *hit.validity.held_superseded_by,
+            *((hit.invalidation.dependency, *hit.invalidation.path) if hit.invalidation else ()),
+        )
+        if name and name != _WITHHELD
+    }
+    hidden = hidden_names(store, named)
+    return _withhold_names(trusted, hidden.__contains__) if hidden else trusted
+
+
+def _withhold_names(trusted: TrustedResult, denied: Callable[[str], bool]) -> TrustedResult:
+    """`trusted` with every successor and dependency `denied` names replaced by `_WITHHELD`."""
     changed = False
     hits = []
     for hit in trusted.hits:
@@ -822,7 +844,7 @@ def _judge(
     atomic_skipped: str,
     graph_outcome: GraphOutcome,
     successor_expansion: SuccessorExpansionPolicy | None,
-    withhold: Callable[[TrustedResult], TrustedResult] | None,
+    withhold: Callable[[TrustedResult], TrustedResult],
 ) -> tuple[TrustedResult, UnknownTermCheck]:
     """Every verdict on the served pool, then the gates that adjust them, in that order.
 
@@ -844,8 +866,7 @@ def _judge(
             {hit.chunk.id: index for index, hit in enumerate(result.hits)},
             successor_expansion.ordering,
         )
-    if withhold is not None:
-        trusted = withhold(trusted)
+    trusted = withhold(trusted)
     # After every verdict `evaluate` can give and before degradation, which overwrites verdicts:
     # a question naming a term the memory never contained cannot be answered by any hit, whatever
     # its score. A store that cannot answer the vocabulary question is reported, not changed.
@@ -882,7 +903,7 @@ def _judge_candidate_trace(
     verdict_inputs: dict[str, Any],
     gate: _Gate,
     unknown_term_check: UnknownTermCheck,
-    withhold: Callable[[TrustedResult], TrustedResult] | None,
+    withhold: Callable[[TrustedResult], TrustedResult],
     callback: Callable[[RetrievalCandidateTrace, TrustedResult, Calibration], None],
     cal: Calibration,
 ) -> None:
@@ -896,8 +917,7 @@ def _judge_candidate_trace(
     )
     candidate_trace_started = time.perf_counter()
     candidate_trusted = evaluate(candidate_trace.result, **verdict_inputs)
-    if withhold is not None:
-        candidate_trusted = withhold(candidate_trusted)
+    candidate_trusted = withhold(candidate_trusted)
     candidate_trusted = apply_unknown_term_gate(candidate_trusted, unknown_term_check)
     if gate.failure_code is not None:
         candidate_trusted = _degraded(
@@ -932,23 +952,24 @@ def _search_shape(
 
 
 def _withholder(
+    store: PgVectorStore,
     security_policy: SourceSecurityPolicy | None,
     access_context: AccessContext | None,
     edges: _Edges,
     gate: _Gate,
-) -> Callable[[TrustedResult], TrustedResult] | None:
-    """What replaces the names a policy-constrained caller may not read, or None without one."""
+) -> Callable[[TrustedResult], TrustedResult]:
+    """What replaces the names this caller may not read: hidden ones, and those its policy denies."""
     if security_policy is None or access_context is None:
-        return None
+        return partial(_withhold_hidden_names, store=store)
     collided = frozenset(getattr(edges[0], "collided", ())) | frozenset(
         getattr(gate.dependency_projection, "collided", ())
     )
-    return partial(
-        _withhold_unauthorized_names,
-        security_policy=security_policy,
-        access_context=access_context,
-        collided=collided,
-    )
+
+    def withhold(trusted: TrustedResult) -> TrustedResult:
+        shown = _withhold_hidden_names(trusted, store)
+        return _withhold_unauthorized_names(shown, security_policy, access_context, collided)
+
+    return withhold
 
 
 def _verdict_inputs(
@@ -1157,7 +1178,7 @@ def _run_trusted_stages(
         known_as_of=known_as_of,
     )
     verdict_inputs = _verdict_inputs(gate, edges, evaluation_now, known_as_of)
-    withhold = _withholder(security_policy, access_context, edges, gate)
+    withhold = _withholder(store, security_policy, access_context, edges, gate)
     trusted, unknown_term_check = _judge(
         store,
         query,

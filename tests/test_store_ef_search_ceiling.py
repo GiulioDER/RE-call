@@ -140,6 +140,7 @@ def test_the_generation_store_widens_a_filtered_scan_for_a_large_k(monkeypatch) 
 
     store = object.__new__(GenerationStore)
     store._tenant = "acme"
+    store.hidden_sources = frozenset
     store._pinned_generation = ContextVar("pinned_generation", default="gen-1")
     store._pinned_corpus = ContextVar("pinned_corpus", default=None)
     store._fixed_generation = None
