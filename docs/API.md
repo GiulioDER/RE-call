@@ -89,11 +89,11 @@ lookup. Lite supports it through FTS5, and a PostgreSQL generation store through
 generation's full-text index (`tsv`, its own configuration); the legacy PostgreSQL route does not.
 The heuristic selects tokens of at
 least three characters containing a letter and a digit, all-capital names, or an inner capital.
-Plain words are not checked, and neither are ordinals, clock times and decades (`5th`, `10am`,
-`1990s`), which say when rather than what. A timestamp written like
-`2027-01-05T10:00:00Z` is skipped too; the compact form (`20270105T100000Z`) and a fraction
-finer than hundredths that ends in `Z` are still checked. A period code such as `FY27`, `2027Q1` or
-the half-year `1H27` is checked.
+Plain words are not checked, and neither are ordinals, decades and clock times (`5th`,
+`1990s`, `10am`, `10a.m.`, `14h`, `14h30`), which say when rather than what. Timestamps such as
+`2027-01-05T10:00:00.123Z` and the compact `20270105T100000Z` (years 1900 to 2099) are skipped too.
+The period codes `FY27`, `2027Q1` and `1H27` are checked, and so are `24h`, which can be a name or a
+duration, and the rare spelling `1030am`.
 An absent token demotes otherwise `ok` hits to `unknown_term` and
 the result abstains. Other verdicts and raw candidate scores retain their existing meaning.
 

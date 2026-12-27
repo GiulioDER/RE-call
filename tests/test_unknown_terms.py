@@ -93,11 +93,30 @@ def test_only_entity_like_tokens_are_checked() -> None:
     "2027-01-05T24:00:00Z", "2027-01-05T10:00:00.45Z", "2027-01-05t10:00:00z",
     "14:45Z", "9:45Z", "14:00:45Z", "14:45z", "05T10:00", "log_2027-01-05T10:00:00Z",
     "05/Jan/2027:10:00:45Z", "25:14:45Z", "2026-12-31T23:59:60Z",
+    "2027-01-05T10:00:00.123Z", "2027-01-05T10:00:00.123456Z", "14:00:00.123Z", "2027-01-05T10Z",
+    "20270105T100000Z", "20270105T1000", "20270105T100000.123Z", "20261231T235960Z",
+    "10a.m.", "11p.m.", "10:30a.m.", "10P.M.", "09a.m.", "14h", "10h",
+    "10.30a.m.", "9.45p.m.", "14:30h", "14.30h", "9:30h", "10:30:15a.m.", "14:30:45h",
+    "19990105T100000Z", "1100s", "2080s", "1h27", "05T24:00", "24:00:00.123Z", "31T23:59:60Z",
+    "23:59:60Z", "14:45Z_log",
 ])
 def test_a_date_or_time_word_names_nothing(word: str) -> None:
-    """A date or a time says when, not what, however it is spelled (red_proofs.toml#unknown-term-date-word-is-a-name,
+    """A date or a time says when, not what, however it is spelled (red_proofs.toml#unknown-term-clock-time-minute-after-dot-is-a-name,
+    red_proofs.toml#unknown-term-clock-time-second-is-a-name,
+    red_proofs.toml#unknown-term-date-word-is-a-name,
+    red_proofs.toml#unknown-term-decade-1100s-is-a-name,
+    red_proofs.toml#unknown-term-decade-2080s-is-a-name,
+    red_proofs.toml#unknown-term-dotted-am-pm-is-a-name,
+    red_proofs.toml#unknown-term-hour-and-minute-with-h-need-two-digits,
+    red_proofs.toml#unknown-term-hour-with-h-is-a-name,
+    red_proofs.toml#unknown-term-timestamp-compact-form-is-a-name,
+    red_proofs.toml#unknown-term-timestamp-compact-last-century-is-a-name,
+    red_proofs.toml#unknown-term-timestamp-end-of-day-is-a-name,
+    red_proofs.toml#unknown-term-timestamp-fine-fraction-is-a-name,
+    red_proofs.toml#unknown-term-timestamp-hour-with-z-is-a-name,
     red_proofs.toml#unknown-term-timestamp-is-split-into-names,
-    red_proofs.toml#unknown-term-timestamp-leap-second-is-a-name)."""
+    red_proofs.toml#unknown-term-timestamp-leap-second-is-a-name,
+    red_proofs.toml#unknown-term-timestamp-underscore-does-not-end-it)."""
     assert entity_like_tokens(f"Where is the meeting on {word}?") == []
 
 
@@ -105,10 +124,29 @@ def test_a_date_or_time_word_names_nothing(word: str) -> None:
     "FY27", "2027Q1", "QQ01", "A320", "B2B", "5thGen", "x10am",
     "1H27", "2H26", "3H11", "4090s", "5090s", "1080s", "3080s", "2080S", "7750S", "50S", "80S",
     "16T12", "05T10", "24Z", "50Z", "85Z", "99Z", "99am", "45T99", "99h99",
+    "123Z", "300Z", "10a", "11p", "05T10Z", "14H", "24h", "48h", "1030am",
+    "99990105T100000Z", "20271305T100000Z", "20270139T1000", "20270105T2500", "20270105T1075",
+    "20270105T100075Z", "A20270105T1000", "20270105T1000X",
+    "18270105T1000", "21270105T1000", "20270005T1000", "20270132T1000", "20270105T2400",
+    "20270105T1060", "20270105T100061Z", "20270105T10", "2200s", "24h30", "14h60", "A14h", "14hX",
 ])
 def test_a_name_holding_date_like_letters_is_still_checked(name: str) -> None:
     """The exemption is for the whole word, so an identifier around one stays a name, and so
-    does a word no date or time can be (red_proofs.toml#unknown-term-date-word-takes-in-names)."""
+    does a word no date or time can be. `24h` can be a name or a duration and `1030am` is a rare
+    spelling, so both stay checked (red_proofs.toml#unknown-term-clock-time-is-unbounded,
+    red_proofs.toml#unknown-term-date-word-takes-in-names,
+    red_proofs.toml#unknown-term-decade-2200s-is-skipped,
+    red_proofs.toml#unknown-term-dotted-am-pm-needs-no-dots,
+    red_proofs.toml#unknown-term-hour-and-minute-with-h-are-unbounded,
+    red_proofs.toml#unknown-term-hour-with-h-takes-a-capital,
+    red_proofs.toml#unknown-term-timestamp-begins-inside-a-word,
+    red_proofs.toml#unknown-term-timestamp-compact-date-is-unbounded,
+    red_proofs.toml#unknown-term-timestamp-compact-hour-needs-no-minutes,
+    red_proofs.toml#unknown-term-timestamp-compact-minute-is-unbounded,
+    red_proofs.toml#unknown-term-timestamp-day-is-unbounded,
+    red_proofs.toml#unknown-term-timestamp-ends-inside-a-word,
+    red_proofs.toml#unknown-term-timestamp-hour-24-takes-any-minute,
+    red_proofs.toml#unknown-term-timestamp-hour-is-unbounded)."""
     assert entity_like_tokens(f"What about {name} here?") == [name]
 
 
@@ -121,13 +159,80 @@ def test_a_name_holding_date_like_letters_is_still_checked(name: str) -> None:
     ("14:00:75Z", ["75Z"]),
     ("14:00Zulu", ["00Zulu"]),
     ("QA14:45Z", ["QA14", "45Z"]),
+    ("10:00:75.123Z", ["123Z"]),
+    ("14:00:00.1234567890Z", ["1234567890Z"]),
+    ("13a.m.", ["13a"]),
+    ("10:75a.m.", ["75a"]),
+    ("10a.m", ["10a"]),
+    ("10a.mk", ["10a"]),
+    ("14:30H", ["30H"]),
+    ("1.2.30h", ["30h"]),
+    ("10.75a.m.", ["75a"]),
+    ("14:75h", ["75h"]),
+    ("24:30h", ["30h"]),
+    ("1.2.05a.m.", ["05a"]),
+    ("13:05a.m.", ["05a"]),
+    ("v3.14h", ["14h"]),
+    ("24:05h", ["05h"]),
+    ("14.30.05h", ["05h"]),
+    ("10:30:75a.m.", ["75a"]),
+    ("14:30:75h", ["75h"]),
+    ("11.59.59p.m.", ["59p"]),
+    ("00a.m.", ["00a"]),
+    ("20270105T100000.1234567890Z", ["1234567890Z"]),
+    ("A2027-01-05T10:00", ["A2027", "05T10"]),
+    ("A05T10:00", ["A05T10"]),
+    ("2027-01-05T10:00X", ["00X"]),
+    ("05T10:00X", ["05T10", "00X"]),
+    ("10a.m.X", ["10a"]),
+    ("05T24:30", ["05T24"]),
+    ("24:30Z", ["30Z"]),
+    ("2026-12-31T23:59:61Z", ["61Z"]),
+    ("31T23:59:61Z", ["61Z"]),
+    ("23:59:61Z", ["61Z"]),
+    pytest.param("\u0661\u0662Z", ["\u0661\u0662Z"], id="arabic-utc-hour"),
+    pytest.param("\u0661\u0664h", ["\u0661\u0664h"], id="arabic-h-hour"),
+    pytest.param("2027-\u06601-05T10:00", ["05T10"], id="arabic-hyphen-month"),
+    pytest.param("2027-01-\u06605T10:00", ["\u06605T10"], id="arabic-hyphen-day"),
+    pytest.param("2027-01-05T\u06610:00", ["05T\u06610"], id="arabic-hyphen-hour"),
+    pytest.param("2027-01-05T10:\u06630Z", ["\u06630Z"], id="arabic-hyphen-minute"),
+    pytest.param("2027-01-05T10:00:\u06645Z", ["\u06645Z"], id="arabic-hyphen-second"),
+    pytest.param("\u06605T10:00", ["\u06605T10"], id="arabic-day-day"),
+    pytest.param("05T\u06610:00", ["05T\u06610"], id="arabic-day-hour"),
+    pytest.param("05T10:\u06630Z", ["05T10", "\u06630Z"], id="arabic-day-minute"),
+    pytest.param("05T10:00:\u06645Z", ["\u06645Z"], id="arabic-day-second"),
+    pytest.param("\u06614:45Z", ["45Z"], id="arabic-z-hour"),
+    pytest.param("14:\u06645Z", ["\u06645Z"], id="arabic-z-minute"),
+    pytest.param("14:00:\u06645Z", ["\u06645Z"], id="arabic-z-second"),
+    pytest.param("\u06619990105T1000", ["\u06619990105T1000"], id="arabic-compact-year"),
+    pytest.param("2027\u0660105T1000", ["2027\u0660105T1000"], id="arabic-compact-month"),
+    pytest.param("202701\u06605T1000", ["202701\u06605T1000"], id="arabic-compact-day"),
+    pytest.param("20270105T\u0661000", ["20270105T\u0661000"], id="arabic-compact-hour"),
+    pytest.param("20270105T10\u06630", ["20270105T10\u06630"], id="arabic-compact-minute"),
+    pytest.param("20270105T1000\u06645", ["20270105T1000\u06645"], id="arabic-compact-second"),
+    pytest.param("14:\u06630h", ["\u06630h"], id="arabic-h-minute"),
+    pytest.param("14:30:\u06645h", ["\u06645h"], id="arabic-h-second"),
+    pytest.param("\u06610a.m.", ["\u06610a"], id="arabic-am-pm-hour"),
+    pytest.param("10:\u06630a.m.", ["\u06630a"], id="arabic-am-pm-minute"),
+    pytest.param("10:30:\u06615a.m.", ["\u06615a"], id="arabic-am-pm-second"),
 ])
 def test_only_a_possible_timestamp_is_skipped(text: str, names: list[str]) -> None:
     """A timestamp out of range, or begun or ended inside another word, keeps its pieces checked
-    (red_proofs.toml#unknown-term-date-word-takes-in-names,
+    (red_proofs.toml#unknown-term-clock-time-begins-inside-a-number,
+    red_proofs.toml#unknown-term-clock-time-is-unbounded,
+    red_proofs.toml#unknown-term-date-word-takes-in-names,
+    red_proofs.toml#unknown-term-dotted-am-pm-hour-zero-is-skipped,
+    red_proofs.toml#unknown-term-dotted-am-pm-needs-no-dots,
+    red_proofs.toml#unknown-term-dotted-am-pm-second-after-dot-is-skipped,
+    red_proofs.toml#unknown-term-hour-with-h-takes-a-capital,
+    red_proofs.toml#unknown-term-non-ascii-digits-are-read-as-a-time,
+    red_proofs.toml#unknown-term-timestamp-begins-inside-a-word,
+    red_proofs.toml#unknown-term-timestamp-compact-fraction-is-unbounded,
     red_proofs.toml#unknown-term-timestamp-day-is-unbounded,
     red_proofs.toml#unknown-term-timestamp-ends-inside-a-word,
+    red_proofs.toml#unknown-term-timestamp-fraction-is-unbounded,
     red_proofs.toml#unknown-term-timestamp-hour-24-takes-any-minute,
+    red_proofs.toml#unknown-term-timestamp-hour-is-unbounded,
     red_proofs.toml#unknown-term-timestamp-second-is-unbounded)."""
     assert entity_like_tokens(f"What about {text} here?") == names
 
@@ -143,6 +248,20 @@ def test_an_ordinal_date_the_memory_spells_otherwise_keeps_its_answer(
     assert result.diagnostics.unknown_term_check == "checked"
     assert result.diagnostics.unknown_terms == ()
     assert result.hits[0].verdict == "ok", "the date word refused an answerable question"
+    assert result.abstained is False
+
+
+def test_a_timestamp_with_milliseconds_keeps_the_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A question's millisecond timestamp does not refuse a memory that never spells it
+    (red_proofs.toml#unknown-term-timestamp-fine-fraction-is-a-name)."""
+    monkeypatch.delenv("RECALL_UNKNOWN_TERM_GATE", raising=False)
+    store = _store(tmp_path)
+    result = dev_search(store, HashingEmbedder(dim=DIM), f"{REAL} at 2027-01-05T10:00:00.123Z", k=2)
+    assert result.diagnostics.unknown_term_check == "checked"
+    assert result.diagnostics.unknown_terms == ()
+    assert result.hits[0].verdict == "ok", "the timestamp refused an answerable question"
     assert result.abstained is False
 
 
