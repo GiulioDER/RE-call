@@ -3412,6 +3412,21 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "compiled-graph-key-over-plain-http"
+label = "the compile provider accepts a plain http server that would receive its key or its sources"
+target = "recall/compiled_graph/provider.py"
+symbol = "ProviderConfig.from_env"
+find = "            check_key_transport(f\"{ENV_PREFIX}_BASE_URL\", base_url, api_key=api_key)"
+replace = "            pass"
+tests = [
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[another-machine]",
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[local-network-with-a-key]",
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[another-machine-without-a-key]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
 id = "compiled-graph-off-loaded-at-server-import"
 label = "the expansion entry imports the mentions module at its top"
 target = "recall/compiled_graph/admission.py"
@@ -3450,6 +3465,30 @@ find = "from recall.compiled_graph.config import"
 replace = "from recall.compiled_graph.service import"
 tests = ["tests/test_compiled_graph_import_weight.py::test_validating_settings_loads_no_artifact_code"]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-plain-http-uses-the-proxy"
+label = "a compile request over plain http or to this machine goes through the proxy of the environment"
+target = "recall/compiled_graph/provider.py"
+symbol = "urllib_transport"
+find = "opener = DIRECT_OPENER if client_is_direct(SimpleNamespace(base_url=url)) else _OPENER"
+replace = "opener = _OPENER"
+tests = [
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[this-machine]",
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[local-network]",
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[this-machine-https]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "compiled-graph-remote-redirect-carries-the-key"
+label = "the opener for a remote https compile provider follows a redirect with the key"
+target = "recall/compiled_graph/provider.py"
+symbol = "_OPENER"
+find = "_OPENER = request.build_opener(_RefuseRedirect)"
+replace = "_OPENER = request.build_opener()"
+tests = ["tests/test_compiled_graph_provider.py::test_redirect_never_carries_the_key[environment-proxy]"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "config-report-argument-value-reads-a-leading-delimiter"
@@ -10401,9 +10440,9 @@ recorded = "2026-12-19"
 id = "fact-supersession-enters-an-unindexed-target"
 label = "entering a successor indexes a superseded fact no assertion carries"
 target = "recall/fact_projection.py"
-symbol = "fact_supersession"
-find = "            for fact_id in target_positions[claim]:\n                if fact_id in indexes:\n                    indexes[fact_id].enter(claim)\n"
-replace = "            for fact_id in target_positions[claim]:\n                indexes[fact_id].enter(claim)\n"
+symbol = "_SuccessorClaims.enter"
+find = "            for fact_id in self.targets[claim]:\n                if fact_id in self.indexes:\n                    self.indexes[fact_id].enter(claim)\n"
+replace = "            for fact_id in self.targets[claim]:\n                self.indexes[fact_id].enter(claim)\n"
 tests = ["tests/test_fact_supersession_unknown_targets.py::test_a_repeated_and_an_unknown_target_leave_the_known_one_hidden"]
 recorded = "2026-12-10"
 
@@ -10416,6 +10455,16 @@ find = "            and any(values_equal(event.fact.object, value) for value in 
 replace = "            and any(event.fact.object is value for value in linked)\n"
 tests = ["tests/test_fact_value_spellings.py::test_superseding_one_spelling_supersedes_both[lite]"]
 recorded = "2026-12-19"
+
+[[proof]]
+id = "fact-supersession-materializes-ordering-roots"
+label = "the supersession walk receives roots in a second list"
+target = "recall/fact_projection.py"
+symbol = "_SuccessorClaims.roots"
+find = "        roots.sort(key=lambda item: item[:3])\n        return (root for _, _, _, root in roots)\n"
+replace = "        return [root for *_order, root in sorted(roots, key=lambda item: item[:3])]\n"
+tests = ["tests/test_fact_supersession_legacy_scaling.py::test_supersession_streams_roots_in_claim_order"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "fact-tools-bind-request-settings-before-worker"
@@ -10450,6 +10499,16 @@ tests = [
     "tests/test_fact_events_hunt_cca.py::test_env004_the_replay_and_the_redactor_read_one_set_of_value_holding_event_types",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-copies-kept-episodes"
+label = "withdrawal copies the kept episode set when a question requires walking"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "    if asked:\n        _walked_statements(history, asked, kept)\n    return kept\n"
+replace = "    if asked:\n        walked = set()\n        _walked_statements(history, asked, walked)\n        return kept | walked\n    return kept\n"
+tests = ["tests/test_fact_retraction_episodes_cca.py::test_withdrawal_keeps_settled_and_walked_episodes_in_one_set"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "fact-withdrawal-count-kept-by-a-replaced-statement"
@@ -10544,7 +10603,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-episode-asks-about-an-erased-value"
 label = "a statement whose value was erased is asked about, though it has no window"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_StatementHistory.settled"
 find = "                return None if event.fact else False\n"
 replace = "                return None\n"
 tests = [
@@ -10557,7 +10616,7 @@ recorded = "2026-12-17"
 id = "fact-withdrawal-episode-ignores-a-withdrawal"
 label = "an episode is judged without the withdrawal of what replaced it"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "        elif ended.get(named, at) >= at:\n"
 replace = "        else:\n"
 tests = [
@@ -10569,7 +10628,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-episode-keeps-a-withdrawn-successor"
 label = "a withdrawn successor still ends an episode"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "            live[source].discard(named)\n"
 replace = "            pass\n"
 tests = [
@@ -10582,7 +10641,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-episode-outlives-what-replaced-it"
 label = "an episode outlives a replacement made through a withdrawn memo"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "            if rank[first] and trees[fact_id].over(since, len(successors[fact_id])) != (held[fact_id],):\n"
 replace = "            if True:\n"
 tests = [
@@ -10632,7 +10691,7 @@ recorded = "2026-12-17"
 id = "fact-withdrawal-merges-windows-that-never-meet"
 label = "windows that never meet a fact's own are merged to answer for it"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_hiding_successors"
 find = "            if clipped[0] < clipped[1]:\n"
 replace = "            if True:\n"
 tests = [
@@ -10641,10 +10700,30 @@ tests = [
 recorded = "2026-12-17"
 
 [[proof]]
+id = "fact-withdrawal-rescans-each-episode-question"
+label = "the withdrawal walk reads each episode question twice while preparing it"
+target = "recall/fact_projection.py"
+symbol = "_walked_statements"
+find = "    for group in asked.values():\n        for first, (fact_id, _place) in group:\n            successors.setdefault(fact_id, [])\n            if (fact := events[first].fact) is not None:\n                held[fact_id] = _span(fact_window(fact))\n"
+replace = "    questions = [question for group in asked.values() for question in group]\n    for first, (fact_id, _place) in questions:\n        if (fact := events[first].fact) is not None:\n            held[fact_id] = _span(fact_window(fact))\n    for _first, (fact_id, _place) in questions:\n        successors.setdefault(fact_id, [])\n"
+tests = ["tests/test_fact_retraction_episodes_cca.py::test_withdrawal_prepares_each_episode_question_once"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "fact-withdrawal-rescans-successor-buckets-to-sort"
+label = "the withdrawal walk sorts successor buckets in a separate pass before building their trees"
+target = "recall/fact_projection.py"
+symbol = "_walked_statements"
+find = "    for fact_id, found in successors.items():\n        found.sort()\n"
+replace = "    for found in successors.values():\n        found.sort()\n    for fact_id, found in successors.items():\n"
+tests = ["tests/test_fact_retraction_episodes_cca.py::test_withdrawal_sorts_each_bucket_when_building_its_window_tree"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "fact-withdrawal-retired-episode-counts-as-support"
 label = "a statement another value replaced keeps the fact's later withdrawn statement"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_StatementHistory.settled"
 find = "            return False\n        return None if hidden else True\n"
 replace = "            return True\n        return None if hidden else True\n"
 tests = [
@@ -10659,7 +10738,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-stamped-early-counts-as-a-successor"
 label = "a withdrawal stamped before its assertion counts as a live successor"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "        if withdrawal:\n            live[source].discard(named)\n        elif ended.get(named, at) >= at:\n            live[source].add(named)\n"
 replace = "        live[source] ^= {named}\n"
 tests = [
@@ -10691,9 +10770,9 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-walks-every-successor"
 label = "every statement asked about takes the walk over all its successors"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
-find = "        answers = [settled(fact_id, first, last) for first, last in pairs]\n        if True in answers:\n            kept.add((fact_id, place))\n            continue\n        for (first, last), answer in zip(pairs, answers, strict=True):\n            if answer is None:\n                asked.setdefault(last, []).append((first, (fact_id, place)))\n                successors[fact_id] = []\n"
-replace = "        successors[fact_id] = []\n        for first, last in pairs:\n            asked.setdefault(last, []).append((first, (fact_id, place)))\n"
+symbol = "_settled_statements"
+find = "        answers = [history.settled(fact_id, first, last) for first, last in pairs]\n        if True in answers:\n            kept.add((fact_id, place))\n            continue\n        for (first, last), answer in zip(pairs, answers, strict=True):\n            if answer is None:\n                asked.setdefault(last, []).append((first, (fact_id, place)))\n"
+replace = "        for first, last in pairs:\n            asked.setdefault(last, []).append((first, (fact_id, place)))\n"
 tests = [
     "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[each-again-later]",
 ]
@@ -14755,6 +14834,36 @@ find = "if all(values_equal(*pair) for pair in combinations(values, 2)) else"
 replace = "if all(left == right for left, right in combinations(values, 2)) else"
 tests = ["tests/test_fact_value_spellings.py::test_the_receipt_of_a_key_written_both_ways_is_current[same]"]
 recorded = "2026-12-19"
+
+[[proof]]
+id = "key-transport-unparsable-url-is-not-chained"
+label = "the refusal of a base URL that does not parse keeps the parser's own error, which repeats part of the URL, in its traceback"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "        raise ValueError(f\"{name} must be an absolute http(s) URL\") from None"
+replace = "        raise ValueError(f\"{name} must be an absolute http(s) URL\")"
+tests = [
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_EXTRACTION]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_ARBITER]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_COMPILED_GRAPH]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "key-transport-unparsable-url-is-not-quoted"
+label = "the refusal of a base URL that does not parse repeats part of the URL instead of naming the variable"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "        raise ValueError(f\"{name} must be an absolute http(s) URL\") from None"
+replace = "        raise"
+tests = [
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_EXTRACTION]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_ARBITER]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_COMPILED_GRAPH]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "keyless-http-reaches-every-private-range"
@@ -33102,6 +33211,39 @@ tests = [
     "tests/test_trusted_search_stages.py::test_a_stemmer_drift_is_a_lineage_mismatch",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "truth-extraction-key-over-plain-http"
+label = "the extraction engine and the arbiter accept a plain http server that would receive their key or the memos"
+target = "recall/truth_extraction/_openai_engine.py"
+symbol = "_client_from_env"
+find = "    check_key_transport(f\"{prefix}_BASE_URL\", base_url, api_key=key)"
+replace = "    pass"
+tests = [
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[local-network-with-a-key-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[local-network-with-a-key-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-without-a-key-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-without-a-key-arbiter]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "truth-extraction-plain-http-uses-the-proxy"
+label = "a plain http request of the extraction engine or the arbiter goes through the proxy of the environment"
+target = "recall/truth_extraction/_openai_engine.py"
+symbol = "_client_from_env"
+find = "http_client=_direct_http_client(openai, base_url)"
+replace = "http_client=None"
+tests = [
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[this-machine-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[this-machine-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[local-network-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[local-network-arbiter]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "truth-extraction-shared-supersession-cue-vocabulary"
