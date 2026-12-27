@@ -123,8 +123,9 @@ def carry_supersession_state(conn: Any, tenant: str, outgoing: str, incoming: st
     )
     changed = _carry_declarations(conn, tenant, incoming, standing)
 
-    declaring = {source for source, _metadata in served_rows}
-    dropped = declaring - _live(conn, tenant, incoming, declaring)
+    # A note removed once and live again may declare nothing now, so `served_rows` can lack it.
+    present = {*(source for source, _metadata in served_rows), *(removed - gone)}
+    dropped = present - _live(conn, tenant, incoming, present)
     recorded = _carry_records(conn, tenant, outgoing, incoming, served_records, sorted(dropped))
 
     pruned = [row for row in served_pruned if row[0] in gone]

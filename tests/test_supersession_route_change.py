@@ -216,6 +216,30 @@ def test_a_note_the_new_corpus_dropped_keeps_retired_what_it_retired(tenant: Ten
     assert _state(tenant.shadow) == IN_EFFECT
 
 
+@pytest.mark.parametrize("command", ["cutover", "set-route"])
+def test_a_dropped_note_indexed_again_without_its_line_retires_nothing(tenant: Tenant, command: str) -> None:
+    """Its earlier forget left a record, which the served generation no longer applied.
+
+    red_proofs.toml#supersession-carry-revives-the-record-of-a-returned-note
+    """
+    tenant.index(tenant.active, "cli_index")
+    tenant.active.delete_sources([str(tenant.new)], erase=True)
+    assert _state(tenant.active) == IN_EFFECT
+    tenant.index_undeclared(tenant.active)
+    tenant.new.unlink()
+    tenant.index(tenant.shadow, "cli_index")
+    assert (_state(tenant.active), _state(tenant.shadow)) == (NEITHER, NEITHER)
+
+    if command == "cutover":
+        tenant.cut_over(divergent=True)
+    else:
+        tenant.control.set_generation_state(tenant.enterprise.shadow_id, "ready")
+        tenant.route_to_active()
+        tenant.control.set_route(tenant.enterprise.tenant, tenant.enterprise.shadow_id, tenant.enterprise.active_id)
+
+    assert _state(tenant.shadow) == NEITHER
+
+
 def test_a_held_note_the_new_corpus_dropped_is_still_held_when_it_returns(tenant: Tenant) -> None:
     """red_proofs.toml#supersession-carry-drops-pruned-holds"""
     tenant.index(tenant.active, "recall_index")

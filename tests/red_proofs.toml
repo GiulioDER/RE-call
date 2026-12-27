@@ -29373,6 +29373,19 @@ tests = ["tests/test_supersession_route_change.py::test_a_note_only_the_new_corp
 recorded = "2026-12-26"
 
 [[proof]]
+id = "supersession-carry-revives-the-record-of-a-returned-note"
+label = "the carry copies the old removal record of a dropped note that was live again without its line"
+target = "recall/supersession_carry.py"
+symbol = "carry_supersession_state"
+find = "in served_rows), *(removed - gone)}"
+replace = "in served_rows)}"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_dropped_note_indexed_again_without_its_line_retires_nothing[cutover]",
+    "tests/test_supersession_route_change.py::test_a_dropped_note_indexed_again_without_its_line_retires_nothing[set-route]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "supersession-carry-skips-a-note-that-declares-nothing"
 label = "the carry skips a carried approval when the served note declares nothing"
 target = "recall/supersession_carry.py"
