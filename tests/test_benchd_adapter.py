@@ -179,3 +179,50 @@ def test_document_building_is_deterministic():
     turns = _turns(has_answer=False)
     assert adapter._docs_by_session(turns) == adapter._docs_by_session(list(turns))
     assert adapter._docs_by_turn(turns) == adapter._docs_by_turn(list(turns))
+
+
+class _FakeStore:
+    def __init__(self, opened: list[str]) -> None:
+        self._opened = opened
+
+    def __enter__(self) -> _FakeStore:
+        self._opened.append("store")
+        return self
+
+    def ensure_schema(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+def _adapter_with_voyage(monkeypatch) -> tuple[RecallAdapter, list[str]]:
+    """An adapter with a source policy set, and the list of what its setup() opens, all of it fake."""
+    import recall.embeddings
+    import recall.store
+
+    opened: list[str] = []
+
+    def load(kind: str):
+        opened.append(kind)
+        return SimpleNamespace(dim=8)
+
+    monkeypatch.setattr(recall.embeddings, "resolve_embedder", lambda _name: load("embedder"))
+    monkeypatch.setattr(recall.store, "PgVectorStore", lambda *_args, **_kwargs: _FakeStore(opened))
+    monkeypatch.setenv("VOYAGE_API_KEY", "not-a-key")
+    monkeypatch.setenv("RECALL_SOURCE_POLICY_FILE", "policy.json")
+    monkeypatch.setenv("RECALL_BENCHD_RERANKER", "voyage")
+    monkeypatch.setenv("RECALL_BENCHD_SPARSE", "lexical")
+    monkeypatch.delenv("RECALL_BENCHD_SYNTH", raising=False)
+    return RecallAdapter({"dsn": "postgresql://unused"}), opened
+
+
+def test_setup_refuses_a_reranker_the_source_policy_would_withhold(monkeypatch):
+    """red_proofs.toml#benchd-setup-skips-the-withheld-check"""
+    adapter, opened = _adapter_with_voyage(monkeypatch)
+    try:
+        with pytest.raises(ValueError, match="with a re-ranker that runs on this host"):
+            adapter.setup()
+    finally:
+        adapter.teardown()
+    assert opened == []

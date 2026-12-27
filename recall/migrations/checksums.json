@@ -45,5 +45,6 @@
   "0044_tenant_erase_covers_tenant.sql": "11d95c61cb8155ef4466b8f3f779282f574996579f5879e8239de3d67d0fade8",
   "0045_redaction_marker_is_json_true.sql": "2c2efffb352242711f827d10a01859271d932e361507526baf07bc7fb78d3873",
   "0046_tenant_erase_covers_observations.sql": "aedc2193bfae4477b86bc1de95a2c615d0adbdddfee45af1549e95c17a0303a3",
-  "0047_fact_receipt_value_matching.sql": "2b3feb024495c24cbcff207ef5444ab71079eb493c363491142bdf075e80b63c"
+  "0047_fact_receipt_value_matching.sql": "2b3feb024495c24cbcff207ef5444ab71079eb493c363491142bdf075e80b63c",
+  "0048_pruned_supersession_holds.sql": "c17581716d13b0c0e323d193e3d6f35332a7ac67f5cfa5a56126b37f765aaac1"
 }
