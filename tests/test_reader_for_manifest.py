@@ -17,6 +17,8 @@ from __future__ import annotations
 import hashlib
 import io
 import pathlib
+import traceback
+import zipfile
 
 import pytest
 
@@ -175,3 +177,32 @@ def test_an_unexpected_extraction_error_is_named_by_type_only(
         reader.fetch(entry)
 
     assert str(refused.value) == f"could not extract {entry.uri}: KeyError"
+
+
+def test_an_epub_parser_diagnostic_is_kept_out_of_the_s3_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An S3 refusal gives the parser error type without its diagnostic.
+
+    red_proofs.toml#manifest-epub-refusal-quotes-parser
+    """
+    diagnostic = "synthetic parser diagnostic"
+
+    def broken_archive(*_args: object, **_kwargs: object) -> None:
+        raise zipfile.BadZipFile(diagnostic)
+
+    body = b"fixture"
+    entry = ManifestObjectV1(
+        "s3://b/book.epub", "v1", "application/epub+zip", len(body), hashlib.sha256(body).hexdigest(),
+    )
+    reader = reader_for_manifest(
+        _manifest(entry),
+        s3_factory=lambda: S3ObjectReader(_S3Client(body), S3Allowlist.parse("b/")),
+    )
+    monkeypatch.setattr("recall.extraction.zipfile.ZipFile", broken_archive)
+
+    with pytest.raises(DocumentExtractionError) as refused:
+        reader.fetch(entry)
+
+    assert str(refused.value) == "could not extract s3://b/book.epub: could not extract EPUB: BadZipFile"
+    assert diagnostic not in "".join(traceback.format_exception(refused.value))

@@ -16765,6 +16765,16 @@ expect = "did-not-raise"
 recorded = "2026-12-12"
 
 [[proof]]
+id = "manifest-epub-refusal-quotes-parser"
+label = "the S3 EPUB refusal includes the parser diagnostic"
+target = "recall/extraction.py"
+symbol = "_extract_epub"
+find = '{type(exc).__name__}") from None'
+replace = '{exc}") from exc'
+tests = ["tests/test_reader_for_manifest.py::test_an_epub_parser_diagnostic_is_kept_out_of_the_s3_refusal"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "manifest-extraction-error-quotes-parser"
 label = "an unexpected extraction error reports the parser's own text"
 target = "recall/manifest_readers.py"
