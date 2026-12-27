@@ -5921,6 +5921,18 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "erasure-trace-list-names-a-gone-writer"
+label = "the list of file writers names a function of a listed module that writes no file"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_FILE_WRITERS"
+find = "    \"recall/state_dir.py::write_ignore\": (1, \"a .gitignore\"),\n"
+replace = "    \"recall/state_dir.py::write_ignore\": (1, \"a .gitignore\"),\n    \"recall/state_dir.py::make_dir\": (1, \"a .gitignore\"),\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_the_store_lists_name_only_what_exists",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "erasure-trace-patch-undone"
 label = "the definition site is patched before the CLI copy is first imported"
 target = "tests/test_erasure_leaves_no_trace.py"
@@ -5967,6 +5979,18 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "erasure-trace-second-write-in-a-listed-function"
+label = "a function that the erasure test lists starts writing a second file"
+target = "recall/lite/refresh.py"
+symbol = "_write_state"
+find = "            atomic_write_bytes(state_path(db), data)\n"
+replace = "            atomic_write_bytes(state_path(db), data)\n            db.with_name(\"refresh.bin\").write_bytes(data)\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "erasure-trace-table-unlisted"
 label = "the lite schema gains a table that the erasure test neither fills nor lists"
 target = "recall/lite/store_schema.py"
@@ -6002,6 +6026,18 @@ find = "\"DELETE FROM micro_views WHERE digest = ?\""
 replace = "\"DELETE FROM micro_views WHERE 0 AND digest = ?\""
 tests = [
     "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-writer-in-a-listed-module"
+label = "a new function of a module that the erasure test already lists starts writing a file"
+target = "recall/lite/refresh.py"
+symbol = "_write_state"
+find = "def _write_state(db: Path, document: dict[str, Any]) -> None:\n"
+replace = "def _write_copy(db: Path, data: bytes) -> None:\n    db.with_name(\"refresh.bin\").write_bytes(data)\n\n\ndef _write_state(db: Path, document: dict[str, Any]) -> None:\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
 ]
 recorded = "2026-12-27"
 

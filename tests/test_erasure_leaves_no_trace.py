@@ -10,9 +10,10 @@ the embedding cache, a trusted search that mints cards, a fact application).
 A scan sees only what those paths built, and a vector holds no readable text. So two more things are
 checked: with every memo forgotten, each table holds no row and each vector file no vector, unless
 `_KEEPS_ROWS` says why; and `test_every_store_the_write_path_can_create_is_covered` reads the source
-for every table the write path can create and every module of it that writes a file by a call
-`_writes_a_file` knows, and fails on one that is neither built here nor listed with its reason in
-`_NOT_BUILT_TABLES` or `_FILE_WRITERS`.
+for every table the write path can create and every function of it that writes a file by a call
+`_writes_a_file` knows. It fails on a table neither built here nor listed with its reason in
+`_NOT_BUILT_TABLES`, and on a function whose number of such calls is not the one in `_FILE_WRITERS`.
+It counts calls; it does not read what each one writes.
 
 Why this shape: CCA's `race` and `data-integrity` classes hold 22 confirmed P1/P2 RE-call findings
 (2026-11-04) where forget left memo text behind (calibration evidence, freed pages, outbox replay,
@@ -45,6 +46,8 @@ import json
 import re
 import sqlite3
 import sys
+from collections import Counter
+from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
 
@@ -117,26 +120,82 @@ _NOT_BUILT_TABLES = {
     "extraction_entries": "written by an extraction run given a cache path, never by a write to the store",
 }
 
-#: Modules the write path reaches that write files themselves: a glob under the store's directory
-#: that must match before the forget, or why the module leaves nothing of a memo in the store.
-_FILE_WRITERS = {
-    "recall/atomic_artifact.py": "glob:atomic/store-*/lite-*/matrix.npy",
-    "recall/compiled_graph/artifact.py": "glob:compiled/tenant-*/cg-*/vectors.npy",
-    "recall/compiled_graph/service.py": "glob:compiled/tenant-*/compile-cache.sqlite",
-    "recall/compiled_graph/cache.py": "glob:compiled/tenant-*/compile-cache.sqlite",
-    "recall/lite/writer_lock.py": "glob:memory.db.lanes/write.seq",
-    "recall/state_dir.py": "a .gitignore",
-    "recall/atomic_write.py": "the helper the other writers call",
-    "recall/atomic_view_store.py": "the lock file its erasures take turns on, which holds no bytes",
-    "recall/calibration_v2_bundle.py": "an export to a path the caller names, outside the store",
-    "recall/application/memo_edit.py": "rewrites the memo file, which forget keeps",
-    "recall/rewrite.py": "rewrites the memo file, which forget keeps",
-    "recall/calibration.py": "thresholds and counts, never memo text",
-    "recall/extraction.py": "a temporary directory removed when the conversion ends",
-    "recall/generation_rescue_store.py": "PostgreSQL only",
-    "recall/lite/memo_requests.py": "tests/test_memo_journal_forget_paths.py",
-    "recall/lite/refresh.py": "names, sizes and times of the memo files",
-    "recall/records_files.py": "the auditor brief hook's cache of the memo files, which forget keeps",
+#: Functions the write path reaches that write files themselves, as `module::dotted name`: how many
+#: calls in each write a file, and a glob under the store's directory that must match before the
+#: forget, or what the function writes, when this test does not require its file to exist.
+_FILE_WRITERS: dict[str, tuple[int, str]] = {
+    "recall/atomic_artifact.py::write_atomic_rescue_artifact": (
+        2, "glob:atomic/store-*/lite-*/matrix.npy",
+    ),
+    "recall/atomic_artifact.py::_write_durable": (1, "glob:atomic/store-*/lite-*/views.json"),
+    "recall/compiled_graph/artifact.py::write_artifact": (
+        4, "glob:compiled/tenant-*/cg-*/vectors.npy",
+    ),
+    "recall/compiled_graph/service.py::ensure_compiled_graph": (
+        1, "the backoff file, which names the kind of stop that ended a build",
+    ),
+    "recall/compiled_graph/service.py::_erase_folder": (1, "the erasure epoch, a random id"),
+    "recall/compiled_graph/cache.py::CompileCache.__init__": (
+        1, "glob:compiled/tenant-*/compile-cache.sqlite",
+    ),
+    "recall/lite/writer_lock.py::_open": (
+        1, "the lanes' empty lock files, and tickets of ids, process, purpose and time",
+    ),
+    "recall/lite/writer_lock.py::_ticket_alive": (1, "no bytes: it tests a ticket's lock"),
+    "recall/lite/writer_lock.py::_next_seq": (1, "glob:memory.db.lanes/write.seq"),
+    "recall/lite/writer_lock.py::_acquire": (1, "the holder's ids, process, purpose and times"),
+    "recall/state_dir.py::write_ignore": (1, "a .gitignore"),
+    "recall/atomic_write.py::atomic_publish_bytes": (2, "the helper the other writers call"),
+    "recall/atomic_write.py::_open_output_lock": (
+        1, "an empty lock file that stays beside the target",
+    ),
+    "recall/atomic_write.py::_manifest_output_lock": (
+        1, "the same empty lock file, opened by _open_output_lock",
+    ),
+    "recall/atomic_write.py::_preserve_output_metadata": (
+        1, "no bytes: it opens the target to read its owner, mode and attributes",
+    ),
+    "recall/atomic_write.py::_staged_bytes": (2, "the helper the other writers call"),
+    "recall/atomic_view_store.py::AtomicViewStore.erase_digests": (
+        1, "the lock file its erasures take turns on, which holds no bytes",
+    ),
+    "recall/calibration_v2_bundle.py::write_calibration_bundle": (
+        1, "an export to a path the caller names",
+    ),
+    "recall/application/memo_edit.py::EditLedger.replace": (
+        2, "rewrites the memo file, which forget keeps",
+    ),
+    "recall/rewrite.py::apply_rewrite": (1, "rewrites the memo file, which forget keeps"),
+    "recall/calibration.py::_write_payload": (1, "thresholds and counts, never memo text"),
+    "recall/extraction.py::_bounded_office_package": (
+        2, "a temporary file removed when the package is closed",
+    ),
+    "recall/extraction.py::_libreoffice_profile": (
+        1, "a LibreOffice profile in the system temporary directory, kept for reuse and removed "
+        "when the process exits",
+    ),
+    "recall/extraction.py::_extract_with_libreoffice": (
+        2, "a temporary directory removed when the conversion ends",
+    ),
+    "recall/generation_rescue_store.py::build_lock": (1, "PostgreSQL only"),
+    "recall/generation_rescue_store.py::set_build_backoff": (1, "PostgreSQL only"),
+    "recall/lite/memo_requests.py::_save": (1, "tests/test_memo_journal_forget_paths.py"),
+    "recall/lite/memo_requests.py::_create_exclusive": (
+        2, "the memo file itself, which `recall forget` keeps",
+    ),
+    "recall/lite/memo_requests.py::_create": (
+        2, "a staged copy published as the memo file, which `recall forget` keeps",
+    ),
+    "recall/lite/refresh.py::_write_state": (
+        1, "the refresh's state file: a digest of the memo files' names, sizes and times, the "
+        "folder paths and the last run's report",
+    ),
+    "recall/records_files.py::_append_cache_delta": (
+        1, "the auditor brief hook's cache of the memo files, which forget keeps",
+    ),
+    "recall/records_files.py::_write_cache_file": (
+        2, "the auditor brief hook's cache of the memo files, which forget keeps",
+    ),
 }
 
 
@@ -233,14 +292,23 @@ def _writes_a_file(call: ast.Call) -> bool:
     return name in {"open", "fdopen"} and _opens_to_write(call, called)
 
 
+def _write_calls(node: ast.AST, scope: str = "") -> Iterator[str]:
+    """The dotted name of the definition around each call under `node` that writes a file."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.Call) and _writes_a_file(child):
+            yield scope or "<module>"
+        defines = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        yield from _write_calls(child, f"{scope}.{child.name}".lstrip(".") if defines else scope)
+
+
 @functools.cache
-def _what_the_write_path_can_create() -> tuple[dict[str, str], set[str]]:
-    """Every table declared, with the file declaring it, and every file that writes files, among the
-    modules reachable by import from `_WRITE_PATH`."""
+def _what_the_write_path_can_create() -> tuple[dict[str, str], Counter[str]]:
+    """Every table declared, with the file declaring it, and how many calls write a file in each
+    function that has one, among the modules reachable by import from `_WRITE_PATH`."""
     first_party, queue = _first_party(), list(_WRITE_PATH)
     seen: set[str] = set()
     tables: dict[str, str] = {}
-    writers: set[str] = set()
+    writers: Counter[str] = Counter()
     while queue:
         rel = queue.pop()
         if rel in seen:
@@ -255,8 +323,7 @@ def _what_the_write_path_can_create() -> tuple[dict[str, str], set[str]]:
             if name.startswith("{"):
                 name = getattr(importlib.import_module(module), name[1:-1])
             tables[name] = rel
-        if any(isinstance(node, ast.Call) and _writes_a_file(node) for node in ast.walk(tree)):
-            writers.add(rel)
+        writers.update(f"{rel}::{name}" for name in _write_calls(tree))
     return tables, writers
 
 
@@ -355,14 +422,16 @@ def test_a_forgotten_memo_leaves_no_byte_of_its_text(tmp_path: Path, monkeypatch
 
 
 def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A table or file writer added to the write path is built by `_derive_everything`, or listed
-    with the reason it needs no scan.
+    """A table, or a call that writes a file, added to the write path is built by
+    `_derive_everything`, or listed with the reason it needs no scan.
 
     Failure mode: three stores were added after the scan above was written, and it passed over each
     one because nothing told it that they existed. red_proofs.toml#erasure-trace-table-unlisted,
     red_proofs.toml#erasure-trace-file-writer-unlisted,
     red_proofs.toml#erasure-trace-append-writer-unlisted,
-    red_proofs.toml#erasure-trace-publish-writer-unlisted
+    red_proofs.toml#erasure-trace-publish-writer-unlisted,
+    red_proofs.toml#erasure-trace-writer-in-a-listed-module,
+    red_proofs.toml#erasure-trace-second-write-in-a-listed-function
     """
     _, store_path, _ = _derive_everything(tmp_path, monkeypatch)
     rows = _table_rows(store_path.parent)
@@ -370,11 +439,22 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
 
     uncovered = {name: rel for name, rel in tables.items() if not rows.get(name) and name not in _NOT_BUILT_TABLES}
     assert uncovered == {}, "fill each table in _derive_everything, or say in _NOT_BUILT_TABLES why it needs no scan"
-    assert writers - set(_FILE_WRITERS) == set(), (
-        "build each module's file in _derive_everything, or say in _FILE_WRITERS why it needs no scan"
+    listed = {where: calls for where, (calls, _) in _FILE_WRITERS.items()}
+    changed = {
+        where: f"{calls} calls, {listed.get(where, 0)} listed"
+        for where, calls in writers.items()
+        if calls != listed.get(where, 0)
+    }
+    assert changed == {}, (
+        "build each function's file in _derive_everything, or say in _FILE_WRITERS why it needs no "
+        "scan"
     )
-    globs = {rel: how.removeprefix("glob:") for rel, how in _FILE_WRITERS.items() if how.startswith("glob:")}
-    absent = [rel for rel, pattern in globs.items() if not list(store_path.parent.glob(pattern))]
+    globs = {
+        where: how.removeprefix("glob:")
+        for where, (_, how) in _FILE_WRITERS.items()
+        if how.startswith("glob:")
+    }
+    absent = [key for key, pattern in globs.items() if not list(store_path.parent.glob(pattern))]
     assert absent == [], "listed as built, but _derive_everything wrote no such file"
 
 
@@ -452,12 +532,14 @@ def test_a_call_that_writes_no_file_is_not_reported(source: str) -> None:
 
 
 def test_the_store_lists_name_only_what_exists() -> None:
-    """An entry whose table, module or cited test is gone is removed rather than kept as cover.
-    red_proofs.toml#erasure-trace-list-names-a-gone-table"""
+    """An entry whose table, function or cited test is gone is removed rather than kept as cover.
+    red_proofs.toml#erasure-trace-list-names-a-gone-table,
+    red_proofs.toml#erasure-trace-list-names-a-gone-writer"""
     tables, writers = _what_the_write_path_can_create()
     assert (set(_NOT_BUILT_TABLES) | set(_KEEPS_ROWS)) - set(tables) == set()
-    assert set(_FILE_WRITERS) - writers == set()
-    cited = [how for how in (*_NOT_BUILT_TABLES.values(), *_FILE_WRITERS.values()) if how.startswith("tests/")]
+    assert set(_FILE_WRITERS) - set(writers) == set()
+    reasons = [*_NOT_BUILT_TABLES.values(), *(how for _, how in _FILE_WRITERS.values())]
+    cited = [how for how in reasons if how.startswith("tests/")]
     assert [name for name in cited if not (ROOT / name).is_file()] == []
 
 
