@@ -11,11 +11,13 @@ installer), so each one reaches the pre-fix code.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from recall import atomic_write
 from recall.codex import _hook_entries, install_codex_integration
 
 
@@ -75,6 +77,34 @@ def test_env001_a_codex_reinstall_keeps_the_operators_general_knowledge_switch(
     config_path.write_text(json.dumps({"general_knowledge": {"enabled": False}}), encoding="utf-8")
     config = _install(tmp_path, monkeypatch, project)
     assert config.get("general_knowledge") == {"enabled": False}, config
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_a_codex_reinstall_stages_the_hook_config_with_owner_only_permissions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reinstall over a hook config with mode 0644 stages the new one with mode 0600.
+
+    Red proof: `red_proofs.toml#codex-hook-config-staged-owner-only`.
+    """
+    project = tmp_path / "project"
+    project.mkdir()
+    config_path = tmp_path / "codex" / "re-call" / "recall-hook.json"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("{}", encoding="utf-8")
+    config_path.chmod(0o644)
+    replace = os.replace
+    staged_modes: list[int] = []
+
+    def record(source: Any, target: Any) -> None:
+        if Path(target).name == "recall-hook.json":
+            staged_modes.append(os.stat(source).st_mode & 0o777)
+        replace(source, target)
+
+    monkeypatch.setattr(atomic_write.os, "replace", record)
+    _install(tmp_path, monkeypatch, project)
+
+    assert staged_modes == [0o600]
 
 
 def test_deploy004_the_codex_hook_command_isolates_the_session_directory() -> None:

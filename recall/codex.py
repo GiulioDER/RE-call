@@ -173,12 +173,9 @@ def _write_hook_config(
         memory_root=memory_root,
         server_env=server_env,
     )
-    atomic_write_bytes(destination, (json.dumps(document, indent=2) + "\n").encode("utf-8"))
-    try:
-        destination.chmod(0o600)
-    except OSError:
-        # As in the Claude Code installer: Windows ACLs do not model the POSIX bits.
-        pass
+    atomic_write_bytes(
+        destination, (json.dumps(document, indent=2) + "\n").encode("utf-8"), private=True
+    )
 
 
 def _hook_entries(python_executable: str | None = None) -> dict[str, list[dict[str, Any]]]:
