@@ -115,7 +115,8 @@ _NOT_BUILT_TABLES = {
     "temp.query_vocab": "a temporary table of the question, never of a memo",
     "edits": "the dashboard's record of a person's memo edits, which this test does not cover",
     "edit_recovery": "an unfinished edit in the same record, which this test does not cover",
-    "stale_reports": "written by an agent's report, beside the memo files, which forget keeps",
+    "stale_reports": "claims that one memo replaces another, from an agent's report or a lite "
+    "refresh, which this test does not cover",
     "rejected_claims": "written by a person's rejection, beside the memo files, which forget keeps",
     "answers": "written by the supersession arbiter's own run, never by a write to the store",
     "extraction_entries": "written by an extraction run given a cache path, never by a write to the store",
