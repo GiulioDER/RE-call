@@ -19358,6 +19358,25 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "policy-redaction-names-an-email-before-a-phone"
+label = "a span an email and a phone share is named by the phone"
+target = "recall/security_policy.py"
+symbol = "_MARKER_ORDER"
+find = '_MARKER_ORDER = ("secret", "email", "phone")'
+replace = '_MARKER_ORDER = ("secret", "phone", "email")'
+tests = [
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[email-phone-secret]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[email-phone]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[email-secret-phone]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[phone-email-secret]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[phone-email]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[phone-secret-email]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[secret-email-phone]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-redaction-overlap-takes-the-first-marker"
 label = "a span two rules share is named by the weaker rule"
 target = "recall/security_policy.py"

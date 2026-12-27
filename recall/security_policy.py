@@ -46,8 +46,8 @@ class SourceRule:
     #: file uses (`"principals": []`), and the opposite of `purposes`, where empty admits none.
     principals: frozenset[str] = field(default_factory=frozenset)
     purposes: frozenset[str] = field(default_factory=lambda: frozenset({"retrieval"}))
-    #: Applied in this order, which can change the output when two patterns overlap, so the
-    #: order is part of both policy digests.
+    #: The order does not change the stored text. `digest` holds it: a stored chunk is readable only
+    #: under the `digest` it was written with. `content_digest` holds it too, for rebuilds only.
     redactions: tuple[str, ...] = ()
     #: Despite the name, True RESTRICTS the source: reading it then requires a caller whose
     #: `AccessContext.egress_allowed` is True. False leaves egress unchecked for this source.

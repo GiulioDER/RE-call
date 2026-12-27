@@ -823,6 +823,16 @@ def test_a_rule_named_twice_is_applied_twice(names: tuple[str, ...]) -> None:
     assert _redact_in_order(names, text) == "Authorization: [REDACTED:secret] [REDACTED:secret]"
 
 
+@pytest.mark.parametrize(
+    "names",
+    [*permutations(("email", "phone")), *permutations(("secret", "email", "phone"))],
+    ids="-".join,
+)
+def test_a_span_of_an_email_and_a_phone_is_named_by_the_email(names: tuple[str, ...]) -> None:
+    """Proof: red_proofs.toml#policy-redaction-names-an-email-before-a-phone."""
+    assert _redact_in_order(names, "write to 555 123 4567@x.org now") == "write to [REDACTED:email] now"
+
+
 @pytest.mark.parametrize("names", list(permutations(("secret", "email", "phone"))), ids="-".join)
 def test_touching_values_of_two_rules_keep_their_own_markers(names: tuple[str, ...]) -> None:
     """Proof: red_proofs.toml#policy-redaction-reads-what-a-rule-left and
