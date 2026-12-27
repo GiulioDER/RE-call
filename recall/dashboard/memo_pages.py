@@ -122,15 +122,18 @@ class MemoPagesMixin:
         except (OSError, RuntimeError):
             return self._error(HTTPStatus.NOT_FOUND, "No memo by that name in this folder.")
         graph = build_graph(self.root, include_queue=False, lint=False)
+        unreadable = {issue["file"]: issue["message"] for issue in graph["unreadable"]}
         node = next((n for n in graph["nodes"] if n["id"] == name), None)
         if node is None:
+            if name in unreadable:
+                return self._error(HTTPStatus.NOT_FOUND, f"That memo cannot be read: {unreadable[name]}")
             return self._error(HTTPStatus.NOT_FOUND, "No memo by that name in this folder.")
         try:
             raw = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError) as exc:
             return self._error(HTTPStatus.NOT_FOUND, f"That memo cannot be read: {exc}")
         relations = _Relations.of(name, graph)
-        resolve = _link_resolver(self.root, name, {n["id"] for n in graph["nodes"]})
+        resolve = _link_resolver(self.root, name, {*unreadable, *(n["id"] for n in graph["nodes"])})
         article = render(parse_document(raw).human_body, resolve, skip_title=node["title"])
         body = (
             f"<div class='reader-meta'>{_meta_line(node)}</div>{self._reader_banners(node, relations)}"
@@ -168,7 +171,7 @@ class MemoPagesMixin:
             self._link_list("linked from", relations.linked_from, "Memos that point at this one while explaining something.")
             + self._link_list("links to", relations.links_to)
             + self._link_list("listed in", relations.indexed_in, "Index pages.")
-        ) or "<div class='card muted'>No other memo links to this one, and it links to none.</div>"
+        ) or "<div class='card muted'>The graph shows no link between this memo and another.</div>"
         return (
             f"{side}<div class='actions'>"
             f"<a class='button' href='/memo?{_e(urlencode({'path': name}))}'>Edit what it declares</a>"
