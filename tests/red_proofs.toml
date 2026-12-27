@@ -30527,6 +30527,17 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "supersession-review-accepts-one-readable-row"
+label = "the review offers a claim when only one of its indexed rows is readable under the policy"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "and all(security_policy.allows_stored("
+replace = "and any(security_policy.allows_stored("
+tests = ["tests/test_supersession_policy.py::test_a_rebuild_under_an_edited_policy_is_listed_once_promoted"]
+db = true
+recorded = "2026-12-27"
+
+[[proof]]
 id = "supersession-review-ignores-the-policy"
 label = "the review lists every held declaration whatever the policy says"
 target = "recall/memory_inspection.py"
@@ -30552,6 +30563,17 @@ tests = [
     "tests/test_supersession_policy.py::test_the_listing_is_the_same_with_and_without_an_unreadable_namesake",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-review-keeps-one-row-per-claim"
+label = "a claim keeps the authorization subject of its last row only"
+target = "recall/supersession_hold.py"
+symbol = "held_claims"
+find = "subjects=claim.subjects | {stored_subject(source, metadata)}"
+replace = "subjects=frozenset({stored_subject(source, metadata)})"
+tests = ["tests/test_supersession_policy.py::test_a_rebuild_under_an_edited_policy_is_listed_once_promoted"]
+db = true
+recorded = "2026-12-27"
 
 [[proof]]
 id = "supersession-review-list-empty"

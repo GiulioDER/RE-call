@@ -8,8 +8,10 @@ caller read, and never mention the rest.
 from __future__ import annotations
 
 import json
+import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -25,9 +27,12 @@ from recall.memory_lifecycle import reviewable_supersessions
 from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceRule, SourceSecurityPolicy
 from recall.supersession_hold import HeldSupersession
 
-from .conftest import requires_db
+from .conftest import TEST_DSN, requires_db
 from .test_lite_mcp import lite_env  # noqa: F401  # lite_env is a fixture this file requests
-from .test_supersession_hold import _approve_through_dialog
+from .test_supersession_hold import (
+    _approve_through_dialog,
+    staged_generation_upload,  # noqa: F401  # a fixture this file requests
+)
 
 DIM = 64
 PURPOSES = frozenset({"retrieval", "indexing"})
@@ -42,10 +47,10 @@ NOTES = {
 }
 
 
-def _policy(*, redactions: tuple[str, ...] = ()) -> SourceSecurityPolicy:
+def _policy(*, redactions: tuple[str, ...] = (), root: str = "") -> SourceSecurityPolicy:
     return SourceSecurityPolicy((
-        SourceRule("open", purposes=PURPOSES, redactions=redactions),
-        SourceRule("secret", principals=frozenset({"operator"}), purposes=PURPOSES),
+        SourceRule(f"{root}open", purposes=PURPOSES, redactions=redactions),
+        SourceRule(f"{root}secret", principals=frozenset({"operator"}), purposes=PURPOSES),
     ))
 
 
@@ -135,6 +140,59 @@ def test_a_note_indexed_under_another_policy_is_not_listed(store: Any) -> None:
     red_proofs.toml#supersession-review-accepts-a-stale-policy
     """
     assert _listed(store, "operator", _policy(redactions=("secret",))) == set()
+
+
+@requires_db
+def test_a_rebuild_under_an_edited_policy_is_listed_once_promoted(
+    staged_generation_upload: tuple[str, Callable[..., None]],  # noqa: F811  # the fixture imported above
+) -> None:
+    """While the rebuild is READY, one claim has rows stored under both policies.
+
+    red_proofs.toml#supersession-review-accepts-one-readable-row
+    red_proofs.toml#supersession-review-keeps-one-row-per-claim
+    """
+    from recall.application.generation_build import BuildRequest, pipeline_for
+    from recall.embeddings import embedder_artifact_digest
+    from recall.generation_lifecycle import GenerationState
+    from recall.generation_store import GenerationStore
+    from recall.generations import GenerationManager
+    from recall.manifest_readers import ExtractingLocalObjectReader
+
+    tenant, upload = staged_generation_upload
+    root = f"uploads/{tenant}/notes/"
+    names = ("open/old", "open/new", "secret/plan", "secret/plan-two")
+    upload(**{name: NOTES[f"{name}.md"].replace("supersedes: ", f"supersedes: {root}") for name in names})
+    manager, embedder = GenerationManager(TEST_DSN, tenant), HashingEmbedder(dim=DIM)
+    request = BuildRequest(artifact_digest=embedder_artifact_digest(embedder), unverified=True, commit_root=None)
+    chunker, pipeline = pipeline_for(embedder, request)
+    index_root = Path(os.environ["RECALL_INDEX_ROOT"])
+
+    def rebuild(policy: SourceSecurityPolicy, version: str) -> str:
+        manifest = replace(manager.active_manifest(), corpus_version=version)
+        generation_id = manager.create(manifest, pipeline, allow_unverified=True).generation_id
+        manager.build(
+            generation_id, ExtractingLocalObjectReader((index_root,)), embedder, chunker, security_policy=policy,
+            security_context=AccessContext("operator", tenant, purpose="indexing"), policy_source_root=index_root,
+        )
+        assert manager.validate(generation_id).state is GenerationState.READY
+        return generation_id
+
+    def listed(principal: str, policy: SourceSecurityPolicy) -> set[str]:
+        with GenerationStore(TEST_DSN, DIM, tenant=tenant) as store:
+            return {file.removeprefix(root) for file in _listed(store, principal, policy)}
+
+    first, edited = _policy(root=root), _policy(root=root, redactions=("secret",))
+    manager.promote(rebuild(first, "first-policy"), unsafe_development=True)
+    assert listed("operator", first) == {"open/new.md", "secret/plan-two.md"}
+    assert listed("reader", first) == {"open/new.md"}
+    assert listed("operator", edited) == set(), "listed before any rebuild under the edited policy"
+
+    ready = rebuild(edited, "edited-policy")
+    assert (listed("operator", edited), listed("operator", first)) == (set(), set()), "listed before promotion"
+
+    manager.promote(ready, unsafe_development=True)
+    assert listed("operator", edited) == {"open/new.md", "secret/plan-two.md"}
+    assert listed("reader", edited) == {"open/new.md"}
 
 
 def test_a_context_for_another_tenant_is_refused(store: Any) -> None:
