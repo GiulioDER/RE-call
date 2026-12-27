@@ -18781,6 +18781,16 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-authorization-reuses-line-end"
+label = "each unquoted authorization header repeats the line-end search"
+target = "recall/security_policy.py"
+symbol = "_authorization_spans"
+find = "        if start > line_end:\n            line_end = text.find(\"\\n\", start)\n            if line_end < 0:\n                line_end = len(text)\n        span = _auth_credential_end(text, start, line_end)\n"
+replace = "        line_end = text.find(\"\\n\", start)\n        span = _auth_credential_end(text, start, len(text) if line_end < 0 else line_end)\n"
+tests = ["tests/test_security_policy.py::test_authorization_spans_find_each_line_end_once"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-build-digest-follows-the-rules-version"
 label = "the policy build digest ignores the redaction rules version"
 target = "recall/security_policy.py"

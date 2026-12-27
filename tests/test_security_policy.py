@@ -436,6 +436,32 @@ def test_a_redaction_rules_version_bump_makes_a_lite_refresh_stale(
     assert policy_key(_policy(), context) != before
 
 
+def test_authorization_spans_find_each_line_end_once() -> None:
+    """Reuse the line boundary for headers on the same line.
+
+    Proof: red_proofs.toml#policy-authorization-reuses-line-end.
+    """
+    from recall.security_policy import _authorization_spans
+
+    line_ends_searched = 0
+
+    class CountedText(str):
+        def find(self, sub: str, start: int = 0, end: int | None = None, /) -> int:
+            nonlocal line_ends_searched
+            if sub == "\n":
+                line_ends_searched += 1
+            return super().find(sub, start, end)
+
+    text = CountedText(
+        "Authorization: Basic demo-one Authorization: Basic demo-two\n"
+        "Authorization:\n  Basic demo-three"
+    )
+    assert [text[start:end] for start, end in _authorization_spans(text)] == [
+        "demo-one", "demo-two", "demo-three",
+    ]
+    assert line_ends_searched == 2
+
+
 def test_secret_rule_scans_a_long_run_without_a_scheme_in_linear_time() -> None:
     """A redaction runs on a whole file, so a long dotted run must not cost a scan per word.
 

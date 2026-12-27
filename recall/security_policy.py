@@ -197,6 +197,7 @@ def _auth_credential_end(text: str, start: int, end: int) -> tuple[int, int] | N
 
 def _authorization_spans(text: str) -> Iterator[tuple[int, int]]:
     """Each authorization credential; a quoted value is redacted to its own closing quote."""
+    line_end = -1
     for label in _AUTH_LABEL.finditer(text):
         start = label.end()
         quote = text[start : start + 1]
@@ -208,8 +209,11 @@ def _authorization_spans(text: str) -> Iterator[tuple[int, int]]:
             if span is not None:
                 yield span[0], close.end()
             continue
-        line_end = text.find("\n", start)
-        span = _auth_credential_end(text, start, len(text) if line_end < 0 else line_end)
+        if start > line_end:
+            line_end = text.find("\n", start)
+            if line_end < 0:
+                line_end = len(text)
+        span = _auth_credential_end(text, start, line_end)
         if span is not None:
             yield span
 
