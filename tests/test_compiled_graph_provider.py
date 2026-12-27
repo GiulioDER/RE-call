@@ -364,12 +364,19 @@ def test_lost_body_after_200_is_not_sent_again() -> None:
     assert caught.value.status == 200
 
 
-def test_redirect_never_carries_the_key() -> None:
+@pytest.mark.parametrize("direct", [True, False], ids=["direct", "environment-proxy"])
+def test_redirect_never_carries_the_key(monkeypatch: pytest.MonkeyPatch, direct: bool) -> None:
     """A provider's redirect is refused, so the bearer key never reaches the redirect's target.
 
     Red proof, 2026-11-26: with the default ``urlopen`` opener (before the fix) urllib follows
     the 302 as a GET carrying ``Authorization``, and this fails on ``target.requests == []``.
+    red_proofs.toml#compiled-graph-remote-redirect-carries-the-key
     """
+    # urllib reads the proxy variables when the opener is built, but NO_PROXY on each request.
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    if not direct:
+        monkeypatch.setattr(provider, "client_is_direct", lambda _client: False)
     target = _LoopbackServer(lambda _port: b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
     origin = _LoopbackServer(
         lambda _port: (

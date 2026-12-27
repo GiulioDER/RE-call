@@ -3456,6 +3456,16 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "compiled-graph-remote-redirect-carries-the-key"
+label = "the opener for a remote https compile provider follows a redirect with the key"
+target = "recall/compiled_graph/provider.py"
+symbol = "_OPENER"
+find = "_OPENER = request.build_opener(_RefuseRedirect)"
+replace = "_OPENER = request.build_opener()"
+tests = ["tests/test_compiled_graph_provider.py::test_redirect_never_carries_the_key[environment-proxy]"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "config-report-argument-value-reads-a-leading-delimiter"
 label = "a launch argument value that starts with a semicolon is shown"
 target = "recall_mcp/config_report.py"
