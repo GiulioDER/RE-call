@@ -633,13 +633,13 @@ def prepare_fact_erasure(
     # Asked before anything is recorded, so that a memo this call erases is not counted under its names.
     redacted_names = {name for name in touched_names & _redacted_names(events) if may_use(name)}
     # Keep only source names, never memo text. The mapping must commit before the chunks vanish,
-    # so a failed append can be retried with the original absolute source. A source no name resolves
-    # to here (a memo withdrawn after its prune) is recorded under itself, so that a receipt naming
-    # it is refused.
+    # so a failed append can be retried with the original absolute source. A source no name resolves to
+    # here (a memo withdrawn after its prune) is recorded under itself when the call named it so, else
+    # under no name: the record alone refuses a receipt naming it, and a name it held may be another memo's.
     append = getattr(store, "append_audit_event", None)
     names_of = _names_by_source(resolved)
     for source in sorted(gone_sources):
-        _record_aliases(store, append, source, sorted(names_of.get(source, ())) or [source])
+        _record_aliases(store, append, source, sorted(names_of.get(source, ())) or [source] * (source in named))
     erased_chunks = _record_erased_chunks(targets, append, gone_sources)
     memo_of = {**memos.memo_of, **erased_chunks}
     decided = {chunk_id for chunk_id, source in memo_of.items() if source in decided_sources}
@@ -756,8 +756,9 @@ def _names_by_source(resolved: Mapping[str, list[str]]) -> dict[str, set[str]]:
 
 def _record_aliases(store: ErasureStore, append: Any, source: str, aliases: list[str]) -> None:
     """Record `aliases` as names of `source`, through the store's `append` (None where it keeps no
-    audit records); the event id hashes them, so a retry with the same names adds no second record."""
-    if aliases and callable(append):
+    audit records); the event id hashes them, so a retry with the same names adds no second record.
+    With none, the record says that `source` was erased and gives it no name."""
+    if callable(append):
         identity = json.dumps([store.tenant, source, aliases], ensure_ascii=False)
         append(
             FORGET_SOURCE_ALIASES, {"aliases": aliases}, source_uri=source,

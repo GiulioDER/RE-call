@@ -4763,6 +4763,19 @@ tests = [
 recorded = "2026-12-23"
 
 [[proof]]
+id = "decided-record-keeps-only-the-names-cited"
+label = "the record of a decided pruned memo drops the recorded names no card cites, which a policy may deny"
+target = "recall/fact_retraction.py"
+symbol = "_record_decided"
+find = "sorted(earlier_names[source])"
+replace = "aliases"
+tests = [
+    "tests/test_erasure_of_held_memos.py::test_the_name_that_forgot_a_held_memo_withdraws_nothing_when_a_former_one_is_denied[lite]",
+    "tests/test_erasure_of_held_memos.py::test_the_name_that_forgot_a_held_memo_withdraws_nothing_when_a_former_one_is_denied[pg]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "decision-ledger-env-false-values-follow-the-owner"
 label = "the ledger flag keeps its own copy of the false values"
 target = "recall/decision_ledger.py"
@@ -6175,6 +6188,19 @@ tests = [
     "tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence",
 ]
 recorded = "2026-12-25"
+
+[[proof]]
+id = "erased-memo-with-no-name-leaves-no-record"
+label = "an erased memo that no name of the call resolves to leaves no record of its erasure"
+target = "recall/fact_retraction.py"
+symbol = "_record_aliases"
+find = "    if callable(append):\n        identity"
+replace = "    if aliases and callable(append):\n        identity"
+tests = [
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused[lite-file]",
+    "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused[pg-file]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "erasure-authorization-skips-recorded-names"
@@ -10904,8 +10930,8 @@ id = "fact-retraction-erased-aliases-scan-sets-of-sources"
 label = "each erased source is looked up in the set of sources of every resolved name"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = "    names_of = _names_by_source(resolved)\n    for source in sorted(gone_sources):\n        _record_aliases(store, append, source, sorted(names_of.get(source, ())) or [source])\n"
-replace = "    names_of = {name: set(values) for name, values in resolved.items()}\n    for source in sorted(gone_sources):\n        _record_aliases(store, append, source, sorted(name for name, values in names_of.items() if source in values) or [source])\n"
+find = "    names_of = _names_by_source(resolved)\n    for source in sorted(gone_sources):\n        _record_aliases(store, append, source, sorted(names_of.get(source, ())) or [source] * (source in named))\n"
+replace = "    names_of = {name: set(values) for name, values in resolved.items()}\n    for source in sorted(gone_sources):\n        _record_aliases(store, append, source, sorted(name for name, values in names_of.items() if source in values) or [source] * (source in named))\n"
 tests = [
     "tests/test_fact_retraction.py::test_erased_source_aliases_do_not_rescan_resolved_names",
 ]
@@ -13360,6 +13386,27 @@ tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_one_pruned_memo_carried_erases_its_fact[pg-withdraw]",
 ]
 recorded = "2026-12-25"
+
+[[proof]]
+id = "gone-memo-recorded-under-a-name-its-records-hold"
+label = "the erasure of a gone memo is recorded under a name of the call that another memo has too"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "or [source] * (source in named)"
+replace = "or sorted(name for name, had in read_each(targets, (\"sources_once_named\",), list(named)).items() if source in had)"
+tests = [
+    "tests/test_erasure_of_held_memos.py::test_a_withdrawal_takes_back_nothing_of_a_later_memo_that_has_a_former_name[lite]",
+    "tests/test_erasure_of_held_memos.py::test_a_withdrawal_takes_back_nothing_of_a_later_memo_that_has_a_former_name[pg]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_not_recorded_under_a_name_the_call_gave_for_another[lite-stored-names]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_not_recorded_under_a_name_the_call_gave_for_another[lite-stored-name-and-path]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_not_recorded_under_a_name_the_call_gave_for_another[lite-forgotten-names]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_not_recorded_under_a_name_the_call_gave_for_another[lite-forgotten-name-and-path]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_not_recorded_under_a_name_the_call_gave_for_another[pg-stored-names]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_not_recorded_under_a_name_the_call_gave_for_another[pg-stored-name-and-path]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_not_recorded_under_a_name_the_call_gave_for_another[pg-forgotten-names]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_is_not_recorded_under_a_name_the_call_gave_for_another[pg-forgotten-name-and-path]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "graph-authored-point-after-rounding-dropped"
@@ -21679,6 +21726,40 @@ recorded = "2026-12-13"
 expect = "assertion"
 
 [[proof]]
+id = "pruned-memo-erased-by-name-recorded-by-path"
+label = "the erasure of a gone memo by a file name that does not resolve to it is recorded as one by its path"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "or [source] * (source in named)"
+replace = "or [source]"
+tests = [
+    "tests/test_erasure_of_held_memos.py::test_a_cut_withdrawal_of_a_held_memo_is_completed_by_its_name[lite-held]",
+    "tests/test_erasure_of_held_memos.py::test_a_cut_withdrawal_of_a_held_memo_is_completed_by_its_name[pg-held]",
+    "tests/test_erasure_of_held_memos.py::test_the_name_that_forgot_a_held_memo_withdraws_its_fact[lite-held]",
+    "tests/test_erasure_of_held_memos.py::test_the_name_that_forgot_a_held_memo_withdraws_its_fact[pg-held]",
+    "tests/test_erasure_of_held_memos.py::test_a_cut_withdrawal_by_a_former_name_is_completed_by_either_name[lite-former-name]",
+    "tests/test_erasure_of_held_memos.py::test_a_cut_withdrawal_by_a_former_name_is_completed_by_either_name[lite-last-name]",
+    "tests/test_erasure_of_held_memos.py::test_a_cut_withdrawal_by_a_former_name_is_completed_by_either_name[pg-former-name]",
+    "tests/test_erasure_of_held_memos.py::test_a_cut_withdrawal_by_a_former_name_is_completed_by_either_name[pg-last-name]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "pruned-memo-erased-by-path-recorded-by-name"
+label = "an erasure by its path of a pruned memo is recorded under every file name its records hold"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "or [source] * (source in named)"
+replace = "or sorted(read_each(targets, (\"names_once_recorded\",), [source]).get(source, set()) - {source})"
+tests = [
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_erased_by_its_path_is_not_recorded_under_a_former_name[lite-forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_erased_by_its_path_is_not_recorded_under_a_former_name[lite-withdraw]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_erased_by_its_path_is_not_recorded_under_a_former_name[pg-forget]",
+    "tests/test_erasure_of_held_memos.py::test_a_held_memo_erased_by_its_path_is_not_recorded_under_a_former_name[pg-withdraw]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "pruned-names-read-per-tenant"
 label = "another tenant's record stands for this tenant's name"
 target = "recall/store_receipts.py"
@@ -24223,8 +24304,8 @@ id = "receipt-naming-a-withdrawn-pruned-memo-is-stored"
 label = "the withdrawal of a memo with no rows left records no erased source"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = "sorted(names_of.get(source, ())) or [source]"
-replace = "sorted(names_of.get(source, ()))"
+find = "    for source in sorted(gone_sources):\n        _record_aliases("
+replace = "    for source in sorted(gone_sources & names_of.keys()):\n        _record_aliases("
 tests = [
     "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused[lite-file]",
     "tests/test_fact_erase_receipts.py::test_a_receipt_naming_a_memo_withdrawn_after_its_prune_is_refused[lite-source]",

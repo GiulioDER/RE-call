@@ -53,11 +53,14 @@ name and every one of them passes this check. It holds for a withdrawal that tak
 already forgotten, whether the call gives the name or the path of a memo erased under it, and for completing,
 by a name another memo had too, an erasure whose fact step failed. A memo passes when the caller may erase it
 by its full path. A forgotten memo with no row also passes when no rule denies its path and the policy allows
-every name its erasures were recorded under and every file name that decides it, as above. There must be one
-such file name, except on a generation store, which records none. An erasure by full path of a memo still
-indexed is recorded under the path too, which a rule written on root-relative names does not allow. One of a
-memo already pruned is recorded only under the names its facts and saved evidence cite, but a withdrawal of a
-pruned memo that declared `supersedes:` is recorded under the path too, whichever name the call gave.
+every name its erasures were recorded under (there must be at least one) and every file name that decides it,
+as above. There must be one such file name, except on a generation store, which records none. An erasure by
+full path of a memo still indexed is recorded under the path too, which a rule written on root-relative names
+does not allow. One of a memo already pruned is recorded under the names its facts and saved evidence cite,
+except on a generation store. When the call gives the path of a pruned memo whose `supersedes:` waits for a
+person, or withdraws by path a memo with no row whose `supersedes:` was in effect at an earlier erasure or
+prune, the erasure is recorded under the path too. When it gives only a file name of such a memo, it adds no
+name of its own, so the erasure may be recorded under no name.
 
 So under a policy a withdrawal by a file name takes back none of those facts when:
 
@@ -67,8 +70,8 @@ So under a policy a withdrawal by a file name takes back none of those facts whe
   full path, for example because it was indexed under no policy or, if it is still indexed, only under an
   earlier one;
 - the records of a memo erased under the name kept no file name, as after a forget by 0.19.2 or older;
-- a memo recorded under the name was erased, the erasure was recorded under its full path too, as above, and
-  the memo had only been indexed under no policy, or is on a generation store.
+- a memo recorded under the name was erased, one of its erasures was recorded under its full path or all of
+  them under no name, as above, and the memo had only been indexed under no policy, or is on a generation store.
 
 In the last three cases a rule that allows the memo's path lets it pass, unless the policy denies a name
 recorded for it. A memo still indexed may first need an index under the new policy. In all five an operator

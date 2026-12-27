@@ -21,8 +21,8 @@ from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.types import Chunk
 from tests.fact_fixtures import NOW
 from tests.test_erasure_by_file_name import (
-    ERASERS, NOTES_POLICY, SUPERSEDES, TOOLS, _ambiguous, _call_tool, _index, _index_as_owner,
-    _index_from_subfolder, _nested, _not_by_that_name, _policed_memo, _prune, _refusal, _refused, _rule, _state_door,
+    ERASERS, NOTES_POLICY, SUPERSEDES, TOOLS, _ambiguous, _call_tool, _cut_after_the_records, _index, _index_as_owner,
+    _index_from_subfolder, _nested, _not_by_that_name, _policed_memo, _prune, _records, _refusal, _refused, _rule, _state_door,
     _values, _withdrawn, _write,
 )
 from tests.test_fact_redaction import CITY, Backend, _fact, backend as backend
@@ -377,6 +377,168 @@ def test_an_allowed_name_leaves_the_forgotten_fact_of_a_held_memo_with_a_denied_
 
     assert (_held(backend, source), _withdrawn(backend), _current(backend)) == (("old.md",), 0, []), answer
     assert answer == "REFUSED: " + _not_by_that_name("notes/x.md")
+
+
+def _pruned_after_replacing_1111(backend: Backend, root: Path, header: str, *former: str) -> str:
+    """`root`/notes/x.md, whose DOOR replaced 1111, indexed once from each folder of `former` below `root` and then as
+    `notes/x.md`, and pruned; all under no policy. Its stored source."""
+    memo = root / "notes" / "x.md"
+    memo.parent.mkdir(parents=True)
+    memo.with_name("b-other.md").write_text("an unrelated memo\n", encoding="utf-8")
+    for folder in (*former, "."):
+        memo.write_text(f"{header}door_code: 4512\nindexed from {folder}\n", encoding="utf-8")
+        _index_as_an_agent(backend, root / folder)
+    backend.remember("old.md")
+    assert backend.apply(_fact("door_code", "1111"), "old.md", "apply-old-door") == DecisionCode.APPLIED
+    _state_door(backend, str(memo), cited="notes/x.md", links=("old.md",))
+    memo.unlink()
+    _index_as_an_agent(backend, root)
+    assert backend.store.sources_present([str(memo)]) == set(), "the memo was not pruned"
+    assert _held(backend, str(memo)) == (("old.md",) if header else ())
+    return str(memo)
+
+
+@pytest.mark.parametrize("header", [SUPERSEDES, ""], ids=["held", "plain"])
+def test_the_name_that_forgot_a_held_memo_withdraws_its_fact(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, header: str
+) -> None:
+    """Route: the MCP tools. User: alice, who forgets the pruned memo and then withdraws it, both by `notes/x.md`. A
+    memo that declared nothing gives the same answer (`red_proofs.toml#pruned-memo-erased-by-name-recorded-by-path`)."""
+    _pruned_after_replacing_1111(backend, tmp_path / "b", header)
+    forgot = _call_tool(backend, monkeypatch, "recall_forget", "alice", "notes/x.md")
+    assert (_values(backend), _current(backend)) == (["1111"], []), forgot
+
+    answer = _call_tool(backend, monkeypatch, "recall_withdraw", "alice", "notes/x.md")
+
+    assert (_withdrawn(backend), _current(backend)) == (1, ["1111"]), f"the forgotten fact stays: {answer}"
+
+
+@pytest.mark.parametrize("header", [SUPERSEDES, ""], ids=["held", "plain"])
+def test_a_cut_withdrawal_of_a_held_memo_is_completed_by_its_name(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, header: str
+) -> None:
+    """Route: the MCP tool recall_withdraw. User: alice, whose first call stops before its fact step
+    (`red_proofs.toml#pruned-memo-erased-by-name-recorded-by-path`)."""
+    _forgotten_then_pruned_again(backend, tmp_path / "b", header)
+    policy = _notes_policy_and_x_md_for("alice", "owner")
+
+    def withdraw() -> str:
+        return _call_tool(backend, monkeypatch, "recall_withdraw", "alice", "notes/x.md", policy)
+
+    cut = _cut_after_the_records(monkeypatch, withdraw)
+    assert (_withdrawn(backend), _current(backend)) == (0, []), f"the cut call already withdrew the fact: {cut}"
+
+    repeated = withdraw()
+
+    assert (_withdrawn(backend), _current(backend)) == (1, ["1111"]), f"the repeat left the fact: {repeated}"
+
+
+@pytest.mark.parametrize("repeat", ["n/x.md", "x.md"], ids=["former-name", "last-name"])
+def test_a_cut_withdrawal_by_a_former_name_is_completed_by_either_name(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repeat: str
+) -> None:
+    """Route: the MCP tool recall_withdraw. User: alice, allowed both names of a memo whose `supersedes:` took
+    effect and which was forgotten by its last name while stored; her first call gives the former one
+    (`red_proofs.toml#pruned-memo-erased-by-name-recorded-by-path`)."""
+    source = _nested(backend, tmp_path / "b", f"{SUPERSEDES}door_code: 4512\n")
+    _index_from_subfolder(backend, source, f"{SUPERSEDES}door_code: 4512\nedited\n")
+    backend.remember("old.md")
+    assert backend.apply(_fact("door_code", "1111"), "old.md", "apply-old-door") == DecisionCode.APPLIED
+    _state_door(backend, source, links=("old.md",))
+    forget_memory(backend.store, ["x.md"])
+    assert (_values(backend), _current(backend)) == (["1111"], []), "the forget did not leave 1111 superseded"
+    policy = SourceSecurityPolicy((_rule("n", "alice"), _rule("x.md", "alice")))
+
+    def withdraw(name: str) -> str:
+        return _call_tool(backend, monkeypatch, "recall_withdraw", "alice", name, policy)
+
+    cut = _cut_after_the_records(monkeypatch, lambda: withdraw("n/x.md"))
+    assert (_withdrawn(backend), _current(backend)) == (0, []), f"the cut call already withdrew the fact: {cut}"
+
+    repeated = withdraw(repeat)
+
+    assert (_withdrawn(backend), _current(backend)) == (1, ["1111"]), f"the repeat left the fact: {repeated}"
+
+
+@pytest.mark.parametrize("by_path", [False, True], ids=["names", "name-and-path"])
+@pytest.mark.parametrize("forgotten", [False, True], ids=["stored", "forgotten"])
+def test_a_held_memo_is_not_recorded_under_a_name_the_call_gave_for_another(
+    backend: Backend, tmp_path: Path, forgotten: bool, by_path: bool
+) -> None:
+    """One forget names `x.md`, which stands for another memo, and the pruned one, `x.md` once. The other is
+    stored under that file name, or had the bare source `x.md` and was forgotten by it before. `x.md` then takes
+    back only the fact of the other (`red_proofs.toml#gone-memo-recorded-under-a-name-its-records-hold`)."""
+    pruned = _pruned_after_replacing_1111(backend, tmp_path / "b", SUPERSEDES, "notes")
+    if forgotten:
+        backend.store.upsert([Chunk("bare", "x.md", "city: Turin", {})], [[1.0] * backend.store._dim])
+        _state_door(backend, "x.md", fact=CITY)
+        forget_memory(backend.store, ["x.md"])
+        assert _held(backend, pruned) == ("old.md",), "the name of the other memo erased the pruned one"
+    else:
+        _state_door(backend, _write(backend, tmp_path / "a", "city: Turin\n"), fact=CITY)
+    assert pruned in backend.store.sources_once_named(["x.md"])["x.md"]
+    forget_memory(backend.store, ["x.md", pruned if by_path else "notes/x.md"])
+    assert (_values(backend), _current(backend)) == (["1111"], []), "the forgets did not erase both facts"
+
+    answer = withdraw_memory(backend.store, ["x.md"])
+
+    assert (_withdrawn(backend), _current(backend)) == (1, []), f"the fact of the pruned memo came back: {answer.message}"
+    withdraw_memory(backend.store, [pruned])
+    assert (_withdrawn(backend), _current(backend)) == (2, ["1111"]), "its own path no longer takes back its fact"
+
+
+def test_a_withdrawal_takes_back_nothing_of_a_later_memo_that_has_a_former_name(
+    backend: Backend, tmp_path: Path
+) -> None:
+    """The pruned memo, `x.md` once, is forgotten by `x.md`. Another memo, stored later as `x.md`, is forgotten by
+    its path; withdrawing the first by its path leaves that one forgotten
+    (`red_proofs.toml#gone-memo-recorded-under-a-name-its-records-hold`)."""
+    first = _pruned_after_replacing_1111(backend, tmp_path / "b", SUPERSEDES, "notes")
+    forget_memory(backend.store, ["x.md"])
+    later = _write(backend, tmp_path / "a", "city: Turin\n")
+    _state_door(backend, later, fact=CITY)
+    forget_memory(backend.store, [later])
+    assert (_values(backend), _current(backend), _withdrawn(backend)) == (["1111"], [], 0), "the forgets failed"
+
+    answer = withdraw_memory(backend.store, [first])
+
+    assert (_withdrawn(backend), _current(backend)) == (1, ["1111"]), f"the later memo was withdrawn: {answer.message}"
+
+
+def test_the_name_that_forgot_a_held_memo_withdraws_nothing_when_a_former_one_is_denied(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Route: the MCP tools. The owner forgets the memo, which was `x.md` first, by `notes/x.md`; alice, denied
+    `x.md`, cannot withdraw it by that name
+    (`red_proofs.toml#decided-record-keeps-only-the-names-cited`)."""
+    source = _pruned_after_replacing_1111(backend, tmp_path / "b", SUPERSEDES, "notes")
+    policy = _notes_policy_and_x_md_for("owner")
+    assert {"x.md", "notes/x.md"} <= backend.store.names_once_recorded([source])[source]
+    forgot = _call_tool(backend, monkeypatch, "recall_forget", "owner", "notes/x.md", policy)
+    assert (_values(backend), _current(backend)) == (["1111"], []), forgot
+
+    answer = _call_tool(backend, monkeypatch, "recall_withdraw", "alice", "notes/x.md", policy)
+
+    assert (_withdrawn(backend), _current(backend)) == (0, []), f"a denied name was passed over: {answer}"
+    _call_tool(backend, monkeypatch, "recall_withdraw", "owner", "notes/x.md", policy)
+    assert (_withdrawn(backend), _current(backend)) == (1, ["1111"])
+
+
+@ERASERS
+def test_a_held_memo_erased_by_its_path_is_not_recorded_under_a_former_name(
+    backend: Backend, tmp_path: Path, erase: Callable[..., Any]
+) -> None:
+    """The fact cites `x.md`; no call and no card gave `n/x.md`
+    (`red_proofs.toml#pruned-memo-erased-by-path-recorded-by-name`)."""
+    source = _held_memo_renamed_x_md(backend, tmp_path / "a")
+    _prune(backend, tmp_path / "a" / "n")
+    assert "n/x.md" in backend.store.names_once_recorded([source])[source]
+
+    erase(backend.store, [source])
+
+    aliases = [payload["aliases"] for kind, payload in _records(backend, source) if kind == "forget_source_aliases"]
+    assert [source] in aliases, aliases
+    assert backend.store.sources_forgotten_as(["n/x.md"]) == {}, "the path recorded a name nobody gave"
 
 
 @pytest.mark.parametrize(
