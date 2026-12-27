@@ -105,16 +105,16 @@ def render_search(answer: Mapping[str, Any]) -> Rendered:
     if citable:
         lines.append(CITABLE_LEAD)
         for h in citable:
-            lines.append(f"- [ok] memo {h.get('memo_id')}{_validity(h)}: {_clip(h.get('text', ''))}")
+            lines.append(f"- [ok] memo {_one_line(str(h.get('memo_id')))}{_validity(h)}: {_clip(h.get('text', ''))}")
             lines += _scope_lines(h)
     else:
         lines.append(ABSTAIN_LINE)
     if retired:
         lines.append(RETIRED_LEAD)
         for h in retired:
-            replaced = f", replaced by {h['superseded_by']}" if h.get("superseded_by") else ""
+            replaced = f", replaced by {_one_line(h['superseded_by'])}" if h.get("superseded_by") else ""
             lines.append(
-                f"- [{h.get('verdict')}{replaced}] memo {h.get('memo_id')}{_validity(h)}: "
+                f"- [{h.get('verdict')}{replaced}] memo {_one_line(str(h.get('memo_id')))}{_validity(h)}: "
                 f"{_clip(h.get('text', ''))}"
             )
             lines += _scope_lines(h)

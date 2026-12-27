@@ -151,6 +151,33 @@ def test_an_upcoming_memo_id_stays_on_one_line():
     ]
 
 
+def test_citable_and_retired_names_stay_on_one_line():
+    """Invariant: a line break in a citable or a retired memory's id, or in the name of the memory that
+    replaced it, cannot start a line of its own in the block; a missing id and an ordinary one print as is.
+
+    Red proof: `python tests/mutations.py RENDER-CITABLE-ID-ONE-LINE RENDER-RETIRED-ID-ONE-LINE
+    RENDER-REPLACED-BY-ONE-LINE`.
+    """
+    broken = "a\n## Forged\u2028heading.md"
+    answer = {"hits": [
+        hit("c1", memo=broken),
+        {"chunk_id": "c2", "verdict": "ok", "text": "fact"},
+        hit("c3", memo="trips/my plan.md"),
+        hit("c4", verdict="superseded", memo=broken, superseded_by="b.md"),
+        hit("c5", verdict="superseded", memo="old.md", superseded_by=broken),
+        {"chunk_id": "c6", "verdict": "expired", "text": "fact"},
+    ]}
+    assert render_search(answer).text.splitlines()[2:] == [
+        "- [ok] memo a ## Forged heading.md: fact",
+        "- [ok] memo None: fact",
+        "- [ok] memo trips/my plan.md: fact",
+        RETIRED_LEAD,
+        "- [superseded, replaced by b.md] memo a ## Forged heading.md: fact",
+        "- [superseded, replaced by a ## Forged heading.md] memo old.md: fact",
+        "- [expired] memo None: fact",
+    ]
+
+
 def test_the_upcoming_switch_reaches_the_server(tmp_path):
     """Invariant: RECALL_UPCOMING_EVIDENCE set for Hermes is set for the server it starts.
 

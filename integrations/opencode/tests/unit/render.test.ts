@@ -24,7 +24,8 @@ describe("render", () => {
    * src/render.ts (row RENDER-PYSTR), `if (v === true) return "True";` became `if (v === true) return "true";`.
    * RENDER-VALIDITY: in src/render.ts (row RENDER-VALIDITY), `parts.join(", ")` became `parts.join("; ")`.
    * The RENDER-SCOPE rows of `tests/mutations.ts` cover the `Scope:` line, and the
-   * RENDER-UPCOMING rows the upcoming memories. */
+   * RENDER-UPCOMING rows the upcoming memories. The RENDER-CITABLE-ID, RENDER-RETIRED-ID and
+   * RENDER-REPLACED-BY rows cover the names on the citable and retired lines. */
   test("renderSearch: every fixture renders byte-identically", () => {
     const cases = fixture<{ name: string; input: unknown; output: Rendered }[]>("render_search.json");
     expect(cases.length).toBeGreaterThan(25);

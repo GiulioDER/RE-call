@@ -143,7 +143,7 @@ export function renderSearch(answer: unknown): Rendered {
   if (citable.length) {
     lines.push(CITABLE_LEAD);
     for (const h of citable) {
-      lines.push(`- [ok] memo ${pyStr(h.memo_id)}${validity(h)}: ${clip(textOf(h))}`);
+      lines.push(`- [ok] memo ${oneLine(pyStr(h.memo_id))}${validity(h)}: ${clip(textOf(h))}`);
       lines.push(...scopeLines(h));
     }
   } else {
@@ -152,8 +152,8 @@ export function renderSearch(answer: unknown): Rendered {
   if (retired.length) {
     lines.push(RETIRED_LEAD);
     for (const h of retired) {
-      const replaced = pyTruthy(h.superseded_by) ? `, replaced by ${pyStr(h.superseded_by)}` : "";
-      lines.push(`- [${pyStr(h.verdict)}${replaced}] memo ${pyStr(h.memo_id)}${validity(h)}: ${clip(textOf(h))}`);
+      const replaced = pyTruthy(h.superseded_by) ? `, replaced by ${oneLine(h.superseded_by)}` : "";
+      lines.push(`- [${pyStr(h.verdict)}${replaced}] memo ${oneLine(pyStr(h.memo_id))}${validity(h)}: ${clip(textOf(h))}`);
       lines.push(...scopeLines(h));
     }
   }
