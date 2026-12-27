@@ -22825,8 +22825,8 @@ recorded = "2026-12-25"
 [[proof]]
 id = "reasoning-local-expansion-drops-the-certificate-settings"
 label = "an expansion model on this host is reached without the certificate settings of the environment"
-target = "recall/reasoning_expansion.py"
-symbol = "_direct_http_client"
+target = "recall/model_http.py"
+symbol = "direct_http_client"
 find = ", verify=ssl.create_default_context()"
 replace = ""
 tests = [
@@ -22837,8 +22837,8 @@ recorded = "2026-12-26"
 [[proof]]
 id = "reasoning-local-expansion-follows-redirects"
 label = "an expansion model on this host that answers with a redirect is followed to another address"
-target = "recall/reasoning_expansion.py"
-symbol = "_direct_http_client"
+target = "recall/model_http.py"
+symbol = "direct_http_client"
 find = "follow_redirects=False, "
 replace = ""
 tests = [
@@ -22849,8 +22849,8 @@ recorded = "2026-12-26"
 [[proof]]
 id = "reasoning-local-expansion-reads-the-environment"
 label = "an expansion model on this host is reached by a transport that reads the proxy variables"
-target = "recall/reasoning_expansion.py"
-symbol = "_direct_http_client"
+target = "recall/model_http.py"
+symbol = "direct_http_client"
 find = "trust_env=False, "
 replace = ""
 tests = [
@@ -22861,8 +22861,8 @@ recorded = "2026-12-26"
 [[proof]]
 id = "reasoning-local-expansion-uses-the-proxy"
 label = "an expansion model on this host is reached through the proxy of the environment"
-target = "recall/reasoning_expansion.py"
-symbol = "_direct_http_client"
+target = "recall/model_http.py"
+symbol = "direct_http_client"
 find = "if not client_is_direct(SimpleNamespace(base_url=base_url)):"
 replace = "if True:"
 tests = [
@@ -23052,8 +23052,8 @@ recorded = "2026-12-09"
 [[proof]]
 id = "reasoning-remote-expansion-skips-the-proxy"
 label = "an expansion model on another host is reached without the proxy of the environment"
-target = "recall/reasoning_expansion.py"
-symbol = "_direct_http_client"
+target = "recall/model_http.py"
+symbol = "direct_http_client"
 find = "if not client_is_direct(SimpleNamespace(base_url=base_url)):"
 replace = "if False:"
 tests = [
@@ -29339,7 +29339,7 @@ id = "setup-model-check-uses-the-proxy"
 label = "the model check of recall setup goes through the proxy of the environment"
 target = "recall/setup.py"
 symbol = "probe_reasoning_model"
-find = "                http_client=_direct_http_client(openai, base_url),\n"
+find = "                http_client=direct_http_client(openai, base_url),\n"
 replace = ""
 tests = [
     "tests/test_reasoning_egress.py::test_only_a_local_or_plain_http_client_ignores_the_proxy[local-setup]",
@@ -32998,7 +32998,7 @@ id = "truth-extraction-plain-http-uses-the-proxy"
 label = "a plain http request of the extraction engine or the arbiter goes through the proxy of the environment"
 target = "recall/truth_extraction/_openai_engine.py"
 symbol = "_client_from_env"
-find = "http_client=_direct_http_client(openai, base_url)"
+find = "http_client=direct_http_client(openai, base_url)"
 replace = "http_client=None"
 tests = [
     "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[this-machine-extraction]",

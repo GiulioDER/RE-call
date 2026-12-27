@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import math
 import re
+import ssl
 import threading
 import time
 from collections import deque
 from ipaddress import ip_address, ip_network
+from types import SimpleNamespace
+from typing import Any
 from urllib import request
 from urllib.parse import urlparse
 
@@ -170,6 +173,17 @@ def client_is_direct(client: object) -> bool:
     """Whether a model client skips the environment's proxy: it is on this host, or it uses plain
     http, which a proxy can read."""
     return client_is_local(client) or urlparse(_client_url(client)).scheme == "http"
+
+
+def direct_http_client(openai: Any, base_url: str) -> Any:
+    """For a client that `client_is_direct`, a transport that ignores the environment's proxy, follows
+    no redirect and still reads ``SSL_CERT_FILE`` and ``SSL_CERT_DIR``, through its explicit context;
+    else ``None``, the SDK's own."""
+    if not client_is_direct(SimpleNamespace(base_url=base_url)):
+        return None
+    return openai.DefaultHttpxClient(
+        trust_env=False, follow_redirects=False, verify=ssl.create_default_context()
+    )
 
 
 def model_is_local(client: object, model_id: str) -> bool:
