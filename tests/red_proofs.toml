@@ -18937,6 +18937,19 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-label-markup-stops-at-paragraph-end"
+label = "an empty marked label consumes the next paragraph"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "        if (label[\"outer\"] is None or plain.endswith(\" \")) and _LABEL_PARAGRAPH_BREAK.match(text, label.end()):\n            return marked\n"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_empty_marked_label_preserves_next_paragraph[crlf]",
+    "tests/test_security_policy.py::test_empty_marked_label_preserves_next_paragraph[lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-passwd-path-is-no-credential"
 label = "the passwd file or command before a colon is a credential name"
 target = "recall/security_policy.py"

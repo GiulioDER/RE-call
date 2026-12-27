@@ -267,6 +267,7 @@ _OPENING_MARK_REACH = 200
 #: `` `token=` parameter `` is prose about a name, so after a code mark that closes past the
 #: separator only a quoted or token shaped word is a value.
 _CODE_LABEL_VALUE = re.compile(r"[ \t]*(?:[\"'`]|(?=[^\s,;]{0,40}[0-9=])[^\s,;]{8}|[^\s,;]{24})")
+_LABEL_PARAGRAPH_BREAK = re.compile(r"[ \t]*+\r?\n[ \t]*+\r?\n")
 
 
 def _without_label_marks(text: str) -> str:
@@ -279,7 +280,8 @@ def _without_label_marks(text: str) -> str:
     def blank(label: re.Match[str]) -> str:
         name = label.end("lead")
         before = text[max(0, name - _OPENING_MARK_REACH) : name].rpartition("\n")[2].lower()
-        plain = label.group()
+        marked = label.group()
+        plain = marked
         for group in ("inner", "outer"):
             mark = label.group(group)
             if mark is None or (f"<{mark[2:-1].lower()}" if mark[0] == "<" else mark[::-1]) not in before:
@@ -288,8 +290,12 @@ def _without_label_marks(text: str) -> str:
                 continue
             start = label.start(group) - label.start()
             plain = plain[:start] + " " * len(mark) + plain[start + len(mark) :]
+        if plain == marked:
+            return plain
+        if (label["outer"] is None or plain.endswith(" ")) and _LABEL_PARAGRAPH_BREAK.match(text, label.end()):
+            return marked
         lead = len(label["lead"])
-        return plain if plain == label.group() else " " * lead + plain[lead:]
+        return " " * lead + plain[lead:]
 
     return _MARKED_LABEL.sub(blank, text)
 

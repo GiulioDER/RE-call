@@ -601,6 +601,18 @@ def test_secret_rule_takes_no_prose_for_markup(text: str, redacted: str) -> None
     assert _redact("secret", text) == redacted
 
 
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_empty_marked_label_preserves_next_paragraph(line_break: str) -> None:
+    """An empty marked label cannot consume the first word of the next paragraph.
+
+    Proof: red_proofs.toml#policy-label-markup-stops-at-paragraph-end.
+    """
+    paragraph_break = f"{line_break}  {line_break}"
+    assert _redact("secret", f"**Password:**{paragraph_break}Choose a memorable phrase.") == (
+        f"**[REDACTED:secret]{paragraph_break}Choose a memorable phrase."
+    )
+
+
 @pytest.mark.parametrize(
     ("stored", "version"),
     [
