@@ -6,6 +6,9 @@
   code label followed by prose (`` `API_KEY`: without it ``) now loses the word after it, as
   `API_KEY: without it` already did. A paragraph below a marked credential name is read as prose
   unless it opens with a quoted value or a token shaped one (8 characters or more with a digit or
-  `=`, or 24 or more). The rule does not recognize every case. The redaction rules version is now 4,
-  so the next index run redacts again the files a policy governs. A value sent to a hosted provider
-  before this release should be rotated.
+  `=`, or 24 or more). The rule does not recognize every case. A policy that names several redactions
+  now hides the same text whatever order it names them in: everything that applying them one after
+  another would hide in any order. Before, one rule could cut a value that another rule needed whole.
+  Where two of them hide overlapping text, the marker names the first of `secret`, `email` and
+  `phone`. The redaction rules version is now 4, so the next index run redacts again the files a
+  policy governs. A value sent to a hosted provider before this release should be rotated.

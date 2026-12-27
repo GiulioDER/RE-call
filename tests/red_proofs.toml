@@ -19324,6 +19324,156 @@ tests = ["tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_numb
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-redaction-overlap-takes-the-first-marker"
+label = "a span two rules share is named by the weaker rule"
+target = "recall/security_policy.py"
+symbol = "_redacted"
+find = "min(kept, other, key=_MARKER_ORDER.index)"
+replace = "max(kept, other, key=_MARKER_ORDER.index)"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-reads-every-order"
+label = "a policy applies its rules in one order only, so one can cut what another needs whole"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "        for name in left:\n"
+replace = "        for name in sorted(left)[-1:]:\n"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-phone-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-email-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-secret-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-email-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-reads-what-a-rule-left"
+label = "each rule reads the original text only, never what another rule left"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "if state[1] and state not in seen:"
+replace = "if False and state not in seen:"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-phone-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-email-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-secret-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-email-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-touching-rules-stay-apart"
+label = "touching spans of two rules become one marker"
+target = "recall/security_policy.py"
+symbol = "_joined"
+find = "(start == joined[-1][1] and name == joined[-1][2])"
+replace = "start == joined[-1][1]"
+tests = [
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-phone-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-email-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-secret-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-email-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-rules-version-covers-label-markup"
 label = "the label markup reading ships under the old rules version"
 target = "recall/security_policy.py"

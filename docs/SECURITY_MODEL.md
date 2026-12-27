@@ -55,6 +55,8 @@ opens the paragraph, quoted or token shaped: 8 characters or more with a digit o
 more; not every spelling is recognized),
 the credential of an `Authorization` header of any scheme, and the userinfo of a URI; `phone`
 keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
+The order of the redaction names does not change what is hidden; where two rules hide overlapping text,
+the marker names the first of `secret`, `email` and `phone`.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated
 principal and tenant. `recall_agent.RecallAgentMemory` and the command line bind it to the operator
 the environment names (`RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, `RECALL_EGRESS_ALLOWED`).

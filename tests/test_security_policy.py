@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from itertools import permutations
+
 import pytest
 
 from recall.scope import Scope
@@ -65,8 +67,8 @@ def test_policy_digest_is_independent_of_rule_and_set_order() -> None:
     """Rule order, principals and purposes do not move the digest.
 
     Changed by DAT-002 (CCA hunt 20261031T190444Z): this test used to assert that REDACTION order
-    did not move it either, which pinned the defect. Redactions apply in order and overlapping
-    patterns give different text, so their order is now part of the digest
+    did not move it either, which pinned the defect. The order gave different text before rules
+    version 4, and it is still part of the digest a stored chunk is read under
     (`tests/test_cca_hunt_storage_core.py::test_redaction_order_is_part_of_both_policy_digests`).
     """
     first = SourceRule(
@@ -749,3 +751,42 @@ def test_email_rule_scans_a_long_run_in_linear_time(unit: str) -> None:
     started = time.process_time()
     _redact("email", text)
     assert time.process_time() - started < 2.0
+
+
+_EVERY_ORDER = [*permutations(("secret", "phone")), *permutations(("secret", "email", "phone"))]
+
+
+def _redact_in_order(names: tuple[str, ...], text: str) -> str:
+    policy = SourceSecurityPolicy((SourceRule("n", redactions=names),))
+    return policy.redact("n/a.md", text, AccessContext("alice", "tenant"))[0]
+
+
+@pytest.mark.parametrize("names", _EVERY_ORDER, ids="-".join)
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("**Password:** 555 123 4567", "**[REDACTED:secret]", id="marked"),
+        pytest.param("**Token**: (555) 123-4567", "**[REDACTED:secret]", id="marked-brackets"),
+        pytest.param("**Password:** 0555 1234567", "**[REDACTED:secret]", id="marked-two-groups"),
+        pytest.param("Password: 555 123 4567", "[REDACTED:secret]", id="unmarked"),
+        pytest.param("Password: 555 123 4567!zebra", "[REDACTED:secret]", id="value-goes-on"),
+        pytest.param(
+            "token=zebra, call 555 123 4567 now", "[REDACTED:secret], call [REDACTED:phone] now", id="apart"
+        ),
+    ],
+)
+def test_a_policy_hides_the_same_text_in_every_order_of_its_rules(
+    names: tuple[str, ...], text: str, redacted: str
+) -> None:
+    """Proof: red_proofs.toml#policy-redaction-reads-every-order,
+    red_proofs.toml#policy-redaction-reads-what-a-rule-left and
+    red_proofs.toml#policy-redaction-overlap-takes-the-first-marker."""
+    assert _redact_in_order(names, text) == redacted
+
+
+@pytest.mark.parametrize("names", list(permutations(("secret", "email", "phone"))), ids="-".join)
+def test_touching_values_of_two_rules_keep_their_own_markers(names: tuple[str, ...]) -> None:
+    """Proof: red_proofs.toml#policy-redaction-reads-what-a-rule-left and
+    red_proofs.toml#policy-redaction-touching-rules-stay-apart."""
+    text = "to ops@example.com+555 123 4567 8, a@b.com"
+    assert _redact_in_order(names, text) == "to [REDACTED:email][REDACTED:phone], [REDACTED:email]"
