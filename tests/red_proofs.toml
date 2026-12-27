@@ -23959,6 +23959,26 @@ expect = "did-not-raise"
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-snapshot-base"
+label = "a snapshot correction measures the removed line from the body, not from the whole text"
+target = "recall/sqlite_rules.py"
+symbol = "_check"
+find = "    removed_at = len(header) + 1 + start\n"
+replace = "    removed_at = start\n"
+tests = ["tests/test_relative_dates_served.py::test_the_dates_still_point_at_their_words_after_a_snapshot_correction"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-snapshot-unshifted"
+label = "a snapshot correction shortens the text and keeps the old positions of the dates"
+target = "recall/sqlite_rules.py"
+symbol = "_check"
+find = "snapshot_format=observed, dates=dates)"
+replace = "snapshot_format=observed)"
+tests = ["tests/test_relative_dates_served.py::test_the_dates_still_point_at_their_words_after_a_snapshot_correction"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "relative-dates-two-readings"
 label = "last week is dated on a Sunday"
 target = "recall/relative_dates.py"

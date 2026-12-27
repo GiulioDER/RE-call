@@ -15,14 +15,19 @@ Red proofs: `red_proofs.toml#relative-dates-adapter-embeds`,
 `red_proofs.toml#relative-dates-reasoning-lost`,
 `red_proofs.toml#relative-dates-reasoning-null`,
 `red_proofs.toml#relative-dates-related`,
-`red_proofs.toml#relative-dates-server-misspelt`.
+`red_proofs.toml#relative-dates-server-misspelt`,
+`red_proofs.toml#relative-dates-snapshot-base`,
+`red_proofs.toml#relative-dates-snapshot-unshifted`.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
+from copy import deepcopy
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -48,6 +53,7 @@ from recall.integrations import RELATIVE_DATES_KEY, default_evidence_policy, emb
 from recall.lite.store import LiteStore
 from recall.reasoning import reasoning_response_from_dict
 from recall.relative_dates import RELATIVE_DATES_ENV, SAID_AT_KEY
+from recall.sqlite_rules import verify_sqlite_rules
 from recall.trust_policy import TrustPolicy
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
 from recall_mcp.related_api import related_memory
@@ -222,6 +228,28 @@ def test_the_query_aware_packet_prices_and_returns_the_dates() -> None:
         _result(_hit()), max_items=3, tokenizer=_Words(), neighbours=lambda anchor: (), relative_dates=True
     )
     assert [_phrases(item.dates) for item in bundle.items if item.dates] == [DATES]
+
+
+def test_the_dates_still_point_at_their_words_after_a_snapshot_correction(tmp_path: Path) -> None:
+    snapshot = tmp_path / "shipments.sqlite"
+    with closing(sqlite3.connect(snapshot)) as conn:
+        conn.execute("CREATE TABLE shipments (ship_date TEXT)")
+        conn.execute("INSERT INTO shipments VALUES ('230509')")
+        conn.commit()
+    note = f"shipments.ship_date\nLoaded yesterday.\nFormat: YYYY-MM-DD\n{TEXT}"
+    bundle = build_evidence_bundle(_result(_hit(text=note)), EvidencePolicy(relative_dates=True))
+    before = deepcopy(bundle.items[0].dates)
+    assert _phrases(before) == [DATES[0], *DATES]
+
+    checked, [check] = verify_sqlite_rules(bundle, snapshot)
+
+    assert check.status == "format_corrected"
+    [item] = checked.items
+    assert item.text == f"shipments.ship_date\nLoaded yesterday.\n\n{TEXT}"
+    assert _phrases(item.dates) == _phrases(before)
+    entries: Any = item.dates and item.dates["phrases"]
+    assert [item.text[entry["start"]:entry["end"]] for entry in entries] == [entry["words"] for entry in entries]
+    assert bundle.items[0].dates == before
 
 
 def test_a_reasoning_response_holds_the_dates_only_when_there_are_some() -> None:
