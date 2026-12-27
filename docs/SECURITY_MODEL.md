@@ -383,8 +383,9 @@ a private network one included, counts as leaving the host. So does a model name
 its cloud (tag `cloud`, or a tag ending in `-cloud`), even at a loopback address. RE-call recognises
 such a model by that name only: one stored under another name is not detected, and the operator must
 treat it as hosted. While `RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded
-policy also reaches only a model on this host. A model on this host is reached directly, without the
-proxy variables of the environment. RE-call cannot see where a local proxy or tunnel forwards to.
+policy also reaches only a model on this host. A model on this host, or over plain http, is reached
+directly, without the proxy variables of the environment. RE-call cannot see where a local proxy or
+tunnel forwards to.
 When the model is withheld, the answer and the proof report `egress_not_allowed`, and expansion
 makes no model call. `recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
 
@@ -405,6 +406,13 @@ application wrote itself is not recognised as hosted unless it declares `on_host
 the part that sends nothing off the host (the re-ranker itself when no part sends any, since any other
 object counts as a hosted part withheld), or `None`: otherwise, whether it may send passages is the
 application's decision.
+
+The opt-in vision ordering (`recall.vision_rerank`, `RECALL_VISION_RERANK`) is another. After trust
+evaluation it sends the query and the eligible originals of an image search to OpenRouter
+(`OPENROUTER_API_KEY`). It follows the same rule: with a source policy, only for a caller allowed
+egress, and never for a search made without passing the policy `RECALL_SOURCE_POLICY_FILE` names.
+A search that does carry an access context must allow egress even without a source policy. Any other
+image search keeps its order.
 
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with

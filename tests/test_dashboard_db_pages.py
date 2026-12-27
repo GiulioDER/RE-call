@@ -33,9 +33,12 @@ from typing import Any
 
 import pytest
 
+from recall.dashboard import corpus as corpus_db
 from recall.dashboard import db as dbq
+from recall.dashboard.corpus_projection import assemble_detail
 from recall.dashboard.db import DashboardDB
 from recall.dashboard.server import DashboardApp
+from recall.supersession import SupersessionGraph
 
 HOST = {"Host": "127.0.0.1:8765"}
 SIGNED = {**HOST, "Authorization": "Bearer tok"}
@@ -173,6 +176,29 @@ def test_a_database_that_stops_answering_gives_the_unavailable_page(app: Dashboa
         assert page.status == 503, path
         assert "did not answer" in page.body.decode()
     assert app.handle("GET", "/activity", SIGNED).status == 200
+
+
+def test_corpus_source_raises_metadata_rendering_error_before_scanning_memos(
+    app: DashboardApp, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#dashboard-source-projection-error-before-memo-scan"""
+    detail = assemble_detail(
+        tenant="memory", generation="gen_memory", key="note.md", source="note.md", canonical="note.md",
+        chunks=[("chunk", 0, "note.md", "The port is 9090.", {"indexed_commit": 42}, WHEN, WHEN, "note.md")],
+        total=1, first_indexed=WHEN, last_indexed=WHEN, graph=SupersessionGraph(), successor=None,
+        replaced=[], indexed=set(), entities=[], relations=[], collided=False, imports=[], imported_by=[], today=WHEN,
+    )
+    monkeypatch.setattr(corpus_db, "source_detail", lambda db, tenant, file: detail)
+    monkeypatch.setattr(app, "reports_tenants", ("memory",))
+
+    def deny_memo_scan() -> list[str]:
+        raise PermissionError("local memo scan failed")
+
+    monkeypatch.setattr(app, "_memo_names", deny_memo_scan)
+    with pytest.raises((TypeError, PermissionError)) as caught:
+        app.handle("GET", "/corpus/source?file=note.md", SIGNED)
+    assert isinstance(caught.value, TypeError), "the local memo scan ran before source metadata was rendered"
+    assert "not subscriptable" in str(caught.value)
 
 
 def test_activity_shows_the_selected_tenants_corpus_events(app: DashboardApp, fake: FakeCorpus) -> None:

@@ -392,6 +392,9 @@ OPENROUTER_API_KEY=
 # local OpenAI-compatible gateway is reached.
 # The same rule holds for openrouter, the proof provider and query expansion. A server on the local
 # network or Tailscale that needs no key may use http when its key is set to `unused-local-key`.
+# ollama has no key: http is for this machine, the local network and Tailscale, https for the rest.
+# None of these sends a plain http request through HTTP_PROXY; https still uses HTTPS_PROXY, except
+# for a server on this machine.
 
 # --- Which tools the MCP server serves ---
 # Unset serves the tools in `ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py` that are available
@@ -624,6 +627,7 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # file:// RECALL_MULTIMODAL_OBJECT_ROOT. At least two authorized originals among the first 20
 # results are required. OpenRouter receives the query text and those images, fitted to 768 px.
 # Enable this only for users who opt in. If the request has an access context, it must allow egress.
+# With RECALL_SOURCE_POLICY_FILE set, a request without a context or without the policy keeps its order.
 # A failed or invalid call leaves the order intact. OPENROUTER_API_KEY and the local root are
 # required at startup. Use one call ceiling across servers in the same process. If four
 # searches are already using vision ordering in that process, further searches keep their order.
