@@ -2472,6 +2472,16 @@ tests = ["tests/test_red_proof_classify.py::test_an_unknown_expect_is_inconclusi
 recorded = "2026-11-28"
 
 [[proof]]
+id = "claude-hook-config-staged-owner-only"
+label = "the Claude Code hook config is staged with the mode of the file it replaces"
+target = "recall/claude_code.py"
+symbol = "_write_hook_config"
+find = "_write_json(path, config, private=True)"
+replace = "_write_json(path, config)"
+tests = ["tests/test_claude_code.py::test_a_reinstall_stages_the_hook_config_with_owner_only_permissions"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "cli-abbreviated-options-select-correct-command"
 label = "lazy registration interprets an abbreviated root option value as a command"
 target = "recall/cli.py"
@@ -3263,6 +3273,16 @@ find = 'verdict = "ok?" if unconfirmed and h.verdict == "ok" else h.verdict'
 replace = "verdict = h.verdict"
 tests = ["tests/test_search_outcome.py::TestCliListing::test_an_unconfirmed_answer_is_flagged_and_its_ok_hits_marked"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "codex-hook-config-staged-owner-only"
+label = "the Codex hook config is staged with the mode of the file it replaces"
+target = "recall/codex.py"
+symbol = "_write_hook_config"
+find = "destination, (json.dumps(document, indent=2) + \"\\n\").encode(\"utf-8\"), private=True"
+replace = "destination, (json.dumps(document, indent=2) + \"\\n\").encode(\"utf-8\")"
+tests = ["tests/test_codex_install_parity.py::test_a_codex_reinstall_stages_the_hook_config_with_owner_only_permissions"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "codex-install-hooks-unlocked"
