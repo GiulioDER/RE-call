@@ -350,6 +350,11 @@ def _judge_hit(
         invalidation = dependency_projection.reason_for(node)
         if invalidation is not None and verdict == "ok":
             verdict = "dependency_invalidated"
+        if verdict == "not_yet_valid":
+            if node in dependency_projection.bad_now:
+                validity = replace(validity, prerequisite_doubt="invalid")
+            elif dependency_projection.dependencies.get(node):
+                validity = replace(validity, prerequisite_doubt="unchecked")
     return TrustedHit(
         chunk=hit.chunk,
         cosine=hit.score,

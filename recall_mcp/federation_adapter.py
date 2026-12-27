@@ -311,7 +311,10 @@ class _BoundFederation:
     ) -> _Retrieval:
         # Native Jira expansion goes to the control run and the primary leg only: the merge serves
         # the primary's native items, so a secondary leg's expansion would call Voyage for nothing.
-        native = {"native_jira": True} if kwargs.get("native_jira") is True else {}
+        # The check of upcoming memories goes with it in shadow mode only: an active merge serves no
+        # upcoming memory, and the check would spend the primary leg's latency budget.
+        forwarded = ("native_jira",) if self.config.mode == "active" else ("native_jira", "upcoming")
+        native = {name: True for name in forwarded if kwargs.get(name) is True}
         del store, embedder, kwargs
         request = _FederatedRequest(
             query, source, k, calibration, policy, security_policy, access_context, env, native

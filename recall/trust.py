@@ -487,6 +487,40 @@ def _read_dependency_projection(
     return dependency_projection, None
 
 
+def check_upcoming_prerequisites(store: PgVectorStore, result: TrustedResult) -> TrustedResult:
+    """`result` with each upcoming memory cleared that, with its prerequisites, holds at its start.
+
+    That takes a dependency projection at the start, which costs about as much as the search, so it
+    is read once per distinct start and only for a hit the gate left "unchecked"
+    (`Validity.prerequisite_doubt`) that could be listed. A caller that skips this leaves the hit
+    withheld, and so does a projection that is absent or unreadable: it never refuses the search.
+    Call it on the final result, inside the snapshot the search read.
+    """
+    if not result.calibrated or result.diagnostics.unknown_terms:
+        return result
+    projections: dict[datetime | None, DependencyProjection | None] = {}
+    hits = []
+    for hit in result.hits:
+        validity, start = hit.validity, hit.validity.valid_from
+        listable = hit.confidence >= 0.5 and not validity.superseded_in_period
+        if validity.prerequisite_doubt == "unchecked" and listable:
+            if start not in projections:
+                try:
+                    projections[start], _ = _read_dependency_projection(
+                        store, start, eval_clock.now(), False,
+                        lambda code: _refusal(store, code, "", {}, None, None),
+                    )
+                except TrustRefusal:
+                    projections[start] = None
+            projection = projections[start]
+            if projection is None:
+                _log.warning("an upcoming memory is withheld: no dependency projection at its start")
+            elif projection.reason_for(projection.key_for(hit.chunk)) is None:
+                hit = replace(hit, validity=replace(validity, prerequisite_doubt=None))
+        hits.append(hit)
+    return replace(result, hits=hits)
+
+
 def _lineage_mismatch(embedder: Embedder, binding: Mapping[str, str]) -> bool:
     """True when the generation was built by another encoder or full-text stemmer than this one.
 

@@ -535,6 +535,12 @@ class Validity:
     #: For a `not_yet_valid` memory: some successor is valid during part of its period
     #: (`recall.supersession.superseded_during`). It changes no verdict.
     superseded_in_period: bool = False
+    #: For a `not_yet_valid` memory, under dependency enforcement: "invalid" when its own source or
+    #: a prerequisite is found invalid now, other than by not having started
+    #: (`recall.dependency_invalidation.DependencyProjection.bad_now`); else "unchecked" when it
+    #: declares dependencies, until its state and theirs when the period starts are read
+    #: (`recall.trust.check_upcoming_prerequisites` clears that one). It changes no verdict.
+    prerequisite_doubt: Literal["invalid", "unchecked"] | None = None
 
 
 @dataclass(frozen=True)

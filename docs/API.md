@@ -617,10 +617,13 @@ between its `valid_from` and `valid_until`. For the present, and for any other d
 not retrieve that successor. A successor whose period only touches the memory's at one end does not
 count, unless one of the two lasts a single instant; one whose validity cannot be read counts as
 valid throughout. The cost: an open-ended price from January, superseded by a price from July, is
-not offered for a question about February. The field is absent (null in a localized answer) when
-there is no such hit, when `unknown_terms` is not empty (the vocabulary check reported a term of the
-question absent from this memory), when the switch is off, or when search evidence is off. An unknown
-term does not remove `historical.candidates`.
+not offered for a question about February. Under dependency `enforce` mode, a memory is also left out
+when its own source or a prerequisite is invalid now, other than by not having started yet, or, if it
+declares prerequisites, when its own source or a prerequisite is invalid at the start of its period
+([rules](REASONING_GRAPH.md#authority-and-dependency-invalidation)). The field is absent (null in a
+localized answer) when there is no such hit, when `unknown_terms` is not empty (the vocabulary check
+reported a term of the question absent from this memory), when the switch is off, or when search
+evidence is off. An unknown term does not remove `historical.candidates`.
 `recall_evidence` does not list upcoming memories: its items stay the citable ones.
 
 MCP operators can enable [compact evidence](ENVIRONMENT.md#mcp-compact-evidence) for one approved

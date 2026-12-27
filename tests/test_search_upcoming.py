@@ -5,30 +5,34 @@ The mutations that turn each test red are rows of `tests/red_proofs.toml`, cited
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
-from recall import answerability, supersession
+from recall import answerability, authored_projection, eval_clock, supersession
 from recall.application import retrieval
 from recall.application.models import SearchResult
 from recall.calibration import Calibration
+from recall.calibration_v2 import CalibrationStatus
 from recall.embeddings import HashingEmbedder
 from recall.lite import LiteStore
 from recall.supersession import SupersessionGraph, Window
 from recall.trust import trusted_search
 from recall.trust_gate import evaluate
-from recall.trust_policy import TrustPolicy
+from recall.trust_policy import TrustPolicy, TrustRefusal
 from recall.types import Chunk, RetrievalResult, ScoredChunk, TrustedResult
+from recall_mcp import service
 from recall_mcp.assistant import AssistantMemos
 from recall_mcp.compat import serving_json
 from recall_mcp.settings import bootstrap_settings
@@ -55,7 +59,7 @@ JUDGE_GATE = {
 
 
 def _chunk(file: str, metadata: Mapping[str, str]) -> Chunk:
-    return Chunk(file, f"/trip/{file}", file, {"file": file, "ord": 0, **metadata})
+    return Chunk(file, f"/trip/{metadata.get('file', file)}", file, {"file": file, "ord": 0, **metadata})
 
 
 def _graph(tmp_path: Path, memos: Mapping[str, Mapping[str, str]]) -> SupersessionGraph:
@@ -352,6 +356,226 @@ def test_a_judge_that_finds_no_answer_leaves_the_plan_listed(
     assert {hit.chunk_id: hit.verdict for hit in search.hits} == {"plan.md": "not_yet_valid", "now.md": verdict}
     assert search.upcoming is not None, "the judge withheld a plan whose dates it never read"
     assert search.upcoming.candidates == ["plan.md"]
+
+
+ENFORCED = {**ON, "RECALL_DEPENDENCY_INVALIDATION": "enforce"}
+TRIP_START = datetime(2027, 1, 4, tzinfo=UTC)
+#: Periods of a prerequisite, by what each has done by `BEFORE_THE_TRIP` or does by `TRIP_START`.
+LAPSED, LAPSES = {"valid_until": "2026-12-01"}, {"valid_until": "2027-01-01"}
+STARTS_IN_TIME, STARTS_TOO_LATE = {"valid_from": "2027-01-02"}, {"valid_from": "2027-01-06"}
+REPLACES_BASE = {"supersedes": "base"}
+
+Memos = dict[str, dict[str, Any]]
+
+
+def _on(*files: str, authority: str = "user_confirmed_decision") -> dict[str, Any]:
+    return {"recall_graph": {"authority": authority, "depends_on": list(files)}}
+
+
+PLAN = {**TRIP, **_on("base.md")}
+HEALTHY: Memos = {"plan.md": PLAN, "base.md": {}}
+#: base.md is on a refused cycle with a.md and b.md, and `_find_cycles` marks only those two.
+HALF_MARKED_CYCLE: Memos = {
+    "plan.md": PLAN, "base.md": _on("b.md"), "b.md": _on("a.md", authority="model_inference"),
+    "a.md": _on("b.md", "base.md", authority="model_inference"),
+}
+PAST_THE_DEPTH_LIMIT: Memos = {
+    "plan.md": PLAN, "base.md": _on("n00.md"), "n70.md": {"text": "unrelated words"},
+    **{f"n{hop:02}.md": {**_on(f"n{hop + 1:02}.md"), "text": "unrelated words"} for hop in range(70)},
+}
+
+
+@pytest.fixture
+def before_the_trip() -> Iterator[None]:
+    eval_clock.install(lambda: BEFORE_THE_TRIP)
+    yield
+    eval_clock.uninstall()
+
+
+def _search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memos: Memos, env: Mapping[str, str] = ENFORCED,
+    *, project: Callable[..., Any] | None = None, certified: bool = True, policy: TrustPolicy | None = None,
+    query: str = "the trip plan",
+) -> tuple[list[str], list[datetime | None]]:
+    """What a real search of a store of `memos` lists as upcoming, and each instant other than the
+    present that it projected dependencies at. `project` answers those in place of the real one."""
+    chunks = [
+        replace(_chunk(file, {key: value for key, value in memo.items() if key != "text"}),
+                text=memo.get("text", "the trip plan"))
+        for file, memo in memos.items()
+    ]
+    embedder, read = HashingEmbedder(dim=64), authored_projection.project_dependency_state
+    asked: list[datetime | None] = []
+
+    def projected(store: Any, as_of: datetime | None = None, known_as_of: datetime | None = None) -> Any:
+        if as_of == BEFORE_THE_TRIP:
+            return read(store, as_of=as_of, known_as_of=known_as_of)
+        assert known_as_of == BEFORE_THE_TRIP, "the later projection forgot what was known"
+        asked.append(as_of if store._conn.in_transaction else None)
+        return (project or read)(store, as_of=as_of, known_as_of=known_as_of)
+
+    monkeypatch.setattr(authored_projection, "project_dependency_state", projected)
+    with closing(LiteStore(tmp_path / "memory.db", dim=64)) as lite:
+        store: Any = lite
+        store.upsert(chunks, embedder.embed([chunk.text for chunk in chunks]))
+        if certified:
+            artifact = SimpleNamespace(
+                runtime=Calibration("fixture", 0.5), calibration_id="cal-fixture", query_set_digest="qs")
+            resolution = SimpleNamespace(status=CalibrationStatus.CERTIFIED, artifact=artifact)
+            monkeypatch.setattr(store, "resolve_calibration", lambda: resolution)
+        found = service.search_memory(store, embedder, query, policy=policy, env=env)
+    assert "plan.md" in {hit.source for hit in found.hits}, "the plan was not retrieved"
+    assert (retrieval.UPCOMING_RECORD_NOTE in found.advice) is (found.upcoming is not None)
+    return (found.upcoming.candidates if found.upcoming is not None else []), asked
+
+
+@pytest.mark.parametrize(
+    "memos",
+    [
+        {**HEALTHY, "new.md": REPLACES_BASE},
+        {**HEALTHY, "base.md": LAPSED},
+        {"plan.md": PLAN},
+        {**HEALTHY, "base.md": _on("root.md"), "root.md": LAPSED},
+        {**HEALTHY, "base.md": LAPSES},
+        {**HEALTHY, "base.md": STARTS_TOO_LATE},
+        {**HEALTHY, "new.md": {**REPLACES_BASE, **LAPSES}},
+        {**HEALTHY, "plan.md": {**TRIP, **_on("mid.md")}, "mid.md": {**STARTS_IN_TIME, **_on("base.md")},
+         "new.md": {**REPLACES_BASE, **LAPSES}},
+        {**HEALTHY, "plan.md": {**TRIP, **_on("base.md", authority="model_inference")}, "new.md": REPLACES_BASE},
+        HALF_MARKED_CYCLE,
+        PAST_THE_DEPTH_LIMIT,
+    ],
+    ids=["superseded", "expired", "missing", "transitive", "expires-before-the-start", "starts-after-the-start",
+         "superseded-only-until-then", "superseded-behind-an-upcoming-one", "inferred-plan",
+         "half-marked-cycle", "past-the-depth-limit"],
+)
+@pytest.mark.usefixtures("before_the_trip")
+def test_a_plan_whose_prerequisite_does_not_hold_is_not_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memos: Memos,
+) -> None:
+    """red_proofs.toml#search-upcoming-lists-a-doubtful-plan,
+    red_proofs.toml#search-upcoming-ignores-a-prerequisite-bad-now,
+    red_proofs.toml#search-upcoming-ignores-the-start, red_proofs.toml#dependency-bad-now-stops-at-an-upcoming-node
+    """
+    listed, _ = _search(tmp_path, monkeypatch, memos)
+    assert "plan.md" not in listed, "a plan was offered on a prerequisite that does not hold"
+
+
+@pytest.mark.parametrize(
+    ("memos", "env"),
+    [
+        (HEALTHY, ENFORCED),
+        ({"plan.md": TRIP, "base.md": LAPSED}, ENFORCED),
+        ({**HEALTHY, "base.md": STARTS_IN_TIME}, ENFORCED),
+        ({**HEALTHY, "base.md": LAPSED}, ON),
+    ],
+    ids=["healthy", "no-dependencies", "started-by-then", "mode-off"],
+)
+@pytest.mark.usefixtures("before_the_trip")
+def test_a_plan_whose_prerequisites_hold_stays_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memos: Memos, env: dict[str, str],
+) -> None:
+    """red_proofs.toml#search-upcoming-lists-only-doubtful-plans,
+    red_proofs.toml#search-upcoming-withholds-a-checked-plan,
+    red_proofs.toml#dependency-bad-now-refuses-an-upcoming-node
+    """
+    listed, _ = _search(tmp_path, monkeypatch, memos, env)
+    assert "plan.md" in listed, "a plan that holds was withheld"
+
+
+@pytest.mark.parametrize(
+    ("authority", "expected"),
+    [("policy", []), ("no such tier", []), ("user_confirmed_decision", ["plan.md", "rest"])],
+    ids=["another-tier", "malformed", "same-tier"],
+)
+@pytest.mark.usefixtures("before_the_trip")
+def test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, authority: str, expected: list[str],
+) -> None:
+    """red_proofs.toml#search-upcoming-checks-only-a-plan-with-dependencies,
+    red_proofs.toml#search-upcoming-projects-for-a-plan-without-dependencies
+    """
+    memos: Memos = {
+        "plan.md": {**TRIP, "recall_graph": {"authority": "user_confirmed_decision"}},
+        "rest": {**TRIP, "file": "plan.md", "ord": 1, "recall_graph": {"authority": authority}},
+    }
+    listed, asked = _search(tmp_path, monkeypatch, memos)
+    assert sorted(listed) == expected, "the memory's own source decides whether it is offered"
+    assert asked == [], "a memory without prerequisites paid for a second projection"
+
+
+@pytest.mark.parametrize("outcome", [{"return_value": None}, {"side_effect": OSError("gone")}], ids=["none", "raises"])
+@pytest.mark.usefixtures("before_the_trip")
+def test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: dict[str, Any],
+) -> None:
+    """red_proofs.toml#search-upcoming-reads-no-projection-as-healthy,
+    red_proofs.toml#search-upcoming-refuses-without-the-later-projection
+    """
+    listed: list[str] | None = None
+    with contextlib.suppress(TrustRefusal):
+        listed, _ = _search(tmp_path, monkeypatch, HEALTHY, project=Mock(**outcome))
+    assert listed is not None, "the search was refused over the later projection"
+    assert "plan.md" not in listed, "a missing projection was read as a healthy one"
+
+
+@pytest.mark.usefixtures("before_the_trip")
+def test_a_retrieval_that_skips_the_start_check_withholds_the_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#search-upcoming-lists-a-doubtful-plan"""
+    retrieve = service._retrieve_trusted
+    monkeypatch.setattr(service, "_retrieve_trusted", lambda *args, upcoming=False: retrieve(*args))
+    assert _search(tmp_path, monkeypatch, HEALTHY) == ([], []), "a plan nobody checked was offered"
+
+
+@pytest.mark.parametrize(
+    ("memos", "env", "certified"),
+    [
+        (HEALTHY, {**ENFORCED, "RECALL_UPCOMING_EVIDENCE": "off"}, True),
+        (HEALTHY, {**ENFORCED, "RECALL_SEARCH_EVIDENCE": "off"}, True),
+        ({**HEALTHY, "plan.md": TRIP}, ENFORCED, True),
+        ({**HEALTHY, "plan.md": {**PLAN, "valid_from": "2026-12-01"}}, ENFORCED, True),
+        ({**HEALTHY, "base.md": LAPSED}, ENFORCED, True),
+        ({**HEALTHY, "plan.md": {**PLAN, "text": "unrelated words"}}, ENFORCED, True),
+        ({**HEALTHY, "new.md": {**TRIP, "supersedes": "plan"}}, ENFORCED, True),
+        (HEALTHY, ENFORCED, False),
+    ],
+    ids=["switch-off", "evidence-off", "no-dependencies", "nothing-upcoming", "bad-now", "irrelevant", "replaced",
+         "uncertified"],
+)
+@pytest.mark.usefixtures("before_the_trip")
+def test_a_search_with_no_plan_to_check_reads_no_later_projection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memos: Memos, env: dict[str, str], certified: bool,
+) -> None:
+    """red_proofs.toml#search-upcoming-checked-without-being-asked,
+    red_proofs.toml#search-upcoming-projects-for-every-dated-hit,
+    red_proofs.toml#search-upcoming-projects-for-an-unlistable-plan,
+    red_proofs.toml#search-upcoming-projects-without-certified-trust
+    """
+    policy = None if certified else TrustPolicy.development()
+    _, asked = _search(tmp_path, monkeypatch, memos, env, certified=certified, policy=policy)
+    assert asked == [], "a second projection was paid for and could change nothing"
+
+
+@pytest.mark.usefixtures("before_the_trip")
+def test_a_search_for_an_unknown_term_reads_no_later_projection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#search-upcoming-projects-for-an-unknown-term"""
+    found = _search(tmp_path, monkeypatch, HEALTHY, query="the trip plan to QQ01")
+    assert found == ([], []), "a second projection was paid for when no plan can be listed"
+
+
+@pytest.mark.usefixtures("before_the_trip")
+def test_plans_with_the_same_start_share_one_projection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#search-upcoming-projects-once-per-plan,
+    red_proofs.toml#search-upcoming-checked-outside-the-snapshot,
+    red_proofs.toml#search-upcoming-start-forgets-known-as-of
+    """
+    listed, asked = _search(tmp_path, monkeypatch, {**HEALTHY, "other.md": PLAN})
+    assert sorted(listed) == ["other.md", "plan.md"]
+    assert asked == [TRIP_START], "not one projection, at the start, inside the search's snapshot"
 
 
 def test_an_irrelevant_memory_that_has_not_started_is_not_listed() -> None:

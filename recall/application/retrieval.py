@@ -251,6 +251,7 @@ def _conditional_candidates(
     return [
         hit.chunk.id for hit in result.hits
         if hit.verdict in verdicts and hit.confidence >= 0.5 and not hit.validity.superseded_in_period
+        and hit.validity.prerequisite_doubt is None
     ][:max(1, min(effective_k, MAX_SEARCH_K))]
 
 
@@ -266,7 +267,8 @@ def _upcoming_evidence(result: TrustedResult, effective_k: int) -> UpcomingSearc
     """Memories whose period has not started, for a question about that period.
 
     One that a successor replaces during any part of its period is left out
-    (`Validity.superseded_in_period`), whether or not the successor was retrieved.
+    (`Validity.superseded_in_period`), whether or not the successor was retrieved, and so is one
+    whose own source or prerequisites are in doubt (`Validity.prerequisite_doubt`).
 
     None are listed when the vocabulary check reports a term of the question absent
     (`diagnostics.unknown_terms`).
@@ -425,6 +427,7 @@ def _run_pipeline(
         env,
         **({"paged_depth": True} if paged else {}),
         **_native_jira_request(env),
+        **({"upcoming": True} if evidence and not evidence_tool and upcoming_evidence_enabled(values) else {}),
     )
     route = route_query(query)
     active_routing = configured_routing_mode(values) == "active"
