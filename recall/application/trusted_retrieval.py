@@ -32,7 +32,7 @@ from recall.retriever import RetrievalCandidateTrace
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.store import PgVectorStore
 from recall.timing import TimedEmbedder
-from recall.trust import trusted_search
+from recall.trust import check_upcoming_prerequisites, trusted_search
 from recall.trust_policy import TrustPolicy, TrustRefusal
 from recall.types import RetrievalResult, TrustedHit, TrustedResult
 from recall import model_factories as _factories
@@ -437,6 +437,7 @@ def _retrieve_trusted(
     trusted_search_fn: Callable[..., TrustedResult] | None = None,
     paged_depth: bool = False,
     native_jira: bool = False,
+    upcoming: bool = False,
 ) -> _Retrieval:
     """The guarded, instrumented retrieval shared by search and evidence assembly.
 
@@ -447,6 +448,9 @@ def _retrieve_trusted(
     `native_jira` asks for native Jira link expansion. Only `search_memory` and `evidence_memory`
     pass it, because they are the callers that serve `native_jira_items`; for any other caller the
     Voyage call would send text out and its answer would be discarded.
+
+    `upcoming` says the caller lists upcoming memories, so each one that declares prerequisites is
+    checked with them at its start (`recall.trust.check_upcoming_prerequisites`).
     """
     # Resolved here, not as parameter defaults: a default is bound when the function is defined,
     # so patching reached nothing. The reranker builder and the admission are read from the module
@@ -523,6 +527,8 @@ def _retrieve_trusted(
                     native_jira=native_jira, repair_rule_shadow=repair_rule_shadow,
                     candidate_traces=candidate_traces,
                 )
+                if upcoming:
+                    result = check_upcoming_prerequisites(store, result)
     return _served_retrieval(
         result, timed, plan, request_started, admission_wait_ms,
         capture_candidate_trace=capture_candidate_trace, candidate_traces=candidate_traces,

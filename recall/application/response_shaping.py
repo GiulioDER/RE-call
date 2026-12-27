@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from recall._env import upcoming_evidence_enabled as upcoming_evidence_enabled
 from recall.evidence import (
     EvidenceBundle,
     EvidenceItem,
@@ -200,8 +201,9 @@ SEARCH_EVIDENCE_NOTE = (
     " To answer from memory, rely only on the hits listed in `evidence.citable` and cite their "
     "chunk_id values."
 )
-#: Appended last when certified historical candidates are explicitly projected. This qualifies
-#: the present-state rules without treating every demoted hit, or every earlier instant, as valid.
+#: Appended after the other notes, and before UPCOMING_RECORD_NOTE, when certified historical
+#: candidates are explicitly projected. This qualifies the present-state rules without treating
+#: every demoted hit, or every earlier instant, as valid.
 #: It names fields only, never corpus text or identifiers in the instruction channel.
 HISTORICAL_RECORD_NOTE = (
     " EXCEPTION, only for a question about an earlier time: only chunk_ids listed in "
@@ -211,6 +213,16 @@ HISTORICAL_RECORD_NOTE = (
     "superseded or expired. Otherwise, describe only the archived assertion and do not claim "
     "it held then. These candidates never override "
     "`evidence.citable` for a question about the present."
+)
+#: Appended last when upcoming candidates are projected (RECALL_UPCOMING_EVIDENCE=on). Two readers
+#: were measured with this exact sentence (2026-12-25), and an earlier wording made one of them
+#: answer "unknown" more often for dates outside the period.
+UPCOMING_RECORD_NOTE = (
+    " EXCEPTION, only for a question about a later time: chunk_ids listed in `upcoming.candidates` state "
+    "something for a period that has not started. When the time asked about falls between such a hit's "
+    "`valid_from` and `valid_until` (no end when null), answer from that hit and say when its period starts; "
+    "for that period it comes before `evidence.citable`. It changes nothing outside that period: for the "
+    "present, and for any other date, answer from `evidence.citable` as if that hit were not there."
 )
 
 

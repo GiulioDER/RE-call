@@ -187,13 +187,16 @@ one that honoured it.
 | **`recall_reasoning_audit`** | To verify reasoning integration state and diagnostics before relying on the reasoning layer. |
 
 `recall_search` returns `abstained`, `reason`, `calibrated`, calibration identity, tenant and
-generation identity, `stale`, `gap_warning`, `advice`, `evidence`, the optional `historical`, and
-hits carrying `verdict`, `score`, `confidence`, `superseded_by`, `valid_until`, and `indexed_at`.
+generation identity, `stale`, `gap_warning`, `advice`, `evidence`, the optional `historical` and
+`upcoming`, and hits carrying `verdict`, `score`, `confidence`, `superseded_by`, `valid_until`, and
+`indexed_at`.
 `calibrated` is true only for a certified exact generation binding. When `abstained` is true, say
 you do not know and do not answer from the hits. Otherwise answer only from the hits whose
 `chunk_id` is in `evidence.citable` and cite those ids; `evidence` also carries `decision` and
-`reason_code`. `historical.candidates` is only for a question about an earlier time (see
-[API.md](API.md)).
+`reason_code`. `historical.candidates` is only for a question about an earlier time, and
+`upcoming.candidates`, listed only when the server runs with `RECALL_UPCOMING_EVIDENCE=on`, only for a
+date inside the hit's own coming period. For such a date, a hit listed there may be used even when
+`abstained` is true (see [API.md](API.md)).
 
 For non-English presentation, pass `locale` to `recall_search` or `recall_evidence` after enabling
 the optional translation endpoint; localized text is additive and never replaces canonical

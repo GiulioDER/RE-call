@@ -178,6 +178,24 @@ def window_contains(window: Window | None, instant: datetime) -> bool:
     return (start is None or start <= moment) and (end is None or moment <= end)
 
 
+def windows_overlap(window: Window | None, other: Window) -> bool:
+    """Whether the windows share some time; an unknown window (None) overlaps every one.
+
+    One window ending at the instant the other starts is a handover, not an overlap. A window that
+    is itself a single instant overlaps every window that contains that instant, bounds included.
+    """
+    if window is None:
+        return True
+    starts = [start for start in (window[0], other[0]) if start is not None]
+    ends = [end for end in (window[1], other[1]) if end is not None]
+    if not starts or not ends:
+        return True
+    latest_start, earliest_end = max(starts), min(ends)
+    if latest_start == earliest_end:
+        return (latest_start, earliest_end) in (window, other)
+    return latest_start < earliest_end
+
+
 def _dangling_key(reference: str) -> str:
     """The key a claim that matches no file is filed under: its raw last segment, a backslash
     read as a slash. One rule, so a withdrawn memo's dangling target is spliced under the key
@@ -516,6 +534,36 @@ def successor_path(
     while parents.get(path[-1], file) != file:
         path.append(parents[path[-1]])
     return tuple(reversed(path))
+
+
+def superseded_during(
+    file: str,
+    period: Window,
+    supersession: Mapping[str, str],
+    edge_candidates: EdgeCandidates | None = None,
+    known_as_of: datetime | None = None,
+    *,
+    windows: Mapping[str, Window] | None = None,
+) -> bool:
+    """Whether any successor of `file`, direct or through a chain, is valid in part of `period`.
+
+    `successor_path` answers for one instant; this answers for a whole period, for a memo whose
+    own period has not started. Every claimant is followed, not only the primary one, and an
+    unknown window counts as overlapping, as it does there. With `known_as_of`, only the claims
+    asserted by then are followed, per step.
+    """
+    visited = {file}
+    pending = [file]
+    while pending:
+        _primary, every = _live_claims(pending.pop(), supersession, edge_candidates, known_as_of)
+        for claimant in every:
+            if claimant in visited:
+                continue
+            if windows is None or windows_overlap(windows.get(claimant), period):
+                return True
+            visited.add(claimant)
+            pending.append(claimant)
+    return False
 
 
 def resolve_successor(

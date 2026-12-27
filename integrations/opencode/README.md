@@ -151,6 +151,9 @@ the model gives none.
   requests replay it.
 - When a memory's author stated where it applies (the memo's `scope:` line), the line under that memory
   gives it whole, as `Scope: <the author's text>`.
+- With `RECALL_UPCOMING_EVIDENCE=on` in the environment of the OpenCode process that loads the plugin, the
+  plugin passes it to the server, and the block shows the memories the server lists in
+  `upcoming.candidates` (their period has not started) apart, with their dates. Off by default.
 - A trivial turn (greetings, acknowledgements, slash commands) gets no search and no block.
 - A search that fails or takes longer than 6 s gives the block RE-call's "could not answer" line, and the
   turn goes on.
