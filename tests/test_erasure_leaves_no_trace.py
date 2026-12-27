@@ -25,7 +25,7 @@ reading the wrong files.
 
 Scope: a lite store, the one store a test can read byte for byte; the same paths on PostgreSQL are
 not covered here. It checks what forget leaves at the end, not the ordering of a writer that runs
-concurrently with it.
+concurrently with it. A table or file that the lists below give as not covered is outside this test.
 
 Red proof (2026-11-05), each restored afterwards, both failing in the final `== []` assertion with
 `store/memory.db` holding the canary:
@@ -96,7 +96,8 @@ _KEEPS_ROWS = {
     "recall_evidence_cards": "the card stays for the ledger event that cites it, with its text redacted",
 }
 
-#: Tables the write path can create that `_derive_everything` leaves empty, and why that is enough.
+#: Tables the write path can create that `_derive_everything` leaves empty, and why, or that this
+#: test does not cover them.
 _NOT_BUILT_TABLES = {
     "audit_events": "filled by the forget itself, before the final scan",
     "recall_fact_redactions": "filled by the forget itself, before the final scan",
@@ -112,8 +113,8 @@ _NOT_BUILT_TABLES = {
     "fts5_probe": "created in a :memory: database to test for FTS5",
     "temp.query_terms": "a temporary table of the question, never of a memo",
     "temp.query_vocab": "a temporary table of the question, never of a memo",
-    "edits": "written by a person's edit in the dashboard, beside the memo files, which forget keeps",
-    "edit_recovery": "written by a person's edit in the dashboard, beside the memo files, which forget keeps",
+    "edits": "the dashboard's record of a person's memo edits, which this test does not cover",
+    "edit_recovery": "an unfinished edit in the same record, which this test does not cover",
     "stale_reports": "written by an agent's report, beside the memo files, which forget keeps",
     "rejected_claims": "written by a person's rejection, beside the memo files, which forget keeps",
     "answers": "written by the supersession arbiter's own run, never by a write to the store",
@@ -163,7 +164,7 @@ _FILE_WRITERS: dict[str, tuple[int, str]] = {
         1, "an export to a path the caller names",
     ),
     "recall/application/memo_edit.py::EditLedger.replace": (
-        2, "rewrites the memo file, which forget keeps",
+        2, "rewrites the memo file, for a person's edit in the dashboard",
     ),
     "recall/rewrite.py::apply_rewrite": (1, "rewrites the memo file, which forget keeps"),
     "recall/calibration.py::_write_payload": (1, "thresholds and counts, never memo text"),
@@ -423,7 +424,7 @@ def test_a_forgotten_memo_leaves_no_byte_of_its_text(tmp_path: Path, monkeypatch
 
 def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A table, or a call that writes a file, added to the write path is built by
-    `_derive_everything`, or listed with the reason it needs no scan.
+    `_derive_everything`, or listed with the reason it is not, or as not covered by this test.
 
     Failure mode: three stores were added after the scan above was written, and it passed over each
     one because nothing told it that they existed. red_proofs.toml#erasure-trace-table-unlisted,
@@ -438,7 +439,10 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
     tables, writers = _what_the_write_path_can_create()
 
     uncovered = {name: rel for name, rel in tables.items() if not rows.get(name) and name not in _NOT_BUILT_TABLES}
-    assert uncovered == {}, "fill each table in _derive_everything, or say in _NOT_BUILT_TABLES why it needs no scan"
+    assert uncovered == {}, (
+        "fill each table in _derive_everything, or say in _NOT_BUILT_TABLES why it is not filled, "
+        "or that this test does not cover it"
+    )
     listed = {where: calls for where, (calls, _) in _FILE_WRITERS.items()}
     changed = {
         where: f"{calls} calls, {listed.get(where, 0)} listed"
@@ -446,8 +450,8 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
         if calls != listed.get(where, 0)
     }
     assert changed == {}, (
-        "build each function's file in _derive_everything, or say in _FILE_WRITERS why it needs no "
-        "scan"
+        "build each function's file in _derive_everything, or say in _FILE_WRITERS what it "
+        "writes, or that this test does not cover it"
     )
     globs = {
         where: how.removeprefix("glob:")
