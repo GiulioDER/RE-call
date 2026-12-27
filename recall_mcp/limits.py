@@ -620,23 +620,6 @@ class RedisRateLimiter:
             elapsed_ms = (time.perf_counter() - started) * 1000
             self._metric("limiter_latency_ms", budget=key, value=elapsed_ms)
 
-    async def get_idempotency_result(
-        self,
-        tenant: str,
-        idempotency_key: str,
-        *,
-        operation: str | None = None,
-        request_fingerprint: str | None = None,
-    ) -> str | None:
-        """Return a completed mutation result, if one was durably recorded in Redis."""
-        if not idempotency_key:
-            return None
-        client = await self._client()
-        raw = await client.get(self._result_key(tenant, idempotency_key))
-        if raw is None:
-            return None
-        return self._decode_idempotency_result(raw, request_fingerprint=request_fingerprint)
-
     @staticmethod
     def _decode_idempotency_result(
         raw: object, *, request_fingerprint: str | None = None
@@ -663,7 +646,6 @@ class RedisRateLimiter:
         idempotency_key: str,
         result: str,
         *,
-        operation: str | None = None,
         request_fingerprint: str | None = None,
     ) -> None:
         """Store a bounded mutation response for safe retries with the same request key."""

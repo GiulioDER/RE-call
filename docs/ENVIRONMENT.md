@@ -132,7 +132,14 @@ pass an explicit environment mapping, which takes precedence over the process en
 
 The gate checks entity-like query tokens against the entire Lite FTS5 vocabulary using its own
 tokenizer and stemming. Tokens have at least three characters and contain a letter and a digit,
-are all-capital names, or contain an inner capital. Plain words are not checked. An absent token
+are all-capital names, or contain an inner capital. Plain words are not checked, and neither are
+ordinals, decades and clock times (`5th`, `1990s`, `10am`, `10a.m.`, `14h`, `14h30`, the UTC hour
+`12Z`; with four digits, decades from the 1100s to the 2190s). Timestamps such as
+`2027-01-05T10:00:00.123Z` and the compact `20270105T100000Z` (years 1900 to 2099) are skipped too.
+The match goes by shape, so a name with one of these shapes is skipped too, such as `45th` in "the
+45th tournament". The period codes `FY27`, `2027Q1` and `1H27` are checked, and so are `14H` and
+`1990S`, written with a capital, `24h` and `1030am`.
+An absent token
 demotes otherwise `ok` hits to `unknown_term` and abstains. It is a vocabulary heuristic and
 cannot establish that a passage states an answer, resolve aliases, or reject every near-miss.
 
@@ -304,6 +311,10 @@ OPENROUTER_API_KEY=
 # RECALL_REASONING_ANSWER_ENABLED=1; with it unset the tool abstains with
 # refusal_reason="no_answer_provider", which is the shipped default. Provider failures are
 # sanitized and never promote evidence, and `recall_reasoning_audit` never uses a provider.
+# With a source policy (RECALL_SOURCE_POLICY_FILE), the answer, expansion and proof models are called
+# for a caller not allowed egress only at a localhost or loopback base URL, and never under an Ollama
+# cloud name (tag `cloud`, or a tag ending in `-cloud`); otherwise the answer and the proof report
+# egress_not_allowed (see docs/SECURITY_MODEL.md).
 # RECALL_REASONING_ANSWER_ENABLED=0
 # RECALL_REASONING_ANSWER_PROVIDER=ollama              # ollama | openrouter | openai; ollama is the default
 # RECALL_REASONING_ANSWER_MODEL=                       # REQUIRED when enabled; no default
@@ -379,6 +390,11 @@ OPENROUTER_API_KEY=
 # the first backend to attach an Authorization header to that URL, so plaintext http would put
 # the key on the wire. Loopback (localhost / 127.0.0.1 / ::1) may still use http, which is how a
 # local OpenAI-compatible gateway is reached.
+# The same rule holds for openrouter, the proof provider and query expansion. A server on the local
+# network or Tailscale that needs no key may use http when its key is set to `unused-local-key`.
+# ollama has no key: http is for this machine, the local network and Tailscale, https for the rest.
+# None of these sends a plain http request through HTTP_PROXY; https still uses HTTPS_PROXY, except
+# for a server on this machine.
 
 # --- Which tools the MCP server serves ---
 # Unset serves the tools in `ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py` that are available
@@ -611,6 +627,7 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # file:// RECALL_MULTIMODAL_OBJECT_ROOT. At least two authorized originals among the first 20
 # results are required. OpenRouter receives the query text and those images, fitted to 768 px.
 # Enable this only for users who opt in. If the request has an access context, it must allow egress.
+# With RECALL_SOURCE_POLICY_FILE set, a request without a context or without the policy keeps its order.
 # A failed or invalid call leaves the order intact. OPENROUTER_API_KEY and the local root are
 # required at startup. Use one call ceiling across servers in the same process. If four
 # searches are already using vision ordering in that process, further searches keep their order.
@@ -709,6 +726,15 @@ RECALL_RETRIEVAL_PLANS_JSON=
 RECALL_RERANK_THREADS=1
 RECALL_RERANK_PATH=
 RECALL_RERANK_SHA256=
+# Hosted text re-ranker, off by default. With RECALL_RETRIEVAL_PROFILE unset or hosted-quality,
+# RECALL_RERANK=1 and RECALL_RERANK_MODEL=voyage or voyage:<model> SEND THE QUERY AND THE FULL TEXT
+# OF EVERY CANDIDATE TO VOYAGE, a third party (VOYAGE_API_KEY). With a source policy
+# (RECALL_SOURCE_POLICY_FILE), only for a caller allowed egress: the egress_allowed claim over MCP,
+# RECALL_EGRESS_ALLOWED=1 for RecallAgentMemory, for `recall reasoning query`, `trace` and `audit`,
+# and for `recall provenance apply` on a managed or lite store when it needs a fresh search. With a
+# source policy, any other search that would use this re-ranker is ordered by the local
+# cross-encoder instead and counted in the metric recall_rerank_withheld_total (see
+# docs/SECURITY_MODEL.md). `recall search` does not re-rank, so none of this applies to it.
 # Code reranking uses the bounded `code` profile. `coreb-code` expands to the pinned
 # hq-bench/coreb-code-reranker revision and uses the Qwen yes/no causal-LM scoring path.
 # RECALL_RETRIEVAL_PROFILE=code

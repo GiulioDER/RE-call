@@ -581,20 +581,20 @@ def _extract_epub(data: bytes) -> ExtractedDocument:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             names = set(archive.namelist())
             if len(names) > MAX_EPUB_MEMBERS:
-                raise ValueError("EPUB has too many archive members")
+                raise DocumentExtractionError("could not extract EPUB: EPUB has too many archive members")
             total_bytes = 0
 
             def read_member(name: str) -> bytes:
                 nonlocal total_bytes
                 info = archive.getinfo(name)
                 if info.file_size > MAX_EPUB_MEMBER_BYTES:
-                    raise ValueError("EPUB archive member is too large")
+                    raise DocumentExtractionError("could not extract EPUB: EPUB archive member is too large")
                 if total_bytes + info.file_size > MAX_EPUB_TOTAL_BYTES:
-                    raise ValueError("EPUB archive is too large")
+                    raise DocumentExtractionError("could not extract EPUB: EPUB archive is too large")
                 payload = archive.read(name)
                 total_bytes += len(payload)
                 if total_bytes > MAX_EPUB_TOTAL_BYTES:
-                    raise ValueError("EPUB archive is too large")
+                    raise DocumentExtractionError("could not extract EPUB: EPUB archive is too large")
                 return payload
 
             # S314 says to prefer `defusedxml` for untrusted XML, and this XML IS untrusted: it
@@ -618,7 +618,7 @@ def _extract_epub(data: bytes) -> ExtractedDocument:
             )
             opf_name = rootfile.get("full-path", "") if rootfile is not None else ""
             if not opf_name or opf_name not in names:
-                raise ValueError("EPUB container has no readable package file")
+                raise DocumentExtractionError("could not extract EPUB: EPUB container has no readable package file")
             # Same reasoning as the container parse above; the member is size-capped too.
             package = ElementTree.fromstring(read_member(opf_name))  # noqa: S314
             opf_ns = "http://www.idpf.org/2007/opf"
@@ -649,8 +649,10 @@ def _extract_epub(data: bytes) -> ExtractedDocument:
                 parser.feed(_decode_text(read_member(target)))
                 if parser.text.strip():
                     sections.append(parser.text)
+    except DocumentExtractionError:
+        raise
     except (KeyError, ValueError, ElementTree.ParseError, zipfile.BadZipFile) as exc:
-        raise DocumentExtractionError(f"could not extract EPUB: {exc}") from exc
+        raise DocumentExtractionError(f"could not extract EPUB: {type(exc).__name__}") from None
     return _result("\n\n".join(sections), "epub")
 
 
