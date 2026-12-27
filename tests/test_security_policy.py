@@ -784,6 +784,22 @@ def test_a_policy_hides_the_same_text_in_every_order_of_its_rules(
     assert _redact_in_order(names, text) == redacted
 
 
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("secret", "secret"),
+        ("secret", "phone", "secret"),
+        ("phone", "secret", "secret"),
+        ("secret", "secret", "phone"),
+    ],
+    ids="-".join,
+)
+def test_a_rule_named_twice_is_applied_twice(names: tuple[str, ...]) -> None:
+    """Proof: red_proofs.toml#policy-redaction-applies-a-repeated-name-again."""
+    text = "Authorization: user0001 zebra4242"
+    assert _redact_in_order(names, text) == "Authorization: [REDACTED:secret] [REDACTED:secret]"
+
+
 @pytest.mark.parametrize("names", list(permutations(("secret", "email", "phone"))), ids="-".join)
 def test_touching_values_of_two_rules_keep_their_own_markers(names: tuple[str, ...]) -> None:
     """Proof: red_proofs.toml#policy-redaction-reads-what-a-rule-left and

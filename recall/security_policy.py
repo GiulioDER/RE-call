@@ -435,10 +435,11 @@ def _hidden_in_every_order(text: str, names: Iterable[str]) -> Iterator[_Hidden]
     """Every span of `text` that applying the named rules one after another hides, in any order.
 
     One rule can cut a value another rule needs whole, or leave a marker that makes another rule
-    match more, so neither one order nor each rule on `text` alone finds everything.
+    match more, so neither one order nor each rule on `text` alone finds everything. A name given
+    twice is applied twice.
     """
     found: dict[tuple[str, str], tuple[_Hidden, ...]] = {}
-    pending: list[tuple[tuple[_Hidden, ...], frozenset[str]]] = [((), frozenset(names))]
+    pending: list[tuple[tuple[_Hidden, ...], tuple[str, ...]]] = [((), tuple(sorted(names)))]
     seen = set(pending)
     while pending:
         hidden, left = pending.pop()
@@ -461,7 +462,9 @@ def _hidden_in_every_order(text: str, names: Iterable[str]) -> Iterator[_Hidden]
             yield from new
             # A stable sort: where a new span covers exactly one old marker, the new rule names it.
             both = sorted([*new, *hidden], key=lambda span: (span[0], -span[1]))
-            state = (_joined(both, lambda kept, _other: kept), left - {name})
+            rest = list(left)
+            rest.remove(name)
+            state = (_joined(both, lambda kept, _other: kept), tuple(rest))
             if state[1] and state not in seen:
                 seen.add(state)
                 pending.append(state)

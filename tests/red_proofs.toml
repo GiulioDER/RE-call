@@ -19324,6 +19324,21 @@ tests = ["tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_numb
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-redaction-applies-a-repeated-name-again"
+label = "a rule a policy names twice is applied once"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "tuple(sorted(names))"
+replace = "tuple(sorted(set(names)))"
+tests = [
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[phone-secret-secret]",
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[secret-phone-secret]",
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[secret-secret-phone]",
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[secret-secret]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-redaction-overlap-takes-the-first-marker"
 label = "a span two rules share is named by the weaker rule"
 target = "recall/security_policy.py"
