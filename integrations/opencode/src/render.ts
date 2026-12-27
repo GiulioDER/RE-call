@@ -15,6 +15,8 @@
  *   JavaScript prints `10000000000000000` and `0.00001`;
  * - a number or a boolean as `hits` or as `evidence.citable`: Python raises TypeError iterating it, here it
  *   counts as no hits (abstention) or no citable ids;
+ * - a nonzero number or `true` as `upcoming.candidates`: Python raises TypeError iterating it, here it
+ *   counts as no upcoming ids;
  * - `str()` of an integer JavaScript cannot hold exactly (beyond 2^53, rounded when the answer is parsed),
  *   which can also make a numeric `chunk_id` match a citable id Python would not match;
  * - `str()` of an integer from 1e21 up, which JavaScript prints in exponent form (`1e+21`).

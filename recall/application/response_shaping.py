@@ -201,8 +201,9 @@ SEARCH_EVIDENCE_NOTE = (
     " To answer from memory, rely only on the hits listed in `evidence.citable` and cite their "
     "chunk_id values."
 )
-#: Appended last when certified historical candidates are explicitly projected. This qualifies
-#: the present-state rules without treating every demoted hit, or every earlier instant, as valid.
+#: Appended after the other notes, and before UPCOMING_RECORD_NOTE, when certified historical
+#: candidates are explicitly projected. This qualifies the present-state rules without treating
+#: every demoted hit, or every earlier instant, as valid.
 #: It names fields only, never corpus text or identifiers in the instruction channel.
 HISTORICAL_RECORD_NOTE = (
     " EXCEPTION, only for a question about an earlier time: only chunk_ids listed in "

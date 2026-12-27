@@ -6,8 +6,8 @@ import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from
 import { type Config, isLiteDsn, storePath } from "./config";
 import { offeredNames } from "./surface";
 
-/** The only variables of OpenCode's environment the child sees, each copied when present: recall-hermes
- * e60b0f9 `PASSTHROUGH_ENV` (`re_call_hermes/config.py`, as of 8134e23), verbatim. The OS and cache variables
+/** The only variables of OpenCode's environment the child sees, each copied when present: the same
+ * names as `PASSTHROUGH_ENV` in `integrations/hermes/re_call_hermes/config.py`. The OS and cache variables
  * docs/LITE.md lists, PATH, TMPDIR and the locale; the model cache, model settings and source policy
  * `recall setup` used, so the server finds the model cached and applies the policy; the switch
  * that lists upcoming memories; and the proxy and CA variables, so a first download works behind a proxy.

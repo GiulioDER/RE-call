@@ -17,8 +17,8 @@ const RECALL_KEYS = [
   "RECALL_INDEX_ROOT", "RECALL_MCP_TOOLS", "RECALL_SERVING_DSN", "RECALL_TENANT", "RECALL_TRANSPORT",
   "RECALL_TRUST_MODE",
 ];
-/** recall-hermes e60b0f9 `re_call_hermes/config.py` `PASSTHROUGH_ENV` (unchanged since 8134e23), copied here
- * rather than imported, so a variable added to or dropped from the plugin's list fails this test. */
+/** The same names as `PASSTHROUGH_ENV` in `integrations/hermes/re_call_hermes/config.py`, copied here
+ * rather than imported, because an imported list would follow any change to the plugin's. */
 const HERMES_PASSTHROUGH = [
   "PATH", "SYSTEMROOT", "SystemRoot", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR",
   "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "LANG", "LC_ALL",
