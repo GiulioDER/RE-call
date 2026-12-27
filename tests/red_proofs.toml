@@ -20395,6 +20395,37 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-word-lookahead-crosses-a-blank"
+label = "the look for a credential word misses a key name of two words"
+target = "recall/security_policy.py"
+symbol = "_CREDENTIAL_NAME_START"
+find = "|pwd|(?:api|private|access|account)[ -]key))"
+replace = "|pwd))"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[API key]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[Account key]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[Private key]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[access-key]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[api-key]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "policy-word-lookahead-knows-every-word"
+label = "the look for a credential word misses the short password words"
+target = "recall/security_policy.py"
+symbol = "_CREDENTIAL_NAME_START"
+find = "secret|pass|pwd|(?:api"
+replace = "secret|password|(?:api"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[DB_PASS]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[MYSQL_PWD]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[Pwd]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[passphrase]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "postgres-carry-forward-bounds"
 label = "the postgres carry accepts a negative error bound"
 target = "recall/calibration_v2.py"

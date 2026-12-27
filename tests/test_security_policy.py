@@ -710,6 +710,15 @@ def test_secret_value_ends_before_a_quoted_label(text: str, redacted: str) -> No
     assert _redact("secret", text) == redacted
 
 
+@pytest.mark.parametrize("name", ["API key", "api-key", "Private key", "access-key", "Account key"])
+def test_secret_rule_reads_a_key_name_of_two_words(name: str) -> None:
+    """The word that makes the name a credential may stand after a blank or a hyphen.
+
+    Proof: red_proofs.toml#policy-word-lookahead-crosses-a-blank.
+    """
+    assert _redact("secret", f"set {name}: {_KEY} next") == "set [REDACTED:secret] next"
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -742,7 +751,7 @@ def test_secret_rule_reads_the_credential_names_in_use(name: str) -> None:
     Proofs: red_proofs.toml#policy-credential-words-in-use, #policy-glued-prefix-is-read,
     #policy-credential-suffix-needs-no-underscore, #policy-credential-name-may-be-numbered,
     #policy-secret-key-may-end-in-base, #policy-double-underscore-prefix, #policy-pwd-is-a-password,
-    #policy-pass-after-a-service-is-a-password.
+    #policy-pass-after-a-service-is-a-password, #policy-word-lookahead-knows-every-word.
     """
     assert _redact("secret", f"set {name}={_KEY}; next") == "set [REDACTED:secret]; next"
 

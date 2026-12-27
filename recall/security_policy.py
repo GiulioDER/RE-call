@@ -111,7 +111,9 @@ _CREDENTIAL_NAME = (
 )
 #: Where a match STARTS the prefix is unbounded, as it always was: the `\b` before it sits only
 #: at the start of a word run, so that scan is linear. Only the stop check below is bounded.
+#: The lookahead tries a word only when the word of a credential stands in it, which most do not.
 _CREDENTIAL_NAME_START = (
+    r"(?=\w*(?:key|token|secret|pass|pwd|(?:api|private|access|account)[ -]key))"
     r"(?:[a-z0-9]+_{1,2})*" + _GLUED_PREFIX + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
 )
 #: Where a value must stop: at the start of another credential assignment glued to it
