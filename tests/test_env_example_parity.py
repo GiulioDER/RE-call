@@ -172,3 +172,43 @@ def test_the_answerability_judge_block_names_every_setting_it_needs():
     assert block, "the answerability judge block was not found in .env.example"
     missing = sorted(_JUDGE_PREREQUISITES - set(re.findall(r"\b[A-Z][A-Z0-9_]+\b", block.group())))
     assert not missing, f"the answerability judge block of .env.example does not name: {missing}"
+
+
+_HOSTED_RERANK_BLOCK = re.compile(
+    r"^# Hosted re-ranker:.*?(?=^# Code reranker profile:$)", re.MULTILINE | re.DOTALL
+)
+
+#: The switch of the hosted re-ranker, and the source policy that limits who it serves.
+_HOSTED_RERANK_SETTINGS = {"RECALL_RERANK", "RECALL_RERANK_MODEL", "RECALL_SOURCE_POLICY_FILE"}
+
+_VISION_RERANK_BLOCK = re.compile(
+    r"^# Vision ordering sends\b.*?^# RECALL_VISION_RERANK_MAX_CALLS_PER_MIN=60$",
+    re.MULTILINE | re.DOTALL,
+)
+
+#: The switch of the vision ordering, and the source policy that limits who it serves.
+_VISION_RERANK_SETTINGS = {"RECALL_VISION_RERANK", "RECALL_SOURCE_POLICY_FILE"}
+
+
+@pytest.mark.parametrize(
+    ("name", "pattern", "settings"),
+    [
+        ("hosted re-ranker", _HOSTED_RERANK_BLOCK, _HOSTED_RERANK_SETTINGS),
+        ("vision ordering", _VISION_RERANK_BLOCK, _VISION_RERANK_SETTINGS),
+    ],
+    ids=["hosted-reranker", "vision-ordering"],
+)
+def test_a_block_that_sends_text_out_names_its_switch_and_the_source_policy(
+    name, pattern, settings
+):
+    """An operator reading the block sees the switch and the source policy, not every egress setting.
+
+    Red proof, 2026-12-26, against `.env.example` at ca4c0adce: failed on the assertion, missing
+    `RECALL_RERANK`, `RECALL_RERANK_MODEL` and `RECALL_SOURCE_POLICY_FILE`. The vision ordering case,
+    2026-12-26, against `.env.example` at 0a331dff4: failed on the assertion, missing
+    `RECALL_SOURCE_POLICY_FILE`. No row can hold either: a target must parse as Python.
+    """
+    block = pattern.search(ENV_EXAMPLE.read_text(encoding="utf-8"))
+    named = set(re.findall(r"\bRECALL_[A-Z0-9_]+\b", block.group())) if block else set()
+    missing = sorted(settings - named)
+    assert not missing, f"the {name} block of .env.example does not name: {missing}"

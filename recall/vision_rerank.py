@@ -34,6 +34,7 @@ from recall.multimodal import (
 )
 from recall.observability import METRICS, get_logger
 from recall.rerank import Reranker
+from recall.security_policy import on_host_part
 from recall.types import ScoredChunk, TrustedHit
 
 _log = get_logger("vision_rerank")
@@ -268,6 +269,10 @@ class VisionReranker:
         if self.inner is not None:
             hits = self.inner.rerank(query, hits)
         return self.reorder(query, hits, principal="")
+
+    def on_host(self) -> Reranker | None:
+        """The on-host part of `inner`: the vision model itself is always hosted."""
+        return on_host_part(self.inner)
 
     def reorder(self, query: str, hits: list[_Hit], *, principal: str) -> list[_Hit]:
         """Reorder eligible originals while preserving every hit and its data.

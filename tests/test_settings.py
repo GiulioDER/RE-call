@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -186,6 +188,35 @@ def test_generated_environment_reference_comes_from_the_schema() -> None:
         encoding="utf-8"
     )
     assert document.endswith(render_env_example() + "\n")
+
+
+def test_env_docs_generator_reads_its_own_checkout(tmp_path) -> None:
+    """`python scripts/generate_env_docs.py` writes the reference from the checkout it sits in, even
+    when another checkout's `recall_mcp` is importable, as an editable install makes it.
+    red_proofs.toml#env-docs-generator-reads-another-checkout"""
+    own, other = tmp_path / "own", tmp_path / "other"
+    for checkout in (own, other):
+        package = checkout / "recall_mcp"
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
+        (package / "settings.py").write_text(
+            f"def render_env_example():\n    return 'from {checkout.name}'\n", encoding="utf-8"
+        )
+    (own / "docs").mkdir()
+    script = own / "scripts" / "generate_env_docs.py"
+    script.parent.mkdir()
+    shutil.copy(Path(__file__).resolve().parents[1] / "scripts" / script.name, script)
+
+    subprocess.run(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(other)},
+        check=True,
+        timeout=60,
+    )
+
+    document = (own / "docs" / "ENVIRONMENT_GENERATED.md").read_text(encoding="utf-8")
+    assert document.endswith("\n\nfrom own\n")
 
 
 def test_stated_fact_sources_is_in_the_schema() -> None:

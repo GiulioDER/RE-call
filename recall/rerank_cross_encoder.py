@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
 from recall.embeddings import verify_artifact
@@ -29,12 +31,15 @@ PINNED_RERANKER_MODEL = DEFAULT_RERANKER_MODEL
 PINNED_RERANKER_REVISION = DEFAULT_RERANKER_REVISION
 PINNED_RERANKER_SHA256 = "db6ad87969c7dc78320152e68a16118aeb4b2a6f7d8cc979c57f61ddb5e2ab2a"
 
+_TURN = threading.Lock()
+
 
 class CrossEncoderReranker:
     """Reorder hits by cross-encoder relevance. Requires `pip install "recall-rag[rerank]"`.
 
     The default model is pinned to a Hub revision; if you supply your own `model`, pin your own
-    `revision` too (the default pin belongs to the default model only)."""
+    `revision` too (the default pin belongs to the default model only). Every instance built with
+    `one_at_a_time` in a process shares one turn: one search scores, the others wait."""
 
     def __init__(
         self,
@@ -43,6 +48,7 @@ class CrossEncoderReranker:
         local_files_only: bool = False,
         artifact_sha256: str | None = None,
         inference_threads: int | None = None,
+        one_at_a_time: bool = False,
     ) -> None:
         if not local_files_only and model == DEFAULT_RERANKER_MODEL:
             _refuse_shadowing_path(model, "the default reranker")
@@ -61,11 +67,13 @@ class CrossEncoderReranker:
             revision = None  # the default pin belongs to the default model only
         _set_inference_threads(inference_threads)
         self._model = CrossEncoder(model, revision=revision, local_files_only=local_files_only)
+        self._turn: AbstractContextManager[object] = _TURN if one_at_a_time else nullcontext()
 
     def rerank(self, query: str, hits: list[ScoredChunk]) -> list[ScoredChunk]:
         if not hits:
             return hits
-        scores = self._model.predict([(query, h.chunk.text) for h in hits])
+        with self._turn:
+            scores = self._model.predict([(query, h.chunk.text) for h in hits])
         order = sorted(range(len(hits)), key=lambda i: scores[i], reverse=True)
         # Reorder ONLY — each hit keeps its dense cosine `score` and `indexed_at`. The
         # cross-encoder logit is an unbounded relevance score in different units; leaking it
