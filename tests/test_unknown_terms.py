@@ -101,7 +101,7 @@ def test_only_entity_like_tokens_are_checked() -> None:
     "23:59:60Z", "14:45Z_log",
 ])
 def test_a_date_or_time_word_names_nothing(word: str) -> None:
-    """A date or a time says when, not what, however it is spelled (red_proofs.toml#unknown-term-clock-time-minute-after-dot-is-a-name,
+    """A date or a time says when, not what, in every spelling listed here (red_proofs.toml#unknown-term-clock-time-minute-after-dot-is-a-name,
     red_proofs.toml#unknown-term-clock-time-second-is-a-name,
     red_proofs.toml#unknown-term-date-word-is-a-name,
     red_proofs.toml#unknown-term-decade-1100s-is-a-name,
