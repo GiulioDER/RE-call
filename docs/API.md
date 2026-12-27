@@ -89,7 +89,14 @@ lookup. Lite supports it through FTS5, and a PostgreSQL generation store through
 generation's full-text index (`tsv`, its own configuration); the legacy PostgreSQL route does not.
 The heuristic selects tokens of at
 least three characters containing a letter and a digit, all-capital names, or an inner capital.
-Plain words are not checked. An absent token demotes otherwise `ok` hits to `unknown_term` and
+Plain words are not checked, and neither are ordinals, decades and clock times (`5th`, `1990s`,
+`10am`, `10a.m.`, `14h`, `14h30`, the UTC hour `12Z`; with four digits, decades from the 1100s to
+the 2190s), which say when rather than what. Timestamps such as `2027-01-05T10:00:00.123Z` and the
+compact `20270105T100000Z` (years 1900 to 2099) are skipped too. The match goes by shape, so a name
+with one of these shapes is skipped too, such as `45th` in "the 45th tournament". The period codes
+`FY27`, `2027Q1` and `1H27` are checked, and so are `14H` and `1990S`, written with a capital,
+`24h`, which can be a name or a duration, and the rare spelling `1030am`.
+An absent token demotes otherwise `ok` hits to `unknown_term` and
 the result abstains. Other verdicts and raw candidate scores retain their existing meaning.
 
 Python results expose `diagnostics.unknown_term_check` and `diagnostics.unknown_terms`. Search
