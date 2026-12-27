@@ -26,6 +26,8 @@ reading the wrong files.
 Scope: a lite store, the one store a test can read byte for byte; the same paths on PostgreSQL are
 not covered here. It checks what forget leaves at the end, not the ordering of a writer that runs
 concurrently with it. A table or file that the lists below give as not covered is outside this test.
+A value a probe measured is not the memo's text, and a source forget keeps it
+(`recall_fact_observations`).
 
 Red proof (2026-11-05), each restored afterwards, both failing in the final `== []` assertion with
 `store/memory.db` holding the canary:
@@ -105,7 +107,8 @@ _NOT_BUILT_TABLES = {
     "recall_redaction_session": "holds a row only inside a redaction's own transaction",
     "recall_fact_current_state": "one mode flag per tenant",
     "recall_fact_probe_reservations": "a probe's name and a time",
-    "recall_fact_observations": "tests/test_fact_observation_erasure.py",
+    "recall_fact_observations": "values a probe measured, which a source forget leaves alone "
+    "(docs/PRODUCTION.md)",
     "recall_fact_materialization_outbox": "tests/test_fact_outbox_erasure.py",
     "recall_idempotency_receipts": "tests/test_fact_redaction.py",
     "recall_schema_versions": "PostgreSQL only",
