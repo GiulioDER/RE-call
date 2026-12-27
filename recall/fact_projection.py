@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
@@ -546,7 +546,7 @@ class _SuccessorClaims:
         by_event = {event.event_id: claim for claim, (event, _window) in enumerate(successors)}
         return cls(by_fact, children, own_windows, by_child, by_event, targets, indexes)
 
-    def roots(self) -> list[FactEvent]:
+    def roots(self) -> Iterator[FactEvent]:
         """The assertions with a successor, by the first pair each is eligible in: the successor's
         position, the target's position within it, then the assertion's within its fact's."""
         roots: list[tuple[int, int, int, FactEvent]] = []
@@ -560,7 +560,8 @@ class _SuccessorClaims:
                 )
                 if first_eligible is not None:
                     roots.append((first_eligible, self.targets[first_eligible][fact_id], position, assertion))
-        return [root for *_order, root in sorted(roots, key=lambda item: item[:3])]
+        roots.sort(key=lambda item: item[:3])
+        return (root for _, _, _, root in roots)
 
     def enter(self, event: FactEvent) -> None:
         for claim in self.by_child.get(event.event_id, ()):
@@ -812,15 +813,15 @@ def _settled_statements(
 
 
 def _hiding_successors(
-    events: Sequence[FactEvent], facts: Iterable[str], held: Mapping[str, Interval]
-) -> tuple[dict[str, list[tuple[int, int, Interval]]], dict[int, int]]:
-    """The successors of each of `facts`, and how many applications of its fact each assertion follows.
+    events: Sequence[FactEvent],
+    successors: dict[str, list[tuple[int, int, Interval]]],
+    held: Mapping[str, Interval],
+) -> dict[int, int]:
+    """Fill the successor buckets and return the application count by assertion place.
 
     A successor is (how many of the fact's applications it hides, its place, its window clipped to
-    the fact's own, which is in `held`), and each fact's are sorted. The count is by the assertion's
-    place and includes the assertion's own application.
+    the fact's own, which is in `held`). The count includes the assertion's own application.
     """
-    successors: dict[str, list[tuple[int, int, Interval]]] = {fact_id: [] for fact_id in facts}
     reach: defaultdict[str, Counter[str]] = defaultdict(Counter)
     rank: dict[int, int] = {}
     paired: set[str] = set()
@@ -843,28 +844,29 @@ def _hiding_successors(
             if clipped[0] < clipped[1]:
                 successors[hidden_fact].append((applied, at, clipped))
             paired.add(event.request_id + SUPERSESSION_REQUEST_SUFFIX)
-    for found in successors.values():
-        found.sort()
-    return successors, rank
+    return rank
 
 
-def _walked_statements(history: _StatementHistory, asked: _Questions) -> set[tuple[str, int]]:
-    """The statements in `asked` whose earlier place was still in force as the later was recorded."""
+def _walked_statements(
+    history: _StatementHistory, asked: _Questions, kept: set[tuple[str, int]]
+) -> None:
+    """Add statements whose earlier place was still in force as the later was recorded to `kept`."""
     events, owner, ended = history.events, history.owner, history.ended
-    questions = [question for at_place in asked.values() for question in at_place]
-    held = {
-        fact_id: _span(fact_window(fact))
-        for first, (fact_id, _place) in questions
-        if (fact := events[first].fact) is not None
-    }
-    successors, rank = _hiding_successors(events, (fact_id for _first, (fact_id, _place) in questions), held)
+    successors: dict[str, list[tuple[int, int, Interval]]] = {}
+    held: dict[str, Interval] = {}
+    for group in asked.values():
+        for first, (fact_id, _place) in group:
+            successors.setdefault(fact_id, [])
+            if (fact := events[first].fact) is not None:
+                held[fact_id] = _span(fact_window(fact))
+    rank = _hiding_successors(events, successors, held)
     trees: dict[str, _WindowTree] = {}
     leaves: dict[int, list[tuple[_WindowTree, int, Interval]]] = {}
     for fact_id, found in successors.items():
+        found.sort()
         trees[fact_id] = _WindowTree([()] * len(found))
         for position, (_applied, at, clipped) in enumerate(found):
             leaves.setdefault(at, []).append((trees[fact_id], position, clipped))
-    kept: set[tuple[str, int]] = set()
     live: defaultdict[int, set[str]] = defaultdict(set)  # each application's statements not withdrawn
     for at, event in enumerate(events):
         for first, (fact_id, place) in asked.get(at, ()):
@@ -880,7 +882,6 @@ def _walked_statements(history: _StatementHistory, asked: _Questions) -> set[tup
             live[source].add(named)
         for tree, position, clipped in leaves.get(source, ()):
             tree.put(position, (clipped,) if live[source] else ())
-    return kept
 
 
 def _episode_survives(
@@ -900,7 +901,9 @@ def _episode_survives(
     """
     history = _StatementHistory.of(events)
     kept, asked = _settled_statements(history, statements, surviving)
-    return kept | _walked_statements(history, asked) if asked else kept
+    if asked:
+        _walked_statements(history, asked, kept)
+    return kept
 
 
 def plan_withdrawals(
