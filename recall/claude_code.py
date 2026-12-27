@@ -965,13 +965,7 @@ def _write_hook_config(
         memory_root=memory_root,
         server_env=server_env,
     )
-    _write_json(path, config)
-    try:
-        path.chmod(0o600)
-    except OSError:
-        # Windows ACLs do not model the POSIX bits, and a failure here must not abort an install
-        # that has otherwise succeeded. The file still sits inside the user's own profile.
-        pass
+    _write_json(path, config, private=True)
     # Seed the cached count now, so the very first session start has a real number to report
     # rather than staying silent until a session has ended. Failure here is a zero, not an error:
     # `refresh_stats` swallows an unreachable database on purpose.
@@ -1008,6 +1002,6 @@ def _backup(path: Path) -> Path:
     return backup
 
 
-def _write_json(path: Path, document: dict[str, Any]) -> None:
+def _write_json(path: Path, document: dict[str, Any], *, private: bool = False) -> None:
     payload = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-    atomic_write_bytes(path, payload.encode("utf-8"))
+    atomic_write_bytes(path, payload.encode("utf-8"), private=private)

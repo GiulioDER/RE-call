@@ -2052,6 +2052,51 @@ def test_a_failing_probe_still_writes_the_configuration(tmp_path, monkeypatch):
     assert "RECALL_REASONING_EXPANSION_MODEL=qwen2.5" in env
 
 
+def test_a_url_the_reasoning_arm_refuses_is_not_probed(tmp_path, monkeypatch):
+    """Red proof: `red_proofs.toml#setup-applies-the-https-rule`."""
+    probed = []
+    monkeypatch.setattr("recall.setup.probe_reasoning_model", lambda **kw: probed.append(kw))
+    _, output = _run_wizard(
+        tmp_path,
+        monkeypatch,
+        [
+            "y",       # security required
+            "2",       # embedder: fastembed
+            "1",       # reranker: none
+            "y",       # reasoning arm enabled
+            # provider: local endpoint is the sole choice and is announced, not asked
+            "http://gpu.corp.example:8000/v1",
+            "qwen2.5", # model id
+            "n",       # scaffold declined
+        ],
+    )
+    assert "RECALL_REASONING_EXPANSION_BASE_URL must use https" in output
+    assert "verified" not in output
+    assert probed == []
+
+
+def test_a_url_without_its_scheme_is_named_as_such(tmp_path, monkeypatch):
+    """Red proof: `red_proofs.toml#setup-names-a-missing-scheme`."""
+    probed = []
+    monkeypatch.setattr("recall.setup.probe_reasoning_model", lambda **kw: probed.append(kw))
+    _, output = _run_wizard(
+        tmp_path,
+        monkeypatch,
+        [
+            "y",       # security required
+            "2",       # embedder: fastembed
+            "1",       # reranker: none
+            "y",       # reasoning arm enabled
+            # provider: local endpoint is the sole choice and is announced, not asked
+            "localhost:11434/v1",
+            "qwen2.5", # model id
+            "n",       # scaffold declined
+        ],
+    )
+    assert "RECALL_REASONING_EXPANSION_BASE_URL must be an absolute http(s) URL" in output
+    assert probed == []
+
+
 def test_a_blank_model_id_twice_turns_the_arm_off(tmp_path, monkeypatch):
     env, output = _run_wizard(
         tmp_path,
@@ -2348,7 +2393,7 @@ def test_reasoning_probe_reports_error_category_without_provider_text(monkeypatc
     from recall.setup import probe_reasoning_model
 
     client = Mock(side_effect=RuntimeError("ordinary provider diagnostic"))
-    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=client))
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=client, DefaultHttpxClient=dict))
     monkeypatch.setattr("recall.setup_choices.module_available", lambda name: True)
     failure = probe_reasoning_model(base_url="http://localhost/v1", api_key="fixture", model="fixture")
     assert failure == "RuntimeError"
