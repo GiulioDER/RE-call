@@ -23655,7 +23655,6 @@ replace = "return True"
 tests = [
     "tests/test_relative_dates_served.py::test_nothing_else_in_the_answers_changes[lite]",
     "tests/test_relative_dates_served.py::test_the_command_line_shows_the_dates_under_the_hit",
-    "tests/test_relative_dates_served.py::test_a_misspelt_switch_is_refused[lite]",
 ]
 recorded = "2026-12-27"
 
@@ -23800,6 +23799,17 @@ tests = ["tests/test_relative_dates_served.py::test_an_unusable_said_at_is_not_s
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-misspelt"
+label = "a request reads a misspelt switch as off"
+target = "recall/relative_dates.py"
+symbol = "relative_dates_enabled"
+find = "return strict_bool(env.get(RELATIVE_DATES_ENV), name=RELATIVE_DATES_ENV)"
+replace = "return env.get(RELATIVE_DATES_ENV) == \"1\""
+tests = ["tests/test_relative_dates_served.py::test_a_misspelt_switch_is_refused[lite]"]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
 id = "relative-dates-name"
 label = "a title is dated"
 target = "recall/relative_dates.py"
@@ -23878,6 +23888,16 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-reaches-a-store"
+label = "the module the evidence bundle dates its items with imports a store"
+target = "recall/relative_dates.py"
+symbol = "relative_dates_enabled"
+find = "    return strict_bool(env.get(RELATIVE_DATES_ENV), name=RELATIVE_DATES_ENV)"
+replace = "    import recall.store\n\n    return strict_bool(env.get(RELATIVE_DATES_ENV), name=RELATIVE_DATES_ENV)"
+tests = ["tests/test_evidence_contract.py::test_the_bundle_cannot_contain_a_passage_that_was_not_retrieved"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "relative-dates-related"
 label = "related evidence leaves the dates out"
 target = "recall_mcp/related_api.py"
@@ -23895,6 +23915,7 @@ symbol = "_validate_feature_options"
 find = "        \"RECALL_RELATIVE_DATES\",\n"
 replace = ""
 tests = ["tests/test_relative_dates_served.py::test_the_server_refuses_a_misspelt_switch_at_startup"]
+expect = "did-not-raise"
 recorded = "2026-12-27"
 
 [[proof]]
