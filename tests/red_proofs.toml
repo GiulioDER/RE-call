@@ -25675,6 +25675,20 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "route-change-hides-a-missing-table"
+label = "a route change that carried nothing because a table is gone logs no warning"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._carry_supersession"
+find = "_log.warning(\n                \"the route change of tenant"
+replace = "_log.debug(\n                \"the route change of tenant"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_change_warns_when_a_missing_table_leaves_nothing_to_carry[outgoing]",
+    "tests/test_supersession_route_change.py::test_a_route_change_warns_when_a_missing_table_leaves_nothing_to_carry[incoming]",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
 id = "route-change-locks-an-unchanged-generation"
 label = "a route that keeps its active generation waits for index runs"
 target = "recall/control_plane.py"
@@ -25701,6 +25715,17 @@ tests = [
 recorded = "2026-12-27"
 db = true
 expect = "did-not-raise"
+
+[[proof]]
+id = "route-change-misses-a-missing-incoming-table"
+label = "a route change checks the outgoing table only and uses it in place of a missing incoming one"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._carry_tables"
+find = "if outgoing not in tables or incoming not in tables:\n            return ()\n        return tables[outgoing], tables[incoming]"
+replace = "if outgoing not in tables:\n            return ()\n        return tables[outgoing], tables.get(incoming, tables[outgoing])"
+tests = ["tests/test_supersession_route_change.py::test_a_route_change_warns_when_a_missing_table_leaves_nothing_to_carry[incoming]"]
+recorded = "2026-12-27"
+db = true
 
 [[proof]]
 id = "route-change-names-itself-an-index-run"

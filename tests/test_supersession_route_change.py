@@ -9,6 +9,7 @@ the carry is cited where the rule is tested.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
@@ -650,6 +651,30 @@ def test_a_route_leaves_a_generation_whose_table_is_gone_during_an_index_run(
 
     route = tenant.control.route(tenant.enterprise.tenant)
     assert route is not None and route.active.generation_id == tenant.enterprise.shadow_id
+
+
+@pytest.mark.parametrize("missing", ["outgoing", "incoming"])
+def test_a_route_change_warns_when_a_missing_table_leaves_nothing_to_carry(
+    tenant: Tenant, no_wait: None, missing: str, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The warning is the only sign that holds and approvals stayed behind.
+
+    red_proofs.toml#route-change-hides-a-missing-table
+    red_proofs.toml#route-change-misses-a-missing-incoming-table
+    """
+    enterprise = tenant.enterprise
+    tenant.control.set_generation_state(enterprise.shadow_id, "ready")
+    tenant.route_to_active()
+    (tenant.active if missing == "outgoing" else tenant.shadow).drop_table()
+
+    with caplog.at_level(logging.WARNING, logger="recall"):
+        assert _busy_refusal(lambda: tenant.promote("set-route")) is None
+
+    route = tenant.control.route(enterprise.tenant)
+    assert route is not None and route.active.generation_id == enterprise.shadow_id
+    names = (enterprise.tenant, enterprise.active_id, enterprise.shadow_id)
+    warnings = [message for message in caplog.messages if all(repr(name) in message for name in names)]
+    assert len(warnings) == 1, f"the route change did not warn once: {caplog.messages}"
 
 
 def test_set_route_refuses_when_the_route_moved_before_it_was_locked(
