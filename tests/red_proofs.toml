@@ -924,6 +924,16 @@ tests = ["tests/test_fix.py::test_apply_proposal_supports_a_memo_at_the_filename
 recorded = "2026-12-13"
 
 [[proof]]
+id = "atomic-write-keeps-linux-attributes"
+label = "replacing a file drops its Linux ACL and extended attributes"
+target = "recall/atomic_write.py"
+symbol = "atomic_write_bytes"
+find = "_copy_output_xattrs(path, tmp_name)"
+replace = "pass"
+tests = ["tests/test_atomic_write_attributes.py::test_a_replacement_keeps_the_files_attributes[user-attribute]", "tests/test_atomic_write_attributes.py::test_a_replacement_keeps_the_files_attributes[access-acl]", "tests/test_atomic_write_attributes.py::test_a_replacement_does_not_take_the_folders_acl", "tests/test_atomic_write_attributes.py::test_an_attribute_that_cannot_be_kept_leaves_the_file_as_it_was"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "atomic-write-keeps-short-staging-paths"
 label = "the staging name consumes extra directory path space for short targets"
 target = "recall/atomic_write.py"
@@ -944,6 +954,16 @@ tests = ["tests/test_fix.py::test_atomic_write_stages_away_from_a_missing_hidden
 recorded = "2026-12-13"
 
 [[proof]]
+id = "atomic-write-lets-the-owner-write-the-stage"
+label = "a folder ACL that denies the owner writing refuses an edit of a file with a user attribute"
+target = "recall/atomic_write.py"
+symbol = "atomic_write_bytes"
+find = "os.chmod(tmp_name, 0o600)"
+replace = "pass"
+tests = ["tests/test_atomic_write_attributes.py::test_a_folder_acl_that_denies_the_owner_writing_does_not_refuse_the_edit"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "atomic-write-preserves-hard-link-aliases"
 label = "ordinary atomic replacement skips the single-link guard"
 target = "recall/atomic_write.py"
@@ -953,6 +973,36 @@ replace = ""
 tests = ["tests/test_fix.py::test_atomic_replacement_refuses_hard_linked_targets[False]","tests/test_fix.py::test_atomic_replacement_refuses_hard_linked_targets[True]"]
 expect = "did-not-raise"
 recorded = "2026-12-13"
+
+[[proof]]
+id = "atomic-write-refuses-metadata-change"
+label = "a replacement can join one version of a file's ACL to another version's mode"
+target = "recall/atomic_write.py"
+symbol = "atomic_write_bytes"
+find = "            if (now.st_mode, now.st_uid, now.st_gid) != before:"
+replace = "            if False:"
+tests = ["tests/test_atomic_write_attributes.py::test_a_replacement_keeps_one_version_of_the_files_owner_permissions_and_acl"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "atomic-write-sets-the-acl-before-the-mode"
+label = "the new content is open to the owning group until its ACL is set"
+target = "recall/atomic_write.py"
+symbol = "atomic_write_bytes"
+find = "                _copy_output_xattrs(path, tmp_name)"
+replace = "                shutil.copymode(path, tmp_name)\n                _copy_output_xattrs(path, tmp_name)"
+tests = ["tests/test_atomic_write_attributes.py::test_the_new_content_is_closed_to_the_group_until_the_acl_is_set"]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "atomic-write-sets-the-acl-last"
+label = "a read-only ACL is set before the user attributes that need write access"
+target = "recall/atomic_write.py"
+symbol = "_copy_output_xattrs"
+find = "sorted(desired, key=lambda name: (name == \"system.posix_acl_access\", name))"
+replace = "sorted(desired)"
+tests = ["tests/test_atomic_write_attributes.py::test_a_read_only_file_keeps_its_acl_and_its_attributes"]
+recorded = "2026-12-25"
 
 [[proof]]
 id = "auditor-brief-launching-run-decides"
@@ -2432,6 +2482,16 @@ tests = ["tests/test_red_proof_classify.py::test_an_unknown_expect_is_inconclusi
 recorded = "2026-11-28"
 
 [[proof]]
+id = "claude-hook-config-staged-owner-only"
+label = "the Claude Code hook config is staged with the mode of the file it replaces"
+target = "recall/claude_code.py"
+symbol = "_write_hook_config"
+find = "_write_json(path, config, private=True)"
+replace = "_write_json(path, config)"
+tests = ["tests/test_claude_code.py::test_a_reinstall_stages_the_hook_config_with_owner_only_permissions"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "cli-abbreviated-options-select-correct-command"
 label = "lazy registration interprets an abbreviated root option value as a command"
 target = "recall/cli.py"
@@ -3223,6 +3283,16 @@ find = 'verdict = "ok?" if unconfirmed and h.verdict == "ok" else h.verdict'
 replace = "verdict = h.verdict"
 tests = ["tests/test_search_outcome.py::TestCliListing::test_an_unconfirmed_answer_is_flagged_and_its_ok_hits_marked"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "codex-hook-config-staged-owner-only"
+label = "the Codex hook config is staged with the mode of the file it replaces"
+target = "recall/codex.py"
+symbol = "_write_hook_config"
+find = "destination, (json.dumps(document, indent=2) + \"\\n\").encode(\"utf-8\"), private=True"
+replace = "destination, (json.dumps(document, indent=2) + \"\\n\").encode(\"utf-8\")"
+tests = ["tests/test_codex_install_parity.py::test_a_codex_reinstall_stages_the_hook_config_with_owner_only_permissions"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "codex-install-hooks-unlocked"
