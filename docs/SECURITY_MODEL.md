@@ -388,6 +388,24 @@ proxy variables of the environment. RE-call cannot see where a local proxy or tu
 When the model is withheld, the answer and the proof report `egress_not_allowed`, and expansion
 makes no model call. `recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
 
+The hosted text re-ranker (`RECALL_RERANK=1` with `RECALL_RERANK_MODEL=voyage` or `voyage:<model>`)
+is another. It sends the query and the full text of every candidate of a search, more passages than
+the response returns, to Voyage (`VOYAGE_API_KEY`). It is process wide and off by default. The rule is
+the judge's: without a source policy the setting is the permission; with one, only a caller allowed
+egress is sent, and the candidates are only those that caller may read. Any other search, including
+one made without passing the policy `RECALL_SOURCE_POLICY_FILE` names, is ordered by the local
+cross-encoder that also covers a Voyage outage. That cross-encoder scores one search at a time in
+each process, so other searches that need it wait, during an outage too.
+`recall.trust.trusted_search` applies the rule, so it
+holds for a `VoyageReranker` a library caller passes too; with no local re-ranker beside it, that
+search keeps its fused order. The rule covers every re-ranker class RE-call ships, wrappers such as
+`TimedReranker` included; the hosted `VisionReranker`, passed as the search time re-ranker, is
+dropped the same way and only the on-host part of its `inner` is kept. A re-ranker class an
+application wrote itself is not recognised as hosted unless it declares `on_host()`, which returns
+the part that sends nothing off the host (the re-ranker itself when no part sends any, since any other
+object counts as a hosted part withheld), or `None`: otherwise, whether it may send passages is the
+application's decision.
+
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with
 chunk text. This is the default. The MCP server's lifespan (`recall_mcp/server_lifespan.py`) now accepts the same
