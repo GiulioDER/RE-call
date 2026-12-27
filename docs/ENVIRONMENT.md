@@ -390,8 +390,9 @@ OPENROUTER_API_KEY=
 # the first backend to attach an Authorization header to that URL, so plaintext http would put
 # the key on the wire. Loopback (localhost / 127.0.0.1 / ::1) may still use http, which is how a
 # local OpenAI-compatible gateway is reached.
-# The same rule holds for openrouter, the proof provider and query expansion. A server on the local
-# network or Tailscale that needs no key may use http when its key is set to `unused-local-key`.
+# The same rule holds for openrouter, the proof provider, query expansion, the compiled graph, the
+# supersession arbiter and the openai extraction engine. A server on the local network or Tailscale
+# that needs no key may use http when its key is set to `unused-local-key`.
 # ollama has no key: http is for this machine, the local network and Tailscale, https for the rest.
 # None of these sends a plain http request through HTTP_PROXY; https still uses HTTPS_PROXY, except
 # for a server on this machine.

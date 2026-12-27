@@ -16,6 +16,7 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any, Protocol
 from urllib import error, request
 from urllib.parse import urlsplit, urlunsplit
@@ -27,6 +28,7 @@ from recall.compiled_graph.config import (
 )
 from recall.compiled_graph.records import COMPILE_SYSTEM_PROMPT
 from recall.errors import RecallError
+from recall.model_http import DIRECT_OPENER, check_key_transport, client_is_direct
 
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_TIMEOUT_SECONDS = 60.0
@@ -130,6 +132,10 @@ class ProviderConfig:
         if not (math.isfinite(timeout) and timeout > 0):
             raise CompiledGraphConfigError(f"{ENV_PREFIX}_TIMEOUT must be a finite number above zero")
         base_url = env.get(f"{ENV_PREFIX}_BASE_URL", "").strip() or DEFAULT_BASE_URL
+        try:
+            check_key_transport(f"{ENV_PREFIX}_BASE_URL", base_url, api_key=api_key)
+        except ValueError as exc:
+            raise CompiledGraphConfigError(str(exc)) from exc
         return cls(api_key=api_key, model=model, base_url=base_url, timeout=timeout)
 
 
@@ -162,8 +168,9 @@ def urllib_transport(
     url: str, body: bytes, headers: Mapping[str, str], timeout: float
 ) -> tuple[int, Mapping[str, str], bytes]:
     req = request.Request(url, data=body, headers=dict(headers), method="POST")
+    opener = DIRECT_OPENER if client_is_direct(SimpleNamespace(base_url=url)) else _OPENER
     try:
-        with _OPENER.open(req, timeout=timeout) as response:
+        with opener.open(req, timeout=timeout) as response:
             status, response_headers = response.status, dict(response.headers)
             try:
                 return status, response_headers, response.read()

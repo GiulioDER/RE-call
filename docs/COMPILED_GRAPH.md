@@ -69,7 +69,7 @@ says which checks apply and what a policy change costs.
 | `RECALL_COMPILED_GRAPH_ARTIFACT_ROOT` | absolute folder for artifacts and the compile cache |
 | `RECALL_COMPILED_GRAPH_MODEL` | for example `openai/gpt-6-luna-pro` or `openai/gpt-4o-mini` |
 | `RECALL_COMPILED_GRAPH_API_KEY` | key of the provider |
-| `RECALL_COMPILED_GRAPH_BASE_URL` | OpenAI-compatible endpoint, default `https://openrouter.ai/api/v1` |
+| `RECALL_COMPILED_GRAPH_BASE_URL` | OpenAI-compatible endpoint, default `https://openrouter.ai/api/v1`. Plain http is accepted for this machine, and for a server on the local network that needs no key, with the key set to `unused-local-key`; it never goes through `HTTP_PROXY` |
 | `RECALL_COMPILED_GRAPH_MAX_USD` | USD cap of one build |
 | `RECALL_COMPILED_GRAPH_COST_PER_1K_INPUT`, `_OUTPUT` | the model's prices, which the cap is computed from |
 | `RECALL_COMPILED_GRAPH_RESERVE_EXTRA_INPUT_TOKENS` | input tokens the model bills per call beyond the request, default 0 |

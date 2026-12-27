@@ -3388,6 +3388,20 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "compiled-graph-key-over-plain-http"
+label = "the compile provider accepts a plain http server that would receive its key or its sources"
+target = "recall/compiled_graph/provider.py"
+symbol = "ProviderConfig.from_env"
+find = "            check_key_transport(f\"{ENV_PREFIX}_BASE_URL\", base_url, api_key=api_key)"
+replace = "            pass"
+tests = [
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[another-machine]",
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[local-network-with-a-key]",
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[another-machine-without-a-key]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "compiled-graph-off-loaded-at-server-import"
 label = "the expansion entry imports the mentions module at its top"
 target = "recall/compiled_graph/admission.py"
@@ -3426,6 +3440,20 @@ find = "from recall.compiled_graph.config import"
 replace = "from recall.compiled_graph.service import"
 tests = ["tests/test_compiled_graph_import_weight.py::test_validating_settings_loads_no_artifact_code"]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-plain-http-uses-the-proxy"
+label = "a compile request over plain http or to this machine goes through the proxy of the environment"
+target = "recall/compiled_graph/provider.py"
+symbol = "urllib_transport"
+find = "opener = DIRECT_OPENER if client_is_direct(SimpleNamespace(base_url=url)) else _OPENER"
+replace = "opener = _OPENER"
+tests = [
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[this-machine]",
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[local-network]",
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[this-machine-https]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "config-report-argument-value-reads-a-leading-delimiter"
@@ -31425,6 +31453,38 @@ tests = [
     "tests/test_trusted_search_stages.py::test_a_stemmer_drift_is_a_lineage_mismatch",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "truth-extraction-key-over-plain-http"
+label = "the extraction engine and the arbiter accept a plain http server that would receive their key or the memos"
+target = "recall/truth_extraction/_openai_engine.py"
+symbol = "_client_from_env"
+find = "    check_key_transport(f\"{prefix}_BASE_URL\", base_url, api_key=key)"
+replace = "    pass"
+tests = [
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[local-network-with-a-key-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[local-network-with-a-key-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-without-a-key-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-without-a-key-arbiter]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "truth-extraction-plain-http-uses-the-proxy"
+label = "a plain http request of the extraction engine or the arbiter goes through the proxy of the environment"
+target = "recall/truth_extraction/_openai_engine.py"
+symbol = "_client_from_env"
+find = "http_client=_direct_http_client(openai, base_url)"
+replace = "http_client=None"
+tests = [
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[this-machine-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[this-machine-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[local-network-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[local-network-arbiter]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "truth-extraction-shared-supersession-cue-vocabulary"

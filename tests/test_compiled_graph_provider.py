@@ -37,14 +37,19 @@ Every test drives a fake transport; nothing reaches a network. Red proof, record
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import socket
 import threading
 from collections.abc import Callable, Mapping
+from email.message import Message
+from types import SimpleNamespace
+from urllib import error
 
 import pytest
 
+from recall.compiled_graph import provider
 from recall.compiled_graph.budget import Budget
 from recall.compiled_graph.provider import (
     ATTEMPTS,
@@ -60,6 +65,7 @@ from recall.compiled_graph.provider import (
     compile_source,
     urllib_transport,
 )
+from recall.model_http import LOCAL_API_KEY
 
 KEY = "sk-test-not-a-real-key-123456"
 ENV = {"RECALL_COMPILED_GRAPH_API_KEY": KEY, "RECALL_COMPILED_GRAPH_MODEL": "openai/gpt-6-luna-pro"}
@@ -380,6 +386,53 @@ def test_redirect_never_carries_the_key() -> None:
         target.close()
     assert target.requests == []
     assert caught.value.status == 302
+
+
+@pytest.mark.parametrize(
+    ("base_url", "key"),
+    [
+        ("http://models.example/v1", KEY),
+        ("http://192.168.1.20:8000/v1", KEY),
+        ("http://models.example/v1", LOCAL_API_KEY),
+    ],
+    ids=["another-machine", "local-network-with-a-key", "another-machine-without-a-key"],
+)
+def test_a_plain_http_provider_that_would_receive_the_key_is_refused(base_url: str, key: str) -> None:
+    """red_proofs.toml#compiled-graph-key-over-plain-http"""
+    env = {**ENV, "RECALL_COMPILED_GRAPH_API_KEY": key, "RECALL_COMPILED_GRAPH_BASE_URL": base_url}
+    with pytest.raises(CompiledGraphConfigError, match="RECALL_COMPILED_GRAPH_BASE_URL must use https"):
+        ProviderConfig.from_env(env)
+
+
+@pytest.mark.parametrize(
+    ("base_url", "key", "opener"),
+    [
+        ("http://localhost:8000/v1", KEY, "direct"),
+        ("http://192.168.1.20:8000/v1", LOCAL_API_KEY, "direct"),
+        ("https://localhost:8443/v1", KEY, "direct"),
+        ("https://models.example/v1", KEY, "proxied"),
+    ],
+    ids=["this-machine", "local-network", "this-machine-https", "https"],
+)
+def test_only_a_plain_http_or_local_provider_ignores_the_proxy(
+    monkeypatch: pytest.MonkeyPatch, base_url: str, key: str, opener: str
+) -> None:
+    """red_proofs.toml#compiled-graph-plain-http-uses-the-proxy"""
+    used: list[str] = []
+
+    def stand_in(label: str) -> SimpleNamespace:
+        def respond(req: object, timeout: float) -> object:
+            used.append(label)
+            raise error.HTTPError("", 400, "", Message(), io.BytesIO(b"{}"))
+
+        return SimpleNamespace(open=respond)
+
+    monkeypatch.setattr(provider, "DIRECT_OPENER", stand_in("direct"), raising=False)
+    monkeypatch.setattr(provider, "_OPENER", stand_in("proxied"))
+    env = {**ENV, "RECALL_COMPILED_GRAPH_API_KEY": key, "RECALL_COMPILED_GRAPH_BASE_URL": base_url}
+    with pytest.raises(SourceRejected):
+        compile_source(ProviderConfig.from_env(env), urllib_transport, PAYLOAD, RecordingBudget())
+    assert used == [opener]
 
 
 def test_infinite_timeout_is_refused() -> None:
