@@ -4233,6 +4233,20 @@ tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an
 recorded = "2026-12-05"
 
 [[proof]]
+id = "dashboard-lint-issue-without-node-reported"
+label = "every lint issue whose file has no node is reported"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "    _attach_issues(root, nodes, issues, lint=lint)\n"
+replace = "    _attach_issues(root, nodes, issues, lint=lint)\n    unreadable += [\n        {\"file\": encodable_name(i.file), \"code\": i.code, \"level\": i.level, \"message\": i.message}\n        for i in issues if i.file not in nodes\n    ]\n"
+tests = [
+    "tests/test_dashboard_activity_health.py::test_a_supersession_cycle_in_a_dot_directory_is_not_reported",
+    "tests/test_dashboard_activity_health.py::test_an_unreadable_memo_in_a_dot_directory_is_not_reported",
+    "tests/test_dashboard_activity_health.py::test_the_health_page_reports_a_memo_that_cannot_be_read",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "dashboard-mcp-args-shape"
 label = "malformed MCP args prevent the dashboard registration inventory"
 target = "recall/dashboard/config.py"
@@ -4361,6 +4375,103 @@ find = "        process.wait(timeout=5)"
 replace = "        process.poll()"
 tests = ["tests/test_dashboard_tunnel_cleanup.py::test_tunnel_timeout_kills_and_reaps_ssh_after_terminate_times_out"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "dashboard-unreadable-memo-dot-directory"
+label = "a memo in a dot directory is read with the others"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "    files = memo_files(root)\n"
+replace = "    files = sorted(root.rglob(\"*.md\"))\n"
+tests = ["tests/test_dashboard_activity_health.py::test_an_unreadable_memo_in_a_dot_directory_is_not_reported"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-dropped"
+label = "a memo that cannot be read is skipped without a word"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "            unreadable.append({\"file\": name, \"code\": \"unreadable-file\", \"level\": \"error\", \"message\": message})\n"
+replace = ""
+tests = [
+    "tests/test_dashboard_activity_health.py::test_the_health_page_reports_a_memo_that_cannot_be_read",
+    "tests/test_dashboard_activity_health.py::test_the_health_page_reports_an_unreadable_memo_that_nothing_names",
+    "tests/test_dashboard_activity_health.py::test_the_home_page_counts_a_memo_that_cannot_be_read",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-linked"
+label = "an unreadable memo is linked to a page that does not open"
+target = "recall/dashboard/activity_health_pages.py"
+symbol = "ActivityHealthPagesMixin._health_page"
+find = "f\"<li>{_e(name)}</li>\" if name in unreadable\n"
+replace = "f\"<li>{self._memo_link(name)}</li>\" if name in unreadable\n"
+tests = ["tests/test_dashboard_activity_health.py::test_the_health_page_reports_a_memo_that_cannot_be_read"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-message-unescaped"
+label = "the message of a lint issue reaches the page as markup"
+target = "recall/dashboard/activity_health_pages.py"
+symbol = "ActivityHealthPagesMixin._health_page"
+find = "<p class='muted'>{_e(found[0][2])}</p>"
+replace = "<p class='muted'>{found[0][2]}</p>"
+tests = ["tests/test_dashboard_activity_health.py::test_the_name_and_message_of_an_unreadable_memo_are_escaped"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-name-unescaped"
+label = "the name of an unreadable memo reaches the page as markup"
+target = "recall/dashboard/activity_health_pages.py"
+symbol = "ActivityHealthPagesMixin._health_page"
+find = "f\"<li>{_e(name)}</li>\" if name in unreadable\n"
+replace = "f\"<li>{name}</li>\" if name in unreadable\n"
+tests = ["tests/test_dashboard_activity_health.py::test_the_name_and_message_of_an_unreadable_memo_are_escaped"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-only-if-named"
+label = "an unreadable memo is reported only when another memo names it"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "    return nodes, unreadable\n"
+replace = "    return nodes, [issue for issue in unreadable if any(issue[\"file\"] == target for _, target, _ in references)]\n"
+tests = ["tests/test_dashboard_activity_health.py::test_the_health_page_reports_an_unreadable_memo_that_nothing_names"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-raw-message"
+label = "the message holds the raw file name of an unreadable memo"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "            message = str(exc)[:MAX_ISSUE_MESSAGE]\n"
+replace = "            message = f\"{exc.strerror}: {exc.filename}\"[:MAX_ISSUE_MESSAGE]\n"
+tests = ["tests/test_dashboard_activity_health.py::test_an_unreadable_memo_with_a_name_that_is_not_utf8_breaks_no_page"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-raw-name"
+label = "an unreadable memo keeps the raw surrogate of its file name"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "            unreadable.append({\"file\": name, \"code\": \"unreadable-file\", \"level\": \"error\", \"message\": message})\n"
+replace = "            unreadable.append({\"file\": path.relative_to(root).as_posix(), \"code\": \"unreadable-file\", \"level\": \"error\", \"message\": message})\n"
+tests = ["tests/test_dashboard_activity_health.py::test_an_unreadable_memo_with_a_name_that_is_not_utf8_breaks_no_page"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-uncounted"
+label = "the issue count leaves out the memos that cannot be read"
+target = "recall/dashboard/graph.py"
+symbol = "_graph_counts"
+find = " for node in nodes.values()) + len(unreadable)\n"
+replace = " for node in nodes.values())\n"
+tests = [
+    "tests/test_dashboard_activity_health.py::test_the_health_page_reports_a_memo_that_cannot_be_read",
+    "tests/test_dashboard_activity_health.py::test_the_home_page_counts_a_memo_that_cannot_be_read",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "dashboard-validity-uses-noon"
@@ -12216,6 +12327,16 @@ find = "        if not path.is_file():\n            continue\n        key = _key
 replace = "        key = _key(path)\n"
 tests = ["tests/test_graph_function_branches.py::test_a_directory_named_like_a_memo_is_not_read"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-gone-memo-reported"
+label = "a memo deleted after the listing is reported as unreadable"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "        except FileNotFoundError:\n            continue  # gone since the listing\n"
+replace = ""
+tests = ["tests/test_graph_function_branches.py::test_a_memo_gone_since_the_listing_is_not_reported"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "graph-branches-issue-without-node"

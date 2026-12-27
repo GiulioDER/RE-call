@@ -113,10 +113,12 @@ def _mark_degree_hubs_and_isolated(nodes: dict[str, dict[str, Any]], edges: list
         node["isolated"] = not node["hub"] and name not in connected
 
 
-def _graph_counts(nodes: dict[str, dict[str, Any]], edges: list[dict[str, str]]) -> dict[str, int]:
+def _graph_counts(
+    nodes: dict[str, dict[str, Any]], edges: list[dict[str, str]], unreadable: list[dict[str, str]]
+) -> dict[str, int]:
     """The page's counts, in the order it receives them."""
     counts: dict[str, int] = {"memos": len(nodes), "edges": len(edges)}
-    counts["issues"] = sum(len(node["issues"]) for node in nodes.values())
+    counts["issues"] = sum(len(node["issues"]) for node in nodes.values()) + len(unreadable)
     counts["isolated"] = sum(1 for node in nodes.values() if node["isolated"])
     for state_name in ("current", "superseded", "expired", "not_yet_valid", "pending", "invalid_metadata"):
         counts[state_name] = sum(1 for node in nodes.values() if node["state"] == state_name)
@@ -179,8 +181,11 @@ def _memo_references(
                 yield relative, "link"
 
 
-def _read_memos(root: Path, now: datetime, edges: _Edges) -> dict[str, dict[str, Any]]:
-    """A node for every readable memo under `root`, drawing the readable memos each one names into `edges`."""
+def _read_memos(root: Path, now: datetime, edges: _Edges) -> tuple[dict[str, dict[str, Any]], list[dict[str, str]]]:
+    """A node for every readable memo under `root`, and an issue for every one that is there but cannot be read.
+
+    Draws the readable memos each one names into `edges`.
+    """
     files = memo_files(root)
     # Stand-ins for names that are not UTF-8, as the editor uses: a raw surrogate breaks the page encode.
     names = [encodable_name(path.relative_to(root).as_posix()) for path in files]
@@ -194,20 +199,25 @@ def _read_memos(root: Path, now: datetime, edges: _Edges) -> dict[str, dict[str,
 
     known = frozenset(names)
     nodes: dict[str, dict[str, Any]] = {}
+    unreadable: list[dict[str, str]] = []
     references: list[tuple[str, str, str]] = []
     for path, name in zip(files, names, strict=True):
         try:
             text = path.read_text(encoding="utf-8-sig", errors="replace")
             born = _born(text, name, path)
-        except OSError:
-            continue  # unreadable or gone since the listing: one such file must not break every page
+        except FileNotFoundError:
+            continue  # gone since the listing
+        except OSError as exc:
+            message = str(exc)[:MAX_ISSUE_MESSAGE]
+            unreadable.append({"file": name, "code": "unreadable-file", "level": "error", "message": message})
+            continue
         meta = parse_document(text).meta
         nodes[name] = _memo_node(name, text, meta, stem=path.stem, born=born, now=now)
         references += ((name, target, kind) for target, kind in _memo_references(root, path, text, meta, known, resolve))
     for source, target, kind in references:
         if target in nodes:
             edges.add(source, target, kind)
-    return nodes
+    return nodes, unreadable
 
 
 def _draw_queued_claims(items: Iterable[QueueItem], nodes: Mapping[str, object], edges: _Edges) -> list[QueueItem]:
@@ -256,11 +266,12 @@ def build_graph(
     """Nodes, edges and counts for the page, as plain JSON-ready data.
 
     `lint=False` skips `recall lint`, the slow part, for a caller that needs only nodes and edges
-    (the memo reader); every node's `issues` is then empty.
+    (the memo reader); every node's `issues` is then empty. `unreadable` holds an issue for
+    each memo that is there but cannot be read, which has no node; `counts["issues"]` includes them.
     """
     root = root.resolve()
     drawing = _Edges()
-    nodes = _read_memos(root, today or datetime.now(UTC), drawing)
+    nodes, unreadable = _read_memos(root, today or datetime.now(UTC), drawing)
     queue_notes: tuple[str, ...] = ()
     claims: list[QueueItem] = []
     if include_queue:
@@ -273,4 +284,7 @@ def build_graph(
     if issues is None:  # a caller that also needs the issues lints once and passes them
         issues = lint_corpus(root) if lint else []
     _attach_issues(root, nodes, issues, lint=lint)
-    return {"nodes": list(nodes.values()), "edges": edges, "counts": _graph_counts(nodes, edges), "notes": list(queue_notes)}
+    return {
+        "nodes": list(nodes.values()), "edges": edges, "counts": _graph_counts(nodes, edges, unreadable),
+        "unreadable": unreadable, "notes": list(queue_notes),
+    }

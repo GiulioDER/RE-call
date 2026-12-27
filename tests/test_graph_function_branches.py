@@ -129,6 +129,24 @@ def test_a_reference_to_a_memo_that_cannot_be_read_draws_nothing(tmp_path: Path,
     assert built["edges"] == [{"source": "new.md", "target": "open.md", "kind": "link"}]
 
 
+def test_a_memo_gone_since_the_listing_is_not_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#graph-branches-gone-memo-reported"""
+    _write(tmp_path, "a.md", "# A\n")
+    _write(tmp_path, "gone.md", "# Gone\n")
+    read_text = Path.read_text
+
+    def read(path: Path, *args: Any, **kwargs: Any) -> str:
+        if path.name == "gone.md":
+            path.unlink()
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    built = graph.build_graph(tmp_path, today=TODAY, include_queue=False)
+    assert not (tmp_path / "gone.md").exists()
+    assert built["counts"]["issues"] == 0, "a memo deleted after the listing was reported as unreadable"
+    assert [node["id"] for node in built["nodes"]] == ["a.md"]
+
+
 def test_a_queued_claim_against_a_superseded_memo_keeps_it_superseded(tmp_path: Path) -> None:
     """red_proofs.toml#graph-branches-queued-claim-superseded"""
     _write(tmp_path, "old.md", "# Old\nThe release is still being prepared for PyPI.\n")
