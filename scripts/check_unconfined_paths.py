@@ -51,7 +51,7 @@ ROOT_NAME = re.compile(r"(?:^|_)(?:root|folder|corpus|project|workspace|repo|hom
 WALKS = frozenset({"iterdir", "glob", "rglob", "walk", "scandir"})
 #: Calls that hand back the same path in another form.
 SAME_PATH = frozenset({"resolve", "expanduser", "absolute", "with_name", "with_suffix"})
-WRAPPERS = frozenset({"Path", "str", "fspath", "sorted", "list"})
+WRAPPERS = frozenset({"Path", "str", "fspath", "sorted", "list", "enumerate", "tuple", "set", "next"})
 METHODS = WALKS | {
     "open", "read_text", "read_bytes", "write_text", "write_bytes", "stat", "lstat", "exists", "is_file", "is_dir",
     "unlink", "mkdir", "touch", "rename", "replace", "chmod",
@@ -96,6 +96,10 @@ class _Scope(ast.NodeVisitor):
             return node.attr in {"parent", "path"} and self._by_hand(node.value)
         if isinstance(node, ast.BinOp):
             return isinstance(node.op, ast.Div) and self._under(node.left)
+        if isinstance(node, ast.IfExp):
+            return self._by_hand(node.body) or self._by_hand(node.orelse)
+        if isinstance(node, ast.ListComp | ast.SetComp | ast.GeneratorExp):
+            return self._yields_by_hand(node)
         if not isinstance(node, ast.Call):
             return False
         name = _leaf(node.func)
@@ -108,6 +112,15 @@ class _Scope(ast.NodeVisitor):
             walked = node.args[0] if _leaf(on) == "os" and node.args else on
             return self._under(walked)
         return (name == "joinpath" and self._under(on)) or (name in SAME_PATH and self._by_hand(on))
+
+    def _yields_by_hand(self, node: ast.ListComp | ast.SetComp | ast.GeneratorExp) -> bool:
+        """Whether the element is by hand, with the comprehension's targets bound for this question only."""
+        outside = self.by_hand.copy()
+        for generator in node.generators:
+            self._bind(generator.target, generator.iter)
+        by_hand = self._by_hand(node.elt)
+        self.by_hand = outside
+        return by_hand
 
     def _bind(self, target: ast.expr, value: ast.expr) -> None:
         by_hand = self._by_hand(value)

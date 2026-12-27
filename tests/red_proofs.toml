@@ -31466,6 +31466,42 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "unconfined-paths-comprehension-element-ignored"
+label = "a comprehension over a walk counts whatever its element is"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._yields_by_hand"
+find = "by_hand = self._by_hand(node.elt)"
+replace = "by_hand = bool(self.by_hand)"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[comprehension-within]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-comprehension-not-followed"
+label = "the paths a comprehension hands on are not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._by_hand"
+find = "return self._yields_by_hand(node)"
+replace = "return False"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[filtered-comprehension]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-conditional-not-followed"
+label = "a path chosen by a conditional expression is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._by_hand"
+find = "return self._by_hand(node.body) or self._by_hand(node.orelse)"
+replace = "return False"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[conditional]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "unconfined-paths-rebinding-ignored"
 label = "a name bound to the helper's answer still counts as a path placed by hand"
 target = "scripts/check_unconfined_paths.py"
@@ -31499,6 +31535,21 @@ find = "        self._bind(node.target, node.iter)\n"
 replace = ""
 tests = [
     "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[walk]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-wrappers-not-followed"
+label = "a walk passed through enumerate, tuple, set or next is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "WRAPPERS"
+find = ', "enumerate", "tuple", "set", "next"})'
+replace = "})"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[enumerate]",
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[tuple]",
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[set]",
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[next]",
 ]
 recorded = "2026-12-27"
 

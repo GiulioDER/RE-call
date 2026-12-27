@@ -50,10 +50,27 @@ def _calls(body: str) -> list[str]:
             "if within(root, root / name) is None:\n    return\n(root / name).read_bytes()",
             ["(root / name).read_bytes()"], id="checked-then-read-the-original",
         ),
+        pytest.param(
+            "paths = [p for p in root.rglob('*.md') if p.name != name]\nfor path in paths:\n    path.read_text()",
+            ["path.read_text()"], id="filtered-comprehension",
+        ),
+        pytest.param(
+            "for number, path in enumerate(root.rglob('*.md')):\n    path.read_text()",
+            ["path.read_text()"], id="enumerate",
+        ),
+        pytest.param("for path in tuple(root.rglob('*.md')):\n    path.read_text()", ["path.read_text()"], id="tuple"),
+        pytest.param("for path in set(root.rglob('*.md')):\n    path.read_text()", ["path.read_text()"], id="set"),
+        pytest.param("path = next(root.rglob('*.md'))\npath.read_text()", ["path.read_text()"], id="next"),
+        pytest.param(
+            "first = root / name if data else Path(name)\nsecond = Path(name) if data else root / name\n"
+            "first.read_text()\nsecond.read_text()",
+            ["first.read_text()", "second.read_text()"], id="conditional",
+        ),
     ],
 )
 def test_a_path_placed_under_a_root_by_hand_is_reported(body: str, expected: list[str]) -> None:
-    """red_proofs.toml#unconfined-paths-walk-not-tracked"""
+    """red_proofs.toml#unconfined-paths-walk-not-tracked, red_proofs.toml#unconfined-paths-wrappers-not-followed,
+    red_proofs.toml#unconfined-paths-comprehension-not-followed, red_proofs.toml#unconfined-paths-conditional-not-followed"""
     assert _calls(body) == expected
 
 
@@ -62,6 +79,10 @@ def test_a_path_placed_under_a_root_by_hand_is_reported(body: str, expected: lis
     [
         pytest.param("path = confined(root, name)\npath.read_bytes()", id="confined"),
         pytest.param("for p in root.rglob('*.md'):\n    p = within(root, p)\n    p.read_text()", id="walk-within"),
+        pytest.param(
+            "paths = [within(root, p) for p in root.rglob('*.md')]\nfor path in paths:\n    path.read_text()",
+            id="comprehension-within",
+        ),
         pytest.param("path = root / name\npath = resolved_within(root, path)\npath.open()", id="rebound"),
         pytest.param("return root / name", id="no-access"),
         pytest.param("name.replace('a', 'b')", id="string-method"),
@@ -69,7 +90,8 @@ def test_a_path_placed_under_a_root_by_hand_is_reported(body: str, expected: lis
     ],
 )
 def test_a_confined_or_reasoned_access_is_not_reported(body: str) -> None:
-    """red_proofs.toml#unconfined-paths-rebinding-ignored"""
+    """red_proofs.toml#unconfined-paths-rebinding-ignored,
+    red_proofs.toml#unconfined-paths-comprehension-element-ignored"""
     assert _calls(body) == []
 
 
