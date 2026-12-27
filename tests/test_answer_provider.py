@@ -7,6 +7,7 @@ import pytest
 
 import recall.answer_provider as answer_provider
 from recall.answer_provider import OllamaAnswerProvider, OpenRouterAnswerProvider, resolve_answer_provider
+from recall.model_http import LOCAL_API_KEY
 
 
 class _Completions:
@@ -152,7 +153,7 @@ def test_native_ollama_client_sends_strict_schema_and_thinking_switch(monkeypatc
         seen["timeout"] = timeout
         return _Response()
 
-    monkeypatch.setattr(answer_provider.request, "urlopen", _urlopen)
+    monkeypatch.setattr(answer_provider.DIRECT_OPENER, "open", _urlopen)
     client = answer_provider._NativeOllamaClient("http://127.0.0.1:11434/v1", timeout=12)
     response = client.chat(
         model="qwen3:4b",
@@ -190,7 +191,7 @@ def test_ollama_answer_provider_native_path_uses_native_client_contract(
                 {"message": {"content": '{"answer":"ok"}'}, "eval_count": 1}
             ).encode()
 
-    monkeypatch.setattr(answer_provider.request, "urlopen", lambda req, *, timeout: _Response())
+    monkeypatch.setattr(answer_provider.DIRECT_OPENER, "open", lambda req, *, timeout: _Response())
     client = answer_provider._NativeOllamaClient("http://127.0.0.1:11434/v1", timeout=12)
     provider = OllamaAnswerProvider(client, model_id="qwen3:4b")
 
@@ -386,3 +387,110 @@ def test_the_sdk_client_path_also_carries_the_word_json() -> None:
         sent_system = kwargs["messages"][0]["content"]
         assert sent_system == system
         assert "json" in sent_system.casefold(), f"{renderer}: system message never says JSON"
+
+
+_LEGACY_ENDPOINT = {
+    "RECALL_REASONING_API_KEY": "gateway-key",
+    "RECALL_REASONING_BASE_URL": "https://gateway.example/v1",
+    "RECALL_REASONING_TIMEOUT": "5",
+}
+
+
+def _resolved_client(**settings: str) -> answer_provider._OpenRouterClient:
+    provider = resolve_answer_provider(
+        {
+            "RECALL_REASONING_ANSWER_ENABLED": "1",
+            "RECALL_REASONING_ANSWER_PROVIDER": "openai",
+            "RECALL_REASONING_ANSWER_MODEL": "a-model",
+            **settings,
+        }
+    )
+    assert isinstance(provider, OpenRouterAnswerProvider)
+    client = provider.client
+    assert isinstance(client, answer_provider._OpenRouterClient)
+    return client
+
+
+def test_the_legacy_key_brings_its_own_address_and_timeout() -> None:
+    """Red proof: `red_proofs.toml#answer-legacy-key-brings-its-address`."""
+    client = _resolved_client(**_LEGACY_ENDPOINT)
+
+    assert client.endpoint == "https://gateway.example/v1/chat/completions"
+    assert client.timeout == 5
+    assert client.api_key == "gateway-key"
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"RECALL_REASONING_ANSWER_PROVIDER": "openrouter"},
+        {"RECALL_REASONING_ANSWER_BASE_URL": "https://other.example/v1"},
+        {"RECALL_REASONING_ANSWER_BASE_URL": "https://gateway.example:8443/v1"},
+        {
+            "RECALL_REASONING_BASE_URL": "http://localhost:8443/v1",
+            "RECALL_REASONING_ANSWER_BASE_URL": "https://localhost:8443/v1",
+        },
+    ],
+)
+def test_the_legacy_key_is_refused_for_another_server(settings: dict[str, str]) -> None:
+    """Red proof: `red_proofs.toml#answer-legacy-key-stays-on-its-server`."""
+    with pytest.raises(ValueError, match="RECALL_REASONING_API_KEY belongs to the server"):
+        _resolved_client(**(_LEGACY_ENDPOINT | settings))
+
+
+@pytest.mark.parametrize(
+    "url", ["http://gateway.example/v1", "http://192.168.1.20/v1", "http://localhost.example/v1"]
+)
+def test_the_legacy_address_is_refused_over_plain_http(url: str) -> None:
+    """Red proof: `red_proofs.toml#answer-legacy-address-needs-https`."""
+    with pytest.raises(ValueError, match="^RECALL_REASONING_BASE_URL must use https"):
+        _resolved_client(**(_LEGACY_ENDPOINT | {"RECALL_REASONING_BASE_URL": url}))
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://localhost:8000/v1", "http://127.0.0.1:8000/v1", "http://[::1]:8000/v1"],
+    ids=["localhost", "ipv4", "ipv6"],
+)
+def test_the_legacy_address_may_use_plain_http_on_this_machine(url: str) -> None:
+    """Red proof: `red_proofs.toml#answer-legacy-address-stays-local`."""
+    try:
+        client = _resolved_client(**(_LEGACY_ENDPOINT | {"RECALL_REASONING_BASE_URL": url}))
+    except ValueError as exc:
+        raise AssertionError("an address on this machine was refused") from exc
+
+    assert (client.api_key, client.endpoint) == ("gateway-key", f"{url}/chat/completions")
+
+
+def test_a_legacy_server_without_a_key_may_be_on_the_local_network() -> None:
+    """Red proof: `red_proofs.toml#answer-legacy-keyless-server-stays-allowed`."""
+    settings = {"RECALL_REASONING_API_KEY": LOCAL_API_KEY, "RECALL_REASONING_BASE_URL": "http://192.168.1.20/v1"}
+    try:
+        client = _resolved_client(**(_LEGACY_ENDPOINT | settings))
+    except ValueError as exc:
+        raise AssertionError("a local server that needs no key was refused") from exc
+
+    assert client.endpoint == "http://192.168.1.20/v1/chat/completions"
+
+
+@pytest.mark.parametrize("provider", ["openai", "openrouter"])
+def test_an_answer_key_ignores_the_legacy_endpoint(provider: str) -> None:
+    client = _resolved_client(
+        **_LEGACY_ENDPOINT,
+        RECALL_REASONING_ANSWER_PROVIDER=provider,
+        RECALL_REASONING_ANSWER_API_KEY="answer-key",
+    )
+
+    assert (client.api_key, client.endpoint, client.timeout) == (
+        "answer-key", f"{answer_provider.OPENROUTER_BASE_URL}/chat/completions", 60,
+    )
+
+
+def test_the_legacy_key_alone_still_reaches_the_configured_address() -> None:
+    client = _resolved_client(
+        RECALL_REASONING_API_KEY="legacy-key",
+        RECALL_REASONING_ANSWER_BASE_URL="https://gateway.example/v1",
+    )
+
+    assert client.api_key == "legacy-key"
+    assert client.endpoint == "https://gateway.example/v1/chat/completions"

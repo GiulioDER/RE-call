@@ -92,7 +92,7 @@ class _Embedder:
 
 
 def _both(verdicts: list[str], env: dict[str, str] | None = None,  # type: ignore[no-untyped-def]
-          demoted_confidence: float = 0.2):
+          demoted_confidence: float = 0.2, **caller):
     retrieve = functools.partial(
         retrieval._retrieve_trusted,
         reranker_builder=lambda *_a, **_k: None,
@@ -101,11 +101,11 @@ def _both(verdicts: list[str], env: dict[str, str] | None = None,  # type: ignor
     )
     env = {} if env is None else env
     search = retrieval.search_memory(_Store(), _Embedder(), "q", k=5, env=env,  # type: ignore[arg-type]
-                                     retrieve=retrieve)
+                                     retrieve=retrieve, **caller)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(retrieval, "register_evidence_cards", lambda *_a, **_k: None)
         evidence = retrieval.evidence_memory(_Store(), _Embedder(), "q", k=5, env=env,  # type: ignore[arg-type]
-                                             retrieve=retrieve)
+                                             retrieve=retrieve, **caller)
     return search, evidence
 
 

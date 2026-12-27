@@ -26,7 +26,7 @@ from recall.trust import terminal_safe, trusted_search
 from recall.trust_policy import TrustRefusal
 from recall.types import TrustedResult
 from recall.translation import normalize_locale, provider_from_env, translate_for_display
-from recall.security_policy import access_context_from_environment, load_source_policy
+from recall.security_policy import access_context_from_environment, load_source_policy, may_leave_host
 from recall.cli_commands._shared import (
     EXIT_ABSTAINED,
     EXIT_OUT_OF_SCOPE,
@@ -313,6 +313,8 @@ def _cmd_search(args: argparse.Namespace) -> None:
             if source_security_policy is not None
             else None
         )
+        if not may_leave_host(source_security_policy, source_access_context):
+            judge = None
         # RECALL_DECISION_LEDGER=1 appends this decision (or its refusal) to the tenant's
         # audit table. Off unless the operator asked; a malformed value warns and stays off.
         from recall.decision_ledger import DecisionLedger

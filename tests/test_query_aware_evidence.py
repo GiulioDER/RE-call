@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from recall.evidence import build_query_aware_evidence_bundle
 from recall.related import RelatedEvidenceResult
+from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity, Verdict
 from recall.application import retrieval
 
@@ -300,7 +301,7 @@ def test_mcp_opt_in_never_uses_a_neighbour_from_a_different_generation(monkeypat
     profile = SimpleNamespace(enforced_budget_ms=None)
     result = _result([anchor])
     monkeypatch.setattr(retrieval, "_query_aware_tokenizer", _Characters)
-    security_policy, context = object(), object()
+    security_policy, context = SourceSecurityPolicy(()), AccessContext("alice", "t")
     issued: list[tuple[str, object, object]] = []
 
     def read_neighbours(_store, seed, *, relation, security_policy, access_context, **kwargs):
