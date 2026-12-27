@@ -1,9 +1,10 @@
-"""The memory graph behind the dashboard: every memo a node, every link an edge.
+"""The memory graph behind the dashboard: every readable memo a node, every link an edge.
 
 Nodes and links come from the files alone, so the picture is of the memos a person edits, not of a
 database generation. Pending edges come from the review queue, which also reads agent reports from
 the corpus database when one is connected (`database_reports`); each of those is mapped onto, and
-quote-checked against, these files first. Three kinds of edge:
+quote-checked against, these files first. A reference of any kind to a memo that cannot be read
+draws nothing. Three kinds of edge:
 
 * `supersedes`: the frontmatter declaration, resolved the way `recall rewrite` resolves it (a name
   that matches no memo, or more than one, draws nothing);

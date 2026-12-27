@@ -4257,6 +4257,50 @@ tests = ["tests/test_dashboard_config.py::test_registration_inventory_skips_malf
 recorded = "2026-12-10"
 
 [[proof]]
+id = "dashboard-reader-claims-no-links"
+label = "the reader says that a memo links to none when its link goes to an unreadable memo"
+target = "recall/dashboard/memo_pages.py"
+symbol = "MemoPagesMixin._reader_side"
+find = "The graph shows no link between this memo and another."
+replace = "No other memo links to this one, and it links to none."
+tests = ["tests/test_dashboard_reader.py::test_a_memo_linking_only_to_an_unreadable_memo_is_not_said_to_link_to_none"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-reader-link-ignores-unreadable-memo"
+label = "the reader finds links among the readable memos only"
+target = "recall/dashboard/memo_pages.py"
+symbol = "MemoPagesMixin._read_page"
+find = "{*unreadable, *(n[\"id\"] for n in graph[\"nodes\"])}"
+replace = "{n[\"id\"] for n in graph[\"nodes\"]}"
+tests = [
+    "tests/test_dashboard_reader.py::test_a_name_shared_with_an_unreadable_memo_is_ambiguous",
+    "tests/test_dashboard_reader.py::test_a_path_link_to_an_unreadable_memo_does_not_open_its_namesake",
+    "tests/test_dashboard_reader.py::test_links_to_a_memo_that_cannot_be_read_open_it",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-reader-unreadable-dot-directory-file"
+label = "the reader answers from the file read itself, before it asks whether the file is a memo"
+target = "recall/dashboard/memo_pages.py"
+symbol = "MemoPagesMixin._read_page"
+find = "        graph = build_graph(self.root, include_queue=False, lint=False)\n"
+replace = "        try:\n            path.read_text(encoding=\"utf-8-sig\")\n        except OSError as exc:\n            return self._error(HTTPStatus.NOT_FOUND, f\"That memo cannot be read: {exc}\")\n        graph = build_graph(self.root, include_queue=False, lint=False)\n"
+tests = ["tests/test_dashboard_reader.py::test_an_unreadable_file_in_a_dot_directory_is_not_a_memo"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-reader-unreadable-memo-denied"
+label = "opening a memo that cannot be read says that no memo has the name"
+target = "recall/dashboard/memo_pages.py"
+symbol = "MemoPagesMixin._read_page"
+find = "            if name in unreadable:\n                return self._error(HTTPStatus.NOT_FOUND, f\"That memo cannot be read: {unreadable[name]}\")\n"
+replace = ""
+tests = ["tests/test_dashboard_reader.py::test_opening_a_memo_that_cannot_be_read_says_so"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "dashboard-refuses-broken-dotenv-root-fallback"
 label = "dashboard opens the current directory when dotenv root configuration was rejected"
 target = "recall/cli.py"
