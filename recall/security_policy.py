@@ -264,17 +264,18 @@ _MARKED_LABEL = re.compile(
 )
 #: How far back on its line a label's opening mark may stand.
 _OPENING_MARK_REACH = 200
-#: `` `token=` parameter `` is prose about a name, so after a code mark that closes past the
-#: separator only a quoted or token shaped word is a value.
-_CODE_LABEL_VALUE = re.compile(r"[ \t]*(?:[\"'`]|(?=[^\s,;]{0,40}[0-9=])[^\s,;]{8}|[^\s,;]{24})")
-_LABEL_PARAGRAPH_BREAK = re.compile(r"[ \t]*+\r?\n[ \t]*+\r?\n")
+#: `` `token=` parameter `` is prose about a name, and a paragraph under a label is mostly prose, so
+#: after a code mark that closes past the separator, or a blank line, only a quoted or token shaped
+#: word is a value.
+_CERTAIN_VALUE = re.compile(r"[ \t]*(?:[\"'`]|(?=[^\s,;]{0,40}[0-9=])[^\s,;]{8}|[^\s,;]{24})")
+_LABEL_PARAGRAPH_BREAK = re.compile(r"[ \t]*+\r?\n[ \t]*+\r?\n\s*+")
 
 
 def _without_label_marks(text: str) -> str:
     """`text` with the marks around each credential label blanked, every offset unchanged.
 
-    A mark counts only when the same one opens earlier on the line, so a masked `password=***`
-    keeps its value.
+    A mark counts only when its opening form stands earlier on the line, within
+    `_OPENING_MARK_REACH`, so a masked `password=***` keeps its value.
     """
 
     def blank(label: re.Match[str]) -> str:
@@ -286,14 +287,16 @@ def _without_label_marks(text: str) -> str:
             mark = label.group(group)
             if mark is None or (f"<{mark[2:-1].lower()}" if mark[0] == "<" else mark[::-1]) not in before:
                 continue
-            if group == "outer" and "`" in mark and not _CODE_LABEL_VALUE.match(text, label.end()):
+            if group == "outer" and "`" in mark and not _CERTAIN_VALUE.match(text, label.end()):
                 continue
             start = label.start(group) - label.start()
             plain = plain[:start] + " " * len(mark) + plain[start + len(mark) :]
         if plain == marked:
             return plain
-        if (label["outer"] is None or plain.endswith(" ")) and _LABEL_PARAGRAPH_BREAK.match(text, label.end()):
-            return marked
+        if label["outer"] is None or plain.endswith(" "):
+            gap = _LABEL_PARAGRAPH_BREAK.match(text, label.end())
+            if gap and not _CERTAIN_VALUE.match(text, gap.end()):
+                return marked
         lead = len(label["lead"])
         return " " * lead + plain[lead:]
 

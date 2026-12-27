@@ -613,6 +613,38 @@ def test_empty_marked_label_preserves_next_paragraph(line_break: str) -> None:
     )
 
 
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("**Password:**||zebra4242", id="bold-label-and-colon"),
+        pytest.param("**Password**:||zebra4242", id="bold-label"),
+        pytest.param("<b>Password:</b>||zebra4242", id="html-label"),
+        pytest.param("**Password:**||`zebra`", id="code-value"),
+        pytest.param('**Password:**||"zebra"', id="quoted-value"),
+        pytest.param("**Password:**|||  zebra4242", id="two-blank-lines"),
+    ],
+)
+def test_marked_label_hides_a_token_shaped_value_after_a_blank_line(text: str, line_break: str) -> None:
+    """A value may stand in the paragraph under its label, where a plain word is prose.
+
+    Proofs: red_proofs.toml#policy-label-markup-reads-a-value-past-a-blank-line,
+    #policy-label-markup-reads-past-every-blank-line.
+    """
+    assert "zebra" not in _redact("secret", text.replace("|", line_break))
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("label", ["**Password**:", "<b>Password:</b>", "**Password:**"])
+def test_marked_label_keeps_the_prose_after_blank_lines(label: str, line_break: str) -> None:
+    """Prose under a label stays whole, however many blank lines part the two.
+
+    Proof: red_proofs.toml#policy-label-markup-stops-at-paragraph-end.
+    """
+    prose = f"{line_break * 3}Choose a memorable phrase."
+    assert _redact("secret", label + prose).endswith(prose)
+
+
 @pytest.mark.parametrize(
     ("stored", "version"),
     [
