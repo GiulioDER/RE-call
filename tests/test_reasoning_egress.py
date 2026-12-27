@@ -31,6 +31,7 @@ from recall.reasoning import ReasoningPolicy
 from recall.reasoning_expansion import OpenAIExpansionProvider, resolve_expansion_provider
 from recall.reasoning_planner import ReasoningBudget
 from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceRule, SourceSecurityPolicy
+from recall.setup import probe_reasoning_model
 from recall.trust_policy import TrustPolicy
 from tests import test_mcp_evidence_proof as proof_tool
 from tests.server_modules import setattr_on_server
@@ -82,6 +83,7 @@ def _provider(name: str, base_url: str, **settings: str) -> Any:
         "RECALL_REASONING_ANSWER_MODEL": "m",
         "RECALL_REASONING_ANSWER_BASE_URL": base_url,
         "RECALL_REASONING_ANSWER_API_KEY": model_http.LOCAL_API_KEY,
+        "RECALL_REASONING_ANSWER_MAX_CALLS_PER_MIN": model_http.ANSWER_RATE_OFF,
         **settings,
     })
 
@@ -108,7 +110,7 @@ def _ask(
 @without_egress
 @pytest.mark.parametrize(
     ("name", "base_url"),
-    [("openrouter", HOSTED), ("openai", "https://models.example/v1"), ("ollama", "http://192.0.2.7:11434")],
+    [("openrouter", HOSTED), ("openai", "https://models.example/v1"), ("ollama", "http://192.168.1.20:11434")],
     ids=["openrouter", "openai", "remote-ollama"],
 )
 def test_a_policy_keeps_evidence_from_a_hosted_answer_model(monkeypatch, sent, name, base_url, caller) -> None:
@@ -304,6 +306,10 @@ def _listener(delay: float = 0, redirect: str = "") -> Iterator[SimpleNamespace]
             self.end_headers()
             self.wfile.write(body)
 
+        def do_CONNECT(self) -> None:  # noqa: N802 - name fixed by BaseHTTPRequestHandler
+            received.append(self.path)
+            self.send_error(502)
+
         def log_message(self, *args: object) -> None:
             """Keep the access log out of the test output."""
 
@@ -332,7 +338,7 @@ def proxied(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[SimpleNamespace, 
     with _listener() as proxy, _listener() as model:
         for name in ("NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"):
             monkeypatch.delenv(name, raising=False)
-        for name in ("HTTP_PROXY", "http_proxy"):
+        for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
             monkeypatch.setenv(name, proxy.url)
         monkeypatch.setattr(request, "_opener", None)
         for name, value in runpy.run_path(model_http.__file__).items():
@@ -375,13 +381,33 @@ def test_a_model_on_this_host_is_reached_without_the_proxy(monkeypatch, proxied,
     assert model.received == [path]
 
 
-@every_client
-def test_a_model_on_another_host_is_reached_through_the_proxy(monkeypatch, proxied, name, path) -> None:
+@pytest.mark.parametrize("name", ["ollama", "openai", "expansion"])
+def test_an_https_model_on_another_host_is_reached_through_the_proxy(monkeypatch, proxied, name) -> None:
     """red_proofs.toml#reasoning-remote-ollama-skips-the-proxy and
     red_proofs.toml#reasoning-remote-openai-skips-the-proxy"""
     proxy, model = proxied
-    _reach(monkeypatch, name, "http://models.invalid.local/v1", EGRESS)
-    assert (proxy.received, model.received) == ([f"http://models.invalid.local{path}"], [])
+    _reach(monkeypatch, name, "https://models.invalid/v1", EGRESS)
+    assert (proxy.received, model.received) == (["models.invalid:443"], [])
+
+
+@pytest.mark.parametrize("name", ["ollama", "openai"])
+def test_a_plain_http_model_on_the_local_network_is_reached_without_the_proxy(monkeypatch, name) -> None:
+    """red_proofs.toml#reasoning-plain-http-uses-the-proxy"""
+    used: list[str] = []
+
+    def opener(label: str) -> SimpleNamespace:
+        def respond(req: Any, timeout: float) -> io.BytesIO:
+            used.append(label)
+            message = {"content": REPLY}
+            return io.BytesIO(json.dumps({"message": message, "choices": [{"message": message}]}).encode())
+
+        return SimpleNamespace(open=respond)
+
+    monkeypatch.setattr(answer_provider, "DIRECT_OPENER", opener("direct"))
+    monkeypatch.setattr(answer_provider, "NO_REDIRECT_OPENER", opener("proxied"))
+    monkeypatch.setattr(answer_provider.request, "urlopen", opener("proxied").open)
+    _provider(name, "http://192.168.1.20:8000/v1")("system", "user")
+    assert used == ["direct"]
 
 
 @pytest.mark.parametrize("name", ["ollama", "openai"])
@@ -396,37 +422,59 @@ def test_a_silent_model_on_this_host_times_out(name) -> None:
         assert len(model.received) == 1
 
 
-@pytest.mark.parametrize(
-    ("base_url", "local"),
-    [("http://127.0.0.1:8000/v1", True), ("http://192.168.1.20:8000/v1", False), (HOSTED, False)],
-    ids=["local", "remote", "hosted"],
-)
-def test_only_a_local_expansion_client_ignores_the_proxy(monkeypatch, base_url, local) -> None:
-    """red_proofs.toml#reasoning-local-expansion-uses-the-proxy,
-    red_proofs.toml#reasoning-local-expansion-reads-the-environment,
-    red_proofs.toml#reasoning-local-expansion-drops-the-certificate-settings,
-    red_proofs.toml#reasoning-local-expansion-follows-redirects and
-    red_proofs.toml#reasoning-remote-expansion-skips-the-proxy"""
-    built: list[SimpleNamespace] = []
+@pytest.fixture
+def built(monkeypatch: pytest.MonkeyPatch) -> list[SimpleNamespace]:
+    """The options of every client built with a stand-in for the SDK."""
+    clients: list[SimpleNamespace] = []
 
     class Client(SimpleNamespace):
         def __init__(self, **options: Any) -> None:
             super().__init__(**options)
-            built.append(self)
+            clients.append(self)
 
     monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=Client, DefaultHttpxClient=dict))
+    return clients
+
+
+def _build_expansion(monkeypatch: pytest.MonkeyPatch, base_url: str) -> None:
     resolve_expansion_provider({
         "RECALL_REASONING_EXPANSION": "1",
         "RECALL_REASONING_EXPANSION_MODEL": "m",
         "RECALL_REASONING_EXPANSION_API_KEY": model_http.LOCAL_API_KEY,
         "RECALL_REASONING_EXPANSION_BASE_URL": base_url,
     })
+
+
+def _build_setup_check(monkeypatch: pytest.MonkeyPatch, base_url: str) -> None:
+    monkeypatch.setattr("recall.setup_choices.module_available", lambda name: True)
+    probe_reasoning_model(base_url=base_url, api_key=model_http.LOCAL_API_KEY, model="m", timeout=30)
+
+
+@pytest.mark.parametrize("build", [_build_expansion, _build_setup_check], ids=["expansion", "setup"])
+@pytest.mark.parametrize(
+    ("base_url", "direct"),
+    [
+        ("http://127.0.0.1:8000/v1", True), ("https://127.0.0.1:8000/v1", True),
+        ("http://192.168.1.20:8000/v1", True), (HOSTED, False),
+    ],
+    ids=["local", "local-https", "network", "hosted"],
+)
+def test_only_a_local_or_plain_http_client_ignores_the_proxy(monkeypatch, built, build, base_url, direct) -> None:
+    """red_proofs.toml#reasoning-local-expansion-uses-the-proxy,
+    red_proofs.toml#reasoning-local-expansion-reads-the-environment,
+    red_proofs.toml#reasoning-local-expansion-drops-the-certificate-settings,
+    red_proofs.toml#reasoning-local-expansion-follows-redirects,
+    red_proofs.toml#reasoning-local-https-uses-the-proxy,
+    red_proofs.toml#reasoning-plain-http-uses-the-proxy,
+    red_proofs.toml#reasoning-remote-expansion-skips-the-proxy and
+    red_proofs.toml#setup-model-check-uses-the-proxy"""
+    build(monkeypatch, base_url)
     assert len(built) == 1, f"{len(built)} clients were built"
     transport = getattr(built[0], "http_client", None) or {}
     assert (transport.get("trust_env"), type(transport.get("verify"))) == (
-        (False, ssl.SSLContext) if local else (None, type(None))
+        (False, ssl.SSLContext) if direct else (None, type(None))
     )
-    assert transport.get("follow_redirects") is (False if local else None)
+    assert transport.get("follow_redirects") is (False if direct else None)
     assert built[0].timeout == 30
 
 
