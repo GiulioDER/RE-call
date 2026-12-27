@@ -309,11 +309,19 @@ def _without_label_marks(text: str) -> str:
     return _MARKED_LABEL.sub(blank, text)
 
 
+#: Each credential name, and each header the rule reads, holds one of these. Text with none skips the
+#: patterns that try every word of it.
+_NAME_WORDS = ("key", "token", "secret", "pass", "pwd", "bearer", "authorization")
+
+
 def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
+    yield from _userinfo_spans(text)
+    folded = text.casefold()
+    if not any(word in folded for word in _NAME_WORDS):
+        return
     for reading in {text, _without_label_marks(text)}:
         yield from (match.span() for match in _SECRET_ASSIGNMENT.finditer(reading))
         yield from _authorization_spans(reading)
-    yield from _userinfo_spans(text)
 
 
 def contains_credential(text: str) -> bool:

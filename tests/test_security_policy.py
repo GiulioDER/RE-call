@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import re
+
 import pytest
 
+from recall import security_policy
 from recall.scope import Scope
 from recall.security_policy import (
     AccessContext,
@@ -652,6 +655,58 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
     #policy-pgpass-is-a-file, #policy-numbered-token-needs-a-prefix.
     """
     assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "scanned"),
+    [
+        pytest.param("eyJ-2026 plain words " * 50, False, id="no-name-word"),
+        pytest.param("eyJ-2026 plain token " * 50, True, id="name-word"),
+    ],
+)
+def test_secret_rule_tries_no_name_in_a_text_that_can_hold_none(
+    monkeypatch: pytest.MonkeyPatch, text: str, scanned: bool,
+) -> None:
+    """The name patterns try every word, so they must not read a text with no word of a name.
+
+    Proof: red_proofs.toml#policy-text-with-no-name-word-is-skipped.
+    """
+    read: list[int] = []
+
+    class Counting:
+        def __init__(self, pattern: re.Pattern[str]) -> None:
+            self.pattern = pattern
+
+        def finditer(self, text: str):
+            read.append(len(text))
+            return self.pattern.finditer(text)
+
+        def sub(self, replace, text: str) -> str:
+            read.append(len(text))
+            return self.pattern.sub(replace, text)
+
+    for name in ("_SECRET_ASSIGNMENT", "_MARKED_LABEL"):
+        monkeypatch.setattr(security_policy, name, Counting(getattr(security_policy, name)))
+    assert _redact("secret", text) == text
+    assert (sum(read) > 0) is scanned
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "api_key: zebra4242", "token: zebra4242", "clientSecret: zebra4242", "PASSWORD: zebra4242",
+        "passphrase: zebra4242", "passwd: zebra4242", "Pwd: zebra4242", "DB_PASS: zebra4242",
+        "Bearer zebra4242-1234567", "Authorization: Basic zebra4242", "https://bob:zebra4242@host/x",
+        pytest.param("pa\u017f\u017fword: zebra4242", id="long-s"),
+        pytest.param("api_\u212aey: zebra4242", id="kelvin-sign"),
+    ],
+)
+def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
+    """The patterns ignore case as Unicode folds it, so the check before them must too.
+
+    Proofs: red_proofs.toml#policy-name-check-folds-case, #policy-name-check-knows-every-word.
+    """
+    assert "zebra4242" not in _redact("secret", text)
 
 
 @pytest.mark.parametrize(

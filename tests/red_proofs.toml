@@ -17995,6 +17995,33 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-name-check-folds-case"
+label = "the check before the name patterns only lowers case"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "    folded = text.casefold()\n"
+replace = "    folded = text.lower()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_skips_no_text_that_holds_a_name[long-s]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-name-check-knows-every-word"
+label = "the check before the name patterns misses the short password words"
+target = "recall/security_policy.py"
+symbol = "_NAME_WORDS"
+find = "\"pass\", \"pwd\", "
+replace = "\"password\", "
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_skips_no_text_that_holds_a_name[DB_PASS: zebra4242]",
+    "tests/test_security_policy.py::test_secret_rule_skips_no_text_that_holds_a_name[Pwd: zebra4242]",
+    "tests/test_security_policy.py::test_secret_rule_skips_no_text_that_holds_a_name[passphrase: zebra4242]",
+    "tests/test_security_policy.py::test_secret_rule_skips_no_text_that_holds_a_name[passwd: zebra4242]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-name-may-follow-underscores"
 label = "a leading underscore hides the name"
 target = "recall/security_policy.py"
@@ -18277,6 +18304,18 @@ find = '''            if char in "\"'" and (not following or following.isspace()
 replace = '''            if False:'''
 tests = ["tests/test_cca_hunt_storage_core.py::test_secret_redaction_keeps_a_url_port_apart_from_a_later_email"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-text-with-no-name-word-is-skipped"
+label = "the name patterns read every text"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "    if not any(word in folded for word in _NAME_WORDS):\n"
+replace = "    if not folded:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_tries_no_name_in_a_text_that_can_hold_none[no-name-word]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "policy-uri-authority-ends-at-a-pipe"
