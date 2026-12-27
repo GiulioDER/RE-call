@@ -27,8 +27,8 @@ from recall.cli import build_parser
 #: Commands that read `--table` or refuse a value they would not honour.
 TABLE_AWARE = frozenset(
     {
-        "calibrate", "calibration", "demo", "doctor", "forget", "generation", "graph",
-        "idempotency", "image", "index", "lint", "lite", "provenance", "reasoning", "records", "schema", "scopes",
+        "calibrate", "calibration", "demo", "doctor", "forget", "forget-requests", "generation",
+        "graph", "idempotency", "image", "index", "lint", "lite", "provenance", "reasoning", "records", "schema", "scopes",
         "search", "setup", "supersession", "withdraw", "wizard",
     }
 )

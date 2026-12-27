@@ -142,6 +142,7 @@ from recall_mcp.server_ingest import (  # re-exported: moved out of this module
 from recall_mcp.server_calibration import (  # re-exported: moved out of this module
     _register_calibration_tools as _register_calibration_tools,
 )
+from recall_mcp.server_forget_requests import _register_forget_request_tool, forget_requests_off
 from recall_mcp.server_memory_admin import (  # re-exported: moved out of this module
     _register_memory_admin_tools as _register_memory_admin_tools,
 )
@@ -598,7 +599,9 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     runtime_env = dict(runtime_settings.env)
     # Before anything is built: a half-configured assistant surface refuses to start.
     assistant = assistant_memos_from_env(runtime_env)
-    opt_in_off = caller_model_tools_off(runtime_env) | task_decisions_off(runtime_env)
+    opt_in_off = (
+        caller_model_tools_off(runtime_env) | task_decisions_off(runtime_env) | forget_requests_off(runtime_env)
+    )
     verifier, auth_settings, token_registry = build_auth(
         runtime_settings.transport, env=runtime_env
     )
@@ -641,6 +644,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     _register_memory_admin_tools(held, deps)
     _register_caller_model_tools(held, deps)
     _register_assistant_tools(registrar, deps, held)
+    _register_forget_request_tool(held, deps)
     if TASK_DECISIONS_TOOL in surface:
         _register_task_decision_tools(held, deps, activate_task_decisions(runtime_env))
     return mcp

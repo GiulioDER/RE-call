@@ -80,3 +80,4 @@ One file per feature id. The seven marked *walked* are also driven step by step 
 - [Exact source status](source-status.md)
 - [supersession-approval](supersession-approval.md): Approval of agent-written supersession.
 - [task-decisions](task-decisions.md): Task decisions.
+- [forget-requests](forget-requests.md): Forget requests in a conversation.

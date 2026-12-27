@@ -242,6 +242,8 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN", "Answerability judge", "judge call budget", f"{DEFAULT_JUDGE_CALLS_PER_MIN:g}"),
     EnvironmentSpec("RECALL_TASK_DECISIONS", "Task decisions", "experimental: serve recall_task_decisions, which sends the task and whole cited sources to OpenRouter; needs OPENROUTER_API_KEY", "0"),
     EnvironmentSpec("RECALL_TASK_DECISIONS_MAX_CALLS_PER_MIN", "Task decisions", "task decision call budget", f"{DEFAULT_TASK_DECISIONS_CALLS_PER_MIN:g}"),
+    EnvironmentSpec("RECALL_FORGET_REQUESTS", "Forget requests", "honour a user's request in a conversation to forget something; serves recall_request_forget", "0"),
+    EnvironmentSpec("RECALL_FORGET_REQUESTS_NOTE", "Forget requests", "say in an answer that a hidden memory is related to the question", "1"),
     EnvironmentSpec("RECALL_REASONING_PROOF_ENABLED", "Proof provider", "enable evidence proof mode", "0"),
     EnvironmentSpec("RECALL_REASONING_PROOF_PROVIDER", "Proof provider", "proof provider; only openrouter", "openrouter"),
     EnvironmentSpec("RECALL_REASONING_PROOF_MODEL", "Proof provider", "proof model; required when enabled"),

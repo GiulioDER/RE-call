@@ -104,6 +104,8 @@ from recall.application.trusted_retrieval import (
     _retrieve_trusted as _retrieve_trusted,
     _searched_generation as _searched_generation,
 )
+from recall.forget_requests import related_request_note
+from recall.hidden_sources import hidden_from_reader
 from recall.paged_evidence import DEFAULT_EVIDENCE_K, paged_evidence_enabled
 from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_may_egress
 from recall._env import runtime_environment
@@ -295,6 +297,8 @@ class _Pipeline:
     related_diagnostics: list[str]
     compact: EvidenceBundle | None
     packing: dict[str, object]
+    #: Added to the advice when a memory hidden by a forget request would have matched.
+    forget_note: str
 
     @property
     def related_hits(self) -> list[TrustedHit]:
@@ -347,6 +351,12 @@ def _expanded_related(
     if related.generation_id != _ranked_generation(retrieval.result):
         return None, [*diagnostics, "related_generation_mismatch"]
     return related, diagnostics
+
+
+def _forget_note(store: PgVectorStore, retrieval: _Retrieval, env: Mapping[str, str] | None) -> str:
+    if not hidden_from_reader(store):
+        return ""
+    return related_request_note(store, retrieval.timed.last_query_vector, retrieval.result.score_threshold, env)
 
 
 def _run_pipeline(
@@ -447,6 +457,7 @@ def _run_pipeline(
         related_diagnostics=related_diagnostics,
         compact=compact,
         packing=packing,
+        forget_note=_forget_note(store, retrieval, env),
     )
 
 
@@ -554,7 +565,7 @@ def _search_advice_and_evidence(
 ) -> tuple[str, SearchEvidence | None, AnswerCheck, HistoricalSearchEvidence | None]:
     """The advice, the citable evidence, the answer check and the historical candidates."""
     evidence_enabled = run.evidence_enabled
-    advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
+    advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE + run.forget_note
     if held:
         advice += HELD_SUPERSESSION_NOTE
     evidence = (
@@ -989,7 +1000,7 @@ def evidence_memory(
     _record_evidence_delivery(query, run, ranked_result, result, bundle, related_hits)
     prompt = render_evidence_prompt(bundle)
     items = [_evidence_item_model(item, related_ids) for item in bundle.items]
-    advice = _evidence_advice(bundle) + ELIGIBILITY_NOTE
+    advice = _evidence_advice(bundle) + ELIGIBILITY_NOTE + run.forget_note
     held = _held_supersessions(result.hits)
     if held:
         advice += HELD_SUPERSESSION_NOTE

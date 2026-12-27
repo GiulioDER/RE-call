@@ -11403,6 +11403,662 @@ tests = ["tests/test_forget_erasure_steps.py::test_every_failure_after_the_delet
 recorded = "2026-12-08"
 
 [[proof]]
+id = "forget-request-any-memory-is-the-assistants"
+label = "a cache in memory is taken for the assistant's memory"
+target = "recall_rules/forget_requests.py"
+symbol = "_object"
+find = "yours = bool(place and place[\"yours\"])"
+replace = "yours = place is not None"
+tests = ["tests/test_forget_request_rules.py::test_ordinary_text_is_not_a_request[Delete the cache from memory.]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-asks-about-what-came-later"
+label = "a message written after the request is taken for an earlier one"
+target = "recall/forget_requests.py"
+symbol = "_Conversation.stored_before"
+find = "return self.first[source] < found.index"
+replace = "return True"
+tests = ["tests/test_forget_requests.py::test_what_the_user_says_again_afterwards_is_kept"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-closed-before-the-erasure"
+label = "a failed erasure still closes the request"
+target = "recall/forget_requests.py"
+symbol = "confirm_request"
+find = "    result = forget_memory(store, chosen, shadow_store, control_plane, embedder=embedder)\n    if erasure_complete(result.message):\n        _close(store, request, \"erased\", decided_by, chosen)\n"
+replace = "    _close(store, request, \"erased\", decided_by, chosen)\n    result = forget_memory(store, chosen, shadow_store, control_plane, embedder=embedder)\n"
+tests = ["tests/test_forget_requests.py::test_a_failed_erasure_leaves_the_request_open"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-closes-on-a-warning"
+label = "an erasure that left a trace closes the request"
+target = "recall/forget_requests.py"
+symbol = "confirm_request"
+find = "if erasure_complete(result.message):"
+replace = "if True:"
+tests = ["tests/test_forget_requests.py::test_an_erasure_that_left_a_trace_keeps_the_request_open"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-confirm-without-yes"
+label = "confirm erases without --yes"
+target = "recall/cli_commands/forget_requests_cmd.py"
+symbol = "_cmd_confirm"
+find = "        if not args.yes:\n            _print_review"
+replace = "        if False:\n            _print_review"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_command_previews_hides_and_erases"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-count-uncapped"
+label = "one message can open any number of requests"
+target = "recall_rules/forget_requests.py"
+symbol = "detect"
+find = "requests[:MAX_REQUESTS_PER_MESSAGE],"
+replace = "requests,"
+tests = ["tests/test_forget_request_rules.py::test_many_requests_are_capped_and_counted"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-decided-again"
+label = "scanning again reopens a request a person dismissed"
+target = "recall/forget_requests.py"
+symbol = "scan_conversation"
+find = "if (earlier := known.get(request_id)) is not None:"
+replace = "if (earlier := known.get(None)) is not None:"
+tests = ["tests/test_forget_requests.py::test_scanning_again_changes_nothing_and_a_dismissed_request_stays_dismissed"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-erase-verbs-unread"
+label = "a request worded with delete is not read"
+target = "recall_rules/forget_requests.py"
+symbol = "_request"
+find = "verb = _ERASE.match(clause, opening.end())"
+replace = "verb = None"
+tests = ["tests/test_forget_request_rules.py::test_a_request_gives_its_target[Delete what I told you about my salary.-my salary]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-guesses-the-clause-end"
+label = "a target cut at a guessed clause end is acted on"
+target = "recall_rules/forget_requests.py"
+symbol = "_target"
+find = "clear = not after or bool(_CLAUSE_WORD.match(after))"
+replace = "clear = True"
+tests = ["tests/test_forget_request_rules.py::test_an_uncertain_target_is_reported_as_unclear[Forget that I like tea, coffee and cake.]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hides-a-later-message"
+label = "a memory that also holds a later message is hidden"
+target = "recall/forget_requests.py"
+symbol = "_Conversation.decide"
+find = "if order[source] and self.last.get(source, -1) < found.index"
+replace = "if order[source]"
+tests = ["tests/test_forget_requests.py::test_a_memory_that_also_holds_a_later_message_is_asked_about"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hides-a-newer-memory"
+label = "a memory stored after the request's own time is hidden"
+target = "recall/forget_requests.py"
+symbol = "_Conversation.stored_before"
+find = "return _utc(stored) < _utc(said)"
+replace = "return True"
+tests = ["tests/test_forget_requests.py::test_a_memory_stored_after_the_request_was_made_is_kept"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hides-an-unknown-name"
+label = "a name no memory has is recorded as hidden"
+target = "recall/forget_requests.py"
+symbol = "_Conversation.decide"
+find = "if own not in self.stored:"
+replace = "if False:"
+tests = ["tests/test_forget_requests.py::test_a_request_whose_own_message_is_unknown_can_still_be_decided"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hides-too-many"
+label = "a request that matches many memories hides them all"
+target = "recall/forget_requests.py"
+symbol = "_Conversation.decide"
+find = "if not sure or len(sure) > MAX_HIDDEN_PER_REQUEST:"
+replace = "if not sure:"
+tests = ["tests/test_forget_requests.py::test_too_many_matches_hide_none"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hides-what-it-did-not-read"
+label = "the characters a long message leaves unread are not counted"
+target = "recall_rules/forget_requests.py"
+symbol = "detect"
+find = "max(0, len(text) - MAX_MESSAGE_CHARS),"
+replace = "0,"
+tests = ["tests/test_forget_request_rules.py::test_a_long_message_reports_what_was_not_read"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hook-ignores-a-broken-store"
+label = "the prompt hook shows memos when requests cannot be read"
+target = "recall_hooks/prompt_time.py"
+symbol = "user_prompt_submit"
+find = "hidden = hidden_memos(store, names, str(payload.get(\"cwd\") or \"\"), config)"
+replace = "try:\n            hidden = hidden_memos(store, names, str(payload.get(\"cwd\") or \"\"), config)\n        except Exception:\n            hidden = frozenset()"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_prompt_hook_is_silent_when_requests_cannot_be_read"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hook-ignores-the-switch"
+label = "the prompt hook points at the tool while the feature is off"
+target = "recall_hooks/prompt_time.py"
+symbol = "_asks_to_forget"
+find = "return switch.strip().lower() in {\"1\", \"true\", \"yes\", \"on\"} and "
+replace = "return "
+tests = ["tests/test_forget_requests_surfaces.py::test_the_prompt_hook_points_at_the_tool[0-Please forget what I told you about my walnut allergy.-False]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hook-misses-the-configured-store"
+label = "the prompt hook does not read the store its settings name"
+target = "recall_hooks/prompt_time.py"
+symbol = "_lite_stores"
+find = "named = [config.get(\"dsn\"), *("
+replace = "named = [*("
+tests = ["tests/test_forget_requests_surfaces.py::test_the_prompt_hook_leaves_a_hidden_memo_out[dsn]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hook-misses-the-project-store"
+label = "the prompt hook does not read a project's own store"
+target = "recall_hooks/prompt_time.py"
+symbol = "_lite_stores"
+find = "if path.is_file()][:1])"
+replace = "if path.is_file()][:0])"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_prompt_hook_leaves_a_hidden_memo_out[project]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hook-misses-the-server-store"
+label = "the prompt hook does not read the store the server is given"
+target = "recall_hooks/prompt_time.py"
+symbol = "_lite_stores"
+find = "configured if isinstance(configured, dict) else {}"
+replace = "{}"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_prompt_hook_leaves_a_hidden_memo_out[server_env]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hook-names-a-hidden-successor"
+label = "the prompt hook names what replaced a memo"
+target = "recall_hooks/prompt_time.py"
+symbol = "replacements"
+find = "if successor.removesuffix(\".md\") in hidden else"
+replace = "if False else"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_prompt_hook_does_not_name_a_hidden_successor"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-hook-shows-hidden-files"
+label = "the prompt hook ranks a hidden memo"
+target = "recall_hooks/prompt_time.py"
+symbol = "user_prompt_submit"
+find = "[memo for memo in memos if memo[0] not in hidden]"
+replace = "memos"
+tests = [
+    "tests/test_forget_requests_surfaces.py::test_the_prompt_hook_leaves_a_hidden_memo_out[dsn]",
+    "tests/test_forget_requests_surfaces.py::test_the_prompt_hook_leaves_a_hidden_memo_out[server_env]",
+    "tests/test_forget_requests_surfaces.py::test_the_prompt_hook_leaves_a_hidden_memo_out[project]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-id-follows-the-stored-name"
+label = "the request's id changes once its message is erased"
+target = "recall/forget_requests.py"
+symbol = "scan_conversation"
+find = "    read = messages[:MAX_MESSAGES]\n"
+replace = "    messages, _ = _as_stored(store, messages)\n    read = messages[:MAX_MESSAGES]\n"
+tests = ["tests/test_forget_requests.py::test_a_decided_request_stays_decided_once_its_message_is_erased"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-ignores-a-source-policy"
+label = "requests run under a source policy they cannot enforce"
+target = "recall/forget_requests.py"
+symbol = "_refuse_source_policy"
+find = "if load_source_policy() is not None:"
+replace = "if False:"
+tests = ["tests/test_forget_requests.py::test_a_source_policy_is_refused"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-inch-mark-opens-a-quotation"
+label = "an inch mark is read as an opening quotation mark"
+target = "recall_rules/forget_requests.py"
+symbol = "_sentences"
+find = " and (before.isspace() or before in \"([\")"
+replace = ""
+tests = ["tests/test_forget_request_rules.py::test_the_users_own_words_after_a_quotation_are_read[The desk is 55\" wide. Forget what I told you about my address.]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-inexact-name-erased"
+label = "a file name erases a memory the person was not shown"
+target = "recall/forget_requests.py"
+symbol = "_refuse_inexact"
+find = "if resolved.get(name, [name] if name in erased else []) != [name]"
+replace = "if False"
+tests = ["tests/test_forget_requests.py::test_only_an_exact_name_is_erased"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-near-is-enough"
+label = "a near memory is hidden without the words of the request"
+target = "recall/forget_requests.py"
+symbol = "_matches"
+find = "if hit.cosine >= cutoff and words <= content_words(hit.chunk.text):"
+replace = "if hit.cosine >= cutoff:"
+tests = ["tests/test_forget_requests.py::test_a_near_memory_that_lacks_a_word_of_the_request_is_kept"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-negation-ignored"
+label = "a sentence that says not to forget is read as a request"
+target = "recall_rules/forget_requests.py"
+symbol = "_requests"
+find = "if not sentence or _NEGATED.search(sentence):"
+replace = "if not sentence:"
+tests = ["tests/test_forget_request_rules.py::test_ordinary_text_is_not_a_request[Forget that I moved, no, do not forget that I moved]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-no-time-means-before"
+label = "without a time, every memory counts as earlier"
+target = "recall/forget_requests.py"
+symbol = "_Conversation.decide"
+find = "said = found.message.time or (_stored_at(matches[own]) if own in matches else None)"
+replace = "said = found.message.time or datetime.max"
+tests = ["tests/test_forget_requests.py::test_without_a_time_the_request_was_made_when_its_message_was_stored"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-note-on-every-question"
+label = "every answer carries the note while a request waits"
+target = "recall/forget_requests.py"
+symbol = "related_request_note"
+find = "if nearest and nearest[0].score >= cutoff"
+replace = "if nearest"
+tests = [
+    "tests/test_forget_requests.py::test_the_note_comes_only_with_a_related_question[search_memory]",
+    "tests/test_forget_requests.py::test_the_note_comes_only_with_a_related_question[evidence_memory]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-note-switch-ignored"
+label = "the note stays when its switch is off"
+target = "recall/forget_requests.py"
+symbol = "related_request_note"
+find = "if not truthy((runtime_environment() if env is None else env).get(NOTE_VARIABLE, \"1\")):"
+replace = "if False:"
+tests = ["tests/test_forget_requests.py::test_the_note_comes_only_with_a_related_question[search_memory]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-off-switch-ignored"
+label = "a conversation is acted on while the feature is off"
+target = "recall/forget_requests.py"
+symbol = "scan_conversation"
+find = "if not forget_requests_enabled(env):"
+replace = "if False:"
+tests = ["tests/test_forget_requests.py::test_nothing_happens_while_the_feature_is_off"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-one-word-reaches-every-conversation"
+label = "one word hides memories of another conversation"
+target = "recall/forget_requests.py"
+symbol = "_Conversation.decide"
+find = "one_word = len(content_words(found.request.target)) == 1"
+replace = "one_word = False"
+tests = ["tests/test_forget_requests.py::test_one_word_hides_only_inside_its_own_conversation"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-open-ones-unbounded"
+label = "requests are recorded past the limit of open ones"
+target = "recall/forget_requests.py"
+symbol = "_outcome"
+find = "if waiting >= MAX_OPEN_REQUESTS:"
+replace = "if False:"
+tests = ["tests/test_forget_requests.py::test_open_requests_are_bounded"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-plurals-differ"
+label = "a word and its plural are two subjects"
+target = "recall_rules/forget_requests.py"
+symbol = "_ENDINGS"
+find = "    (re.compile(r\"(?<=\\w{3})(?:(?:(?<=[xz])|(?<=ss|sh|ch))es|(?<!s)s)$\"), \"\"),\n"
+replace = ""
+tests = [
+    "tests/test_forget_request_rules.py::test_a_word_and_its_plural_are_one_content_word[pair0]",
+    "tests/test_forget_request_rules.py::test_a_word_and_its_plural_are_one_content_word[pair1]",
+    "tests/test_forget_request_rules.py::test_a_word_and_its_plural_are_one_content_word[pair2]",
+    "tests/test_forget_request_rules.py::test_a_word_and_its_plural_are_one_content_word[pair3]",
+    "tests/test_forget_request_rules.py::test_a_word_and_its_plural_are_one_content_word[pair4]",
+    "tests/test_forget_request_rules.py::test_a_word_and_its_plural_are_one_content_word[pair5]",
+    "tests/test_forget_request_rules.py::test_a_word_and_its_plural_are_one_content_word[pair6]",
+    "tests/test_forget_request_rules.py::test_a_word_and_its_plural_are_one_content_word[pair7]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-preview-records"
+label = "a preview of a scan hides the memories"
+target = "recall/forget_requests.py"
+symbol = "scan_conversation"
+find = "                if record:\n"
+replace = "                if True:\n"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_command_previews_hides_and_erases"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-quadratic-on-repetition"
+label = "a long run of full stops is scanned from each of them"
+target = "recall_rules/forget_requests.py"
+symbol = "_MARK"
+find = "(?<![.!?])[.!?]+"
+replace = "[.!?]+"
+tests = ["tests/test_forget_request_rules.py::test_hostile_repetition_is_read_in_bounded_time[.]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-reads-quoted-text"
+label = "a quoted line is read as the user's own words"
+target = "recall_rules/forget_requests.py"
+symbol = "_own_lines"
+find = "elif not line.startswith((\"    \", \"\\t\")) and not line.lstrip().startswith((\">\", \"|\")):"
+replace = "else:"
+tests = ["tests/test_forget_request_rules.py::test_text_the_user_did_not_say_is_skipped[> Hello there. Forget what I told you about my address.]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-reads-reported-speech"
+label = "a request somebody else made is read as the user's"
+target = "recall_rules/forget_requests.py"
+symbol = "_requests"
+find = "if _REPORTS.search(sentence, 0, cut.start()):"
+replace = "if False:"
+tests = ["tests/test_forget_request_rules.py::test_ordinary_text_is_not_a_request[My boss said, forget what I told you about the raise.]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-record-holds-its-words"
+label = "the audit record keeps the words the user asked to forget"
+target = "recall/forget_requests.py"
+symbol = "_record"
+find = "\"position\": found.position,"
+replace = "\"position\": found.position, \"target\": found.request.target,"
+tests = ["tests/test_forget_requests.py::test_the_record_holds_no_words_of_the_request"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-review-hides-the-rest"
+label = "a review does not say that more of a memory exists"
+target = "recall/forget_requests.py"
+symbol = "_reviewed"
+find = "sum(len(text) for _, text in held) - len(excerpt)"
+replace = "0"
+tests = ["tests/test_forget_requests.py::test_a_review_says_how_much_of_a_memory_it_does_not_show"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-review-shows-an-old-version"
+label = "a review shows a version that is no longer served"
+target = "recall/forget_requests.py"
+symbol = "_reviewed"
+find = "begins = served[0] if served else min(rows, key=lambda row: row[1].get(\"ord\") or 0)[0]"
+replace = "begins = next((text for text, _ in rows if text not in served), rows[0][0])"
+tests = ["tests/test_forget_requests_postgres.py::test_a_review_shows_the_served_version_and_counts_the_older_ones"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-review-skips-an-old-version"
+label = "a review does not count the older versions it erases"
+target = "recall/forget_requests.py"
+symbol = "_reviewed"
+find = "for text, metadata in rows}"
+replace = "for text, metadata in rows if not served or text in served}"
+tests = ["tests/test_forget_requests_postgres.py::test_a_review_shows_the_served_version_and_counts_the_older_ones"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-role-ignored"
+label = "a request in an assistant or tool message is honoured"
+target = "recall/forget_requests.py"
+symbol = "_detected"
+find = "if message.role != \"user\":"
+replace = "if not message.role:"
+tests = [
+    "tests/test_forget_requests.py::test_only_the_user_can_ask[assistant]",
+    "tests/test_forget_requests.py::test_only_the_user_can_ask[tool]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-same-time-means-before"
+label = "a memory stored in the same run counts as earlier"
+target = "recall/forget_requests.py"
+symbol = "_Conversation.stored_before"
+find = "or _utc(stored) == _utc(said):"
+replace = "or False:"
+tests = ["tests/test_forget_requests.py::test_memories_stored_in_one_run_are_asked_about"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-second-one-finds-nothing"
+label = "a second request cannot see what the first one hid"
+target = "recall/forget_requests.py"
+symbol = "_outcome"
+find = "        with including_hidden():\n            matches = _matches("
+replace = "        if True:\n            matches = _matches("
+tests = ["tests/test_forget_requests.py::test_a_second_request_holds_when_the_first_is_dismissed"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-target-runs-on"
+label = "the corrected value after a comma becomes part of the target"
+target = "recall_rules/forget_requests.py"
+symbol = "_target"
+find = "        rest = rest[: cut.start()]\n"
+replace = ""
+tests = ["tests/test_forget_request_rules.py::test_a_correction_ends_the_target_at_the_clause[Forget what I said about Boston, I moved to Chicago.]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-task-is-taken-for-a-request"
+label = "words that may name a task are acted on"
+target = "recall_rules/forget_requests.py"
+symbol = "_request"
+find = "return target if sure else DetectedRequest(target.target, False)"
+replace = "return target"
+tests = [
+    "tests/test_forget_request_rules.py::test_a_request_that_may_mean_something_else_only_asks[Delete my phone number.]",
+    "tests/test_forget_request_rules.py::test_a_request_that_may_mean_something_else_only_asks[Remove the function I mentioned earlier.]",
+    "tests/test_forget_request_rules.py::test_a_request_that_may_mean_something_else_only_asks[Strike what I said about price from the draft.]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-tool-always-offered"
+label = "the tool is offered while the feature is off"
+target = "recall_mcp/server_forget_requests.py"
+symbol = "forget_requests_off"
+find = "return frozenset() if on else frozenset({FORGET_REQUEST_TOOL})"
+replace = "return frozenset()"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_tool_is_offered_only_when_the_feature_is_on"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-tool-drops-the-warning"
+label = "the tool reports a partial erasure as done"
+target = "recall_mcp/server_forget_requests.py"
+symbol = "_register_forget_request_tool"
+find = "if not erasure_complete(receipt[\"message\"]):"
+replace = "if False:"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_tool_says_when_a_trace_is_left"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-tool-erases-a-decided-request"
+label = "a request dismissed while the dialog was open is erased"
+target = "recall/forget_requests.py"
+symbol = "check_approved"
+find = "    if request_id is not None:\n        _open_request(store, request_id)\n"
+replace = ""
+tests = ["tests/test_forget_requests_surfaces.py::test_the_tool_does_not_erase_a_request_dismissed_while_it_asked"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-tool-erases-many"
+label = "one dialog erases any number of memories"
+target = "recall_mcp/server_forget_requests.py"
+symbol = "_register_forget_request_tool"
+find = "if len(names) > MAX_HIDDEN_PER_REQUEST:"
+replace = "if False:"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_tool_does_not_erase_many_at_once"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-tool-erases-the-unseen"
+label = "a memory rewritten while the dialog was open is erased"
+target = "recall/forget_requests.py"
+symbol = "check_approved"
+find = "if changed := ["
+replace = "if changed := [] and ["
+tests = [
+    "tests/test_forget_requests_surfaces.py::test_the_tool_does_not_erase_what_changed_while_it_asked[True]",
+    "tests/test_forget_requests_surfaces.py::test_the_tool_does_not_erase_what_changed_while_it_asked[False]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-tool-ignores-a-no"
+label = "the tool erases when the person answers no"
+target = "recall_mcp/server_forget_requests.py"
+symbol = "_approved"
+find = "return reply.action == \"accept\" and reply.data.erase"
+replace = "return reply.action == \"accept\""
+tests = ["tests/test_forget_requests_surfaces.py::test_the_tool_erases_nothing_without_the_persons_yes[answer0]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-tool-ignores-a-source-policy"
+label = "the tool runs for a caller under a source policy"
+target = "recall_mcp/server_forget_requests.py"
+symbol = "_register_forget_request_tool"
+find = "if state.get(\"source_security_policy\") is not None:"
+replace = "if False:"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_tool_is_refused_under_a_source_policy"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-tool-names-a-hidden-memory"
+label = "the tool's search reaches hidden memories and names them"
+target = "recall/forget_requests.py"
+symbol = "find_requested"
+find = "    requests = [request for request in detect(words).requests if request.clear]\n"
+replace = "    from recall.hidden_sources import _MODE\n\n    _MODE.set(\"include\")\n    requests = [request for request in detect(words).requests if request.clear]\n"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_tool_never_names_a_hidden_memory_to_the_agent"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-tool-names-what-it-erased"
+label = "the tool's warning names a memory hidden from the agent"
+target = "recall_mcp/server_forget_requests.py"
+symbol = "_what_is_left"
+find = "left = left.replace(name, WITHHELD)"
+replace = "pass"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_tool_says_when_a_trace_is_left"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-tool-schema-drift"
+label = "the tool tells its client it is safe to repeat"
+target = "recall_mcp/server_forget_requests.py"
+symbol = "_register_forget_request_tool"
+find = "idempotent_hint=False"
+replace = "idempotent_hint=True"
+tests = ["tests/test_forget_requests_surfaces.py::test_the_tool_matches_its_golden_schema"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-typo-closes-it"
+label = "a mistyped name closes the request with nothing erased"
+target = "recall/forget_requests.py"
+symbol = "_refuse_inexact"
+find = "[name] if name in erased else []"
+replace = "[name]"
+tests = ["tests/test_forget_requests.py::test_a_mistyped_name_neither_erases_nor_closes"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-uncertified-store-decides"
+label = "a store without a certified cutoff is searched in development mode"
+target = "recall/forget_requests.py"
+symbol = "_matches"
+find = "k=_SEARCH_DEPTH, candidate_k=_SEARCH_DEPTH,"
+replace = "k=_SEARCH_DEPTH, policy=__import__(\"recall.trust_policy\", fromlist=[\"TrustPolicy\"]).TrustPolicy.development(),"
+tests = ["tests/test_forget_requests.py::test_without_a_cutoff_nothing_is_hidden[development]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-unknown-order-hides"
+label = "a memory nobody can place before the request is hidden"
+target = "recall/forget_requests.py"
+symbol = "_Conversation.decide"
+find = "if order[source] and self.last"
+replace = "if self.last"
+tests = ["tests/test_forget_requests.py::test_when_nothing_tells_which_came_first_a_person_is_asked"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-unreachable-place-counts-as-done"
+label = "an erasure that could not reach a place counts as complete"
+target = "recall/memory_lifecycle_results.py"
+symbol = "erasure_complete"
+find = " and \"NOTE:\" not in message"
+replace = ""
+tests = ["tests/test_forget_requests.py::test_an_erasure_is_complete_when_it_reports_no_trace[Forgot 2. NOTE: cannot reach it-False]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-unread-messages-unreported"
+label = "messages over the limit are dropped without a word"
+target = "recall/forget_requests.py"
+symbol = "scan_conversation"
+find = "messages_unread=len(messages) - len(read),"
+replace = "messages_unread=0,"
+tests = ["tests/test_forget_requests.py::test_what_is_over_a_limit_is_reported"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "forget-request-wish-is-not-read"
+label = "a wish to have something deleted is not read"
+target = "recall_rules/forget_requests.py"
+symbol = "_request"
+find = "if wanted := _WANT_GONE.match(clause):"
+replace = "if wanted := _WANT_GONE.match(\"\"):"
+tests = ["tests/test_forget_request_rules.py::test_a_request_gives_its_target[I'd like what I told you about my job to be deleted.-my job]"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "forget-rescue-failure-loses-its-type"
 label = "a failed rescue erasure no longer names the artifact error's type"
 target = "recall/memory_lifecycle.py"
@@ -12687,6 +13343,232 @@ tests = [
     "integrations/hermes/tests/test_provider.py::test_a_prefetch_before_any_start_starts_the_server_however_long_the_host_has_been_up",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "hidden-sources-ambiguity-names-them"
+label = "a write receipt lists a hidden memory"
+target = "recall/memory_inspection.py"
+symbol = "ambiguous_references"
+find = "hidden = hidden_from_reader(store)\n    found"
+replace = "hidden: frozenset[str] = frozenset()\n    found"
+tests = ["tests/test_hidden_sources_derived.py::test_a_write_receipt_does_not_list_a_hidden_memory"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-approval-drops-them"
+label = "an approval while a request waits leaves a gap in the graph"
+target = "recall/lite/store.py"
+symbol = "LiteStore._rebuild_semantic_graph_in_write"
+find = "    @including_hidden()\n    def _rebuild_semantic_graph_in_write("
+replace = "    def _rebuild_semantic_graph_in_write("
+tests = ["tests/test_hidden_sources_derived.py::test_an_approval_while_a_request_waits_keeps_the_hidden_memory"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-break-the-dependency-state"
+label = "a hidden memory drops out of the dependency state"
+target = "recall/authored_projection.py"
+symbol = "project_dependency_state"
+find = "@including_hidden()\ndef project_dependency_state("
+replace = "def project_dependency_state("
+tests = ["tests/test_hidden_sources_derived.py::test_hiding_a_dependency_leaves_the_dependency_state_whole"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-change-inside-a-snapshot"
+label = "a request takes effect between two legs of one search"
+target = "recall/generation_reader.py"
+symbol = "GenerationReader.hidden_sources"
+find = "return self._read_hidden_sources() if pinned is None else pinned"
+replace = "return self._read_hidden_sources()"
+tests = ["tests/test_hidden_sources.py::test_one_snapshot_gives_one_answer"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-closed-request-still-hides"
+label = "a decided request keeps hiding its memories"
+target = "recall/hidden_sources.py"
+symbol = "LiteHiddenSourcesMixin.hidden_sources"
+find = "LITE_HIDDEN_SOURCES_SQL, (FORGET_REQUEST_EVENT, CLOSED_SUFFIX)"
+replace = "LITE_HIDDEN_SOURCES_SQL, (FORGET_REQUEST_EVENT, \":other\")"
+tests = ["tests/test_hidden_sources.py::test_a_hidden_memory_leaves_and_returns[lite]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-cross-a-table"
+label = "a request in one table hides memories of the tenant's other table"
+target = "recall_rules/forget_requests.py"
+symbol = "HIDDEN_SOURCES_SQL"
+find = "AND o.payload->>'scope' = %s "
+replace = "AND %s::text IS NOT NULL "
+tests = ["tests/test_hidden_sources.py::test_a_request_hides_nothing_in_another_table"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-graph-cache-outlives-a-request"
+label = "a graph cached before a request is served after it"
+target = "recall/application/semantic_graph_cache.py"
+symbol = "_cached_semantic_graph"
+find = "        hidden,\n"
+replace = "        frozenset(),\n"
+tests = ["tests/test_hidden_sources_derived.py::test_the_kept_graph_and_its_caches_leave_a_hidden_memory_out"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-graph-forgets-the-replacement"
+label = "a memory a hidden one replaced looks current in the graph"
+target = "recall/reasoning_graph.py"
+symbol = "project_store_graph"
+find = "candidates = _without_hidden_claimants(store, store.supersession_all()[2], chunks, visible)"
+replace = "candidates = visible.candidates"
+tests = ["tests/test_hidden_sources_derived.py::test_the_graph_keeps_a_replaced_memory_replaced"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-graph-loses-a-renamed-node"
+label = "hiding one of two namesakes detaches the other's edge"
+target = "recall/reasoning_graph.py"
+symbol = "_without_hidden_claimants"
+find = "keys.get(target, target): ["
+replace = "target: ["
+tests = ["tests/test_hidden_sources_derived.py::test_the_graph_keeps_an_edge_when_its_target_s_namesake_is_hidden"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-hook-shows-them"
+label = "the hooks' own search returns hidden memories"
+target = "recall_hooks/legacy_search.py"
+symbol = "_hidden_in"
+find = "return (tenant, FORGET_REQUEST_EVENT, scope, CLOSED_SUFFIX)"
+replace = "return (tenant, FORGET_REQUEST_EVENT, \"\", CLOSED_SUFFIX)"
+tests = [
+    "tests/test_hidden_sources_derived.py::test_the_hooks_search_leaves_a_hidden_memory_out[generation]",
+    "tests/test_hidden_sources_derived.py::test_the_hooks_search_leaves_a_hidden_memory_out[legacy]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-kept-graph-names-them"
+label = "the kept graph is served with hidden memories in it"
+target = "recall/application/semantic_graph_cache.py"
+symbol = "_shown_graph"
+find = "return without_hidden_sources(semantic, store)"
+replace = "return semantic"
+tests = ["tests/test_hidden_sources_derived.py::test_the_kept_graph_and_its_caches_leave_a_hidden_memory_out"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-keyword-search-shows-them"
+label = "keyword search returns hidden memories"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin._query_sparse"
+find = "        where, scope_params = effective.predicate(\"c\")\n        shown, shown_params = self._shown(\"c.\")\n        # One CTE"
+replace = "        where, scope_params = effective.predicate(\"c\")\n        shown, shown_params = \"\", {}\n        # One CTE"
+tests = ["tests/test_hidden_sources.py::test_a_postgres_read_leaves_hidden_sources_out[PgVectorStore-_query_sparse]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-lite-presence-counts-them"
+label = "a fact only a hidden memory states is listed"
+target = "recall/lite/store_sources.py"
+symbol = "LiteSourceCatalogMixin.served_sources_for_identifiers"
+find = "return served_only(self.sources_for_identifiers(list(identifiers)), self._source_rule())"
+replace = "return self.sources_for_identifiers(list(identifiers))"
+tests = ["tests/test_hidden_sources_derived.py::test_a_fact_only_a_hidden_memory_states_is_not_listed"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-lite-scored-chunk-shows-them"
+label = "a lite store loads a hidden chunk by its id"
+target = "recall/lite/store_query.py"
+symbol = "LiteQueryMixin._shown_position"
+find = "        position = _chunk_position(matrix, chunk_id)\n        rule = self._source_rule()\n"
+replace = "        position = _chunk_position(matrix, chunk_id)\n        rule = None\n"
+tests = ["tests/test_hidden_sources.py::test_a_lite_read_leaves_hidden_sources_out[scored_chunk_by_id]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-lookup-failure-read-as-none"
+label = "a failed lookup serves the hidden memories"
+target = "recall/hidden_sources.py"
+symbol = "HiddenSourcesMixin._read_hidden_sources"
+find = "        return frozenset(str(row[0]) for row in self._with_retry(_op))\n"
+replace = "        try:\n            return frozenset(str(row[0]) for row in self._with_retry(_op))\n        except Exception:\n            return frozenset()\n"
+tests = ["tests/test_hidden_sources.py::test_a_failed_lookup_is_raised_not_read_as_nothing_hidden"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-record-successor-is-named"
+label = "an audit record names the hidden memory that replaced it"
+target = "recall/records.py"
+symbol = "lookup_records"
+find = "if record[\"superseded_by\"] in hidden:"
+replace = "if False:"
+tests = ["tests/test_hidden_sources_derived.py::test_a_record_replaced_by_a_hidden_one_does_not_name_it"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-reference-names-them"
+label = "a reference check names a hidden memory"
+target = "recall/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = "hidden = hidden_from_reader(store)\n    shown"
+replace = "hidden: frozenset[str] = frozenset()\n    shown"
+tests = ["tests/test_hidden_sources_derived.py::test_a_reference_does_not_resolve_to_a_hidden_memory"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-refresh-drops-them"
+label = "a graph rebuilt while a request waits has a gap after its dismissal"
+target = "recall/lite/store.py"
+symbol = "LiteStore.rebuild_semantic_graph"
+find = "    @including_hidden()\n    def rebuild_semantic_graph("
+replace = "    def rebuild_semantic_graph("
+tests = ["tests/test_hidden_sources_derived.py::test_a_rebuild_while_a_request_waits_keeps_the_hidden_memory"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-rescue-picks-them"
+label = "the rescue spends its one pick on a hidden memory"
+target = "recall/trust_rescue.py"
+symbol = "_hidden_parents"
+find = "if not hidden_from_reader(store):"
+replace = "if True:"
+tests = ["tests/test_hidden_sources_derived.py::test_the_rescue_never_picks_a_hidden_memory"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-successor-is-named"
+label = "a verdict names the hidden memory that replaced another"
+target = "recall/trust.py"
+symbol = "_withhold_hidden_names"
+find = "hidden = hidden_names(store, named)"
+replace = "hidden: set[str] = set()"
+tests = ["tests/test_hidden_sources_derived.py::test_a_memory_replaced_by_a_hidden_one_does_not_name_it"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-unlisted-read"
+label = "a store gains a read of the chunk table nobody classified"
+target = "recall/hidden_sources.py"
+symbol = "HiddenSourcesMixin.hidden_sources"
+find = "        return self._read_hidden_sources()\n"
+replace = "        return self._read_hidden_sources()\n\n    def newest_texts(self) -> str:\n        return f\"SELECT text FROM {self._table}\"\n"
+tests = [
+    "tests/test_hidden_sources.py::test_every_read_of_the_chunk_table_is_checked_or_exempt[legacy]",
+    "tests/test_hidden_sources.py::test_every_read_of_the_chunk_table_is_checked_or_exempt[generation]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "hidden-sources-wrong-write-advice"
+label = "advice names a reference search finds ambiguous"
+target = "recall/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = "else reference if alone else None"
+replace = "else reference"
+tests = ["tests/test_hidden_sources_derived.py::test_no_write_advice_that_search_would_not_follow"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "hook-entries-default-interpreter-not-the-running-one"
@@ -24441,7 +25323,7 @@ id = "rescue-parent-scan-reopens-the-store"
 label = "PostgreSQL opens another pinned store for the initial parent scan"
 target = "recall/generation_rescue_store.py"
 symbol = "_GenerationTarget.bind"
-find = "            yield self.lineage, lambda: rescue_parents(store.iter_chunks())"
+find = "            yield self.lineage, including_hidden()(lambda: rescue_parents(store.iter_chunks()))"
 replace = "            def scan_with_another_store() -> Parents:\n                other_store = self._store()\n                with other_store:\n                    other_store.set_fixed_generation(self.generation_id)\n                    return rescue_parents(other_store.iter_chunks())\n\n            yield self.lineage, scan_with_another_store"
 tests = ["tests/test_generation_rescue_release.py::test_parent_scan_reuses_the_bound_store"]
 recorded = "2026-12-03"
@@ -29719,7 +30601,7 @@ recorded = "2026-12-24"
 id = "supersession-hold-names-a-denied-claimant"
 label = "a caller is told the name of a claimant its policy denies"
 target = "recall/trust.py"
-symbol = "_withhold_unauthorized_names"
+symbol = "_withhold_names"
 find = "for name in hit.validity.held_superseded_by if not denied(name))"
 replace = "for name in hit.validity.held_superseded_by)"
 tests = ["tests/test_supersession_hold.py::test_a_caller_who_may_not_read_the_claimant_does_not_learn_its_name"]
