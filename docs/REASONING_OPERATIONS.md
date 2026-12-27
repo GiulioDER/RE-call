@@ -152,8 +152,9 @@ Retrieval expansion configuration:
 * `RECALL_REASONING_EXPANSION=1` is required to enable the provider. It is off by default.
 * `RECALL_REASONING_EXPANSION_MODEL` and `RECALL_REASONING_EXPANSION_API_KEY` are required when
   enabled.
-* `RECALL_REASONING_EXPANSION_BASE_URL` defaults to OpenRouter and must be an absolute HTTP or
-  HTTPS URL.
+* `RECALL_REASONING_EXPANSION_BASE_URL` defaults to OpenRouter and must be an absolute HTTPS
+  URL. Plain HTTP is accepted for this machine, and for a server on the local network or Tailscale
+  when the key is `unused-local-key`.
 * `RECALL_REASONING_EXPANSION_TIMEOUT` defaults to 30 seconds and must be finite and positive.
 * The bare `RECALL_REASONING_API_KEY`, `RECALL_REASONING_BASE_URL` and `RECALL_REASONING_TIMEOUT`
   are read as legacy fallbacks when the infixed spellings are unset. They are shared with other
@@ -190,6 +191,7 @@ Privacy erasure and rebuild:
 | --- | --- | --- | --- |
 | Empty query | needs clarification | `empty_query` | no |
 | Retrieval only policy | abstained | `retrieval_only_policy` | citable evidence may be returned as data |
+| Source policy configured, caller not allowed egress, and the answer model not on this host | abstained without calling the model, trusted evidence kept as data | `egress_not_allowed` | no |
 | Missing calibration in strict mode | abstained or `TrustRefusal` | `CALIBRATION_MISSING` or `uncertified_evidence` | no strict error text |
 | Stale or uncertified calibration | abstained or `TrustRefusal` | `CALIBRATION_STALE` or `CALIBRATION_UNCERTIFIED` | no strict error text |
 | Missing generation identity in production | refusal | `INDEX_NOT_READY` | no |

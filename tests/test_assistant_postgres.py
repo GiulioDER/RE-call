@@ -41,6 +41,7 @@ from recall_mcp.assistant import SETTLE_ENV
 from recall_mcp.settings import Settings
 from tests.conftest import requires_db
 from tests.test_code_anchor_chunks import manager  # noqa: F401  # `manager` is a fixture
+from tests.test_fact_application_lock_cca import _erasure_lock, _held
 from tests.test_stated_facts_postgres import listed, promote, served, uri
 
 TEA = {"subject": "user", "predicate": "drink", "object": "tea"}
@@ -160,6 +161,27 @@ def test_q2_forget_memo_erases_a_built_memo_and_its_file(corpus: tuple[Any, Path
     assert json.loads(answer)["deleted"] == 1, answer
     assert got == [], f"the forgotten memo's fact is still listed: {got}"
     assert not (root / "memos" / "pref-0001.md").exists(), "the next build would index the forgotten memo again"
+
+
+@requires_db
+def test_a_forget_memo_that_gives_up_on_the_erasure_lock_says_so_and_deletes_nothing(
+    corpus: tuple[Any, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#forget-memo-hides-a-busy-erasure-lock"""
+    _build_tea(corpus)
+    generations, root = corpus
+    memo = root / "memos" / "pref-0001.md"
+    monkeypatch.setattr("recall.fact_pg.ERASURE_LOCK_WAIT_S", 0.3)
+    with served(generations) as store:
+        call, rows = _tools(store), store.count()
+        with _held(_erasure_lock, generations.tenant_id):
+            answer = call("recall_forget_memo", memo_id="pref-0001")
+        assert answer.startswith("RAISED ToolError: "), f"the client reads no reason: {answer}"
+        refusal = json.loads(answer.removeprefix("RAISED ToolError: "))
+        assert refusal["error"] == "erasure_lock_busy" and "nothing was deleted" in refusal["message"]
+        assert memo.exists() and store.count() == rows
+        assert json.loads(call("recall_forget_memo", memo_id="pref-0001"))["deleted"] == 1
+    assert not memo.exists()
 
 
 @requires_db

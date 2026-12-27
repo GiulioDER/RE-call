@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -312,6 +312,126 @@ def test_p1_the_indexer_prune_counts_as_a_forget(backend: str, tmp_path: Path) -
         assert corpus.successor("paris.md") is None, "the restored memo did not decide"
     finally:
         corpus.close()
+
+
+@pytest.mark.parametrize("corpus", ["lite", "postgres"], indirect=True)
+def test_pruning_preserves_held_supersession_standing(corpus: Corpus) -> None:
+    """See `red_proofs.toml#supersession-prune-loses-held-standing`."""
+    from recall.supersession_hold import SupersessionStanding
+
+    source = "/notes/revised.md"
+    corpus.index({"draft.md": {}, "revised.md": {"supersedes_held": "draft.md"}})
+    expected = SupersessionStanding(held=("draft.md",))
+    assert corpus.store.supersession_standing([source]).get(source) == expected
+
+    assert corpus.store.delete_sources([source]) == 1
+    assert not corpus.store.sources_for_identifiers(["revised.md"])
+    assert corpus.store.supersession_standing([source]).get(source) == expected, (
+        "pruning lost the note's held standing"
+    )
+
+
+@pytest.mark.parametrize("corpus", ["lite", "postgres"], indirect=True)
+@pytest.mark.parametrize("prune_first", [False, True], ids=["empty-first", "prune-first"])
+def test_empty_replacement_clears_held_standing(corpus: Corpus, prune_first: bool) -> None:
+    """An indexed empty version replaces the prior declaration.
+
+    See `red_proofs.toml#supersession-prune-empty-lite-keeps-hold` and
+    `red_proofs.toml#supersession-prune-empty-postgres-keeps-hold`.
+    """
+    from recall.embeddings import HashingEmbedder
+    from recall.index import Indexer
+
+    notes = corpus.tmp_path / "notes"
+    notes.mkdir()
+    (notes / "draft.md").write_text("The library opens on Saturday.\n", encoding="utf-8")
+    revised = notes / "revised.md"
+    text = "---\nsupersedes: draft.md\n---\nThe library opens on Sunday.\n"
+    revised.write_text(text, encoding="utf-8")
+    source = str(revised.resolve())
+    embedder = HashingEmbedder(dim=DIM)
+    Indexer(corpus.store, embedder, env={}, indexed_via="recall_index").index_path(notes)
+    refresh = Indexer(corpus.store, embedder, env={}, indexed_via="folder_refresh")
+    assert corpus.store.supersession_standing([source])[source].held == ("draft.md",)
+
+    if prune_first:
+        revised.unlink()
+        refresh.index_path(notes)
+        assert corpus.store.supersession_standing([source])[source].held == ("draft.md",)
+
+    revised.write_bytes(b"")
+    empty = refresh.index_path(revised)
+    assert (empty.files, empty.chunks) == (1, 0)
+    assert not corpus.store.sources_for_identifiers(["revised.md"])
+
+    if not prune_first:
+        revised.unlink()
+        refresh.index_path(notes)
+
+    revised.write_text(text, encoding="utf-8")
+    refresh.index_path(notes)
+    assert corpus.successor("draft.md") == "revised.md", "the empty replacement left the old declaration held"
+
+
+@pytest.mark.parametrize("corpus", ["lite", "postgres"], indirect=True)
+def test_approval_preserves_replay_while_supersession_was_held(
+    corpus: Corpus, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """See `red_proofs.toml#supersession-approval-legacy-replay-backdates-lite` and
+    `red_proofs.toml#supersession-approval-legacy-replay-backdates-postgres`.
+    """
+    from recall import eval_clock
+
+    clock = NOW - timedelta(days=2)
+    known_while_held = NOW - timedelta(days=1)
+    monkeypatch.setattr(eval_clock, "now", lambda: clock)
+    corpus.index({"draft.md": {}, "revised.md": {"supersedes_held": "draft.md"}})
+    if corpus.backend == "postgres":
+        from psycopg import sql
+
+        corpus.store._with_retry(lambda conn: conn.execute(
+            sql.SQL("UPDATE {} SET first_indexed_at = %s").format(sql.Identifier(corpus.table)), (clock,),
+        ))
+
+    (claim,) = corpus.store.held_supersessions()
+    assert corpus.successor("draft.md") is None
+
+    clock = NOW
+    corpus.store.approve_supersession(claim, approved_by="a person")
+    approved_at = NOW if corpus.backend == "lite" else corpus.store._with_retry(lambda conn: conn.execute(
+        "SELECT created_at FROM recall_audit_events WHERE tenant_id = %s AND event_type = 'supersession_approved'",
+        (corpus.tenant,),
+    ).fetchone()[0])
+    graph = corpus.store.supersession_graph()
+    assert graph.successor("draft.md", now=NOW, known_as_of=approved_at) == "revised.md"
+    assert graph.successor("draft.md", now=NOW, known_as_of=known_while_held) is None, (
+        "approval retired the predecessor in a replay while the declaration was held"
+    )
+
+    corpus.store.delete_sources([claim.source])
+    retained = corpus.store.supersession_graph()
+    assert retained.successor("draft.md", now=NOW, known_as_of=approved_at) == "revised.md"
+    assert retained.successor("draft.md", now=NOW, known_as_of=known_while_held) is None
+
+
+def test_forgotten_record_preserves_approval_from_non_utc_scan() -> None:
+    from recall.supersession_hold import SupersessionStanding, standing_of
+    from recall.supersession_model import FORGOTTEN_RECORD, SupersessionRecord, records_from_rows
+
+    source = "/notes/revised.md"
+    approved_at = NOW.replace(microsecond=123456)
+    local_time = approved_at.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    (record,) = records_from_rows(FORGOTTEN_RECORD, [
+        ("revised.md", "draft.md", local_time, source, None, None, local_time),
+    ])
+
+    payload = record.payload("chunks")
+    assert payload["supersedes_approved_at"] == {"draft.md": "2026-10-23T12:00:00.123456+00:00"}
+    restored = SupersessionRecord.from_event(FORGOTTEN_RECORD, source, payload)
+    assert restored is not None
+    assert standing_of([], [restored])[source] == SupersessionStanding(
+        effective=("draft.md",), approved_at=(("draft.md", approved_at),),
+    )
 
 
 def test_g1_a_memo_left_out_of_a_promoted_generation_counts_as_a_forget(tmp_path: Path) -> None:

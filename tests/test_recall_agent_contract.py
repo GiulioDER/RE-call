@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import re
 import sys
 import types
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +24,8 @@ from recall_agent import RecallAgentMemory
 from recall_agent.memory import resolve_dsn
 from recall.model_factories import make_embedder
 from recall_mcp.service import SearchResult
+
+_GUIDE = Path(__file__).resolve().parents[1] / "docs" / "USING_WITH_AGENT_SDK.md"
 
 
 class _RefusingRetrievalStore:
@@ -70,6 +75,84 @@ def test_a_refusal_is_raised_before_any_retrieval_touches_the_store() -> None:
     # refusal at all is the proof that nothing was fetched.
     result = asyncio.run(_memory()._recall_search({"query": "anything"}))
     assert json.loads(result["content"][0]["text"])["code"]
+
+
+def test_an_unusable_source_policy_is_refused_at_construction(tmp_path) -> None:
+    """red_proofs.toml#recall-agent-source-policy-read-late"""
+    path = tmp_path / "policy.json"
+    path.write_text("[]", encoding="utf-8")
+    refusal = ""
+    try:
+        _memory(env={"RECALL_SOURCE_POLICY_FILE": str(path)})
+    except ValueError as exc:
+        refusal = str(exc)
+    assert "source policy must be a JSON object" in refusal
+
+
+@pytest.mark.parametrize(
+    ("variable", "message"),
+    [
+        ("RECALL_CLEARANCE", "RECALL_CLEARANCE must be one of"),
+        ("RECALL_EGRESS_ALLOWED", "RECALL_EGRESS_ALLOWED must be a boolean"),
+    ],
+    ids=["clearance", "egress"],
+)
+def test_a_bad_operator_setting_is_refused_at_construction(tmp_path, variable, message) -> None:
+    """red_proofs.toml#recall-agent-source-policy-operator-settings-read-late"""
+    path = tmp_path / "policy.json"
+    path.write_text('{"default_deny": true, "rules": []}', encoding="utf-8")
+    refusal = ""
+    try:
+        _memory(env={"RECALL_SOURCE_POLICY_FILE": str(path), variable: "bogus"})
+    except ValueError as exc:
+        refusal = str(exc)
+    assert message in refusal
+
+
+def test_the_caller_belongs_to_the_injected_stores_tenant(tmp_path, monkeypatch) -> None:
+    """red_proofs.toml#recall-agent-source-policy-foreign-store-tenant"""
+    path = tmp_path / "policy.json"
+    path.write_text('{"default_deny": true, "rules": []}', encoding="utf-8")
+    callers: list[Any] = []
+
+    def search(*_args: Any, access_context: Any, **_kwargs: Any) -> Any:
+        callers.append(access_context)
+        return SearchResult.model_construct(query="q", hits=[])
+
+    monkeypatch.setattr(memory_mod, "search_memory", search)
+    memory = _memory(env={"RECALL_SOURCE_POLICY_FILE": str(path), "RECALL_TENANT": "configured"})
+    asyncio.run(memory._recall_search({"query": "anything"}))
+    assert [(c.tenant, c.purpose) for c in callers] == [("t", "retrieval")]
+
+
+def test_the_guides_object_per_user_does_not_inherit_the_process_rights(tmp_path, monkeypatch) -> None:
+    """The guide's own snippet, run in a process with more rights than the user it serves.
+
+    Red proof (2026-12-25; no ledger row can target Markdown): with only `RECALL_PRINCIPAL` set in
+    the guide's snippet, the object acted as `('alice', 'restricted', True)`.
+    """
+    path = tmp_path / "policy.json"
+    path.write_text('{"default_deny": true, "rules": []}', encoding="utf-8")
+    monkeypatch.setenv("RECALL_SOURCE_POLICY_FILE", str(path))
+    monkeypatch.setenv("RECALL_PRINCIPAL", "operator")
+    monkeypatch.setenv("RECALL_CLEARANCE", "restricted")
+    monkeypatch.setenv("RECALL_EGRESS_ALLOWED", "1")
+    callers: list[Any] = []
+
+    def search(*_args: Any, access_context: Any, **_kwargs: Any) -> Any:
+        callers.append(access_context)
+        return SearchResult.model_construct(query="q", hits=[])
+
+    monkeypatch.setattr(memory_mod, "search_memory", search)
+    blocks = re.findall(r"```python\n(.*?)```", _GUIDE.read_text(encoding="utf-8"), re.DOTALL)
+    [snippet] = [block for block in blocks if "RECALL_PRINCIPAL" in block]
+    names: dict[str, Any] = {
+        "RecallAgentMemory": _memory, "os": os, "user": "alice", "user_clearance": "public"
+    }
+    exec(snippet, names)  # noqa: S102 (runs the guide's own tracked snippet, no outside input)
+    asyncio.run(names["memory"]._recall_search({"query": "anything"}))
+    acted_as = [(c.principal, c.clearance, c.egress_allowed) for c in callers]
+    assert acted_as == [("alice", "public", False)]
 
 
 def test_an_empty_trusted_result_stays_distinguishable_from_a_refusal() -> None:

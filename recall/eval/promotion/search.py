@@ -35,6 +35,7 @@ from pathlib import Path
 
 from recall.calibration import Calibration
 from recall.embeddings import Embedder
+from recall.eval._research_trust import refuse_withheld_reranker
 from recall.eval.promotion.run import SearchOutcome
 from recall.rerank import Reranker
 from recall.store import PgVectorStore
@@ -107,6 +108,7 @@ class StoreSearch:
             )
 
     def __call__(self, query: str) -> SearchOutcome:
+        refuse_withheld_reranker(self.reranker)
         result = trusted_search(
             self.store,
             self.embedder,
