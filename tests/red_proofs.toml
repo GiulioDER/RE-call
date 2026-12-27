@@ -18925,6 +18925,76 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "policy-label-markup-hides-a-tilde-wrapped-value"
+label = "a value wrapped in tildes is taken for a code fence line"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '(?![^\r\n]*~{3})'
+replace = ''
+tests = [
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-keeps-a-code-fence"
+label = "a code fence line under a marked label is taken for its value"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '    r"(?!(?:`{3,}+[^`\r\n]*+|~{3,}+(?![^\r\n]*~{3})[^\r\n]*+)(?:\r?\n|\Z))"'
+replace = '    r""'
+tests = [
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-keeps-a-code-phrase"
+label = "a phrase in backticks under a marked label loses its first word"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '`++[^\s`]++`|'
+replace = '`|'
+tests = [
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-measures-a-word-without-its-backticks"
+label = "opening backticks count toward the length of a token shaped word"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '`*+(?:'
+replace = '(?:'
+tests = [
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-label-markup-needs-its-opener"
 label = "a mark nothing opened is blanked"
 target = "recall/security_policy.py"
@@ -18941,7 +19011,7 @@ id = "policy-label-markup-reads-a-value-past-a-blank-line"
 label = "a blank line after a marked label leaves its value readable"
 target = "recall/security_policy.py"
 symbol = "_without_label_marks"
-find = "            if gap and not _CERTAIN_VALUE.match(text, gap.end()):\n"
+find = "            if gap and not _PARAGRAPH_VALUE.match(text, gap.end()):\n"
 replace = "            if gap:\n"
 tests = [
     "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[bold-label-crlf]",
@@ -18950,10 +19020,20 @@ tests = [
     "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[bold-label-and-colon-lf]",
     "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-crlf]",
     "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-then-words-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-then-words-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-then-words-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-then-words-lf]",
     "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[html-label-crlf]",
     "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[html-label-lf]",
     "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[quoted-value-crlf]",
     "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[quoted-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tripled-code-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tripled-code-value-lf]",
     "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[two-blank-lines-crlf]",
     "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[two-blank-lines-lf]",
 ]
@@ -18977,11 +19057,33 @@ id = "policy-label-markup-stops-at-paragraph-end"
 label = "an empty marked label consumes the next paragraph"
 target = "recall/security_policy.py"
 symbol = "_without_label_marks"
-find = "            if gap and not _CERTAIN_VALUE.match(text, gap.end()):\n"
+find = "            if gap and not _PARAGRAPH_VALUE.match(text, gap.end()):\n"
 replace = "            if False:\n"
 tests = [
     "tests/test_security_policy.py::test_empty_marked_label_preserves_next_paragraph[crlf]",
     "tests/test_security_policy.py::test_empty_marked_label_preserves_next_paragraph[lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[bare-fence-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[bare-fence-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-lf]",
     "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password**:-crlf]",
     "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password**:-lf]",
     "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password:**-crlf]",

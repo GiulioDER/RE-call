@@ -266,8 +266,14 @@ _MARKED_LABEL = re.compile(
 _OPENING_MARK_REACH = 200
 #: `` `token=` parameter `` is prose about a name, and a paragraph under a label is mostly prose, so
 #: after a code mark that closes past the separator, or a blank line, only a quoted or token shaped
-#: word is a value.
-_CERTAIN_VALUE = re.compile(r"[ \t]*(?:[\"'`]|(?=[^\s,;]{0,40}[0-9=])[^\s,;]{8}|[^\s,;]{24})")
+#: word is a value. In a paragraph a code fence line is no value unless its tildes close on it, and
+#: backticks quote one word only.
+_CERTAIN_WORD = r"(?=[^\s,;]{0,40}[0-9=])[^\s,;]{8}|[^\s,;]{24}"
+_CERTAIN_VALUE = re.compile(r"[ \t]*(?:[\"'`]|" + _CERTAIN_WORD + r")")
+_PARAGRAPH_VALUE = re.compile(
+    r"(?!(?:`{3,}+[^`\r\n]*+|~{3,}+(?![^\r\n]*~{3})[^\r\n]*+)(?:\r?\n|\Z))"
+    r"(?:[\"']|`++[^\s`]++`|`*+(?:" + _CERTAIN_WORD + r"))"
+)
 _LABEL_PARAGRAPH_BREAK = re.compile(r"[ \t]*+\r?\n[ \t]*+\r?\n\s*+")
 
 
@@ -295,7 +301,7 @@ def _without_label_marks(text: str) -> str:
             return plain
         if label["outer"] is None or plain.endswith(" "):
             gap = _LABEL_PARAGRAPH_BREAK.match(text, label.end())
-            if gap and not _CERTAIN_VALUE.match(text, gap.end()):
+            if gap and not _PARAGRAPH_VALUE.match(text, gap.end()):
                 return marked
         lead = len(label["lead"])
         return " " * lead + plain[lead:]

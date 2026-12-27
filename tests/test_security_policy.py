@@ -621,6 +621,11 @@ def test_empty_marked_label_preserves_next_paragraph(line_break: str) -> None:
         pytest.param("**Password**:||zebra4242", id="bold-label"),
         pytest.param("<b>Password:</b>||zebra4242", id="html-label"),
         pytest.param("**Password:**||`zebra`", id="code-value"),
+        pytest.param("**Password:**||``zebra``", id="doubled-code-value"),
+        pytest.param("**Password:**||```zebra4242```", id="tripled-code-value"),
+        pytest.param("**Password:**||`zebra4242 rest`", id="code-value-then-words"),
+        pytest.param("**Password:**||``zebra4242 rest``", id="doubled-code-value-then-words"),
+        pytest.param("**Password:**||~~~zebra4242~~~", id="tilde-wrapped-value"),
         pytest.param('**Password:**||"zebra"', id="quoted-value"),
         pytest.param("**Password:**|||  zebra4242", id="two-blank-lines"),
     ],
@@ -629,7 +634,8 @@ def test_marked_label_hides_a_token_shaped_value_after_a_blank_line(text: str, l
     """A value may stand in the paragraph under its label, where a plain word is prose.
 
     Proofs: red_proofs.toml#policy-label-markup-reads-a-value-past-a-blank-line,
-    #policy-label-markup-reads-past-every-blank-line.
+    #policy-label-markup-reads-past-every-blank-line,
+    #policy-label-markup-hides-a-tilde-wrapped-value.
     """
     assert "zebra" not in _redact("secret", text.replace("|", line_break))
 
@@ -643,6 +649,34 @@ def test_marked_label_keeps_the_prose_after_blank_lines(label: str, line_break: 
     """
     prose = f"{line_break * 3}Choose a memorable phrase."
     assert _redact("secret", label + prose).endswith(prose)
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize(
+    "paragraph",
+    [
+        pytest.param("```|zebra4242|```", id="bare-fence"),
+        pytest.param("```python3.12|zebra4242|```", id="fence-with-info"),
+        pytest.param("````python3.12|zebra4242|````", id="long-fence-with-info"),
+        pytest.param('```python3.12 title="~/app.py"|zebra4242|```', id="fence-with-tilde-in-info"),
+        pytest.param("```python3.12", id="fence-at-text-end"),
+        pytest.param("~~~python3|zebra4242|~~~", id="tilde-fence-with-info"),
+        pytest.param("~~~python3 `x`|zebra4242|~~~", id="tilde-fence-with-code-in-info"),
+        pytest.param('~~~python3 title="~/app.py"|zebra4242|~~~', id="tilde-fence-with-tilde-in-info"),
+        pytest.param("`my zebra phrase`", id="code-phrase"),
+        pytest.param("`python3 -m zebra`", id="code-command"),
+        pytest.param("``python3 -m zebra``", id="doubled-code-command"),
+    ],
+)
+def test_marked_label_keeps_a_code_paragraph_whole(paragraph: str, line_break: str) -> None:
+    """A code fence or a phrase in backticks under a label keeps its opening mark and first word.
+
+    Proofs: red_proofs.toml#policy-label-markup-keeps-a-code-fence,
+    #policy-label-markup-keeps-a-code-phrase, #policy-label-markup-measures-a-word-without-its-backticks,
+    #policy-label-markup-stops-at-paragraph-end.
+    """
+    below = f"||{paragraph}".replace("|", line_break)
+    assert _redact("secret", f"**Password:**{below}") == f"**[REDACTED:secret]{below}"
 
 
 @pytest.mark.parametrize(
