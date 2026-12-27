@@ -17,7 +17,7 @@ from typing import Any, Literal, Protocol
 from recall.model_http import (
     CallRateGate,
     check_key_transport,
-    client_is_local,
+    client_is_direct,
     configure_call_rate,
     model_is_local,
 )
@@ -296,10 +296,10 @@ class OpenAIExpansionProvider:
 
 
 def _direct_http_client(openai: Any, base_url: str) -> Any:
-    """For a model on this host, a transport that ignores the environment's proxy, follows no
-    redirect and still reads ``SSL_CERT_FILE`` and ``SSL_CERT_DIR``, through its explicit context;
+    """For a client that `client_is_direct`, a transport that ignores the environment's proxy, follows
+    no redirect and still reads ``SSL_CERT_FILE`` and ``SSL_CERT_DIR``, through its explicit context;
     else ``None``, the SDK's own."""
-    if not client_is_local(SimpleNamespace(base_url=base_url)):
+    if not client_is_direct(SimpleNamespace(base_url=base_url)):
         return None
     return openai.DefaultHttpxClient(
         trust_env=False, follow_redirects=False, verify=ssl.create_default_context()
