@@ -29662,6 +29662,21 @@ tests = [
 recorded = "2026-12-23"
 
 [[proof]]
+id = "supersession-cli-ignores-an-invalid-access-setting"
+label = "an invalid access setting is ignored and the command goes on with default access for the principal in RECALL_PRINCIPAL"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_source_policy"
+find = "return policy, None if policy is None else access_context_from_environment(tenant)"
+replace = "try:\n            return policy, None if policy is None else access_context_from_environment(tenant)\n        except ValueError:\n            import os\n            return policy, AccessContext(os.environ.get(\"RECALL_PRINCIPAL\", \"cli\"), tenant)"
+tests = [
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-approve]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-approve]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "supersession-cli-leaks-a-concurrent-index"
 label = "an approval that meets an index run leaves the CLI as a traceback"
 target = "recall/cli_commands/supersession_cmd.py"
@@ -29694,6 +29709,23 @@ find = "reviewable_supersessions(store, security_policy=policy, access_context=c
 replace = "store.held_supersessions()\n    for claim in claims:"
 tests = ["tests/test_supersession_policy.py::test_the_command_lists_and_approves_under_a_policy"]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-cli-runs-without-the-policy"
+label = "when the policy or the operator's access settings cannot be loaded, the command goes on with no policy"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_source_policy"
+find = "raise SystemExit(f\"recall supersession: cannot load source policy ({type(exc).__name__})\") from exc"
+replace = "return None, None"
+tests = [
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[policy-file-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[policy-file-approve]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-approve]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-approve]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "supersession-cli-terminal-omits-the-revision"

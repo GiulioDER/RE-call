@@ -307,6 +307,41 @@ def test_the_listing_offers_a_bare_reference_to_whoever_reads_every_source(
     assert all(f"open/{name}.md claims to replace" in listing for name in ("exact", "bare", "stray")), listing
 
 
+@pytest.mark.parametrize("command", ["list", "approve"])
+@pytest.mark.parametrize("broken", ["policy-file", "RECALL_CLEARANCE", "RECALL_EGRESS_ALLOWED"])
+def test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read(
+    policy_env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    broken: str, command: str,
+) -> None:
+    """red_proofs.toml#supersession-cli-ignores-an-invalid-access-setting
+    red_proofs.toml#supersession-cli-runs-without-the-policy"""
+    database = _index_plans(tmp_path, NOTES)
+    with LiteStore(database, dim=DIM) as opened:
+        before = opened.held_supersessions()
+    claim, = (held for held in before if held.file == "secret/plan-two.md")
+    assert claim.revision
+    monkeypatch.setenv("RECALL_PRINCIPAL", "operator")
+    if broken == "policy-file":
+        policy_env.write_text("{", encoding="utf-8")
+    else:
+        monkeypatch.setenv(broken, "invalid")
+    capsys.readouterr()
+
+    refusal = None
+    try:
+        _supersession(database, command, *(
+            [claim.source, "--revision", claim.revision] if command == "approve" else []
+        ))
+    except SystemExit as exc:
+        refusal = exc.code
+
+    with LiteStore(database, dim=DIM) as opened:
+        assert (capsys.readouterr().out, opened.supersession_graph().edges, opened.held_supersessions()) == (
+            "", {}, before
+        ), "the command listed or approved a declaration without its policy"
+    assert isinstance(refusal, str) and refusal
+
+
 def _ask(env: dict[str, str], source: str) -> tuple[dict[str, Any], list[str]]:
     """The tool's answer, a refusal included, when the person says yes to every dialog."""
     from recall_mcp.server_memory_admin import SupersessionApproval
