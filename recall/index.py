@@ -67,6 +67,7 @@ from recall.index_pruning import (
 )
 from recall.observability import get_logger
 from recall.records import admit_record
+from recall.relative_dates import admit_said_at
 from recall.rule_scope import admit_rule_scope
 from recall.sparse import SparseEncoderProtocol, store_sparse_vectors
 from recall.store import PgVectorStore
@@ -1053,6 +1054,7 @@ class Indexer(_IndexPruning):
             document = parse_document(raw)
             meta = admit_rule_scope(admit_record(document.meta, str(f)), str(f))
             body = document.human_body
+            meta = admit_said_at(meta, body, str(f))
             try:
                 validity_bounds(meta)
             except ValueError as exc:

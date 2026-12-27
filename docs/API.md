@@ -790,6 +790,96 @@ file and the reason. A line is bad when:
 The text is untrusted, like the rest of the memo: see
 [SECURITY_MODEL.md](SECURITY_MODEL.md#a-memos-scope-is-untrusted-text).
 
+## Relative dates
+
+A memo that says "yesterday" is hard to use a year later. With `RECALL_RELATIVE_DATES=1`, RE-call
+works out the real dates of such words and returns them beside the text of a search hit or an
+evidence item. It is off by default. The memo states the day its words were written or spoken in its
+front matter:
+
+```markdown
+---
+said_at: 2023-05-10
+---
+We repaired the harbour crane yesterday and ordered a spare cable two months ago.
+```
+
+A hit on that memo then carries `dates`:
+
+```json
+{
+  "said_at": "2023-05-10",
+  "note": "RE-call worked these dates out from `said_at`, the day the memory says it was written or spoken. They are not part of the stored text.",
+  "phrases": [
+    {"words": "yesterday", "start": 30, "end": 39, "date": "2023-05-09"},
+    {"words": "two months ago", "start": 66, "end": 80, "first_day": "2023-03-01", "last_day": "2023-03-31", "approximate": true}
+  ]
+}
+```
+
+`start` and `end` are positions in the hit's `text`, which is returned exactly as stored. A phrase
+has one `date`, or a `first_day` and `last_day`. Nothing else changes: ranking, verdicts, chunk ids,
+revisions, citations and vectors are the same with the switch on or off, and a passage with no dates
+has no `dates` key. The dates do take room, so a server that packs evidence into a token budget may
+fit fewer passages.
+
+| Where | What it shows |
+|---|---|
+| `recall_search`, full and compact answers | `dates` on a hit that has them |
+| `recall_evidence`, and the prompt built from it | `dates` on an item that has them |
+| `recall_related` | `dates` on an item that has them |
+| `recall search` | a `dates:` line under a hit that has them; `--evidence` prints the field |
+| LangChain and LlamaIndex adapters | `recall_dates` in the metadata; LlamaIndex leaves it out of the text it embeds |
+| `EvidencePolicy(relative_dates=True)` | `dates` on the items of `build_evidence_bundle` |
+
+Historical candidates, facts and the hooks do not show them. A reader that cannot take a separate
+field can use `recall.relative_dates.with_brackets(text, said)`, which returns a copy such as
+`yesterday [= 2023-05-09]`, or `two weeks ago [≈ 2023-04-26]` for an approximate date.
+
+### What is dated
+
+| Words | Date |
+|---|---|
+| yesterday, last night, tomorrow, the day before yesterday, the day after tomorrow | that day |
+| three days ago | that day |
+| two weeks ago | that day, approximate |
+| two months ago, three years ago | that whole month or year, approximate |
+| last week | Monday to Sunday of the week before |
+| last weekend | the Saturday and Sunday before this week |
+| last month, last year | the whole calendar month or year before |
+| last Friday | the Friday of the week before |
+
+Counts run from one to twelve in words and to 99 in digits. The words must be English. RE-call would
+rather show no date than a wrong one, so it leaves these alone:
+
+- words people read two ways: "next Friday", "this week", "a few days ago", "last week" said on a
+  Sunday, and "last Monday" said after that week's Monday;
+- quotations, code, lines that start with `>`, titles such as "Last Week Tonight", and a phrase with
+  its date already beside it;
+- a day the passage itself gives another weekday, as in "tomorrow, since it's a Saturday" when it is not;
+- a phrase that opens a later chunk of a memo in lower case, because the words before it may change
+  its meaning.
+
+A pasted article, a mail thread, a story or a sample letter also uses these words, and its days are not
+the author's. RE-call cannot tell, and most dates it worked out on such text would be wrong. State
+`said_at` only on memos in which people talk about their own days, and leave it off general chat,
+pasted documents, fiction and templates.
+
+### The `said_at` line
+
+- It is at the top level of the front matter of a markdown file, once.
+- It is a date, or a time with its offset such as `2023-05-08T23:30:00-05:00`. The day is the one
+  written, in the writer's own offset.
+- Nothing stands in for it. `valid_from` says when a claim starts to hold, and the time of indexing
+  says nothing about when words were said, so a memo without `said_at` gets no dates.
+- A bad line is left out with a warning that names the file. So is a good one in a memo that holds
+  another message below its own text, such as a forwarded mail, because those words were said on
+  another day.
+- `said_at` is stored when a memo is indexed. A memo indexed by an earlier version of RE-call gets
+  its dates after it changes and is indexed again.
+
+RE-call does not check that `said_at` is true. It is the author's word, like the rest of the memo.
+
 ## Stability Boundary
 
 Benchmark harnesses under `benchmarks/`, result builders under `results/`, and experimental code

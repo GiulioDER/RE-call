@@ -6,7 +6,8 @@ the graph object may additionally carry an authored ``authority`` tier and exact
 ``depends_on`` references. An audit record, ``recall_record``, is one more one-line JSON object,
 returned as written (see `recall.records`), and RECORD_LABEL_KEYS (``name``, ``description``)
 are kept only beside one. A top-level ``scope`` line, the author's words on where the memo's
-rule applies, is returned as ``rule_scope`` (see `recall.rule_scope`).
+rule applies, is returned as ``rule_scope`` (see `recall.rule_scope`). A top-level ``said_at``
+line, the day the memo's words were said, is returned as written (see `recall.relative_dates`).
 FACET_KEYS (``type``) is kept as a retrieval facet when it is 1 to 64
 characters. Unknown keys are ignored and the returned body always excludes the block. A validity
 date is ISO ``YYYY-MM-DD``, interpreted in UTC: ``valid_from`` starts at 00:00:00 (inclusive),
@@ -51,6 +52,9 @@ INDEXED_VIA_KEY = "indexed_via"
 #: validates it where metadata is written; this parser only reads it. Metadata, not a truth claim:
 #: it never touches validity, which stays in `valid_from`, `valid_until` and `supersedes`.
 RECORD_KEY = "recall_record"
+#: The day, or the instant with its offset, on which a memo's words were written or spoken. Kept as
+#: written; `recall.relative_dates.admit_said_at` checks it where metadata is written.
+SAID_AT_KEY = "said_at"
 #: The memo labels a record is returned with. Kept ONLY beside a `recall_record`, so the metadata
 #: of every other document is unchanged by this parser learning them.
 RECORD_LABEL_KEYS = ("name", "description")
@@ -463,6 +467,9 @@ def _parse_frontmatter_block(block: Sequence[str]) -> tuple[dict[str, object], l
             elif key == SCOPE_KEY and line[:1].strip():
                 repeated = RULE_SCOPE_KEY in meta
                 meta[RULE_SCOPE_KEY] = _rule_scope_value(value, block, index, repeated=repeated)
+            elif key == SAID_AT_KEY and line[:1].strip():
+                repeated = SAID_AT_KEY in meta
+                meta[SAID_AT_KEY] = {"__parse_error__": DECLARED_TWICE} if repeated else _unquote(value.strip())
     if targets is not None:
         meta[SUPERSEDES] = _supersedes_value(targets, reference_path_key)
     if RECORD_KEY in meta:

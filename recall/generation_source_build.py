@@ -23,6 +23,7 @@ from recall.cache import (
 from recall.document import parse_document
 from recall.derived_fences import has_legacy_derived_block
 from recall.records import admit_record
+from recall.relative_dates import admit_said_at
 from recall.rule_scope import RULE_SCOPE_KEY, SCOPE_KEY, admit_rule_scope
 from recall.embedding_registry import CONTEXT_POLICY_VERSION, context_version_for
 from recall.embeddings import (
@@ -370,8 +371,8 @@ def _source_metadata(
         # leave the one build path that runs in production reading derived blocks as evidence.
         document = parse_document(text)
         admitted = admit_rule_scope(admit_record(document.meta, entry.uri), entry.uri)
-        metadata = {**metadata, **admitted}
         body = document.human_body
+        metadata = {**metadata, **admit_said_at(admitted, body, entry.uri)}
         try:
             validity_bounds(metadata)
         except ValueError as exc:

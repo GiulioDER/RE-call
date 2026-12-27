@@ -23636,6 +23636,293 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "relative-dates-adapter-embeds"
+label = "an adapter puts the dates in the text it embeds"
+target = "recall/integrations/__init__.py"
+symbol = "embedding_excluded_keys"
+find = "    if RELATIVE_DATES_KEY in metadata:\n"
+replace = "    if False:\n"
+tests = ["tests/test_relative_dates_served.py::test_the_adapters_carry_the_dates_and_do_not_embed_them"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-always-on"
+label = "the switch is ignored"
+target = "recall/relative_dates.py"
+symbol = "relative_dates_enabled"
+find = "return strict_bool(env.get(RELATIVE_DATES_ENV), name=RELATIVE_DATES_ENV)"
+replace = "return True"
+tests = [
+    "tests/test_relative_dates_served.py::test_nothing_else_in_the_answers_changes[lite]",
+    "tests/test_relative_dates_served.py::test_the_command_line_shows_the_dates_under_the_hit",
+    "tests/test_relative_dates_served.py::test_a_misspelt_switch_is_refused[lite]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-another-weekday"
+label = "a day is shown though the passage gives it another weekday"
+target = "recall/relative_dates.py"
+symbol = "_another_weekday"
+find = "    return stated is not None and stated.group(1).lower() != _WEEKDAYS[day.weekday()]\n"
+replace = "    return False\n"
+tests = ["tests/test_relative_dates.py::test_a_day_the_passage_gives_another_weekday_is_left_alone"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-bracket-twice"
+label = "a dated copy is dated again"
+target = "recall/relative_dates.py"
+symbol = "_CLOSES"
+find = "\\s(?!\\s*(?:=|\\[[=\\u2248]\\s))"
+replace = "\\s(?!\\s*=)"
+tests = ["tests/test_relative_dates.py::test_brackets_follow_the_phrase_and_are_not_added_twice"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-cli-evidence-null"
+label = "the evidence printout gains an empty dates key"
+target = "recall/cli_commands/search_cmd.py"
+symbol = "_print_evidence"
+find = "        if item[\"dates\"] is None:\n"
+replace = "        if False:\n"
+tests = ["tests/test_relative_dates_served.py::test_the_command_line_evidence_holds_the_dates"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-cli-misspelt"
+label = "recall search accepts a misspelt switch until it prints a hit"
+target = "recall/cli_commands/search_cmd.py"
+symbol = "_cmd_search"
+find = "        relative_dates_enabled(os.environ)\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_the_command_line_refuses_a_misspelt_switch_before_it_loads_anything"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-compact-hit"
+label = "the assistant's search view drops the dates"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "                    **({\"dates\": h[\"dates\"]} if h.get(\"dates\") else {}),\n"
+replace = ""
+tests = ["tests/test_assistant_surface.py::test_the_compact_views_carry_the_dates_of_relative_words"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-compact-item"
+label = "the assistant's evidence view drops the dates"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_evidence"
+find = "                    **({\"dates\": i[\"dates\"]} if i.get(\"dates\") else {}),\n"
+replace = ""
+tests = ["tests/test_assistant_surface.py::test_the_compact_views_carry_the_dates_of_relative_words"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-cut-chunk"
+label = "a phrase whose first words may be in the chunk before is dated"
+target = "recall/relative_dates.py"
+symbol = "_dated_chunk"
+find = "        if not (cut and not text[:item.start].strip())\n"
+replace = ""
+tests = ["tests/test_relative_dates.py::test_a_phrase_that_opens_a_later_chunk_may_be_cut_and_is_left_alone"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-date-after"
+label = "a phrase with its date right after it is dated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and not _DATE_AFTER.match(tail)\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[month-and-day]",
+    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[year]",
+    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[on-month-and-day]",
+    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[which-was]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-date-before"
+label = "a mail header's count of days is dated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and not _DATE_BEFORE.search(head)\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[mail-header]",
+    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[mail-header-narrow-space]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-evidence-item"
+label = "an evidence item drops the dates of its bundle"
+target = "recall/application/response_shaping.py"
+symbol = "_evidence_item_model"
+find = "        dates=item.dates,\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_search_and_evidence_give_the_dates_on_both_stores[lite]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-generation-unchecked"
+label = "a generation stores a said_at that names no day"
+target = "recall/generation_source_build.py"
+symbol = "_source_metadata"
+find = "admit_said_at(admitted, body, entry.uri)"
+replace = "admitted"
+tests = [
+    "tests/test_relative_dates_served.py::test_a_generation_stores_only_a_usable_said_at[last week-stored1]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-hit"
+label = "a search hit leaves the dates out"
+target = "recall/application/response_shaping.py"
+symbol = "_search_hit_model"
+find = "        dates=served_dates(hit.chunk.metadata, hit.chunk.text) if relative_dates else None,\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_search_and_evidence_give_the_dates_on_both_stores[lite]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-index-unchecked"
+label = "the index stores a said_at that names no day"
+target = "recall/index.py"
+symbol = "Indexer._admitted_document"
+find = "            meta = admit_said_at(meta, body, str(f))\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_an_unusable_said_at_is_not_stored[lite]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-name"
+label = "a title is dated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and not _in_a_name(match.group(), head, tail)\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_name_is_not_a_date[film]",
+    "tests/test_relative_dates.py::test_a_name_is_not_a_date[two-words]",
+    "tests/test_relative_dates.py::test_a_name_is_not_a_date[show]",
+    "tests/test_relative_dates.py::test_a_name_is_not_a_date[company]",
+    "tests/test_relative_dates.py::test_a_name_is_not_a_date[heading]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-null-in-answers"
+label = "an answer without dates gains an empty key"
+target = "recall/application/models.py"
+symbol = "_DatedText._without_empty_dates"
+find = "        if payload.get(\"dates\") is None:\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_relative_dates_served.py::test_nothing_else_in_the_answers_changes[lite]",
+    "tests/test_relative_dates_served.py::test_a_memo_without_said_at_gets_no_dates[lite]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-other-message"
+label = "a forwarded message is dated from the memo's day"
+target = "recall/relative_dates.py"
+symbol = "admit_said_at"
+find = "if _OTHER_MESSAGE.search(body) is None:"
+replace = "if True:"
+tests = [
+    "tests/test_relative_dates.py::test_an_unusable_said_at_is_dropped_with_its_reason[reply]",
+    "tests/test_relative_dates.py::test_an_unusable_said_at_is_dropped_with_its_reason[forward]",
+    "tests/test_relative_dates.py::test_an_unusable_said_at_is_dropped_with_its_reason[mail-header]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-prompt-null"
+label = "a prompt without dates gains an empty key"
+target = "recall/evidence.py"
+symbol = "_item_payload"
+find = "    if payload[\"dates\"] is None:\n"
+replace = "    if False:\n"
+tests = ["tests/test_relative_dates_served.py::test_the_prompts_hold_the_dates_only_when_the_policy_asks"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-query-aware"
+label = "query aware packing drops the switch"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "EvidencePolicy(max_items=max_items, relative_dates=relative_dates)"
+replace = "EvidencePolicy(max_items=max_items)"
+tests = ["tests/test_relative_dates_served.py::test_the_query_aware_packet_prices_and_returns_the_dates"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-quotation"
+label = "quoted words are dated"
+target = "recall/relative_dates.py"
+symbol = "_excluded_spans"
+find = "    spans += _quotations(text)\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_quoted_words_are_left_alone[straight]",
+    "tests/test_relative_dates.py::test_quoted_words_are_left_alone[curly]",
+    "tests/test_relative_dates.py::test_quoted_words_are_left_alone[opened-earlier]",
+    "tests/test_relative_dates.py::test_quoted_words_are_left_alone[never-closed]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-related"
+label = "related evidence leaves the dates out"
+target = "recall_mcp/related_api.py"
+symbol = "related_memory"
+find = "_trusted_evidence_item_model(item, relative_dates=relative_dates)"
+replace = "_trusted_evidence_item_model(item)"
+tests = ["tests/test_relative_dates_served.py::test_related_evidence_gives_the_dates[lite]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-server-misspelt"
+label = "the MCP server starts with a misspelt switch"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "        \"RECALL_RELATIVE_DATES\",\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_the_server_refuses_a_misspelt_switch_at_startup"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-two-readings"
+label = "last week is dated on a Sunday"
+target = "recall/relative_dates.py"
+symbol = "_resolve_last"
+find = "return None if said.weekday() == 6 else ("
+replace = "return ("
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_people_read_two_ways_is_left_alone[last-week-said-on-sunday]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-utc-day"
+label = "the day is read in UTC, not in the writer's offset"
+target = "recall/relative_dates.py"
+symbol = "said_day"
+find = "    day = parse_bound(re.split(r\"[Tt ]\", value.strip(), maxsplit=1)[0], SAID_AT_KEY).date()\n"
+replace = "    day = parse_bound(value, SAID_AT_KEY).date()\n"
+tests = [
+    "tests/test_relative_dates.py::test_the_day_is_the_one_written_in_said_at[behind-utc]",
+    "tests/test_relative_dates.py::test_the_day_is_the_one_written_in_said_at[ahead-of-utc]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "relay-accept-ignores-pending-limit"
 label = "the relay child accepts clients past its pending handshake limit"
 target = "recall_hooks/relay.py"

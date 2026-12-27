@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 from recall.memory_lifecycle_results import (
     AmbiguousReference as AmbiguousReference,
@@ -57,6 +57,23 @@ class ImageReference(BaseModel):
     byte_size: int = Field(description="Size of the original image in bytes.")
 
 
+_DATES_DESCRIPTION = (
+    "The real dates behind the relative ones in `text`, worked out by RE-call from `said_at` and not "
+    "part of the stored text. Absent when there are none or RECALL_RELATIVE_DATES is off."
+)
+
+
+class _DatedText(BaseModel):
+    """A passage that carries `dates` only when there are some, so other answers are unchanged."""
+
+    @model_serializer(mode="wrap")
+    def _without_empty_dates(self, serialize: SerializerFunctionWrapHandler) -> dict[str, object]:
+        payload: dict[str, object] = serialize(self)
+        if payload.get("dates") is None:
+            payload.pop("dates", None)
+        return payload
+
+
 class HeldSupersessionModel(BaseModel):
     """One claim that a memory replaces another, which no person has approved yet."""
 
@@ -64,7 +81,7 @@ class HeldSupersessionModel(BaseModel):
     supersedes: str = Field(description="The memory it claims to replace, still served as current.")
 
 
-class SearchHit(BaseModel):
+class SearchHit(_DatedText):
     revision: str | None = Field(default=None, description="SHA-256 of the indexed source representation, when known (Markdown normalizes BOM, NUL and newlines); a correction precondition, not a trust verdict.")
     chunk_id: str | None = Field(default=None, description="Stable retrieved chunk identifier.")
     source: str = Field(description="Where this memory came from (file/source id).")
@@ -117,6 +134,7 @@ class SearchHit(BaseModel):
         "the text supplied for it in `text`. Null for a text memory, and for an image whose "
         "original this response may not reference (another tenant, or over the response budget).",
     )
+    dates: dict[str, object] | None = Field(default=None, description=_DATES_DESCRIPTION)
 
 
 class SearchEvidence(BaseModel):
@@ -318,7 +336,7 @@ class SearchResult(BaseModel):
     )
 
 
-class EvidenceItemModel(BaseModel):
+class EvidenceItemModel(_DatedText):
     """One citable passage. Field-for-field the JSON form of `recall.evidence.EvidenceItem`."""
 
     chunk_id: str = Field(description="The identifier a citation must resolve to.")
@@ -332,6 +350,7 @@ class EvidenceItemModel(BaseModel):
     confidence: float | None = Field(default=None, description="Calibrated confidence in [0, 1].")
     verdict: str = Field(description="Always 'ok'. Nothing else is admitted to a bundle.")
     authority: str = Field(default="unknown", description="Authored authority tier.")
+    dates: dict[str, object] | None = Field(default=None, description=_DATES_DESCRIPTION)
 
 
 class EvidenceCardModel(BaseModel):

@@ -16,6 +16,7 @@ from recall.evidence import (
     build_evidence_bundle,
 )
 from recall.frontmatter import INDEXED_VIA_KEY
+from recall.relative_dates import served_dates
 from recall.rule_scope import RULE_SCOPE_KEY
 from recall.supersession import reference_path_key, reference_stem_key
 from recall.supersession_hold import held_targets
@@ -76,7 +77,7 @@ def _held_supersessions(hits: Sequence[TrustedHit]) -> list[HeldSupersessionMode
 
 
 def _search_hit_model(
-    hit: TrustedHit, *, include_scores: bool, image: ImageReference | None = None
+    hit: TrustedHit, *, include_scores: bool, image: ImageReference | None = None, relative_dates: bool = False
 ) -> SearchHit:
     """Project a trusted hit into the search response shape."""
     content_hash = hit.chunk.metadata.get("content_hash")
@@ -98,10 +99,11 @@ def _search_hit_model(
         rule_scope=rule_scope if isinstance(rule_scope, str) else None,
         text=hit.chunk.text,
         image=image,
+        dates=served_dates(hit.chunk.metadata, hit.chunk.text) if relative_dates else None,
     )
 
 
-def _trusted_evidence_item_model(item: TrustedHit) -> EvidenceItemModel:
+def _trusted_evidence_item_model(item: TrustedHit, *, relative_dates: bool = False) -> EvidenceItemModel:
     """Project an independently trusted related hit into the evidence response shape."""
     return EvidenceItemModel(
         chunk_id=item.chunk.id,
@@ -114,6 +116,7 @@ def _trusted_evidence_item_model(item: TrustedHit) -> EvidenceItemModel:
         cosine=round(item.cosine, 4),
         confidence=round(item.confidence, 4),
         verdict=item.verdict,
+        dates=served_dates(item.chunk.metadata, item.chunk.text) if relative_dates else None,
     )
 
 
@@ -132,6 +135,7 @@ def _evidence_item_model(item: EvidenceItem, related_ids: set[str]) -> EvidenceI
         confidence=None if is_related else round(item.confidence, 4),
         verdict=item.verdict,
         authority=item.authority,
+        dates=item.dates,
     )
 
 

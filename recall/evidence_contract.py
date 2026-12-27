@@ -28,6 +28,9 @@ class EvidenceItem:
     #: The date format `recall.sqlite_rules.verify_sqlite_rules` observed in the queried SQLite
     #: snapshot. It travels apart from `text`, so a note cannot pass its own words off as one.
     snapshot_format: str | None = None
+    #: The real dates behind the relative ones in `text` (`recall.relative_dates.served_dates`), apart
+    #: from `text` because the source does not state them. None unless the caller asked for them.
+    dates: dict[str, object] | None = None
 
 
 @dataclass(frozen=True)

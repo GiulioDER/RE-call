@@ -124,6 +124,7 @@ flowchart LR
     f_repair_rule_shadow["Repair rule shadow selection"]
     f_receipt_fields["Receipt evidence fields"]
     f_task_decisions["Task decisions"]
+    f_relative_dates["Relative dates"]
   end
   subgraph a_4["Memory truth"]
     f_supersession["Supersession and write-time lint"]
@@ -265,6 +266,7 @@ flowchart LR
 | [Exact source status](#source-status) | tool | Memory truth | `recall_source_status` |
 | [Approval of agent-written supersession](#supersession-approval) | command-and-tool | Memory truth | `recall supersession`, `recall_approve_supersession` |
 | [Task decisions](#task-decisions) | tool | Read path | `recall_task_decisions` |
+| [Relative dates](#relative-dates) | library | Read path | library only |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -873,3 +875,15 @@ Experimental, opt-in: retrieve trusted memory for a task and ask a hosted model 
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/task-decisions.md`](../docs/verify/task-decisions.md)
 - **Change also:** the tool recipe, and `docs/verify/task-decisions.md`, `docs/SECURITY_MODEL.md`, `tests/fixtures/mcp_task_decisions_tool_schema.json`
+
+<a id="relative-dates"></a>
+## Relative dates
+
+Opt-in: return the real dates behind words such as yesterday beside a hit's text, worked out from the memo's said_at.
+
+- **Kind:** library
+- **Files:** `recall/relative_dates.py`
+- **Tests:** `tests/test_relative_dates.py`, `tests/test_relative_dates_served.py`
+- **Docs:** `docs/API.md`, `docs/ENVIRONMENT.md`
+- **Verify:** [`docs/verify/relative-dates.md`](../docs/verify/relative-dates.md)
+- **Change also:** the library recipe, and `docs/API.md`, `docs/verify/relative-dates.md`
