@@ -1,3 +1,4 @@
-* `RedisRateLimiter.get_idempotency_result` is gone, and `store_idempotency_result` no longer takes
-  `operation`. Nothing in RE-call called the first or read the second: a repeated request is answered
-  inside `check`, which already refuses a key reused for another operation. No behavior changes.
+* Removed `RedisRateLimiter.get_idempotency_result` and the `operation` keyword from
+  `RedisRateLimiter.store_idempotency_result`. Only a test called the getter, and the Redis writer
+  did not use the keyword. MCP mutation replay behavior and the stored Redis result format are
+  unchanged.

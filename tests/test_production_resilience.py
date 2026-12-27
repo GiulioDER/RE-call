@@ -351,7 +351,8 @@ def test_durable_replay_moves_synchronous_receipt_reads_off_the_event_loop() -> 
 def test_redis_replay_rejects_a_different_request_fingerprint() -> None:
     """A result stored for one request is never replayed to another that reuses its key.
 
-    The reservation is gone here, so the fingerprint inside the stored result is the only check.
+    The Redis double reports a duplicate from Lua. The subsequent MGET finds no
+    reservation, so the limiter compares the fingerprint in the cached result.
 
     red_proofs.toml#redis-replay-ignores-the-stored-fingerprint
     """
