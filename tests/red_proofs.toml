@@ -3399,6 +3399,7 @@ tests = [
     "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[local-network-with-a-key]",
     "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[another-machine-without-a-key]",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-27"
 
 [[proof]]
@@ -31509,6 +31510,7 @@ tests = [
     "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-without-a-key-extraction]",
     "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-without-a-key-arbiter]",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-27"
 
 [[proof]]
