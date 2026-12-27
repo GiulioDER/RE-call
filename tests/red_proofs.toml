@@ -6030,6 +6030,18 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "erasure-trace-writer-behind-the-mcp-ingest"
+label = "an upload's staging, which only the MCP server's ingest tool reaches, writes a second file"
+target = "recall/desktop/uploads.py"
+symbol = "stage_uploads"
+find = "            target.write_bytes(data)\n"
+replace = "            target.write_bytes(data)\n            (root / f\"{name}.orig\").write_bytes(data)\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "erasure-trace-writer-in-a-listed-module"
 label = "a new function of a module that the erasure test already lists starts writing a file"
 target = "recall/lite/refresh.py"

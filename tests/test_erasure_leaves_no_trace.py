@@ -82,8 +82,12 @@ HASHING_DIM = resolve_embedder("hashing", env={}).dim
 #: fact derived from it carries the canary too.
 CLAIM = {"namespace": "memory", "subject": "user", "predicate": "drink", "object": CANARY}
 
-#: Where a write to a Lite store starts. A store added later is imported from one of these.
-_WRITE_PATH = ("recall/index.py", "recall/lite/atomic.py", "recall/lite/refresh.py", "recall/memory_lifecycle.py")
+#: The library's index, refresh and forget paths, and the MCP server's index and ingest tools, start
+#: at one of these. A store written only from elsewhere is not seen.
+_WRITE_PATH = (
+    "recall/index.py", "recall/lite/atomic.py", "recall/lite/refresh.py",
+    "recall/memory_lifecycle.py", "recall_mcp/server_ingest.py",
+)
 
 #: Tables that may hold rows once every memo is forgotten. The byte scan still covers their text.
 _KEEPS_ROWS = {
@@ -174,6 +178,9 @@ _FILE_WRITERS: dict[str, tuple[int, str]] = {
     ),
     "recall/rewrite.py::apply_rewrite": (1, "rewrites the memo file, which forget keeps"),
     "recall/calibration.py::_write_payload": (1, "thresholds and counts, never memo text"),
+    "recall/desktop/uploads.py::stage_uploads": (
+        1, "a copy of each uploaded file, which this test does not cover",
+    ),
     "recall/extraction.py::_bounded_office_package": (
         2, "a temporary file removed when the package is closed",
     ),
@@ -186,6 +193,12 @@ _FILE_WRITERS: dict[str, tuple[int, str]] = {
     ),
     "recall/generation_rescue_store.py::build_lock": (1, "PostgreSQL only"),
     "recall/generation_rescue_store.py::set_build_backoff": (1, "PostgreSQL only"),
+    "recall/image_evidence.py::_write_original": (
+        1, "a remembered image's original, which this test does not cover",
+    ),
+    "recall/image_evidence.py::_open_original": (
+        1, "no bytes: it opens an image's original to read it",
+    ),
     "recall/lite/memo_requests.py::_save": (1, "tests/test_memo_journal_forget_paths.py"),
     "recall/lite/memo_requests.py::_create_exclusive": (
         2, "the memo file itself, which `recall forget` keeps",
@@ -438,7 +451,8 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
     red_proofs.toml#erasure-trace-append-writer-unlisted,
     red_proofs.toml#erasure-trace-publish-writer-unlisted,
     red_proofs.toml#erasure-trace-writer-in-a-listed-module,
-    red_proofs.toml#erasure-trace-second-write-in-a-listed-function
+    red_proofs.toml#erasure-trace-second-write-in-a-listed-function,
+    red_proofs.toml#erasure-trace-writer-behind-the-mcp-ingest
     """
     _, store_path, _ = _derive_everything(tmp_path, monkeypatch)
     rows = _table_rows(store_path.parent)
