@@ -5861,6 +5861,30 @@ db = true
 recorded = "2026-12-22"
 
 [[proof]]
+id = "erasure-trace-file-writer-unlisted"
+label = "a module of the write path starts writing a file that no list names"
+target = "recall/lite/graph.py"
+symbol = "clear_graph"
+find = "    for table in _TABLES:\n"
+replace = "    if not _TABLES:\n        open(\"graph.bin\", \"wb\").close()\n    for table in _TABLES:\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-list-names-a-gone-table"
+label = "the list of tables that need no scan names a table nothing creates"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_NOT_BUILT_TABLES"
+find = "    \"recall_schema_versions\": \"PostgreSQL only\",\n"
+replace = "    \"recall_schema_versions\": \"PostgreSQL only\",\n    \"chunk_digests\": \"PostgreSQL only\",\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_the_store_lists_name_only_what_exists",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "erasure-trace-patch-undone"
 label = "the definition site is patched before the CLI copy is first imported"
 target = "tests/test_erasure_leaves_no_trace.py"
@@ -5869,6 +5893,42 @@ find = "for module in (*_CLI_COPIES, \"recall.cli_commands._shared\"):"
 replace = "for module in (\"recall.cli_commands._shared\", *_CLI_COPIES):"
 tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_does_not_outlive_the_test"]
 recorded = "2026-11-30"
+
+[[proof]]
+id = "erasure-trace-rescue-matrix-kept"
+label = "a forget counts the rescue artifacts built with the memo and leaves them on disk"
+target = "recall/lite/atomic.py"
+symbol = "erase_forgotten"
+find = "                removed = remove_artifact_directories(doomed, root)\n"
+replace = "                removed = len(doomed)\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-table-unlisted"
+label = "the lite schema gains a table that the erasure test neither fills nor lists"
+target = "recall/lite/store_schema.py"
+symbol = "LITE_SCHEMA"
+find = "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n"
+replace = "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS chunk_digests (digest TEXT PRIMARY KEY);\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-view-rows-kept"
+label = "the view store's erasure deletes no row"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore._erase"
+find = "\"DELETE FROM micro_views WHERE digest = ?\""
+replace = "\"DELETE FROM micro_views WHERE 0 AND digest = ?\""
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "erasure-unerased-memo-keeps-its-name"
