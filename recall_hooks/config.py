@@ -32,12 +32,16 @@ SCP_REMOTE_RE = re.compile(r"^(?:[\w.-]+@)?[\w.-]{2,}:(?!//)(.+)$")
 
 
 def repo_identity(url: str) -> str | None:
-    """`owner/name` from a remote URL (https, ssh, or scp-like with or without a user), or None."""
+    """`owner/name` from a remote URL (https, ssh, or scp-like with or without a user), or None,
+    also when it does not parse."""
     url = url.strip().rstrip("/")
     url = url.removesuffix(".git")
     scp = SCP_REMOTE_RE.match(url)
     if "://" in url:
-        path = urlsplit(url).path
+        try:
+            path = urlsplit(url).path
+        except ValueError:
+            return None
     elif scp:
         path = scp.group(1)
     else:
