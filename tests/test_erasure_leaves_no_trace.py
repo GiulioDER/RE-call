@@ -91,7 +91,8 @@ _KEEPS_ROWS = {
     "cache_meta": "the embedding cache's schema version",
     "store_meta": "the view store's schema version",
     "calibrations": "thresholds and counts of the fit; its questions are in calibration_evidence",
-    "audit_events": "names what was forgotten, so a refresh does not index the file again",
+    "audit_events": "the audit log; its rows here are the ones `recall forget` writes: its records "
+    "of the sources it was given, some of which keep a refresh from indexing the file again",
     "recall_fact_ledger_events": "append-only: the event stays and its value is redacted",
     "recall_fact_current_events": "ids and types of ledger events, never a value",
     "recall_fact_redactions": "the record of the redaction itself",
@@ -101,7 +102,8 @@ _KEEPS_ROWS = {
 #: Tables the write path can create that `_derive_everything` leaves empty, and why, or that this
 #: test does not cover them.
 _NOT_BUILT_TABLES = {
-    "audit_events": "filled by the forget itself, before the final scan",
+    "audit_events": "filled by the forget itself, before the final scan; this test does not cover "
+    "the log's other events",
     "recall_fact_redactions": "filled by the forget itself, before the final scan",
     "pruned_supersession_holds": "file names and claim targets, never memo text",
     "recall_redaction_session": "holds a row only inside a redaction's own transaction",
