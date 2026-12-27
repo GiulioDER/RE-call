@@ -505,13 +505,14 @@ def _names_of_nameless_memos(targets: Sequence[ErasureStore], alone: Mapping[str
 
 
 def _erased_under_a_name(
-    store: ErasureStore, targets: list[ErasureStore], named: Collection[str], may_use: Callable[[str], bool],
+    store: ErasureStore, targets: list[ErasureStore], named: Collection[str],
+    may_use: Callable[[Collection[str]], set[str]],
 ) -> set[str]:
     """The sources an earlier erasure recorded under a file name in `named`, which a repeat by that name
     completes though another memo had it too. Not one pruned since, which is a state and not a decision
     (differential review of CCA run 20261107T140808Z), nor one a store of `targets` holds again, nor one
-    whose records hold other names only: a card alone gave it that name. `may_use` answers whether the
-    caller may reach by the name what an erasure left of every memo recorded under it."""
+    whose records hold other names only: a card alone gave it that name. `may_use` answers by which of
+    the names it is given the caller may reach what an erasure left of every memo recorded under them."""
     forgotten_as = getattr(store, "sources_forgotten_as", None)
     names = _file_names(named)
     recorded: Mapping[str, Collection[str]] = forgotten_as(names) if callable(forgotten_as) and names else {}
@@ -523,11 +524,12 @@ def _erased_under_a_name(
     known = names_of(sources) if callable(names_of) else {}
     kept = {source for target in targets for source in target.chunk_ids_for_sources(sources)}
     kept.update(source for source, record in latest.items() if record.kind == PRUNE_SOURCE_CHUNKS)
-    return {
-        source for name, found in recorded.items() for source in found
+    completed = {
+        (name, source) for name, found in recorded.items() for source in found
         if source not in kept and (name in known.get(source, ()) or known.get(source, set()) <= {source})
-        and may_use(name)
     }
+    usable = may_use({name for name, _ in completed})
+    return {source for name, source in completed if name in usable}
 
 
 def _names_that_left_a_fact(
@@ -572,7 +574,7 @@ def prepare_fact_erasure(
     erased: Collection[str],
     redactor: FactRedactor | None = None,
     withdraw: bool = False,
-    may_use: Callable[[str], bool] = lambda _name: True,
+    may_use: Callable[[Collection[str]], set[str]] = set,
 ) -> FactErasure:
     """Prepare, before any chunk is deleted, the retraction and redaction a deletion owes the ledger.
 
@@ -604,7 +606,7 @@ def prepare_fact_erasure(
     counts as surviving: a retraction may fail to happen, never remove a fact that still has evidence.
 
     A redacted card (`recall.types.RedactedEvidenceCard`) is gone: its memo was forgotten. It holds a name
-    and no chunk, so its name decides it on every store when `may_use` allows the name: whether the caller
+    and no chunk, so its name decides it on every store when `may_use` answers the name: whether the caller
     may reach by it what an erasure left of every memo recorded under it. Naming a pruned memo records it as
     forgotten (`forget_source_chunks`) here, before anything is retracted, so preparing writes as well as reads.
     """
@@ -631,7 +633,7 @@ def prepare_fact_erasure(
         if callable(recover):
             touched_names.update(recover(sorted(decided_sources)))
     # Asked before anything is recorded, so that a memo this call erases is not counted under its names.
-    redacted_names = {name for name in touched_names & _redacted_names(events) if may_use(name)}
+    redacted_names = may_use(touched_names & _redacted_names(events))
     # Keep only source names, never memo text. The mapping must commit before the chunks vanish,
     # so a failed append can be retried with the original absolute source. A source no name resolves to
     # here (a memo withdrawn after its prune) is recorded under itself when the call named it so, else

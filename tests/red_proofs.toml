@@ -114,6 +114,21 @@ tests = ["tests/test_admit_relations_characterisation.py::test_undirected_admiss
 recorded = "2026-12-10"
 
 [[proof]]
+id = "allowed-name-refused-beside-a-denied-one"
+label = "one name the caller may not use refuses the others of the call"
+target = "recall/fact_retraction.py"
+symbol = "_erased_under_a_name"
+find = "in completed if name in usable}"
+replace = "in completed if usable == {name for name, _ in completed}}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_the_caller_may_not_use_does_not_decide_another_asked_beside_it[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_the_caller_may_not_use_does_not_decide_another_asked_beside_it[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_the_caller_may_not_use_does_not_decide_another_asked_beside_it[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_the_caller_may_not_use_does_not_decide_another_asked_beside_it[pg-withdraw]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "ambiguity-refusal-lists-a-denied-path"
 label = "an ambiguous name is refused with every path that had it, whoever asks"
 target = "recall/memory_lifecycle.py"
@@ -4617,6 +4632,20 @@ tests = ["tests/test_dashboard_config.py::test_registration_inventory_skips_malf
 recorded = "2026-12-10"
 
 [[proof]]
+id = "dashboard-newest-events-read-every-event"
+label = "the dashboard's newest events are found by reading every event of the type"
+target = "recall/lite/store_schema.py"
+symbol = "LITE_SCHEMA"
+find = "audit_events_source ON audit_events(source_uri, event_type);"
+replace = "audit_events_source ON audit_events(event_type, source_uri);"
+tests = [
+    "tests/test_lite_dashboard.py::test_the_newest_events_are_found_through_the_index_by_time[searches]",
+    "tests/test_lite_dashboard.py::test_the_newest_events_are_found_through_the_index_by_time[stale-reports]",
+    "tests/test_lite_dashboard.py::test_the_newest_events_are_found_through_the_index_by_time[use-reports]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "dashboard-refuses-broken-dotenv-root-fallback"
 label = "dashboard opens the current directory when dotenv root configuration was rejected"
 target = "recall/cli.py"
@@ -5281,6 +5310,21 @@ tests = [
     "tests/test_delivery_record.py::test_recall_search_records_each_delivery_mode_and_why_an_original_stayed_back",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "denied-name-completed-beside-an-allowed-one"
+label = "one name the caller may use lets the others of the call through"
+target = "recall/fact_retraction.py"
+symbol = "_erased_under_a_name"
+find = "in completed if name in usable}"
+replace = "in completed if usable}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_name_the_caller_may_not_use_does_not_decide_another_asked_beside_it[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_the_caller_may_not_use_does_not_decide_another_asked_beside_it[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_a_name_the_caller_may_not_use_does_not_decide_another_asked_beside_it[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_a_name_the_caller_may_not_use_does_not_decide_another_asked_beside_it[pg-withdraw]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "dense-filtered-walk-resorted-by-distance"
@@ -12486,7 +12530,7 @@ id = "forgotten-fact-reached-by-path-rule-only"
 label = "a caller cannot withdraw by its name the forgotten fact of their own memo, whose path is refused"
 target = "recall/memory_lifecycle.py"
 symbol = "_prepared_fact_erasure"
-find = " or forgotten_under_allowed_names(store, shadow_store, s, decide)"
+find = " or forgotten_under_allowed_names(store, shadow_store, source, decide)"
 replace = ""
 tests = [
     "tests/test_erasure_by_file_name.py::test_the_caller_completes_the_cut_erasure_of_their_memo_by_a_name_another_of_theirs_had[lite-recall_forget]",
@@ -12500,7 +12544,7 @@ tests = [
     "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_by_its_name[name-declares]",
     "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_by_its_name[name-plain]",
 ]
-recorded = "2026-12-26"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "forgotten-fact-reached-in-a-record-with-no-name"
@@ -17761,6 +17805,19 @@ find = "    if lite_file_meta(path, require_corpus=True) is None:\n        raise
 replace = ""
 tests = ["tests/test_lite_cli_scopes.py::test_lite_admin_commands_refuse_incomplete_corpus[provenance-rebuild]"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-recorded-names-found-by-a-scan"
+label = "the names recorded for a memo are found by reading every removal record"
+target = "recall/lite/store_schema.py"
+symbol = "LITE_SCHEMA"
+find = "CREATE INDEX IF NOT EXISTS audit_events_source ON audit_events(source_uri, event_type);\n"
+replace = ""
+tests = [
+    "tests/test_lite_store.py::test_the_names_recorded_for_a_memo_are_found_through_an_index[before-the-index]",
+    "tests/test_lite_store.py::test_the_names_recorded_for_a_memo_are_found_through_an_index[now]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "lite-refit-logs-provider-error"
@@ -24534,15 +24591,15 @@ id = "recorded-erasure-reached-without-the-policy"
 label = "a shared name completes the cut erasure of a memo the policy denies"
 target = "recall/fact_retraction.py"
 symbol = "_erased_under_a_name"
-find = "        and may_use(name)\n"
-replace = ""
+find = "in completed if name in usable}"
+replace = "in completed}"
 tests = [
     "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[lite-records-recall_forget]",
     "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[lite-records-recall_withdraw]",
     "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[pg-records-recall_forget]",
     "tests/test_erasure_by_file_name.py::test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_denies[pg-records-recall_withdraw]",
 ]
-recorded = "2026-12-25"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "recorded-erasure-reaches-a-memo-stored-again"
@@ -24637,6 +24694,19 @@ tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_stays_ambiguous_after_its_first_memo_is_erased_by_path[pg-withdraw-plain]",
 ]
 recorded = "2026-12-25"
+
+[[proof]]
+id = "recorded-names-checked-one-by-one"
+label = "a repeat by many names searches the records again for each name"
+target = "recall/fact_retraction.py"
+symbol = "_erased_under_a_name"
+find = "usable = may_use({name for name, _ in completed})"
+replace = "usable = {name for name, _ in completed if may_use([name])}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_repeat_by_many_names_reads_the_recorded_names_a_fixed_number_of_times[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_by_many_names_reads_the_recorded_names_a_fixed_number_of_times[pg]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "recorded-sources-keep-pruned-ones"
@@ -24748,15 +24818,28 @@ id = "redacted-card-name-no-record-holds-is-allowed"
 label = "a withdrawal by a name no record holds withdraws the forgotten fact of a memo the policy denies"
 target = "recall/memory_lifecycle.py"
 symbol = "_prepared_fact_erasure"
-find = "return bool(had) and all(by_path"
-replace = "return all(by_path"
+find = "else name in had and all(map(by_name, had[name]))"
+replace = "else all(map(by_name, had.get(name, ())))"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_name_no_record_ties_to_a_memo_withdraws_none_of_its_forgotten_facts[lite-name]",
     "tests/test_erasure_by_file_name.py::test_a_name_no_record_ties_to_a_memo_withdraws_none_of_its_forgotten_facts[lite-path]",
     "tests/test_erasure_by_file_name.py::test_a_name_no_record_ties_to_a_memo_withdraws_none_of_its_forgotten_facts[pg-name]",
     "tests/test_erasure_by_file_name.py::test_a_name_no_record_ties_to_a_memo_withdraws_none_of_its_forgotten_facts[pg-path]",
 ]
-recorded = "2026-12-26"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "redacted-card-names-checked-one-by-one"
+label = "an erasure searches the records again for each redacted card's name"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "redacted_names = may_use(touched_names & _redacted_names(events))"
+replace = "redacted_names = {name for name in touched_names & _redacted_names(events) if may_use([name])}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_repeat_by_many_names_reads_the_recorded_names_a_fixed_number_of_times[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_repeat_by_many_names_reads_the_recorded_names_a_fixed_number_of_times[pg]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "redacted-card-never-reached-by-name"
@@ -24776,28 +24859,28 @@ id = "redacted-card-path-judged-as-a-file-name"
 label = "the path a redacted card cites is refused like a file name no record holds"
 target = "recall/memory_lifecycle.py"
 symbol = "_prepared_fact_erasure"
-find = "        if anchored(name) or \"://\" in name:\n            return by_path(had)\n"
-replace = ""
+find = "            all(map(by_path, had.get(name, ()))) if anchored(name) or \"://\" in name\n            else name in had and"
+replace = "            name in had and"
 tests = [
     "tests/test_erasure_by_file_name.py::test_the_path_a_redacted_card_cites_withdraws_its_fact_though_no_record_holds_it[lite]",
     "tests/test_erasure_by_file_name.py::test_the_path_a_redacted_card_cites_withdraws_its_fact_though_no_record_holds_it[pg]",
 ]
-recorded = "2026-12-26"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "redacted-card-reached-without-the-policy"
 label = "a withdrawal by a shared name withdraws the forgotten fact of a memo the policy denies"
 target = "recall/fact_retraction.py"
 symbol = "prepare_fact_erasure"
-find = "_redacted_names(events) if may_use(name)}"
-replace = "_redacted_names(events)}"
+find = "redacted_names = may_use(touched_names & _redacted_names(events))"
+replace = "redacted_names = touched_names & _redacted_names(events)"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_shared_name_leaves_the_forgotten_fact_of_a_memo_the_policy_denies[lite-pruned]",
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_shared_name_leaves_the_forgotten_fact_of_a_memo_the_policy_denies[lite-served]",
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_shared_name_leaves_the_forgotten_fact_of_a_memo_the_policy_denies[pg-pruned]",
     "tests/test_erasure_by_file_name.py::test_a_withdrawal_by_a_shared_name_leaves_the_forgotten_fact_of_a_memo_the_policy_denies[pg-served]",
 ]
-recorded = "2026-12-25"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "redaction-marker-fact-built-twice"
@@ -29616,15 +29699,15 @@ recorded = "2026-12-11"
 [[proof]]
 id = "shared-name-checked-again-for-each-memo-that-had-it"
 label = "an erasure by a file name decides every memo recorded under it once for each of them"
-target = "recall/memory_lifecycle.py"
-symbol = "_prepared_fact_erasure"
-find = "    @cache\n    def may_use(name: str) -> bool:\n"
-replace = "    def may_use(name: str) -> bool:\n"
+target = "recall/fact_retraction.py"
+symbol = "_erased_under_a_name"
+find = "in completed if name in usable}"
+replace = "in completed if name in may_use([name])}"
 tests = [
     "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_asks_the_policy_about_each_memo_a_fixed_number_of_times[lite]",
     "tests/test_erasure_by_file_name.py::test_a_repeat_by_a_shared_name_asks_the_policy_about_each_memo_a_fixed_number_of_times[pg]",
 ]
-recorded = "2026-12-26"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "shared-name-erasure-is-silent"

@@ -11,6 +11,7 @@ import json
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -2911,6 +2912,76 @@ def test_a_repeat_by_a_shared_name_asks_the_policy_about_each_memo_a_fixed_numbe
 
     assert 0 not in few, "the policy was not asked about a memo that had the name"
     assert many == few, f"each path was decided {few} times for 2 memos, {many} for 6"
+
+
+def _policed_erasure(backend: Backend) -> dict[str, Any]:
+    """What an erasure by alice is given: `NOTES_POLICY` and who she is."""
+    return {
+        "security_policy": NOTES_POLICY,
+        "security_context": AccessContext("alice", backend.tenant, purpose="erasure"),
+    }
+
+
+def test_a_repeat_by_many_names_reads_the_recorded_names_a_fixed_number_of_times(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each name stands for a forgotten memo of its own, whose fact was erased. The records are searched by name
+    as often for four as for two (CCA PERF-001 of run 20261226T164559Z,
+    `red_proofs.toml#recorded-names-checked-one-by-one`,
+    `red_proofs.toml#redacted-card-names-checked-one-by-one`)."""
+    policed = _policed_erasure(backend)
+    names: list[str] = []
+
+    def searches(count: int) -> dict[str, int]:
+        """How often a repeat by every name calls each reader, once `count` memos were forgotten."""
+        while len(names) < count:
+            number = len(names)
+            source = _policed_memo(backend, tmp_path / f"r{number}", f"door_code: {number}\n", folder=f"notes/k{number}")
+            names.append(f"notes/k{number}/x.md")
+            fact = replace(DOOR, predicate=f"door_code_{number}", object=str(number))
+            _state_door(backend, source, cited=names[-1], fact=fact)
+            forget_memory(backend.store, [names[-1]], **policed)
+        assert _values(backend) == [], "a fact was left, so no card holds a name alone"
+        made = {"sources_once_named": 0, "sources_forgotten_as": 0}
+        with monkeypatch.context() as patch:
+            for reader in made:
+                real = getattr(backend.store, reader)
+
+                def counted(asked: list[str], _reader: str = reader, _real: Callable[..., Any] = real) -> Any:
+                    made[_reader] += 1
+                    return _real(asked)
+
+                patch.setattr(backend.store, reader, counted)
+            forget_memory(backend.store, names, **policed)
+        return made
+
+    few, many = searches(2), searches(4)
+
+    assert 0 not in few.values(), "a reader was not called"
+    assert many == few, f"{few} searches for 2 names, {many} for 4"
+
+
+@ERASERS
+def test_a_name_the_caller_may_not_use_does_not_decide_another_asked_beside_it(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, erase: Callable[..., Any]
+) -> None:
+    """alice, allowed `notes` and denied `hr`, repeats two cut erasures in one call, each by an allowed name that a
+    gone memo of hers had too: her own memo's is completed, and that of the memo she is denied is not (CCA
+    PERF-001 of run 20261226T164559Z, `red_proofs.toml#denied-name-completed-beside-an-allowed-one`,
+    `red_proofs.toml#allowed-name-refused-beside-a-denied-one`)."""
+    tool = "recall_forget" if erase is forget_memory else "recall_withdraw"
+    _cut_erasure_of_a_denied_memo(backend, tmp_path, monkeypatch, tool, "records")
+    namesake = _policed_memo(backend, tmp_path / "j", "text of J", folder="notes/k")
+    _prune_policed(backend, tmp_path / "j", namesake)
+    own = _policed_memo(backend, tmp_path / "k", "city: Turin\n", folder="notes/k")
+    _state_door(backend, own, cited="notes/k/x.md", fact=CITY)
+    policed = _policed_erasure(backend)
+    cut = _cut_after_the_records(monkeypatch, lambda: erase(backend.store, ["notes/k/x.md"], **policed).message)
+    assert (backend.store.sources_present([own]), sorted(_values(backend))) == (set(), ["4512", "Turin"]), cut
+
+    answer = erase(backend.store, ["notes/x.md", "notes/k/x.md"], **policed).message
+
+    assert _values(backend) == ["4512"], answer
 
 
 MEMO_POLICY = SourceSecurityPolicy((_rule("memo.md", "alice", "owner"),))

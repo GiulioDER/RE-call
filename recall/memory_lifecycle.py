@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -189,7 +189,7 @@ def _forget_retractions(
     to_delete: list[str],
     withdraw: bool = False,
     ledger: Any | None = None,
-    may_use: Callable[[str], bool] = lambda _name: True,
+    may_use: Callable[[Collection[str]], set[str]] = set,
 ) -> FactErasure | None:
     """Prepare, before any chunk is deleted, the retraction and redaction this forget owes the
     fact ledger (with `withdraw`, a withdrawal in place of the retraction).
@@ -879,18 +879,18 @@ def _prepared_fact_erasure(
     fact step, only when a record gives a memo that name and the caller could erase each such memo by its
     full path or by every name known of it (`forgotten_under_allowed_names`)."""
 
-    @cache
-    def may_use(name: str) -> bool:
-        if security_policy is None:
-            return True
+    def may_use(names: Collection[str]) -> set[str]:
+        if security_policy is None or not names:
+            return set(names)
         assert security_context is not None
         decide = partial(security_policy.decide, context=security_context)
-        had = sorted(read_each([store, shadow_store], ("sources_once_named", "sources_forgotten_as"), [name]).get(name, ()))
-        by_path = partial(_may_erase_each_by_path, store, shadow_store,
-                          security_policy=security_policy, security_context=security_context, withdraw=withdraw)
-        if anchored(name) or "://" in name:
-            return by_path(had)
-        return bool(had) and all(by_path([s]) or forgotten_under_allowed_names(store, shadow_store, s, decide) for s in had)
+        had = read_each([store, shadow_store], ("sources_once_named", "sources_forgotten_as"), sorted(names))
+        by_path = cache(lambda source: _may_erase_each_by_path(
+            store, shadow_store, [source], security_policy, security_context, withdraw=withdraw))
+        by_name = cache(lambda source: by_path(source) or forgotten_under_allowed_names(store, shadow_store, source, decide))
+        return {name for name in names if (
+            all(map(by_path, had.get(name, ()))) if anchored(name) or "://" in name
+            else name in had and all(map(by_name, had[name])))}
 
     try:
         return _forget_retractions(store, shadow_store, targets.requested, targets.to_delete, withdraw, ledger, may_use)

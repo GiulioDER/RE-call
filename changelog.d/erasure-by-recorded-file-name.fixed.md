@@ -40,3 +40,7 @@
   is refused when a memo no longer indexed that had the name left a supersession record that took effect.
   Under a source policy, every file name recorded for the pruned memo must be allowed. An earlier file name of
   such a memo now decides it too, so erasing by it also removes the waiting declaration.
+* Under a source policy, repeating a forget or withdrawal of many file names no longer searches the removal
+  records by file name again for each one, which slowed the call down with every name. A lite store now also reads
+  the names recorded for a memo through an index; an existing store file gets it the first time it is opened for
+  writing, which took about 2 s with 200,000 audit records in one measurement.
