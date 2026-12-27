@@ -5861,6 +5861,18 @@ db = true
 recorded = "2026-12-22"
 
 [[proof]]
+id = "erasure-trace-append-writer-unlisted"
+label = "a module of the write path starts writing a file, opened with mode a+b, that no list names"
+target = "recall/lite/graph.py"
+symbol = "clear_graph"
+find = "    for table in _TABLES:\n"
+replace = "    if not _TABLES:\n        open(\"graph.bin\", \"a+b\").close()\n    for table in _TABLES:\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "erasure-trace-file-writer-unlisted"
 label = "a module of the write path starts writing a file that no list names"
 target = "recall/lite/graph.py"
@@ -5919,6 +5931,30 @@ tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_doe
 recorded = "2026-11-30"
 
 [[proof]]
+id = "erasure-trace-path-read-as-mode"
+label = "a file name that looks like a mode is read as the mode"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_opens_to_write"
+find = "set(modes[-1])"
+replace = "set(modes[0])"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_call_that_writes_no_file_is_not_reported[archive.open('a', 'r')]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-publish-writer-unlisted"
+label = "a module of the write path starts writing a file, with atomic_publish_bytes, that no list names"
+target = "recall/lite/graph.py"
+symbol = "clear_graph"
+find = "    for table in _TABLES:\n"
+replace = "    if not _TABLES:\n        from recall.atomic_write import atomic_publish_bytes\n\n        atomic_publish_bytes(\"graph.bin\", b\"\")\n    for table in _TABLES:\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "erasure-trace-rescue-matrix-kept"
 label = "a forget counts the rescue artifacts built with the memo and leaves them on disk"
 target = "recall/lite/atomic.py"
@@ -5939,6 +5975,21 @@ find = "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NU
 replace = "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS chunk_digests (digest TEXT PRIMARY KEY);\n"
 tests = [
     "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-update-mode-reads"
+label = "a mode that updates a file in place counts as a read"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_opens_to_write"
+find = ".isdisjoint(\"wax+\")"
+replace = ".isdisjoint(\"wax\")"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_call_that_writes_a_file_is_seen[open(p, 'r+')]",
+    "tests/test_erasure_leaves_no_trace.py::test_a_call_that_writes_a_file_is_seen[open(p, mode='r+b')]",
+    "tests/test_erasure_leaves_no_trace.py::test_a_call_that_writes_a_file_is_seen[p.open('rb+')]",
+    "tests/test_erasure_leaves_no_trace.py::test_a_call_that_writes_a_file_is_seen[p.open(mode='r+')]",
 ]
 recorded = "2026-12-27"
 

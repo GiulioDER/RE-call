@@ -10,8 +10,9 @@ the embedding cache, a trusted search that mints cards, a fact application).
 A scan sees only what those paths built, and a vector holds no readable text. So two more things are
 checked: with every memo forgotten, each table holds no row and each vector file no vector, unless
 `_KEEPS_ROWS` says why; and `test_every_store_the_write_path_can_create_is_covered` reads the source
-for every table and file the write path can create, and fails on one that is neither built here nor
-listed with its reason in `_NOT_BUILT_TABLES` or `_FILE_WRITERS`.
+for every table the write path can create and every module of it that writes a file by a call
+`_writes_a_file` knows, and fails on one that is neither built here nor listed with its reason in
+`_NOT_BUILT_TABLES` or `_FILE_WRITERS`.
 
 Why this shape: CCA's `race` and `data-integrity` classes hold 22 confirmed P1/P2 RE-call findings
 (2026-11-04) where forget left memo text behind (calibration evidence, freed pages, outbox replay,
@@ -39,6 +40,7 @@ from __future__ import annotations
 import ast
 import functools
 import importlib
+import itertools
 import json
 import re
 import sqlite3
@@ -121,9 +123,12 @@ _FILE_WRITERS = {
     "recall/atomic_artifact.py": "glob:atomic/store-*/lite-*/matrix.npy",
     "recall/compiled_graph/artifact.py": "glob:compiled/tenant-*/cg-*/vectors.npy",
     "recall/compiled_graph/service.py": "glob:compiled/tenant-*/compile-cache.sqlite",
+    "recall/compiled_graph/cache.py": "glob:compiled/tenant-*/compile-cache.sqlite",
     "recall/lite/writer_lock.py": "glob:memory.db.lanes/write.seq",
     "recall/state_dir.py": "a .gitignore",
     "recall/atomic_write.py": "the helper the other writers call",
+    "recall/atomic_view_store.py": "the lock file its erasures take turns on, which holds no bytes",
+    "recall/calibration_v2_bundle.py": "an export to a path the caller names, outside the store",
     "recall/application/memo_edit.py": "rewrites the memo file, which forget keeps",
     "recall/rewrite.py": "rewrites the memo file, which forget keeps",
     "recall/calibration.py": "thresholds and counts, never memo text",
@@ -167,16 +172,65 @@ def _table_rows(root: Path) -> dict[str, int]:
     return rows
 
 
+#: Calls counted as writing a file whatever their arguments, by the last part of the name.
+_WRITER_NAMES = {
+    "write_text", "write_bytes", "tofile", "NamedTemporaryFile", "TemporaryFile", "SpooledTemporaryFile",
+    "mkstemp", "mkdtemp", "TemporaryDirectory", "copy2", "copyfile", "copyfileobj", "copytree", "touch",
+}
+_WRITER_PREFIXES = ("atomic_write", "atomic_create", "atomic_publish")
+#: The same, by the full name, where the last part alone is an everyday word.
+_WRITER_CALLS = {"os.write", "shutil.copy", "shutil.move"}
+#: Every spelling of a mode `open` accepts: one of r, w, a and x, with b or t, and +, in any order.
+_MODES = {
+    "".join(letters)
+    for parts in itertools.product("rwax", ("", "b", "t"), ("", "+"))
+    for letters in itertools.permutations("".join(parts))
+}
+#: The `os.open` flags that leave the file as it is.
+_READ_FLAGS = {
+    f"os.O_{flag}"
+    for flag in ("RDONLY", "BINARY", "NOINHERIT", "NOFOLLOW", "CLOEXEC", "DIRECTORY", "NONBLOCK", "NOCTTY")
+}
+
+
+def _argument(call: ast.Call, position: int, keyword: str) -> ast.expr | None:
+    named = [k.value for k in call.keywords if k.arg == keyword]
+    return next(iter([*named, *call.args[position : position + 1]]), None)
+
+
+def _opens_to_write(call: ast.Call, called: str) -> bool:
+    """Whether an `open` or `fdopen` call has a mode that writes, or one the source does not spell out."""
+    mode = _argument(call, 1, "mode")
+    if called in {"open", "io.open", "fdopen", "os.fdopen"} or any(k.arg == "mode" for k in call.keywords):
+        if not isinstance(mode, ast.Constant):
+            return mode is not None
+        spelled = [mode.value]
+    else:
+        # A method takes the mode first (`path.open("a")`) or after a name (`archive.open("a", "r")`).
+        spelled = [a.value for a in call.args[:2] if isinstance(a, ast.Constant)]
+    modes = [value for value in spelled if value in _MODES]
+    return bool(modes) and not set(modes[-1]).isdisjoint("wax+")
+
+
 def _writes_a_file(call: ast.Call) -> bool:
+    """Whether the call counts as writing a file, by the names above and its mode or flags.
+
+    `os.replace`, `os.rename` and `os.link` are left out because they move a file whose writing is seen,
+    and `sqlite3.connect` because its tables are read from their CREATE TABLE.
+    """
     called = ast.unparse(call.func)
     name = called.rsplit(".", 1)[-1]
-    if name in {"write_text", "write_bytes"} or name.startswith(("atomic_write", "atomic_create")):
+    if name in _WRITER_NAMES or called in _WRITER_CALLS or name.startswith(_WRITER_PREFIXES):
         return True
-    if called in {"np.save", "np.savez", "np.savez_compressed"}:
+    if called.startswith(("np.save", "numpy.save")):
         return True
-    arguments = [*call.args, *(keyword.value for keyword in call.keywords if keyword.arg == "mode")]
-    modes = [a.value for a in arguments if isinstance(a, ast.Constant) and isinstance(a.value, str)]
-    return name in {"open", "fdopen"} and any(re.fullmatch(r"[wax]b?[+]?|rb?[+]b?", mode) for mode in modes)
+    if called == "os.open":
+        flags = _argument(call, 1, "flags")
+        return flags is None or not set(ast.unparse(flags).split(" | ")) <= _READ_FLAGS
+    if name in {"memmap", "open_memmap"}:
+        mode = _argument(call, 2 if name == "memmap" else 1, "mode")
+        return not (isinstance(mode, ast.Constant) and mode.value in {"r", "c", "readonly", "copyonwrite"})
+    return name in {"open", "fdopen"} and _opens_to_write(call, called)
 
 
 @functools.cache
@@ -306,7 +360,9 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
 
     Failure mode: three stores were added after the scan above was written, and it passed over each
     one because nothing told it that they existed. red_proofs.toml#erasure-trace-table-unlisted,
-    red_proofs.toml#erasure-trace-file-writer-unlisted
+    red_proofs.toml#erasure-trace-file-writer-unlisted,
+    red_proofs.toml#erasure-trace-append-writer-unlisted,
+    red_proofs.toml#erasure-trace-publish-writer-unlisted
     """
     _, store_path, _ = _derive_everything(tmp_path, monkeypatch)
     rows = _table_rows(store_path.parent)
@@ -320,6 +376,79 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
     globs = {rel: how.removeprefix("glob:") for rel, how in _FILE_WRITERS.items() if how.startswith("glob:")}
     absent = [rel for rel, pattern in globs.items() if not list(store_path.parent.glob(pattern))]
     assert absent == [], "listed as built, but _derive_everything wrote no such file"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "open(p, 'r+')", "open(p, 'rb+')", "open(p, 'r+b')", "open(p, 'r+t')",
+        "open(p, 'w')", "open(p, 'wb')", "open(p, 'wt')", "open(p, 'w+')", "open(p, 'w+b')", "open(p, 'wb+')",
+        "open(p, 'a')", "open(p, 'ab')", "open(p, 'at')", "open(p, 'a+')", "open(p, 'a+b')", "open(p, 'ab+')",
+        "open(p, 'x')", "open(p, 'xb')", "open(p, 'xt')", "open(p, 'x+')", "open(p, 'x+b')", "open(p, 'bw')",
+        "open(p, mode='r+')", "open(p, mode='rb+')", "open(p, mode='r+b')",
+        "open(p, mode='w')", "open(p, mode='wb')", "open(p, mode='wt')", "open(p, mode='w+b')",
+        "open(p, mode='a')", "open(p, mode='at')", "open(p, mode='a+b')",
+        "open(p, mode='x')", "open(p, mode='x+b')",
+        "open('r', 'a+b')", "open(p, 'a+b', opener=o)",
+        "p.open('r+')", "p.open('rb+')", "p.open('r+b')", "p.open('w')", "p.open('wb')", "p.open('wt')",
+        "p.open('w+b')", "p.open('a')", "p.open('at')", "p.open('a+b')", "p.open('x')", "p.open('x+b')",
+        "p.open('w', -1)", "p.open('w', encoding='utf-8')",
+        "p.open(mode='r+')", "p.open(mode='rb+')", "p.open(mode='r+b')", "p.open(mode='w')",
+        "p.open(mode='wb')", "p.open(mode='wt')", "p.open(mode='w+b')", "p.open(mode='a')",
+        "p.open(mode='at')", "p.open(mode='a+b')", "p.open(mode='x')", "p.open(mode='x+b')",
+        "gzip.open(p, 'wt')", "archive.open('r', 'w')", "io.open(p, 'a+b')",
+        "os.fdopen(fd, 'wb')", "os.fdopen(fd, 'w+b')", "fdopen(fd, 'a+b')", "os.fdopen(fd, mode='wt')",
+        "open(p, m)", "open(p, 'rb' if r else 'wb')", "io.open(p, m)", "os.fdopen(fd, m)",
+        "open(p, mode=m)", "p.open(mode=m)",
+        "os.open(p, os.O_WRONLY)", "os.open(p, os.O_RDWR)", "os.open(p, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)",
+        "os.open(p, os.O_RDONLY | os.O_CREAT)", "os.open(p, os.O_RDONLY | os.O_TRUNC)",
+        "os.open(p, os.O_RDONLY | flags)", "os.open(p, flags)", "os.open(p, flags=os.O_WRONLY)",
+        "os.write(fd, data)",
+        "p.write_text(t)", "p.write_bytes(b)",
+        "atomic_write_bytes(p, b)", "atomic_write.atomic_write_text(p, t)", "atomic_create_bytes(p, b)",
+        "atomic_publish_bytes(p, b)", "atomic_write.atomic_publish_bytes(p, b)",
+        "tempfile.NamedTemporaryFile()", "NamedTemporaryFile(delete=False)", "tempfile.TemporaryFile()",
+        "TemporaryFile()", "tempfile.SpooledTemporaryFile()", "SpooledTemporaryFile()", "tempfile.mkstemp()",
+        "mkstemp()", "tempfile.mkdtemp()", "mkdtemp()", "tempfile.TemporaryDirectory()", "TemporaryDirectory()",
+        "shutil.copy(a, b)", "shutil.copy2(a, b)", "shutil.copyfile(a, b)", "shutil.copyfileobj(a, b)",
+        "shutil.copytree(a, b)", "shutil.move(a, b)",
+        "copy2(a, b)", "copyfile(a, b)", "copyfileobj(a, b)", "copytree(a, b)", "p.touch()",
+        "vectors.tofile(p)", "np.save(p, v)", "np.savez(p, v)", "np.savez_compressed(p, v)", "np.savetxt(p, v)",
+        "numpy.save(p, v)",
+        "np.memmap(p)", "np.memmap(p, 'f4', 'w+')", "np.memmap(p, mode='r+')", "np.memmap(p, mode=m)",
+        "np.lib.format.open_memmap(p)", "open_memmap(p, 'w+')", "open_memmap(p, mode='w+')",
+    ],
+)
+def test_a_call_that_writes_a_file_is_seen(source: str) -> None:
+    """red_proofs.toml#erasure-trace-update-mode-reads"""
+    assert _writes_a_file(ast.parse(source, mode="eval").body)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "open(p)", "open(p, 'r')", "open(p, 'rb')", "open(p, 'rt')", "open(p, mode='r')", "open(p, mode='rb')",
+        "open(p, encoding='utf-8')", "p.open()", "p.open('r')", "p.open('rb')", "p.open(mode='rb')",
+        "io.open(p)", "os.fdopen(fd)", "os.fdopen(fd, 'rb')",
+        "open('wax', 'r')", "open('w')", "open('a', 'r')", "open('a', mode='r')", "archive.open('a', 'r')",
+        "archive.open('a', mode='r')", "archive.open('wax')",
+        "_OPENER.open(req, timeout=t)", "Image.open(BytesIO(data))", "pdfplumber.open(x)", "source.open(probe)",
+        "archive.open(name, m)",
+        "os.open(p, os.O_RDONLY)", "os.open(p, os.O_RDONLY | os.O_NOFOLLOW)", "os.open(p, flags=os.O_RDONLY)",
+        "os.open(p, os.O_NOFOLLOW | os.O_RDONLY | os.O_CLOEXEC)", "os.open(p, os.O_RDONLY | os.O_BINARY)",
+        "os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NONBLOCK | os.O_NOCTTY)",
+        "shutil.copymode(a, b)", "shutil.copystat(a, b)", "values.copy()", "copy.copy(a)", "cursor.move(a, b)",
+        "np.load(p)", "np.memmap(p, mode='r')", "np.memmap(p, 'f4', 'r')", "np.memmap(p, mode='c')",
+        "np.memmap(p, mode='readonly')", "np.memmap(p, mode='copyonwrite')",
+        "open_memmap(p, 'r')", "open_memmap(p, mode='c')",
+        "text.replace('a', 'w')", "stream.write(data)", "p.read_text()",
+        "atomic_rescue_mode(e)", "os.replace(a, b)", "os.rename(a, b)", "os.link(a, b)", "sqlite3.connect(p)",
+    ],
+)
+def test_a_call_that_writes_no_file_is_not_reported(source: str) -> None:
+    """Moves and `sqlite3.connect` are here for the reason `_writes_a_file` gives.
+    red_proofs.toml#erasure-trace-path-read-as-mode"""
+    assert not _writes_a_file(ast.parse(source, mode="eval").body)
 
 
 def test_the_store_lists_name_only_what_exists() -> None:
