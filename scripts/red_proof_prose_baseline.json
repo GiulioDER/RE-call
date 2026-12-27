@@ -36,6 +36,7 @@
  "tests/test_atomic_rescue_view_gate.py": 1,
  "tests/test_atomic_rescue_when_missing.py": 4,
  "tests/test_atomic_view_batching.py": 2,
+ "tests/test_atomic_write_windows_access.py": 1,
  "tests/test_atomizer.py": 1,
  "tests/test_auditor_brief_hook.py": 33,
  "tests/test_authorized_graph_cache.py": 1,

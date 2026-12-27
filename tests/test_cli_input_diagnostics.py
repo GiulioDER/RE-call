@@ -118,12 +118,13 @@ def test_failed_calibration_export_preserves_previous_bundle(
     from contextlib import contextmanager
     from types import SimpleNamespace
 
+    from recall import atomic_write
     from recall.calibration_v2_bundle import write_calibration_bundle
 
     target = tmp_path / "bundle.json"
     previous = b'{"value":"previous"}\n'
     target.write_bytes(previous)
-    real_open = Path.open
+    real_open = open
 
     @contextmanager
     def interrupted_write(path: Path, *args: Any, **kwargs: Any):
@@ -140,6 +141,7 @@ def test_failed_calibration_export_preserves_previous_bundle(
         return real_open(path, mode, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", open_path)
+    monkeypatch.setattr(atomic_write, "open", open_path, raising=False)
     with pytest.raises(OSError, match="simulated disk full"):
         write_calibration_bundle({"value": "updated"}, target)
     assert target.read_bytes() == previous
