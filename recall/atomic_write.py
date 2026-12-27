@@ -4,12 +4,13 @@ Two modules in this package now edit a memo in place — `recall/fix.py`, which 
 `supersedes:` edge a memo already states in prose, and `recall/rewrite.py`, which writes back a
 reviewed promotion. Both are writing over a document nobody else has a copy of.
 
-Every step below is load-bearing: `mkstemp` in the target's
+Every step below is load-bearing: a stage (from `mkstemp`, except on Windows) in the target's
 own directory so the swap is a same-filesystem rename, `fsync` so the staged bytes are on the
-platter before the rename claims they are, ownership preservation and `copymode` so the swap
-retains the user's metadata, and `os.replace` so the target is either the old file or the new
-one and never a truncation in between. A second copy of that sequence is how one of them ends up
-without the `copymode` — so there is one copy, here, and the callers import it.
+platter before the rename claims they are, ownership preservation and `copymode` (on Windows, the
+access list instead) so the swap retains the user's metadata, and `os.replace` so the target is
+either the old file or the new one and never a truncation in between. A second copy of that
+sequence is how one of them ends up without the `copymode` — so there is one copy,
+here, and the callers import it.
 
 **Bytes only, deliberately.** There was an `atomic_write_text` here and it is gone. Text mode
 applies the platform's newline translation, so an identical `str` becomes a different file on
@@ -46,8 +47,10 @@ def atomic_write_bytes(
     write is refused if one of them cannot be kept. It is also refused if the file's owner, group
     or mode differs after they have been copied. With ``private=True``, retain the staging
     file's owner and permissions for credentials. On Windows an existing file keeps its access list
-    either way. With ``require_directory_sync=True``, a parent-directory sync error after
-    replacement propagates to the caller.
+    either way; the write is refused, and the file left as it was, if that list cannot be kept,
+    does not allow the replacement, or differs when read again after the content is written. With
+    ``require_directory_sync=True``, a parent-directory sync error after replacement propagates to
+    the caller.
 
     `Path.write_bytes` opens the target with mode ``'wb'``, which truncates it to zero bytes at
     open — before a single byte of new content is written. A crash / disk-full / I/O error in that
@@ -65,7 +68,7 @@ def atomic_write_bytes(
     # leaves a regular file shadowing the memo, which then silently diverges from the file the
     # user is actually editing. Vaults that link notes in from another tree are common enough.
     path = Path(os.path.realpath(path))
-    with _staged_bytes(path, data, replacing=True) as tmp_name:
+    with _staged_bytes(path, data, replacing=True) as (tmp_name, access_list):
         try:
             existing = path.stat()
         except FileNotFoundError:
@@ -83,9 +86,11 @@ def atomic_write_bytes(
                 # a user attribute needs.
                 os.chmod(tmp_name, 0o600)
                 _copy_output_xattrs(path, tmp_name)
-            # The temp file is created 0600 by mkstemp; carry the original's permission bits over
-            # so the atomic swap does not silently tighten the user's memo.
-            shutil.copymode(path, tmp_name)
+            if sys.platform != "win32":
+                # Off Windows, mkstemp creates the temp file 0600; carry the original's permission
+                # bits over so the atomic swap does not silently tighten the user's memo. Windows
+                # has only a read only bit, and refuses to replace a file that has it.
+                shutil.copymode(path, tmp_name)
             # The ACL and the mode are read separately, so a change between the readings could mix
             # two versions. A change that is undone before this reading is not seen.
             now = path.stat()
@@ -94,13 +99,14 @@ def atomic_write_bytes(
                 raise OSError(
                     f"{path} changed owner or permissions while it was being replaced; try again"
                 )
+        _require_same_access_list(path, tmp_name, access_list)
         os.replace(tmp_name, path)  # atomic on POSIX and on Windows for a same-directory target
     _flush_directory(path.parent, required=require_directory_sync)
 
 
 def atomic_create_bytes(path: Path, data: bytes) -> None:
     """Publish complete bytes at an unoccupied path without resolving or replacing the leaf."""
-    with _staged_bytes(path, data) as staged:
+    with _staged_bytes(path, data) as (staged, _):
         if os.name == "nt":
             os.rename(staged, path)
         else:
@@ -114,9 +120,12 @@ def atomic_publish_bytes(path: Path, data: bytes) -> None:
     Follow symlinks to the output, and require write access to an existing target.
     Hard-linked outputs cannot be replaced without splitting their aliases. Publishers
     coordinate through a stable sibling lock from metadata lookup through replacement.
+    On Windows an existing output keeps its access list; the write is refused, and the file left
+    as it was, if that list cannot be kept, does not allow the replacement, or differs when read
+    again after the content is written.
     """
     target = path.resolve()
-    # mkstemp would give a newly published file mode 0600 instead of applying the
+    # Off Windows, mkstemp would give a newly published file mode 0600 instead of applying the
     # caller's umask to 0666. The private sibling directory inherits the group
     # policy of the destination directory and keeps the normal-mode stage private.
     with _manifest_output_lock(target), tempfile.TemporaryDirectory(
@@ -128,11 +137,12 @@ def atomic_publish_bytes(path: Path, data: bytes) -> None:
         else:
             stage = staged.open("wb")
         with stage as handle:
-            _keep_access_list(target, staged)
+            access_list = _keep_access_list(target, staged)
             handle.write(data)
             handle.flush()
             _preserve_output_metadata(target, staged, handle.fileno())
             os.fsync(handle.fileno())
+        _require_same_access_list(target, staged, access_list)
         os.replace(staged, target)
     _flush_directory(target.parent)
 
@@ -221,38 +231,59 @@ def _copy_output_xattrs(source: Path | int, staged: str | int) -> None:
             os.setxattr(staged, name, value)
 
 
-def _keep_access_list(target: Path, staged: str | Path) -> None:
-    """Give an empty stage the Windows access list of the file it will replace."""
+def _access_list(path: str | Path) -> bytes | None:
+    """The file's Windows access list, or None if there is no file or no list to read."""
     if sys.platform != "win32":
-        return
+        return None
+    from ctypes import wintypes
+
     api = ctypes.WinDLL("advapi32", use_last_error=True)
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.GetFileSecurityW.argtypes = (
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPDWORD,
+    )
+    api.GetFileSecurityW.restype = wintypes.BOOL
     dacl_information = 4
+    # A self-relative descriptor holding one ACL: a 20 byte header and at most 65,535 bytes.
+    descriptor, used = ctypes.create_string_buffer(20 + 0xFFFF), ctypes.c_ulong()
+    if api.GetFileSecurityW(
+        str(path), dacl_information, descriptor, len(descriptor), ctypes.byref(used)
+    ):
+        return descriptor.raw[: used.value]
+    code = ctypes.get_last_error()
+    # The file is missing, or its file system keeps no access lists (WSL's share answers 1).
+    if code in (1, 2, 50):
+        return None
+    raise ctypes.WinError(code, f"cannot read the access list of {path}")
 
-    def read(path: str | Path) -> bytes | None:
-        # A self-relative descriptor holding one ACL: a 20 byte header and at most 65,535 bytes.
-        descriptor, used = ctypes.create_string_buffer(20 + 0xFFFF), ctypes.c_ulong()
-        if api.GetFileSecurityW(
-            str(path), dacl_information, descriptor, len(descriptor), ctypes.byref(used)
-        ):
-            return descriptor.raw[: used.value]
-        code = ctypes.get_last_error()
-        # The target is new, or its file system keeps no access lists (WSL's share answers 1).
-        if code in (1, 2, 50):
-            return None
-        raise ctypes.WinError(code, f"cannot read the access list of {target}")
 
-    access_list = read(target)
+def _keep_access_list(target: Path, staged: str | Path) -> bytes | None:
+    """Give an empty stage the Windows access list of the file it will replace, and return it."""
+    if sys.platform != "win32":
+        return None
+    from ctypes import wintypes
+
+    api = ctypes.WinDLL("advapi32", use_last_error=True)
+    api.SetFileSecurityW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.LPVOID)
+    api.SetFileSecurityW.restype = wintypes.BOOL
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = (
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    )
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+    dacl_information = 4
+    access_list = _access_list(target)
     # Setting a list needs a right that a shared folder can withhold, so set only a different one.
-    if access_list is None or access_list == read(staged):
-        return
+    if access_list is None or access_list == _access_list(staged):
+        return access_list
     # A list that withholds deletion also stops the replacement, and on the stage the cleanup.
-    kernel.CreateFileW.restype = ctypes.c_void_p
     delete, share_all, open_existing = 0x00010000, 7, 3
     handle = kernel.CreateFileW(str(target), delete, share_all, None, open_existing, 0, None)
-    if handle == ctypes.c_void_p(-1).value:
+    if handle == wintypes.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error(), f"{target} cannot be replaced")
-    kernel.CloseHandle(ctypes.c_void_p(handle))
+    kernel.CloseHandle(handle)
     descriptor = bytearray(access_list)
     control = int.from_bytes(descriptor[2:4], "little")
     if control & 0x0400:
@@ -260,6 +291,23 @@ def _keep_access_list(target: Path, staged: str | Path) -> None:
         descriptor[2:4] = (control | 0x0100).to_bytes(2, "little")
     if not api.SetFileSecurityW(str(staged), dacl_information, bytes(descriptor)):
         raise ctypes.WinError(ctypes.get_last_error(), f"cannot keep the access list of {target}")
+    return access_list
+
+
+def _require_same_access_list(path: Path, staged: str | Path, before: bytes | None) -> None:
+    """Refuse to replace `path` if its Windows access list is not the one read before the write.
+
+    A file that appeared since then, when there was none to read, must have the stage's list.
+    """
+    now = _access_list(path)
+    if now is None:
+        return
+    if before is None:
+        before = _access_list(staged)
+    if now != before:
+        raise OSError(
+            f"{path} appeared or changed permissions while it was being written; try again"
+        )
 
 
 def _open_unshared(path: str, flags: int = 0) -> int:
@@ -303,7 +351,9 @@ def _new_stage(*, dir: Path, prefix: str, suffix: str) -> tuple[int, str]:
 
 
 @contextmanager
-def _staged_bytes(path: Path, data: bytes, *, replacing: bool = False) -> Iterator[str]:
+def _staged_bytes(
+    path: Path, data: bytes, *, replacing: bool = False
+) -> Iterator[tuple[str, bytes | None]]:
     prefix = ".1" if path.name.startswith(".0") else ".0"
     tmp_fd, tmp_name = _new_stage(dir=path.parent, prefix=prefix, suffix=".tmp")
     try:
@@ -317,12 +367,11 @@ def _staged_bytes(path: Path, data: bytes, *, replacing: bool = False) -> Iterat
             os.close(tmp_fd)
             raise
         with handle as fh:
-            if replacing:
-                _keep_access_list(path, tmp_name)
+            access_list = _keep_access_list(path, tmp_name) if replacing else None
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        yield tmp_name
+        yield tmp_name, access_list
     finally:
         try:
             os.unlink(tmp_name)

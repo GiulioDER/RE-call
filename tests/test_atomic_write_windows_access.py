@@ -1,16 +1,20 @@
 """Replacing a file on Windows keeps the access list its owner put on it.
 
-Red proof (2026-12-25), in prose because the ledger is replayed on Linux, where these tests skip.
-Before `_keep_access_list` existed, the restricted file, added entry and `denied` cases failed in
-their own assertions, for all three writers. Each other case failed with one part of it broken: the
-stage cases with the call moved below the write, `wsl` and `unsupported` with only code 2 accepted,
-the list that cannot be set with that result ignored, the folder's list with the comparison
-removed, the file the user may not delete with that check removed (`write` and `private`; a
-`publish` stage never stayed), and the occupied path with `replacing` true by default. The unshared
-stage cases fail with `mkstemp` and a plain `open` creating the stage, the error case with the path
-left out of the error, the missing descriptor with its cleanup removed, and the folder name with a
-NUL with the check for one removed. The anonymous user reads b"new" with `mkstemp` creating the
-stage; the owner's request is its control and passes either way.
+Red proof (2026-12-25 and 2026-12-27), in prose because the ledger is replayed on Linux, where these
+tests skip. Before `_keep_access_list` existed, the restricted file, added entry and `denied` cases
+failed in their own assertions, for all three writers. Each other case failed with one part of it
+broken: the stage cases with the call moved below the write, `wsl` and `unsupported` with only code
+2 accepted, the list that cannot be set with that result ignored, the folder's list with the
+comparison removed, the file the user may not delete with that check removed (`write` and `private`;
+a `publish` stage never stayed), and the occupied path with `replacing` true by default. The
+unshared stage cases fail with `mkstemp` and a plain `open` creating the stage, the error case with
+the path left out of the error, the unreadable stage with the memo named in its error, the missing
+descriptor with its cleanup removed, the tightened list before the second reading was added, the
+restricted file that appears with a missing first list accepted, the one with the folder's list with
+a missing first list counted as a change, the deleted memo with a missing list counted as a change,
+the folder name with a NUL with the check for one removed, and the lists that withhold writing
+attributes and the read only memo with `copymode` called on Windows. The anonymous user reads b"new"
+with `mkstemp` creating the stage; the owner's request is its control and passes either way.
 """
 
 from __future__ import annotations
@@ -312,6 +316,22 @@ def test_only_a_file_system_without_access_lists_may_skip_the_copy(
     assert _left_behind(memo) == []
 
 
+def test_a_stage_whose_list_cannot_be_read_is_the_file_the_error_names(memo: Path) -> None:
+    """The stage inherits an OWNER RIGHTS entry that lets its owner write and delete it only."""
+    _restrict_to_me(memo)
+    _icacls(
+        memo.parent, "/inheritance:r", "/grant:r", f"{_me()}:F", "*S-1-3-4:(OI)(CI)(IO)(W,D)"
+    )
+    _icacls(memo.parent, "/remove", _GUESTS)
+
+    with pytest.raises(PermissionError, match="cannot read the access list of") as refused:
+        atomic_write_bytes(memo, b"after")
+
+    assert str(refused.value).endswith(".tmp"), "the error named the memo, whose list is readable"
+    assert memo.read_bytes() == b"before"
+    assert _left_behind(memo) == []
+
+
 @pytest.mark.parametrize("write", _WRITERS)
 def test_a_list_that_cannot_be_set_refuses_the_write(
     memo: Path, monkeypatch: pytest.MonkeyPatch, write: Callable[[Path, bytes], None]
@@ -335,6 +355,85 @@ def test_a_file_with_the_folders_list_needs_no_right_to_change_it(
     assert memo.read_bytes() == b"after"
 
 
+def _during_the_write(monkeypatch: pytest.MonkeyPatch, change: Callable[[], None]) -> None:
+    """Run `change` after the content is in the stage and before the stage replaces the memo."""
+    sync = os.fsync
+
+    def change_then_sync(descriptor: int) -> None:
+        change()
+        sync(descriptor)
+
+    monkeypatch.setattr(os, "fsync", change_then_sync)
+
+
+@pytest.mark.parametrize("write", _WRITERS)
+def test_a_list_tightened_during_the_write_refuses_it(
+    memo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    write: Callable[[Path, bytes], None],
+) -> None:
+    before, tightened = _access(memo, tmp_path), []
+
+    def tighten() -> None:
+        _restrict_to_me(memo)
+        tightened.append(_access(memo, tmp_path))
+
+    _during_the_write(monkeypatch, tighten)
+    with pytest.raises(OSError, match="appeared or changed permissions"):
+        write(memo, b"after")
+
+    assert tightened != [before], "the list was not tightened"
+    assert [_access(memo, tmp_path)] == tightened
+    assert memo.read_bytes() == b"before"
+    assert _left_behind(memo) == []
+
+
+@pytest.mark.parametrize("write", _WRITERS)
+def test_a_file_deleted_during_the_write_is_still_written(
+    memo: Path, monkeypatch: pytest.MonkeyPatch, write: Callable[[Path, bytes], None]
+) -> None:
+    _during_the_write(monkeypatch, memo.unlink)
+
+    assert not _refused(write, memo), "a deleted memo was taken for one whose list changed"
+    assert memo.read_bytes() == b"after"
+    assert _left_behind(memo) == []
+
+
+@pytest.mark.parametrize("write", _WRITERS)
+def test_a_restricted_file_that_appears_during_the_write_refuses_it(
+    memo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    write: Callable[[Path, bytes], None],
+) -> None:
+    memo.unlink()
+    restricted = []
+
+    def appear() -> None:
+        memo.write_bytes(b"theirs")
+        _restrict_to_me(memo)
+        restricted.append(_access(memo, tmp_path))
+
+    _during_the_write(monkeypatch, appear)
+
+    with pytest.raises(OSError, match="appeared or changed permissions"):
+        write(memo, b"after")
+
+    assert memo.read_bytes() == b"theirs"
+    assert [_access(memo, tmp_path)] == restricted
+    assert _left_behind(memo) == []
+
+
+@pytest.mark.parametrize("write", _WRITERS[:2])
+def test_a_file_that_appears_with_the_folders_list_is_written(
+    memo: Path, monkeypatch: pytest.MonkeyPatch, write: Callable[[Path, bytes], None]
+) -> None:
+    """Two first writes of one new file must not refuse each other."""
+    memo.unlink()
+    _during_the_write(monkeypatch, lambda: memo.write_bytes(b"theirs"))
+
+    assert not _refused(write, memo), "the file has the list the stage already had"
+    assert memo.read_bytes() == b"after"
+    assert _left_behind(memo) == []
+
+
 @pytest.mark.parametrize("write", _WRITERS)
 def test_a_file_the_user_may_not_delete_leaves_no_stage(
     memo: Path, write: Callable[[Path, bytes], None]
@@ -346,6 +445,28 @@ def test_a_file_the_user_may_not_delete_leaves_no_stage(
         assert _left_behind(memo) == [], "the refused write left a copy of the new content"
     finally:
         _icacls(memo.parent, "/grant:r", f"{_me()}:(OI)(CI)F")
+
+
+@pytest.mark.parametrize("rights", ["(RX)", "(R,D)", "(R,WD,AD,D)"])
+def test_a_list_that_withholds_writing_attributes_is_kept(
+    memo: Path, tmp_path: Path, rights: str
+) -> None:
+    _icacls(memo, "/inheritance:r", "/grant:r", f"{_me()}:{rights}")
+    before = _access(memo, tmp_path)
+
+    assert not _refused(atomic_write_bytes, memo), "the folder's owner may replace this memo"
+    assert memo.read_bytes() == b"after"
+    assert _access(memo, tmp_path) == before
+    assert _left_behind(memo) == []
+
+
+def test_a_read_only_memo_is_refused_and_leaves_no_stage(memo: Path) -> None:
+    memo.chmod(0o444)
+
+    assert _refused(atomic_write_bytes, memo)
+    assert memo.read_bytes() == b"before"
+    assert not os.access(memo, os.W_OK), "the memo lost its read only attribute"
+    assert _left_behind(memo) == [], "the refused write left a copy of the new content"
 
 
 def test_creating_an_occupied_path_does_not_take_its_list(memo: Path) -> None:
