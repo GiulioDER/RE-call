@@ -965,6 +965,16 @@ expect = "did-not-raise"
 recorded = "2026-12-13"
 
 [[proof]]
+id = "atomic-write-refuses-metadata-change"
+label = "a replacement can join one version of a file's ACL to another version's mode"
+target = "recall/atomic_write.py"
+symbol = "atomic_write_bytes"
+find = "            if (now.st_mode, now.st_uid, now.st_gid) != before:"
+replace = "            if False:"
+tests = ["tests/test_atomic_write_attributes.py::test_a_replacement_keeps_one_version_of_the_files_owner_permissions_and_acl"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "atomic-write-sets-the-acl-before-the-mode"
 label = "the new content is open to the owning group until its ACL is set"
 target = "recall/atomic_write.py"
