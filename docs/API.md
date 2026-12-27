@@ -828,13 +828,20 @@ fit fewer passages.
 | `recall_search`, full and compact answers | `dates` on a hit that has them |
 | `recall_evidence`, and the prompt built from it | `dates` on an item that has them |
 | `recall_related` | `dates` on an item that has them |
-| `recall search` | a `dates:` line under a hit that has them; `--evidence` prints the field |
-| LangChain and LlamaIndex adapters | `recall_dates` in the metadata; LlamaIndex leaves it out of the text it embeds |
+| `recall search`, `recall demo`, `recall quickstart` and `recall code` | a `dates:` line under a hit that has them; `recall search --evidence` also prints the field |
+| LangChain and LlamaIndex adapters | `recall_dates` in the metadata of a hit that has them; LlamaIndex leaves it out of the text it embeds. `evidence()` and `evidence_prompt()` give `dates` on an item that has them, unless the caller passes its own `policy`, which then decides |
 | `EvidencePolicy(relative_dates=True)` | `dates` on the items of `build_evidence_bundle` |
 
-Historical candidates, facts and the hooks do not show them. A reader that cannot take a separate
-field can use `recall.relative_dates.with_brackets(text, said)`, which returns a copy such as
-`yesterday [= 2023-05-09]`, or `two weeks ago [≈ 2023-04-26]` for an approximate date.
+Some surfaces show what memory holds without these dates, even with the switch on: for example
+facts, audit records, reasoning answers (`recall_reasoning_query` and `recall reasoning query`),
+`recall_sql_plan`, `recall_task_decisions`, the hooks and the dashboard.
+
+The Hermes and OpenCode plugins do not pass the switch to the server they start, so they show no
+dates.
+
+A reader that cannot take a separate field can use `recall.relative_dates.with_brackets(text, said)`,
+which returns a copy such as `yesterday [= 2023-05-09]`, or `two weeks ago [≈ 2023-04-26]` for an
+approximate date.
 
 ### What is dated
 
