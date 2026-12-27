@@ -928,10 +928,10 @@ id = "atomic-write-keeps-linux-attributes"
 label = "replacing a file drops its Linux ACL and extended attributes"
 target = "recall/atomic_write.py"
 symbol = "atomic_write_bytes"
-find = "            if sys.platform == \"linux\":\n                # Before copymode"
-replace = "            if False:\n                # Before copymode"
+find = "_copy_output_xattrs(path, tmp_name)"
+replace = "pass"
 tests = ["tests/test_atomic_write_attributes.py::test_a_replacement_keeps_the_files_attributes[user-attribute]", "tests/test_atomic_write_attributes.py::test_a_replacement_keeps_the_files_attributes[access-acl]", "tests/test_atomic_write_attributes.py::test_a_replacement_does_not_take_the_folders_acl", "tests/test_atomic_write_attributes.py::test_an_attribute_that_cannot_be_kept_leaves_the_file_as_it_was"]
-recorded = "2026-12-25"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "atomic-write-keeps-short-staging-paths"
@@ -952,6 +952,16 @@ find = "    prefix = \".1\" if path.name.startswith(\".0\") else \".0\""
 replace = "    prefix = \".\""
 tests = ["tests/test_fix.py::test_atomic_write_stages_away_from_a_missing_hidden_output"]
 recorded = "2026-12-13"
+
+[[proof]]
+id = "atomic-write-lets-the-owner-write-the-stage"
+label = "a folder ACL that denies the owner writing refuses an edit of a file with a user attribute"
+target = "recall/atomic_write.py"
+symbol = "atomic_write_bytes"
+find = "os.chmod(tmp_name, 0o600)"
+replace = "pass"
+tests = ["tests/test_atomic_write_attributes.py::test_a_folder_acl_that_denies_the_owner_writing_does_not_refuse_the_edit"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "atomic-write-preserves-hard-link-aliases"

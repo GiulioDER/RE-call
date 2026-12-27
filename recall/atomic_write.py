@@ -76,6 +76,9 @@ def atomic_write_bytes(
             if sys.platform == "linux":
                 # Before copymode: the group bits of a file with an ACL are the ACL's mask, so
                 # setting them first would open the new content to a group the ACL refuses.
+                # The folder's ACL or the umask can deny the owner the write access that setting
+                # a user attribute needs.
+                os.chmod(tmp_name, 0o600)
                 _copy_output_xattrs(path, tmp_name)
             # The temp file is created 0600 by mkstemp; carry the original's permission bits over
             # so the atomic swap does not silently tighten the user's memo.
