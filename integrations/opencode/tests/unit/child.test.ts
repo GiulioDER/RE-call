@@ -17,13 +17,14 @@ const RECALL_KEYS = [
   "RECALL_INDEX_ROOT", "RECALL_MCP_TOOLS", "RECALL_SERVING_DSN", "RECALL_TENANT", "RECALL_TRANSPORT",
   "RECALL_TRUST_MODE",
 ];
-/** recall-hermes e60b0f9 `re_call_hermes/config.py` `PASSTHROUGH_ENV` (unchanged since 8134e23), copied here
- * rather than imported, so a variable added to or dropped from the plugin's list fails this test. */
+/** The same names as `PASSTHROUGH_ENV` in `integrations/hermes/re_call_hermes/config.py`, copied here
+ * rather than imported, because an imported list would follow any change to the plugin's. */
 const HERMES_PASSTHROUGH = [
   "PATH", "SYSTEMROOT", "SystemRoot", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR",
   "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "LANG", "LC_ALL",
   "HF_HOME", "HF_HUB_OFFLINE", "FASTEMBED_CACHE_PATH",
   "RECALL_MODEL_CACHE", "RECALL_MODEL_SHA256", "RECALL_EMBED_PROFILE", "RECALL_SOURCE_POLICY_FILE",
+  "RECALL_UPCOMING_EVIDENCE",
   "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
   "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
 ];
@@ -125,6 +126,14 @@ describe("the child process", () => {
     const policy = join(tempDir(), "source policy.toml");
     const env = childEnv(loadConfig({}, tempDir()), { RECALL_SOURCE_POLICY_FILE: policy });
     expect(env.RECALL_SOURCE_POLICY_FILE).toBe(policy);
+  });
+
+  /** Invariant: RECALL_UPCOMING_EVIDENCE set for OpenCode is set for the server the plugin starts.
+   *
+   * Red proof: `bun run mutations CHILD-ENV-UPCOMING`. */
+  test("the upcoming switch reaches the child", () => {
+    const env = childEnv(loadConfig({}, tempDir()), { RECALL_UPCOMING_EVIDENCE: "on" });
+    expect(env.RECALL_UPCOMING_EVIDENCE).toBe("on");
   });
 
   /** Invariant: the executable is never taken from the working directory (Hermes SEC-001), and one
