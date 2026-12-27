@@ -51,7 +51,8 @@ permission. `secret` hides credential assignments (`API_KEY=...`, `passwd=...`, 
 `"password"` field; a value may start with `,` or `;`, while `Password=;Server=db` is an empty field),
 also when common Markdown or HTML marks open and close around the name on its line (`**Password:** ...`,
 `<b>Token</b>: ...`; past a blank line, a value counts only for a credential name and only when it
-opens the paragraph quoted or token shaped, and not every spelling is recognized),
+opens the paragraph, quoted or token shaped: 8 characters or more with a digit or `=`, or 24 or
+more; not every spelling is recognized),
 the credential of an `Authorization` header of any scheme, and the userinfo of a URI; `phone`
 keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated
