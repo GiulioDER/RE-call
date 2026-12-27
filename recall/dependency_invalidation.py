@@ -8,9 +8,10 @@ served when an explicitly named prerequisite is no longer trustworthy?
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
@@ -101,6 +102,17 @@ class DependencyDiagnostic:
     dependency: str | None = None
 
 
+def _reachable(start: Iterable[str], links: Mapping[str, Iterable[str]]) -> frozenset[str]:
+    """`start`, and every node `links` lead to from it."""
+    found = set(start)
+    pending = list(found)
+    while pending:
+        new = set(links.get(pending.pop(), ())) - found
+        found |= new
+        pending.extend(new)
+    return frozenset(found)
+
+
 @dataclass(frozen=True)
 class DependencyProjection:
     schema_version: int
@@ -152,6 +164,20 @@ class DependencyProjection:
 
     def reason_for(self, source: str) -> InvalidationReason | None:
         return self.invalidations.get(source)
+
+    @cached_property
+    def bad_now(self) -> frozenset[str]:
+        """Every node that is invalid for a cause other than a period that has not started, or that
+        has such a prerequisite, direct or transitive, even behind one that has not started.
+
+        It can miss a cycle member `_find_cycles` did not mark, and a chain longer than `max_depth`.
+        `reason_for` finds both in a projection where every one of those periods has started."""
+        own = {
+            source for source, reason in self.invalidations.items()
+            if reason.path == (source,) and reason.cause != "not_yet_valid"
+        }
+        unresolved = {item.source for item in self.diagnostics if item.kind == "unresolved_dependency"}
+        return _reachable(own | unresolved, self.reverse)
 
     def key_for(self, chunk: Chunk) -> str:
         """The node `chunk` belongs to in this projection (`dependency_key`)."""
@@ -472,9 +498,11 @@ class _Walk:
     generation_id: str
     as_of: datetime | None
     known_as_of: datetime | None
-    # Healthy DAG subgraphs are independent of the incoming path. Depth remains part of the
-    # key so reuse cannot bypass the traversal limit. Cyclic paths are context dependent, and
-    # failure reasons carry the caller's path, so neither is memoized here.
+    #: Every node on a cycle, and any that lies between two. Only there can a prerequisite already be
+    #: on the path, so the healthy verdict of any other node does not depend on how it was reached.
+    on_cycles: frozenset[str]
+    # Depth is part of the key so reuse cannot bypass the traversal limit. A failure reason
+    # carries the caller's path, so it is not memoized.
     healthy_dag_states: set[tuple[str, int]] = field(default_factory=set)
 
     def reason(
@@ -507,7 +535,7 @@ def _walk(walk: _Walk, source: str, path: tuple[str, ...], depth: int) -> Invali
     caller adds to it on the way back."""
     authorities = walk.declared.authorities
     key = (source, depth)
-    if not walk.cycle_members and key in walk.healthy_dag_states:
+    if key in walk.healthy_dag_states:
         return None
     if depth > MAX_INVALIDATION_DEPTH:
         return walk.reason(source, "cycle", path, authorities.get(source, "unknown"))
@@ -529,7 +557,7 @@ def _walk(walk: _Walk, source: str, path: tuple[str, ...], depth: int) -> Invali
         reason = _walk(walk, prerequisite, path + (prerequisite,), depth + 1)
         if reason is not None:
             return reason
-    if not walk.cycle_members:
+    if source not in walk.on_cycles:
         walk.healthy_dag_states.add(key)
     return None
 
@@ -640,11 +668,18 @@ def build_dependency_projection(
         asserted_at_by_source=asserted_at_by_source,
     )
     cycle_members = _find_cycles(declared.resolved, known_sources, declared.diagnostics)
-    walk = _Walk(base_states or {}, declared, cycle_members, generation_id, as_of, known_as_of)
-    invalidations = _invalidations(walk, known_sources)
     reverse: dict[str, list[str]] = defaultdict(list)
     for edge in declared.edges:
         reverse[edge.prerequisite].append(edge.dependent)
+    # Every cycle has a marked member, so each of its nodes both reaches one and is reached from one.
+    forward: dict[str, list[str]] = defaultdict(list)
+    for edge in declared.edges:
+        forward[edge.dependent].append(edge.prerequisite)
+    on_cycles = _reachable(cycle_members, reverse) & _reachable(cycle_members, forward)
+    walk = _Walk(
+        base_states or {}, declared, cycle_members, generation_id, as_of, known_as_of, on_cycles
+    )
+    invalidations = _invalidations(walk, known_sources)
     return DependencyProjection(
         schema_version=schema_version,
         projection_id=_projection_id(

@@ -32,7 +32,8 @@ How the provider works, for a reader of the code. [README.md](../README.md) says
   gave the new store file the old one's file number.
 - **Prefetch.** Each non-trivial user turn calls the server's `recall_search` within `PREFETCH_BUDGET_S`.
   `render.render_search` shows the hits RE-call lists as citable, flags superseded and expired ones as
-  retired, and states an abstention when RE-call abstained. A hit's `rule_scope`, when it has one, is
+  retired, lists the ones the server named in `upcoming.candidates` under a lead of their own, and
+  states an abstention when RE-call abstained. A hit's `rule_scope`, when it has one, is
   printed whole on the line under it, outside the hit's `MAX_HIT_CHARS`.
 - **Tools.** `surface.py` vendors RE-call's six assistant tools with RE-call's own names and schemas. The
   write tools are offered only to the primary agent on a Lite store; a subagent gets the read tools, and a

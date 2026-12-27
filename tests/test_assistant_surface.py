@@ -178,7 +178,8 @@ def _project_search(full: dict[str, Any]) -> dict[str, Any]:
         }
         for h in full["hits"]
     ]
-    return {**{k: full.get(k) for k in v["top"]}, "hits": hits}
+    present = {k: full[k] for k in v["top_when_present"] if full.get(k)}
+    return {**{k: full.get(k) for k in v["top"]}, **present, "hits": hits}
 
 
 def _project_evidence(full: dict[str, Any]) -> dict[str, Any]:

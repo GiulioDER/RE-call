@@ -702,6 +702,30 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assi
 recorded = "2026-12-04"
 
 [[proof]]
+id = "assistant-search-drops-upcoming"
+label = "the compact view leaves out the upcoming candidates"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "            **({\"upcoming\": payload[\"upcoming\"]} if payload.get(\"upcoming\") else {}),\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_the_compact_view_carries_upcoming_only_when_there_is_some",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "assistant-search-null-upcoming"
+label = "the compact view writes a null upcoming field when there is none"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "**({\"upcoming\": payload[\"upcoming\"]} if payload.get(\"upcoming\") else {}),"
+replace = "\"upcoming\": payload.get(\"upcoming\"),"
+tests = [
+    "tests/test_search_upcoming.py::test_the_compact_view_carries_upcoming_only_when_there_is_some",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "atomic-fact-factory-refuses-mapping"
 label = "the fact factory rejects immutable Mapping payloads"
 target = "recall/types.py"
@@ -5133,6 +5157,63 @@ tests = ["tests/test_store_shared_pool_mode.py::TestDenseQueriesReuseTheTenantTr
 recorded = "2026-12-12"
 
 [[proof]]
+id = "dependency-bad-now-forgets-a-missing-prerequisite"
+label = "a node with a missing prerequisite is not bad now"
+target = "recall/dependency_invalidation.py"
+symbol = "DependencyProjection.bad_now"
+find = "_reachable(own | unresolved, self.reverse)"
+replace = "_reachable(own, self.reverse)"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_bad_now_is_what_would_be_invalid_had_every_period_started",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "dependency-bad-now-refuses-an-upcoming-node"
+label = "a period that has not started counts as invalid now"
+target = "recall/dependency_invalidation.py"
+symbol = "DependencyProjection.bad_now"
+find = " and reason.cause != \"not_yet_valid\""
+replace = ""
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[beside-a-cycle]",
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[into-a-cycle]",
+    "tests/test_pr543_dependency_walk.py::test_bad_now_is_what_would_be_invalid_had_every_period_started",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[healthy]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[no-dependencies]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[started-by-then]",
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[same-tier]",
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "dependency-bad-now-stops-at-an-upcoming-node"
+label = "a bad prerequisite behind one that has not started is missed"
+target = "recall/dependency_invalidation.py"
+symbol = "DependencyProjection.bad_now"
+find = "_reachable(own | unresolved, self.reverse)"
+replace = "_reachable(own | unresolved, {\n            node: dependents for node, dependents in self.reverse.items()\n            if node not in self.invalidations or self.invalidations[node].cause != \"not_yet_valid\"\n        })"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_bad_now_is_what_would_be_invalid_had_every_period_started",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-behind-an-upcoming-one]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "dependency-bad-now-walks-the-graph-again"
+label = "the present check walks every path through the nodes that have not started"
+target = "recall/dependency_invalidation.py"
+symbol = "DependencyProjection.bad_now"
+find = "        return _reachable(own | unresolved, self.reverse)\n"
+replace = "        resolved = {\n            node: tuple((name, name) for name in names if name in self.authorities)\n            for node, names in self.dependencies.items()\n        }\n        declared = _Declarations(resolved=resolved, authorities=dict(self.authorities))\n        walk = _Walk({}, declared, set(), self.generation_id, None, None, frozenset(self.authorities))\n        return frozenset(own | unresolved | {node for node in self.authorities if _walk(walk, node, (node,), 0)})\n"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[beside-a-cycle]",
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[into-a-cycle]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "dependency-path-depth-limit-repeats-its-node"
 label = "a chain cut at the depth limit names its last node twice"
 target = "recall/dependency_invalidation.py"
@@ -5303,6 +5384,43 @@ find = "            dependency_projection = project_dependency_state(\n         
 replace = "            from recall.current_state import project_current_state\n            dependency_projection = project_current_state(\n                store, as_of=now, known_as_of=known_as_of\n            ).dependency_projection\n"
 tests = ["tests/test_current_state.py::test_the_trust_path_reads_dependencies_without_building_served_records"]
 recorded = "2026-12-18"
+
+[[proof]]
+id = "dependency-walk-memo-off-above-a-cycle"
+label = "a node whose prerequisites lead into a cycle is walked again on every path"
+target = "recall/dependency_invalidation.py"
+symbol = "build_dependency_projection"
+find = "_reachable(cycle_members, reverse) & _reachable(cycle_members, forward)"
+replace = "_reachable(cycle_members, reverse)"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[into-a-cycle]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "dependency-walk-memo-off-beside-a-cycle"
+label = "one cycle anywhere switches the memo off for the whole corpus"
+target = "recall/dependency_invalidation.py"
+symbol = "_walk"
+find = "    if source not in walk.on_cycles:\n"
+replace = "    if not walk.cycle_members:\n"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[beside-a-cycle]",
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[into-a-cycle]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "dependency-walk-memo-on-a-cycle"
+label = "the verdict of a node on a cycle is reused on another path"
+target = "recall/dependency_invalidation.py"
+symbol = "_walk"
+find = "    if source not in walk.on_cycles:\n"
+replace = "    if source:\n"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_the_memo_changes_no_projection",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "desktop-ingest-empty-upload-reaches-manager"
@@ -20792,6 +20910,7 @@ find = '''    query_aware = evidence_tool and query_aware_evidence_enabled(value
         env,
         **({"paged_depth": True} if paged else {}),
         **_native_jira_request(env),
+        **({"upcoming": True} if evidence and not evidence_tool and upcoming_evidence_enabled(values) else {}),
     )'''
 replace = '''    evidence = evidence_tool or search_evidence_enabled(values)
     # The keyword is passed only when it is on, so a supplied `retrieve` sees exactly the call it
@@ -20811,6 +20930,7 @@ replace = '''    evidence = evidence_tool or search_evidence_enabled(values)
         env,
         **({"paged_depth": True} if paged else {}),
         **_native_jira_request(env),
+        **({"upcoming": True} if evidence and not evidence_tool and upcoming_evidence_enabled(values) else {}),
     )
     query_aware = evidence_tool and query_aware_evidence_enabled(values)'''
 tests = [
@@ -27531,6 +27651,30 @@ tests = ["tests/test_script_checkout_imports.py::test_a_script_imports_its_own_c
 recorded = "2026-12-26"
 
 [[proof]]
+id = "search-conditional-candidates-ignore-certification"
+label = "conditional candidates are offered on an uncertified confidence"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "    if not result.calibrated:\n        return []\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_upcoming_needs_certified_trust",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-conditional-candidates-ignore-confidence"
+label = "an irrelevant hit becomes a conditional candidate"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "hit.verdict in verdicts and hit.confidence >= 0.5"
+replace = "hit.verdict in verdicts"
+tests = [
+    "tests/test_search_upcoming.py::test_an_irrelevant_memory_that_has_not_started_is_not_listed",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "search-explanation-reasons-swapped"
 label = "an abstaining search explains no trust reason"
 target = "recall/application/retrieval.py"
@@ -27539,6 +27683,19 @@ find = "trust_reason=None if not result.abstained else result.reason,"
 replace = "trust_reason=None,"
 tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_trust_and_related_expansion"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "search-historical-withheld-for-an-unknown-term"
+label = "an unknown term withholds the historical candidates too"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "    if not result.calibrated:\n"
+replace = "    if not result.calibrated or result.diagnostics.unknown_terms:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_an_unknown_term_leaves_the_historical_candidates_listed[expired]",
+    "tests/test_search_upcoming.py::test_an_unknown_term_leaves_the_historical_candidates_listed[superseded]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "search-materializes-unused-provenance-cards"
@@ -27561,6 +27718,522 @@ tests = [
     "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tool_definitions_are_unchanged",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "search-upcoming-checked-outside-the-snapshot"
+label = "the later projection reads after the search's snapshot closed"
+target = "recall/application/trusted_retrieval.py"
+symbol = "_retrieve_trusted"
+find = "                if upcoming:\n                    result = check_upcoming_prerequisites(store, result)\n    return _served_retrieval(\n"
+replace = "    if upcoming:\n        result = check_upcoming_prerequisites(store, result)\n    return _served_retrieval(\n"
+tests = [
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-checked-without-being-asked"
+label = "every search checks upcoming memories at their start"
+target = "recall/application/trusted_retrieval.py"
+symbol = "_retrieve_trusted"
+find = "                if upcoming:\n"
+replace = "                if store is not None:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_retrieval_that_skips_the_start_check_withholds_the_plan",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[evidence-off]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[switch-off]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-checks-only-a-plan-with-dependencies"
+label = "a plan without dependencies is listed though its own source is refused"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "        if verdict == \"not_yet_valid\":\n"
+replace = "        if verdict == \"not_yet_valid\" and dependency_projection.dependencies.get(node):\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[another-tier]",
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[malformed]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-description-omits-search-evidence"
+label = "the description of upcoming does not name RECALL_SEARCH_EVIDENCE"
+target = "recall/application/models.py"
+symbol = "SearchResult.upcoming"
+find = " RECALL_SEARCH_EVIDENCE=off, when \""
+replace = " \""
+tests = [
+    "tests/test_search_upcoming.py::test_the_schema_names_what_makes_upcoming_null",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "search-upcoming-federation-checks-in-active-mode"
+label = "an active federated search asks the primary leg for a check its merge cannot serve"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_BoundFederation.__call__"
+find = "(\"native_jira\",) if self.config.mode == \"active\" else (\"native_jira\", \"upcoming\")"
+replace = "(\"native_jira\", \"upcoming\")"
+tests = [
+    "tests/test_federation_adapter.py::test_active_federation_answers_when_the_upcoming_check_would_overrun_the_leg",
+    "tests/test_federation_adapter.py::test_adapter_asks_only_the_served_leg_for_native_jira_items[upcoming-active]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-federation-drops-the-check"
+label = "a shadow federated search does not ask the primary leg for the check"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_BoundFederation.__call__"
+find = "else (\"native_jira\", \"upcoming\")"
+replace = "else (\"native_jira\",)"
+tests = [
+    "tests/test_federation_adapter.py::test_adapter_asks_only_the_served_leg_for_native_jira_items[upcoming-shadow]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-ignores-a-prerequisite-bad-now"
+label = "only the state at the start withholds a plan"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "            if node in dependency_projection.bad_now:\n"
+replace = "            if node is None:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-behind-an-upcoming-one]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-only-until-then]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[bad-now]",
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[another-tier]",
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[malformed]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-ignores-an-unknown-term"
+label = "a plan is listed for a question that names an unknown term"
+target = "recall/application/retrieval.py"
+symbol = "_upcoming_evidence"
+find = "    if result.diagnostics.unknown_terms:\n        return None\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_no_plan_is_listed_when_the_question_names_an_unknown_term[alone]",
+    "tests/test_search_upcoming.py::test_no_plan_is_listed_when_the_question_names_an_unknown_term[beside-a-current-one]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-ignores-the-start"
+label = "only the present state withholds a plan"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "prerequisite_doubt=\"unchecked\""
+replace = "prerequisite_doubt=None"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[expires-before-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[half-marked-cycle]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[past-the-depth-limit]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[starts-after-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[none]",
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[raises]",
+    "tests/test_search_upcoming.py::test_a_retrieval_that_skips_the_start_check_withholds_the_plan",
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-lists-a-doubtful-plan"
+label = "a plan in doubt is listed"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "        and hit.validity.prerequisite_doubt is None\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[expired]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[expires-before-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[half-marked-cycle]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[past-the-depth-limit]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[inferred-plan]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[missing]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[starts-after-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-behind-an-upcoming-one]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-only-until-then]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[transitive]",
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[none]",
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[raises]",
+    "tests/test_search_upcoming.py::test_a_retrieval_that_skips_the_start_check_withholds_the_plan",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-lists-a-replaced-plan"
+label = "a memo replaced during its own period is listed as upcoming"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = " and not hit.validity.superseded_in_period\n"
+replace = "\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[both-open-ended]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-end]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-middle]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-period]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-at-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-later-inside]",
+    "tests/test_search_upcoming.py::test_a_replaced_plan_is_not_listed_when_its_successor_is_not_offered[below-half-confidence]",
+    "tests/test_search_upcoming.py::test_a_replaced_plan_is_not_listed_when_its_successor_is_not_offered[not-retrieved]",
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[last-of-a-chain]",
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[one-of-two-claimants]",
+    "tests/test_search_upcoming.py::test_two_plans_that_replace_each_other_are_both_withheld",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-lists-any-demoted-hit"
+label = "a superseded or low confidence hit is listed as upcoming"
+target = "recall/application/retrieval.py"
+symbol = "_UPCOMING_VERDICTS"
+find = "frozenset({\"not_yet_valid\"})"
+replace = "frozenset({\"not_yet_valid\", \"superseded\", \"low_confidence\"})"
+tests = [
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[alone]",
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[beside-a-historical-one]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-lists-only-doubtful-plans"
+label = "only a plan in doubt is listed"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "        and hit.validity.prerequisite_doubt is None\n"
+replace = "        and hit.validity.prerequisite_doubt is not None\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[healthy]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[mode-off]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[no-dependencies]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[started-by-then]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-not-validated-at-startup"
+label = "a malformed RECALL_UPCOMING_EVIDENCE survives startup"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    upcoming_evidence_enabled(source)\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_an_invalid_value_refuses_startup",
+]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-note-missing"
+label = "upcoming candidates are listed without the advice on using them"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "        advice += UPCOMING_RECORD_NOTE\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[beside-a-current-one]",
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[alone]",
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[beside-a-historical-one]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-note-reworded"
+label = "the upcoming advice loses the clause on other dates"
+target = "recall/application/response_shaping.py"
+symbol = "UPCOMING_RECORD_NOTE"
+find = "It changes nothing outside that period: for the "
+replace = "For the "
+tests = [
+    "tests/test_search_upcoming.py::test_the_note_is_the_wording_that_was_measured",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-null-is-served"
+label = "every search answer carries a null upcoming field"
+target = "recall_mcp/compat.py"
+symbol = "serving_json"
+find = "        exclude.add(\"upcoming\")\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_search_upcoming.py::test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-on-by-default"
+label = "upcoming candidates are served without the switch"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "if evidence_enabled and upcoming_enabled else None"
+replace = "if evidence_enabled else None"
+tests = [
+    "tests/test_search_upcoming.py::test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-projects-for-a-plan-without-dependencies"
+label = "a plan that declares no dependencies costs a projection"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "            elif dependency_projection.dependencies.get(node):\n"
+replace = "            else:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[same-tier]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[no-dependencies]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[replaced]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-projects-for-an-unknown-term"
+label = "a question that names an unknown term costs a projection"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "if not result.calibrated or result.diagnostics.unknown_terms:"
+replace = "if not result.calibrated:"
+tests = [
+    "tests/test_search_upcoming.py::test_a_search_for_an_unknown_term_reads_no_later_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-projects-for-an-unlistable-plan"
+label = "a plan that cannot be listed costs a projection"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "validity.prerequisite_doubt == \"unchecked\" and listable"
+replace = "validity.prerequisite_doubt == \"unchecked\""
+tests = [
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[irrelevant]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[replaced]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-projects-for-every-dated-hit"
+label = "a hit with nothing to check costs a projection"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "validity.prerequisite_doubt == \"unchecked\" and listable"
+replace = "start is not None and listable"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-behind-an-upcoming-one]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-only-until-then]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[bad-now]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[no-dependencies]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[nothing-upcoming]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[replaced]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-projects-once-per-plan"
+label = "two plans with one start cost two projections"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "            if start not in projections:\n"
+replace = "            if hit.chunk.id:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-projects-without-certified-trust"
+label = "an uncertified search pays for a projection"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "if not result.calibrated or"
+replace = "if result.calibrated is None or"
+tests = [
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[uncertified]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-reads-no-projection-as-healthy"
+label = "a projection that is absent clears the plan"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "            if projection is None:\n                _log.warning(\"an upcoming memory is withheld: no dependency projection at its start\")\n            elif projection.reason_for"
+replace = "            if projection is None or projection.reason_for"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[none]",
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[raises]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-refuses-without-the-later-projection"
+label = "a failed later projection refuses the search"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "                except TrustRefusal:\n                    projections[start] = None\n"
+replace = "                except TrustRefusal:\n                    raise\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[raises]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-replay-ignores-known-as-of"
+label = "a replacement written after the replayed instant withholds the plan"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "        edge_candidates,\n        known_as_of,\n        windows=windows,\n    ):\n"
+replace = "        edge_candidates,\n        None,\n        windows=windows,\n    ):\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_replay_before_the_replacement_was_written_still_lists_the_plan",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-start-forgets-known-as-of"
+label = "the later projection is not read as of what was known"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "store, start, eval_clock.now(), False,"
+replace = "store, start, None, False,"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[healthy]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[started-by-then]",
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-startup-parses-the-switch-itself"
+label = "startup reads RECALL_UPCOMING_EVIDENCE with a parser of its own"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    upcoming_evidence_enabled(source)\n"
+replace = "    from recall._env import strict_bool\n    strict_bool(source.get(\"RECALL_UPCOMING_EVIDENCE\"), name=\"RECALL_UPCOMING_EVIDENCE\")\n"
+tests = [
+    "tests/test_search_upcoming.py::test_startup_refuses_a_value_a_request_would_refuse",
+]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "search-upcoming-survives-disabled-evidence"
+label = "upcoming candidates are served with search evidence off"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "if evidence_enabled and upcoming_enabled else None"
+replace = "if upcoming_enabled else None"
+tests = [
+    "tests/test_search_upcoming.py::test_disabling_search_evidence_disables_upcoming",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-validated-after-retrieval"
+label = "a malformed switch is read as off for a request"
+target = "recall/_env.py"
+symbol = "upcoming_evidence_enabled"
+find = "return strict_bool(env.get(\"RECALL_UPCOMING_EVIDENCE\"), name=\"RECALL_UPCOMING_EVIDENCE\")"
+replace = "return env.get(\"RECALL_UPCOMING_EVIDENCE\", \"\") == \"on\""
+tests = [
+    "tests/test_search_upcoming.py::test_an_invalid_value_refuses_before_retrieval",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-withheld-by-the-judge"
+label = "a not_stated verdict in gate mode withholds an upcoming memo"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "if evidence_enabled and upcoming_enabled else None"
+replace = "if evidence_enabled and upcoming_enabled\n        and run.retrieval.result.query_support.status != \"not_stated\" else None"
+tests = [
+    "tests/test_search_upcoming.py::test_a_judge_that_finds_no_answer_leaves_the_plan_listed[beside-a-low-confidence-hit]",
+    "tests/test_search_upcoming.py::test_a_judge_that_finds_no_answer_leaves_the_plan_listed[beside-an-ok-hit]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-withholds-a-checked-plan"
+label = "a plan that holds at its start stays in doubt"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "prerequisite_doubt=None))"
+replace = "prerequisite_doubt=\"unchecked\"))"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[healthy]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[started-by-then]",
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-withholds-a-held-claim"
+label = "a claim nobody approved withholds an upcoming memo"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "held_superseded_by=claimants)"
+replace = "held_superseded_by=claimants, superseded_in_period=True)"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[waiting-for-approval]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-withholds-every-plan"
+label = "every memo that has not started is withheld"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "and key is not None and superseded_during("
+replace = "and key is not None or superseded_during("
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[past-the-plan]",
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[back-to-back]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[unrelated]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[waiting-for-approval]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[both-open-ended]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-end]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-middle]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-period]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-at-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-later-inside]",
+    "tests/test_search_upcoming.py::test_a_replay_before_the_replacement_was_written_still_lists_the_plan",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[starts-as-it-ends]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-withholds-on-the-check-status"
+label = "a plan is withheld whenever the vocabulary check has a status"
+target = "recall/application/retrieval.py"
+symbol = "_upcoming_evidence"
+find = "if result.diagnostics.unknown_terms:"
+replace = "if result.diagnostics.unknown_term_check != \"not_run\":"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_stays_listed_when_no_term_is_reported_unknown[check-unavailable]",
+    "tests/test_search_upcoming.py::test_a_plan_stays_listed_when_no_term_is_reported_unknown[every-term-known]",
+    "tests/test_search_upcoming.py::test_a_plan_stays_listed_when_no_term_is_reported_unknown[gate-off]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "secret-redactor-check-reads-the-shared-rules"
@@ -30155,6 +30828,129 @@ find = "uri=True, timeout=0.1))"
 replace = "uri=True, timeout=30.0))"
 tests = ["tests/test_supersession_proposals.py::test_locked_proposal_sidecar_is_optional[mcp]"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-overlap-counts-a-shared-boundary"
+label = "a successor that takes over as the memo ends withholds it"
+target = "recall/supersession.py"
+symbol = "windows_overlap"
+find = "        return (latest_start, earliest_end) in (window, other)\n"
+replace = "        return True\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[starts-as-it-ends]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-drops-a-single-instant"
+label = "a period of a single instant overlaps nothing"
+target = "recall/supersession.py"
+symbol = "windows_overlap"
+find = "        return (latest_start, earliest_end) in (window, other)\n"
+replace = "        return False\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-at-one-instant]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-follows-the-primary-claim"
+label = "only the primary claimant is checked against the period"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "    while pending:\n        _primary, every = _live_claims(pending.pop(), supersession, edge_candidates, known_as_of)\n        for claimant in every:\n"
+replace = "    while pending:\n        _primary, every = _live_claims(pending.pop(), supersession, edge_candidates, known_as_of)\n        for claimant in every[:1]:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[one-of-two-claimants]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-forgets-the-plan"
+label = "a cycle that returns to the memo reads the memo as its own successor"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "    visited = {file}\n    pending = [file]\n"
+replace = "    visited: set[str] = set()\n    pending = [file]\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-ignores-the-windows"
+label = "a successor that starts after the period still withholds the memo"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            if windows is None or windows_overlap(windows.get(claimant), period):\n"
+replace = "            if claimant:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[past-the-plan]",
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[back-to-back]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[starts-as-it-ends]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-needs-the-start"
+label = "only a successor valid when the period starts withholds the memo"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "windows_overlap(windows.get(claimant), period)"
+replace = "window_contains(windows.get(claimant), period[0])"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[both-open-ended]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-end]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-middle]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-later-inside]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-skips-unknown-window"
+label = "a successor with an unknown window withholds nothing"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            if windows is None or windows_overlap(windows.get(claimant), period):\n"
+replace = "            if windows is not None and claimant in windows and windows_overlap(windows[claimant], period):\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_successor_with_no_known_window_covers_every_period[absent]",
+    "tests/test_search_upcoming.py::test_a_successor_with_no_known_window_covers_every_period[no-windows]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-stops-at-direct-claimants"
+label = "the successors of a successor are not checked"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            pending.append(claimant)\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[last-of-a-chain]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-walks-a-cycle-again"
+label = "a successor already checked is followed again"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            if claimant in visited:\n                continue\n            if windows is None"
+replace = "            if windows is None"
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[past-the-plan]",
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "supersession-persists-automatic-excerpts-queue"

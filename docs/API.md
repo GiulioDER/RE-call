@@ -97,7 +97,8 @@ with one of these shapes is skipped too, such as `45th` in "the 45th tournament"
 `FY27`, `2027Q1` and `1H27` are checked, and so are `14H` and `1990S`, written with a capital,
 `24h`, which can be a name or a duration, and the rare spelling `1030am`.
 An absent token demotes otherwise `ok` hits to `unknown_term` and
-the result abstains. Other verdicts and raw candidate scores retain their existing meaning.
+the result abstains. `recall_search` then lists no `upcoming.candidates`. Other verdicts and raw
+candidate scores retain their existing meaning.
 
 Python results expose `diagnostics.unknown_term_check` and `diagnostics.unknown_terms`. Search
 and evidence JSON, including in-process agent responses, expose those two fields directly:
@@ -614,6 +615,24 @@ it held then. These candidates never expand present-state citations. Setting
 `RECALL_SEARCH_EVIDENCE` to `off` (or `0`, `false`, `no`) sets both evidence fields to null and
 removes their citation advice.
 
+With `RECALL_UPCOMING_EVIDENCE=on` (default off), search also lists individually relevant, certified
+hits whose `valid_from` is still ahead (verdict `not_yet_valid`) in `upcoming.candidates`, with scope
+`upcoming_only`, and `advice` ends with how to use them. Use one only for a question about a time
+between its `valid_from` and `valid_until`. For the present, and for any other date, answer from
+`evidence.citable` as if it were not listed. A memory is left out when an approved successor
+(`supersedes`), direct or through a chain, is valid during any part of its period, even if search did
+not retrieve that successor. A successor whose period only touches the memory's at one end does not
+count, unless one of the two lasts a single instant; one whose validity cannot be read counts as
+valid throughout. The cost: an open-ended price from January, superseded by a price from July, is
+not offered for a question about February. Under dependency `enforce` mode, a memory is also left out
+when its own source or a prerequisite is invalid now, other than by not having started yet, or, if it
+declares prerequisites, when its own source or a prerequisite is invalid at the start of its period
+([rules](REASONING_GRAPH.md#authority-and-dependency-invalidation)). The field is absent (null in a
+localized answer) when there is no such hit, when `unknown_terms` is not empty (the vocabulary check
+reported a term of the question absent from this memory), when the switch is off, or when search
+evidence is off. An unknown term does not remove `historical.candidates`.
+`recall_evidence` does not list upcoming memories: its items stay the citable ones.
+
 MCP operators can enable [compact evidence](ENVIRONMENT.md#mcp-compact-evidence) for one approved
 tenant. The canonical reader message then has an 8,000-token cap when the retrieval is on that
 tenant, calibrated, fresh, not abstained and bound to a generation, `RECALL_FEDERATION_MODE` is
@@ -840,6 +859,10 @@ With `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, a `not_stated` verdict on top hits 
 passed gives each of them the verdict `not_stated`, and a result left with no `ok` hit abstains
 with the judge's reason. A `stated` verdict only fills `query_support`; it never turns a
 `low_confidence` hit into `ok`. A `failed` or `unparsed` verdict changes no retrieval verdict.
+A `not_stated` verdict does not remove `upcoming.candidates` either: the judge receives each passage's
+chunk id, source name and text, but not its `valid_from` and `valid_until`, so it can take a plan's
+period into account only when the text or source name states it. The judge is also not called when no
+top hit is `ok` or `low_confidence`, so a plan found alone is never judged.
 The removed `admit` mode is rejected. See `docs/ENVIRONMENT.md`.
 `validate_answer` still checks structure and citation identity only.
 
