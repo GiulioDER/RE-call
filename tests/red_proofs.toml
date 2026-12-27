@@ -31387,6 +31387,56 @@ expect = "did-not-raise"
 recorded = "2026-12-12"
 
 [[proof]]
+id = "unconfined-paths-bare-marker"
+label = "an UNCONFINED marker counts without a reason"
+target = "scripts/check_unconfined_paths.py"
+symbol = "MARKER"
+find = "UNCONFINED:\\s*(?=.*[A-Za-z]{3})"
+replace = "UNCONFINED:"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[empty]",
+    "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[short]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-rebinding-ignored"
+label = "a name bound to the helper's answer still counts as a path placed by hand"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._bind"
+find = "self.by_hand.discard"
+replace = "self.by_hand.intersection"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[walk-within]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[rebound]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-rise-allowed"
+label = "a file may exceed its recorded count by one"
+target = "scripts/check_unconfined_paths.py"
+symbol = "over_baseline"
+find = "> baseline.get(finding[0], 0)]"
+replace = "> baseline.get(finding[0], 0) + 1]"
+tests = [
+    "tests/test_unconfined_paths.py::test_the_command_fails_on_a_new_site_and_passes_once_it_is_recorded",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-walk-not-tracked"
+label = "what a walk under a root yields is not followed to its use"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_For"
+find = "        self._bind(node.target, node.iter)\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[walk]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "untrusted-evidence-cards-are-accepted"
 label = "untrusted evidence cards are accepted"
 target = "recall/provenance_controller.py"

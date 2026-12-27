@@ -3,7 +3,7 @@
 ``scripts/check`` first rewrites the two generated pages (``docs/FEATURE_MAP.md`` from
 ``docs/feature_map.toml``, ``docs/ARCHITECTURE_MAP_GENERATED.md`` from the import graph), then runs
 the documentation check and, side by side, these static gates of CI's: lint, the citation
-checks, the size and comment ratchets, the red proof ledger, broad exceptions, import contracts,
+checks, the size, comment and unconfined path ratchets, the red proof ledger, broad exceptions, import contracts,
 dead code and dependencies. The map and the documentation checks end every problem line with
 ``; fix: ``; for the others this module adds one fix line per failing check, after its output. A
 check whose tool or git history is missing is named in a note and left to CI.
@@ -52,6 +52,9 @@ INDEPENDENT = {
     "comment ratchet": (["scripts/check_comment_ratchet.py"],
                         "do the work a new TODO, FIXME, XXX or 'for now' defers, or give the suppression "
                         "its specific code and a reason on the same line"),
+    "unconfined paths": (["scripts/check_unconfined_paths.py"],
+                         "take the path from recall.confinement, or give the reason it needs none on the line "
+                         "above as `# UNCONFINED: <reason>`"),
     "red proof ledger": (["scripts/red_proof_ledger.py", "check"],
                          "correct the row of tests/red_proofs.toml that each line above names"),
     "red proof prose": (["scripts/red_proof_ledger.py", "prose-ratchet"],
