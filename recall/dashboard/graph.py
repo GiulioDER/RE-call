@@ -227,7 +227,7 @@ def _mark_replaced(nodes: dict[str, dict[str, Any]], edges: list[dict[str, str]]
 
 
 def _attach_issues(root: Path, nodes: dict[str, dict[str, Any]], issues: list[LintIssue], *, lint: bool) -> None:
-    """Give each node its lint issues, without the closure findings a person dismissed."""
+    """Attach issues to graph nodes, omitting dismissed closure findings when lint is enabled."""
     from recall.dashboard.triage import CODE as CLOSURE_CODE, closure_findings
 
     silenced = {f.file for f in closure_findings(root, issues) if f.dismissed} if lint else set()

@@ -4233,6 +4233,16 @@ tests = ["tests/test_dashboard_refusal_outcomes.py::test_retrieval_keeps_answer_
 recorded = "2026-12-06"
 
 [[proof]]
+id = "dashboard-source-projection-error-before-memo-scan"
+label = "the source page scans for a local memo before rendering source metadata"
+target = "recall/dashboard/database_pages.py"
+symbol = "DatabasePagesMixin._corpus_source_page"
+find = "        facts = _source_facts(found)\n        supersession = self._source_supersession(found)\n        links = self._source_links(found, tenant)\n"
+replace = "        links = self._source_links(found, tenant)\n        facts = _source_facts(found)\n        supersession = self._source_supersession(found)\n"
+tests = ["tests/test_dashboard_db_pages.py::test_corpus_source_raises_metadata_rendering_error_before_scanning_memos"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "dashboard-ssh-startup-reports-usage-error"
 label = "dashboard lets an SSH startup error escape the usage diagnostic"
 target = "recall/cli_commands/dashboard_cmd.py"
