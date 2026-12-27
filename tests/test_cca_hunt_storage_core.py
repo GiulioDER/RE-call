@@ -327,22 +327,20 @@ def test_phone_redaction_takes_a_number_ending_in_a_date_shaped_group(text: str)
     assert not re.search(r"\d", redacted), redacted
 
 
-# --- DAT-002: a reorder of overlapping redactions changes the text, so it changes the digests -
+# --- DAT-002: a reorder of redactions changes the digests --------------------------------------
 
 
 def test_redaction_order_is_part_of_both_policy_digests() -> None:
     """DAT-002: `digest` and `content_digest` change when a rule's redaction order changes.
 
-    The two orders give different stored text (asserted first, so the premise is checked), and the
-    indexer and the generation build reuse chunks on these digests. Red proof: on 6eee13d87 both
+    The indexer and the generation build reuse chunks on these digests, and a chunk stays readable
+    only under the digest it was stored with. Both orders give the same text since rules version 4,
+    as `tests/test_security_policy.py` checks; before, they did not. Red proof: on 6eee13d87 both
     digests sorted the redactions, so the digest assertions fail with equal values. Production
     lines: the two `"redactions"` entries in `SourceSecurityPolicy.__init__`.
     """
     phone_first = SourceSecurityPolicy((SourceRule("n", redactions=("phone", "secret")),))
     secret_first = SourceSecurityPolicy((SourceRule("n", redactions=("secret", "phone")),))
-    context = AccessContext("alice", "t")
-    text = "token: 555 123 4567 x"
-    assert phone_first.redact("n/a.md", text, context)[0] != secret_first.redact("n/a.md", text, context)[0]
     assert phone_first.content_digest != secret_first.content_digest
     assert phone_first.digest != secret_first.digest
 
