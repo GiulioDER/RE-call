@@ -91,7 +91,7 @@ def _meta_line(node: Mapping[str, Any]) -> str:
 
 
 def _reader_heading(name: str, title: str) -> str:
-    """The memo's title, or its file name in words when it has none of its own."""
+    """Format the title as a heading when it matches the file stem."""
     if title != Path(name).stem:
         return title
     words = title.replace("_", " ").replace("-", " ").strip()

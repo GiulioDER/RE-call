@@ -323,13 +323,19 @@ class DatabasePagesMixin:
             return self._not_connected(title, "graph", "A source in the corpus", detail=str(exc))
         if found is None:
             return self._error(HTTPStatus.NOT_FOUND, f"No file {file!r} in the {tenant} corpus's active generation.")
+        facts = _source_facts(found)
+        supersession = self._source_supersession(found)
+        links = self._source_links(found, tenant)
+        entities = _source_entities(found)
+        relations = self._source_relations(found)
+        chunks = _source_chunks(found)
         body = (
-            f"<div class='muted'>{self._source_links(found, tenant)}</div>"
+            f"<div class='muted'>{links}</div>"
             f"<div class='card'><div class='names big'>{_e(found['file'])}</div>"
-            f"<div class='facts'>{_source_facts(found)}</div>{self._source_supersession(found)}</div>"
-            f"<h2 class='sec'>Relations · {len(found['relations'])}</h2>{self._source_relations(found)}"
-            f"<h2 class='sec'>Names it mentions · {len(found['entities'])}</h2><ul class='plain cols'>{_source_entities(found)}</ul>"
-            f"<h2 class='sec'>Chunks · {found['chunk_count']}</h2>{_source_chunks(found)}"
+            f"<div class='facts'>{facts}</div>{supersession}</div>"
+            f"<h2 class='sec'>Relations · {len(found['relations'])}</h2>{relations}"
+            f"<h2 class='sec'>Names it mentions · {len(found['entities'])}</h2><ul class='plain cols'>{entities}</ul>"
+            f"<h2 class='sec'>Chunks · {found['chunk_count']}</h2>{chunks}"
         )
         return self._html(
             self._shell(

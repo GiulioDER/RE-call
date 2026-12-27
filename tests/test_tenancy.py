@@ -285,6 +285,7 @@ def unprivileged_dsn(tenant_table):
             conn.execute(f"GRANT ALL ON SCHEMA public TO {role}")
             conn.execute(f"GRANT SELECT ON {LEDGER_TABLE} TO {role}")
             conn.execute(f"GRANT SELECT, INSERT, UPDATE ON recall_supersession_revisions TO {role}")
+            conn.execute(f"GRANT SELECT, DELETE ON recall_pruned_supersession_holds TO {role}")
             conn.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {tenant_table} TO {role}")
     except psycopg.errors.InsufficientPrivilege:
         pytest.skip(

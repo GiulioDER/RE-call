@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from recall import claude_code
+from recall import atomic_write, claude_code
 from recall.claude_code import (
     _is_recall_handler,
     _redacted,
@@ -292,6 +292,35 @@ def test_reinstalling_over_a_broken_hook_config_keeps_general_knowledge_off(
 
     stored = json.loads(config.read_text(encoding="utf-8"))
     assert stored.get("general_knowledge") == {"enabled": False}
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_a_reinstall_stages_the_hook_config_with_owner_only_permissions(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """A reinstall over a hook config with mode 0644 stages the new one with mode 0600.
+
+    Red proof: `red_proofs.toml#claude-hook-config-staged-owner-only`.
+    """
+    config = tmp_path / "recall-hook.json"
+    config.write_text("{}", encoding="utf-8")
+    config.chmod(0o644)
+    monkeypatch.setattr(claude_code, "hook_config_path", lambda: config)
+    monkeypatch.setattr(claude_code, "refresh_stats", lambda config: 0)
+    replace = os.replace
+    staged_modes: list[int] = []
+
+    def record(source: Any, target: Any) -> None:
+        if Path(target).name == "recall-hook.json":
+            staged_modes.append(os.stat(source).st_mode & 0o777)
+        replace(source, target)
+
+    monkeypatch.setattr(atomic_write.os, "replace", record)
+    claude_code.install_hooks(
+        dsn="postgresql://u:p@h/db", path=tmp_path / "settings.json", print_fn=lambda *a: None
+    )
+
+    assert staged_modes == [0o600]
 
 
 def test_the_installer_registers_general_knowledge_for_both_shells() -> None:
