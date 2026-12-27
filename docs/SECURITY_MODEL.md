@@ -57,6 +57,8 @@ the credential of an `Authorization` header of any scheme, and the userinfo of a
 keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
 The order of the redaction names does not change what is hidden; where two rules hide overlapping text,
 the marker names the first of `secret`, `email` and `phone`.
+A policy that names both `secret` and `email` also hides the host of a URI with credentials when the
+`email` rule reads `password@host.example` as an address; with `secret` alone the host stays.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated
 principal and tenant. `recall_agent.RecallAgentMemory` and the command line bind it to the operator
 the environment names (`RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, `RECALL_EGRESS_ALLOWED`).

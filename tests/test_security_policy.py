@@ -786,6 +786,17 @@ def test_a_policy_hides_the_same_text_in_every_order_of_its_rules(
 
 @pytest.mark.parametrize(
     "names",
+    [*permutations(("secret", "email")), *permutations(("secret", "email", "phone"))],
+    ids="-".join,
+)
+def test_secret_with_email_hides_the_host_of_a_uri_in_every_order(names: tuple[str, ...]) -> None:
+    """Proof: red_proofs.toml#policy-redaction-reads-every-order."""
+    text = "postgresql://app:hunter2@db.example.com:5432/x"
+    assert _redact_in_order(names, text) == "postgresql://[REDACTED:secret]:5432/x"
+
+
+@pytest.mark.parametrize(
+    "names",
     [
         ("secret", "secret"),
         ("secret", "phone", "secret"),

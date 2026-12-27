@@ -10,5 +10,7 @@
   now hides the same text whatever order it names them in: everything that applying them one after
   another would hide in any order. Before, one rule could cut a value that another rule needed whole.
   Where two of them hide overlapping text, the marker names the first of `secret`, `email` and
-  `phone`. The redaction rules version is now 4, so the next index run redacts again the files a
-  policy governs. A value sent to a hosted provider before this release should be rotated.
+  `phone`. A policy that names both `secret` and `email` therefore hides the host in
+  `postgresql://user:password@db.example.com/x` whatever the order; before, it kept the host when it
+  named `secret` first. The redaction rules version is now 4, so the next index run redacts again the
+  files a policy governs. A value sent to a hosted provider before this release should be rotated.
