@@ -4,7 +4,7 @@
   and strikethrough marks, and `<b>`, `<strong>`, `<i>`, `<em>`, `<u>` and `<code>`, that open and
   close around a credential name or `Authorization` on one line are no longer read as its value. A
   code label followed by prose (`` `API_KEY`: without it ``) now loses the word after it, as
-  `API_KEY: without it` already did. In a paragraph below such a label, only a quoted or
-  token shaped value is hidden, and ordinary prose stays.
-  The redaction rules version is now 4, so the next index run redacts again the files a policy
-  governs. A value sent to a hosted provider before this release should be rotated.
+  `API_KEY: without it` already did. A paragraph below a marked credential name is read as prose
+  unless it opens with a quoted or token shaped value. The rule does not recognize every case. The
+  redaction rules version is now 4, so the next index run redacts again the files a policy governs.
+  A value sent to a hosted provider before this release should be rotated.
