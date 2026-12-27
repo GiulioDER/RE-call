@@ -5873,6 +5873,30 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "erasure-trace-index-merged-before-the-deletes"
+label = "an erasure merges the full-text index before its deletes, so the segments keep the deleted terms"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.erasing"
+find = "                yield\n                with self._write():\n                    self._conn.execute(\"INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')\")\n"
+replace = "                with self._write():\n                    self._conn.execute(\"INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')\")\n                yield\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-index-terms-kept"
+label = "an erasure leaves the full-text index unmerged, so its segments keep the deleted terms"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.erasing"
+find = "\"INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')\""
+replace = "\"SELECT 1\""
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "erasure-trace-list-names-a-gone-table"
 label = "the list of tables that need no scan names a table nothing creates"
 target = "tests/test_erasure_leaves_no_trace.py"

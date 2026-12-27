@@ -66,7 +66,10 @@ from tests.test_lite_calibration import _NOUNS, DIM, ContentWordEmbedder, _word
 from tests.test_lite_cli import _run
 from tests.test_wheel_import_closure import ROOT, _first_party, _imported_names, _module_name, _resolve
 
-CANARY = "zqxerasurecanary"
+#: Its own Porter stem, and the only indexed term with its first letter: the full-text index stores
+#: stems (`tokenize='porter unicode61'`), and FTS5 leaves out the prefix a term shares with the term
+#: before it, so a scan for any other word can miss the index's copy.
+CANARY = "xqzerasurecanark"
 HASHING_DIM = resolve_embedder("hashing", env={}).dim
 #: The fact the canary memo states. Its value is the canary, so every ledger row, card and current
 #: fact derived from it carries the canary too.
@@ -269,11 +272,16 @@ _CLI_COPIES = ("recall.cli_commands.index_cmd", "recall.cli_commands.search_cmd"
 
 
 def test_a_forgotten_memo_leaves_no_byte_of_its_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """red_proofs.toml#erasure-trace-rescue-matrix-kept, red_proofs.toml#erasure-trace-view-rows-kept"""
+    """red_proofs.toml#erasure-trace-index-merged-before-the-deletes,
+    red_proofs.toml#erasure-trace-index-terms-kept, red_proofs.toml#erasure-trace-rescue-matrix-kept,
+    red_proofs.toml#erasure-trace-view-rows-kept"""
     folder, store_path, memo = _derive_everything(tmp_path, monkeypatch)
     roots = [store_path.parent, folder]
     skip = {p.resolve() for p in folder.glob("*.md")}  # the memo files themselves, which forget keeps
     assert _holding_the_canary(roots, skip), "negative control: the scan saw no canary before the forget"
+    with closing(sqlite3.connect(store_path)) as conn:
+        terms = {term for (term,) in conn.execute("SELECT term FROM chunks_vocab") if term[0] == CANARY[0]}
+    assert terms == {CANARY}, "positive control: the index does not store the canary whole in every segment"
 
     dsn = "sqlite:///" + store_path.as_posix()
     sources = [str(path.resolve()) for path in sorted(folder.glob("*.md"))]
@@ -284,7 +292,8 @@ def test_a_forgotten_memo_leaves_no_byte_of_its_text(tmp_path: Path, monkeypatch
 
     assert _holding_the_canary(roots, skip) == []
     rows = _table_rows(store_path.parent)
-    # FTS5 and SQLite keep bookkeeping rows of their own; the scan above covers their text.
+    # FTS5 and SQLite keep bookkeeping rows of their own. The scan above covers the index's text: by the
+    # positive control, every segment that holds the canary holds its bytes whole.
     left = {n: c for n, c in rows.items() if c and n not in _KEEPS_ROWS and not re.match("chunks_fts_|sqlite_", n)}
     assert left == {}, "rows derived from forgotten memos are left"
     vectors = {p.relative_to(tmp_path).as_posix(): np.load(p).size for p in store_path.parent.rglob("*.npy")}
