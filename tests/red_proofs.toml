@@ -23898,6 +23898,16 @@ tests = ["tests/test_evidence_contract.py::test_the_bundle_cannot_contain_a_pass
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-reasoning-lost"
+label = "a reasoning response read back loses its dates"
+target = "recall/reasoning_response.py"
+symbol = "_evidence_bundle_from_dict"
+find = "            dates=None if item.get(\"dates\") is None else dict(_mapping(item[\"dates\"])),\n"
+replace = ""
+tests = ["tests/test_relative_dates_served.py::test_a_reasoning_response_reads_back_with_the_dates_it_was_written_with"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "relative-dates-reasoning-null"
 label = "a reasoning response without dates gains an empty key"
 target = "recall/reasoning_response.py"
@@ -23905,6 +23915,26 @@ symbol = "_to_json_value"
 find = "        if isinstance(value, EvidenceItem) and value.dates is None:\n"
 replace = "        if False:\n"
 tests = ["tests/test_relative_dates_served.py::test_a_reasoning_response_holds_the_dates_only_when_there_are_some"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-reasoning-null-refused"
+label = "the response decoder refuses the null dates of an older payload"
+target = "recall/reasoning_response.py"
+symbol = "_evidence_bundle_from_dict"
+find = "dates=None if item.get(\"dates\") is None else"
+replace = "dates=None if \"dates\" not in item else"
+tests = ["tests/test_reasoning_response_decoder_fields.py::test_a_null_dates_reads_as_no_dates"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-reasoning-unchecked"
+label = "the response decoder accepts dates that are not an object"
+target = "recall/reasoning_response.py"
+symbol = "_evidence_bundle_from_dict"
+find = "dict(_mapping(item[\"dates\"]))"
+replace = "dict(cast(Any, item[\"dates\"]))"
+tests = ["tests/test_reasoning_response_decoder_fields.py::test_the_decoder_refuses_each_malformed_field[evidence dates not an object]"]
 recorded = "2026-12-27"
 
 [[proof]]

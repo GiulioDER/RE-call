@@ -12,6 +12,7 @@ Red proofs: `red_proofs.toml#relative-dates-adapter-embeds`,
 `red_proofs.toml#relative-dates-null-in-answers`,
 `red_proofs.toml#relative-dates-prompt-null`,
 `red_proofs.toml#relative-dates-query-aware`,
+`red_proofs.toml#relative-dates-reasoning-lost`,
 `red_proofs.toml#relative-dates-reasoning-null`,
 `red_proofs.toml#relative-dates-related`,
 `red_proofs.toml#relative-dates-server-misspelt`.
@@ -235,6 +236,21 @@ def test_a_reasoning_response_holds_the_dates_only_when_there_are_some() -> None
     )
     [item] = json.loads(json.dumps(dated.to_dict()))["trusted_evidence"]["items"]
     assert _phrases(item.get("dates")) == DATES
+
+
+def test_a_reasoning_response_reads_back_with_the_dates_it_was_written_with() -> None:
+    evidence = build_evidence_bundle(_result(_hit()), EvidencePolicy(relative_dates=True))
+    assert _phrases(evidence.items[0].dates) == DATES
+    written = replace(
+        reasoning_response_from_dict(_answered_payload()),
+        trusted_evidence=evidence,
+        trust_state=evidence.trust_state,
+        citations=(),
+    )
+
+    read = reasoning_response_from_dict(json.loads(json.dumps(written.to_dict())))
+
+    assert read.trusted_evidence == evidence
 
 
 def test_the_command_line_shows_the_dates_under_the_hit(

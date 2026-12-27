@@ -348,6 +348,7 @@ def _evidence_bundle_from_dict(payload: Mapping[str, object]) -> EvidenceBundle:
             verdict=_checked_literal(item.get("verdict", "ok"), ("ok",), "evidence verdict"),
             authority=str(item.get("authority", "unknown")),
             snapshot_format=_optional_str(item.get("snapshot_format")),
+            dates=None if item.get("dates") is None else dict(_mapping(item["dates"])),
         )
         for item in (_mapping(value) for value in _sequence(payload["items"]))
     )
