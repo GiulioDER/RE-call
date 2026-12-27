@@ -275,6 +275,15 @@ receives the CLI guidance. The rules:
   caller may read, indexed under the current policy, and whose targets are indexed and readable to
   the caller too. The command takes the caller from `RECALL_PRINCIPAL` and `RECALL_CLEARANCE`. A
   declaration left out is not mentioned.
+- Under a source policy, a reference that does not give the target's own folder (it names none, or
+  another one) is offered only to a caller the policy lets read every source its rules name. For
+  anyone else, write the reference with the target's folder and index the note again through
+  `recall_index` or `recall_ingest`, so that it is held for review. Outside `uploads/<tenant>/`,
+  `recall index` or a folder refresh can put a reference written another way into effect with no
+  approval, as [the rules above](#supersession-is-an-assertion-by-whoever-writes-the-corpus) say. A
+  target at the root of the index has no folder to give: a declaration that would replace it is
+  offered only to a caller the policy lets read every source its rules name, unless the target is
+  first moved into a folder and indexed there.
 - `recall_remember` is not held. It already refuses to supersede a memo the assistant did not
   write ([MEMO_CORRECTIONS.md](MEMO_CORRECTIONS.md)).
 

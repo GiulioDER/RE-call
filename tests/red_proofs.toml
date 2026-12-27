@@ -23175,6 +23175,58 @@ tests = ["tests/test_refs_phase4.py::test_the_lookup_names_only_memos_the_caller
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reference-lookup-falls-back-to-the-name-under-a-policy"
+label = "under a policy the lookup answers a reference to a missing path with a readable namesake"
+target = "recall/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = '        status, shown = "dangling", []'
+replace = "        pass"
+tests = ["tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[missing-path]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "reference-lookup-forgets-which-memos-are-removed"
+label = "under a policy the lookup treats a removed memo as an indexed one"
+target = "recall/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = "if key in index.ghosts]"
+replace = "if False]"
+tests = [
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[moved-memo]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[upload]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "reference-lookup-forgets-which-memos-are-uploads"
+label = "under a policy the lookup lets an upload displace a removed memo"
+target = "recall/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = "if key in index.staged]"
+replace = "if False]"
+tests = [
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[upload]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "reference-lookup-matches-unreadable-memos"
+label = "under a policy the lookup matches among unreadable memos too"
+target = "recall/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = "_readable_keys(index, list(index.nodes), security_policy, access_context)"
+replace = "list(index.nodes)"
+tests = [
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[self]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[two-roots]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[removed-memo]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[moved-memo]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[upload]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[missing-path]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "refusal-decisions-are-marked-allowed"
 label = "refusal decisions are marked allowed"
 target = "recall/provenance_controller.py"
@@ -30277,6 +30329,20 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "supersession-review-judges-by-what-is-indexed"
+label = "whether the caller may read every source the rules name is judged from the memos in the index"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "security_policy.decide(rule.prefix, access_context).allowed for rule in security_policy.rules"
+replace = "security_policy.decide(node[0], access_context).allowed for node in index.nodes.values()"
+tests = [
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[lite]",
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[postgres]",
+    "tests/test_supersession_policy.py::test_the_listing_is_the_same_with_and_without_an_unreadable_namesake",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-review-list-empty"
 label = "recall lite review list shows nothing while a proposal waits"
 target = "recall/cli_commands/lite_cmd.py"
@@ -30287,12 +30353,24 @@ tests = ["tests/test_supersession_proposals.py::test_the_review_command"]
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-review-never-offers-a-bare-name"
+label = "a reference matched by name alone is left out even for a caller who may read every source the rules name"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "_matched_by_path(index, target, keys) or reads_every_source"
+replace = "_matched_by_path(index, target, keys)"
+tests = [
+    "tests/test_supersession_policy.py::test_the_listing_offers_a_bare_reference_to_whoever_reads_every_source",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-review-offers-an-unindexed-target"
 label = "the review offers a declaration whose target is not indexed, so nothing says who may read it"
 target = "recall/memory_inspection.py"
 symbol = "reviewable_supersessions"
-find = "            and all(named)\n"
-replace = ""
+find = "return bool(keys) and "
+replace = "return "
 tests = [
     "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[lite]",
     "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[postgres]",
@@ -30304,11 +30382,42 @@ id = "supersession-review-retires-an-unreadable-memo"
 label = "the review offers a declaration that would retire a memo the caller may not read"
 target = "recall/memory_inspection.py"
 symbol = "reviewable_supersessions"
-find = "security_policy.decide(index.nodes[key][0], access_context).allowed for keys"
-replace = "True for keys"
+find = "security_policy.decide(index.nodes[key][0], access_context).allowed for key"
+replace = "True for key"
 tests = [
     "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[lite]",
     "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[postgres]",
+    "tests/test_supersession_policy.py::test_a_memo_no_rule_covers_any_more_is_not_retired_by_name[lite]",
+    "tests/test_supersession_policy.py::test_a_memo_no_rule_covers_any_more_is_not_retired_by_name[postgres]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-review-tells-of-an-unreadable-namesake"
+label = "a reference matched by name alone is judged by the memos it matches, unreadable namesakes included"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "(_matched_by_path(index, target, keys) or reads_every_source) and "
+replace = ""
+tests = [
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[lite]",
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[postgres]",
+    "tests/test_supersession_policy.py::test_the_listing_is_the_same_with_and_without_an_unreadable_namesake",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-review-trusts-any-folder-in-a-reference"
+label = "a reference whose folder holds no such memo counts as matched by path"
+target = "recall/memory_inspection.py"
+symbol = "_matched_by_path"
+find = '"/" in path and all(reference_path_key(index.nodes[key][0]) == path for key in keys)'
+replace = '"/" in path'
+tests = [
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[missing-path]",
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[lite]",
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[postgres]",
+    "tests/test_supersession_policy.py::test_the_listing_is_the_same_with_and_without_an_unreadable_namesake",
 ]
 recorded = "2026-12-26"
 

@@ -49,26 +49,30 @@ def _policy(*, redactions: tuple[str, ...] = ()) -> SourceSecurityPolicy:
     ))
 
 
-@pytest.fixture(params=["lite", pytest.param("postgres", marks=requires_db)])
-def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
-    """The notes above, each declaration held, on both stores."""
-    folder = tmp_path / "mem"
-    for name, text in NOTES.items():
+def _index(store: Any, folder: Path, notes: dict[str, str], policy: SourceSecurityPolicy) -> None:
+    for name, text in notes.items():
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_text(text, encoding="utf-8")
+    Indexer(
+        store, HashingEmbedder(dim=DIM), indexed_via="recall_index", security_policy=policy,
+        security_context=AccessContext("operator", store.tenant, purpose="indexing"),
+    ).index_path(folder)
 
-    def fill(opened: Any) -> Any:
-        Indexer(
-            opened, HashingEmbedder(dim=DIM), indexed_via="recall_index", security_policy=_policy(),
-            security_context=AccessContext("operator", opened.tenant, purpose="indexing"),
-        ).index_path(folder)
-        return opened
 
+@pytest.fixture(params=["lite", pytest.param("postgres", marks=requires_db)])
+def empty_store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
     if request.param == "lite":
         with LiteStore(tmp_path / "store" / "memory.db", dim=DIM) as opened:
-            yield fill(opened)
+            yield opened
     else:
-        yield fill(request.getfixturevalue("make_store")(DIM))
+        yield request.getfixturevalue("make_store")(DIM)
+
+
+@pytest.fixture
+def store(empty_store: Any, tmp_path: Path) -> Any:
+    """The notes above, each declaration held, on both stores."""
+    _index(empty_store, tmp_path / "mem", NOTES, _policy())
+    return empty_store
 
 
 def _listed(store: Any, principal: str, policy: SourceSecurityPolicy) -> set[str]:
@@ -88,6 +92,41 @@ def test_a_caller_decides_only_what_the_policy_lets_them_read(store: Any) -> Non
     """
     assert _listed(store, "operator", _policy()) == {"open/new.md", "secret/plan-two.md", "open/reach.md"}
     assert _listed(store, "reader", _policy()) == {"open/new.md"}
+
+
+#: `open/new.md` matches its target by path, the other two by name alone.
+OPEN_NOTES = {
+    "open/old.md": NOTES["open/old.md"],
+    "open/new.md": NOTES["open/new.md"],
+    "open/bare.md": "---\nsupersedes: old\n---\nThe billing port is 5403.\n",
+    "open/stray.md": "---\nsupersedes: nowhere/old\n---\nThe billing port is 5404.\n",
+}
+
+
+def test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists(
+    empty_store: Any, tmp_path: Path,
+) -> None:
+    """At first nothing the `secret` rule covers is indexed, and the bare references are left out already.
+
+    red_proofs.toml#supersession-review-judges-by-what-is-indexed
+    red_proofs.toml#supersession-review-tells-of-an-unreadable-namesake
+    red_proofs.toml#supersession-review-trusts-any-folder-in-a-reference
+    """
+    _index(empty_store, tmp_path / "mem", OPEN_NOTES, _policy())
+    assert _listed(empty_store, "reader", _policy()) == {"open/new.md"}
+
+    _index(empty_store, tmp_path / "mem", {"secret/old.md": "The vault port is 5405.\n"}, _policy())
+    assert _listed(empty_store, "reader", _policy()) == {"open/new.md"}
+    assert _listed(empty_store, "operator", _policy()) == {"open/new.md", "open/bare.md", "open/stray.md"}
+
+
+def test_a_memo_no_rule_covers_any_more_is_not_retired_by_name(empty_store: Any, tmp_path: Path) -> None:
+    """red_proofs.toml#supersession-review-retires-an-unreadable-memo"""
+    _index(empty_store, tmp_path / "earlier", {"secret/old.md": "The vault port is 5405.\n"}, _policy())
+    open_only = SourceSecurityPolicy((SourceRule("open", purposes=PURPOSES),))
+    _index(empty_store, tmp_path / "mem", OPEN_NOTES, open_only)
+
+    assert _listed(empty_store, "reader", open_only) == {"open/new.md"}
 
 
 def test_a_note_indexed_under_another_policy_is_not_listed(store: Any) -> None:
@@ -112,8 +151,6 @@ def policy_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
          "redactions": [], "allow_egress": False},
         {"prefix": "secret", "classification": "internal", "principals": ["operator"], "purposes": sorted(PURPOSES),
          "redactions": [], "allow_egress": False},
-        {"prefix": "sealed", "classification": "internal", "principals": [], "purposes": ["indexing"],
-         "redactions": [], "allow_egress": False},
     ]
     path = tmp_path / "policy.json"
     path.write_text(json.dumps({"default_deny": True, "rules": rules}), encoding="utf-8")
@@ -133,16 +170,12 @@ def test_the_command_lists_and_approves_under_a_policy(
     red_proofs.toml#supersession-cli-approves-past-the-policy"""
     from recall.security_policy import load_source_policy
 
-    folder, database = tmp_path / "mem", tmp_path / "store" / "memory.db"
-    for name, text in NOTES.items():
-        (folder / name).parent.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_text(text, encoding="utf-8")
+    database = tmp_path / "store" / "memory.db"
+    policy = load_source_policy()
+    assert policy is not None
     with LiteStore(database, dim=DIM) as opened:
         tenant = opened.tenant
-        Indexer(
-            opened, HashingEmbedder(dim=DIM), indexed_via="recall_index", security_policy=load_source_policy(),
-            security_context=AccessContext("operator", tenant, purpose="indexing"),
-        ).index_path(folder)
+        _index(opened, tmp_path / "mem", NOTES, policy)
 
     monkeypatch.setenv("RECALL_PRINCIPAL", "reader")
     _supersession(database, "list")
@@ -161,6 +194,59 @@ def test_the_command_lists_and_approves_under_a_policy(
     _supersession(database, "approve", "open/new.md", "--revision", revision[1])
     with LiteStore(database, dim=DIM, tenant=tenant) as opened:
         assert dict(opened.supersession_graph().edges) == {"open/old.md": "open/new.md"}
+
+
+NAMED_PLAN = {
+    "open/plan.md": "The picnic is in May.\n",
+    "open/exact.md": "---\nsupersedes: open/plan\n---\nThe picnic is in June.\n",
+    "open/bare.md": "---\nsupersedes: plan\n---\nThe picnic is in July.\n",
+    "open/stray.md": "---\nsupersedes: nowhere/plan\n---\nThe picnic is in August.\n",
+}
+
+
+def _index_plans(tmp_path: Path, notes: dict[str, str]) -> Path:
+    from recall.security_policy import load_source_policy
+
+    policy = load_source_policy()
+    assert policy is not None
+    database = tmp_path / "store" / "memory.db"
+    with LiteStore(database, dim=DIM) as opened:
+        _index(opened, tmp_path / "mem", notes, policy)
+    return database
+
+
+def test_the_listing_is_the_same_with_and_without_an_unreadable_namesake(
+    policy_env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#supersession-review-judges-by-what-is-indexed
+    red_proofs.toml#supersession-review-tells-of-an-unreadable-namesake
+    red_proofs.toml#supersession-review-trusts-any-folder-in-a-reference"""
+    monkeypatch.setenv("RECALL_PRINCIPAL", "reader")
+    database = _index_plans(tmp_path, NAMED_PLAN)
+    capsys.readouterr()
+    _supersession(database, "list")
+    listing = capsys.readouterr().out
+
+    _index_plans(tmp_path, {"secret/plan.md": NOTES["secret/plan.md"]})
+    capsys.readouterr()
+    _supersession(database, "list")
+
+    assert capsys.readouterr().out == listing
+    assert "open/exact.md claims to replace" in listing
+
+
+def test_the_listing_offers_a_bare_reference_to_whoever_reads_every_source(
+    policy_env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#supersession-review-never-offers-a-bare-name"""
+    database = _index_plans(tmp_path, {**NAMED_PLAN, "secret/plan.md": NOTES["secret/plan.md"]})
+    monkeypatch.setenv("RECALL_PRINCIPAL", "operator")
+    capsys.readouterr()
+
+    _supersession(database, "list")
+
+    listing = capsys.readouterr().out
+    assert all(f"open/{name}.md claims to replace" in listing for name in ("exact", "bare", "stray")), listing
 
 
 def _ask(env: dict[str, str], source: str) -> tuple[dict[str, Any], list[str]]:
@@ -195,11 +281,16 @@ def test_the_dialog_opens_under_a_policy(served: dict[str, str]) -> None:
     assert len(asked) == 1 and "The billing port is 5402." in asked[0]
 
 
-def test_the_dialog_never_opens_on_a_claim_about_a_note_the_caller_may_not_read(served: dict[str, str]) -> None:
+def test_the_dialog_never_opens_on_a_claim_about_a_note_the_caller_may_not_read(
+    served: dict[str, str], policy_env: Path,
+) -> None:
     """The refusal is the one for a note that declares nothing.
 
     red_proofs.toml#supersession-dialog-names-past-the-policy
     """
+    rules = json.loads(policy_env.read_text(encoding="utf-8"))["rules"]
+    rules.append({**rules[0], "prefix": "sealed", "purposes": ["indexing"]})
+    policy_env.write_text(json.dumps({"default_deny": True, "rules": rules}), encoding="utf-8")
     root = Path(served["RECALL_INDEX_ROOT"])
     (root / "sealed").mkdir()
     (root / "sealed/plan.md").write_text(NOTES["secret/plan.md"], encoding="utf-8")

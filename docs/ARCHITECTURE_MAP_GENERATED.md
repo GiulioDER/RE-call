@@ -882,7 +882,7 @@ They are observations, not automatic failures.
 | `recall.memo_folder` | 4 | 13 |
 | `recall.memo_graph` | 5 | 26 |
 | `recall.memory_index` | 6 | 164 |
-| `recall.memory_inspection` | 7 | 51 |
+| `recall.memory_inspection` | 8 | 51 |
 | `recall.memory_lifecycle` | 28 | 233 |
 | `recall.memory_lifecycle_results` | 0 | 0 |
 | `recall.migration` | 1 | 49 |
