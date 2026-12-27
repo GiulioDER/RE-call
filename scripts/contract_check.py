@@ -2,15 +2,17 @@
 
 ``scripts/check`` first rewrites the two generated pages (``docs/FEATURE_MAP.md`` from
 ``docs/feature_map.toml``, ``docs/ARCHITECTURE_MAP_GENERATED.md`` from the import graph), then runs
-the documentation check, the escape-comment ratchet and the red proof ledger's two checks. The map
-and the documentation checks end every problem line with ``; fix: ``; for the others this module
-adds one fix line per failing check, after its output.
+the documentation check and, side by side, these static gates of CI's: lint, the citation
+checks, the size and comment ratchets, the red proof ledger, broad exceptions, import contracts,
+dead code and dependencies. The map and the documentation checks end every problem line with
+``; fix: ``; for the others this module adds one fix line per failing check, after its output. A
+check whose tool or git history is missing is named in a note and left to CI.
 
 It runs no tests. Every verify block and every checker test here is pytest, which this repository
 runs in CI and on its test host rather than wherever an agent happens to be; CI runs the checkers'
-tests and, on a pull request that touches the verify-recall skill or the map, the verify walk. The
-citation checks (about a minute) and the public tree check (which needs a private deny list) also
-run in CI only.
+tests and, on a pull request that touches the verify-recall skill or the map, the verify walk. Types
+are ``python -m mypy``. The public tree check, which needs a private deny list, the ast-grep and
+migration lint rules, the optional import profiles and the requirements hashes also run in CI only.
 """
 
 from __future__ import annotations
@@ -28,8 +30,25 @@ PAGES = {
     "map check": ["tools/feature_map.py"],
     "import graph": ["tools/architecture_map.py"],
 }
+PACKAGES = ["recall", "recall_mcp", "recall_agent", "recall_hooks", "recall_rules"]
 #: Checks that read no generated page, started at once beside the generators.
 INDEPENDENT = {
+    "lint": (["-m", "ruff", "check", "."],
+             "correct each line above; `python -m ruff check . --fix` applies the safe ones"),
+    "citations": (["scripts/check_doc_citations.py"],
+                  "write the line number each finding above gives, once you have confirmed it"),
+    "citation anchors": (["scripts/check_citation_anchors.py"],
+                         "point each citation at the line that holds the name beside it"),
+    "function length": (["scripts/check_function_length.py"], "split the function; the baseline does not rise"),
+    "module size": (["scripts/check_module_size.py"], "split the module; the baseline does not rise"),
+    "broad exceptions": (["scripts/check_broad_exception_intent.py"],
+                         "catch the specific exceptions, or state the policy with the marker named above"),
+    # `python -m importlinter.cli` exits 0 without checking anything, so the command is called.
+    "import contracts": (["-c", "from importlinter.cli import lint_imports_command; lint_imports_command()"],
+                         "remove the import that breaks the contract named above"),
+    "dead code": (["-m", "vulture", *PACKAGES, "--min-confidence", "80", "--sort-by-size"], "delete the unused code"),
+    "dependencies": (["-m", "deptry", *PACKAGES, "--no-ansi"],
+                     "declare the dependency in pyproject.toml, or remove the one nothing imports"),
     "comment ratchet": (["scripts/check_comment_ratchet.py"],
                         "do the work a new TODO, FIXME, XXX or 'for now' defers, or give the suppression "
                         "its specific code and a reason on the same line"),
@@ -38,6 +57,16 @@ INDEPENDENT = {
     "red proof prose": (["scripts/red_proof_ledger.py", "prose-ratchet"],
                         "replace the new prose red proof with a row of tests/red_proofs.toml, cited from the "
                         "test's docstring as red_proofs.toml#<id>"),
+}
+#: Reported as notes, never as a failure: the owner can approve a rise with a label that only CI sees.
+ADVISORY = {"ratchet rise": ["scripts/check_ratchet_rise.py", "--merge-base", "origin/master"]}
+#: The module a check needs and the extra that installs it.
+REQUIRES = {
+    "import graph": ("grimp", "analysis"),
+    "lint": ("ruff", "dev"),
+    "import contracts": ("importlinter", "analysis"),
+    "dead code": ("vulture", "analysis"),
+    "dependencies": ("deptry", "analysis"),
 }
 #: Reads every Markdown file, the generated pages included, so it starts once they are written.
 DOCS = ["scripts/check_docs.py"]
@@ -74,18 +103,24 @@ def changed(root: Path) -> set[str]:
     return set(git("diff", "--name-only", base[0])) | set(git("ls-files", "--others", "--exclude-standard"))
 
 
-def unrunnable() -> dict[str, str]:
-    """The generators this interpreter cannot run, with the reason; CI's own jobs still run them."""
-    if importlib.util.find_spec("grimp") is None:
-        return {"import graph": "grimp is not installed (pip install -e .[analysis]); the architecture job in CI checks it"}
-    return {}
+def unrunnable(root: Path) -> dict[str, str]:
+    """The checks this interpreter or this clone cannot run, with the reason; CI's own jobs still run them."""
+    missing = {
+        name: f"{module} is not installed (pip install -e .[{extra}]); CI checks it"
+        for name, (module, extra) in REQUIRES.items() if importlib.util.find_spec(module) is None
+    }
+    shallow = subprocess.run(["git", "rev-parse", "--is-shallow-repository"], cwd=root, capture_output=True, text=True)
+    if shallow.stdout.strip() == "true":
+        missing["citations"] = "a shallow clone has no history to compare with (git fetch --unshallow); CI checks it"
+    return missing
 
 
 def failures(root: Path) -> list[str]:
-    independent = {name: (_start(args, root), fix) for name, (args, fix) in INDEPENDENT.items()}
-    skipped = unrunnable()
+    skipped = unrunnable(root)
     for name, reason in skipped.items():
         print(f"note: {name} not checked: {reason}")
+    independent = {name: (_start(args, root), fix) for name, (args, fix) in INDEPENDENT.items() if name not in skipped}
+    advisory = {name: _start(args, root) for name, args in ADVISORY.items()}
     pages = {name: _start(args, root) for name, args in PAGES.items() if name not in skipped}
     found: list[str] = []
     for name, process in pages.items():
@@ -99,6 +134,10 @@ def failures(root: Path) -> list[str]:
         code, lines = _finish(process)
         if code != 0:
             found += [f"{name}: {line}" for line in lines] + [f"{name}: failed (its output is above){FIX}{fix}"]
+    for name, process in advisory.items():
+        code, lines = _finish(process)
+        if code != 0:
+            print("\n".join(f"note: {name}: {line}" for line in lines))
     return found
 
 

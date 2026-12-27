@@ -77,12 +77,14 @@ def test_index_memory_without_env_reads_the_active_settings_snapshot(tmp_path, m
 
 def test_generation_boundary_forwards_without_requiring_service_at_import_time(monkeypatch) -> None:
     sentinel = object()
-    monkeypatch.setattr(_desktop_ingest, "generation_ingest", lambda *args: sentinel)
+    monkeypatch.setattr(_desktop_ingest, "generation_ingest", lambda *args, **options: sentinel)
 
     assert generation_admin.generation_ingest("store", "embedder", "stage", "text") is sentinel
 
 
-def test_generation_boundary_forwards_the_settings_environment_snapshot(monkeypatch) -> None:
+def test_generation_boundary_forwards_every_option(monkeypatch) -> None:
+    """red_proofs.toml#generation-boundary-drops-the-charge and
+    red_proofs.toml#generation-boundary-drops-the-diagnostics-choice"""
     captured: dict[str, object] = {}
 
     def fake_ingest(*args, **kwargs):
@@ -91,13 +93,20 @@ def test_generation_boundary_forwards_the_settings_environment_snapshot(monkeypa
         return "sentinel"
 
     monkeypatch.setattr(_desktop_ingest, "generation_ingest", fake_ingest)
-    environment = {"RECALL_MCP_TOOLS": "search", "RECALL_INDEX_MODE": "generation"}
+    options = {
+        "security_policy": object(),
+        "security_context": object(),
+        "env": {"RECALL_MCP_TOOLS": "search", "RECALL_INDEX_MODE": "generation"},
+        "charge": object(),
+        "include_corpus_diagnostics": False,
+    }
 
     assert (
-        generation_admin.generation_ingest("store", "embedder", "stage", "text", env=environment)
+        generation_admin.generation_ingest("store", "embedder", "stage", "text", **options)
         == "sentinel"
     )
-    assert captured["kwargs"] == {"env": environment}
+    assert captured["args"] == ("store", "embedder", "stage", "text")
+    assert captured["kwargs"] == options
 
 
 def test_legacy_service_serialization_name_is_the_compatibility_implementation() -> None:

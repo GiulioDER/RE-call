@@ -20,13 +20,16 @@ from __future__ import annotations
 import os
 import threading
 import uuid
+from contextlib import suppress
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import psycopg
 import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
-from recall import index_lock
+from recall import index_lock, store_sources
 from recall.embeddings import HashingEmbedder
 from recall.index import (
     DEFAULT_BATCH_CHUNKS,
@@ -44,6 +47,7 @@ from recall.index_lock import (
     single_writer,
 )
 from recall.store import PgVectorStore
+from recall.supersession_hold import HeldSupersession
 
 from tests.conftest import TEST_DSN, requires_db
 
@@ -81,6 +85,28 @@ def test_a_second_indexer_refuses_while_the_first_holds_the_lock(store):
         with pytest.raises(ConcurrentIndex):
             with single_writer(store, wait_seconds=0.0):
                 pytest.fail("two writers held one corpus's lock at the same time")
+
+
+@requires_db
+def test_legacy_approval_cannot_persist_while_indexing_holds_the_lock(store, monkeypatch):
+    """See `red_proofs.toml#supersession-approval-ignores-the-corpus-writer`."""
+    monkeypatch.delenv(ENV_ALLOW_CONCURRENT, raising=False)
+    claim = HeldSupersession("file:///notes/new.md", "new.md", ("old",), "0" * 64)
+    persist = Mock()
+    monkeypatch.setattr(store_sources, "pg_approve", persist)
+
+    with PgVectorStore(TEST_DSN, dim=DIM, table=store._table) as index_store:
+        with single_writer(index_store) as taken:
+            assert taken
+            with monkeypatch.context() as patch:
+                ticks = iter((0.0, index_lock.DEFAULT_WAIT_SECONDS))
+                patch.setattr(index_lock, "time", SimpleNamespace(monotonic=ticks.__next__))
+                with suppress(ConcurrentIndex):
+                    store.approve_supersession(claim, approved_by="reviewer")
+            persist.assert_not_called()
+
+    store.approve_supersession(claim, approved_by="reviewer")
+    persist.assert_called_once()
 
 
 @requires_db

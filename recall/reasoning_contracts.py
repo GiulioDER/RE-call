@@ -108,6 +108,8 @@ class ReasoningProviderPorts:
     expansion_retriever: ReasoningExpansionRetriever | None = None
     graph_expansion_provider: ReasoningGraphExpansionProvider | None = None
     answer_provider: ReasoningAnswerProvider | None = None
+    #: An answer provider is configured, but this caller's evidence may not leave the host.
+    answer_withheld: bool = False
 
 
 @dataclass

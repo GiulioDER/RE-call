@@ -172,6 +172,17 @@ class TestCliExitCodes:
         holder["value"] = _result()
         assert _search(dsn) == 0
 
+    def test_the_unconfirmed_hint_names_the_egress_setting(self, outcome, capsys) -> None:
+        """red_proofs.toml#cli-unconfirmed-hint-names-egress"""
+        dsn, holder = outcome
+        holder["value"] = _result()
+        assert _search(dsn) == 0
+        hint = next(
+            line for line in capsys.readouterr().out.splitlines()
+            if line.startswith("  answer check: unconfirmed")
+        )
+        assert "RECALL_EGRESS_ALLOWED=1 when a source policy is configured" in hint
+
     @pytest.mark.parametrize("extra", [(), ("--evidence",)])
     def test_an_abstention_exits_with_its_own_code(self, outcome, extra) -> None:
         """red_proofs.toml#cli-search-exit-abstained and red_proofs.toml#cli-abstention-code-value"""
