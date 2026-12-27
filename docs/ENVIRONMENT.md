@@ -132,7 +132,14 @@ pass an explicit environment mapping, which takes precedence over the process en
 
 The gate checks entity-like query tokens against the entire Lite FTS5 vocabulary using its own
 tokenizer and stemming. Tokens have at least three characters and contain a letter and a digit,
-are all-capital names, or contain an inner capital. Plain words are not checked. An absent token
+are all-capital names, or contain an inner capital. Plain words are not checked, and neither are
+ordinals, decades and clock times (`5th`, `1990s`, `10am`, `10a.m.`, `14h`, `14h30`, the UTC hour
+`12Z`; with four digits, decades from the 1100s to the 2190s). Timestamps such as
+`2027-01-05T10:00:00.123Z` and the compact `20270105T100000Z` (years 1900 to 2099) are skipped too.
+The match goes by shape, so a name with one of these shapes is skipped too, such as `45th` in "the
+45th tournament". The period codes `FY27`, `2027Q1` and `1H27` are checked, and so are `14H` and
+`1990S`, written with a capital, `24h` and `1030am`.
+An absent token
 demotes otherwise `ok` hits to `unknown_term` and abstains. It is a vocabulary heuristic and
 cannot establish that a passage states an answer, resolve aliases, or reject every near-miss.
 
