@@ -19339,6 +19339,25 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "policy-redaction-counts-every-marker-before-a-match"
+label = "a match behind a second marker is mapped to the wrong place"
+target = "recall/security_policy.py"
+symbol = "_marked_text"
+find = "length += start - done + len(marker)"
+replace = "length += start + len(marker)"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-secret-phone]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-redaction-overlap-takes-the-first-marker"
 label = "a span two rules share is named by the weaker rule"
 target = "recall/security_policy.py"

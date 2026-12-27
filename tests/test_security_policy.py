@@ -771,6 +771,11 @@ def _redact_in_order(names: tuple[str, ...], text: str) -> str:
         pytest.param("Password: 555 123 4567", "[REDACTED:secret]", id="unmarked"),
         pytest.param("Password: 555 123 4567!zebra", "[REDACTED:secret]", id="value-goes-on"),
         pytest.param(
+            "call 555 123 4567 or 555 123 9999, Password: 555 123 4567!zebra end",
+            "call [REDACTED:phone] or [REDACTED:phone], [REDACTED:secret] end",
+            id="behind-two-markers",
+        ),
+        pytest.param(
             "token=zebra, call 555 123 4567 now", "[REDACTED:secret], call [REDACTED:phone] now", id="apart"
         ),
     ],
@@ -779,8 +784,9 @@ def test_a_policy_hides_the_same_text_in_every_order_of_its_rules(
     names: tuple[str, ...], text: str, redacted: str
 ) -> None:
     """Proof: red_proofs.toml#policy-redaction-reads-every-order,
-    red_proofs.toml#policy-redaction-reads-what-a-rule-left and
-    red_proofs.toml#policy-redaction-overlap-takes-the-first-marker."""
+    red_proofs.toml#policy-redaction-reads-what-a-rule-left,
+    red_proofs.toml#policy-redaction-overlap-takes-the-first-marker and
+    red_proofs.toml#policy-redaction-counts-every-marker-before-a-match."""
     assert _redact_in_order(names, text) == redacted
 
 
