@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from itertools import permutations
+
 import pytest
 
 from recall.scope import Scope
@@ -65,8 +67,8 @@ def test_policy_digest_is_independent_of_rule_and_set_order() -> None:
     """Rule order, principals and purposes do not move the digest.
 
     Changed by DAT-002 (CCA hunt 20261031T190444Z): this test used to assert that REDACTION order
-    did not move it either, which pinned the defect. Redactions apply in order and overlapping
-    patterns give different text, so their order is now part of the digest
+    did not move it either, which pinned the defect. The order gave different text before rules
+    version 4, and it is still part of the digest a stored chunk is read under
     (`tests/test_cca_hunt_storage_core.py::test_redaction_order_is_part_of_both_policy_digests`).
     """
     first = SourceRule(
@@ -436,6 +438,32 @@ def test_a_redaction_rules_version_bump_makes_a_lite_refresh_stale(
     assert policy_key(_policy(), context) != before
 
 
+def test_authorization_spans_find_each_line_end_once() -> None:
+    """Reuse the line boundary for headers on the same line.
+
+    Proof: red_proofs.toml#policy-authorization-reuses-line-end.
+    """
+    from recall.security_policy import _authorization_spans
+
+    line_ends_searched = 0
+
+    class CountedText(str):
+        def find(self, sub: str, start: int = 0, end: int | None = None, /) -> int:
+            nonlocal line_ends_searched
+            if sub == "\n":
+                line_ends_searched += 1
+            return super().find(sub, start, end)
+
+    text = CountedText(
+        "Authorization: Basic demo-one Authorization: Basic demo-two\n"
+        "Authorization:\n  Basic demo-three"
+    )
+    assert [text[start:end] for start, end in _authorization_spans(text)] == [
+        "demo-one", "demo-two", "demo-three",
+    ]
+    assert line_ends_searched == 2
+
+
 def test_secret_rule_scans_a_long_run_without_a_scheme_in_linear_time() -> None:
     """A redaction runs on a whole file, so a long dotted run must not cost a scan per word.
 
@@ -505,7 +533,8 @@ def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;"],
+    "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;",
+             "**token:** ", "`token=`", "__token__=", "_"],
 )
 def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
     """A chain of labels or empty fields costs one scan, not one per label.
@@ -520,13 +549,155 @@ def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> Non
     assert time.process_time() - started < 2.0
 
 
-@pytest.mark.parametrize("stored", ["passwd=hunter22", "password=,hunter22", "token=;hunter22", "token=secret="])
-def test_text_stored_under_rules_version_2_is_redacted_again(
-    tmp_path, monkeypatch: pytest.MonkeyPatch, stored: str
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param(f"- **Password:** {_KEY} next", "- **[REDACTED:secret] next", id="bold-label-and-colon"),
+        pytest.param(f"- **Password**: {_KEY} next", "- **[REDACTED:secret] next", id="bold-label"),
+        pytest.param(f"**Staging DB password:** {_KEY} next", "**Staging DB [REDACTED:secret] next",
+                     id="bold-opens-before-the-name"),
+        pytest.param(f"***API key:*** {_KEY} next", "***[REDACTED:secret] next", id="bold-italic"),
+        pytest.param(f"*Secret*: {_KEY} next", "*[REDACTED:secret] next", id="italic"),
+        pytest.param(f"__Token:__ {_KEY} next", "__[REDACTED:secret] next", id="underscores"),
+        pytest.param(f"~~Token~~: {_KEY} next", "~~[REDACTED:secret] next", id="struck-through"),
+        pytest.param(f"`api_key`: `{_KEY}` next", "`[REDACTED:secret] next", id="code-label"),
+        pytest.param(f"`api_key:` {_KEY} next", "`[REDACTED:secret] next", id="code-label-and-colon"),
+        pytest.param(f"<b>Password:</b> {_KEY} next", "<b>[REDACTED:secret] next", id="html-bold"),
+        pytest.param(f"<strong>DB_PASSWORD</strong> = {_KEY} next", "<strong>[REDACTED:secret] next",
+                     id="html-strong"),
+        pytest.param(f'**Password:** "two words {_KEY}" next', "**[REDACTED:secret] next", id="quoted-value"),
+        pytest.param("**Authorization:** Basic dXNlcjpwYXNzd29yZA next",
+                     "**Authorization:** Basic [REDACTED:secret] next", id="bold-authorization"),
+        pytest.param("__Authorization__: Basic dXNlcjpwYXNzd29yZA next",
+                     "__Authorization__: Basic [REDACTED:secret] next", id="underscored-authorization"),
+    ],
+)
+def test_secret_rule_reads_a_label_through_its_markup(text: str, redacted: str) -> None:
+    """Emphasis or code marks around a label are not its value: the credential after them is hidden.
+
+    Proofs: red_proofs.toml#policy-secret-rule-reads-through-label-markup,
+    #policy-authorization-label-may-be-marked.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("password=*** next", "[REDACTED:secret] next", id="masked-value"),
+        pytest.param("password=__unset__ next", "[REDACTED:secret] next", id="underscored-value"),
+        pytest.param("the `token=` parameter is optional", "the `[REDACTED:secret] parameter is optional",
+                     id="code-label-in-prose"),
+        pytest.param("**Password** is required", "**Password** is required", id="bold-word-in-prose"),
+        pytest.param("**token_count:** 5 items", "**token_count:** 5 items", id="bold-setting"),
+        pytest.param("**Authorization:** see the docs", "**Authorization:** see the docs",
+                     id="bold-authorization-prose"),
+    ],
+)
+def test_secret_rule_takes_no_prose_for_markup(text: str, redacted: str) -> None:
+    """Marks nothing opened are a masked value, and a code label in prose does not cost a word.
+
+    Proofs: red_proofs.toml#policy-label-markup-needs-its-opener,
+    #policy-code-label-needs-a-token-shaped-value.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_empty_marked_label_preserves_next_paragraph(line_break: str) -> None:
+    """An empty marked label cannot consume the first word of the next paragraph.
+
+    Proof: red_proofs.toml#policy-label-markup-stops-at-paragraph-end.
+    """
+    paragraph_break = f"{line_break}  {line_break}"
+    assert _redact("secret", f"**Password:**{paragraph_break}Choose a memorable phrase.") == (
+        f"**[REDACTED:secret]{paragraph_break}Choose a memorable phrase."
+    )
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("**Password:**||zebra4242", id="bold-label-and-colon"),
+        pytest.param("**Password**:||zebra4242", id="bold-label"),
+        pytest.param("<b>Password:</b>||zebra4242", id="html-label"),
+        pytest.param("**Password:**||`zebra`", id="code-value"),
+        pytest.param("**Password:**||``zebra``", id="doubled-code-value"),
+        pytest.param("**Password:**||```zebra4242```", id="tripled-code-value"),
+        pytest.param("**Password:**||`zebra4242 rest`", id="code-value-then-words"),
+        pytest.param("**Password:**||``zebra4242 rest``", id="doubled-code-value-then-words"),
+        pytest.param("**Password:**||~~~zebra4242~~~", id="tilde-wrapped-value"),
+        pytest.param('**Password:**||"zebra"', id="quoted-value"),
+        pytest.param("**Password:**|||  zebra4242", id="two-blank-lines"),
+    ],
+)
+def test_marked_label_hides_a_token_shaped_value_after_a_blank_line(text: str, line_break: str) -> None:
+    """A value may stand in the paragraph under its label, where a plain word is prose.
+
+    Proofs: red_proofs.toml#policy-label-markup-reads-a-value-past-a-blank-line,
+    #policy-label-markup-reads-past-every-blank-line,
+    #policy-label-markup-hides-a-tilde-wrapped-value.
+    """
+    assert "zebra" not in _redact("secret", text.replace("|", line_break))
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("label", ["**Password**:", "<b>Password:</b>", "**Password:**"])
+def test_marked_label_keeps_the_prose_after_blank_lines(label: str, line_break: str) -> None:
+    """Prose under a label stays whole, however many blank lines part the two.
+
+    Proof: red_proofs.toml#policy-label-markup-stops-at-paragraph-end.
+    """
+    prose = f"{line_break * 3}Choose a memorable phrase."
+    assert _redact("secret", label + prose).endswith(prose)
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize(
+    "paragraph",
+    [
+        pytest.param("```|zebra4242|```", id="bare-fence"),
+        pytest.param("```python3.12|zebra4242|```", id="fence-with-info"),
+        pytest.param("````python3.12|zebra4242|````", id="long-fence-with-info"),
+        pytest.param('```python3.12 title="~/app.py"|zebra4242|```', id="fence-with-tilde-in-info"),
+        pytest.param("```python3.12", id="fence-at-text-end"),
+        pytest.param("~~~python3|zebra4242|~~~", id="tilde-fence-with-info"),
+        pytest.param("~~~python3 `x`|zebra4242|~~~", id="tilde-fence-with-code-in-info"),
+        pytest.param('~~~python3 title="~/app.py"|zebra4242|~~~', id="tilde-fence-with-tilde-in-info"),
+        pytest.param("`my zebra phrase`", id="code-phrase"),
+        pytest.param("`python3 -m zebra`", id="code-command"),
+        pytest.param("``python3 -m zebra``", id="doubled-code-command"),
+    ],
+)
+def test_marked_label_keeps_a_code_paragraph_whole(paragraph: str, line_break: str) -> None:
+    """A code fence or a phrase in backticks under a label keeps its opening mark and first word.
+
+    Proofs: red_proofs.toml#policy-label-markup-keeps-a-code-fence,
+    #policy-label-markup-keeps-a-code-phrase, #policy-label-markup-measures-a-word-without-its-backticks,
+    #policy-label-markup-stops-at-paragraph-end.
+    """
+    below = f"||{paragraph}".replace("|", line_break)
+    assert _redact("secret", f"**Password:**{below}") == f"**[REDACTED:secret]{below}"
+
+
+@pytest.mark.parametrize(
+    ("stored", "version"),
+    [
+        pytest.param("passwd=hunter22", 2, id="passwd=hunter22"),
+        pytest.param("password=,hunter22", 2, id="password=,hunter22"),
+        pytest.param("token=;hunter22", 2, id="token=;hunter22"),
+        pytest.param("token=secret=", 2, id="token=secret="),
+        pytest.param("**token:** hunter22", 3, id="marked-label"),
+    ],
+)
+def test_text_stored_under_an_older_rules_version_is_redacted_again(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, stored: str, version: int
 ) -> None:
     """An unchanged file indexed while the secret rule missed a shape is not reused with that text.
 
-    Proof: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule.
+    Proofs: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule,
+    #policy-rules-version-covers-label-markup.
     """
     import recall.security_policy as security_policy
     from recall.lite.store import LiteStore
@@ -544,9 +715,9 @@ def test_text_stored_under_rules_version_2_is_redacted_again(
             security_context=AccessContext("alice", "tenant", clearance="confidential"),
         ).index_path(root)
 
-    with monkeypatch.context() as version_2:
-        version_2.setitem(security_policy._REDACTIONS, "secret", lambda text: iter(()))
-        version_2.setattr(security_policy, "_REDACTION_RULES_VERSION", 2)
+    with monkeypatch.context() as older:
+        older.setitem(security_policy._REDACTIONS, "secret", lambda text: iter(()))
+        older.setattr(security_policy, "_REDACTION_RULES_VERSION", version)
         index()
     assert any(stored in chunk.text for chunk in store.iter_chunks())
     index()
@@ -580,3 +751,91 @@ def test_email_rule_scans_a_long_run_in_linear_time(unit: str) -> None:
     started = time.process_time()
     _redact("email", text)
     assert time.process_time() - started < 2.0
+
+
+_EVERY_ORDER = [*permutations(("secret", "phone")), *permutations(("secret", "email", "phone"))]
+
+
+def _redact_in_order(names: tuple[str, ...], text: str) -> str:
+    policy = SourceSecurityPolicy((SourceRule("n", redactions=names),))
+    return policy.redact("n/a.md", text, AccessContext("alice", "tenant"))[0]
+
+
+@pytest.mark.parametrize("names", _EVERY_ORDER, ids="-".join)
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("**Password:** 555 123 4567", "**[REDACTED:secret]", id="marked"),
+        pytest.param("**Token**: (555) 123-4567", "**[REDACTED:secret]", id="marked-brackets"),
+        pytest.param("**Password:** 0555 1234567", "**[REDACTED:secret]", id="marked-two-groups"),
+        pytest.param("Password: 555 123 4567", "[REDACTED:secret]", id="unmarked"),
+        pytest.param("Password: 555 123 4567!zebra", "[REDACTED:secret]", id="value-goes-on"),
+        pytest.param(
+            "call 555 123 4567 or 555 123 9999, Password: 555 123 4567!zebra end",
+            "call [REDACTED:phone] or [REDACTED:phone], [REDACTED:secret] end",
+            id="behind-two-markers",
+        ),
+        pytest.param(
+            "token=zebra, call 555 123 4567 now", "[REDACTED:secret], call [REDACTED:phone] now", id="apart"
+        ),
+    ],
+)
+def test_a_policy_hides_the_same_text_in_every_order_of_its_rules(
+    names: tuple[str, ...], text: str, redacted: str
+) -> None:
+    """Proof: red_proofs.toml#policy-redaction-reads-every-order,
+    red_proofs.toml#policy-redaction-reads-what-a-rule-left,
+    red_proofs.toml#policy-redaction-overlap-takes-the-first-marker and
+    red_proofs.toml#policy-redaction-counts-every-marker-before-a-match."""
+    assert _redact_in_order(names, text) == redacted
+
+
+@pytest.mark.parametrize("names", list(permutations(("secret", "email", "phone"))), ids="-".join)
+def test_a_third_rule_reads_what_two_others_left(names: tuple[str, ...]) -> None:
+    """Proof: red_proofs.toml#policy-redaction-reads-a-third-rule-after-two."""
+    assert _redact_in_order(names, "Password=ops@x.org+555 123 4567!zebra") == "[REDACTED:secret]"
+
+
+@pytest.mark.parametrize(
+    "names",
+    [*permutations(("secret", "email")), *permutations(("secret", "email", "phone"))],
+    ids="-".join,
+)
+def test_secret_with_email_hides_the_host_of_a_uri_in_every_order(names: tuple[str, ...]) -> None:
+    """Proof: red_proofs.toml#policy-redaction-reads-every-order."""
+    text = "postgresql://app:hunter2@db.example.com:5432/x"
+    assert _redact_in_order(names, text) == "postgresql://[REDACTED:secret]:5432/x"
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("secret", "secret"),
+        ("secret", "phone", "secret"),
+        ("phone", "secret", "secret"),
+        ("secret", "secret", "phone"),
+    ],
+    ids="-".join,
+)
+def test_a_rule_named_twice_is_applied_twice(names: tuple[str, ...]) -> None:
+    """Proof: red_proofs.toml#policy-redaction-applies-a-repeated-name-again."""
+    text = "Authorization: user0001 zebra4242"
+    assert _redact_in_order(names, text) == "Authorization: [REDACTED:secret] [REDACTED:secret]"
+
+
+@pytest.mark.parametrize(
+    "names",
+    [*permutations(("email", "phone")), *permutations(("secret", "email", "phone"))],
+    ids="-".join,
+)
+def test_a_span_of_an_email_and_a_phone_is_named_by_the_email(names: tuple[str, ...]) -> None:
+    """Proof: red_proofs.toml#policy-redaction-names-an-email-before-a-phone."""
+    assert _redact_in_order(names, "write to 555 123 4567@x.org now") == "write to [REDACTED:email] now"
+
+
+@pytest.mark.parametrize("names", list(permutations(("secret", "email", "phone"))), ids="-".join)
+def test_touching_values_of_two_rules_keep_their_own_markers(names: tuple[str, ...]) -> None:
+    """Proof: red_proofs.toml#policy-redaction-reads-what-a-rule-left and
+    red_proofs.toml#policy-redaction-touching-rules-stay-apart."""
+    text = "to ops@example.com+555 123 4567 8, a@b.com"
+    assert _redact_in_order(names, text) == "to [REDACTED:email][REDACTED:phone], [REDACTED:email]"

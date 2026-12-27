@@ -204,7 +204,7 @@ def _client_from_env(
     bug in the library rather than a choice the user has not yet made.
     """
     try:
-        from openai import OpenAI
+        import openai
     except ImportError as exc:  # pragma: no cover - exercised only without the extra
         raise ImportError(
             'the openai extraction engine requires: pip install "recall-rag[extract]"'
@@ -215,6 +215,8 @@ def _client_from_env(
     # rather than reimplemented so one `_is_transient` classifier covers every network model
     # call in the library.
     from recall.embeddings import retry_with_backoff
+    from recall.model_http import check_key_transport
+    from recall.reasoning_expansion import _direct_http_client
 
     key = source.get(f"{prefix}_API_KEY", "").strip()
     if not key:
@@ -222,6 +224,7 @@ def _client_from_env(
             f"{prefix}_API_KEY is required for this model client"
         )
     base_url = _setting(source, f"{prefix}_BASE_URL", DEFAULT_EXTRACTION_BASE_URL)
+    check_key_transport(f"{prefix}_BASE_URL", base_url, api_key=key)
     model = _setting(source, f"{prefix}_MODEL", default_model)
     # Named refusal, matching every other setting on this path. `60s` and `1m` are the natural
     # things to write, and a bare "could not convert string to float" names neither the variable
@@ -240,7 +243,13 @@ def _client_from_env(
     # `max_retries=0` because `retry_with_backoff` below owns the retry policy. The SDK default
     # is 2 retries against a 600 second read timeout, and layering our own on top of that
     # multiplies the two: a wedged provider would block one memo for close to half an hour.
-    inner = OpenAI(api_key=key, base_url=base_url, timeout=timeout, max_retries=0)
+    inner = openai.OpenAI(
+        api_key=key,
+        base_url=base_url,
+        timeout=timeout,
+        max_retries=0,
+        http_client=_direct_http_client(openai, base_url),
+    )
 
     class _Client:
         def complete(self, messages: list[dict[str, str]], **kwargs: object) -> str:

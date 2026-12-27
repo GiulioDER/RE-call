@@ -702,6 +702,30 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assi
 recorded = "2026-12-04"
 
 [[proof]]
+id = "assistant-search-drops-upcoming"
+label = "the compact view leaves out the upcoming candidates"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "            **({\"upcoming\": payload[\"upcoming\"]} if payload.get(\"upcoming\") else {}),\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_the_compact_view_carries_upcoming_only_when_there_is_some",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "assistant-search-null-upcoming"
+label = "the compact view writes a null upcoming field when there is none"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.render_search"
+find = "**({\"upcoming\": payload[\"upcoming\"]} if payload.get(\"upcoming\") else {}),"
+replace = "\"upcoming\": payload.get(\"upcoming\"),"
+tests = [
+    "tests/test_search_upcoming.py::test_the_compact_view_carries_upcoming_only_when_there_is_some",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "atomic-fact-factory-refuses-mapping"
 label = "the fact factory rejects immutable Mapping payloads"
 target = "recall/types.py"
@@ -3388,6 +3412,21 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "compiled-graph-key-over-plain-http"
+label = "the compile provider accepts a plain http server that would receive its key or its sources"
+target = "recall/compiled_graph/provider.py"
+symbol = "ProviderConfig.from_env"
+find = "            check_key_transport(f\"{ENV_PREFIX}_BASE_URL\", base_url, api_key=api_key)"
+replace = "            pass"
+tests = [
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[another-machine]",
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[local-network-with-a-key]",
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[another-machine-without-a-key]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
 id = "compiled-graph-off-loaded-at-server-import"
 label = "the expansion entry imports the mentions module at its top"
 target = "recall/compiled_graph/admission.py"
@@ -3426,6 +3465,30 @@ find = "from recall.compiled_graph.config import"
 replace = "from recall.compiled_graph.service import"
 tests = ["tests/test_compiled_graph_import_weight.py::test_validating_settings_loads_no_artifact_code"]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-plain-http-uses-the-proxy"
+label = "a compile request over plain http or to this machine goes through the proxy of the environment"
+target = "recall/compiled_graph/provider.py"
+symbol = "urllib_transport"
+find = "opener = DIRECT_OPENER if client_is_direct(SimpleNamespace(base_url=url)) else _OPENER"
+replace = "opener = _OPENER"
+tests = [
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[this-machine]",
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[local-network]",
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[this-machine-https]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "compiled-graph-remote-redirect-carries-the-key"
+label = "the opener for a remote https compile provider follows a redirect with the key"
+target = "recall/compiled_graph/provider.py"
+symbol = "_OPENER"
+find = "_OPENER = request.build_opener(_RefuseRedirect)"
+replace = "_OPENER = request.build_opener()"
+tests = ["tests/test_compiled_graph_provider.py::test_redirect_never_carries_the_key[environment-proxy]"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "config-report-argument-value-reads-a-leading-delimiter"
@@ -4233,6 +4296,20 @@ tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an
 recorded = "2026-12-05"
 
 [[proof]]
+id = "dashboard-lint-issue-without-node-reported"
+label = "every lint issue whose file has no node is reported"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "    _attach_issues(root, nodes, issues, lint=lint)\n"
+replace = "    _attach_issues(root, nodes, issues, lint=lint)\n    unreadable += [\n        {\"file\": encodable_name(i.file), \"code\": i.code, \"level\": i.level, \"message\": i.message}\n        for i in issues if i.file not in nodes\n    ]\n"
+tests = [
+    "tests/test_dashboard_activity_health.py::test_a_supersession_cycle_in_a_dot_directory_is_not_reported",
+    "tests/test_dashboard_activity_health.py::test_an_unreadable_memo_in_a_dot_directory_is_not_reported",
+    "tests/test_dashboard_activity_health.py::test_the_health_page_reports_a_memo_that_cannot_be_read",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "dashboard-mcp-args-shape"
 label = "malformed MCP args prevent the dashboard registration inventory"
 target = "recall/dashboard/config.py"
@@ -4241,6 +4318,50 @@ find = "    if not isinstance(args, (list, tuple)) or any(not isinstance(arg, st
 replace = ""
 tests = ["tests/test_dashboard_config.py::test_registration_inventory_skips_malformed_args_and_keeps_valid_servers"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "dashboard-reader-claims-no-links"
+label = "the reader says that a memo links to none when its link goes to an unreadable memo"
+target = "recall/dashboard/memo_pages.py"
+symbol = "MemoPagesMixin._reader_side"
+find = "The graph shows no link between this memo and another."
+replace = "No other memo links to this one, and it links to none."
+tests = ["tests/test_dashboard_reader.py::test_a_memo_linking_only_to_an_unreadable_memo_is_not_said_to_link_to_none"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-reader-link-ignores-unreadable-memo"
+label = "the reader finds links among the readable memos only"
+target = "recall/dashboard/memo_pages.py"
+symbol = "MemoPagesMixin._read_page"
+find = "{*unreadable, *(n[\"id\"] for n in graph[\"nodes\"])}"
+replace = "{n[\"id\"] for n in graph[\"nodes\"]}"
+tests = [
+    "tests/test_dashboard_reader.py::test_a_name_shared_with_an_unreadable_memo_is_ambiguous",
+    "tests/test_dashboard_reader.py::test_a_path_link_to_an_unreadable_memo_does_not_open_its_namesake",
+    "tests/test_dashboard_reader.py::test_links_to_a_memo_that_cannot_be_read_open_it",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-reader-unreadable-dot-directory-file"
+label = "the reader answers from the file read itself, before it asks whether the file is a memo"
+target = "recall/dashboard/memo_pages.py"
+symbol = "MemoPagesMixin._read_page"
+find = "        graph = build_graph(self.root, include_queue=False, lint=False)\n"
+replace = "        try:\n            path.read_text(encoding=\"utf-8-sig\")\n        except OSError as exc:\n            return self._error(HTTPStatus.NOT_FOUND, f\"That memo cannot be read: {exc}\")\n        graph = build_graph(self.root, include_queue=False, lint=False)\n"
+tests = ["tests/test_dashboard_reader.py::test_an_unreadable_file_in_a_dot_directory_is_not_a_memo"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-reader-unreadable-memo-denied"
+label = "opening a memo that cannot be read says that no memo has the name"
+target = "recall/dashboard/memo_pages.py"
+symbol = "MemoPagesMixin._read_page"
+find = "            if name in unreadable:\n                return self._error(HTTPStatus.NOT_FOUND, f\"That memo cannot be read: {unreadable[name]}\")\n"
+replace = ""
+tests = ["tests/test_dashboard_reader.py::test_opening_a_memo_that_cannot_be_read_says_so"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "dashboard-refuses-broken-dotenv-root-fallback"
@@ -4361,6 +4482,103 @@ find = "        process.wait(timeout=5)"
 replace = "        process.poll()"
 tests = ["tests/test_dashboard_tunnel_cleanup.py::test_tunnel_timeout_kills_and_reaps_ssh_after_terminate_times_out"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "dashboard-unreadable-memo-dot-directory"
+label = "a memo in a dot directory is read with the others"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "    files = memo_files(root)\n"
+replace = "    files = sorted(root.rglob(\"*.md\"))\n"
+tests = ["tests/test_dashboard_activity_health.py::test_an_unreadable_memo_in_a_dot_directory_is_not_reported"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-dropped"
+label = "a memo that cannot be read is skipped without a word"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "            unreadable.append({\"file\": name, \"code\": \"unreadable-file\", \"level\": \"error\", \"message\": message})\n"
+replace = ""
+tests = [
+    "tests/test_dashboard_activity_health.py::test_the_health_page_reports_a_memo_that_cannot_be_read",
+    "tests/test_dashboard_activity_health.py::test_the_health_page_reports_an_unreadable_memo_that_nothing_names",
+    "tests/test_dashboard_activity_health.py::test_the_home_page_counts_a_memo_that_cannot_be_read",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-linked"
+label = "an unreadable memo is linked to a page that does not open"
+target = "recall/dashboard/activity_health_pages.py"
+symbol = "ActivityHealthPagesMixin._health_page"
+find = "f\"<li>{_e(name)}</li>\" if name in unreadable\n"
+replace = "f\"<li>{self._memo_link(name)}</li>\" if name in unreadable\n"
+tests = ["tests/test_dashboard_activity_health.py::test_the_health_page_reports_a_memo_that_cannot_be_read"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-message-unescaped"
+label = "the message of a lint issue reaches the page as markup"
+target = "recall/dashboard/activity_health_pages.py"
+symbol = "ActivityHealthPagesMixin._health_page"
+find = "<p class='muted'>{_e(found[0][2])}</p>"
+replace = "<p class='muted'>{found[0][2]}</p>"
+tests = ["tests/test_dashboard_activity_health.py::test_the_name_and_message_of_an_unreadable_memo_are_escaped"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-name-unescaped"
+label = "the name of an unreadable memo reaches the page as markup"
+target = "recall/dashboard/activity_health_pages.py"
+symbol = "ActivityHealthPagesMixin._health_page"
+find = "f\"<li>{_e(name)}</li>\" if name in unreadable\n"
+replace = "f\"<li>{name}</li>\" if name in unreadable\n"
+tests = ["tests/test_dashboard_activity_health.py::test_the_name_and_message_of_an_unreadable_memo_are_escaped"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-only-if-named"
+label = "an unreadable memo is reported only when another memo names it"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "    return nodes, unreadable\n"
+replace = "    return nodes, [issue for issue in unreadable if any(issue[\"file\"] == target for _, target, _ in references)]\n"
+tests = ["tests/test_dashboard_activity_health.py::test_the_health_page_reports_an_unreadable_memo_that_nothing_names"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-raw-message"
+label = "the message holds the raw file name of an unreadable memo"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "            message = str(exc)[:MAX_ISSUE_MESSAGE]\n"
+replace = "            message = f\"{exc.strerror}: {exc.filename}\"[:MAX_ISSUE_MESSAGE]\n"
+tests = ["tests/test_dashboard_activity_health.py::test_an_unreadable_memo_with_a_name_that_is_not_utf8_breaks_no_page"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-raw-name"
+label = "an unreadable memo keeps the raw surrogate of its file name"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "            unreadable.append({\"file\": name, \"code\": \"unreadable-file\", \"level\": \"error\", \"message\": message})\n"
+replace = "            unreadable.append({\"file\": path.relative_to(root).as_posix(), \"code\": \"unreadable-file\", \"level\": \"error\", \"message\": message})\n"
+tests = ["tests/test_dashboard_activity_health.py::test_an_unreadable_memo_with_a_name_that_is_not_utf8_breaks_no_page"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "dashboard-unreadable-memo-uncounted"
+label = "the issue count leaves out the memos that cannot be read"
+target = "recall/dashboard/graph.py"
+symbol = "_graph_counts"
+find = " for node in nodes.values()) + len(unreadable)\n"
+replace = " for node in nodes.values())\n"
+tests = [
+    "tests/test_dashboard_activity_health.py::test_the_health_page_reports_a_memo_that_cannot_be_read",
+    "tests/test_dashboard_activity_health.py::test_the_home_page_counts_a_memo_that_cannot_be_read",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "dashboard-validity-uses-noon"
@@ -4939,6 +5157,63 @@ tests = ["tests/test_store_shared_pool_mode.py::TestDenseQueriesReuseTheTenantTr
 recorded = "2026-12-12"
 
 [[proof]]
+id = "dependency-bad-now-forgets-a-missing-prerequisite"
+label = "a node with a missing prerequisite is not bad now"
+target = "recall/dependency_invalidation.py"
+symbol = "DependencyProjection.bad_now"
+find = "_reachable(own | unresolved, self.reverse)"
+replace = "_reachable(own, self.reverse)"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_bad_now_is_what_would_be_invalid_had_every_period_started",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "dependency-bad-now-refuses-an-upcoming-node"
+label = "a period that has not started counts as invalid now"
+target = "recall/dependency_invalidation.py"
+symbol = "DependencyProjection.bad_now"
+find = " and reason.cause != \"not_yet_valid\""
+replace = ""
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[beside-a-cycle]",
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[into-a-cycle]",
+    "tests/test_pr543_dependency_walk.py::test_bad_now_is_what_would_be_invalid_had_every_period_started",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[healthy]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[no-dependencies]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[started-by-then]",
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[same-tier]",
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "dependency-bad-now-stops-at-an-upcoming-node"
+label = "a bad prerequisite behind one that has not started is missed"
+target = "recall/dependency_invalidation.py"
+symbol = "DependencyProjection.bad_now"
+find = "_reachable(own | unresolved, self.reverse)"
+replace = "_reachable(own | unresolved, {\n            node: dependents for node, dependents in self.reverse.items()\n            if node not in self.invalidations or self.invalidations[node].cause != \"not_yet_valid\"\n        })"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_bad_now_is_what_would_be_invalid_had_every_period_started",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-behind-an-upcoming-one]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "dependency-bad-now-walks-the-graph-again"
+label = "the present check walks every path through the nodes that have not started"
+target = "recall/dependency_invalidation.py"
+symbol = "DependencyProjection.bad_now"
+find = "        return _reachable(own | unresolved, self.reverse)\n"
+replace = "        resolved = {\n            node: tuple((name, name) for name in names if name in self.authorities)\n            for node, names in self.dependencies.items()\n        }\n        declared = _Declarations(resolved=resolved, authorities=dict(self.authorities))\n        walk = _Walk({}, declared, set(), self.generation_id, None, None, frozenset(self.authorities))\n        return frozenset(own | unresolved | {node for node in self.authorities if _walk(walk, node, (node,), 0)})\n"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[beside-a-cycle]",
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[into-a-cycle]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "dependency-path-depth-limit-repeats-its-node"
 label = "a chain cut at the depth limit names its last node twice"
 target = "recall/dependency_invalidation.py"
@@ -5109,6 +5384,43 @@ find = "            dependency_projection = project_dependency_state(\n         
 replace = "            from recall.current_state import project_current_state\n            dependency_projection = project_current_state(\n                store, as_of=now, known_as_of=known_as_of\n            ).dependency_projection\n"
 tests = ["tests/test_current_state.py::test_the_trust_path_reads_dependencies_without_building_served_records"]
 recorded = "2026-12-18"
+
+[[proof]]
+id = "dependency-walk-memo-off-above-a-cycle"
+label = "a node whose prerequisites lead into a cycle is walked again on every path"
+target = "recall/dependency_invalidation.py"
+symbol = "build_dependency_projection"
+find = "_reachable(cycle_members, reverse) & _reachable(cycle_members, forward)"
+replace = "_reachable(cycle_members, reverse)"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[into-a-cycle]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "dependency-walk-memo-off-beside-a-cycle"
+label = "one cycle anywhere switches the memo off for the whole corpus"
+target = "recall/dependency_invalidation.py"
+symbol = "_walk"
+find = "    if source not in walk.on_cycles:\n"
+replace = "    if not walk.cycle_members:\n"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[beside-a-cycle]",
+    "tests/test_pr543_dependency_walk.py::test_a_permitted_cycle_leaves_the_walk_bounded[into-a-cycle]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "dependency-walk-memo-on-a-cycle"
+label = "the verdict of a node on a cycle is reused on another path"
+target = "recall/dependency_invalidation.py"
+symbol = "_walk"
+find = "    if source not in walk.on_cycles:\n"
+replace = "    if source:\n"
+tests = [
+    "tests/test_pr543_dependency_walk.py::test_the_memo_changes_no_projection",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "desktop-ingest-empty-upload-reaches-manager"
@@ -10138,9 +10450,9 @@ recorded = "2026-12-19"
 id = "fact-supersession-enters-an-unindexed-target"
 label = "entering a successor indexes a superseded fact no assertion carries"
 target = "recall/fact_projection.py"
-symbol = "fact_supersession"
-find = "            for fact_id in target_positions[claim]:\n                if fact_id in indexes:\n                    indexes[fact_id].enter(claim)\n"
-replace = "            for fact_id in target_positions[claim]:\n                indexes[fact_id].enter(claim)\n"
+symbol = "_SuccessorClaims.enter"
+find = "            for fact_id in self.targets[claim]:\n                if fact_id in self.indexes:\n                    self.indexes[fact_id].enter(claim)\n"
+replace = "            for fact_id in self.targets[claim]:\n                self.indexes[fact_id].enter(claim)\n"
 tests = ["tests/test_fact_supersession_unknown_targets.py::test_a_repeated_and_an_unknown_target_leave_the_known_one_hidden"]
 recorded = "2026-12-10"
 
@@ -10153,6 +10465,16 @@ find = "            and any(values_equal(event.fact.object, value) for value in 
 replace = "            and any(event.fact.object is value for value in linked)\n"
 tests = ["tests/test_fact_value_spellings.py::test_superseding_one_spelling_supersedes_both[lite]"]
 recorded = "2026-12-19"
+
+[[proof]]
+id = "fact-supersession-materializes-ordering-roots"
+label = "the supersession walk receives roots in a second list"
+target = "recall/fact_projection.py"
+symbol = "_SuccessorClaims.roots"
+find = "        roots.sort(key=lambda item: item[:3])\n        return (root for _, _, _, root in roots)\n"
+replace = "        return [root for *_order, root in sorted(roots, key=lambda item: item[:3])]\n"
+tests = ["tests/test_fact_supersession_legacy_scaling.py::test_supersession_streams_roots_in_claim_order"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "fact-tools-bind-request-settings-before-worker"
@@ -10187,6 +10509,16 @@ tests = [
     "tests/test_fact_events_hunt_cca.py::test_env004_the_replay_and_the_redactor_read_one_set_of_value_holding_event_types",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-copies-kept-episodes"
+label = "withdrawal copies the kept episode set when a question requires walking"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "    if asked:\n        _walked_statements(history, asked, kept)\n    return kept\n"
+replace = "    if asked:\n        walked = set()\n        _walked_statements(history, asked, walked)\n        return kept | walked\n    return kept\n"
+tests = ["tests/test_fact_retraction_episodes_cca.py::test_withdrawal_keeps_settled_and_walked_episodes_in_one_set"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "fact-withdrawal-count-kept-by-a-replaced-statement"
@@ -10281,7 +10613,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-episode-asks-about-an-erased-value"
 label = "a statement whose value was erased is asked about, though it has no window"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_StatementHistory.settled"
 find = "                return None if event.fact else False\n"
 replace = "                return None\n"
 tests = [
@@ -10294,7 +10626,7 @@ recorded = "2026-12-17"
 id = "fact-withdrawal-episode-ignores-a-withdrawal"
 label = "an episode is judged without the withdrawal of what replaced it"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "        elif ended.get(named, at) >= at:\n"
 replace = "        else:\n"
 tests = [
@@ -10306,7 +10638,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-episode-keeps-a-withdrawn-successor"
 label = "a withdrawn successor still ends an episode"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "            live[source].discard(named)\n"
 replace = "            pass\n"
 tests = [
@@ -10319,7 +10651,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-episode-outlives-what-replaced-it"
 label = "an episode outlives a replacement made through a withdrawn memo"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "            if rank[first] and trees[fact_id].over(since, len(successors[fact_id])) != (held[fact_id],):\n"
 replace = "            if True:\n"
 tests = [
@@ -10369,7 +10701,7 @@ recorded = "2026-12-17"
 id = "fact-withdrawal-merges-windows-that-never-meet"
 label = "windows that never meet a fact's own are merged to answer for it"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_hiding_successors"
 find = "            if clipped[0] < clipped[1]:\n"
 replace = "            if True:\n"
 tests = [
@@ -10378,10 +10710,30 @@ tests = [
 recorded = "2026-12-17"
 
 [[proof]]
+id = "fact-withdrawal-rescans-each-episode-question"
+label = "the withdrawal walk reads each episode question twice while preparing it"
+target = "recall/fact_projection.py"
+symbol = "_walked_statements"
+find = "    for group in asked.values():\n        for first, (fact_id, _place) in group:\n            successors.setdefault(fact_id, [])\n            if (fact := events[first].fact) is not None:\n                held[fact_id] = _span(fact_window(fact))\n"
+replace = "    questions = [question for group in asked.values() for question in group]\n    for first, (fact_id, _place) in questions:\n        if (fact := events[first].fact) is not None:\n            held[fact_id] = _span(fact_window(fact))\n    for _first, (fact_id, _place) in questions:\n        successors.setdefault(fact_id, [])\n"
+tests = ["tests/test_fact_retraction_episodes_cca.py::test_withdrawal_prepares_each_episode_question_once"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "fact-withdrawal-rescans-successor-buckets-to-sort"
+label = "the withdrawal walk sorts successor buckets in a separate pass before building their trees"
+target = "recall/fact_projection.py"
+symbol = "_walked_statements"
+find = "    for fact_id, found in successors.items():\n        found.sort()\n"
+replace = "    for found in successors.values():\n        found.sort()\n    for fact_id, found in successors.items():\n"
+tests = ["tests/test_fact_retraction_episodes_cca.py::test_withdrawal_sorts_each_bucket_when_building_its_window_tree"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "fact-withdrawal-retired-episode-counts-as-support"
 label = "a statement another value replaced keeps the fact's later withdrawn statement"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_StatementHistory.settled"
 find = "            return False\n        return None if hidden else True\n"
 replace = "            return True\n        return None if hidden else True\n"
 tests = [
@@ -10396,7 +10748,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-stamped-early-counts-as-a-successor"
 label = "a withdrawal stamped before its assertion counts as a live successor"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "        if withdrawal:\n            live[source].discard(named)\n        elif ended.get(named, at) >= at:\n            live[source].add(named)\n"
 replace = "        live[source] ^= {named}\n"
 tests = [
@@ -10428,9 +10780,9 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-walks-every-successor"
 label = "every statement asked about takes the walk over all its successors"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
-find = "        answers = [settled(fact_id, first, last) for first, last in pairs]\n        if True in answers:\n            kept.add((fact_id, place))\n            continue\n        for (first, last), answer in zip(pairs, answers, strict=True):\n            if answer is None:\n                asked.setdefault(last, []).append((first, (fact_id, place)))\n                successors[fact_id] = []\n"
-replace = "        successors[fact_id] = []\n        for first, last in pairs:\n            asked.setdefault(last, []).append((first, (fact_id, place)))\n"
+symbol = "_settled_statements"
+find = "        answers = [history.settled(fact_id, first, last) for first, last in pairs]\n        if True in answers:\n            kept.add((fact_id, place))\n            continue\n        for (first, last), answer in zip(pairs, answers, strict=True):\n            if answer is None:\n                asked.setdefault(last, []).append((first, (fact_id, place)))\n"
+replace = "        for first, last in pairs:\n            asked.setdefault(last, []).append((first, (fact_id, place)))\n"
 tests = [
     "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[each-again-later]",
 ]
@@ -12228,6 +12580,16 @@ tests = ["tests/test_graph_function_branches.py::test_a_directory_named_like_a_m
 recorded = "2026-12-10"
 
 [[proof]]
+id = "graph-branches-gone-memo-reported"
+label = "a memo deleted after the listing is reported as unreadable"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "        except FileNotFoundError:\n            continue  # gone since the listing\n"
+replace = ""
+tests = ["tests/test_graph_function_branches.py::test_a_memo_gone_since_the_listing_is_not_reported"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "graph-branches-issue-without-node"
 label = "a lint issue is attached by file name"
 target = "recall/dashboard/graph.py"
@@ -12296,6 +12658,16 @@ find = "        if nodes[claim.stale][\"state\"] == \"current\":\n"
 replace = "        if nodes[claim.stale][\"state\"] in (\"current\", \"superseded\"):\n"
 tests = ["tests/test_graph_function_branches.py::test_a_queued_claim_against_a_superseded_memo_keeps_it_superseded"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-reference-to-unreadable-memo"
+label = "a reference to a memo that is listed but cannot be read is drawn"
+target = "recall/dashboard/graph.py"
+symbol = "_read_memos"
+find = "        if target in nodes:\n"
+replace = "        if target in known:\n"
+tests = ["tests/test_graph_function_branches.py::test_a_reference_to_a_memo_that_cannot_be_read_draws_nothing"]
+recorded = "2026-12-24"
 
 [[proof]]
 id = "graph-compile-dry-run-skips-embedder"
@@ -14472,6 +14844,36 @@ find = "if all(values_equal(*pair) for pair in combinations(values, 2)) else"
 replace = "if all(left == right for left, right in combinations(values, 2)) else"
 tests = ["tests/test_fact_value_spellings.py::test_the_receipt_of_a_key_written_both_ways_is_current[same]"]
 recorded = "2026-12-19"
+
+[[proof]]
+id = "key-transport-unparsable-url-is-not-chained"
+label = "the refusal of a base URL that does not parse keeps the parser's own error, which repeats part of the URL, in its traceback"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "        raise ValueError(f\"{name} must be an absolute http(s) URL\") from None"
+replace = "        raise ValueError(f\"{name} must be an absolute http(s) URL\")"
+tests = [
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_EXTRACTION]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_ARBITER]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_COMPILED_GRAPH]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "key-transport-unparsable-url-is-not-quoted"
+label = "the refusal of a base URL that does not parse repeats part of the URL instead of naming the variable"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "        raise ValueError(f\"{name} must be an absolute http(s) URL\") from None"
+replace = "        raise"
+tests = [
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_EXTRACTION]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_ARBITER]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_COMPILED_GRAPH]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "keyless-http-reaches-every-private-range"
@@ -16818,8 +17220,8 @@ id = "manifest-create-keeps-output-permissions"
 label = "new manifest mode ignores the normal file creation mask"
 target = "recall/atomic_write.py"
 symbol = "atomic_publish_bytes"
-find = "        with staged.open(\"wb\") as handle:"
-replace = "        with os.fdopen(os.open(staged, os.O_CREAT | os.O_WRONLY, 0o600), \"wb\") as handle:"
+find = "            stage = staged.open(\"wb\")"
+replace = "            stage = os.fdopen(os.open(staged, os.O_CREAT | os.O_WRONLY, 0o600), \"wb\")"
 tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_creation_and_replacement_permissions"]
 recorded = "2026-12-12"
 
@@ -18931,6 +19333,29 @@ tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credentia
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-authorization-label-may-be-marked"
+label = "a marked Authorization label is not read"
+target = "recall/security_policy.py"
+symbol = "_MARKED_LABEL"
+find = "_CREDENTIAL_NAME_START + r\"|authorization)(?P<inner>\""
+replace = "_CREDENTIAL_NAME_START + r\")(?P<inner>\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-authorization]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscored-authorization]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-authorization-reuses-line-end"
+label = "each unquoted authorization header repeats the line-end search"
+target = "recall/security_policy.py"
+symbol = "_authorization_spans"
+find = "        if start > line_end:\n            line_end = text.find(\"\\n\", start)\n            if line_end < 0:\n                line_end = len(text)\n        span = _auth_credential_end(text, start, line_end)\n"
+replace = "        line_end = text.find(\"\\n\", start)\n        span = _auth_credential_end(text, start, len(text) if line_end < 0 else line_end)\n"
+tests = ["tests/test_security_policy.py::test_authorization_spans_find_each_line_end_once"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-build-digest-follows-the-rules-version"
 label = "the policy build digest ignores the redaction rules version"
 target = "recall/security_policy.py"
@@ -18945,6 +19370,18 @@ tests = [
 ]
 db = true
 recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-code-label-needs-a-token-shaped-value"
+label = "a code label in prose costs the word after it"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "if group == \"outer\" and \"`\" in mark and not _CERTAIN_VALUE.match(text, label.end()):"
+replace = "if False:"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_markup[code-label-in-prose]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "policy-content-digest-follows-the-rules"
@@ -19053,6 +19490,175 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "policy-label-markup-hides-a-tilde-wrapped-value"
+label = "a value wrapped in tildes is taken for a code fence line"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '(?![^\r\n]*~{3})'
+replace = ''
+tests = [
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-keeps-a-code-fence"
+label = "a code fence line under a marked label is taken for its value"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '    r"(?!(?:`{3,}+[^`\r\n]*+|~{3,}+(?![^\r\n]*~{3})[^\r\n]*+)(?:\r?\n|\Z))"'
+replace = '    r""'
+tests = [
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-keeps-a-code-phrase"
+label = "a phrase in backticks under a marked label loses its first word"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '`++[^\s`]++`|'
+replace = '`|'
+tests = [
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-measures-a-word-without-its-backticks"
+label = "opening backticks count toward the length of a token shaped word"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '`*+(?:'
+replace = '(?:'
+tests = [
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-needs-its-opener"
+label = "a mark nothing opened is blanked"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "mark is None or (f\"<{mark[2:-1].lower()}\" if mark[0] == \"<\" else mark[::-1]) not in before:"
+replace = "mark is None:"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_markup[masked-value]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-label-markup-reads-a-value-past-a-blank-line"
+label = "a blank line after a marked label leaves its value readable"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "            if gap and not _PARAGRAPH_VALUE.match(text, gap.end()):\n"
+replace = "            if gap:\n"
+tests = [
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[bold-label-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[bold-label-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[bold-label-and-colon-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[bold-label-and-colon-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-then-words-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-then-words-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-then-words-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-then-words-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[html-label-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[html-label-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[quoted-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[quoted-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tripled-code-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tripled-code-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[two-blank-lines-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[two-blank-lines-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-reads-past-every-blank-line"
+label = "only the first blank line after a marked label is stepped over"
+target = "recall/security_policy.py"
+symbol = "_LABEL_PARAGRAPH_BREAK"
+find = "\\r?\\n\\s*+\")"
+replace = "\\r?\\n\")"
+tests = [
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[two-blank-lines-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[two-blank-lines-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-stops-at-paragraph-end"
+label = "an empty marked label consumes the next paragraph"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "            if gap and not _PARAGRAPH_VALUE.match(text, gap.end()):\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_empty_marked_label_preserves_next_paragraph[crlf]",
+    "tests/test_security_policy.py::test_empty_marked_label_preserves_next_paragraph[lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[bare-fence-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[bare-fence-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password**:-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password**:-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password:**-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password:**-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[<b>Password:</b>-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[<b>Password:</b>-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-passwd-path-is-no-credential"
 label = "the passwd file or command before a colon is a credential name"
 target = "recall/security_policy.py"
@@ -19130,17 +19736,257 @@ tests = ["tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_numb
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-redaction-applies-a-repeated-name-again"
+label = "a rule a policy names twice is applied once"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "tuple(sorted(names))"
+replace = "tuple(sorted(set(names)))"
+tests = [
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[phone-secret-secret]",
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[secret-phone-secret]",
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[secret-secret-phone]",
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[secret-secret]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-counts-every-marker-before-a-match"
+label = "a match behind a second marker is mapped to the wrong place"
+target = "recall/security_policy.py"
+symbol = "_marked_text"
+find = "length += start - done + len(marker)"
+replace = "length += start + len(marker)"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-secret-phone]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-names-an-email-before-a-phone"
+label = "a span an email and a phone share is named by the phone"
+target = "recall/security_policy.py"
+symbol = "_MARKER_ORDER"
+find = '_MARKER_ORDER = ("secret", "email", "phone")'
+replace = '_MARKER_ORDER = ("secret", "phone", "email")'
+tests = [
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[email-phone-secret]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[email-phone]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[email-secret-phone]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[phone-email-secret]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[phone-email]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[phone-secret-email]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[secret-email-phone]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-overlap-takes-the-first-marker"
+label = "a span two rules share is named by the weaker rule"
+target = "recall/security_policy.py"
+symbol = "_redacted"
+find = "min(kept, other, key=_MARKER_ORDER.index)"
+replace = "max(kept, other, key=_MARKER_ORDER.index)"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-reads-a-third-rule-after-two"
+label = "the search for hidden text stops after two rules"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "if state[1] and state not in seen:"
+replace = "if state[1] and hidden == () and state not in seen:"
+tests = [
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[email-phone-secret]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[email-secret-phone]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[phone-email-secret]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[phone-secret-email]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[secret-email-phone]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-reads-every-order"
+label = "a policy applies its rules in one order only, so one can cut what another needs whole"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "        for name in left:\n"
+replace = "        for name in sorted(left)[-1:]:\n"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[email-phone-secret]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[email-secret-phone]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[email-secret]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[phone-email-secret]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[phone-secret-email]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[secret-email-phone]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[secret-email]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[secret-phone-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-phone-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-email-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-secret-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-email-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-reads-what-a-rule-left"
+label = "each rule reads the original text only, never what another rule left"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "if state[1] and state not in seen:"
+replace = "if False and state not in seen:"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-phone-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-email-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-secret-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-email-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-touching-rules-stay-apart"
+label = "touching spans of two rules become one marker"
+target = "recall/security_policy.py"
+symbol = "_joined"
+find = "(start == joined[-1][1] and name == joined[-1][2])"
+replace = "start == joined[-1][1]"
+tests = [
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-phone-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-email-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-secret-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-email-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-rules-version-covers-label-markup"
+label = "the label markup reading ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 4"
+replace = "_REDACTION_RULES_VERSION = 3"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 3"
+find = "_REDACTION_RULES_VERSION = 4"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[passwd=hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[password=,hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=;hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=secret=]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[password=,hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=;hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=secret=]",
 ]
 recorded = "2026-12-15"
 
@@ -19157,9 +20003,34 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[passwd=hunter22]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[passwd]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[prefixed-passwd]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[passwd=hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-secret-rule-reads-through-label-markup"
+label = "the marks around a label are read as its value"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "    for reading in {text, _without_label_marks(text)}:\n"
+replace = "    for reading in {text}:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-authorization]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-italic]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-label]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-label-and-colon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-opens-before-the-name]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[code-label]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[code-label-and-colon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[html-bold]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[html-strong]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[italic]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[quoted-value]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[struck-through]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscored-authorization]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscores]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "policy-secret-rule-reads-userinfo"
@@ -19252,7 +20123,7 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[empty-assignment-then-comma]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[empty-assignment-then-last-comma]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-is-an-empty-assignment]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=secret=]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=secret=]",
 ]
 recorded = "2026-12-15"
 
@@ -19276,8 +20147,8 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[comma-then-quoted]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-starts-with-comma]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-starts-with-semicolon]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[password=,hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=;hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[password=,hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=;hunter22]",
 ]
 recorded = "2026-12-15"
 
@@ -20558,6 +21429,7 @@ find = '''    query_aware = evidence_tool and query_aware_evidence_enabled(value
         env,
         **({"paged_depth": True} if paged else {}),
         **_native_jira_request(env),
+        **({"upcoming": True} if evidence and not evidence_tool and upcoming_evidence_enabled(values) else {}),
     )'''
 replace = '''    evidence = evidence_tool or search_evidence_enabled(values)
     # The keyword is passed only when it is on, so a supplied `retrieve` sees exactly the call it
@@ -20577,6 +21449,7 @@ replace = '''    evidence = evidence_tool or search_evidence_enabled(values)
         env,
         **({"paged_depth": True} if paged else {}),
         **_native_jira_request(env),
+        **({"upcoming": True} if evidence and not evidence_tool and upcoming_evidence_enabled(values) else {}),
     )
     query_aware = evidence_tool and query_aware_evidence_enabled(values)'''
 tests = [
@@ -27297,6 +28170,30 @@ tests = ["tests/test_script_checkout_imports.py::test_a_script_imports_its_own_c
 recorded = "2026-12-26"
 
 [[proof]]
+id = "search-conditional-candidates-ignore-certification"
+label = "conditional candidates are offered on an uncertified confidence"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "    if not result.calibrated:\n        return []\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_upcoming_needs_certified_trust",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-conditional-candidates-ignore-confidence"
+label = "an irrelevant hit becomes a conditional candidate"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "hit.verdict in verdicts and hit.confidence >= 0.5"
+replace = "hit.verdict in verdicts"
+tests = [
+    "tests/test_search_upcoming.py::test_an_irrelevant_memory_that_has_not_started_is_not_listed",
+]
+recorded = "2026-12-25"
+
+[[proof]]
 id = "search-explanation-reasons-swapped"
 label = "an abstaining search explains no trust reason"
 target = "recall/application/retrieval.py"
@@ -27305,6 +28202,19 @@ find = "trust_reason=None if not result.abstained else result.reason,"
 replace = "trust_reason=None,"
 tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_trust_and_related_expansion"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "search-historical-withheld-for-an-unknown-term"
+label = "an unknown term withholds the historical candidates too"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "    if not result.calibrated:\n"
+replace = "    if not result.calibrated or result.diagnostics.unknown_terms:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_an_unknown_term_leaves_the_historical_candidates_listed[expired]",
+    "tests/test_search_upcoming.py::test_an_unknown_term_leaves_the_historical_candidates_listed[superseded]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "search-materializes-unused-provenance-cards"
@@ -27327,6 +28237,522 @@ tests = [
     "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tool_definitions_are_unchanged",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "search-upcoming-checked-outside-the-snapshot"
+label = "the later projection reads after the search's snapshot closed"
+target = "recall/application/trusted_retrieval.py"
+symbol = "_retrieve_trusted"
+find = "                if upcoming:\n                    result = check_upcoming_prerequisites(store, result)\n    return _served_retrieval(\n"
+replace = "    if upcoming:\n        result = check_upcoming_prerequisites(store, result)\n    return _served_retrieval(\n"
+tests = [
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-checked-without-being-asked"
+label = "every search checks upcoming memories at their start"
+target = "recall/application/trusted_retrieval.py"
+symbol = "_retrieve_trusted"
+find = "                if upcoming:\n"
+replace = "                if store is not None:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_retrieval_that_skips_the_start_check_withholds_the_plan",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[evidence-off]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[switch-off]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-checks-only-a-plan-with-dependencies"
+label = "a plan without dependencies is listed though its own source is refused"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "        if verdict == \"not_yet_valid\":\n"
+replace = "        if verdict == \"not_yet_valid\" and dependency_projection.dependencies.get(node):\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[another-tier]",
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[malformed]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-description-omits-search-evidence"
+label = "the description of upcoming does not name RECALL_SEARCH_EVIDENCE"
+target = "recall/application/models.py"
+symbol = "SearchResult.upcoming"
+find = " RECALL_SEARCH_EVIDENCE=off, when \""
+replace = " \""
+tests = [
+    "tests/test_search_upcoming.py::test_the_schema_names_what_makes_upcoming_null",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "search-upcoming-federation-checks-in-active-mode"
+label = "an active federated search asks the primary leg for a check its merge cannot serve"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_BoundFederation.__call__"
+find = "(\"native_jira\",) if self.config.mode == \"active\" else (\"native_jira\", \"upcoming\")"
+replace = "(\"native_jira\", \"upcoming\")"
+tests = [
+    "tests/test_federation_adapter.py::test_active_federation_answers_when_the_upcoming_check_would_overrun_the_leg",
+    "tests/test_federation_adapter.py::test_adapter_asks_only_the_served_leg_for_native_jira_items[upcoming-active]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-federation-drops-the-check"
+label = "a shadow federated search does not ask the primary leg for the check"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_BoundFederation.__call__"
+find = "else (\"native_jira\", \"upcoming\")"
+replace = "else (\"native_jira\",)"
+tests = [
+    "tests/test_federation_adapter.py::test_adapter_asks_only_the_served_leg_for_native_jira_items[upcoming-shadow]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-ignores-a-prerequisite-bad-now"
+label = "only the state at the start withholds a plan"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "            if node in dependency_projection.bad_now:\n"
+replace = "            if node is None:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-behind-an-upcoming-one]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-only-until-then]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[bad-now]",
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[another-tier]",
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[malformed]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-ignores-an-unknown-term"
+label = "a plan is listed for a question that names an unknown term"
+target = "recall/application/retrieval.py"
+symbol = "_upcoming_evidence"
+find = "    if result.diagnostics.unknown_terms:\n        return None\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_no_plan_is_listed_when_the_question_names_an_unknown_term[alone]",
+    "tests/test_search_upcoming.py::test_no_plan_is_listed_when_the_question_names_an_unknown_term[beside-a-current-one]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-ignores-the-start"
+label = "only the present state withholds a plan"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "prerequisite_doubt=\"unchecked\""
+replace = "prerequisite_doubt=None"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[expires-before-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[half-marked-cycle]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[past-the-depth-limit]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[starts-after-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[none]",
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[raises]",
+    "tests/test_search_upcoming.py::test_a_retrieval_that_skips_the_start_check_withholds_the_plan",
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-lists-a-doubtful-plan"
+label = "a plan in doubt is listed"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "        and hit.validity.prerequisite_doubt is None\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[expired]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[expires-before-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[half-marked-cycle]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[past-the-depth-limit]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[inferred-plan]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[missing]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[starts-after-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-behind-an-upcoming-one]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-only-until-then]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[transitive]",
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[none]",
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[raises]",
+    "tests/test_search_upcoming.py::test_a_retrieval_that_skips_the_start_check_withholds_the_plan",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-lists-a-replaced-plan"
+label = "a memo replaced during its own period is listed as upcoming"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = " and not hit.validity.superseded_in_period\n"
+replace = "\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[both-open-ended]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-end]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-middle]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-period]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-at-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-later-inside]",
+    "tests/test_search_upcoming.py::test_a_replaced_plan_is_not_listed_when_its_successor_is_not_offered[below-half-confidence]",
+    "tests/test_search_upcoming.py::test_a_replaced_plan_is_not_listed_when_its_successor_is_not_offered[not-retrieved]",
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[last-of-a-chain]",
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[one-of-two-claimants]",
+    "tests/test_search_upcoming.py::test_two_plans_that_replace_each_other_are_both_withheld",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-lists-any-demoted-hit"
+label = "a superseded or low confidence hit is listed as upcoming"
+target = "recall/application/retrieval.py"
+symbol = "_UPCOMING_VERDICTS"
+find = "frozenset({\"not_yet_valid\"})"
+replace = "frozenset({\"not_yet_valid\", \"superseded\", \"low_confidence\"})"
+tests = [
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[alone]",
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[beside-a-historical-one]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-lists-only-doubtful-plans"
+label = "only a plan in doubt is listed"
+target = "recall/application/retrieval.py"
+symbol = "_conditional_candidates"
+find = "        and hit.validity.prerequisite_doubt is None\n"
+replace = "        and hit.validity.prerequisite_doubt is not None\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[healthy]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[mode-off]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[no-dependencies]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[started-by-then]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-not-validated-at-startup"
+label = "a malformed RECALL_UPCOMING_EVIDENCE survives startup"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    upcoming_evidence_enabled(source)\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_an_invalid_value_refuses_startup",
+]
+expect = "did-not-raise"
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-note-missing"
+label = "upcoming candidates are listed without the advice on using them"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "        advice += UPCOMING_RECORD_NOTE\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[beside-a-current-one]",
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[alone]",
+    "tests/test_search_upcoming.py::test_a_relevant_memory_that_has_not_started_is_listed_apart[beside-a-historical-one]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-note-reworded"
+label = "the upcoming advice loses the clause on other dates"
+target = "recall/application/response_shaping.py"
+symbol = "UPCOMING_RECORD_NOTE"
+find = "It changes nothing outside that period: for the "
+replace = "For the "
+tests = [
+    "tests/test_search_upcoming.py::test_the_note_is_the_wording_that_was_measured",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-null-is-served"
+label = "every search answer carries a null upcoming field"
+target = "recall_mcp/compat.py"
+symbol = "serving_json"
+find = "        exclude.add(\"upcoming\")\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_search_upcoming.py::test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-on-by-default"
+label = "upcoming candidates are served without the switch"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "if evidence_enabled and upcoming_enabled else None"
+replace = "if evidence_enabled else None"
+tests = [
+    "tests/test_search_upcoming.py::test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-projects-for-a-plan-without-dependencies"
+label = "a plan that declares no dependencies costs a projection"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "            elif dependency_projection.dependencies.get(node):\n"
+replace = "            else:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_without_dependencies_is_listed_only_when_its_own_source_is_sound[same-tier]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[no-dependencies]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[replaced]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-projects-for-an-unknown-term"
+label = "a question that names an unknown term costs a projection"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "if not result.calibrated or result.diagnostics.unknown_terms:"
+replace = "if not result.calibrated:"
+tests = [
+    "tests/test_search_upcoming.py::test_a_search_for_an_unknown_term_reads_no_later_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-projects-for-an-unlistable-plan"
+label = "a plan that cannot be listed costs a projection"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "validity.prerequisite_doubt == \"unchecked\" and listable"
+replace = "validity.prerequisite_doubt == \"unchecked\""
+tests = [
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[irrelevant]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[replaced]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-projects-for-every-dated-hit"
+label = "a hit with nothing to check costs a projection"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "validity.prerequisite_doubt == \"unchecked\" and listable"
+replace = "start is not None and listable"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-behind-an-upcoming-one]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisite_does_not_hold_is_not_listed[superseded-only-until-then]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[bad-now]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[no-dependencies]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[nothing-upcoming]",
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[replaced]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-projects-once-per-plan"
+label = "two plans with one start cost two projections"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "            if start not in projections:\n"
+replace = "            if hit.chunk.id:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-projects-without-certified-trust"
+label = "an uncertified search pays for a projection"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "if not result.calibrated or"
+replace = "if result.calibrated is None or"
+tests = [
+    "tests/test_search_upcoming.py::test_a_search_with_no_plan_to_check_reads_no_later_projection[uncertified]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-reads-no-projection-as-healthy"
+label = "a projection that is absent clears the plan"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "            if projection is None:\n                _log.warning(\"an upcoming memory is withheld: no dependency projection at its start\")\n            elif projection.reason_for"
+replace = "            if projection is None or projection.reason_for"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[none]",
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[raises]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-refuses-without-the-later-projection"
+label = "a failed later projection refuses the search"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "                except TrustRefusal:\n                    projections[start] = None\n"
+replace = "                except TrustRefusal:\n                    raise\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_with_no_projection_at_its_start_is_withheld_and_the_search_answers[raises]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-replay-ignores-known-as-of"
+label = "a replacement written after the replayed instant withholds the plan"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "        edge_candidates,\n        known_as_of,\n        windows=windows,\n    ):\n"
+replace = "        edge_candidates,\n        None,\n        windows=windows,\n    ):\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_replay_before_the_replacement_was_written_still_lists_the_plan",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-start-forgets-known-as-of"
+label = "the later projection is not read as of what was known"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "store, start, eval_clock.now(), False,"
+replace = "store, start, None, False,"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[healthy]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[started-by-then]",
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-startup-parses-the-switch-itself"
+label = "startup reads RECALL_UPCOMING_EVIDENCE with a parser of its own"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    upcoming_evidence_enabled(source)\n"
+replace = "    from recall._env import strict_bool\n    strict_bool(source.get(\"RECALL_UPCOMING_EVIDENCE\"), name=\"RECALL_UPCOMING_EVIDENCE\")\n"
+tests = [
+    "tests/test_search_upcoming.py::test_startup_refuses_a_value_a_request_would_refuse",
+]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "search-upcoming-survives-disabled-evidence"
+label = "upcoming candidates are served with search evidence off"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "if evidence_enabled and upcoming_enabled else None"
+replace = "if upcoming_enabled else None"
+tests = [
+    "tests/test_search_upcoming.py::test_disabling_search_evidence_disables_upcoming",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-validated-after-retrieval"
+label = "a malformed switch is read as off for a request"
+target = "recall/_env.py"
+symbol = "upcoming_evidence_enabled"
+find = "return strict_bool(env.get(\"RECALL_UPCOMING_EVIDENCE\"), name=\"RECALL_UPCOMING_EVIDENCE\")"
+replace = "return env.get(\"RECALL_UPCOMING_EVIDENCE\", \"\") == \"on\""
+tests = [
+    "tests/test_search_upcoming.py::test_an_invalid_value_refuses_before_retrieval",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "search-upcoming-withheld-by-the-judge"
+label = "a not_stated verdict in gate mode withholds an upcoming memo"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "if evidence_enabled and upcoming_enabled else None"
+replace = "if evidence_enabled and upcoming_enabled\n        and run.retrieval.result.query_support.status != \"not_stated\" else None"
+tests = [
+    "tests/test_search_upcoming.py::test_a_judge_that_finds_no_answer_leaves_the_plan_listed[beside-a-low-confidence-hit]",
+    "tests/test_search_upcoming.py::test_a_judge_that_finds_no_answer_leaves_the_plan_listed[beside-an-ok-hit]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-withholds-a-checked-plan"
+label = "a plan that holds at its start stays in doubt"
+target = "recall/trust.py"
+symbol = "check_upcoming_prerequisites"
+find = "prerequisite_doubt=None))"
+replace = "prerequisite_doubt=\"unchecked\"))"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[healthy]",
+    "tests/test_search_upcoming.py::test_a_plan_whose_prerequisites_hold_stays_listed[started-by-then]",
+    "tests/test_search_upcoming.py::test_plans_with_the_same_start_share_one_projection",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-withholds-a-held-claim"
+label = "a claim nobody approved withholds an upcoming memo"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "held_superseded_by=claimants)"
+replace = "held_superseded_by=claimants, superseded_in_period=True)"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[waiting-for-approval]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-withholds-every-plan"
+label = "every memo that has not started is withheld"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "and key is not None and superseded_during("
+replace = "and key is not None or superseded_during("
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[past-the-plan]",
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[back-to-back]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[unrelated]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[waiting-for-approval]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[both-open-ended]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-end]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-middle]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-start]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-period]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-at-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-later-inside]",
+    "tests/test_search_upcoming.py::test_a_replay_before_the_replacement_was_written_still_lists_the_plan",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[starts-as-it-ends]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "search-upcoming-withholds-on-the-check-status"
+label = "a plan is withheld whenever the vocabulary check has a status"
+target = "recall/application/retrieval.py"
+symbol = "_upcoming_evidence"
+find = "if result.diagnostics.unknown_terms:"
+replace = "if result.diagnostics.unknown_term_check != \"not_run\":"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_stays_listed_when_no_term_is_reported_unknown[check-unavailable]",
+    "tests/test_search_upcoming.py::test_a_plan_stays_listed_when_no_term_is_reported_unknown[every-term-known]",
+    "tests/test_search_upcoming.py::test_a_plan_stays_listed_when_no_term_is_reported_unknown[gate-off]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "secret-redactor-check-reads-the-shared-rules"
@@ -29982,6 +31408,129 @@ tests = ["tests/test_supersession_proposals.py::test_locked_proposal_sidecar_is_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "supersession-overlap-counts-a-shared-boundary"
+label = "a successor that takes over as the memo ends withholds it"
+target = "recall/supersession.py"
+symbol = "windows_overlap"
+find = "        return (latest_start, earliest_end) in (window, other)\n"
+replace = "        return True\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[starts-as-it-ends]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-drops-a-single-instant"
+label = "a period of a single instant overlaps nothing"
+target = "recall/supersession.py"
+symbol = "windows_overlap"
+find = "        return (latest_start, earliest_end) in (window, other)\n"
+replace = "        return False\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-one-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[same-instant]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-at-one-instant]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-follows-the-primary-claim"
+label = "only the primary claimant is checked against the period"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "    while pending:\n        _primary, every = _live_claims(pending.pop(), supersession, edge_candidates, known_as_of)\n        for claimant in every:\n"
+replace = "    while pending:\n        _primary, every = _live_claims(pending.pop(), supersession, edge_candidates, known_as_of)\n        for claimant in every[:1]:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[one-of-two-claimants]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-forgets-the-plan"
+label = "a cycle that returns to the memo reads the memo as its own successor"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "    visited = {file}\n    pending = [file]\n"
+replace = "    visited: set[str] = set()\n    pending = [file]\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-ignores-the-windows"
+label = "a successor that starts after the period still withholds the memo"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            if windows is None or windows_overlap(windows.get(claimant), period):\n"
+replace = "            if claimant:\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[past-the-plan]",
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+    "tests/test_search_upcoming.py::test_a_plan_nothing_replaces_during_its_period_stays_listed[back-to-back]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[starts-as-it-ends]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-needs-the-start"
+label = "only a successor valid when the period starts withholds the memo"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "windows_overlap(windows.get(claimant), period)"
+replace = "window_contains(windows.get(claimant), period[0])"
+tests = [
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[both-open-ended]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-end]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[covers-the-middle]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[one-instant-inside]",
+    "tests/test_search_upcoming.py::test_a_plan_replaced_during_its_own_period_is_not_listed[starts-later-inside]",
+    "tests/test_search_upcoming.py::test_a_successor_that_only_touches_the_period_leaves_the_plan_listed[ends-as-it-starts]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-skips-unknown-window"
+label = "a successor with an unknown window withholds nothing"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            if windows is None or windows_overlap(windows.get(claimant), period):\n"
+replace = "            if windows is not None and claimant in windows and windows_overlap(windows[claimant], period):\n"
+tests = [
+    "tests/test_search_upcoming.py::test_a_successor_with_no_known_window_covers_every_period[absent]",
+    "tests/test_search_upcoming.py::test_a_successor_with_no_known_window_covers_every_period[no-windows]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-stops-at-direct-claimants"
+label = "the successors of a successor are not checked"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            pending.append(claimant)\n"
+replace = ""
+tests = [
+    "tests/test_search_upcoming.py::test_every_successor_of_a_plan_is_checked_against_its_period[last-of-a-chain]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-overlap-walks-a-cycle-again"
+label = "a successor already checked is followed again"
+target = "recall/supersession.py"
+symbol = "superseded_during"
+find = "            if claimant in visited:\n                continue\n            if windows is None"
+replace = "            if windows is None"
+tests = [
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[past-the-plan]",
+    "tests/test_search_upcoming.py::test_a_cycle_of_later_replacements_leaves_the_plan_listed[through-the-plan]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-persists-automatic-excerpts-queue"
 label = "automatic report rows retain verbatim excerpts"
 target = "recall/stale_reports.py"
@@ -31494,6 +33043,39 @@ tests = [
     "tests/test_trusted_search_stages.py::test_a_stemmer_drift_is_a_lineage_mismatch",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "truth-extraction-key-over-plain-http"
+label = "the extraction engine and the arbiter accept a plain http server that would receive their key or the memos"
+target = "recall/truth_extraction/_openai_engine.py"
+symbol = "_client_from_env"
+find = "    check_key_transport(f\"{prefix}_BASE_URL\", base_url, api_key=key)"
+replace = "    pass"
+tests = [
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[local-network-with-a-key-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[local-network-with-a-key-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-without-a-key-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-without-a-key-arbiter]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "truth-extraction-plain-http-uses-the-proxy"
+label = "a plain http request of the extraction engine or the arbiter goes through the proxy of the environment"
+target = "recall/truth_extraction/_openai_engine.py"
+symbol = "_client_from_env"
+find = "http_client=_direct_http_client(openai, base_url)"
+replace = "http_client=None"
+tests = [
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[this-machine-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[this-machine-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[local-network-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[local-network-arbiter]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "truth-extraction-shared-supersession-cue-vocabulary"

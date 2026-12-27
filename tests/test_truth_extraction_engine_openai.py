@@ -423,6 +423,70 @@ def test_a_nonfinite_timeout_is_rejected(monkeypatch, timeout):
         )
 
 
+def _resolve_extraction(settings):
+    from recall.truth_extraction._openai_engine import openai_engine_from_env
+
+    openai_engine_from_env({f"RECALL_EXTRACTION_{name}": value for name, value in settings.items()})
+
+
+def _resolve_arbiter(settings):
+    from recall.supersession_arbiter import resolve_arbiter
+
+    env = {f"RECALL_ARBITER_{name}": value for name, value in settings.items()}
+    assert resolve_arbiter({"RECALL_SUPERSESSION_ARBITER": "1", "RECALL_ARBITER_CACHE": "off", **env})
+
+
+@pytest.fixture
+def built(monkeypatch):
+    """The options of every client built with a stand-in for the SDK."""
+    clients: list[dict] = []
+    sdk = SimpleNamespace(OpenAI=lambda **options: clients.append(options), DefaultHttpxClient=dict)
+    monkeypatch.setitem(sys.modules, "openai", sdk)
+    return clients
+
+
+both_callers = pytest.mark.parametrize(
+    ("resolve", "prefix"),
+    [(_resolve_extraction, "RECALL_EXTRACTION"), (_resolve_arbiter, "RECALL_ARBITER")],
+    ids=["extraction", "arbiter"],
+)
+
+
+@both_callers
+@pytest.mark.parametrize(
+    ("base_url", "key"),
+    [
+        ("http://models.example/v1", "secret"),
+        ("http://192.168.1.20:8000/v1", "secret"),
+        ("http://models.example/v1", "unused-local-key"),
+    ],
+    ids=["another-machine", "local-network-with-a-key", "another-machine-without-a-key"],
+)
+def test_a_plain_http_server_that_would_receive_the_key_is_refused(built, resolve, prefix, base_url, key):
+    """Cites red_proofs.toml#truth-extraction-key-over-plain-http."""
+    with pytest.raises(ValueError, match=f"{prefix}_BASE_URL must use https"):
+        resolve({"API_KEY": key, "BASE_URL": base_url})
+    assert built == []
+
+
+@both_callers
+@pytest.mark.parametrize(
+    ("base_url", "key", "direct"),
+    [
+        ("http://localhost:8000/v1", "any", True),
+        ("http://192.168.1.20:8000/v1", "unused-local-key", True),
+        ("https://models.example/v1", "secret", False),
+    ],
+    ids=["this-machine", "local-network", "https"],
+)
+def test_only_a_plain_http_client_ignores_the_proxy(built, resolve, prefix, base_url, key, direct):
+    """Cites red_proofs.toml#truth-extraction-plain-http-uses-the-proxy."""
+    resolve({"API_KEY": key, "BASE_URL": base_url})
+    [client] = built
+    transport = client.get("http_client")
+    assert (transport is not None and transport["trust_env"] is False) is direct
+
+
 def test_a_systemic_outage_stops_asking_once_per_file():
     """One failure is this memo's problem; every failure is the engine's.
 
