@@ -34,11 +34,12 @@ _MINUTES = r":[0-5]\d(?::(?:[0-5]\d|60)(?:[.,]\d{1,9})?)?"
 #: a time with its "Z", the compact date with a time, an hour with a lowercase "h", an hour with a
 #: dotted "a.m." or "p.m.". In the last two, minutes are optional, seconds follow a colon, and the
 #: time does not begin inside a dotted number or another time (`v3.14h`, `24:05h`). Each form starts
-#: and ends where a token does. An offset is left behind, being plain numbers. 24:00 is ISO 8601's
-#: end of day, and second 60 a leap second. After a "T", an hour without minutes is recognised only
-#: when a full date written with hyphens precedes it, and the digits bounded by value are the ASCII
-#: ones. The compact form has no separators to tell it from a serial number, so its year is bounded
-#: too.
+#: and ends where a token does. An offset is left behind, being plain numbers. In the first three
+#: forms 24:00 is ISO 8601's end of day; no other form takes hour 24 (`20270105T2400` is checked).
+#: Second 60 is a leap second in the forms with a "T" or a "Z". After a "T", an hour without minutes
+#: is recognised only when a full date written with hyphens precedes it, and the digits bounded by
+#: value are the ASCII ones. The compact form has no separators to tell it from a serial number, so
+#: its year is bounded too.
 _TIMESTAMP = re.compile(
     rf"(?<![^\W_])(?:\d{{4}}-(?:0[1-9]|1[0-2])-{_DAY}T{_HOUR}(?:{_MINUTES})?Z?"
     rf"|(?<!\d{{4}}-\d\d-){_DAY}T{_HOUR}{_MINUTES}Z?"

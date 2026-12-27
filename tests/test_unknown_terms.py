@@ -98,7 +98,7 @@ def test_only_entity_like_tokens_are_checked() -> None:
     "10a.m.", "11p.m.", "10:30a.m.", "10P.M.", "09a.m.", "14h", "10h",
     "10.30a.m.", "9.45p.m.", "14:30h", "14.30h", "9:30h", "10:30:15a.m.", "14:30:45h",
     "19990105T100000Z", "1100s", "2080s", "1h27", "05T24:00", "24:00:00.123Z", "31T23:59:60Z",
-    "23:59:60Z", "14:45Z_log",
+    "23:59:60Z", "14:45Z_log", "2.30h",
 ])
 def test_a_date_or_time_word_names_nothing(word: str) -> None:
     """A date or a time says when, not what, in every spelling listed here (red_proofs.toml#unknown-term-clock-time-minute-after-dot-is-a-name,
@@ -131,9 +131,10 @@ def test_a_date_or_time_word_names_nothing(word: str) -> None:
     "20270105T1060", "20270105T100061Z", "20270105T10", "2200s", "24h30", "14h60", "A14h", "14hX",
 ])
 def test_a_name_holding_date_like_letters_is_still_checked(name: str) -> None:
-    """The exemption is for the whole word, so an identifier around one stays a name, and so
-    does a word no date or time can be. `24h` can be a name or a duration and `1030am` is a rare
-    spelling, so both stay checked (red_proofs.toml#unknown-term-clock-time-is-unbounded,
+    """The exemption is for the whole word, so an identifier around one stays a name. The other
+    cases fall outside the shapes the patterns accept, real times and decades among them (`14H`,
+    `20270105T10`, `2200s`); the comments above `_DATE_WORD` and `_TIMESTAMP` and `docs/API.md`
+    state the limits (red_proofs.toml#unknown-term-clock-time-is-unbounded,
     red_proofs.toml#unknown-term-date-word-takes-in-names,
     red_proofs.toml#unknown-term-decade-2200s-is-skipped,
     red_proofs.toml#unknown-term-dotted-am-pm-needs-no-dots,

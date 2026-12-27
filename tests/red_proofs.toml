@@ -31310,6 +31310,7 @@ tests = [
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[10.30a.m.]",
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[9.45p.m.]",
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[14.30h]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2.30h]",
 ]
 recorded = "2026-12-27"
 
@@ -31579,6 +31580,7 @@ tests = [
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[14.30h]",
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[9:30h]",
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[14:30:45h]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2.30h]",
 ]
 recorded = "2026-12-27"
 
@@ -31940,6 +31942,7 @@ tests = [
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[31T23:59:60Z]",
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[23:59:60Z]",
     "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[14:45Z_log]",
+    "tests/test_unknown_terms.py::test_a_date_or_time_word_names_nothing[2.30h]",
     "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[20270105T100000.1234567890Z-names28]",
     "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[2027-01-05T10:00X-names31]",
     "tests/test_unknown_terms.py::test_only_a_possible_timestamp_is_skipped[2026-12-31T23:59:61Z-names36]",
