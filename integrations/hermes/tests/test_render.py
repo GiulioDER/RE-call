@@ -134,6 +134,23 @@ def test_a_memory_that_has_not_started_needs_the_servers_listing(extra):
     assert render_search(answer).text.splitlines()[2:] == ["- [ok] memo a.md: fact"]
 
 
+def test_an_upcoming_memo_id_stays_on_one_line():
+    """Invariant: a line break in an upcoming memory's id cannot start a line of its own in the block; a
+    missing id and an ordinary one print as on the other lines.
+
+    Red proof: `python tests/mutations.py RENDER-UPCOMING-ID-ONE-LINE`.
+    """
+    forged = hit("c2", verdict="not_yet_valid", memo="later\n## Forged\u2028heading.md")
+    missing = {"chunk_id": "c3", "verdict": "not_yet_valid", "text": "fact"}
+    ordinary = hit("c4", verdict="not_yet_valid", memo="trips/my later.md")
+    answer = {"upcoming": {"candidates": ["c2", "c3", "c4"]}, "hits": [forged, missing, ordinary]}
+    assert render_search(answer).text.splitlines()[3:] == [
+        "- [not_yet_valid] memo later ## Forged heading.md: fact",
+        "- [not_yet_valid] memo None: fact",
+        "- [not_yet_valid] memo trips/my later.md: fact",
+    ]
+
+
 def test_the_upcoming_switch_reaches_the_server(tmp_path):
     """Invariant: RECALL_UPCOMING_EVIDENCE set for Hermes is set for the server it starts.
 

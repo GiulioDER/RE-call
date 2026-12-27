@@ -158,7 +158,7 @@ export function renderSearch(answer: unknown): Rendered {
   if (upcoming.length) {
     lines.push(UPCOMING_LEAD);
     for (const h of upcoming) {
-      lines.push(`- [not_yet_valid] memo ${pyStr(h.memo_id)}${validity(h)}: ${clip(textOf(h))}`);
+      lines.push(`- [not_yet_valid] memo ${oneLine(pyStr(h.memo_id))}${validity(h)}: ${clip(textOf(h))}`);
       lines.push(...scopeLines(h));
     }
   }

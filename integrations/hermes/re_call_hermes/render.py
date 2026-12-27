@@ -121,7 +121,10 @@ def render_search(answer: Mapping[str, Any]) -> Rendered:
     if upcoming:
         lines.append(UPCOMING_LEAD)
         for h in upcoming:
-            lines.append(f"- [not_yet_valid] memo {h.get('memo_id')}{_validity(h)}: {_clip(h.get('text', ''))}")
+            lines.append(
+                f"- [not_yet_valid] memo {_one_line(str(h.get('memo_id')))}{_validity(h)}: "
+                f"{_clip(h.get('text', ''))}"
+            )
             lines += _scope_lines(h)
     return Rendered(text="\n".join(lines), citable=len(citable))
 

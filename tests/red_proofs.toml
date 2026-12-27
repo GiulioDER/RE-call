@@ -27028,6 +27028,18 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "search-upcoming-description-omits-search-evidence"
+label = "the description of upcoming does not name RECALL_SEARCH_EVIDENCE"
+target = "recall/application/models.py"
+symbol = "SearchResult.upcoming"
+find = " RECALL_SEARCH_EVIDENCE=off, when \""
+replace = " \""
+tests = [
+    "tests/test_search_upcoming.py::test_the_schema_names_what_makes_upcoming_null",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "search-upcoming-federation-checks-in-active-mode"
 label = "an active federated search asks the primary leg for a check its merge cannot serve"
 target = "recall_mcp/federation_adapter.py"
@@ -27184,7 +27196,7 @@ id = "search-upcoming-not-validated-at-startup"
 label = "a malformed RECALL_UPCOMING_EVIDENCE survives startup"
 target = "recall_mcp/settings.py"
 symbol = "_validate_feature_options"
-find = "    strict_bool(source.get(\"RECALL_UPCOMING_EVIDENCE\"), name=\"RECALL_UPCOMING_EVIDENCE\")\n"
+find = "    upcoming_evidence_enabled(source)\n"
 replace = ""
 tests = [
     "tests/test_search_upcoming.py::test_an_invalid_value_refuses_startup",
@@ -27374,6 +27386,19 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "search-upcoming-startup-parses-the-switch-itself"
+label = "startup reads RECALL_UPCOMING_EVIDENCE with a parser of its own"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    upcoming_evidence_enabled(source)\n"
+replace = "    from recall._env import strict_bool\n    strict_bool(source.get(\"RECALL_UPCOMING_EVIDENCE\"), name=\"RECALL_UPCOMING_EVIDENCE\")\n"
+tests = [
+    "tests/test_search_upcoming.py::test_startup_refuses_a_value_a_request_would_refuse",
+]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
 id = "search-upcoming-survives-disabled-evidence"
 label = "upcoming candidates are served with search evidence off"
 target = "recall/application/retrieval.py"
@@ -27388,7 +27413,7 @@ recorded = "2026-12-25"
 [[proof]]
 id = "search-upcoming-validated-after-retrieval"
 label = "a malformed switch is read as off for a request"
-target = "recall/application/response_shaping.py"
+target = "recall/_env.py"
 symbol = "upcoming_evidence_enabled"
 find = "return strict_bool(env.get(\"RECALL_UPCOMING_EVIDENCE\"), name=\"RECALL_UPCOMING_EVIDENCE\")"
 replace = "return env.get(\"RECALL_UPCOMING_EVIDENCE\", \"\") == \"on\""

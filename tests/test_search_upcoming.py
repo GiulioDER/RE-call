@@ -599,6 +599,14 @@ def test_disabling_search_evidence_disables_upcoming() -> None:
     assert retrieval.UPCOMING_RECORD_NOTE not in search.advice
 
 
+def test_the_schema_names_what_makes_upcoming_null() -> None:
+    """red_proofs.toml#search-upcoming-description-omits-search-evidence"""
+    description = SearchResult.model_json_schema()["properties"]["upcoming"]["description"]
+    names = ("RECALL_UPCOMING_EVIDENCE", "RECALL_SEARCH_EVIDENCE", "unknown_terms")
+    missing = [name for name in names if name not in description]
+    assert not missing, f"the description of `upcoming` does not name {missing}"
+
+
 def test_an_invalid_value_refuses_before_retrieval() -> None:
     """red_proofs.toml#search-upcoming-validated-after-retrieval"""
     retrieve = Mock(side_effect=AssertionError("retrieval ran before the switch was checked"))
@@ -613,6 +621,21 @@ def test_an_invalid_value_refuses_startup() -> None:
     with pytest.raises(ValueError, match="RECALL_UPCOMING_EVIDENCE"):
         bootstrap_settings({"RECALL_UPCOMING_EVIDENCE": "maybe"})
     bootstrap_settings({"RECALL_UPCOMING_EVIDENCE": ""})
+
+
+def test_startup_refuses_a_value_a_request_would_refuse(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#search-upcoming-startup-parses-the-switch-itself"""
+    def refuse(env: Mapping[str, str]) -> bool:
+        raise ValueError(f"refused by the request path: {env['RECALL_UPCOMING_EVIDENCE']}")
+
+    # Replacing the function's code, not a module's name for it, reaches every caller that shares it.
+    monkeypatch.setattr(retrieval.upcoming_evidence_enabled, "__code__", refuse.__code__)
+    store: Any = _Store()
+    embedder: Any = _Embedder()
+    with pytest.raises(ValueError, match="refused by the request path: on"):
+        retrieval.search_memory(store, embedder, "q", env=ON)
+    with pytest.raises(ValueError, match="refused by the request path: on"):
+        bootstrap_settings(ON)
 
 
 def test_the_note_is_the_wording_that_was_measured() -> None:

@@ -224,6 +224,11 @@ def strict_bool(raw: str | None, *, name: str) -> bool:
     raise ValueError(f"{name}={raw!r} is not a boolean; expected true or false")
 
 
+def upcoming_evidence_enabled(env: Mapping[str, str]) -> bool:
+    """`RECALL_UPCOMING_EVIDENCE`: off unless set to a true value; an unknown one is refused."""
+    return strict_bool(env.get("RECALL_UPCOMING_EVIDENCE"), name="RECALL_UPCOMING_EVIDENCE")
+
+
 def env_is_production(env: "dict[str, str] | None" = None) -> bool:
     """True when RECALL_ENV names production, normalised with strip+lower.
 

@@ -260,6 +260,7 @@ export const ROWS: Row[] = [
     ["RENDER-SCOPE-RETIRED", "      lines.push(...scopeLines(h));\n    }\n  }\n  if (upcoming.length)", "    }\n  }\n  if (upcoming.length)", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
     ["RENDER-UPCOMING-DROPPED", "      upcoming.push(hit);\n", "", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
     ["RENDER-UPCOMING-UNLISTED", " && listed.has(pyStr(hit.chunk_id))", "", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
+    ["RENDER-UPCOMING-ID-ONE-LINE", "${oneLine(pyStr(h.memo_id))}", "${pyStr(h.memo_id)}", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
     ["RENDER-SCOPE-UPCOMING", "      lines.push(...scopeLines(h));\n    }\n  }\n  return", "    }\n  }\n  return", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
     ["RENDER-SCOPE-CLIPPED", "? oneLine(hit.rule_scope)", "? clip(hit.rule_scope)", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],
     ["RENDER-SCOPE-ONE-LINE", "? oneLine(hit.rule_scope)", "? pyStrip(hit.rule_scope)", "expect(cases.map((c) => ({ name: c.name, output: renderSearch(c.input) }))).toEqual("],

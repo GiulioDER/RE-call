@@ -164,8 +164,9 @@ class HistoricalSearchEvidence(BaseModel):
 class UpcomingSearchEvidence(BaseModel):
     """Relevant memories whose stated period has not started, for a question about that period.
 
-    Only certified `not_yet_valid` hits at or above the threshold enter. They support nothing about
-    the present, nor about a date outside the hit's `valid_from` and `valid_until`.
+    Only certified `not_yet_valid` hits at or above the threshold enter; docs/API.md says which of
+    them are left out. They support nothing about the present, nor about a date outside the hit's
+    `valid_from` and `valid_until`.
     """
 
     candidates: list[str] = Field(
@@ -309,8 +310,8 @@ class SearchResult(BaseModel):
     upcoming: UpcomingSearchEvidence | None = Field(
         default=None,
         description="Memories from this search whose period has not started. Null unless the server "
-        "runs with RECALL_UPCOMING_EVIDENCE=on, and also when `unknown_terms` is not empty or no "
-        "certified relevant one was found.",
+        "runs with RECALL_UPCOMING_EVIDENCE=on, and also when RECALL_SEARCH_EVIDENCE=off, when "
+        "`unknown_terms` is not empty, or when no certified relevant one qualifies (docs/API.md).",
     )
     explanation: dict[str, object] | None = None
     related_items: list[SearchHit] = Field(default_factory=list)

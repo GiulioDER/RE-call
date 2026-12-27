@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from recall._env import strict_bool
+from recall._env import upcoming_evidence_enabled as upcoming_evidence_enabled
 from recall.evidence import (
     EvidenceBundle,
     EvidenceItem,
@@ -228,11 +228,6 @@ UPCOMING_RECORD_NOTE = (
 def search_evidence_enabled(env: Mapping[str, str]) -> bool:
     """`RECALL_SEARCH_EVIDENCE`: on unless set to off, 0, false or no."""
     return env.get("RECALL_SEARCH_EVIDENCE", "on").strip().lower() not in {"off", "0", "false", "no"}
-
-
-def upcoming_evidence_enabled(env: Mapping[str, str]) -> bool:
-    """`RECALL_UPCOMING_EVIDENCE`: off unless set to a true value; an unknown one is refused."""
-    return strict_bool(env.get("RECALL_UPCOMING_EVIDENCE"), name="RECALL_UPCOMING_EVIDENCE")
 
 
 def _search_evidence(result: TrustedResult, limit: int) -> SearchEvidence:

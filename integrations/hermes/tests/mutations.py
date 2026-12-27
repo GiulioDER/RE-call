@@ -40,6 +40,8 @@ MUTATIONS = [
      "tests/test_render.py::test_a_memory_that_has_not_started_needs_the_servers_listing"),
     ("RENDER-SCOPE-UPCOMING", R, "            lines += _scope_lines(h)\n    return", "    return",
      "tests/test_render.py::test_an_upcoming_memory_is_shown_apart_from_the_current_ones"),
+    ("RENDER-UPCOMING-ID-ONE-LINE", R, "{_one_line(str(h.get('memo_id')))}", "{h.get('memo_id')}",
+     "tests/test_render.py::test_an_upcoming_memo_id_stays_on_one_line"),
     ("UPCOMING-SWITCH-DROPPED", C, '    "RECALL_UPCOMING_EVIDENCE",\n', "",
      "tests/test_render.py::test_the_upcoming_switch_reaches_the_server"),
     ("RENDER-SCOPE-CLIPPED", R, "_one_line(scope) if", "_clip(scope) if",

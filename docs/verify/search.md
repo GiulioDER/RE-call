@@ -13,7 +13,8 @@ be served: certified answer, abstention, or a refusal with a code.
 - `search-memo-scope`: a hit carries its memo's `scope:` line, as `rule_scope` over MCP and as a
   `scope:` line on the command line.
 - `search-upcoming`: with `RECALL_UPCOMING_EVIDENCE=on`, `recall_search` lists relevant memories whose
-  period has not started in `upcoming.candidates`. Needs a certified calibration.
+  period has not started in `upcoming.candidates`; [API.md](../API.md) says which are
+  left out. Needs a certified calibration.
 
 ## Reach it
 
