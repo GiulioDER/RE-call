@@ -14502,6 +14502,36 @@ tests = ["tests/test_fact_value_spellings.py::test_the_receipt_of_a_key_written_
 recorded = "2026-12-19"
 
 [[proof]]
+id = "key-transport-unparsable-url-is-not-chained"
+label = "the refusal of a base URL that does not parse keeps the parser's own error, which repeats part of the URL, in its traceback"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "        raise ValueError(f\"{name} must be an absolute http(s) URL\") from None"
+replace = "        raise ValueError(f\"{name} must be an absolute http(s) URL\")"
+tests = [
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_EXTRACTION]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_ARBITER]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_COMPILED_GRAPH]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "key-transport-unparsable-url-is-not-quoted"
+label = "the refusal of a base URL that does not parse repeats part of the URL instead of naming the variable"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "        raise ValueError(f\"{name} must be an absolute http(s) URL\") from None"
+replace = "        raise"
+tests = [
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_EXTRACTION]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_ARBITER]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_COMPILED_GRAPH]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
+
+[[proof]]
 id = "keyless-http-reaches-every-private-range"
 label = "a server without a key in any private, link local or Tailscale address range is refused over plain http"
 target = "recall/model_http.py"

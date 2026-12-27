@@ -191,7 +191,10 @@ def check_key_transport(name: str, url: str, *, api_key: str) -> None:
 
     Plain http is for this machine, and for a server on the local network that needs no key.
     """
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        raise ValueError(f"{name} must be an absolute http(s) URL") from None
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError(f"{name} must be an absolute http(s) URL")
     host = parsed.hostname or ""
