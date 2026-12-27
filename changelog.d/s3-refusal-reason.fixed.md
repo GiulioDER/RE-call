@@ -1,5 +1,5 @@
-* A generation built from S3 now says why a document was refused, for example "HTML did not contain
-  extractable text or tables". It named the object but gave only the error type,
-  `DocumentExtractionError`, while a build from local files gave the reason but not the file. Both
-  now give both. From Python, `ExtractingS3ObjectReader` raises `DocumentExtractionError` for a
-  refused document, as the local reader does, instead of `ManifestVerificationError`.
+* The S3 reader now includes the object URI and refusal reason in its exception. For example, an
+  empty HTML document gives the reason "HTML did not contain extractable text or tables". The local
+  reader includes the file name and refusal reason. Python callers that caught
+  `ManifestVerificationError` for a refused S3 document should now catch `DocumentExtractionError`
+  from `ExtractingS3ObjectReader`.

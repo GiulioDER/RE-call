@@ -15,7 +15,6 @@ is refused at the point the reader is chosen rather than discovered later as a r
 from __future__ import annotations
 
 import hashlib
-import io
 import pathlib
 import traceback
 import zipfile
@@ -32,6 +31,7 @@ from recall.manifest import (
     S3ObjectReader,
     reader_for_manifest,
 )
+from tests.test_manifest_s3 import _S3
 
 
 def _s3_entry(key: str = "k") -> ManifestObjectV1:
@@ -115,14 +115,6 @@ def test_the_s3_reader_is_not_built_for_a_local_manifest(
     assert isinstance(reader, LocalObjectReader)
 
 
-class _S3Client:
-    def __init__(self, body: bytes) -> None:
-        self.body = body
-
-    def get_object(self, **_kwargs: object) -> dict[str, object]:
-        return {"Body": io.BytesIO(self.body), "ContentLength": len(self.body), "VersionId": "v1"}
-
-
 def _reader_and_entry(
     scheme: str, body: bytes, tmp_path: pathlib.Path
 ) -> tuple[ObjectReader, ManifestObjectV1]:
@@ -137,7 +129,7 @@ def _reader_and_entry(
     reader = reader_for_manifest(
         _manifest(entry),
         local_roots=(tmp_path,),
-        s3_factory=lambda: S3ObjectReader(_S3Client(body), S3Allowlist.parse("b/")),
+        s3_factory=lambda: S3ObjectReader(_S3(body, version="v1"), S3Allowlist.parse("b/")),
     )
     return reader, entry
 
@@ -199,7 +191,7 @@ def test_an_epub_parser_diagnostic_is_kept_out_of_the_s3_refusal(
     )
     reader = reader_for_manifest(
         _manifest(entry),
-        s3_factory=lambda: S3ObjectReader(_S3Client(body), S3Allowlist.parse("b/")),
+        s3_factory=lambda: S3ObjectReader(_S3(body, version="v1"), S3Allowlist.parse("b/")),
     )
     monkeypatch.setattr("recall.extraction.zipfile.ZipFile", broken_archive)
 
