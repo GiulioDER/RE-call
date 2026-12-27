@@ -29271,6 +29271,20 @@ tests = ["tests/test_supersession_arbiter.py::test_a_declaration_resolved_to_a_m
 recorded = "2026-12-24"
 
 [[proof]]
+id = "supersession-carry-drops-an-unknown-archived-hold"
+label = "the carry deletes an archived hold the served table did not know"
+target = "recall/supersession_carry.py"
+symbol = "_with_unknown_holds"
+find = "            merged.setdefault(subject, set()).update(targets)\n"
+replace = "            pass\n"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_hold_only_the_new_corpus_archived_crosses_a_cutover[declares-one-expected0]",
+    "tests/test_supersession_route_change.py::test_a_hold_only_the_new_corpus_archived_crosses_a_cutover[declares-none-again-expected1]",
+    "tests/test_supersession_route_change.py::test_a_hold_only_the_new_corpus_archived_crosses_a_cutover[pruned-one-on-hold-expected2]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "supersession-carry-drops-pruned-holds"
 label = "the carry loses the holds of pruned and dropped notes"
 target = "recall/supersession_carry.py"
@@ -29302,6 +29316,16 @@ find = "served_records, sorted(dropped))"
 replace = "served_records, [])"
 tests = ["tests/test_supersession_route_change.py::test_a_note_the_new_corpus_dropped_keeps_retired_what_it_retired"]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-forgets-an-archived-subject"
+label = "the carry drops the archive rows of a kept note that hold no unknown reference"
+target = "recall/supersession_carry.py"
+symbol = "_with_unknown_holds"
+find = "if subject[0] in holding:"
+replace = "if targets:"
+tests = ["tests/test_supersession_route_change.py::test_a_kept_archived_hold_keeps_every_name_an_erase_is_authorized_by"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "supersession-carry-forgets-an-undeclared-reference"
@@ -29351,6 +29375,19 @@ tests = [
     "tests/test_supersession_route_change.py::test_a_carried_approval_ends_when_the_served_note_drops_the_reference[one-reference-left]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-keeps-the-hold-of-an-erased-note"
+label = "the carry keeps the archived hold of a note erased from the served table"
+target = "recall/supersession_carry.py"
+symbol = "carry_supersession_state"
+find = "keeping = {*present, *(row[0] for row in served_pruned)}"
+replace = "keeping = {*present, *removed}"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_note_erased_from_the_served_table_leaves_no_archived_hold[erased]",
+    "tests/test_supersession_route_change.py::test_a_note_erased_from_the_served_table_leaves_no_archived_hold[withdrawn]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "supersession-carry-releases-an-added-reference"

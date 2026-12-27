@@ -19,6 +19,7 @@ import pytest
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
 from recall.store import PgVectorStore
+from recall.types import Chunk
 from tests.conftest import requires_db
 from tests.test_enterprise_integration import DIM, _Fixture
 
@@ -214,6 +215,83 @@ def test_a_note_the_new_corpus_dropped_keeps_retired_what_it_retired(tenant: Ten
     tenant.cut_over(divergent=True)
 
     assert _state(tenant.shadow) == IN_EFFECT
+
+
+def _shadow_archives_two_holds(tenant: Tenant) -> str:
+    """The shadow pruned `new.md` with both its references on hold; returns that revision."""
+    both = NEW.replace("old", "[old, older]")
+    (tenant.folder / "older.md").write_text("The billing port is 5400.\n", encoding="utf-8")
+    tenant.new.write_text(both, encoding="utf-8")
+    tenant.index(tenant.shadow, "recall_index")
+    tenant.shadow.delete_sources([str(tenant.new)])
+    assert tenant.shadow.pruned_sources_for_erasure([str(tenant.new)])
+    tenant.new.write_text(NEW, encoding="utf-8")
+    return both
+
+
+@pytest.mark.parametrize(
+    ("served", "expected"),
+    [
+        ("declares-one", ({"old.md": "new.md"}, {"older.md": ("new.md",)})),
+        ("declares-none-again", ({}, {"old.md": ("new.md",), "older.md": ("new.md",)})),
+        ("pruned-one-on-hold", ({}, {"old.md": ("new.md",), "older.md": ("new.md",)})),
+    ],
+)
+def test_a_hold_only_the_new_corpus_archived_crosses_a_cutover(
+    tenant: Tenant, served: str, expected: State,
+) -> None:
+    """red_proofs.toml#supersession-carry-drops-an-unknown-archived-hold"""
+    both = _shadow_archives_two_holds(tenant)
+    tenant.index(tenant.active, "recall_index" if served == "pruned-one-on-hold" else "cli_index")
+    if served != "declares-one":
+        tenant.active.delete_sources([str(tenant.new)], erase=served == "declares-none-again")
+    if served == "declares-none-again":
+        tenant.index_undeclared(tenant.active)
+
+    tenant.cut_over(divergent=True)
+    tenant.new.write_text(both, encoding="utf-8")
+    tenant.index(tenant.shadow, "cli_index")
+
+    assert _state(tenant.shadow) == expected
+
+
+def test_a_kept_archived_hold_keeps_every_name_an_erase_is_authorized_by(tenant: Tenant) -> None:
+    """red_proofs.toml#supersession-carry-forgets-an-archived-subject"""
+    source, embedder = str(tenant.new), HashingEmbedder(dim=DIM)
+    revisions = [
+        {"file": "new.md", "security_policy_digest": "one", "supersedes_held": "older"},
+        {"file": "private/new.md", "security_policy_digest": "two", "supersedes_held": "old"},
+        {"file": "drafts/new.md", "security_policy_digest": "three"},
+    ]
+    chunks = [
+        Chunk(id=f"chunk-{number}", source=source, text="The billing port is 5402.", metadata=metadata)
+        for number, metadata in enumerate(revisions)
+    ]
+    tenant.new.unlink()
+    tenant.index(tenant.shadow, "cli_index")
+    tenant.shadow.upsert(chunks, [embedder.embed([chunk.text])[0] for chunk in chunks])
+    tenant.shadow.delete_sources([source])
+    subjects = {(source, row["file"], row["security_policy_digest"]) for row in revisions}
+    assert set(tenant.shadow._erasure_subject_rows([source])) == subjects
+    tenant.new.write_text(NEW, encoding="utf-8")
+    tenant.index(tenant.active, "cli_index")
+
+    tenant.cut_over(divergent=True)
+
+    assert tenant.shadow.supersession_standing([source])[source].held == ("older",)
+    assert set(tenant.shadow._erasure_subject_rows([source])) == subjects
+
+
+@pytest.mark.parametrize("withdraw", [False, True], ids=["erased", "withdrawn"])
+def test_a_note_erased_from_the_served_table_leaves_no_archived_hold(tenant: Tenant, withdraw: bool) -> None:
+    """red_proofs.toml#supersession-carry-keeps-the-hold-of-an-erased-note"""
+    _shadow_archives_two_holds(tenant)
+    tenant.index(tenant.active, "cli_index")
+    tenant.active.delete_sources([str(tenant.new)], withdraw=withdraw, erase=not withdraw)
+
+    tenant.cut_over(divergent=True)
+
+    assert tenant.shadow.pruned_sources_for_erasure([str(tenant.new)]) == {}
 
 
 @pytest.mark.parametrize("command", ["cutover", "set-route"])

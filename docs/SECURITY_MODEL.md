@@ -310,8 +310,11 @@ limits of the same kind:
   promoted table the holds, the approvals and the records of removed notes the outgoing table had
   (`recall/supersession_carry.py`). It matches notes by absolute path, so a note indexed from another
   folder is a new note there. A declaration only the promoted table has keeps that table's standing:
-  one that `recall index` wrote is in effect with no approval. An approval given while the route is
-  changing can land on the outgoing table only; list the declarations again after the change. When
+  one that `recall index` wrote is in effect with no approval. A hold only the promoted table kept, for
+  a note it no longer has, is dropped when all the outgoing table has of that note is a removal record,
+  so that hold does not apply if the note returns. An approval
+  given while the route is changing can land on the outgoing table only; list the declarations again
+  after the change. When
   the promoted table's version of a note does not declare an approved reference, the approval waits
   for the note to be indexed again with it. It is lost, and must be given again, if the note is
   removed first, or if the route first moves away and comes back from a table without that approval.

@@ -9,7 +9,10 @@ calls `carry_supersession_state` in the transaction that moves the route.
 The outgoing generation decides, because it is what was served and what a person approved from:
 
 - a reference it has in effect or on hold has that standing in the incoming generation too, with
-  the time it was approved. A reference it does not know keeps the incoming generation's standing;
+  the time it was approved. A reference it does not know keeps the incoming generation's standing,
+  except that a hold in the incoming generation's archive of removed notes is dropped when all the
+  outgoing one has of the note is a removal record. A prune with nothing on hold and an erase leave
+  the same kind of record, and the carry must not keep what an erase removed;
 - where the incoming generation has the note at a revision that does not declare the reference, its
   rows keep that standing apart (`SUPERSEDES_CARRIED_KEY`): it retires nothing and is not listed,
   and the next write of the note applies it. The next route change into that generation keeps the
@@ -24,7 +27,7 @@ The outgoing generation decides, because it is what was served and what a person
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set
 from typing import Any
 
 from recall.frontmatter import SUPERSEDES, SUPERSEDES_CARRIED_KEY, SUPERSEDES_HELD_KEY, reference_path_key
@@ -75,9 +78,22 @@ def _live(conn: Any, tenant: str, table: str, sources: Iterable[str]) -> set[str
     return {str(row[0]) for row in rows}
 
 
+def _archived_holds(conn: Any, tenant: str, table: str) -> list[tuple[str, str, str, list[str]]]:
+    rows: list[tuple[str, str, str, list[str]]] = conn.execute(
+        "SELECT source, file, policy_digest, targets FROM recall_pruned_supersession_holds "
+        "WHERE tenant_id = %s AND scope = %s",
+        (tenant, table),
+    ).fetchall()
+    return rows
+
+
+def _known(standing: SupersessionStanding) -> set[str]:
+    return {reference_path_key(target) for target in (*standing.effective, *standing.held)}
+
+
 def _merged(own: SupersessionStanding, served: SupersessionStanding) -> SupersessionStanding:
     """`served`, plus `own` for each reference `served` does not know."""
-    known = {reference_path_key(target) for target in (*served.effective, *served.held)}
+    known = _known(served)
 
     def unknown(targets: Sequence[str]) -> tuple[str, ...]:
         return tuple(target for target in targets if reference_path_key(target) not in known)
@@ -100,11 +116,7 @@ def carry_supersession_state(conn: Any, tenant: str, outgoing: str, incoming: st
     for table in sorted({validate_table_name(outgoing), validate_table_name(incoming)}):
         _lock_sparse_writes(conn, table, tenant, exclusive=True)
     served_records = {record.source: record for record in pg_records(conn, tenant, outgoing)}
-    served_pruned: list[tuple[str, str, str, list[str]]] = conn.execute(
-        "SELECT source, file, policy_digest, targets FROM recall_pruned_supersession_holds "
-        "WHERE tenant_id = %s AND scope = %s",
-        (tenant, outgoing),
-    ).fetchall()
+    served_pruned = _archived_holds(conn, tenant, outgoing)
     has_rows = conn.execute(
         f"SELECT EXISTS (SELECT 1 FROM {outgoing} WHERE tenant_id = %s)", (tenant,)
     ).fetchone()[0]
@@ -130,9 +142,34 @@ def carry_supersession_state(conn: Any, tenant: str, outgoing: str, incoming: st
 
     pruned = [row for row in served_pruned if row[0] in gone]
     pruned += pruned_hold_rows((source, metadata) for source, metadata in served_rows if source in dropped)
+    # An erase clears the note's archived holds, so one still in the outgoing table was not erased since.
+    keeping = {*present, *(row[0] for row in served_pruned)}
+    pruned = _with_unknown_holds(pruned, _archived_holds(conn, tenant, incoming), standing, keeping)
     pg_archive_pruned_holds(conn, tenant, incoming, pruned, replacing=sorted({*standing, *removed}))
     if changed or recorded:
         conn.execute(BUMP_REVISION_SQL, (tenant,))
+
+
+def _with_unknown_holds(
+    served: Iterable[tuple[str, str, str, list[str]]], own: Iterable[tuple[str, str, str, list[str]]],
+    standing: Mapping[str, SupersessionStanding], keeping: Set[str],
+) -> list[tuple[str, str, str, list[str]]]:
+    """The archive rows `served`, plus each hold in `own` of a source in `keeping` whose reference
+    `standing` does not know. A source with such a hold keeps all its `own` rows, as in
+    `pruned_hold_rows`: each names a subject an erase must be authorized for."""
+    merged = {(source, file, digest): set(targets) for source, file, digest, targets in served}
+    unknown: dict[tuple[str, str, str], set[str]] = {}
+    for source, file, digest, targets in own:
+        if source in keeping:
+            known = _known(standing.get(source, SupersessionStanding()))
+            unknown[source, file, digest] = {
+                target for target in targets if reference_path_key(target) not in known
+            }
+    holding = {subject[0] for subject, targets in unknown.items() if targets}
+    for subject, targets in unknown.items():
+        if subject[0] in holding:
+            merged.setdefault(subject, set()).update(targets)
+    return [(*subject, sorted(targets)) for subject, targets in merged.items()]
 
 
 def _carry_declarations(
