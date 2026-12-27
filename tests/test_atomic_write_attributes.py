@@ -21,8 +21,8 @@ _NOTE = "user.recall-note"
 _OTHER_USER = 54321
 
 
-def _acl(*, owner: int = 6) -> bytes:
-    """One named user may read; the owning group and everyone else may not.
+def _acl(*, owner: int = 6, mask: int = 4) -> bytes:
+    """One named user may read if the mask permits it; the group and everyone else may not.
 
     The layout is Linux's ACL attribute format: a version, then a tag, a permission and an ID each.
     """
@@ -31,7 +31,7 @@ def _acl(*, owner: int = 6) -> bytes:
         (0x01, owner, nobody),
         (0x02, 4, _OTHER_USER),
         (0x04, 0, nobody),
-        (0x10, 4, nobody),
+        (0x10, mask, nobody),
         (0x20, 0, nobody),
     )
     return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *entry) for entry in entries)
@@ -99,6 +99,25 @@ def test_a_read_only_file_keeps_its_acl_and_its_attributes(tmp_path: Path) -> No
     assert os.getxattr(path, _ACCESS) == _acl(owner=4)
 
 
+@pytest.mark.skipif(sys.platform == "linux" and os.geteuid() == 0, reason="root ignores file modes")
+def test_a_folder_acl_that_denies_the_owner_writing_does_not_refuse_the_edit(tmp_path: Path) -> None:
+    """Red proof: `red_proofs.toml#atomic-write-lets-the-owner-write-the-stage`."""
+    path = _memo(tmp_path)
+    _set(path, _NOTE, b"a note")
+    _set(tmp_path, _DEFAULT, _acl(owner=4))
+    mode = stat.S_IMODE(path.stat().st_mode)
+
+    try:
+        atomic_write_bytes(path, b"after")
+    except PermissionError as exc:
+        raise AssertionError("the folder's ACL refused an edit the file permits") from exc
+
+    assert path.read_bytes() == b"after"
+    assert os.getxattr(path, _NOTE) == b"a note"
+    assert _ACCESS not in os.listxattr(path)
+    assert stat.S_IMODE(path.stat().st_mode) == mode
+
+
 def test_the_new_content_is_closed_to_the_group_until_the_acl_is_set(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -116,6 +135,34 @@ def test_the_new_content_is_closed_to_the_group_until_the_acl_is_set(
     atomic_write_bytes(path, b"after")
 
     assert modes == [0o600], "the group could read the new content before the ACL refused it"
+
+
+def test_a_replacement_keeps_one_version_of_the_files_owner_permissions_and_acl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red proof: `red_proofs.toml#atomic-write-refuses-metadata-change`."""
+    path = _memo(tmp_path)
+    _set(path, _ACCESS, _acl(mask=0))
+    real = os.setxattr
+
+    def change_the_file(target: str, name: str, value: bytes) -> None:
+        real(target, name, value)
+        if name == _ACCESS:
+            os.removexattr(path, _ACCESS)
+            path.chmod(0o640)
+
+    monkeypatch.setattr(os, "setxattr", change_the_file)
+    try:
+        atomic_write_bytes(path, b"after")
+    except OSError:
+        pass  # the assertions below check the file, whether or not the write was refused
+
+    acl = os.getxattr(path, _ACCESS) if _ACCESS in os.listxattr(path) else None
+    assert acl != _acl(), "the earlier ACL with the later mode admits a user neither version did"
+    assert acl is None
+    assert path.read_bytes() == b"before"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_an_attribute_that_cannot_be_kept_leaves_the_file_as_it_was(

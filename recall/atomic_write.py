@@ -42,7 +42,8 @@ def atomic_write_bytes(
 
     Existing files with multiple hard links are refused. An existing file keeps its owner, group
     and mode, and on Linux its ACL and the other extended attributes this process can list; the
-    write is refused if one of them cannot be kept. With ``private=True``, retain the staging
+    write is refused if one of them cannot be kept. It is also refused if the file's owner, group
+    or mode differs after they have been copied. With ``private=True``, retain the staging
     file's owner and permissions for credentials. On Windows an existing file keeps its access list
     either way. With ``require_directory_sync=True``, a parent-directory sync error after
     replacement propagates to the caller.
@@ -77,10 +78,21 @@ def atomic_write_bytes(
             if sys.platform == "linux":
                 # Before copymode: the group bits of a file with an ACL are the ACL's mask, so
                 # setting them first would open the new content to a group the ACL refuses.
+                # The folder's ACL or the umask can deny the owner the write access that setting
+                # a user attribute needs.
+                os.chmod(tmp_name, 0o600)
                 _copy_output_xattrs(path, tmp_name)
             # The temp file is created 0600 by mkstemp; carry the original's permission bits over
             # so the atomic swap does not silently tighten the user's memo.
             shutil.copymode(path, tmp_name)
+            # The ACL and the mode are read separately, so a change between the readings could mix
+            # two versions. A change that is undone before this reading is not seen.
+            now = path.stat()
+            before = (existing.st_mode, existing.st_uid, existing.st_gid)
+            if (now.st_mode, now.st_uid, now.st_gid) != before:
+                raise OSError(
+                    f"{path} changed owner or permissions while it was being replaced; try again"
+                )
         os.replace(tmp_name, path)  # atomic on POSIX and on Windows for a same-directory target
     _flush_directory(path.parent, required=require_directory_sync)
 

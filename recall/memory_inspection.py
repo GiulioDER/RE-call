@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,7 @@ from recall.memory_lifecycle_results import (
 
 if TYPE_CHECKING:
     from recall.store import PgVectorStore
+    from recall.supersession_hold import HeldSupersession
 
 
 def memory_stats(
@@ -128,20 +130,25 @@ def ambiguous_references(
     limit: int = 50,
     security_policy: SourceSecurityPolicy | None = None,
     access_context: AccessContext | None = None,
+    held: Sequence[HeldSupersession] | None = None,
 ) -> list[AmbiguousReference]:
     """The tenant's `supersedes:` references that name more than one memo, which search resolves to none.
 
     Under a policy a reference is listed only when the caller may read the memo it is written in
     and every memo it names: one ambiguous only because of a memo the caller cannot read would
-    otherwise say that memo exists.
+    otherwise say that memo exists. A reference a person has not approved yet is listed too, while
+    its writer can still fix it.
     """
     _check_access(store, security_policy, access_context)
     graph = stored_supersession_graph(store)
     index = graph.references if graph is not None else None
     if graph is None or index is None:
         return []
+    waiting: Sequence[HeldSupersession] = held if held is not None else getattr(store, "held_supersessions", list)()
     found = []
-    for claimant, references in sorted(graph.ambiguous_claims.items()):
+    for claimant, references in [
+        *sorted(graph.ambiguous_claims.items()), *((graph.key(held.file, held.source), held.targets) for held in waiting)
+    ]:
         if claimant not in index.nodes:
             continue
         for reference in references:

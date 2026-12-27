@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from ipaddress import ip_address
 from typing import Any
 import hashlib
 import json
@@ -19,10 +18,14 @@ from recall.errors import RecallError
 from recall.evidence import AnswerProfile
 from recall.model_http import (
     ANSWER_RATE_OFF as ANSWER_RATE_OFF,
+    DIRECT_OPENER,
     NO_REDIRECT_OPENER,
     OPENROUTER_BASE_URL,
     CallRateGate as CallRateGate,
+    check_key_transport,
+    client_is_local,
     configure_call_rate as configure_call_rate,
+    model_is_local,
 )
 from recall.provider_metadata import ProviderMetadata
 
@@ -96,6 +99,10 @@ class OllamaAnswerProvider:
         self._last_metadata = initial_metadata
         self._metadata_local = threading.local()
         self._metadata_local.value = initial_metadata
+
+    @property
+    def is_local(self) -> bool:
+        return model_is_local(self.client, self.model_id)
 
     def __call__(self, system: str, user: str) -> str:
         # Debited before the call, so a refusal costs nothing and is not recorded as latency.
@@ -243,14 +250,13 @@ def _resolve_endpoint(source: Mapping[str, str], provider: str) -> tuple[str, st
     elif legacy_url and provider == "openai":
         url_name, base_url = "RECALL_REASONING_BASE_URL", legacy_url
     server = _server(url_name, base_url)
-    if url_name == "RECALL_REASONING_BASE_URL" and server[0] == "http":
-        if not _is_this_machine(server[1]):
-            raise ValueError(f"{url_name} must use https, because the API key is sent to it")
     if legacy_url and server != _server("RECALL_REASONING_BASE_URL", legacy_url):
         raise ValueError(
             "RECALL_REASONING_API_KEY belongs to the server in RECALL_REASONING_BASE_URL and is "
             "not sent to another one; set RECALL_REASONING_ANSWER_API_KEY for this endpoint"
         )
+    if api_key:
+        check_key_transport(url_name, base_url, api_key=api_key)
 
     timeout_name = "RECALL_REASONING_ANSWER_TIMEOUT"
     raw_timeout = source.get(timeout_name, "60")
@@ -271,13 +277,6 @@ def _server(name: str, url: str) -> tuple[str, str | None, int]:
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError(f"{name} must be an absolute http(s) URL")
     return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
-
-
-def _is_this_machine(host: str | None) -> bool:
-    try:
-        return ip_address(host or "").is_loopback
-    except ValueError:
-        return host == "localhost"
 
 
 def resolve_answer_provider(
@@ -435,7 +434,11 @@ class _NativeOllamaClient:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with request.urlopen(req, timeout=self.timeout) as response:
+        with (
+            DIRECT_OPENER.open(req, timeout=self.timeout)
+            if client_is_local(self)
+            else request.urlopen(req, timeout=self.timeout)
+        ) as response:
             raw = json.loads(response.read().decode("utf-8"))
         message = raw.get("message") or {}
         usage = SimpleNamespace(
@@ -483,7 +486,8 @@ class _OpenRouterClient:
             method="POST",
         )
         req.add_unredirected_header("Authorization", f"Bearer {self.api_key}")
-        with NO_REDIRECT_OPENER.open(req, timeout=self.timeout) as response:
+        opener = DIRECT_OPENER if client_is_local(self) else NO_REDIRECT_OPENER
+        with opener.open(req, timeout=self.timeout) as response:
             raw = json.loads(response.read().decode("utf-8"))
         choices = raw.get("choices") or []
         first = choices[0] if choices else {}
