@@ -22,6 +22,7 @@ from recall.evidence import (
     AnswerProfile,
     BundleDecision,
     EvidenceBundle,
+    EvidenceItem,
     EvidenceValidationError,
     TrustState,
 )
@@ -318,7 +319,10 @@ def _to_json_value(value: Any) -> Any:
     if isinstance(value, Enum):
         return value.value
     if is_dataclass(value) and not isinstance(value, type):
-        return {field.name: _to_json_value(getattr(value, field.name)) for field in fields(value)}
+        payload = {field.name: _to_json_value(getattr(value, field.name)) for field in fields(value)}
+        if isinstance(value, EvidenceItem) and value.dates is None:
+            del payload["dates"]
+        return payload
     if isinstance(value, Mapping):
         return {str(key): _to_json_value(item) for key, item in value.items()}
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
@@ -327,8 +331,6 @@ def _to_json_value(value: Any) -> Any:
 
 
 def _evidence_bundle_from_dict(payload: Mapping[str, object]) -> EvidenceBundle:
-    from recall.evidence import EvidenceItem
-
     if "trust_state" not in payload:
         raise EvidenceValidationError("trusted_evidence trust_state is required")
     trust_state = _trust_state(payload["trust_state"])

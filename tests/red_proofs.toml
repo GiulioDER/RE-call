@@ -23898,6 +23898,16 @@ tests = ["tests/test_evidence_contract.py::test_the_bundle_cannot_contain_a_pass
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-reasoning-null"
+label = "a reasoning response without dates gains an empty key"
+target = "recall/reasoning_response.py"
+symbol = "_to_json_value"
+find = "        if isinstance(value, EvidenceItem) and value.dates is None:\n"
+replace = "        if False:\n"
+tests = ["tests/test_relative_dates_served.py::test_a_reasoning_response_holds_the_dates_only_when_there_are_some"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "relative-dates-related"
 label = "related evidence leaves the dates out"
 target = "recall_mcp/related_api.py"

@@ -12,6 +12,7 @@ Red proofs: `red_proofs.toml#relative-dates-adapter-embeds`,
 `red_proofs.toml#relative-dates-null-in-answers`,
 `red_proofs.toml#relative-dates-prompt-null`,
 `red_proofs.toml#relative-dates-query-aware`,
+`red_proofs.toml#relative-dates-reasoning-null`,
 `red_proofs.toml#relative-dates-related`,
 `red_proofs.toml#relative-dates-server-misspelt`.
 """
@@ -21,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -43,6 +45,7 @@ from recall.evidence import (
 from recall.index import Indexer
 from recall.integrations import RELATIVE_DATES_KEY, default_evidence_policy, embedding_excluded_keys, trust_metadata
 from recall.lite.store import LiteStore
+from recall.reasoning import reasoning_response_from_dict
 from recall.relative_dates import RELATIVE_DATES_ENV, SAID_AT_KEY
 from recall.trust_policy import TrustPolicy
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
@@ -53,6 +56,7 @@ from tests.test_answerability import _cli_args
 from tests.test_generations import (  # noqa: F401  # `manager` is a fixture, used by name
     manager,
 )
+from tests.test_reasoning_api import _answered_payload
 from tests.test_rule_scope_search import _generation_metadata
 from tests.test_wizard_cca_hunt2_cli import _quiet_environment, _reached
 
@@ -217,6 +221,20 @@ def test_the_query_aware_packet_prices_and_returns_the_dates() -> None:
         _result(_hit()), max_items=3, tokenizer=_Words(), neighbours=lambda anchor: (), relative_dates=True
     )
     assert [_phrases(item.dates) for item in bundle.items if item.dates] == [DATES]
+
+
+def test_a_reasoning_response_holds_the_dates_only_when_there_are_some() -> None:
+    payload = _answered_payload()
+    [plain] = payload["trusted_evidence"]["items"]
+    assert "dates" not in plain
+    assert plain["snapshot_format"] is None
+
+    dated = replace(
+        reasoning_response_from_dict(payload),
+        trusted_evidence=build_evidence_bundle(_result(_hit()), EvidencePolicy(relative_dates=True)),
+    )
+    [item] = json.loads(json.dumps(dated.to_dict()))["trusted_evidence"]["items"]
+    assert _phrases(item.get("dates")) == DATES
 
 
 def test_the_command_line_shows_the_dates_under_the_hit(
