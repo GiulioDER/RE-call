@@ -32,6 +32,7 @@ from recall.calibration import Calibration
 from recall.embeddings import Embedder
 from recall.generation_store import GenerationStore
 from recall.observability import get_logger
+from recall.security_policy import AccessContext, access_context_from_environment, load_source_policy
 from recall.store import DEFAULT_TABLE, DEFAULT_TENANT, PgVectorStore
 from recall.trust_policy import TrustPolicy, TrustRefusal
 from recall_agent.rendering import render_refusal, render_result, render_tool_error
@@ -143,7 +144,9 @@ class RecallAgentMemory:
         self._use_generation_store = use_generation_store
         self._pool_size = pool_size
         self._server_name = server_name
+        self._source_policy = load_source_policy(env)
         self._store: PgVectorStore | None = store
+        self._access_context("retrieval")
         self._owns_store = store is None
         self._closed = False
         self._lock = asyncio.Lock()
@@ -246,6 +249,13 @@ class RecallAgentMemory:
 
         return _sdk.build_options(self, write_tools=write_tools, overrides=overrides)
 
+    def _access_context(self, purpose: str) -> AccessContext | None:
+        """The operator's context for one kind of call, as the CLI builds it; None without a policy."""
+        if self._source_policy is None:
+            return None
+        tenant = getattr(self._store, "tenant", self._tenant)
+        return access_context_from_environment(tenant, self._env, purpose=purpose)
+
     # -- store plumbing ------------------------------------------------------------------------
 
     def _embedder_or_create(self) -> Embedder:
@@ -317,7 +327,12 @@ class RecallAgentMemory:
         owners of one default, and the wrapper would keep passing yesterday's value after the
         service changed its mind. An absent key is simply not forwarded.
         """
-        kwargs: dict[str, Any] = {"calibration": self._calibration, "policy": self._policy}
+        kwargs: dict[str, Any] = {
+            "calibration": self._calibration,
+            "policy": self._policy,
+            "security_policy": self._source_policy,
+            "access_context": self._access_context("retrieval"),
+        }
         if args.get("source") is not None:
             kwargs["source"] = str(args["source"])
         for name in ("k", "related_max_items"):
@@ -389,7 +404,9 @@ class RecallAgentMemory:
 
         def run() -> Any:
             return index_memory(
-                self._store_or_create(), self._embedder_or_create(), path, env=self._env
+                self._store_or_create(), self._embedder_or_create(), path, env=self._env,
+                security_policy=self._source_policy,
+                security_context=self._access_context("indexing"),
             )
 
         return render_result(await self._call(run))
@@ -408,7 +425,10 @@ class RecallAgentMemory:
         sources = [str(item) for item in raw]
 
         def run() -> Any:
-            return forget_memory(self._store_or_create(), sources)
+            return forget_memory(
+                self._store_or_create(), sources, security_policy=self._source_policy,
+                security_context=self._access_context("erasure"),
+            )
 
         return render_result(await self._call(run))
 
