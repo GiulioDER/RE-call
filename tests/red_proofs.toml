@@ -5696,6 +5696,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "egress-setting-description-judge-only"
+label = "the generated egress setting description limits its hosted scope to the judge"
+target = "recall_mcp/settings.py"
+symbol = "ENVIRONMENT_SCHEMA"
+find = "with a source policy, set egress permission for access contexts built from the environment, affecting source reads and hosted features"
+replace = "with a source policy, let the CLI commands and RecallAgentMemory read sources whose rule needs egress and use the hosted answerability judge"
+tests = ["tests/test_settings.py::test_generated_egress_setting_describes_the_environment_context"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "enterprise-recovery-status-selects-tenant"
 label = "the documented recovery command does not list the tenant's pending events"
 target = "recall/control_plane.py"
@@ -29003,6 +29013,16 @@ tests = [
     "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[stdio-policy-gate]",
 ]
 recorded = "2026-12-25"
+
+[[proof]]
+id = "stdio-judge-warning-overstates-egress-setting"
+label = "the stdio judge warning describes the egress setting as specific to CLI and SDK callers"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_judge_never_runs_warning"
+find = "        \"egress_allowed claim, so the answerability judge never runs on this server. \"\n        \"When a response includes query_support, its status is not_checked. \"\n        \"RECALL_EGRESS_ALLOWED cannot enable the judge for stdio callers.\""
+replace = "        \"egress_allowed claim: the answerability judge never runs on this server and query_support \"\n        \"is always not_checked. RECALL_EGRESS_ALLOWED does not change this; it applies to the CLI \"\n        \"commands and RecallAgentMemory\""
+tests = ["tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[stdio-policy-judge]"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "store-borrowed-narrowed-return-type"

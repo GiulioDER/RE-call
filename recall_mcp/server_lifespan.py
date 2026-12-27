@@ -187,9 +187,9 @@ def _judge_never_runs_warning(transport: str, env: Mapping[str, str]) -> str:
         return ""
     return (
         f"{ENABLE_VARIABLE} is on and {SOURCE_POLICY_ENV} is set, but a stdio caller carries no "
-        "egress_allowed claim: the answerability judge never runs on this server and query_support "
-        "is always not_checked. RECALL_EGRESS_ALLOWED does not change this; it applies to the CLI "
-        "commands and RecallAgentMemory"
+        "egress_allowed claim, so the answerability judge never runs on this server. "
+        "When a response includes query_support, its status is not_checked. "
+        "RECALL_EGRESS_ALLOWED cannot enable the judge for stdio callers."
     )
 
 

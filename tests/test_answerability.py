@@ -1115,7 +1115,8 @@ def test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off(
     """A45: a server whose judge can never run says so once at startup, naming both variables.
 
     red_proofs.toml#stdio-judge-warning-never-logged, #stdio-judge-warning-ignores-the-transport,
-    #stdio-judge-warning-ignores-the-policy, #stdio-judge-warning-ignores-the-switch"""
+    #stdio-judge-warning-ignores-the-policy, #stdio-judge-warning-ignores-the-switch,
+    #stdio-judge-warning-overstates-egress-setting"""
     policy = tmp_path / "policy.json"
     policy.write_text('{"default_deny": true, "rules": []}', encoding="utf-8")
     settings = Settings.from_env({
@@ -1137,3 +1138,9 @@ def test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off(
     assert len(found) == warnings, f"expected {warnings} startup warning(s) about the judge, got {logged}"
     for line in found:
         assert "RECALL_SOURCE_POLICY_FILE" in line and "query_support" in line and "not_checked" in line
+        assert "RECALL_EGRESS_ALLOWED cannot enable the judge for stdio callers" in line, (
+            "the warning must scope the effect of RECALL_EGRESS_ALLOWED to the stdio judge"
+        )
+        assert "When a response includes query_support" in line, (
+            "the warning must describe query_support only for responses that include it"
+        )
