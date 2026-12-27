@@ -25,6 +25,7 @@ from recall.db_constants import (  # noqa: F401  # re-exported: imported from re
     libpq_connect_timeout,
 )
 from recall.observability import METRICS, get_logger
+from recall.schema import _table_identifier
 from recall.source_scope import Scope, coerce_scope
 from recall.types import Chunk, ScoredChunk
 from recall.dsn_security import (  # noqa: F401  # re-exported: imported from recall.store by callers and tests
@@ -52,6 +53,8 @@ from recall.store_dense import (  # noqa: F401  # re-exported: imported from rec
     _ef_search_multiplier,
 )
 from recall.store_mutation import SourceMutationMixin, _chunk_identity  # noqa: F401  # re-exported: _chunk_identity is read from recall.store by tests/test_lite_store.py
+from recall.supersession_hold import BUMP_REVISION_SQL
+from recall.supersession_records import pg_clear_pruned_holds, pg_pruned_hold_scope_sql
 from recall.store_receipts import ReceiptsAuditMixin
 from recall.store_scope import ScopeAnalyticsMixin
 from recall.store_sources import SourceCatalogMixin
@@ -388,6 +391,11 @@ class PgVectorStore(
                     "DELETE FROM recall_idempotency_receipts WHERE tenant_id = %s",
                     (self._tenant,),
                 )
+                conn.execute(
+                    "DELETE FROM recall_pruned_supersession_holds "
+                    f"WHERE tenant_id = %s AND scope = {pg_pruned_hold_scope_sql()}",
+                    (self._tenant, self._table),
+                )
                 return int(deleted)
 
         return self._with_read_committed_transaction(_op)
@@ -452,12 +460,16 @@ class PgVectorStore(
             # is applied and the next explicit ensure_schema() correctly skips all SQL, leaving
             # the requested table absent.
             with conn.transaction():
+                # Take the chunk table lock before clearing its sidecars. A prune already
+                # writing one must finish before the DROP, and cannot publish after it.
+                table = _table_identifier(self._table)
+                conn.execute(f"DROP TABLE IF EXISTS {table}")
                 # The learned sparse sidecar cannot cascade: its parent is a column VALUE
                 # (`chunk_table`), not a relation, so there is no foreign key to fire. Without
                 # this DELETE every throwaway store leaves a uuid-named row set addressable by a
                 # name that no longer resolves, and nothing ever looks for them again.
                 #
-                # The absent tenant filter is deliberate, and it works: `DROP TABLE` below is
+                # The absent tenant filter is deliberate, and it works: `DROP TABLE` above is
                 # DDL and removes the table for every tenant, so a cleanup scoped to one would
                 # strand the rest. MEASURED rather than reasoned, because the sidecar does carry
                 # FORCE ROW LEVEL SECURITY with a tenant isolation policy (migration 0012) and
@@ -473,13 +485,32 @@ class PgVectorStore(
                     conn.execute(
                         f"DELETE FROM {SPARSE_TABLE} WHERE chunk_table = %s", (self._table,)
                     )
-                conn.execute(f"DROP TABLE IF EXISTS {self._table}")
                 ledger = conn.execute("SELECT to_regclass('recall_schema_migrations')").fetchone()
                 if ledger and ledger[0]:
                     conn.execute(
-                        "DELETE FROM recall_schema_migrations WHERE target_table = %s",
+                        "DELETE FROM recall_schema_migrations "
+                        "WHERE translate(target_table, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', "
+                        "'abcdefghijklmnopqrstuvwxyz') = %s",
+                        (table,),
+                    )
+                holds = conn.execute(
+                    "SELECT row_security_active(archive) "
+                    "FROM (SELECT to_regclass('recall_pruned_supersession_holds') AS archive) AS lookup "
+                    "WHERE archive IS NOT NULL"
+                ).fetchone()
+                if holds is not None:
+                    restore_force = holds[0]
+                    if restore_force:
+                        # The owner can clean all tenants under the archive's DDL lock.
+                        # That lock lasts through restoration or rollback of this transaction.
+                        conn.execute("ALTER TABLE recall_pruned_supersession_holds NO FORCE ROW LEVEL SECURITY")
+                    conn.execute("SET LOCAL row_security = off")
+                    conn.execute(
+                        f"DELETE FROM recall_pruned_supersession_holds WHERE scope = {pg_pruned_hold_scope_sql()}",
                         (self._table,),
                     )
+                    if restore_force:
+                        conn.execute("ALTER TABLE recall_pruned_supersession_holds FORCE ROW LEVEL SECURITY")
 
         self._with_retry(_drop)
 
@@ -656,6 +687,7 @@ class PgVectorStore(
                 ],
             )
             if chunks:
+                pg_clear_pruned_holds(conn, self._tenant, t, sorted({chunk.source for chunk in chunks}))
                 self._bump_supersession_revision(cur)
 
     def _bump_supersession_revision(self, cur: "psycopg.Cursor") -> None:
@@ -665,12 +697,7 @@ class PgVectorStore(
         cached graph on `(max(indexed_at), count(*), revision)`, and a write can leave the first
         two unchanged. Transaction-start timestamps can commit out of order; the revision cannot.
         """
-        cur.execute(
-            "INSERT INTO recall_supersession_revisions (tenant_id, revision) VALUES (%s, 1) "
-            "ON CONFLICT (tenant_id) DO UPDATE "
-            "SET revision = recall_supersession_revisions.revision + 1",
-            (self._tenant,),
-        )
+        cur.execute(BUMP_REVISION_SQL, (self._tenant,))
 
     def analyze(self) -> bool:
         """Refresh the planner's statistics for this table. Best-effort; never raises.

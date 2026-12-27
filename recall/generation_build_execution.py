@@ -29,7 +29,7 @@ from recall.generation_types import (
     _StepPrecondition,
     _failure,
 )
-from recall.generation_validation import GenerationValidationMixin
+from recall.generation_validation import SUPERSESSION_HOLD_REVISION, GenerationValidationMixin
 from recall.image_evidence import IMAGE_MEDIA_TYPES, generation_image
 from recall.object_readers import ObjectReader
 from recall.multimodal import MultimodalError, MultimodalTenantConfig
@@ -541,6 +541,7 @@ class GenerationBuildExecutionMixin(GenerationSourceBuildMixin, GenerationValida
         grouped_passages: bool,
     ) -> BuildStats:
         """Build the semantic graph, record the summary as VALIDATING, and refresh statistics."""
+        hold_revision = self._hold_staged_supersession(generation_id)
         run.report(run.total_objects, "building semantic graph")
         semantic_graph, dependency_marker = self._build_semantic_graph(generation_id, pipeline)
         summary = {
@@ -553,6 +554,7 @@ class GenerationBuildExecutionMixin(GenerationSourceBuildMixin, GenerationValida
             "indexed_sources": sorted(run.indexed_sources),
             "semantic_graph": _semantic_graph_marker(semantic_graph),
             "dependency_projection": dependency_marker,
+            SUPERSESSION_HOLD_REVISION: hold_revision,
         }
         if grouped_passages:
             self._mark_validating(

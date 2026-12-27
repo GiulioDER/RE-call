@@ -48,6 +48,9 @@ class _Manager:
     def validate(self, generation_id):
         self.state = "ready"
 
+    def held_supersessions(self):
+        return []
+
     def promote(self, generation_id, **kwargs):
         if not self.certified:
             raise UnsafePromotion("no published certified calibration")

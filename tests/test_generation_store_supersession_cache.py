@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
+from sqlite3 import Connection
 
+import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
+from recall import generation_validation
 from recall.generation_store import GenerationStore
-from recall.index_graph import GraphReadiness
+from recall.index_graph import GraphReadiness, SemanticGraphProjection
+from recall.lite import graph as lite_graph
+from recall.lite.store import LiteStore
+from recall.supersession_hold import APPROVED_EVENT
+from recall.supersession_records import pg_record_revision
+from recall.types import Chunk
+from tests.conftest import TEST_DSN, requires_db
+from tests.test_semantic_graph_db import graph_rows as graph_rows
 
 
 class _Result:
@@ -28,6 +40,7 @@ class _Connection:
         self.rows = rows
         self.calls = 0
         self.record_reads = 0
+        self.held_scans = 0
 
     def execute(self, query, _params):
         if "recall_supersession_revisions" in query:
@@ -35,6 +48,8 @@ class _Connection:
         if "recall_audit_events" in query:
             self.record_reads += 1
             return _Result([(0,)] if "count(*)" in query else [])
+        if "supersedes_held" in query:
+            self.held_scans += 1
         self.calls += 1
         return _Result(self.rows)
 
@@ -79,21 +94,25 @@ def test_generation_store_caches_supersession_scan_per_generation() -> None:
     FIX-004 (2026-10-26) replaces that history count with a bounded revision lookup. The stub
     now recognizes this deliberately changed query contract; the scan assertions remain intact.
     A cache-hit comparison mutation supplies the new fixture's required RED/GREEN receipt.
+
+    The references that wait for a person are read in the same scan and cached with the rest:
+    ``red_proofs.toml#supersession-hold-scanned-on-every-request``.
     """
-    connection = _Connection([("old.md", "new.md", None)])
+    connection = _Connection([("old.md", "new.md", None, None, None, None, None)])
     store = _Store(connection)
 
     first = store.supersession_all()
     second = store.supersession_all()
 
     assert first == second
+    assert connection.held_scans == 1, "the waiting references were scanned again on a cached read"
     assert connection.calls == 1
     assert store._supersession_scans == 1
 
 
 def test_generation_store_retires_supersession_cache_when_generation_changes() -> None:
     """A generation switch must not reuse the previous generation's closure."""
-    connection = _Connection([("old.md", "new.md", None)])
+    connection = _Connection([("old.md", "new.md", None, None, None, None, None)])
     store = _Store(connection)
 
     store.supersession_all()
@@ -215,3 +234,117 @@ def test_generation_store_releases_ready_marker_on_pin_exit(monkeypatch, explici
         assert reads == ["generation-1"]
 
     assert store._graph_readiness_cache.get() is None
+
+
+def test_lite_graph_write_failure_leaves_supersession_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#lite-supersession-commits-before-graph."""
+    write_graph = lite_graph.write_graph
+
+    def fail_write(conn: Connection, graph: SemanticGraphProjection, version: int) -> None:
+        write_graph(conn, graph, version)
+        raise RuntimeError("controlled graph write failure")
+
+    chunks = [
+        Chunk("old", "file:///notes/old.md", "The lift is inspected in April.", {"file": "old.md"}),
+        Chunk("new", "file:///notes/new.md", "The lift is inspected in May.",
+              {"file": "new.md", "supersedes_held": "old", "content_hash": "a" * 64}),
+    ]
+    with LiteStore(tmp_path / "memory.db", dim=2) as store:
+        store.upsert(chunks, [[1.0, 0.0], [1.0, 0.0]])
+        (claim,) = store.held_supersessions()
+        store.rebuild_semantic_graph()
+        readiness = store.graph_readiness()
+        assert readiness.ready
+        revision = store.corpus_revision()
+        monkeypatch.setattr(lite_graph, "write_graph", fail_write)
+
+        with pytest.raises(RuntimeError, match="controlled graph write failure"):
+            store.approve_supersession(claim, approved_by="a person")
+
+        assert store.held_supersessions() == [claim], "approval took effect despite the graph write failure"
+        assert store.corpus_revision() == revision
+        assert store.graph_readiness() == readiness
+        assert store._metadata_values(
+            "SELECT event_type FROM audit_events WHERE event_type = ?", (APPROVED_EVENT,),
+        ) == []
+
+
+@requires_db
+def test_generation_graph_write_failure_leaves_supersession_held(
+    graph_rows: tuple[str, str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#generation-supersession-commits-before-graph."""
+    tenant, generation = graph_rows
+    write_graph = generation_validation.write_semantic_graph
+
+    def fail_write(conn: psycopg.Connection, graph: SemanticGraphProjection) -> None:
+        write_graph(conn, graph)
+        raise RuntimeError("controlled graph write failure")
+
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn, GenerationStore(TEST_DSN, 64, tenant=tenant) as store:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
+        with conn.cursor() as cursor:
+            cursor.executemany(
+                "UPDATE recall_chunks_v1 SET metadata = %s "
+                "WHERE tenant_id = %s AND generation_id = %s AND chunk_id = %s",
+                [
+                    (Jsonb({"file": "memo.md"}), tenant, generation, "chunk-1"),
+                    (Jsonb({"file": "new.md", "supersedes_held": "memo", "content_hash": "a" * 64}),
+                     tenant, generation, "chunk-2"),
+                ],
+            )
+        (claim,) = store.held_supersessions()
+        revision = pg_record_revision(conn, tenant)
+        monkeypatch.setattr(generation_validation, "write_semantic_graph", fail_write)
+
+        with pytest.raises(RuntimeError, match="controlled graph write failure"):
+            store.approve_supersession(claim, approved_by="a person")
+
+        assert store.held_supersessions() == [claim], "approval took effect despite the graph write failure"
+        assert pg_record_revision(conn, tenant) == revision
+        assert conn.execute(
+            "SELECT event_type FROM recall_audit_events WHERE tenant_id = %s AND event_type = %s",
+            (tenant, APPROVED_EVENT),
+        ).fetchall() == []
+
+
+@requires_db
+def test_generation_graph_keeps_claim_across_approval(
+    graph_rows: tuple[str, str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """See `red_proofs.toml#supersession-hold-graph-mixes-snapshots`."""
+    tenant, generation = graph_rows
+    execute = psycopg.Connection.execute
+    approved = False
+
+    def approve_after_metadata_scan(connection, query, *args, **kwargs):
+        nonlocal approved
+        cursor = execute(connection, query, *args, **kwargs)
+        if not approved and isinstance(query, str) and "t.supersedes AS supersedes" in query:
+            approved = True
+            store.approve_supersession(claim, approved_by="a person")
+        return cursor
+
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn, GenerationStore(TEST_DSN, 64, tenant=tenant) as store:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
+        with conn.cursor() as cursor:
+            cursor.executemany(
+                "UPDATE recall_chunks_v1 SET metadata = %s "
+                "WHERE tenant_id = %s AND generation_id = %s AND chunk_id = %s",
+                [
+                    (Jsonb({"file": "memo.md"}), tenant, generation, "chunk-1"),
+                    (Jsonb({"file": "new.md", "supersedes_held": "memo", "content_hash": "a" * 64}),
+                     tenant, generation, "chunk-2"),
+                ],
+            )
+        (claim,) = store.held_supersessions()
+        monkeypatch.setattr(psycopg.Connection, "execute", approve_after_metadata_scan)
+
+        with store.pin_generation(generation):
+            graph = store.supersession_graph()
+            assert approved
+            assert (graph.edges, graph.held) == ({}, {"memo.md": ("new.md",)})
+            graph = store.supersession_graph()
+            assert (graph.edges, graph.held) == ({"memo.md": "new.md"}, {})

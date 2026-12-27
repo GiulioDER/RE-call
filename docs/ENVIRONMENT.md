@@ -266,9 +266,10 @@ OPENROUTER_API_KEY=
 # AND THE FULL TEXT AND SOURCE OF EVERY CITED PASSAGE TO OPENROUTER, a third party (see
 # docs/SECURITY_MODEL.md), in up to three paid calls when replies fail to parse. With a source policy
 # (RECALL_SOURCE_POLICY_FILE), nothing is sent for a caller not allowed egress, in either mode: the
-# egress_allowed claim over MCP, RECALL_EGRESS_ALLOWED=1 for the CLI commands. query_support is then
-# not_checked and the calibrated threshold decides alone. A library caller that does not pass the
-# configured policy to the search is never judged either. The model is
+# egress_allowed claim over MCP, RECALL_EGRESS_ALLOWED=1 for the CLI commands and
+# RecallAgentMemory. query_support is then not_checked and the calibrated threshold decides alone. A
+# library caller that does not pass the configured policy to the search is never judged either. The
+# model is
 # deepseek/deepseek-v4-pro-0813 (about USD 0.0023 and 1.4 s median per query as measured on
 # 2026-11-28; source: recall-lab research/preregistrations/2026-11-27-as0-luna-deepseek-judges.md,
 # result commit 2787ac36, rows in research/results/as0-ld/).
@@ -303,6 +304,10 @@ OPENROUTER_API_KEY=
 # RECALL_REASONING_ANSWER_ENABLED=1; with it unset the tool abstains with
 # refusal_reason="no_answer_provider", which is the shipped default. Provider failures are
 # sanitized and never promote evidence, and `recall_reasoning_audit` never uses a provider.
+# With a source policy (RECALL_SOURCE_POLICY_FILE), the answer, expansion and proof models are called
+# for a caller not allowed egress only at a localhost or loopback base URL, and never under an Ollama
+# cloud name (tag `cloud`, or a tag ending in `-cloud`); otherwise the answer and the proof report
+# egress_not_allowed (see docs/SECURITY_MODEL.md).
 # RECALL_REASONING_ANSWER_ENABLED=0
 # RECALL_REASONING_ANSWER_PROVIDER=ollama              # ollama | openrouter | openai; ollama is the default
 # RECALL_REASONING_ANSWER_MODEL=                       # REQUIRED when enabled; no default
@@ -378,6 +383,8 @@ OPENROUTER_API_KEY=
 # the first backend to attach an Authorization header to that URL, so plaintext http would put
 # the key on the wire. Loopback (localhost / 127.0.0.1 / ::1) may still use http, which is how a
 # local OpenAI-compatible gateway is reached.
+# The same rule holds for openrouter, the proof provider and query expansion. A server on the local
+# network or Tailscale that needs no key may use http when its key is set to `unused-local-key`.
 
 # --- Which tools the MCP server serves ---
 # Unset serves the tools in `ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py` that are available
@@ -610,6 +617,7 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # file:// RECALL_MULTIMODAL_OBJECT_ROOT. At least two authorized originals among the first 20
 # results are required. OpenRouter receives the query text and those images, fitted to 768 px.
 # Enable this only for users who opt in. If the request has an access context, it must allow egress.
+# With RECALL_SOURCE_POLICY_FILE set, a request without a context or without the policy keeps its order.
 # A failed or invalid call leaves the order intact. OPENROUTER_API_KEY and the local root are
 # required at startup. Use one call ceiling across servers in the same process. If four
 # searches are already using vision ordering in that process, further searches keep their order.
@@ -708,6 +716,15 @@ RECALL_RETRIEVAL_PLANS_JSON=
 RECALL_RERANK_THREADS=1
 RECALL_RERANK_PATH=
 RECALL_RERANK_SHA256=
+# Hosted text re-ranker, off by default. With RECALL_RETRIEVAL_PROFILE unset or hosted-quality,
+# RECALL_RERANK=1 and RECALL_RERANK_MODEL=voyage or voyage:<model> SEND THE QUERY AND THE FULL TEXT
+# OF EVERY CANDIDATE TO VOYAGE, a third party (VOYAGE_API_KEY). With a source policy
+# (RECALL_SOURCE_POLICY_FILE), only for a caller allowed egress: the egress_allowed claim over MCP,
+# RECALL_EGRESS_ALLOWED=1 for RecallAgentMemory, for `recall reasoning query`, `trace` and `audit`,
+# and for `recall provenance apply` on a managed or lite store when it needs a fresh search. With a
+# source policy, any other search that would use this re-ranker is ordered by the local
+# cross-encoder instead and counted in the metric recall_rerank_withheld_total (see
+# docs/SECURITY_MODEL.md). `recall search` does not re-rank, so none of this applies to it.
 # Code reranking uses the bounded `code` profile. `coreb-code` expands to the pinned
 # hq-bench/coreb-code-reranker revision and uses the Qwen yes/no causal-LM scoring path.
 # RECALL_RETRIEVAL_PROFILE=code

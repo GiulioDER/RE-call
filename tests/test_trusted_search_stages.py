@@ -144,6 +144,9 @@ class _Recorder:
         #: The note the fake compiled graph step writes while the retriever runs, as the real one
         #: does; None turns the step off.
         self.graph_note: str | None = None
+        #: The dense transform the fake rescue returns, and the reordering the fake graph applies.
+        self.rescue: Any = None
+        self.promote: Any = lambda ranked: ranked
 
     def append(self, call: tuple[Any, ...]) -> None:
         self.log.append(call)
@@ -160,6 +163,7 @@ def calls(monkeypatch) -> _Recorder:
     class _Retriever:
         def __init__(self, store, embedder, **kwargs):
             del store
+            self._dense_transform = kwargs["dense_transform"]
             self._graph_transform = kwargs["graph_transform"]
             recorder.append(
                 (
@@ -173,9 +177,12 @@ def calls(monkeypatch) -> _Recorder:
 
         def search(self, query, k, source=None, scope=None, **kwargs):
             recorder.append(("search", query, k, source, scope is not None, sorted(kwargs)))
+            hits = recorder.pools["source" if source else "main"]
+            if self._dense_transform is not None:
+                hits = self._dense_transform([1.0, 0.0, 0.0], hits)
             if self._graph_transform is not None:
-                self._graph_transform([1.0, 0.0, 0.0], [])
-            result = _result(recorder.pools["source" if source else "main"])
+                hits = self._graph_transform([1.0, 0.0, 0.0], hits)
+            result = _result(hits)
             callback = kwargs.get("candidate_trace_callback")
             if callback is not None:
                 callback(RetrievalCandidateTrace(result=result, dense=(), sparse=(), learned=()))
@@ -196,17 +203,20 @@ def calls(monkeypatch) -> _Recorder:
 
     def _rescue(store, embedder, env, **kwargs):
         recorder.append(("atomic_rescue", kwargs["calibration_is_certified"], kwargs["placement"]))
-        return None, None, "missing"
+        return recorder.rescue, None, "missing" if recorder.rescue is None else ""
 
     def _graph_step(store, embedder, env, *, scope_is_empty):
         recorder.append(("compiled_graph", scope_is_empty))
         outcome = GraphOutcome()
         if recorder.graph_note is None:
             return None, outcome
+        if not scope_is_empty:
+            outcome.note = "skipped:scoped"
+            return None, outcome
 
         def transform(query_vector, ranked):
             outcome.note = recorder.graph_note
-            return ranked
+            return recorder.promote(ranked)
 
         return transform, outcome
 
@@ -522,6 +532,7 @@ def _context(tenant: str = "tenant-a") -> AccessContext:
 
 
 def test_a_security_policy_scopes_retrieval_and_withholds_successors(calls):
+    """Red proof: `red_proofs.toml#trusted-search-policy-keeps-structural-expansion`."""
     calls.pools["main"] = [_hit("a", "a/x.md", 0.9), _hit("b", "a/old.md", 0.8)]
     store = _Store(calls, supersession={"a/old.md": "b/new.md"})
 
@@ -530,6 +541,7 @@ def test_a_security_policy_scopes_retrieval_and_withholds_successors(calls):
         security_policy=_policy(),
         access_context=_context(),
         document_expansion=DocumentExpansionPolicy(enabled=True),
+        structural_expansion=StructuralExpansionPolicy(enabled=True),
         successor_expansion=SuccessorExpansionPolicy(enabled=True),
     )
 
@@ -544,6 +556,46 @@ def test_a_security_policy_scopes_retrieval_and_withholds_successors(calls):
         ("supersession",),
         ("near_miss_coverage", "cal-1"),
     ]
+
+
+def _activate_steps(calls: _Recorder, rescued: ScoredChunk, promoted: ScoredChunk) -> dict[str, str]:
+    """Make both steps put a hit of their own first; the environment that turns them on."""
+    calls.rescue = lambda query_vector, dense: [rescued, *dense]
+    calls.promote = lambda ranked: [promoted, *ranked]
+    calls.graph_note = "active:promoted=1"
+    return {"RECALL_ATOMIC_RESCUE_MODE": "active", "RECALL_COMPILED_GRAPH_MODE": "active"}
+
+
+def test_a_context_without_a_policy_changes_nothing(calls):
+    """Red proof: `red_proofs.toml#trusted-search-caller-without-policy-is-scoped`."""
+    calls.pools["main"] = [_hit("a", "a.md", 0.9)]
+    env = _activate_steps(calls, _hit("r", "r.md", 0.8), _hit("g", "g.md", 0.7))
+
+    without_context = _search(_Store(calls), env=env)
+    calls_without_context = calls.taken()
+    calls.log.clear()
+    with_context = _search(_Store(calls), env=env, access_context=_context())
+
+    assert [h.chunk.id for h in without_context.hits] == ["g", "r", "a"]
+    assert ("atomic_rescue", True, "dense") in calls_without_context
+    assert ("compiled_graph", True) in calls_without_context
+    assert _summary(with_context) == _summary(without_context)
+    assert calls.taken() == calls_without_context
+
+
+def test_a_policy_keeps_both_steps_off(calls):
+    """Red proof: `red_proofs.toml#trusted-search-policy-scope-reported-empty`."""
+    calls.pools["main"] = [_hit("a", "a/x.md", 0.9)]
+    env = _activate_steps(calls, _hit("r", "b/r.md", 0.8), _hit("g", "b/g.md", 0.7))
+
+    result = _search(
+        _Store(calls), env=env, security_policy=_policy(), access_context=_context()
+    )
+
+    assert [h.chunk.id for h in result.hits] == ["a"]
+    assert "atomic_rescue" not in [call[0] for call in calls.taken()]
+    assert ("compiled_graph", False) in calls.taken()
+    assert _summary(result)["compiled_graph"] == "skipped:scoped"
 
 
 def test_a_security_policy_needs_a_context_for_the_serving_tenant(calls):

@@ -105,3 +105,7 @@ class VoyageReranker:
         ]
         result = self._voyage_client().rerank(query, documents, model=self.model, top_k=limit)
         return [hits[item.index] for item in result.results]
+
+    def on_host(self) -> None:
+        """Nothing: every call sends the query and the passages to Voyage."""
+        return None
