@@ -15,6 +15,7 @@ Red proofs: `red_proofs.toml#relative-dates-adapter-embeds`,
 `red_proofs.toml#relative-dates-reasoning-lost`,
 `red_proofs.toml#relative-dates-reasoning-null`,
 `red_proofs.toml#relative-dates-related`,
+`red_proofs.toml#relative-dates-server-empty`,
 `red_proofs.toml#relative-dates-server-misspelt`,
 `red_proofs.toml#relative-dates-snapshot-base`,
 `red_proofs.toml#relative-dates-snapshot-unshifted`.
@@ -52,7 +53,7 @@ from recall.index import Indexer
 from recall.integrations import RELATIVE_DATES_KEY, default_evidence_policy, embedding_excluded_keys, trust_metadata
 from recall.lite.store import LiteStore
 from recall.reasoning import reasoning_response_from_dict
-from recall.relative_dates import RELATIVE_DATES_ENV, SAID_AT_KEY
+from recall.relative_dates import RELATIVE_DATES_ENV, SAID_AT_KEY, relative_dates_enabled
 from recall.sqlite_rules import verify_sqlite_rules
 from recall.trust_policy import TrustPolicy
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
@@ -337,6 +338,24 @@ def test_the_command_line_refuses_a_misspelt_switch_before_it_loads_anything(
     assert str(caught.value.code) == (
         "recall search: RECALL_RELATIVE_DATES='maybe' is not a boolean; expected true or false"
     )
+
+
+def _startup_refusal(env: dict[str, str]) -> str | None:
+    """Why the server would not start, so a refusal fails a test on its assertion."""
+    try:
+        _validate_runtime_options(env)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+@pytest.mark.parametrize(
+    ("value", "enabled"), [("", False), (" ", False), ("0", False), ("1", True)], ids=["empty", "blank", "off", "on"]
+)
+def test_the_server_starts_with_each_value_a_request_accepts(value: str, enabled: bool) -> None:
+    env = {RELATIVE_DATES_ENV: value}
+    assert relative_dates_enabled(env) is enabled
+    assert _startup_refusal(env) is None
 
 
 def test_the_server_refuses_a_misspelt_switch_at_startup() -> None:

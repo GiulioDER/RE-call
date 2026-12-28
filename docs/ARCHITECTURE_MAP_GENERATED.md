@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 595
-Cross package edges: 439
+Cross package edges: 440
 
 ## Highest fan in modules
 
@@ -70,12 +70,12 @@ Cross package edges: 439
 | 26 | `recall.index` |
 | 25 | `recall_mcp.server_search` |
 | 24 | `recall.lite.store` |
+| 24 | `recall_mcp.settings` |
 | 23 | `recall.application.provenance` |
 | 23 | `recall.application.reasoning_engine` |
 | 23 | `recall.generation_source_build` |
 | 23 | `recall_mcp.indexing` |
 | 23 | `recall_mcp.server_ingest` |
-| 23 | `recall_mcp.settings` |
 | 22 | `recall` |
 | 22 | `recall.application.trusted_retrieval` |
 | 22 | `recall.cli_commands.provenance_cmd` |
@@ -522,6 +522,7 @@ They are observations, not automatic failures.
 | `recall_mcp.settings` | `recall.paged_evidence` |
 | `recall_mcp.settings` | `recall.query_class` |
 | `recall_mcp.settings` | `recall.reasoning_expansion` |
+| `recall_mcp.settings` | `recall.relative_dates` |
 | `recall_mcp.settings` | `recall.retrieval_plan` |
 | `recall_mcp.settings` | `recall.source_conditioning` |
 | `recall_mcp.settings` | `recall.task_decisions` |
@@ -1138,7 +1139,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_search` | 25 | 308 |
 | `recall_mcp.server_task_decisions` | 19 | 314 |
 | `recall_mcp.service` | 61 | 319 |
-| `recall_mcp.settings` | 23 | 204 |
+| `recall_mcp.settings` | 24 | 204 |
 | `recall_mcp.stale_reports_api` | 5 | 190 |
 | `recall_mcp.status` | 2 | 136 |
 | `recall_mcp.stores` | 8 | 103 |

@@ -23948,11 +23948,24 @@ tests = ["tests/test_relative_dates_served.py::test_related_evidence_gives_the_d
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-server-empty"
+label = "the MCP server parses the switch with a parser that refuses an empty value"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "    relative_dates_enabled(source)\n"
+replace = "    _bool(source, \"RECALL_RELATIVE_DATES\", False)\n"
+tests = [
+    "tests/test_relative_dates_served.py::test_the_server_starts_with_each_value_a_request_accepts[blank]",
+    "tests/test_relative_dates_served.py::test_the_server_starts_with_each_value_a_request_accepts[empty]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "relative-dates-server-misspelt"
 label = "the MCP server starts with a misspelt switch"
 target = "recall_mcp/settings.py"
 symbol = "_validate_feature_options"
-find = "        \"RECALL_RELATIVE_DATES\",\n"
+find = "    relative_dates_enabled(source)\n"
 replace = ""
 tests = ["tests/test_relative_dates_served.py::test_the_server_refuses_a_misspelt_switch_at_startup"]
 expect = "did-not-raise"

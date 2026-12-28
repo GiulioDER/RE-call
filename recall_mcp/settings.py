@@ -53,6 +53,7 @@ from recall.constants import (
 from recall.paged_evidence import paged_evidence_mode
 from recall.federation import FederationConfig
 from recall.reasoning_expansion import DEFAULT_EXPANSION_CALLS_PER_MIN
+from recall.relative_dates import relative_dates_enabled
 from recall.source_conditioning import (
     DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY as DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY,
     source_conditioning_shadow_policy as source_conditioning_shadow_policy,
@@ -410,6 +411,7 @@ def _validate_feature_options(source: Mapping[str, str]) -> None:
     resolve_answerability_judge(source)
     answerability_mode(source)
     validate_task_decisions(source)
+    relative_dates_enabled(source)
     vision_reranker_for(MULTIMODAL_TENANT, source, None)
     from recall.application.textual_evidence import evidence_encoding, textual_packing_config
 
@@ -426,7 +428,6 @@ def _validate_feature_options(source: Mapping[str, str]) -> None:
         "RECALL_BENCHMARK_SOURCE_ADMISSION_AUDIT",
         "RECALL_BENCHMARK_SOURCE_CONDITIONING_REUSE_AUDIT",
         "RECALL_MULTIMODAL_ENABLED",
-        "RECALL_RELATIVE_DATES",
     ):
         _bool(source, name, False)
     if source.get("RECALL_RATE_LIMIT_BACKEND", "local").strip().lower() not in {
