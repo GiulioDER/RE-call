@@ -314,7 +314,9 @@ limits of the same kind:
   a note it no longer has, is dropped when all the outgoing table has of that note is a removal record,
   so that hold does not apply if the note returns. An approval
   given while the route is changing can land on the outgoing table only; list the declarations again
-  after the change. When
+  after the change. A route change carries no deletion: a note forgotten or withdrawn after a cutover
+  from the promoted table alone is still in the table it replaced, and a rollback serves it again; a
+  withdrawn note then retires again whatever it superseded in that table. When
   the promoted table's version of a note does not declare an approved reference, the approval waits
   for the note to be indexed again with it. It is lost, and must be given again, if the note is
   removed first, or if the route first moves away and comes back from a table without that approval.

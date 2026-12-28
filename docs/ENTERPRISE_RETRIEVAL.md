@@ -532,9 +532,17 @@ recall-enterprise status --tenant acme      # expect active=g2026_07 shadow=g202
 ```
 
 `set-route` carries the supersession standing as the cutover does, from the generation that was
-serving to the one it names: an approval given, or a note forgotten, since the cutover still counts
-after the rollback. It carries nothing when the outgoing generation holds nothing for the tenant, and
-it logs a warning and carries nothing when the table of either generation no longer exists.
+serving to the one it names: an approval given since the cutover still counts, and what a note
+forgotten since then had retired stays retired. It carries nothing when the outgoing generation holds
+nothing for the tenant, and it logs a warning and carries nothing when the table of either generation
+no longer exists.
+
+It carries no deletion. A note forgotten or withdrawn from the promoted table alone is still in the old
+table, and the rollback serves it again; a withdrawn note then retires again whatever it superseded in
+that table. The MCP tools `recall_forget` and `recall_withdraw` erase from both tables only while the
+tenant's route names both. Before rolling back, make sure it does, then run the tool again, with a new
+`idempotency_key`, for each note that was erased from one table only. A key already used can return its
+stored answer and erase nothing.
 
 When it changes the active generation, `set-route` waits for index runs as the cutover does, with the
 same limit, and refuses if the active generation changed while it waited. It takes no index lock when
