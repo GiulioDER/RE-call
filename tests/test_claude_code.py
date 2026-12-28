@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -26,7 +27,8 @@ from recall.claude_code import (
     merge_hooks,
     uninstall,
 )
-from recall_hooks import relay
+from recall.file_lock import try_lock
+from recall_hooks import config as hook_settings, relay, write_time
 
 PYTHON = "C:/Program Files/Python311/python.exe"
 
@@ -466,6 +468,164 @@ def _uninstall_exit(path: Path, *, project_root: Path | None = None) -> tuple[in
             return exc.code or 0, ""
         return 1, str(exc.code)
     return 0, ""
+
+
+def _publish_test_endpoint(path, token):
+    state = relay._read(path)
+    assert state is not None and state["token"] == token
+    relay._atomic_write(path, {**state, "port": 1234, "pid": 42})
+    return SimpleNamespace(pid=42, poll=lambda: None)
+
+
+def test_uninstall_closes_relay_launches_before_waiting_for_exit(tmp_path, monkeypatch):
+    """red_proofs.toml#uninstaller-drains-with-relay-launches-open"""
+    config = {
+        "dsn": "postgresql://127.0.0.1:1/db",
+        "project_root": str(tmp_path),
+        "write_time": {"enabled": True, "connection_mode": "relay", "min_chars": 1},
+    }
+    hook_config = claude_code.hook_config_path()
+    relay._atomic_write(hook_config, config)
+    old = relay.state_path("ending-session")
+    newer = relay.state_path("new-session")
+    admitted = relay.state_path("admitted-session")
+    relay._atomic_write(old, {"pid": 41, "port": 1234, "token": "old"})
+    relay._atomic_write(admitted, {**relay._initial_state("admitted", "fingerprint"), "pid": 43})
+    monkeypatch.setattr(write_time, "load_config", lambda: config)
+    monkeypatch.setattr(write_time, "_in_cooldown", lambda: False)
+    monkeypatch.setattr(write_time, "_start_cooldown", lambda _seconds: None)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok", "hits": []})
+    launches = []
+    waited = []
+
+    def launch(path, token):
+        launches.append(path)
+        return _publish_test_endpoint(path, token)
+
+    def hook_event(session_id):
+        return write_time.context_for({
+            "session_id": session_id, "cwd": str(tmp_path), "tool_name": "Write",
+            "tool_input": {"file_path": str(tmp_path / "sample.txt"), "content": "Ordinary synthetic edit."},
+        })
+
+    def waiting_for_exit(pid):
+        waited.append(pid)
+        if pid == 41:
+            assert hook_event("ending-session") is None
+            assert hook_event("new-session") is None
+        return True
+
+    monkeypatch.setattr(relay, "_launch_process", launch)
+    monkeypatch.setattr(relay, "_wait_for_exit", waiting_for_exit)
+    assert _uninstall_exit(tmp_path / "settings.json", project_root=tmp_path) == (0, "")
+    assert sorted(waited) == [41, 43]
+    assert launches == []
+    assert hook_event("new-session") is None
+    assert launches == []
+    assert not old.exists()
+    assert not newer.exists()
+    assert not admitted.exists()
+    assert not hook_config.exists()
+
+
+def test_uninstall_cannot_confirm_exit_during_an_admitted_reservation_write(tmp_path, monkeypatch):
+    """red_proofs.toml#relay-reservation-write-races-config-closure"""
+    config = {"dsn": "postgresql://127.0.0.1:1/db"}
+    options = write_time.settings(config)
+    hook_config = claude_code.hook_config_path()
+    relay._atomic_write(hook_config, config)
+    state_path = relay.state_path("admitted")
+    settings_path = tmp_path / "settings.json"
+    original_write = relay._atomic_write
+    early_status = []
+
+    def write(path, document):
+        if path == state_path and document.get("pid") == 0:
+            with monkeypatch.context() as one_attempt:
+                one_attempt.setattr(relay, "LOCK_TIMEOUT_SECONDS", 0.0)
+                early_status.append(_uninstall_exit(settings_path)[0])
+        original_write(path, document)
+
+    monkeypatch.setattr(relay, "_atomic_write", write)
+    monkeypatch.setattr(relay, "_launch_process", _publish_test_endpoint)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok", "hits": []})
+    monkeypatch.setattr(relay, "_wait_for_exit", lambda pid: pid == 42)
+
+    assert relay.search("admitted", "ordinary test query", config, options) == []
+    assert early_status == [1]
+    assert state_path.exists()
+    assert hook_config.exists()
+    assert _uninstall_exit(settings_path) == (0, "")
+    assert not hook_config.exists()
+    assert not state_path.exists()
+
+
+def test_install_cannot_publish_hook_config_while_uninstall_drains(tmp_path, monkeypatch):
+    """red_proofs.toml#uninstaller-config-published-during-relay-drain"""
+    from recall.wizard import config_lock
+
+    dsn = "postgresql://127.0.0.1:1/db"
+    hook_config = claude_code.hook_config_path()
+    relay._atomic_write(hook_config, {"dsn": dsn})
+    relay._atomic_write(relay.state_path("session"), {"pid": 42, "port": 1234, "token": "old"})
+    monkeypatch.setattr(claude_code, "refresh_stats", lambda _config: 0)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
+    now = 0.0
+    outcomes = []
+
+    def sleep(_seconds):
+        nonlocal now
+        now = 31.0
+
+    def install_config():
+        claude_code._write_hook_config(dsn=dsn, tenant="synthetic", embedder="fastembed")
+
+    def waiting_for_exit(pid):
+        assert pid == 42
+        try:
+            install_config()
+        except OSError as exc:
+            outcomes.append(str(exc))
+        else:
+            outcomes.append("configuration published")
+        return True
+
+    monkeypatch.setattr(config_lock, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(relay, "_wait_for_exit", waiting_for_exit)
+    assert _uninstall_exit(tmp_path / "settings.json") == (0, "")
+    assert outcomes and "configuration is busy" in outcomes[0]
+    assert not hook_config.exists()
+
+    install_config()
+    assert hook_settings.load_config()["dsn"] == dsn
+
+
+def test_stats_refresh_does_not_write_while_uninstall_owns_relay_admission(tmp_path, monkeypatch):
+    """red_proofs.toml#relay-stats-refresh-bypasses-config-closure"""
+    config = {"dsn": "postgresql://127.0.0.1:1/db", "tenant": "synthetic", "table": "chunks"}
+    hook_config = hook_settings.config_path()
+    relay._atomic_write(hook_config, config)
+    original_save = hook_settings._save_config
+    attempted = []
+
+    def overlapping_write(document):
+        attempted.append(document["chunks"])
+        hook_config.unlink()
+        original_save(document)
+
+    def unexpectedly_waited(_seconds):
+        pytest.fail("a count cache write must decline a busy config lock without waiting")
+
+    monkeypatch.setattr(hook_settings, "_save_config", overlapping_write)
+    monkeypatch.setattr(relay.time, "sleep", unexpectedly_waited)
+    lock_path = hook_config.with_name(f".{hook_config.name}.relay-launch.lock")
+    with lock_path.open("a+b") as lock:
+        assert try_lock(lock)
+        assert hook_settings._save_count(config, 17) == 17
+        assert attempted == []
+        assert hook_settings.load_config() == config
+        hook_config.unlink()
+    assert not hook_config.exists()
 
 
 @pytest.mark.parametrize("failure", ["timeout", "locked", "unreadable-state", "unreadable-directory"])

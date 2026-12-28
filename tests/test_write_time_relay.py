@@ -416,7 +416,144 @@ def test_transport_eof_during_query_restarts_the_relay(monkeypatch, tmp_path):
     assert stopped == [tmp_path / "relay.json"]
 
 
+def _publish_test_endpoint(path, token):
+    state = relay._read(path)
+    assert state is not None and state["token"] == token
+    relay._atomic_write(path, {**state, "port": 1234, "pid": 42})
+    return SimpleNamespace(pid=42, poll=lambda: None)
+
+
+@pytest.mark.parametrize("contention", ["held", "released", "first-probe", "handoff"])
+def test_cold_relay_config_lock_obeys_the_original_deadline(monkeypatch, tmp_path, contention):
+    """red_proofs.toml#relay-config-lock-restarts-the-startup-deadline"""
+    from contextlib import contextmanager
+
+    from recall import file_lock
+
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    config = {"dsn": "postgresql://127.0.0.1:1/db"}
+    options = {"k": 5, "connect_timeout": 2.0}
+    path = relay.config_path()
+    lock_path = path.with_name(f".{path.name}.relay-launch.lock")
+    relay._atomic_write(path, config)
+    now = 10.0
+    deadline = 11.0
+    reads = []
+    original_try_lock = file_lock.try_lock
+    original_config_lock = relay.config_write_lock
+
+    def config_path_after_setup():
+        nonlocal now
+        now = 10.6
+        return path
+
+    def load_config():
+        reads.append(now)
+        return config
+
+    @contextmanager
+    def config_lock_after_handoff(*args, **kwargs):
+        nonlocal now
+        with original_config_lock(*args, **kwargs) as acquired:
+            assert acquired
+            now = deadline
+            yield acquired
+
+    with lock_path.open("a+b") as owner:
+        busy = contention in {"held", "released"}
+        if busy:
+            assert original_try_lock(owner)
+
+        def sleep(seconds):
+            nonlocal now, busy
+            now += seconds
+            if contention == "released" and busy:
+                file_lock.unlock(owner)
+                busy = False
+
+        def try_lock(fh):
+            nonlocal now
+            acquired = original_try_lock(fh)
+            if acquired and contention != "handoff":
+                now = deadline
+            return acquired
+
+        clock = SimpleNamespace(monotonic=lambda: now, sleep=sleep, time=time.time)
+        monkeypatch.setattr(file_lock, "time", clock)
+        monkeypatch.setattr(file_lock, "try_lock", try_lock)
+        monkeypatch.setattr(relay, "time", clock)
+        monkeypatch.setattr(relay, "config_path", config_path_after_setup)
+        monkeypatch.setattr(relay, "load_config", load_config)
+        if contention == "handoff":
+            monkeypatch.setattr(relay, "config_write_lock", config_lock_after_handoff)
+        with pytest.raises(relay.RelayUnavailable):
+            relay._ensure("session", config, options, deadline=deadline)
+
+    assert now == pytest.approx(deadline), "lock setup must count against the original hook deadline"
+    assert reads == [], "an expired relay startup must not read its configuration"
+    assert not relay.state_path("session").exists()
+
+
+def test_expired_relay_start_releases_its_unlaunched_reservation(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-expired-start-leaves-unlaunched-reservation"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    config = {"dsn": "postgresql://127.0.0.1:1/db"}
+    options = {"k": 5, "connect_timeout": 2.0}
+    path = relay.state_path("session")
+    relay._atomic_write(relay.config_path(), config)
+    now = 10.0
+    original_write = relay._atomic_write
+    launched = []
+
+    def write(target, state):
+        nonlocal now
+        original_write(target, state)
+        if target == path and state.get("pid") == 0:
+            now = 11.0
+
+    def launch(target, token):
+        launched.append(target)
+        return _publish_test_endpoint(target, token)
+
+    monkeypatch.setattr(relay.time, "monotonic", lambda: now)
+    monkeypatch.setattr(relay, "_atomic_write", write)
+    monkeypatch.setattr(relay, "_launch_process", launch)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
+    with pytest.raises(relay.RelayUnavailable):
+        relay._ensure("session", config, options, deadline=11.0)
+    assert not path.exists(), "an expired launch must release its unlaunched reservation"
+    assert launched == []
+
+    assert relay._ensure("session", config, options, deadline=12.0)[1]["pid"] == 42
+    assert launched == [path]
+
+
+def test_ensure_replaces_a_ready_relay_with_a_null_pid(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-null-pid-breaks-ready-relay-recovery"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    config = {"dsn": "postgresql://127.0.0.1:1/db"}
+    options = {"k": 5, "connect_timeout": 2.0}
+    path = relay.state_path("session")
+    relay._atomic_write(relay.config_path(), config)
+    state = relay._initial_state("old", relay._fingerprint(config, options), options)
+    relay._atomic_write(path, {**state, "port": 1234, "pid": None})
+    monkeypatch.setattr(relay, "_launch_process", _publish_test_endpoint)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
+
+    result = None
+    try:
+        result = relay._ensure("session", config, options)[1]
+    except TypeError:
+        pass
+
+    assert result is not None, "a ready relay with a null PID must be replaced"
+    assert result["token"] != "old"
+    assert result["pid"] == 42
+
+
 def test_ensure_serializes_concurrent_first_start(monkeypatch, tmp_path):
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    relay._atomic_write(tmp_path / "recall-hook.json", {"dsn": "dsn"})
     path = tmp_path / "relay.json"
     monkeypatch.setattr(relay, "state_path", lambda _session_id: path)
     state = {
@@ -430,18 +567,15 @@ def test_ensure_serializes_concurrent_first_start(monkeypatch, tmp_path):
     }
     starts = 0
 
-    def spawn(path_value, token, fingerprint, *_args):
+    def launch(path_value, token):
         nonlocal starts
         starts += 1
-        relay._atomic_write(path_value, {**state, "token": token, "fingerprint": fingerprint})
+        relay._atomic_write(path_value, {**state, "token": token})
         time.sleep(0.05)
-        return _state_with_token(path_value, token, fingerprint)
+        return SimpleNamespace(pid=state["pid"], poll=lambda: None)
 
-    def _state_with_token(_path, token, fingerprint):
-        return {**state, "token": token, "fingerprint": fingerprint}
-
-    monkeypatch.setattr(relay, "_spawn", spawn)
-    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args: {"status": "ok"})
+    monkeypatch.setattr(relay, "_launch_process", launch)
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(
             lambda _: relay._ensure("session-1", {"dsn": "dsn"}, {"k": 5, "connect_timeout": 2}),

@@ -61,6 +61,7 @@ import sys
 
 from recall.db_constants import DEFAULT_TABLE
 from recall.dsn_security import redacted_dsn
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -782,6 +783,14 @@ def install_hooks(
         )
 
 
+def _hook_lifecycle_lock(path: Path) -> AbstractContextManager[None]:
+    from recall.wizard.config_lock import configuration_lock
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # The lock name must survive removing or replacing the config, including a symlink.
+    return configuration_lock(path.with_name(f".{path.name}.lifecycle"))
+
+
 def uninstall(
     *,
     path: Path | None = None,
@@ -823,12 +832,13 @@ def uninstall(
         print_fn(f"Removed recall hooks from {target}")
 
     try:
-        from recall_hooks.relay import stop_all
+        from recall_hooks.relay import close_launch_admission, stop_all
 
-        relays_stopped = stop_all()
+        hook_config = hook_config_path()
+        with _hook_lifecycle_lock(hook_config):
+            relays_stopped = close_launch_admission(hook_config) and stop_all()
     except Exception:  # BROAD-CATCH: error-translation
         relays_stopped = False
-    hook_config_path().unlink(missing_ok=True)
 
     config_file = client_config_path()
     raw = config_file.read_text(encoding="utf-8") if config_file.exists() else ""
@@ -952,22 +962,27 @@ def _write_hook_config(
     memory_root: Path | None = None,
     server_env: Mapping[str, str] | None = None,
 ) -> None:
+    from recall.file_lock import DEFAULT_LOCK_WAIT_S
+    from recall_hooks.config import config_write_lock
+
     path = hook_config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    config = hook_config_document(
-        path,
-        dsn=dsn,
-        tenant=tenant,
-        embedder=embedder,
-        table=table,
-        write_time=write_time,
-        write_time_connection_mode=write_time_connection_mode,
-        project_root=project_root,
-        prompt_time=prompt_time,
-        memory_root=memory_root,
-        server_env=server_env,
-    )
-    _write_json(path, config, private=True)
+    with _hook_lifecycle_lock(path), config_write_lock(path, timeout_s=DEFAULT_LOCK_WAIT_S) as acquired:
+        if not acquired:
+            raise OSError(f"hook configuration is busy: {path}")
+        config = hook_config_document(
+            path,
+            dsn=dsn,
+            tenant=tenant,
+            embedder=embedder,
+            table=table,
+            write_time=write_time,
+            write_time_connection_mode=write_time_connection_mode,
+            project_root=project_root,
+            prompt_time=prompt_time,
+            memory_root=memory_root,
+            server_env=server_env,
+        )
+        _write_json(path, config, private=True)
     # Seed the cached count now, so the very first session start has a real number to report
     # rather than staying silent until a session has ended. Failure here is a zero, not an error:
     # `refresh_stats` swallows an unreachable database on purpose.

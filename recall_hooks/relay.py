@@ -30,7 +30,7 @@ from select import select
 from collections.abc import Iterator
 from typing import Any, Callable, Mapping, Protocol, TypedDict, cast
 
-from .config import claude_config_home, load_config
+from .config import claude_config_home, config_path, config_write_lock, load_config
 
 STATE_DIR_NAME = "recall-hook-relays"
 STATE_PREFIX = "relay-"
@@ -465,35 +465,38 @@ def _launch_process(path: Path, token: str) -> subprocess.Popen[bytes]:
 def _start_owned_process(
     path: Path, token: str, fingerprint: str, deadline: float | None, initialize: bool,
 ) -> subprocess.Popen[bytes] | None:
-    with _state_lock(path, deadline):
-        current = _read(path, strict=True)
-        if initialize and current is None:
-            current = _initial_state(token, fingerprint)
-        if current is None or current.get("token") != token or current.get("fingerprint") != fingerprint:
-            raise RelayUnavailable("relay startup claim changed")
-        if current.get("port"):
-            return None
-        if current.get("version") != _STARTUP_STATE_VERSION or current.get("pid") != 0:
-            raise RelayUnavailable("relay startup is already in progress")
-        _atomic_write(path, {**current, "pid": _UNRESOLVED_STARTUP_PID})
-        try:
-            child = _launch_process(path, token)
-        except OSError as exc:
-            if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (errno.EMFILE, errno.ENFILE):
-                path.unlink(missing_ok=True)
-            raise
-        active = _read(path, strict=True)
-        if active is None or active.get("token") != token or active.get("fingerprint") != fingerprint:
-            raise RelayUnavailable("relay startup claim changed")
-        if active.get("port"):
-            return child
-        try:
-            _atomic_write(path, {**active, "pid": child.pid})
-        except OSError:
-            if child.poll() is not None:
-                path.unlink(missing_ok=True)
-            raise
+    """Start the reserved child while the caller owns the session lock."""
+    current = _read(path, strict=True)
+    if initialize and current is None:
+        current = _initial_state(token, fingerprint)
+    if current is None or current.get("token") != token or current.get("fingerprint") != fingerprint:
+        raise RelayUnavailable("relay startup claim changed")
+    if current.get("port"):
+        return None
+    if current.get("version") != _STARTUP_STATE_VERSION or current.get("pid") != 0:
+        raise RelayUnavailable("relay startup is already in progress")
+    if deadline is not None and time.monotonic() >= deadline:
+        path.unlink(missing_ok=True)
+        raise RelayUnavailable("relay startup budget exhausted")
+    _atomic_write(path, {**current, "pid": _UNRESOLVED_STARTUP_PID})
+    try:
+        child = _launch_process(path, token)
+    except OSError as exc:
+        if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (errno.EMFILE, errno.ENFILE):
+            path.unlink(missing_ok=True)
+        raise
+    active = _read(path, strict=True)
+    if active is None or active.get("token") != token or active.get("fingerprint") != fingerprint:
+        raise RelayUnavailable("relay startup claim changed")
+    if active.get("port"):
         return child
+    try:
+        _atomic_write(path, {**active, "pid": child.pid})
+    except OSError:
+        if child.poll() is not None:
+            path.unlink(missing_ok=True)
+        raise
+    return child
 
 
 def _spawn(
@@ -502,8 +505,12 @@ def _spawn(
     fingerprint: str,
     deadline: float | None = None,
     initialize: bool = True,
+    *,
+    child: subprocess.Popen[bytes] | None = None,
 ) -> RelayState:
-    child = _start_owned_process(path, token, fingerprint, deadline, initialize)
+    if child is None:
+        with _state_lock(path, deadline):
+            child = _start_owned_process(path, token, fingerprint, deadline, initialize)
     start_deadline = time.monotonic() + START_TIMEOUT_SECONDS
     if deadline is not None:
         start_deadline = min(start_deadline, deadline)
@@ -546,6 +553,25 @@ def _spawn(
     raise RelayUnavailable("relay did not become ready")
 
 
+def _reserve_relay(
+    path: Path, state: RelayState | None, fingerprint: str, options: dict[str, Any], deadline: float | None,
+) -> str:
+    """Place a launch reservation while holding the session lock and admission is open."""
+
+    with config_write_lock(config_path(), timeout_s=LOCK_TIMEOUT_SECONDS, deadline=deadline) as acquired:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+        if not acquired or not load_config().get("dsn"):
+            raise RelayUnavailable("relay launch configuration is unavailable")
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+        if state and not _retire_state_locked(path, state):
+            raise RelayUnavailable("previous relay startup is stopping")
+        token = secrets.token_urlsafe(32)
+        _atomic_write(path, _initial_state(token, fingerprint, options))
+        return token
+
+
 def _ensure(
     session_id: str,
     config: dict[str, Any],
@@ -554,37 +580,27 @@ def _ensure(
 ) -> tuple[Path, RelayState]:
     path = state_path(session_id)
     fingerprint = _fingerprint(config, options)
+    token: str | None = None
     start = False
+    child = None
     with _state_lock(path, deadline):
         state = _read(path)
-        if (
-            state
-            and state.get("fingerprint") == fingerprint
-            and (
-                int(state.get("port", 0) or 0) > 0
-                or state.get("version") == _STARTUP_STATE_VERSION and state.get("pid", 0) > 0
-            )
-            and not _pid_alive(state.get("pid"))
-        ):
-            # A helper that is gone left its port to whoever binds it next. Never reuse its state.
-            _retire_state_locked(path, state)
-            state = None
-        if state and state.get("fingerprint") == fingerprint and int(state.get("port", 0) or 0) > 0:
-            # The query itself is the liveness check.  A separate ping adds one loopback
-            # round trip to every tool call and still races the query it precedes.  If the helper
-            # is stale, search retires it after the query transport fails and retries once.
-            return path, state
-        if state and state.get("fingerprint") == fingerprint and not int(state.get("port", 0) or 0):
-            token = str(state.get("token", ""))
-        else:
-            if state and not _retire_state_locked(path, state):
-                raise RelayUnavailable("previous relay startup is stopping")
-            token = secrets.token_urlsafe(32)
-            _atomic_write(path, _initial_state(token, fingerprint, options))
+        if state and state.get("fingerprint") == fingerprint:
+            ready = int(state.get("port", 0) or 0) > 0
+            pid = state.get("pid", 0)
+            started = state.get("version") == _STARTUP_STATE_VERSION and type(pid) is int and pid > 0
+            if not (ready or started) or _pid_alive(pid):
+                if ready:
+                    return path, state
+                if type(pid) is int:
+                    token = str(state.get("token", ""))
+        if token is None:
+            token = _reserve_relay(path, state, fingerprint, options, deadline)
+            child = _start_owned_process(path, token, fingerprint, deadline, False)
             start = True
 
     if start:
-        return path, _spawn(path, token, fingerprint, deadline, False)
+        return path, _spawn(path, token, fingerprint, deadline, False, child=child)
 
     # Another hook process owns startup. Wait for its claimed token instead of launching a second
     # detached child, and retry the state claim only after that owner has disappeared.
@@ -681,6 +697,15 @@ def stop(session_id: str, *, deadline: float | None = None) -> None:
         # SessionEnd is best effort.  If another hook owns the lock, its own lifecycle call will
         # reconcile the state; never race it by deleting a newly-created relay state.
         return
+
+
+def close_launch_admission(path: Path) -> bool:
+    """Remove the hook config before taking the relay shutdown snapshot."""
+
+    with config_write_lock(path, timeout_s=LOCK_TIMEOUT_SECONDS) as acquired:
+        if acquired:
+            path.unlink(missing_ok=True)
+        return acquired
 
 
 def stop_all() -> bool:

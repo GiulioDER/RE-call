@@ -348,8 +348,10 @@ The hooks are removable exactly, without disturbing anything else in the file:
 python -c "from recall.claude_code import uninstall; uninstall()"
 ```
 
-The uninstaller exits with status 1 if it cannot confirm the write-time relays stopped. It still
-removes the hook entries and can be run again to check for any relay that was still stopping.
+The uninstaller disables new write-time relays before waiting for existing relays to exit. Installation
+can write the hook configuration after that wait finishes. If uninstall cannot confirm the relays
+stopped, it exits with status 1. It still removes the hook entries and can be run again to check for
+any relay that was still stopping.
 
 ## 5. Configure your project's memory files
 

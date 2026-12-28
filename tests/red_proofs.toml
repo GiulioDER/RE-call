@@ -24552,6 +24552,47 @@ tests = ["tests/test_write_time_relay.py::test_started_child_records_pid_before_
 recorded = "2026-12-28"
 
 [[proof]]
+id = "relay-config-lock-restarts-the-startup-deadline"
+label = "a contended configuration lock restarts the relay's deadline after setup"
+target = "recall_hooks/relay.py"
+symbol = "_reserve_relay"
+find = '''
+    with config_write_lock(config_path(), timeout_s=LOCK_TIMEOUT_SECONDS, deadline=deadline) as acquired:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+'''
+replace = '''
+    timeout = LOCK_TIMEOUT_SECONDS
+    if deadline is not None:
+        timeout = min(timeout, max(0.0, deadline - time.monotonic()))
+    with config_write_lock(config_path(), timeout_s=timeout) as acquired:
+'''
+tests = [
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[held]",
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[released]",
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[first-probe]",
+    "tests/test_write_time_relay.py::test_cold_relay_config_lock_obeys_the_original_deadline[handoff]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-expired-start-leaves-unlaunched-reservation"
+label = "an expired relay startup leaves its unlaunched reservation on disk"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = '''
+    if deadline is not None and time.monotonic() >= deadline:
+        path.unlink(missing_ok=True)
+        raise RelayUnavailable("relay startup budget exhausted")
+'''
+replace = '''
+    if deadline is not None and time.monotonic() >= deadline:
+        raise RelayUnavailable("relay startup budget exhausted")
+'''
+tests = ["tests/test_write_time_relay.py::test_expired_relay_start_releases_its_unlaunched_reservation"]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "relay-inaccessible-posix-process"
 label = "permission to probe a relay is denied and the process is treated as exited"
 target = "recall_hooks/relay.py"
@@ -24565,6 +24606,36 @@ replace = '''
         return False
 '''
 tests = ["tests/test_pr538_relay_safety.py::test_posix_process_probe_requires_positive_evidence_of_exit"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-null-pid-breaks-ready-relay-recovery"
+label = "a null PID prevents replacement of a ready relay with invalid state"
+target = "recall_hooks/relay.py"
+symbol = "_ensure"
+find = 'started = state.get("version") == _STARTUP_STATE_VERSION and type(pid) is int and pid > 0'
+replace = 'started = state.get("version") == _STARTUP_STATE_VERSION and pid > 0'
+tests = ["tests/test_write_time_relay.py::test_ensure_replaces_a_ready_relay_with_a_null_pid"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-reservation-write-races-config-closure"
+label = "uninstall can close admission while a launch reservation is still being published"
+target = "recall_hooks/relay.py"
+symbol = "_reserve_relay"
+find = '''
+    with config_write_lock(config_path(), timeout_s=LOCK_TIMEOUT_SECONDS, deadline=deadline) as acquired:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+        if not acquired or not load_config().get("dsn"):
+'''
+replace = '''
+    if True:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+        if not load_config().get("dsn"):
+'''
+tests = ["tests/test_claude_code.py::test_uninstall_cannot_confirm_exit_during_an_admitted_reservation_write"]
 recorded = "2026-12-28"
 
 [[proof]]
@@ -24731,6 +24802,23 @@ symbol = "_start_owned_process"
 find = "if initialize and current is None:"
 replace = "if current is None:"
 tests = ["tests/test_write_time_relay.py::test_uninstall_cancels_an_unlaunched_relay_claim"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-stats-refresh-bypasses-config-closure"
+label = "stats refresh can recreate configuration while uninstall closes relay admission"
+target = "recall_hooks/config.py"
+symbol = "_save_count"
+find = '''
+        with config_write_lock(config_path()) as acquired:
+            if not acquired:
+                return count
+'''
+replace = '''
+        if True:
+            pass
+'''
+tests = ["tests/test_claude_code.py::test_stats_refresh_does_not_write_while_uninstall_owns_relay_admission"]
 recorded = "2026-12-28"
 
 [[proof]]
@@ -33223,6 +33311,32 @@ tests = [
 ]
 expect = "did-not-raise"
 recorded = "2026-12-12"
+
+[[proof]]
+id = "uninstaller-config-published-during-relay-drain"
+label = "a concurrent install can write new hook configuration during relay shutdown"
+target = "recall/claude_code.py"
+symbol = "_write_hook_config"
+find = "with _hook_lifecycle_lock(path), config_write_lock(path, timeout_s=DEFAULT_LOCK_WAIT_S) as acquired:"
+replace = "with config_write_lock(path, timeout_s=DEFAULT_LOCK_WAIT_S) as acquired:"
+tests = ["tests/test_claude_code.py::test_install_cannot_publish_hook_config_while_uninstall_drains"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-drains-with-relay-launches-open"
+label = "uninstall waits for existing relays while a running hook still admits replacements"
+target = "recall_hooks/relay.py"
+symbol = "close_launch_admission"
+find = '''
+        if acquired:
+            path.unlink(missing_ok=True)
+'''
+replace = '''
+        if acquired:
+            pass
+'''
+tests = ["tests/test_claude_code.py::test_uninstall_closes_relay_launches_before_waiting_for_exit"]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "uninstaller-relay-shutdown-retry"
