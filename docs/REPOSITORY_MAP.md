@@ -71,6 +71,7 @@ Agent SDK.
 | Configure deployment | [ENVIRONMENT.md](ENVIRONMENT.md), [MIGRATIONS.md](MIGRATIONS.md), and [AUTH.md](AUTH.md). |
 | Audit public claims | [EVIDENCE.md](EVIDENCE.md), [../results/README.md](../results/README.md), and [../benchmarks/README.md](../benchmarks/README.md). |
 | Reproduce benchmarks | [../benchmarks/README.md](../benchmarks/README.md), then the referenced result artifact. |
+| Preview PR contract checks and investigate CI failures | [Repository gates](verify/repo-gates.md). |
 
 ## What Is Not Product Surface
 

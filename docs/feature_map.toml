@@ -800,6 +800,7 @@ tests = [
     "tests/test_wheel_import_closure.py", "tests/test_compatibility_policy.py", "tests/test_compatibility_modules.py", "tests/test_results_artifact_*.py",
     "tests/test_red_proof_*.py", "tests/test_mutation_*.py", "tests/test_mutmut_*.py", "tests/test_prior_art_*.py",
     "tests/test_feature_map.py", "tests/test_architecture_map.py", "tests/test_architecture_layers.py",
+    "tests/test_ci_preflight.py",
     "tests/test_verify_recall.py",
     "tests/test_recall_skill_contract.py", "tests/test_requires_db_coverage.py", "tests/test_paid_api_guard.py",
     "tests/test_provider_stub_teardown.py", "tests/test_openrouter_security_scan.py", "tests/test_bounded_command.py",
