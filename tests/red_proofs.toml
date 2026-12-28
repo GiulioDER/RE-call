@@ -29285,6 +29285,18 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "setup-block-requires-evidence-for-upcoming-answers"
+label = "the CLAUDE.md block requires recall_evidence for an upcoming answer"
+target = "recall/setup_files.py"
+symbol = "_claude_md_block"
+find = "        \"- For the upcoming exception above, use `recall_search` and cite the listed hit's \"\n        \"`chunk_id`. For other answers from memory, use `recall_evidence` and cite only \"\n        \"`chunk_id` values from its `items`.\\n\""
+replace = "        \"- Use `recall_evidence` instead of `recall_search` when about to answer from memory \"\n        \"rather than just consult it; cite only `chunk_id` values from its `items`.\\n\""
+tests = [
+    "tests/test_setup.py::test_claude_md_block_keeps_the_upcoming_citation_exception",
+]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "setup-enables-reasoning-without-its-sdk"
 label = "setup enables local reasoning without the required SDK"
 target = "recall/setup.py"

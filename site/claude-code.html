@@ -345,7 +345,7 @@
 This project is indexed by recall. Call `recall_search` before proposing an idea, forming a hypothesis, or repeating past work. If a closed decision or falsified hypothesis surfaces, do not re-litigate it.
 
 - When `abstained` is true, no hit survived the trust gate (or `decision: abstain` from `recall_evidence`): say you do not know instead of answering from degraded hits. One exception: for a question about a later date, a hit listed in `upcoming.candidates` may answer it when that date is inside the hit's own period.
-- Use `recall_evidence` instead of `recall_search` when about to answer from memory rather than just consult it; cite only `chunk_id` values from its `items`.
+- For the upcoming exception above, use `recall_search` and cite the listed hit's `chunk_id`. For other answers from memory, use `recall_evidence` and cite only `chunk_id` values from its `items`.
 - Write new durable facts to `memory/`, one file per fact, indexed by `memory/MEMORY.md` (see that file for the format), then call `recall_index` on `memory/` so the new file and the updated index both become searchable.
 &lt;!-- recall setup end --&gt;</pre></div>
           </div>
@@ -366,11 +366,11 @@ This project is indexed by recall. Call `recall_search` before proposing an idea
                 </tr>
                 <tr>
                   <td>Respect <code>abstained</code></td>
-                  <td>A model that reads "no confident hit" as an obstacle will route around it, and the routing produces a fluent guess. This line says the abstention is the answer. It is the instruction that protects everything the trust layer does.</td>
+                  <td>Say you do not know when the gate abstains. One exception is a question about a later date inside the period of a hit in <code>upcoming.candidates</code>.</td>
                 </tr>
                 <tr>
-                  <td>Use <code>recall_evidence</code> when answering</td>
-                  <td>It admits only passages the trust layer cleared, and it hands back the citations. You get an answer whose sources you can open, instead of a paraphrase whose origin you have to take on faith.</td>
+                  <td>Use <code>recall_evidence</code> for other answers from memory</td>
+                  <td>It admits only passages the trust layer cleared and returns their citations. For the upcoming exception, cite the listed hit from <code>recall_search</code>.</td>
                 </tr>
                 <tr>
                   <td>Write durable facts to <code>memory/</code></td>
