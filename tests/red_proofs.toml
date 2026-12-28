@@ -13095,6 +13095,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "hook-session-start-loses-upcoming-answers"
+label = "the session hook treats present abstention as an unsupported answer for any date"
+target = "recall_hooks/__init__.py"
+symbol = "session_start"
+find = "        \"repeating past work. Treat `abstained: true` as no supported answer about the present. \"\n        \"In a non-degraded search, for a question about a later date, use a hit listed in \"\n        \"`upcoming.candidates` only when that date is inside the hit's own period. \"\n        \"Cite its `chunk_id` from `recall_search`. This count is cached configuration, not live \"\n"
+replace = "        \"repeating past work, and treat an `abstained: true` result as 'no supported \"\n        \"answer' rather than as an empty one. This count is cached configuration, not live \"\n"
+tests = ["tests/test_recall_hooks.py::test_session_start_guides_upcoming_answers_after_present_abstention"]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "hosted-sync-negative-deadline-kept"
 label = "a negative sync deadline is kept and no batch is ever sent"
 target = "recall_hooks/hosted.py"
