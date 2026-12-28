@@ -458,6 +458,16 @@ def test_uninstall_leaves_no_empty_hooks_key_behind(tmp_path: Path, monkeypatch:
     assert json.loads(settings.read_text(encoding="utf-8")) == {}
 
 
+def _uninstall_exit(path: Path, *, project_root: Path | None = None) -> tuple[int, str]:
+    try:
+        uninstall(path=path, project_root=project_root)
+    except SystemExit as exc:
+        if exc.code is None or isinstance(exc.code, int):
+            return exc.code or 0, ""
+        return 1, str(exc.code)
+    return 0, ""
+
+
 @pytest.mark.parametrize("failure", ["timeout", "locked", "unreadable-state", "unreadable-directory"])
 def test_uninstall_reports_unconfirmed_relay_shutdown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str,
@@ -498,8 +508,9 @@ def test_uninstall_reports_unconfirmed_relay_shutdown(
 
         monkeypatch.setattr(type(path), "iterdir", list_directory)
 
-    with pytest.raises(SystemExit, match="could not confirm.*relay.*stopped"):
-        uninstall(path=settings, project_root=tmp_path)
+    status, diagnostic = _uninstall_exit(settings, project_root=tmp_path)
+    assert status == 1
+    assert "could not confirm all write-time relays stopped" in diagnostic
 
     assert json.loads(settings.read_text(encoding="utf-8")) == _user_settings()
     assert not hook_config.exists()
@@ -524,13 +535,15 @@ def test_uninstall_retries_unconfirmed_relay_shutdown(tmp_path: Path, monkeypatc
         return len(waits) == 3
 
     monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
-    with pytest.raises(SystemExit, match="could not confirm.*relay.*stopped"):
-        uninstall(path=settings)
+    status, diagnostic = _uninstall_exit(settings)
+    assert status == 1
+    assert "could not confirm all write-time relays stopped" in diagnostic
     relay._cleanup_owned_state(path, "pending")
-    with pytest.raises(SystemExit, match="could not confirm.*relay.*stopped"):
-        uninstall(path=settings)
+    status, diagnostic = _uninstall_exit(settings)
+    assert status == 1
+    assert "could not confirm all write-time relays stopped" in diagnostic
 
-    uninstall(path=settings)
+    assert _uninstall_exit(settings) == (0, "")
     assert waits == [101, 101, 101]
     assert not path.exists()
     assert not relay._stop_marker_path(path).exists()
