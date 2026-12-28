@@ -309,8 +309,8 @@ class SearchResult(BaseModel):
     )
     upcoming: UpcomingSearchEvidence | None = Field(
         default=None,
-        description="Memories from this search whose period has not started. Null unless the server "
-        "runs with RECALL_UPCOMING_EVIDENCE=on, and also when RECALL_SEARCH_EVIDENCE=off, when "
+        description="Memories from this search whose period has not started. Null when the server "
+        "runs with RECALL_UPCOMING_EVIDENCE=off or RECALL_SEARCH_EVIDENCE=off, when "
         "`unknown_terms` is not empty, or when no certified relevant one qualifies (docs/API.md).",
     )
     explanation: dict[str, object] | None = None

@@ -343,6 +343,17 @@ def test_claude_md_block_teaches_closing_a_fact_rather_than_overwriting(tmp_path
     assert "do not edit or delete" in text
 
 
+def test_claude_md_block_lets_an_upcoming_memory_answer_for_its_own_period(tmp_path):
+    """red_proofs.toml#setup-block-forbids-upcoming-answers"""
+    from recall.setup import scaffold_claude_md
+
+    path = tmp_path / "CLAUDE.md"
+    scaffold_claude_md(path)
+    rule = next(line for line in path.read_text(encoding="utf-8").splitlines() if "`abstained`" in line)
+    assert "say you do not know" in rule
+    assert "`upcoming.candidates`" in rule, "the block forbids the answers `recall_search` advises"
+
+
 def test_scaffold_memory_index_leaves_existing_file_untouched(tmp_path):
     from recall.setup import scaffold_memory_index
 

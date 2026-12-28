@@ -615,7 +615,7 @@ it held then. These candidates never expand present-state citations. Setting
 `RECALL_SEARCH_EVIDENCE` to `off` (or `0`, `false`, `no`) sets both evidence fields to null and
 removes their citation advice.
 
-With `RECALL_UPCOMING_EVIDENCE=on` (default off), search also lists individually relevant, certified
+Unless `RECALL_UPCOMING_EVIDENCE` is `off`, search also lists individually relevant, certified
 hits whose `valid_from` is still ahead (verdict `not_yet_valid`) in `upcoming.candidates`, with scope
 `upcoming_only`, and `advice` ends with how to use them. Use one only for a question about a time
 between its `valid_from` and `valid_until`. For the present, and for any other date, answer from

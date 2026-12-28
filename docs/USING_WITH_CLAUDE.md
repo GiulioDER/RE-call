@@ -194,7 +194,7 @@ generation identity, `stale`, `gap_warning`, `advice`, `evidence`, the optional 
 you do not know and do not answer from the hits. Otherwise answer only from the hits whose
 `chunk_id` is in `evidence.citable` and cite those ids; `evidence` also carries `decision` and
 `reason_code`. `historical.candidates` is only for a question about an earlier time, and
-`upcoming.candidates`, listed only when the server runs with `RECALL_UPCOMING_EVIDENCE=on`, only for a
+`upcoming.candidates`, left out when the server runs with `RECALL_UPCOMING_EVIDENCE=off`, only for a
 date inside the hit's own coming period. For such a date, a hit listed there may be used even when
 `abstained` is true (see [API.md](API.md)).
 

@@ -27775,6 +27775,18 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "search-upcoming-ignores-the-switch"
+label = "upcoming candidates are served with the switch off"
+target = "recall/application/retrieval.py"
+symbol = "_search_advice_and_evidence"
+find = "if evidence_enabled and upcoming_enabled else None"
+replace = "if evidence_enabled else None"
+tests = [
+    "tests/test_search_upcoming.py::test_switching_upcoming_off_leaves_the_answer_without_it",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "search-upcoming-lists-a-doubtful-plan"
 label = "a plan in doubt is listed"
 target = "recall/application/retrieval.py"
@@ -27900,21 +27912,23 @@ symbol = "serving_json"
 find = "        exclude.add(\"upcoming\")\n"
 replace = "        pass\n"
 tests = [
-    "tests/test_search_upcoming.py::test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged",
+    "tests/test_search_upcoming.py::test_switching_upcoming_off_leaves_the_answer_without_it",
 ]
-recorded = "2026-12-25"
+recorded = "2026-12-27"
 
 [[proof]]
-id = "search-upcoming-on-by-default"
-label = "upcoming candidates are served without the switch"
-target = "recall/application/retrieval.py"
-symbol = "_search_advice_and_evidence"
-find = "if evidence_enabled and upcoming_enabled else None"
-replace = "if evidence_enabled else None"
+id = "search-upcoming-off-by-default"
+label = "an unset or blank switch leaves upcoming memories out"
+target = "recall/_env.py"
+symbol = "upcoming_evidence_enabled"
+find = ".strip() or \"on\"\n"
+replace = ".strip() or \"off\"\n"
 tests = [
-    "tests/test_search_upcoming.py::test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged",
+    "tests/test_search_upcoming.py::test_upcoming_is_on_by_default[blank]",
+    "tests/test_search_upcoming.py::test_upcoming_is_on_by_default[empty]",
+    "tests/test_search_upcoming.py::test_upcoming_is_on_by_default[unset]",
 ]
-recorded = "2026-12-25"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "search-upcoming-projects-for-a-plan-without-dependencies"
@@ -28077,12 +28091,12 @@ id = "search-upcoming-validated-after-retrieval"
 label = "a malformed switch is read as off for a request"
 target = "recall/_env.py"
 symbol = "upcoming_evidence_enabled"
-find = "return strict_bool(env.get(\"RECALL_UPCOMING_EVIDENCE\"), name=\"RECALL_UPCOMING_EVIDENCE\")"
-replace = "return env.get(\"RECALL_UPCOMING_EVIDENCE\", \"\") == \"on\""
+find = "return strict_bool(raw, name=\"RECALL_UPCOMING_EVIDENCE\")"
+replace = "return raw == \"on\""
 tests = [
     "tests/test_search_upcoming.py::test_an_invalid_value_refuses_before_retrieval",
 ]
-recorded = "2026-12-25"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "search-upcoming-withheld-by-the-judge"
@@ -28669,6 +28683,18 @@ tests = [
     "tests/test_setup.py::test_a_url_the_reasoning_arm_refuses_is_not_probed",
 ]
 recorded = "2026-12-25"
+
+[[proof]]
+id = "setup-block-forbids-upcoming-answers"
+label = "the CLAUDE.md block forbids answering from an upcoming memory"
+target = "recall/setup_files.py"
+symbol = "_claude_md_block"
+find = "a hit listed in `upcoming.candidates` may "
+replace = "no hit may "
+tests = [
+    "tests/test_setup.py::test_claude_md_block_lets_an_upcoming_memory_answer_for_its_own_period",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "setup-enables-reasoning-without-its-sdk"

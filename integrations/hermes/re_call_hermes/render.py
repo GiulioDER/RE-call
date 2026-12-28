@@ -5,8 +5,8 @@ Four outcomes, and the model must be able to tell them apart:
 - citable hits: the ones RE-call says a present-state answer may cite (`evidence.citable`);
 - retired hits: superseded or expired memories the server returned, flagged so the model does not
   state them as current;
-- upcoming hits: memories whose period has not started, sent by a server that runs with
-  RECALL_UPCOMING_EVIDENCE=on (`upcoming.candidates`);
+- upcoming hits: memories whose period has not started, sent unless the server runs with
+  RECALL_UPCOMING_EVIDENCE=off (`upcoming.candidates`);
 - abstention: nothing cleared RE-call's calibrated threshold for this message.
 """
 
