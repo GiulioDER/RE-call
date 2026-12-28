@@ -2742,6 +2742,22 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "cli-erasure-partial-receipt-exit"
+label = "forget and withdraw return success after printing an incomplete erasure receipt"
+target = "recall/cli_commands/erasure.py"
+symbol = "_erase"
+find = '''
+    if cleanup_incomplete:
+        raise SystemExit(1)
+'''
+replace = ""
+tests = [
+    "tests/test_cli_erasure_phases.py::test_partial_erasure_prints_receipt_and_exits_nonzero[forget-forgot]",
+    "tests/test_cli_erasure_phases.py::test_partial_erasure_prints_receipt_and_exits_nonzero[withdraw-withdrew]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "cli-erasure-yes-passes-unseen-after-targets"
 label = "recall forget --yes hands the erasure the unseen names before the found ones"
 target = "recall/cli_commands/erasure.py"
@@ -17517,6 +17533,22 @@ find = "            result = memory_stats(store, include_metrics=state.get(\"sto
 replace = "            result = memory_stats(store)"
 tests = ["tests/test_mcp_stats_metrics_scope.py::test_stats_keeps_global_observability_on_local_stdio"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "memo-forget-staging-cleanup-warning"
+label = "memo forget returns its receipt without warning about failed staging cleanup"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._erase_memo"
+find = '''
+            if not self.unlink_cancelled(path, previous):
+                result.cleanup_incomplete = True
+                result.message += " WARNING: staged memo cleanup failed. Staging files may still hold memo text."
+'''
+replace = '''
+            self.unlink_cancelled(path, previous)
+'''
+tests = ["tests/test_memo_corrections.py::test_forget_warns_when_staged_memo_cleanup_fails"]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "memo-reservation-requires-directory-sync"

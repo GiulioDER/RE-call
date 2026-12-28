@@ -612,7 +612,9 @@ class AssistantMemos(MemoFolder):
             except BaseException:
                 self.restore_requests(previous)
                 raise
-            self.unlink_cancelled(path, previous)
+            if not self.unlink_cancelled(path, previous):
+                result.cleanup_incomplete = True
+                result.message += " WARNING: staged memo cleanup failed. Staging files may still hold memo text."
         return result
 
     def folder_memo(self, value: object) -> str | None:

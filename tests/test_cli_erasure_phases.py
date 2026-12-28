@@ -103,7 +103,7 @@ def generation_route(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
             removed.append((kind, store is not None, list(names), kwargs["control_plane"].dsn,
                             kwargs["security_policy"], kwargs["security_context"],
                             kwargs["embedder"].dim))
-            return SimpleNamespace(message=f"Removed {len(names)} name(s).")
+            return SimpleNamespace(message=f"Removed {len(names)} name(s).", cleanup_incomplete=False)
         return run
 
     monkeypatch.setattr(lifecycle, "forget_memory", remove("forget"))
@@ -259,3 +259,24 @@ def test_vacuum_runs_on_a_lite_store_after_the_erasure(tmp_path: Path) -> None:
     lines = out.splitlines()
     assert lines[0].startswith("forgot 1 chunk(s) from 1 source(s)"), out
     assert lines[-1] == "vacuumed the lite store file", out
+
+
+@pytest.mark.parametrize(("command", "verb"), [("forget", "forgot"), ("withdraw", "withdrew")])
+def test_partial_erasure_prints_receipt_and_exits_nonzero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, verb: str,
+) -> None:
+    """red_proofs.toml#cli-erasure-partial-receipt-exit"""
+    folder = _memos(tmp_path / "mem", _MEMOS)
+    base = ["--embedder", "hashing", "--dsn", _dsn(tmp_path)]
+    run_cli([*base, "index", str(folder)])
+
+    def fail_cleanup(*_args: object) -> int:
+        raise OSError("synthetic staged upload cleanup failure")
+
+    monkeypatch.setattr(lifecycle, "delete_staged_sources", fail_cleanup)
+    source = str((folder / "rate.md").resolve())
+    output = run_cli([*base, command, source, "--yes"])
+
+    assert output.startswith(f"{verb} 1 chunk(s) from 1 source(s).")
+    assert "staged upload cleanup failed" in output
+    assert output.endswith("\nEXIT: 1"), output

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class ForgetResult(BaseModel):
+    cleanup_incomplete: bool = Field(default=False, exclude=True)
     chunks_removed: int = Field(
         description="Number of chunks permanently deleted, across every matched source."
     )
@@ -50,6 +51,7 @@ class ForgetResult(BaseModel):
 
 
 class WithdrawResult(BaseModel):
+    cleanup_incomplete: bool = Field(default=False, exclude=True)
     chunks_removed: int = Field(
         description="Number of chunks permanently deleted, across every matched source."
     )

@@ -965,6 +965,29 @@ def test_a_staging_file_left_by_a_crash_does_not_survive_a_forget(serving):
     assert not list(memos.folder.glob(".recall-memo-*")), "a staging copy survived the forget"
 
 
+def test_forget_warns_when_staged_memo_cleanup_fails(serving, monkeypatch):
+    """red_proofs.toml#memo-forget-staging-cleanup-warning"""
+    store, memos = serving
+    written = remember(store, memos)
+    path = memos.path_of(written["memo_id"])
+    left = memos.folder / ".recall-memo-crashed.tmp"
+    left.write_text("Synthetic staging marker.", encoding="utf-8")
+    unlink = type(left).unlink
+
+    def fail_staged_unlink(candidate, *args, **kwargs):
+        if candidate == left:
+            raise OSError("synthetic staged memo cleanup failure")
+        return unlink(candidate, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(left), "unlink", fail_staged_unlink)
+        result = memos.forget(store, ContentWordEmbedder(), written["memo_id"])
+
+    assert result["deleted"] == 1
+    assert not path.exists()
+    assert "staged memo cleanup failed" in result.get("warning", "")
+
+
 def test_a_successor_the_store_resolves_makes_the_target_stale(serving):
     """CCA STAKES-001. A person's memo naming the target in another case is a successor to the
     store, which folds case. Red: 0dd4d135 compares exact keys in the folder only, so a second

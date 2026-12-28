@@ -422,6 +422,7 @@ def withdraw_memory(
     elif freed:
         message = _restate_after_withdrawal(store, message)
     return WithdrawResult(
+        cleanup_incomplete=result.cleanup_incomplete,
         chunks_removed=result.chunks_removed,
         sources_withdrawn=result.sources_removed,
         sources_not_found=result.sources_not_found,
@@ -986,6 +987,24 @@ class _ErasureOutcome:
     compiled_graph_unreached: list[str]
     memo_requests_erased: int
 
+    def cleanup_incomplete(self, roots: _RescueRoots) -> bool:
+        return bool(
+            min(
+                self.outbox_events_scrubbed,
+                self.facts_retracted,
+                self.facts_redacted,
+                self.staged_files_removed,
+                self.cache_entries_erased,
+                self.rescue_views_erased,
+                self.compiled_graph_removed,
+                self.memo_requests_erased,
+            ) < 0
+            or self.cache_entries_undigested
+            or self.failed_roots
+            or self.compiled_graph_unreached
+            or (self.chunks_removed and (roots.unread or roots.unreached))
+        )
+
 
 def _forget_memory_unlocked(
     store: PgVectorStore,
@@ -1059,6 +1078,7 @@ def _forget_memory_unlocked(
         memo_requests_erased=memo_requests_erased,
     )
     return ForgetResult(
+        cleanup_incomplete=outcome.cleanup_incomplete(roots),
         chunks_removed=chunks_removed,
         sources_removed=targets.found,
         sources_not_found=targets.not_found,
