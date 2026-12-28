@@ -12,6 +12,7 @@ tool call.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import json
@@ -33,6 +34,8 @@ from .config import claude_config_home, load_config
 
 STATE_DIR_NAME = "recall-hook-relays"
 STATE_PREFIX = "relay-"
+_STARTUP_STATE_VERSION = 2
+_UNRESOLVED_STARTUP_PID = -1
 # The client hook is configured with a five-second timeout.  Keep both relay waits below that
 # ceiling so a failed helper cannot outlive the hook invocation that owns it.
 REQUEST_TIMEOUT_SECONDS = 4.0
@@ -299,24 +302,38 @@ def _wait_for_exit(pid: Any) -> bool:
     return not _pid_alive(pid)
 
 
-def _retire_state_locked(path: Path, state: RelayState | None = None) -> None:
-    """Signal a helper to stop; the caller must hold the per-state lock."""
+def _request_startup_stop(path: Path, token: str) -> None:
+    marker = _stop_marker_path(path)
+    pending = _read(marker, strict=True)
+    if not pending or "pid" not in pending:
+        _atomic_write(marker, {"token": token})
+
+
+def _retire_state_locked(path: Path, state: RelayState | None = None) -> bool:
+    """Signal a helper under the per-state lock and report whether its claim can be replaced."""
 
     state = state or _read(path)
     if not state:
         path.unlink(missing_ok=True)
         _stop_marker_path(path).unlink(missing_ok=True)
-        return
+        return True
     token = str(state.get("token", ""))
+    pid = state.get("pid")
+    if (
+        token and state.get("version") == _STARTUP_STATE_VERSION and not state.get("port")
+        and (pid == _UNRESOLVED_STARTUP_PID or _pid_alive(pid))
+    ):
+        _request_startup_stop(path, token)
+        return False
     if token:
         try:
             _atomic_write(_stop_marker_path(path), {"token": token})
         except OSError:
             pass
     path.unlink(missing_ok=True)
-    if not _pid_alive(state.get("pid")):
+    if not _pid_alive(pid):
         _stop_marker_path(path).unlink(missing_ok=True)
-
+    return True
 
 def _retire_state(
     path: Path, state: RelayState | None = None, deadline: float | None = None
@@ -355,17 +372,24 @@ def _stop_state(path: Path, state: RelayState | None = None) -> bool:
             return False
         pid = state.get("pid")
         token = state.get("token")
-        if not isinstance(token, str) or not token or type(pid) is not int or pid < 0:
+        if not isinstance(token, str) or not token or type(pid) is not int:
             return False
-        if pid == 0 and state.get("port"):
+        if pid == _UNRESOLVED_STARTUP_PID and state.get("version") == _STARTUP_STATE_VERSION:
+            _request_startup_stop(path, token)
             return False
+        if pid < 0:
+            return False
+        if pid == 0:
+            if state is not current or state.get("version") != _STARTUP_STATE_VERSION or state.get("port"):
+                return False
+            path.unlink(missing_ok=True)
+            return True
         try:
             _atomic_write(marker, {"token": token, "pid": pid})
             path.unlink(missing_ok=True)
         except OSError:
             # Preserve the state for a retry if the stop record cannot be saved.
-            if pid == 0:
-                return False
+            pass
     if state.get("port"):
         try:
             _endpoint_request(state, {"op": "shutdown", "token": token})
@@ -390,7 +414,7 @@ def _initial_state(
     token: str, fingerprint: str, options: dict[str, Any] | None = None
 ) -> RelayState:
     state: RelayState = {
-        "version": 1,
+        "version": _STARTUP_STATE_VERSION,
         "host": "127.0.0.1",
         "port": 0,
         "pid": 0,
@@ -404,15 +428,7 @@ def _initial_state(
     return state
 
 
-def _spawn(
-    path: Path,
-    token: str,
-    fingerprint: str,
-    deadline: float | None = None,
-    initialize: bool = True,
-) -> RelayState:
-    if initialize:
-        _atomic_write(path, _initial_state(token, fingerprint))
+def _launch_process(path: Path, token: str) -> subprocess.Popen[bytes]:
     creationflags = 0
     if os.name == "nt":
         creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
@@ -422,47 +438,78 @@ def _spawn(
         # A session hook must not retain a pipe or process-group dependency on the short-lived
         # client invocation that started it.
         creationflags = 0
-    try:
-        subprocess.Popen(
-            [
-                sys.executable,
-                "-P",
-                "-m",
-                "recall_hooks",
-                "write-time-relay",
-                "--state",
-                str(path),
-                "--token-digest",
-                _token_digest(token),
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            # On Windows too: with close_fds=False the helper inherits the hook's own stdout and
-            # stderr pipe handles despite DEVNULL, and holds the client's pipe open for its whole
-            # life. Supported with redirected standard handles since Python 3.7.
-            close_fds=True,
-            start_new_session=os.name != "nt",
-            creationflags=creationflags,
-        )
-    except Exception:  # BROAD-CATCH: fail-open
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-P",
+            "-m",
+            "recall_hooks",
+            "write-time-relay",
+            "--state",
+            str(path),
+            "--token-digest",
+            _token_digest(token),
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        # On Windows too: with close_fds=False the helper inherits the hook's own stdout and
+        # stderr pipe handles despite DEVNULL, and holds the client's pipe open for its whole
+        # life. Supported with redirected standard handles since Python 3.7.
+        close_fds=True,
+        start_new_session=os.name != "nt",
+        creationflags=creationflags,
+    )
+
+
+def _start_owned_process(
+    path: Path, token: str, fingerprint: str, deadline: float | None, initialize: bool,
+) -> subprocess.Popen[bytes] | None:
+    with _state_lock(path, deadline):
+        current = _read(path, strict=True)
+        if initialize and current is None:
+            current = _initial_state(token, fingerprint)
+        if current is None or current.get("token") != token or current.get("fingerprint") != fingerprint:
+            raise RelayUnavailable("relay startup claim changed")
+        if current.get("port"):
+            return None
+        if current.get("version") != _STARTUP_STATE_VERSION or current.get("pid") != 0:
+            raise RelayUnavailable("relay startup is already in progress")
+        _atomic_write(path, {**current, "pid": _UNRESOLVED_STARTUP_PID})
         try:
-            with _state_lock(path):
-                current = _read(path)
-                if current and current.get("token") == token:
-                    path.unlink(missing_ok=True)
-                    current_marker = _read(_stop_marker_path(path))
-                    if isinstance(current_marker, dict) and current_marker.get("token") == token:
-                        _stop_marker_path(path).unlink(missing_ok=True)
-        except RelayUnavailable:
-            pass
-        raise
+            child = _launch_process(path, token)
+        except OSError as exc:
+            if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (errno.EMFILE, errno.ENFILE):
+                path.unlink(missing_ok=True)
+            raise
+        active = _read(path, strict=True)
+        if active is None or active.get("token") != token or active.get("fingerprint") != fingerprint:
+            raise RelayUnavailable("relay startup claim changed")
+        if active.get("port"):
+            return child
+        try:
+            _atomic_write(path, {**active, "pid": child.pid})
+        except OSError:
+            if child.poll() is not None:
+                path.unlink(missing_ok=True)
+            raise
+        return child
+
+
+def _spawn(
+    path: Path,
+    token: str,
+    fingerprint: str,
+    deadline: float | None = None,
+    initialize: bool = True,
+) -> RelayState:
+    child = _start_owned_process(path, token, fingerprint, deadline, initialize)
     start_deadline = time.monotonic() + START_TIMEOUT_SECONDS
     if deadline is not None:
         start_deadline = min(start_deadline, deadline)
     while time.monotonic() < start_deadline:
         state = _read(path)
-        if state and (state.get("token") != token or state.get("fingerprint") != fingerprint):
+        if not state or state.get("token") != token or state.get("fingerprint") != fingerprint:
             # Another startup owns this path now. Do not contact or retire its endpoint.
             raise RelayUnavailable("relay startup claim changed")
         if state and int(state.get("port", 0) or 0) > 0:
@@ -483,7 +530,16 @@ def _spawn(
         with _state_lock(path):
             current = _read(path)
             if current and current.get("token") == token:
-                _atomic_write(_stop_marker_path(path), {"token": token})
+                marker_path = _stop_marker_path(path)
+                if child is not None and child.poll() is not None:
+                    marker = _read(marker_path)
+                    if marker and marker.get("token") == token:
+                        marker_path.unlink(missing_ok=True)
+                else:
+                    stopping: RelayState = {"token": token}
+                    if child is not None:
+                        stopping["pid"] = child.pid
+                    _atomic_write(marker_path, stopping)
                 path.unlink(missing_ok=True)
     except (OSError, RelayUnavailable):
         pass
@@ -504,7 +560,10 @@ def _ensure(
         if (
             state
             and state.get("fingerprint") == fingerprint
-            and int(state.get("port", 0) or 0) > 0
+            and (
+                int(state.get("port", 0) or 0) > 0
+                or state.get("version") == _STARTUP_STATE_VERSION and state.get("pid", 0) > 0
+            )
             and not _pid_alive(state.get("pid"))
         ):
             # A helper that is gone left its port to whoever binds it next. Never reuse its state.
@@ -518,8 +577,8 @@ def _ensure(
         if state and state.get("fingerprint") == fingerprint and not int(state.get("port", 0) or 0):
             token = str(state.get("token", ""))
         else:
-            if state:
-                _retire_state_locked(path, state)
+            if state and not _retire_state_locked(path, state):
+                raise RelayUnavailable("previous relay startup is stopping")
             token = secrets.token_urlsafe(32)
             _atomic_write(path, _initial_state(token, fingerprint, options))
             start = True
@@ -797,6 +856,31 @@ def _token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _record_startup_pid(path: Path, claim: RelayState) -> RelayState | None:
+    """Record the child before config can block endpoint publication."""
+
+    try:
+        with _state_lock(path):
+            current = _read(path)
+            if (
+                not current
+                or current.get("version") != _STARTUP_STATE_VERSION
+                or current.get("token") != claim.get("token")
+                or current.get("fingerprint") != claim.get("fingerprint")
+            ):
+                return None
+            pid = os.getpid()
+            if current.get("pid") == pid:
+                return current
+            if current.get("pid") != _UNRESOLVED_STARTUP_PID or current.get("port"):
+                return None
+            published: RelayState = {**current, "pid": pid}
+            _atomic_write(path, published)
+            return published
+    except (OSError, RelayUnavailable):
+        return None
+
+
 def _startup_state(
     state_path_value: Path, expected_token_digest: str | None
 ) -> tuple[RelayState, dict[str, Any], dict[str, Any]] | None:
@@ -808,6 +892,12 @@ def _startup_state(
         _token_digest(str(state["token"])), expected_token_digest
     ):
         return None
+    if state.get("version") == _STARTUP_STATE_VERSION and state.get("pid") == _UNRESOLVED_STARTUP_PID:
+        if expected_token_digest is None:
+            return None
+        state = _record_startup_pid(state_path_value, state)
+        if state is None:
+            return None
     config = load_config()
     if not config.get("dsn"):
         return None

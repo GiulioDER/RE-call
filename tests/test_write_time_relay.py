@@ -7,9 +7,11 @@ restart behavior of the local process boundary.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -50,14 +52,185 @@ def test_stop_state_waits_for_the_owned_helper_before_removing_state(monkeypatch
     assert not relay._stop_marker_path(path).exists()
 
 
+def test_uninstall_cancels_an_unlaunched_relay_claim(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-spawn-ignores-cancelled-reservation"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.0)
+    launches = []
+
+    def launch(*args, **_kwargs):
+        launches.append(args)
+        return SimpleNamespace(pid=42, poll=lambda: None)
+
+    monkeypatch.setattr(relay.subprocess, "Popen", launch)
+    path = relay.state_path("session")
+    relay._atomic_write(path, relay._initial_state("token", "fingerprint"))
+
+    assert relay.stop_all() is True
+    with pytest.raises(relay.RelayUnavailable):
+        relay._spawn(path, "token", "fingerprint", initialize=False)
+
+    assert launches == []
+
+
+def test_uninstall_waits_for_a_relay_before_endpoint_publication(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-spawn-discards-the-child-pid"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: None))
+    now = 10.0
+    live = {42}
+    stops = []
+    waited = []
+
+    def wait_for_exit(pid):
+        waited.append(pid)
+        return pid not in live
+
+    def between_launch_and_endpoint(_seconds):
+        nonlocal now
+        stops.append(relay.stop_all())
+        now += 1.0
+
+    monkeypatch.setattr(relay.time, "monotonic", lambda: now)
+    monkeypatch.setattr(relay.time, "sleep", between_launch_and_endpoint)
+    monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
+    path = relay.state_path("session")
+
+    with pytest.raises(relay.RelayUnavailable):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert stops == [False]
+    assert waited == [42]
+    live.clear()
+    assert relay.stop_all() is True
+    assert waited == [42, 42]
+
+
+def test_failed_process_creation_releases_its_relay_reservation(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-spawn-error-keeps-an-unstarted-reservation"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.0)
+    launches = 0
+
+    def launch(*_args, **_kwargs):
+        nonlocal launches
+        launches += 1
+        if launches == 1:
+            raise OSError(errno.EMFILE, "synthetic descriptor exhaustion")
+        return SimpleNamespace(pid=42, poll=lambda: 0)
+
+    monkeypatch.setattr(relay.subprocess, "Popen", launch)
+    path = relay.state_path("session")
+    with pytest.raises(OSError, match="synthetic descriptor exhaustion"):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert not path.exists()
+    assert relay.stop_all() is True
+    with pytest.raises(relay.RelayUnavailable, match="did not become ready"):
+        relay._spawn(path, "retry", "fingerprint")
+    assert launches == 2
+    assert not path.exists()
+
+
+def test_ambiguous_process_creation_error_keeps_relay_shutdown_unconfirmed(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-spawn-ambiguous-error-confirms-unlaunched"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+
+    def launch(*_args, **_kwargs):
+        raise OSError(errno.EIO, "synthetic exec-reporting I/O error")
+
+    monkeypatch.setattr(relay.subprocess, "Popen", launch)
+    path = relay.state_path("session")
+    with pytest.raises(OSError, match="synthetic exec-reporting I/O error"):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert relay.stop_all() is False
+    assert path.exists()
+
+
+def test_uninstall_refuses_a_relay_whose_started_pid_could_not_be_saved(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-unresolved-startup-is-treated-as-unlaunched"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.0)
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: None))
+    original_write = relay._atomic_write
+
+    def write(path, document):
+        if document.get("pid") == 42:
+            raise PermissionError("synthetic PID publication failure")
+        original_write(path, document)
+
+    monkeypatch.setattr(relay, "_atomic_write", write)
+    path = relay.state_path("session")
+    with pytest.raises((OSError, relay.RelayUnavailable)):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert relay.stop_all() is False
+    assert path.exists()
+
+
+def test_started_child_records_pid_before_its_removed_config_is_loaded(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-child-exits-before-confirming-started-pid"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    monkeypatch.setattr(relay, "os", SimpleNamespace(**(vars(relay.os) | {"getpid": lambda: 42})))
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: None))
+    original_write = relay._atomic_write
+    parent_write_failed = False
+    waited = []
+
+    def write(path, document):
+        nonlocal parent_write_failed
+        if document.get("pid") == 42 and not parent_write_failed:
+            parent_write_failed = True
+            raise PermissionError("transient launcher PID write failure")
+        original_write(path, document)
+
+    def wait_for_exit(pid):
+        waited.append(pid)
+        return pid == 42
+
+    monkeypatch.setattr(relay, "_atomic_write", write)
+    monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
+    path = relay.state_path("session")
+    with pytest.raises(PermissionError, match="transient launcher PID write failure"):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert relay.stop_all() is False
+    assert waited == []
+    monkeypatch.setattr(relay, "load_config", lambda: {})
+    assert relay._serve(path, relay._token_digest("other-token")) == 0
+    assert relay._read(path)["pid"] != 42
+    assert relay._serve(path, relay._token_digest("token")) == 0
+
+    assert relay.stop_all() is True
+    assert waited == [42]
+    assert not path.exists()
+    assert not relay._stop_marker_path(path).exists()
+
+
+def test_start_timeout_discards_an_already_exited_child(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-timeout-keeps-an-already-exited-child"""
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.0)
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: 0))
+    path = tmp_path / "relay.json"
+
+    with pytest.raises(relay.RelayUnavailable, match="did not become ready"):
+        relay._spawn(path, "token", "fingerprint")
+
+    assert not path.exists()
+    assert not relay._stop_marker_path(path).exists()
+
+
 def test_start_timeout_leaves_abort_marker_for_a_detached_child(monkeypatch, tmp_path):
+    """red_proofs.toml#relay-timeout-loses-a-started-child"""
     path = tmp_path / "relay.json"
     popen_args = {}
     monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.01)
 
     def fake_popen(*args, **_kwargs):
         popen_args["args"] = args
-        return object()
+        return SimpleNamespace(pid=42, poll=lambda: None)
 
     monkeypatch.setattr(relay.subprocess, "Popen", fake_popen)
     with pytest.raises(relay.RelayUnavailable, match="did not become ready"):
@@ -66,18 +239,19 @@ def test_start_timeout_leaves_abort_marker_for_a_detached_child(monkeypatch, tmp
     assert "token" not in popen_args["args"][0][:-1]
     assert not path.exists()
     marker = relay._read(relay._stop_marker_path(path))
-    assert marker == {"token": "token"}
+    assert marker == {"token": "token", "pid": 42}
 
 
 def test_start_timeout_does_not_remove_replacement_state(monkeypatch, tmp_path):
     path = tmp_path / "relay.json"
     replacement = {"token": "replacement", "fingerprint": "new", "port": 1234}
     monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.01)
-    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=42, poll=lambda: None))
 
     class TakeoverLock:
         def __enter__(self):
-            relay._atomic_write(path, replacement)
+            if path.exists():
+                relay._atomic_write(path, replacement)
             return None
 
         def __exit__(self, *_args):

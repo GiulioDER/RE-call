@@ -24542,6 +24542,16 @@ tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_client_b
 recorded = "2026-12-10"
 
 [[proof]]
+id = "relay-child-exits-before-confirming-started-pid"
+label = "a canceled child exits without making its PID available for uninstall retry"
+target = "recall_hooks/relay.py"
+symbol = "_record_startup_pid"
+find = "            _atomic_write(path, published)"
+replace = "            pass"
+tests = ["tests/test_write_time_relay.py::test_started_child_records_pid_before_its_removed_config_is_loaded"]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "relay-inaccessible-posix-process"
 label = "permission to probe a relay is denied and the process is treated as exited"
 target = "recall_hooks/relay.py"
@@ -24682,6 +24692,76 @@ find = "if authenticated and not stop_requested:"
 replace = "if not stop_requested:"
 tests = ["tests/test_write_time_relay_serve_characterisation.py::test_an_unauthenticated_request_is_refused_and_not_recorded"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-spawn-ambiguous-error-confirms-unlaunched"
+label = "a launch error with unknown child status erases the unconfirmed relay"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (errno.EMFILE, errno.ENFILE):"
+replace = "if True:"
+tests = ["tests/test_write_time_relay.py::test_ambiguous_process_creation_error_keeps_relay_shutdown_unconfirmed"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-discards-the-child-pid"
+label = "an unpublished relay is considered unlaunched after Popen returns"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = '_atomic_write(path, {**active, "pid": child.pid})'
+replace = '_atomic_write(path, {**active, "pid": 0})'
+tests = ["tests/test_write_time_relay.py::test_uninstall_waits_for_a_relay_before_endpoint_publication"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-error-keeps-an-unstarted-reservation"
+label = "descriptor exhaustion leaves a reservation indistinguishable from an unresolved launch"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (errno.EMFILE, errno.ENFILE):"
+replace = "if isinstance(exc, (FileNotFoundError, PermissionError)):"
+tests = ["tests/test_write_time_relay.py::test_failed_process_creation_releases_its_relay_reservation"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-ignores-cancelled-reservation"
+label = "a canceled startup reservation is recreated at launch"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "if initialize and current is None:"
+replace = "if current is None:"
+tests = ["tests/test_write_time_relay.py::test_uninstall_cancels_an_unlaunched_relay_claim"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-timeout-keeps-an-already-exited-child"
+label = "a startup timeout keeps an exit record after the child has already stopped"
+target = "recall_hooks/relay.py"
+symbol = "_spawn"
+find = "if child is not None and child.poll() is not None:"
+replace = "if False:"
+tests = ["tests/test_write_time_relay.py::test_start_timeout_discards_an_already_exited_child"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-timeout-loses-a-started-child"
+label = "a startup timeout discards the PID of a child whose exit is unconfirmed"
+target = "recall_hooks/relay.py"
+symbol = "_spawn"
+find = "                    if child is not None:\n                        stopping[\"pid\"] = child.pid"
+replace = "                    if False:\n                        stopping[\"pid\"] = child.pid"
+tests = ["tests/test_write_time_relay.py::test_start_timeout_leaves_abort_marker_for_a_detached_child"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-unresolved-startup-is-treated-as-unlaunched"
+label = "a failed PID publication leaves a started process indistinguishable from an unlaunched reservation"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = '_atomic_write(path, {**current, "pid": _UNRESOLVED_STARTUP_PID})'
+replace = '_atomic_write(path, {**current, "pid": 0})'
+tests = ["tests/test_write_time_relay.py::test_uninstall_refuses_a_relay_whose_started_pid_could_not_be_saved"]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "release-breaking-fragment-ignored"
