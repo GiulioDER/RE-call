@@ -344,14 +344,20 @@ def test_claude_md_block_teaches_closing_a_fact_rather_than_overwriting(tmp_path
 
 
 def test_claude_md_block_lets_an_upcoming_memory_answer_for_its_own_period(tmp_path):
-    """red_proofs.toml#setup-block-forbids-upcoming-answers"""
+    """red_proofs.toml#setup-block-omits-upcoming-validity"""
     from recall.setup import scaffold_claude_md
 
     path = tmp_path / "CLAUDE.md"
     scaffold_claude_md(path)
     rule = next(line for line in path.read_text(encoding="utf-8").splitlines() if "`abstained`" in line)
     assert "say you do not know" in rule
-    assert "`upcoming.candidates`" in rule, "the block forbids the answers `recall_search` advises"
+    assert (
+        "for a question about a later date, a hit listed in `upcoming.candidates` may answer it"
+        in rule
+    )
+    assert "when that date is inside the hit's own period" in rule, (
+        "the block omits the own-period restriction"
+    )
 
 
 def test_claude_md_block_keeps_the_upcoming_citation_exception(tmp_path):

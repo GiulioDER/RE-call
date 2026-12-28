@@ -29273,16 +29273,16 @@ tests = [
 recorded = "2026-12-25"
 
 [[proof]]
-id = "setup-block-forbids-upcoming-answers"
-label = "the CLAUDE.md block forbids answering from an upcoming memory"
+id = "setup-block-omits-upcoming-validity"
+label = "the CLAUDE.md block omits the upcoming memory period restriction"
 target = "recall/setup_files.py"
 symbol = "_claude_md_block"
-find = "a hit listed in `upcoming.candidates` may "
-replace = "no hit may "
+find = "answer it when that date is inside the hit's own period."
+replace = "answer it."
 tests = [
     "tests/test_setup.py::test_claude_md_block_lets_an_upcoming_memory_answer_for_its_own_period",
 ]
-recorded = "2026-12-27"
+recorded = "2026-12-28"
 
 [[proof]]
 id = "setup-block-requires-evidence-for-upcoming-answers"
