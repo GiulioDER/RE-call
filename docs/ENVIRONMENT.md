@@ -276,8 +276,9 @@ OPENROUTER_API_KEY=
 # (RECALL_SOURCE_POLICY_FILE), nothing is sent for a caller not allowed egress, in either mode: the
 # egress_allowed claim over MCP, RECALL_EGRESS_ALLOWED=1 for the CLI commands and
 # RecallAgentMemory. query_support is then not_checked and the calibrated threshold decides alone. A
-# library caller that does not pass the configured policy to the search is never judged either. The
-# model is
+# stdio caller never carries that claim, so a stdio server with the judge on and a source policy logs
+# one startup warning that the judge never runs there. A library caller that does not pass the
+# configured policy to the search is never judged either. The model is
 # deepseek/deepseek-v4-pro-0813 (about USD 0.0023 and 1.4 s median per query as measured on
 # 2026-11-28; source: recall-lab research/preregistrations/2026-11-27-as0-luna-deepseek-judges.md,
 # result commit 2787ac36, rows in research/results/as0-ld/).
@@ -288,8 +289,13 @@ OPENROUTER_API_KEY=
 # running then finishes in the background, holding one of the 4 slots judge calls may use at once
 # per process, and a search that finds all 4 busy reports failed. Needs OPENROUTER_API_KEY; the
 # server refuses to start when the judge is on without it. The server `recall setup` registers
-# does not read .env, and setup forwards OPENROUTER_API_KEY but not the two judge variables: set
-# them in that server's environment, or only `recall search` is judged.
+# does not read .env. Setup forwards OPENROUTER_API_KEY. Set the two judge variables in that
+# server's environment.
+# The CLI can use the judge in `recall search` and, in gate mode, `recall provenance apply`,
+# `recall reasoning query`, `trace` and `audit`, and `recall calibration served-gap`, which can judge
+# each labelled query and refuses to run with a source policy. `RecallAgentMemory` reads the judge
+# settings from its own environment. With a source policy, it and the other commands need
+# RECALL_EGRESS_ALLOWED=1 in their respective environments.
 # RECALL_ANSWERABILITY_JUDGE=0
 # RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN=30      # ceiling on PAID judge calls, per PROCESS,
 #                                                      # in any 60 second span; over it a search
@@ -391,8 +397,9 @@ OPENROUTER_API_KEY=
 # the first backend to attach an Authorization header to that URL, so plaintext http would put
 # the key on the wire. Loopback (localhost / 127.0.0.1 / ::1) may still use http, which is how a
 # local OpenAI-compatible gateway is reached.
-# The same rule holds for openrouter, the proof provider and query expansion. A server on the local
-# network or Tailscale that needs no key may use http when its key is set to `unused-local-key`.
+# The same rule holds for openrouter, the proof provider, query expansion, the compiled graph, the
+# supersession arbiter and the openai extraction engine. A server on the local network or Tailscale
+# that needs no key may use http when its key is set to `unused-local-key`.
 # ollama has no key: http is for this machine, the local network and Tailscale, https for the rest.
 # None of these sends a plain http request through HTTP_PROXY; https still uses HTTPS_PROXY, except
 # for a server on this machine.

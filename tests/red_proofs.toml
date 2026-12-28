@@ -3412,6 +3412,21 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "compiled-graph-key-over-plain-http"
+label = "the compile provider accepts a plain http server that would receive its key or its sources"
+target = "recall/compiled_graph/provider.py"
+symbol = "ProviderConfig.from_env"
+find = "            check_key_transport(f\"{ENV_PREFIX}_BASE_URL\", base_url, api_key=api_key)"
+replace = "            pass"
+tests = [
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[another-machine]",
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[local-network-with-a-key]",
+    "tests/test_compiled_graph_provider.py::test_a_plain_http_provider_that_would_receive_the_key_is_refused[another-machine-without-a-key]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
 id = "compiled-graph-off-loaded-at-server-import"
 label = "the expansion entry imports the mentions module at its top"
 target = "recall/compiled_graph/admission.py"
@@ -3450,6 +3465,30 @@ find = "from recall.compiled_graph.config import"
 replace = "from recall.compiled_graph.service import"
 tests = ["tests/test_compiled_graph_import_weight.py::test_validating_settings_loads_no_artifact_code"]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "compiled-graph-plain-http-uses-the-proxy"
+label = "a compile request over plain http or to this machine goes through the proxy of the environment"
+target = "recall/compiled_graph/provider.py"
+symbol = "urllib_transport"
+find = "opener = DIRECT_OPENER if client_is_direct(SimpleNamespace(base_url=url)) else _OPENER"
+replace = "opener = _OPENER"
+tests = [
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[this-machine]",
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[local-network]",
+    "tests/test_compiled_graph_provider.py::test_only_a_plain_http_or_local_provider_ignores_the_proxy[this-machine-https]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "compiled-graph-remote-redirect-carries-the-key"
+label = "the opener for a remote https compile provider follows a redirect with the key"
+target = "recall/compiled_graph/provider.py"
+symbol = "_OPENER"
+find = "_OPENER = request.build_opener(_RefuseRedirect)"
+replace = "_OPENER = request.build_opener()"
+tests = ["tests/test_compiled_graph_provider.py::test_redirect_never_carries_the_key[environment-proxy]"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "config-report-argument-value-reads-a-leading-delimiter"
@@ -5967,6 +6006,16 @@ tests = [
     "tests/test_settings.py::test_ecs_bootstrap_tags_the_loaded_secret_version",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "egress-setting-description-judge-only"
+label = "the generated egress setting description limits its hosted scope to the judge"
+target = "recall_mcp/settings.py"
+symbol = "ENVIRONMENT_SCHEMA"
+find = "with a source policy, set egress permission for access contexts built from the environment, affecting source reads and hosted features"
+replace = "with a source policy, let the CLI commands and RecallAgentMemory read sources whose rule needs egress and use the hosted answerability judge"
+tests = ["tests/test_settings.py::test_generated_egress_setting_describes_the_environment_context"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "enterprise-recovery-status-selects-tenant"
@@ -10401,9 +10450,9 @@ recorded = "2026-12-19"
 id = "fact-supersession-enters-an-unindexed-target"
 label = "entering a successor indexes a superseded fact no assertion carries"
 target = "recall/fact_projection.py"
-symbol = "fact_supersession"
-find = "            for fact_id in target_positions[claim]:\n                if fact_id in indexes:\n                    indexes[fact_id].enter(claim)\n"
-replace = "            for fact_id in target_positions[claim]:\n                indexes[fact_id].enter(claim)\n"
+symbol = "_SuccessorClaims.enter"
+find = "            for fact_id in self.targets[claim]:\n                if fact_id in self.indexes:\n                    self.indexes[fact_id].enter(claim)\n"
+replace = "            for fact_id in self.targets[claim]:\n                self.indexes[fact_id].enter(claim)\n"
 tests = ["tests/test_fact_supersession_unknown_targets.py::test_a_repeated_and_an_unknown_target_leave_the_known_one_hidden"]
 recorded = "2026-12-10"
 
@@ -10416,6 +10465,16 @@ find = "            and any(values_equal(event.fact.object, value) for value in 
 replace = "            and any(event.fact.object is value for value in linked)\n"
 tests = ["tests/test_fact_value_spellings.py::test_superseding_one_spelling_supersedes_both[lite]"]
 recorded = "2026-12-19"
+
+[[proof]]
+id = "fact-supersession-materializes-ordering-roots"
+label = "the supersession walk receives roots in a second list"
+target = "recall/fact_projection.py"
+symbol = "_SuccessorClaims.roots"
+find = "        roots.sort(key=lambda item: item[:3])\n        return (root for _, _, _, root in roots)\n"
+replace = "        return [root for *_order, root in sorted(roots, key=lambda item: item[:3])]\n"
+tests = ["tests/test_fact_supersession_legacy_scaling.py::test_supersession_streams_roots_in_claim_order"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "fact-tools-bind-request-settings-before-worker"
@@ -10450,6 +10509,16 @@ tests = [
     "tests/test_fact_events_hunt_cca.py::test_env004_the_replay_and_the_redactor_read_one_set_of_value_holding_event_types",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "fact-withdrawal-copies-kept-episodes"
+label = "withdrawal copies the kept episode set when a question requires walking"
+target = "recall/fact_projection.py"
+symbol = "_episode_survives"
+find = "    if asked:\n        _walked_statements(history, asked, kept)\n    return kept\n"
+replace = "    if asked:\n        walked = set()\n        _walked_statements(history, asked, walked)\n        return kept | walked\n    return kept\n"
+tests = ["tests/test_fact_retraction_episodes_cca.py::test_withdrawal_keeps_settled_and_walked_episodes_in_one_set"]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "fact-withdrawal-count-kept-by-a-replaced-statement"
@@ -10544,7 +10613,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-episode-asks-about-an-erased-value"
 label = "a statement whose value was erased is asked about, though it has no window"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_StatementHistory.settled"
 find = "                return None if event.fact else False\n"
 replace = "                return None\n"
 tests = [
@@ -10557,7 +10626,7 @@ recorded = "2026-12-17"
 id = "fact-withdrawal-episode-ignores-a-withdrawal"
 label = "an episode is judged without the withdrawal of what replaced it"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "        elif ended.get(named, at) >= at:\n"
 replace = "        else:\n"
 tests = [
@@ -10569,7 +10638,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-episode-keeps-a-withdrawn-successor"
 label = "a withdrawn successor still ends an episode"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "            live[source].discard(named)\n"
 replace = "            pass\n"
 tests = [
@@ -10582,7 +10651,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-episode-outlives-what-replaced-it"
 label = "an episode outlives a replacement made through a withdrawn memo"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "            if rank[first] and trees[fact_id].over(since, len(successors[fact_id])) != (held[fact_id],):\n"
 replace = "            if True:\n"
 tests = [
@@ -10632,7 +10701,7 @@ recorded = "2026-12-17"
 id = "fact-withdrawal-merges-windows-that-never-meet"
 label = "windows that never meet a fact's own are merged to answer for it"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_hiding_successors"
 find = "            if clipped[0] < clipped[1]:\n"
 replace = "            if True:\n"
 tests = [
@@ -10641,10 +10710,30 @@ tests = [
 recorded = "2026-12-17"
 
 [[proof]]
+id = "fact-withdrawal-rescans-each-episode-question"
+label = "the withdrawal walk reads each episode question twice while preparing it"
+target = "recall/fact_projection.py"
+symbol = "_walked_statements"
+find = "    for group in asked.values():\n        for first, (fact_id, _place) in group:\n            successors.setdefault(fact_id, [])\n            if (fact := events[first].fact) is not None:\n                held[fact_id] = _span(fact_window(fact))\n"
+replace = "    questions = [question for group in asked.values() for question in group]\n    for first, (fact_id, _place) in questions:\n        if (fact := events[first].fact) is not None:\n            held[fact_id] = _span(fact_window(fact))\n    for _first, (fact_id, _place) in questions:\n        successors.setdefault(fact_id, [])\n"
+tests = ["tests/test_fact_retraction_episodes_cca.py::test_withdrawal_prepares_each_episode_question_once"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "fact-withdrawal-rescans-successor-buckets-to-sort"
+label = "the withdrawal walk sorts successor buckets in a separate pass before building their trees"
+target = "recall/fact_projection.py"
+symbol = "_walked_statements"
+find = "    for fact_id, found in successors.items():\n        found.sort()\n"
+replace = "    for found in successors.values():\n        found.sort()\n    for fact_id, found in successors.items():\n"
+tests = ["tests/test_fact_retraction_episodes_cca.py::test_withdrawal_sorts_each_bucket_when_building_its_window_tree"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "fact-withdrawal-retired-episode-counts-as-support"
 label = "a statement another value replaced keeps the fact's later withdrawn statement"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_StatementHistory.settled"
 find = "            return False\n        return None if hidden else True\n"
 replace = "            return True\n        return None if hidden else True\n"
 tests = [
@@ -10659,7 +10748,7 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-stamped-early-counts-as-a-successor"
 label = "a withdrawal stamped before its assertion counts as a live successor"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
+symbol = "_walked_statements"
 find = "        if withdrawal:\n            live[source].discard(named)\n        elif ended.get(named, at) >= at:\n            live[source].add(named)\n"
 replace = "        live[source] ^= {named}\n"
 tests = [
@@ -10691,9 +10780,9 @@ recorded = "2026-12-16"
 id = "fact-withdrawal-walks-every-successor"
 label = "every statement asked about takes the walk over all its successors"
 target = "recall/fact_projection.py"
-symbol = "_episode_survives"
-find = "        answers = [settled(fact_id, first, last) for first, last in pairs]\n        if True in answers:\n            kept.add((fact_id, place))\n            continue\n        for (first, last), answer in zip(pairs, answers, strict=True):\n            if answer is None:\n                asked.setdefault(last, []).append((first, (fact_id, place)))\n                successors[fact_id] = []\n"
-replace = "        successors[fact_id] = []\n        for first, last in pairs:\n            asked.setdefault(last, []).append((first, (fact_id, place)))\n"
+symbol = "_settled_statements"
+find = "        answers = [history.settled(fact_id, first, last) for first, last in pairs]\n        if True in answers:\n            kept.add((fact_id, place))\n            continue\n        for (first, last), answer in zip(pairs, answers, strict=True):\n            if answer is None:\n                asked.setdefault(last, []).append((first, (fact_id, place)))\n"
+replace = "        for first, last in pairs:\n            asked.setdefault(last, []).append((first, (fact_id, place)))\n"
 tests = [
     "tests/test_fact_retraction_episodes_cca.py::test_withdrawing_a_long_chain_of_values_takes_work_in_step_with_it[each-again-later]",
 ]
@@ -14755,6 +14844,36 @@ find = "if all(values_equal(*pair) for pair in combinations(values, 2)) else"
 replace = "if all(left == right for left, right in combinations(values, 2)) else"
 tests = ["tests/test_fact_value_spellings.py::test_the_receipt_of_a_key_written_both_ways_is_current[same]"]
 recorded = "2026-12-19"
+
+[[proof]]
+id = "key-transport-unparsable-url-is-not-chained"
+label = "the refusal of a base URL that does not parse keeps the parser's own error, which repeats part of the URL, in its traceback"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "        raise ValueError(f\"{name} must be an absolute http(s) URL\") from None"
+replace = "        raise ValueError(f\"{name} must be an absolute http(s) URL\")"
+tests = [
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_EXTRACTION]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_ARBITER]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_COMPILED_GRAPH]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "key-transport-unparsable-url-is-not-quoted"
+label = "the refusal of a base URL that does not parse repeats part of the URL instead of naming the variable"
+target = "recall/model_http.py"
+symbol = "check_key_transport"
+find = "        raise ValueError(f\"{name} must be an absolute http(s) URL\") from None"
+replace = "        raise"
+tests = [
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_EXTRACTION]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_ARBITER]",
+    "tests/test_answer_key_transport.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[RECALL_COMPILED_GRAPH]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "keyless-http-reaches-every-private-range"
@@ -19214,6 +19333,29 @@ tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credentia
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-authorization-label-may-be-marked"
+label = "a marked Authorization label is not read"
+target = "recall/security_policy.py"
+symbol = "_MARKED_LABEL"
+find = "_CREDENTIAL_NAME_START + r\"|authorization)(?P<inner>\""
+replace = "_CREDENTIAL_NAME_START + r\")(?P<inner>\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-authorization]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscored-authorization]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-authorization-reuses-line-end"
+label = "each unquoted authorization header repeats the line-end search"
+target = "recall/security_policy.py"
+symbol = "_authorization_spans"
+find = "        if start > line_end:\n            line_end = text.find(\"\\n\", start)\n            if line_end < 0:\n                line_end = len(text)\n        span = _auth_credential_end(text, start, line_end)\n"
+replace = "        line_end = text.find(\"\\n\", start)\n        span = _auth_credential_end(text, start, len(text) if line_end < 0 else line_end)\n"
+tests = ["tests/test_security_policy.py::test_authorization_spans_find_each_line_end_once"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-build-digest-follows-the-rules-version"
 label = "the policy build digest ignores the redaction rules version"
 target = "recall/security_policy.py"
@@ -19228,6 +19370,18 @@ tests = [
 ]
 db = true
 recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-code-label-needs-a-token-shaped-value"
+label = "a code label in prose costs the word after it"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "if group == \"outer\" and \"`\" in mark and not _CERTAIN_VALUE.match(text, label.end()):"
+replace = "if False:"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_markup[code-label-in-prose]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "policy-content-digest-follows-the-rules"
@@ -19336,6 +19490,175 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "policy-label-markup-hides-a-tilde-wrapped-value"
+label = "a value wrapped in tildes is taken for a code fence line"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '(?![^\r\n]*~{3})'
+replace = ''
+tests = [
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-keeps-a-code-fence"
+label = "a code fence line under a marked label is taken for its value"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '    r"(?!(?:`{3,}+[^`\r\n]*+|~{3,}+(?![^\r\n]*~{3})[^\r\n]*+)(?:\r?\n|\Z))"'
+replace = '    r""'
+tests = [
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-keeps-a-code-phrase"
+label = "a phrase in backticks under a marked label loses its first word"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '`++[^\s`]++`|'
+replace = '`|'
+tests = [
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-measures-a-word-without-its-backticks"
+label = "opening backticks count toward the length of a token shaped word"
+target = "recall/security_policy.py"
+symbol = "_PARAGRAPH_VALUE"
+find = '`*+(?:'
+replace = '(?:'
+tests = [
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-needs-its-opener"
+label = "a mark nothing opened is blanked"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "mark is None or (f\"<{mark[2:-1].lower()}\" if mark[0] == \"<\" else mark[::-1]) not in before:"
+replace = "mark is None:"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_markup[masked-value]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-label-markup-reads-a-value-past-a-blank-line"
+label = "a blank line after a marked label leaves its value readable"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "            if gap and not _PARAGRAPH_VALUE.match(text, gap.end()):\n"
+replace = "            if gap:\n"
+tests = [
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[bold-label-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[bold-label-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[bold-label-and-colon-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[bold-label-and-colon-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-then-words-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[code-value-then-words-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-then-words-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[doubled-code-value-then-words-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[html-label-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[html-label-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[quoted-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[quoted-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tilde-wrapped-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tripled-code-value-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[tripled-code-value-lf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[two-blank-lines-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[two-blank-lines-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-reads-past-every-blank-line"
+label = "only the first blank line after a marked label is stepped over"
+target = "recall/security_policy.py"
+symbol = "_LABEL_PARAGRAPH_BREAK"
+find = "\\r?\\n\\s*+\")"
+replace = "\\r?\\n\")"
+tests = [
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[two-blank-lines-crlf]",
+    "tests/test_security_policy.py::test_marked_label_hides_a_token_shaped_value_after_a_blank_line[two-blank-lines-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-label-markup-stops-at-paragraph-end"
+label = "an empty marked label consumes the next paragraph"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "            if gap and not _PARAGRAPH_VALUE.match(text, gap.end()):\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_empty_marked_label_preserves_next_paragraph[crlf]",
+    "tests/test_security_policy.py::test_empty_marked_label_preserves_next_paragraph[lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[bare-fence-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[bare-fence-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[code-phrase-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[doubled-code-command-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-at-text-end-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[fence-with-tilde-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[long-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-code-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_a_code_paragraph_whole[tilde-fence-with-tilde-in-info-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password**:-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password**:-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password:**-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[**Password:**-lf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[<b>Password:</b>-crlf]",
+    "tests/test_security_policy.py::test_marked_label_keeps_the_prose_after_blank_lines[<b>Password:</b>-lf]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "policy-passwd-path-is-no-credential"
 label = "the passwd file or command before a colon is a credential name"
 target = "recall/security_policy.py"
@@ -19413,17 +19736,257 @@ tests = ["tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_numb
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-redaction-applies-a-repeated-name-again"
+label = "a rule a policy names twice is applied once"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "tuple(sorted(names))"
+replace = "tuple(sorted(set(names)))"
+tests = [
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[phone-secret-secret]",
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[secret-phone-secret]",
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[secret-secret-phone]",
+    "tests/test_security_policy.py::test_a_rule_named_twice_is_applied_twice[secret-secret]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-counts-every-marker-before-a-match"
+label = "a match behind a second marker is mapped to the wrong place"
+target = "recall/security_policy.py"
+symbol = "_marked_text"
+find = "length += start - done + len(marker)"
+replace = "length += start + len(marker)"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[behind-two-markers-secret-phone]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-names-an-email-before-a-phone"
+label = "a span an email and a phone share is named by the phone"
+target = "recall/security_policy.py"
+symbol = "_MARKER_ORDER"
+find = '_MARKER_ORDER = ("secret", "email", "phone")'
+replace = '_MARKER_ORDER = ("secret", "phone", "email")'
+tests = [
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[email-phone-secret]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[email-phone]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[email-secret-phone]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[phone-email-secret]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[phone-email]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[phone-secret-email]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[secret-email-phone]",
+    "tests/test_security_policy.py::test_a_span_of_an_email_and_a_phone_is_named_by_the_email[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-overlap-takes-the-first-marker"
+label = "a span two rules share is named by the weaker rule"
+target = "recall/security_policy.py"
+symbol = "_redacted"
+find = "min(kept, other, key=_MARKER_ORDER.index)"
+replace = "max(kept, other, key=_MARKER_ORDER.index)"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-reads-a-third-rule-after-two"
+label = "the search for hidden text stops after two rules"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "if state[1] and state not in seen:"
+replace = "if state[1] and hidden == () and state not in seen:"
+tests = [
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[email-phone-secret]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[email-secret-phone]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[phone-email-secret]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[phone-secret-email]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[secret-email-phone]",
+    "tests/test_security_policy.py::test_a_third_rule_reads_what_two_others_left[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-reads-every-order"
+label = "a policy applies its rules in one order only, so one can cut what another needs whole"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "        for name in left:\n"
+replace = "        for name in sorted(left)[-1:]:\n"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-brackets-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[marked-two-groups-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[unmarked-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[email-phone-secret]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[email-secret-phone]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[email-secret]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[phone-email-secret]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[phone-secret-email]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[secret-email-phone]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[secret-email]",
+    "tests/test_security_policy.py::test_secret_with_email_hides_the_host_of_a_uri_in_every_order[secret-phone-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-phone-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-email-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-secret-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-email-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-reads-what-a-rule-left"
+label = "each rule reads the original text only, never what another rule left"
+target = "recall/security_policy.py"
+symbol = "_hidden_in_every_order"
+find = "if state[1] and state not in seen:"
+replace = "if False and state not in seen:"
+tests = [
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-email-secret-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-email-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-phone-secret]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-email-phone]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone-email]",
+    "tests/test_security_policy.py::test_a_policy_hides_the_same_text_in_every_order_of_its_rules[value-goes-on-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-phone-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-email-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-secret-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-email-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-redaction-touching-rules-stay-apart"
+label = "touching spans of two rules become one marker"
+target = "recall/security_policy.py"
+symbol = "_joined"
+find = "(start == joined[-1][1] and name == joined[-1][2])"
+replace = "start == joined[-1][1]"
+tests = [
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-phone-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[email-secret-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-email-secret]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[phone-secret-email]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-email-phone]",
+    "tests/test_security_policy.py::test_touching_values_of_two_rules_keep_their_own_markers[secret-phone-email]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "policy-rules-version-covers-label-markup"
+label = "the label markup reading ships under the old rules version"
+target = "recall/security_policy.py"
+symbol = "_REDACTION_RULES_VERSION"
+find = "_REDACTION_RULES_VERSION = 4"
+replace = "_REDACTION_RULES_VERSION = 3"
+tests = [
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 3"
+find = "_REDACTION_RULES_VERSION = 4"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[passwd=hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[password=,hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=;hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=secret=]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[password=,hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=;hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=secret=]",
 ]
 recorded = "2026-12-15"
 
@@ -19440,9 +20003,34 @@ tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[passwd=hunter22]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[passwd]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[prefixed-passwd]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[passwd=hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",
 ]
 recorded = "2026-12-15"
+
+[[proof]]
+id = "policy-secret-rule-reads-through-label-markup"
+label = "the marks around a label are read as its value"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "    for reading in {text, _without_label_marks(text)}:\n"
+replace = "    for reading in {text}:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-authorization]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-italic]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-label]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-label-and-colon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-opens-before-the-name]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[code-label]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[code-label-and-colon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[html-bold]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[html-strong]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[italic]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[quoted-value]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[struck-through]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscored-authorization]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscores]",
+]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "policy-secret-rule-reads-userinfo"
@@ -19535,7 +20123,7 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[empty-assignment-then-comma]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[empty-assignment-then-last-comma]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-is-an-empty-assignment]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=secret=]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=secret=]",
 ]
 recorded = "2026-12-15"
 
@@ -19559,8 +20147,8 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[comma-then-quoted]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-starts-with-comma]",
     "tests/test_security_policy.py::test_secret_rule_reads_assignments_it_used_to_miss[value-starts-with-semicolon]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[password=,hunter22]",
-    "tests/test_security_policy.py::test_text_stored_under_rules_version_2_is_redacted_again[token=;hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[password=,hunter22]",
+    "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[token=;hunter22]",
 ]
 recorded = "2026-12-15"
 
@@ -29830,6 +30418,65 @@ recorded = "2026-12-16"
 db = true
 
 [[proof]]
+id = "stdio-judge-warning-ignores-the-policy"
+label = "a stdio server without a source policy warns that its judge never runs"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_judge_never_runs_warning"
+find = ' or not source_policy_configured(env)'
+replace = ''
+tests = [
+    "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[no-policy]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "stdio-judge-warning-ignores-the-switch"
+label = "a stdio server with the judge off warns about the judge"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_judge_never_runs_warning"
+find = 'if not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+replace = 'if False:'
+tests = [
+    "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[judge-off]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "stdio-judge-warning-ignores-the-transport"
+label = "an HTTP server, whose callers can carry the egress claim, warns that its judge never runs"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_judge_never_runs_warning"
+find = 'transport != "stdio" or '
+replace = ''
+tests = [
+    "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[http]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "stdio-judge-warning-never-logged"
+label = "a stdio server whose source policy keeps the judge from running says nothing at startup"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_make_lifespan"
+find = 'if warning := _judge_never_runs_warning(config.runtime_settings.transport, config.runtime_env):'
+replace = 'if warning := "":'
+tests = [
+    "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[stdio-policy-judge]",
+    "tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[stdio-policy-gate]",
+]
+recorded = "2026-12-25"
+
+[[proof]]
+id = "stdio-judge-warning-overstates-egress-setting"
+label = "the stdio judge warning describes the egress setting as specific to CLI and SDK callers"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_judge_never_runs_warning"
+find = "        \"egress_allowed claim, so the answerability judge never runs on this server. \"\n        \"When a response includes query_support, its status is not_checked. \"\n        \"RECALL_EGRESS_ALLOWED cannot enable the judge for stdio callers.\""
+replace = "        \"egress_allowed claim: the answerability judge never runs on this server and query_support \"\n        \"is always not_checked. RECALL_EGRESS_ALLOWED does not change this; it applies to the CLI \"\n        \"commands and RecallAgentMemory\""
+tests = ["tests/test_answerability.py::test_a45_a_stdio_server_warns_once_that_a_policy_keeps_the_judge_off[stdio-policy-judge]"]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "store-borrowed-narrowed-return-type"
 label = "the connection mixin's _borrowed declares a return type its sibling mixins' stubs do not"
 target = "recall/store_connection.py"
@@ -32422,6 +33069,39 @@ tests = [
     "tests/test_trusted_search_stages.py::test_a_stemmer_drift_is_a_lineage_mismatch",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "truth-extraction-key-over-plain-http"
+label = "the extraction engine and the arbiter accept a plain http server that would receive their key or the memos"
+target = "recall/truth_extraction/_openai_engine.py"
+symbol = "_client_from_env"
+find = "    check_key_transport(f\"{prefix}_BASE_URL\", base_url, api_key=key)"
+replace = "    pass"
+tests = [
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[local-network-with-a-key-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[local-network-with-a-key-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-without-a-key-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_plain_http_server_that_would_receive_the_key_is_refused[another-machine-without-a-key-arbiter]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "truth-extraction-plain-http-uses-the-proxy"
+label = "a plain http request of the extraction engine or the arbiter goes through the proxy of the environment"
+target = "recall/truth_extraction/_openai_engine.py"
+symbol = "_client_from_env"
+find = "http_client=_direct_http_client(openai, base_url)"
+replace = "http_client=None"
+tests = [
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[this-machine-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[this-machine-arbiter]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[local-network-extraction]",
+    "tests/test_truth_extraction_engine_openai.py::test_only_a_plain_http_client_ignores_the_proxy[local-network-arbiter]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "truth-extraction-shared-supersession-cue-vocabulary"
