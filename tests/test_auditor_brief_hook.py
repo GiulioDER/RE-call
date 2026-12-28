@@ -1145,6 +1145,26 @@ def test_no_origin_remote_is_skipped_with_its_reason(
     assert "CalledProcessError" not in log, log
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://user:not-a-real-token\uff20github.com/owner/name.git",
+        "https://user:not-a-real-token@[github.com/owner/name.git",
+    ],
+    ids=["delimiter", "open-bracket"],
+)
+def test_a_remote_url_that_does_not_parse_keeps_its_token_out_of_the_log(
+    repo: Path, env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    url: str,
+) -> None:
+    """Cites red_proofs.toml#remote-url-that-does-not-parse-raises."""
+    _git(repo, "remote", "set-url", "origin", url)
+    assert _run(_payload(repo), monkeypatch, capsys) is None, "a brief was added with no repository"
+    log = _log_text(env)
+    assert "not-a-real-token" not in log, log
+    assert "the origin remote names no owner/name repository" in log, log
+
+
 def test_memo_directory_precedence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """D5 (CCA ENV-009): RECALL_AUDITOR_MEMOS, then CCA_BUGS_DIR read raw as CCA reads it, then
     the default."""

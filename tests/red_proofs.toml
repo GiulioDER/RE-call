@@ -24920,6 +24920,20 @@ tests = [
 recorded = "2026-12-17"
 
 [[proof]]
+id = "remote-url-that-does-not-parse-raises"
+label = "the hook logs the parser's error for an unparseable git remote URL, and that error can include part of the URL"
+target = "recall_hooks/config.py"
+symbol = "repo_identity"
+find = "        except ValueError:\n            return None"
+replace = "        except ValueError:\n            raise"
+tests = [
+    "tests/test_auditor_brief_hook.py::test_a_remote_url_that_does_not_parse_keeps_its_token_out_of_the_log[delimiter]",
+    "tests/test_auditor_brief_hook.py::test_a_remote_url_that_does_not_parse_keeps_its_token_out_of_the_log[open-bracket]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
+
+[[proof]]
 id = "repair-rule-abstains-on-current-conflict"
 label = "the selector chooses a rule even though another current rule disagrees"
 target = "recall/application/repair_rules.py"
