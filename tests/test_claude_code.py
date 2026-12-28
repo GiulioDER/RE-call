@@ -26,6 +26,7 @@ from recall.claude_code import (
     merge_hooks,
     uninstall,
 )
+from recall_hooks import relay
 
 PYTHON = "C:/Program Files/Python311/python.exe"
 
@@ -51,6 +52,7 @@ def never_touch_the_real_client_config(tmp_path, monkeypatch):
     guard has the same limit.
     """
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "client-config"))
+    monkeypatch.delenv("RECALL_HOOK_CONFIG_HOME", raising=False)
 
 
 def _user_settings() -> dict[str, Any]:
@@ -454,6 +456,84 @@ def test_uninstall_leaves_no_empty_hooks_key_behind(tmp_path: Path, monkeypatch:
     uninstall(path=settings, print_fn=lambda *a, **k: None)
 
     assert json.loads(settings.read_text(encoding="utf-8")) == {}
+
+
+@pytest.mark.parametrize("failure", ["timeout", "locked", "unreadable-state", "unreadable-directory"])
+def test_uninstall_reports_unconfirmed_relay_shutdown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str,
+) -> None:
+    """red_proofs.toml#uninstaller-unconfirmed-relay-shutdown"""
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps(merge_hooks(_user_settings(), hook_entries(PYTHON))), encoding="utf-8")
+    path = relay.state_path("pending")
+    other = relay.state_path("finished")
+    relay._atomic_write(path, {"pid": 101, "port": 0, "token": "pending"})
+    relay._atomic_write(other, {"pid": 102, "port": 0, "token": "finished"})
+    hook_config = claude_code.hook_config_path()
+    hook_config.write_text("{}", encoding="utf-8")
+    client_config = claude_code.client_config_path()
+    client_config.write_text(
+        json.dumps({"projects": {str(tmp_path): {"mcpServers": {"recall": {}, "mine": {}}}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(relay, "_wait_for_exit", lambda pid: pid == 102)
+    if failure == "locked":
+        lock_state = relay._state_lock
+
+        def lock(candidate: Path):
+            if candidate == path:
+                raise relay.RelayUnavailable("synthetic relay lock timeout")
+            return lock_state(candidate)
+
+        monkeypatch.setattr(relay, "_state_lock", lock)
+    if failure == "unreadable-state":
+        path.write_text("{invalid JSON", encoding="utf-8")
+    if failure == "unreadable-directory":
+        iterdir = type(path).iterdir
+
+        def list_directory(candidate: Path):
+            if candidate == path.parent:
+                raise PermissionError("synthetic relay directory error")
+            return iterdir(candidate)
+
+        monkeypatch.setattr(type(path), "iterdir", list_directory)
+
+    with pytest.raises(SystemExit, match="could not confirm.*relay.*stopped"):
+        uninstall(path=settings, project_root=tmp_path)
+
+    assert json.loads(settings.read_text(encoding="utf-8")) == _user_settings()
+    assert not hook_config.exists()
+    assert json.loads(client_config.read_text(encoding="utf-8"))["projects"][str(tmp_path)]["mcpServers"] == {
+        "mine": {},
+    }
+    if failure != "unreadable-directory":
+        assert not other.exists()
+    if failure in {"locked", "unreadable-state"}:
+        assert path.exists()
+
+
+def test_uninstall_retries_unconfirmed_relay_shutdown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#uninstaller-relay-shutdown-retry"""
+    path = relay.state_path("pending")
+    relay._atomic_write(path, {"pid": 101, "port": 0, "token": "pending"})
+    settings = tmp_path / "settings.json"
+    waits: list[int] = []
+
+    def wait_for_exit(pid: int) -> bool:
+        waits.append(pid)
+        return len(waits) == 3
+
+    monkeypatch.setattr(relay, "_wait_for_exit", wait_for_exit)
+    with pytest.raises(SystemExit, match="could not confirm.*relay.*stopped"):
+        uninstall(path=settings)
+    relay._cleanup_owned_state(path, "pending")
+    with pytest.raises(SystemExit, match="could not confirm.*relay.*stopped"):
+        uninstall(path=settings)
+
+    uninstall(path=settings)
+    assert waits == [101, 101, 101]
+    assert not path.exists()
+    assert not relay._stop_marker_path(path).exists()
 
 
 def test_install_backs_up_before_editing(tmp_path: Path, monkeypatch: Any) -> None:

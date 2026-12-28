@@ -802,6 +802,8 @@ def uninstall(
     `recall.wizard.wiring` owns registration and exports `claude_config_path`, so the file is
     located the same way it was written. It has no inverse operation to call, which is why this one
     is written out rather than delegated.
+
+    Raise `SystemExit` if relay shutdown could not be confirmed.
     """
     target = path or settings_path()
     if target.exists():
@@ -823,15 +825,13 @@ def uninstall(
     try:
         from recall_hooks.relay import stop_all
 
-        stop_all()
-    except Exception:  # BROAD-CATCH: fail-open
-        pass
+        relays_stopped = stop_all()
+    except Exception:  # BROAD-CATCH: error-translation
+        relays_stopped = False
     hook_config_path().unlink(missing_ok=True)
 
     config_file = client_config_path()
-    if not config_file.exists():
-        return
-    raw = config_file.read_text(encoding="utf-8")
+    raw = config_file.read_text(encoding="utf-8") if config_file.exists() else ""
     document: dict[str, Any] = json.loads(raw) if raw.strip() else {}
     root = Path(project_root or Path.cwd()).resolve()
     removed: list[str] = []
@@ -855,6 +855,8 @@ def uninstall(
         _backup(config_file)
         _write_json(config_file, document)
         print_fn(f"Removed MCP server '{SERVER_NAME}' from {len(removed)} key(s): " + ", ".join(removed))
+    if not relays_stopped:
+        raise SystemExit("recall: could not confirm all write-time relays stopped. Retry uninstall to check again.")
 
 
 def hook_config_document(

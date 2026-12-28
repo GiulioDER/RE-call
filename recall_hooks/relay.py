@@ -170,11 +170,17 @@ def _atomic_write(path: Path, document: Mapping[str, Any]) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def _read(path: Path) -> RelayState | None:
+def _read(path: Path, *, strict: bool = False) -> RelayState | None:
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except FileNotFoundError:
         return None
+    except (OSError, json.JSONDecodeError):
+        if strict:
+            raise
+        return None
+    if strict and not isinstance(document, dict):
+        raise RelayUnavailable("invalid relay state")
     return cast(RelayState, document) if isinstance(document, dict) else None
 
 
@@ -219,8 +225,10 @@ def _pid_alive(pid: Any) -> bool:
                 kernel.CloseHandle(handle)
         os.kill(numeric, 0)
         return True
-    except (OSError, TypeError, ValueError):
+    except (ProcessLookupError, TypeError, ValueError):
         return False
+    except OSError:
+        return True
 
 
 def _endpoint_request(
@@ -329,37 +337,47 @@ def _retire_state(
 
 
 def _stop_state(path: Path, state: RelayState | None = None) -> bool:
-    """Request shutdown and remove state only after the owned helper has exited."""
+    """Request shutdown and keep the helper's PID until its exit is confirmed."""
 
     marker = _stop_marker_path(path)
     with _state_lock(path):
-        current = _read(path)
+        current = _read(path, strict=True)
         if state and current and current.get("token") != state.get("token"):
             return True
-        state = current or state
-        if not state:
-            path.unlink(missing_ok=True)
-            marker.unlink(missing_ok=True)
-            return True
+        state = current if current is not None else state
+        pending = _read(marker, strict=True)
+        if state is None:
+            if not pending or "pid" not in pending:
+                return True
+            state = pending
+        elif pending and pending.get("token") != state.get("token") and _pid_alive(pending.get("pid")):
+            # Keep the older stop record if a replacement started before its helper exited.
+            return False
         pid = state.get("pid")
-        token = str(state.get("token", ""))
-        if token:
-            try:
-                _atomic_write(marker, {"token": token})
-            except OSError:
-                pass
-        # Prevent a concurrent query from adopting a helper that is already stopping. The child
-        # still has the marker and its PID, so the caller can wait for real process termination.
-        path.unlink(missing_ok=True)
-    if state and state.get("port"):
+        token = state.get("token")
+        if not isinstance(token, str) or not token or type(pid) is not int or pid < 0:
+            return False
+        if pid == 0 and state.get("port"):
+            return False
         try:
-            _endpoint_request(state, {"op": "shutdown", "token": str(state.get("token", ""))})
+            _atomic_write(marker, {"token": token, "pid": pid})
+            path.unlink(missing_ok=True)
+        except OSError:
+            # Preserve the state for a retry if the stop record cannot be saved.
+            if pid == 0:
+                return False
+    if state.get("port"):
+        try:
+            _endpoint_request(state, {"op": "shutdown", "token": token})
         except Exception:  # BROAD-CATCH: cleanup-only
             pass
     stopped = _wait_for_exit(pid)
     if stopped:
         try:
             with _state_lock(path):
+                current = _read(path, strict=True)
+                if current and current.get("token") == token:
+                    path.unlink(missing_ok=True)
                 current_marker = _read(marker)
                 if isinstance(current_marker, dict) and current_marker.get("token") == token:
                     marker.unlink(missing_ok=True)
@@ -606,20 +624,26 @@ def stop(session_id: str, *, deadline: float | None = None) -> None:
         return
 
 
-def stop_all() -> None:
-    """Used by uninstall so no relay survives removal of the hook configuration."""
+def stop_all() -> bool:
+    """Attempt every relay shutdown and report whether each exit was confirmed."""
 
     directory = claude_config_home() / STATE_DIR_NAME
     try:
-        paths = list(directory.glob(f"{STATE_PREFIX}*.json"))
+        entries = list(directory.iterdir())
+    except FileNotFoundError:
+        return True
     except OSError:
-        return
-    for path in paths:
+        return False
+    paths = {path for path in entries if path.match(f"{STATE_PREFIX}*.json")}
+    paths.update(path.with_suffix("") for path in entries if path.match(f"{STATE_PREFIX}*.json.stop"))
+    confirmed = True
+    for path in sorted(paths):
         try:
-            _stop_state(path)
-        except Exception:  # BROAD-CATCH: cleanup-only
-            # Do not delete a state file while another hook is starting or querying that session.
-            continue
+            if not _stop_state(path):
+                confirmed = False
+        except Exception:  # BROAD-CATCH: error-translation
+            confirmed = False
+    return confirmed
 
 
 @dataclass
@@ -727,7 +751,7 @@ def _write_state_if_owned(path: Path, state: RelayState, token: str) -> None:
 
 
 def _cleanup_owned_state(path: Path, token: str) -> None:
-    """Remove only this helper's state and stop marker, never a replacement's files."""
+    """Remove owned state and leave PID-bearing markers for the caller confirming exit."""
 
     try:
         with _state_lock(path):
@@ -739,7 +763,7 @@ def _cleanup_owned_state(path: Path, token: str) -> None:
             ):
                 path.unlink(missing_ok=True)
             marker = _read(_stop_marker_path(path))
-            if isinstance(marker, dict) and marker.get("token") == token:
+            if marker and marker.get("token") == token and "pid" not in marker:
                 _stop_marker_path(path).unlink(missing_ok=True)
     except RelayUnavailable:
         pass

@@ -24542,6 +24542,22 @@ tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_client_b
 recorded = "2026-12-10"
 
 [[proof]]
+id = "relay-inaccessible-posix-process"
+label = "permission to probe a relay is denied and the process is treated as exited"
+target = "recall_hooks/relay.py"
+symbol = "_pid_alive"
+find = '''
+    except OSError:
+        return True
+'''
+replace = '''
+    except OSError:
+        return False
+'''
+tests = ["tests/test_pr538_relay_safety.py::test_posix_process_probe_requires_positive_evidence_of_exit"]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "relay-secret-compared-as-text"
 label = "the relay compares a peer's token or proof as text"
 target = "recall_hooks/relay.py"
@@ -33127,6 +33143,36 @@ tests = [
 ]
 expect = "did-not-raise"
 recorded = "2026-12-12"
+
+[[proof]]
+id = "uninstaller-relay-shutdown-retry"
+label = "a second uninstall ignores a relay whose first shutdown timed out"
+target = "recall_hooks/relay.py"
+symbol = "stop_all"
+find = '''
+    paths.update(path.with_suffix("") for path in entries if path.match(f"{STATE_PREFIX}*.json.stop"))
+'''
+replace = ""
+tests = ["tests/test_claude_code.py::test_uninstall_retries_unconfirmed_relay_shutdown"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-unconfirmed-relay-shutdown"
+label = "the hook uninstaller reports success without confirming relay shutdown"
+target = "recall/claude_code.py"
+symbol = "uninstall"
+find = '''
+    if not relays_stopped:
+        raise SystemExit("recall: could not confirm all write-time relays stopped. Retry uninstall to check again.")
+'''
+replace = ""
+tests = [
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[timeout]",
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[locked]",
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[unreadable-state]",
+    "tests/test_claude_code.py::test_uninstall_reports_unconfirmed_relay_shutdown[unreadable-directory]",
+]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "unknown-term-clock-time-begins-inside-a-number"
