@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 import ssl
 import threading
@@ -12,7 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from ipaddress import ip_address, ip_network
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 from urllib import request
 from urllib.parse import urlparse
 
@@ -178,21 +179,33 @@ def client_is_direct(client: object) -> bool:
     return client_is_local(client) or urlparse(_client_url(client)).scheme == "http"
 
 
-def direct_http_client(openai: Any, base_url: str) -> Any:
-    """For a client that `client_is_direct`, a transport that ignores the environment's proxy, follows
-    no redirect and still reads ``SSL_CERT_FILE`` and ``SSL_CERT_DIR``, through its explicit context;
-    else ``None``, the SDK's own."""
+def _sdk_ca_verification() -> ssl.SSLContext | Literal[True]:
+    if cafile := os.environ.get("SSL_CERT_FILE"):
+        return ssl.create_default_context(cafile=cafile)
+    if capath := os.environ.get("SSL_CERT_DIR"):
+        return ssl.create_default_context(capath=capath)
+    return True
+
+
+def direct_http_client(openai: Any, base_url: str, *, preserve_sdk_ca: bool = False) -> Any:
+    """Use a proxy-free, redirect-refusing transport for direct clients, else use the SDK's own.
+
+    Owned HTTPS transports keep the SDK's CA policy while proxy discovery is disabled.
+    """
     if not client_is_direct(SimpleNamespace(base_url=base_url)):
         return None
-    return openai.DefaultHttpxClient(
-        trust_env=False, follow_redirects=False, verify=ssl.create_default_context()
+    verify = (
+        _sdk_ca_verification()
+        if preserve_sdk_ca and urlparse(base_url).scheme == "https"
+        else ssl.create_default_context()
     )
+    return openai.DefaultHttpxClient(trust_env=False, follow_redirects=False, verify=verify)
 
 
 @contextmanager
 def owned_openai_transport(owner: object, openai: Any, base_url: str) -> Iterator[Any]:
     """Close a direct transport on construction failure or when its owner is collected."""
-    http_client = direct_http_client(openai, base_url)
+    http_client = direct_http_client(openai, base_url, preserve_sdk_ca=True)
     if http_client is None:
         yield None
         return

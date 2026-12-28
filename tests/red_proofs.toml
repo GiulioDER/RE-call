@@ -19174,6 +19174,26 @@ tests = ["tests/test_enterprise_integration.py::test_voiding_a_later_pending_bat
 recorded = "2026-12-10"
 
 [[proof]]
+id = "owned-loopback-https-replaces-sdk-verification"
+label = "the owned loopback HTTPS clients replace the SDK default and lose explicit CA override precedence"
+target = "recall/model_http.py"
+symbol = "owned_openai_transport"
+find = "    http_client = direct_http_client(openai, base_url, preserve_sdk_ca=True)\n"
+replace = "    http_client = direct_http_client(openai, base_url)\n"
+tests = [
+    "tests/test_embedding_openai_compat_characterisation.py::test_owned_loopback_https_keeps_sdk_verification[sdk-default-embedding]",
+    "tests/test_embedding_openai_compat_characterisation.py::test_owned_loopback_https_keeps_sdk_verification[sdk-default-wizard]",
+    "tests/test_embedding_openai_compat_characterisation.py::test_owned_loopback_https_keeps_sdk_verification[ca-file-embedding]",
+    "tests/test_embedding_openai_compat_characterisation.py::test_owned_loopback_https_keeps_sdk_verification[ca-file-wizard]",
+    "tests/test_embedding_openai_compat_characterisation.py::test_owned_loopback_https_keeps_sdk_verification[ca-directory-embedding]",
+    "tests/test_embedding_openai_compat_characterisation.py::test_owned_loopback_https_keeps_sdk_verification[ca-directory-wizard]",
+    "tests/test_embedding_openai_compat_characterisation.py::test_owned_loopback_https_keeps_sdk_verification[ca-file-precedes-directory-embedding]",
+    "tests/test_embedding_openai_compat_characterisation.py::test_owned_loopback_https_keeps_sdk_verification[ca-file-precedes-directory-wizard]",
+]
+expect = "assertion"
+recorded = "2026-12-28"
+
+[[proof]]
 id = "pending-event-generations-are-distinct"
 label = "pending replay generation ids contain no per-event duplicates"
 target = "recall/control_plane.py"
@@ -22905,7 +22925,7 @@ id = "reasoning-local-expansion-drops-the-certificate-settings"
 label = "an expansion model on this host is reached without the certificate settings of the environment"
 target = "recall/model_http.py"
 symbol = "direct_http_client"
-find = ", verify=ssl.create_default_context()"
+find = ", verify=verify"
 replace = ""
 tests = [
     "tests/test_reasoning_egress.py::test_only_a_local_or_plain_http_client_ignores_the_proxy[local-expansion]",

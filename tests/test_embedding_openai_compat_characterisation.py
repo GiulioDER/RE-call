@@ -9,14 +9,17 @@ the network and no key is spent.
 from __future__ import annotations
 
 import gc
+import ssl
 import sys
 import traceback
 from types import ModuleType, SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 from recall.embedding_providers.openai_compat import OpenAICompatEmbedder
+from recall.wizard.llm import OpenAICompatClient
 
 
 def _refusal(**kwargs: Any) -> str:
@@ -183,6 +186,51 @@ def test_only_a_server_on_this_machine_is_reached_without_the_proxy(
     [client] = clients
     transport = client.get("http_client")
     assert (transport is not None and transport["trust_env"] is False) is direct
+
+
+@pytest.mark.parametrize(
+    "build", [OpenAICompatEmbedder, OpenAICompatClient], ids=["embedding", "wizard"]
+)
+@pytest.mark.parametrize(
+    ("environment", "ca_options"),
+    [
+        pytest.param({}, None, id="sdk-default"),
+        pytest.param({"SSL_CERT_FILE": "test-ca.pem"}, {"cafile": "test-ca.pem"}, id="ca-file"),
+        pytest.param({"SSL_CERT_DIR": "test-ca-dir"}, {"capath": "test-ca-dir"}, id="ca-directory"),
+        pytest.param(
+            {"SSL_CERT_FILE": "test-ca.pem", "SSL_CERT_DIR": "test-ca-dir"},
+            {"cafile": "test-ca.pem"},
+            id="ca-file-precedes-directory",
+        ),
+    ],
+)
+def test_owned_loopback_https_keeps_sdk_verification(
+    clients: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    build: type[OpenAICompatEmbedder] | type[OpenAICompatClient],
+    environment: dict[str, str],
+    ca_options: dict[str, str] | None,
+) -> None:
+    """Cites red_proofs.toml#owned-loopback-https-replaces-sdk-verification."""
+    for name in ("SSL_CERT_FILE", "SSL_CERT_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    create_context = Mock(return_value=context)
+    monkeypatch.setattr(ssl, "create_default_context", create_context)
+
+    build(base_url="https://localhost:8000/v1", api_key="test-key", model="m")
+
+    [client] = clients
+    transport = client["http_client"]
+    assert transport["trust_env"] is False
+    assert transport["follow_redirects"] is False
+    assert transport.get("verify", True) is (True if ca_options is None else context)
+    if ca_options is None:
+        create_context.assert_not_called()
+    else:
+        create_context.assert_called_once_with(**ca_options)
 
 
 @pytest.mark.parametrize("fail_probe", [False, True], ids=["disposed", "failed-width-probe"])
