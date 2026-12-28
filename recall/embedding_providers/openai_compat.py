@@ -44,6 +44,9 @@ class OpenAICompatEmbedder:
     ``https://api.openai.com/v1``, or a server on ``localhost``, ``127.0.0.1`` or ``::1`` (a local
     vLLM, for example). Every other host, Azure and a remote vLLM included, is refused at
     construction, so a configured URL cannot send document text to an arbitrary endpoint.
+    For loopback servers, the client connects directly and bypasses environment proxy settings.
+    When configuring a loopback server, set ``base_url`` to the final URL for the API base
+    because the client refuses redirects.
 
     Defaults to OpenRouter so the exact ``openai/text-embedding-3-small`` model is reachable on the
     same key the benchmark already uses for its generator and judge — no separate OpenAI billing,

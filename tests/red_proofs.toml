@@ -35627,6 +35627,17 @@ expect = "assertion"
 recorded = "2026-12-27"
 
 [[proof]]
+id = "wizard-client-retries-a-redirect"
+label = "the wizard retries an HTTP redirect with other response formats"
+target = "recall/wizard/llm.py"
+symbol = "OpenAICompatClient.complete_json"
+find = "                if type(exc).__name__ == \"APIStatusError\":\n                    if getattr(exc, \"status_code\", None) in (301, 302, 303, 307, 308):\n                        raise QuerySetError(\n                            \"The endpoint returned an HTTP redirect. Configure the final base URL.\"\n                        ) from None\n"
+replace = ""
+tests = ["tests/test_wizard_llm.py::test_a_redirect_requires_the_final_base_url_without_retrying"]
+expect = "assertion"
+recorded = "2026-12-28"
+
+[[proof]]
 id = "wizard-config-escape-hint-dropped"
 label = "a config with a single backslash path is refused without the Windows hint"
 target = "recall/wizard/headless_config.py"

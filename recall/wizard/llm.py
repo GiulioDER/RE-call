@@ -142,10 +142,14 @@ class LLMClient(Protocol):
 
 
 class OpenAICompatClient:
-    """The one concrete `LLMClient`, for OpenAI, OpenRouter and any local endpoint.
+    """Generate questions with OpenAI, OpenRouter, or an OpenAI-compatible local server.
 
-    One class for all three because they speak the same protocol; only `base_url` differs, which
-    is what lets the provider page change a URL and nothing else.
+    Use an absolute `base_url`. HTTPS is required except for loopback servers and keyless
+    servers with a recognized local-network hostname or IP address, which can use HTTP.
+    For a keyless server, leave `api_key` empty or use `LOCAL_API_KEY`.
+
+    Loopback connections and all permitted HTTP connections bypass environment proxy settings
+    and refuse redirects. For a direct connection, set `base_url` to the final URL for the API base.
 
     Structured output is requested through `response_format`, not asked for in prose. A model told
     to "return JSON" returns JSON with a preamble often enough to matter, and a malformed batch
@@ -211,6 +215,11 @@ class OpenAICompatClient:
             try:
                 completion = self._client.chat.completions.create(**kwargs)
             except Exception as exc:  # BROAD-CATCH: error-translation
+                if type(exc).__name__ == "APIStatusError":
+                    if getattr(exc, "status_code", None) in (301, 302, 303, 307, 308):
+                        raise QuerySetError(
+                            "The endpoint returned an HTTP redirect. Configure the final base URL."
+                        ) from None
                 if _is_unrecoverable(exc):
                     # A bad key, an unknown model or a refused connection is not fixed by a
                     # different response_format. Retrying it three times costs three round trips

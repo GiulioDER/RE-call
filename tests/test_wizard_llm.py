@@ -673,6 +673,22 @@ def test_a_rate_limit_does_not_tell_the_user_to_check_their_key() -> None:
     assert fake.formats == ["json_schema"], "still fails fast, not three times"
 
 
+def test_a_redirect_requires_the_final_base_url_without_retrying() -> None:
+    """Cites red_proofs.toml#wizard-client-retries-a-redirect."""
+
+    class APIStatusError(Exception):
+        status_code = 307
+
+    raw_detail = "synthetic SDK exception detail"
+    client, fake = _client_with(lambda kw: APIStatusError(raw_detail))
+    with pytest.raises(QuerySetError) as exc:
+        client.complete_json(system="s", user="u", schema=_SCHEMA_STUB)
+
+    assert fake.formats == ["json_schema"]
+    assert "Configure the final base URL" in str(exc.value)
+    assert raw_detail not in str(exc.value)
+
+
 def test_the_api_key_cannot_reach_the_final_error_message() -> None:
     """`{last!r}` put the raw exception repr into the message, undoing `_safe_reason`.
 
