@@ -6,7 +6,10 @@ import re
 import ssl
 import threading
 import time
+import weakref
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from ipaddress import ip_address, ip_network
 from types import SimpleNamespace
 from typing import Any
@@ -184,6 +187,24 @@ def direct_http_client(openai: Any, base_url: str) -> Any:
     return openai.DefaultHttpxClient(
         trust_env=False, follow_redirects=False, verify=ssl.create_default_context()
     )
+
+
+@contextmanager
+def owned_openai_transport(owner: object, openai: Any, base_url: str) -> Iterator[Any]:
+    """Close a direct transport on construction failure or when its owner is collected."""
+    http_client = direct_http_client(openai, base_url)
+    if http_client is None:
+        yield None
+        return
+    cleanup = weakref.finalize(owner, http_client.close)
+    try:
+        yield http_client
+    except BaseException as error:
+        try:
+            cleanup()
+        except Exception:  # BROAD-CATCH: cleanup-only
+            error.add_note("Closing the direct OpenAI transport failed.")
+        raise
 
 
 def model_is_local(client: object, model_id: str) -> bool:

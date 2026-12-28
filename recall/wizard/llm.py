@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from recall.model_http import LOCAL_API_KEY, check_key_transport, direct_http_client
+from recall.model_http import LOCAL_API_KEY, check_key_transport, owned_openai_transport
 from recall.offtopic_queries import _OFFTOPIC_TEMPLATES
 from recall.query_text import word_tokens
 from recall.observability import get_logger
@@ -181,13 +181,14 @@ class OpenAICompatClient:
         self.model = model
         # `max_retries=0`: a retry here re-sends several thousand tokens, and the caller would
         # rather see the failure than pay for it twice.
-        self._client = openai.OpenAI(
-            api_key=api_key,
-            base_url=base_url,
-            timeout=timeout,
-            max_retries=0,
-            http_client=direct_http_client(openai, base_url),
-        )
+        with owned_openai_transport(self, openai, base_url) as http_client:
+            self._client = openai.OpenAI(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=timeout,
+                max_retries=0,
+                http_client=http_client,
+            )
 
     def complete_json(self, *, system: str, user: str, schema: dict[str, Any]) -> dict[str, Any]:
         messages = [

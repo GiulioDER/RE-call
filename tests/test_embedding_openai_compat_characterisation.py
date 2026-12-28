@@ -8,6 +8,7 @@ the network and no key is spent.
 
 from __future__ import annotations
 
+import gc
 import sys
 import traceback
 from types import ModuleType, SimpleNamespace
@@ -27,6 +28,13 @@ def _refusal(**kwargs: Any) -> str:
     return "built"
 
 
+class _RecordingHttpClient(dict):
+    close_count = 0
+
+    def close(self) -> None:
+        self.close_count += 1
+
+
 @pytest.fixture
 def clients(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """Every `OpenAI(...)` construction, from a stand-in SDK that never opens a connection."""
@@ -43,7 +51,7 @@ def clients(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
     fake = ModuleType("openai")
     setattr(fake, "OpenAI", OpenAI)
-    setattr(fake, "DefaultHttpxClient", dict)
+    setattr(fake, "DefaultHttpxClient", _RecordingHttpClient)
     monkeypatch.setitem(sys.modules, "openai", fake)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -175,6 +183,64 @@ def test_only_a_server_on_this_machine_is_reached_without_the_proxy(
     [client] = clients
     transport = client.get("http_client")
     assert (transport is not None and transport["trust_env"] is False) is direct
+
+
+@pytest.mark.parametrize("fail_probe", [False, True], ids=["disposed", "failed-width-probe"])
+def test_the_embedder_closes_its_direct_transport(
+    clients: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, fail_probe: bool
+) -> None:
+    """Cites red_proofs.toml#direct-openai-transport-unowned."""
+    options = {"base_url": "http://localhost:8000/v1", "api_key": "test-key"}
+    if fail_probe:
+        sdk = sys.modules["openai"]
+
+        class ShortProbe(sdk.OpenAI):
+            def __init__(self, **options: Any) -> None:
+                super().__init__(**options)
+                self.embeddings.create = lambda **request: SimpleNamespace(data=[])
+
+        monkeypatch.setattr(sdk, "OpenAI", ShortProbe)
+        with pytest.raises(RuntimeError, match="returned 0 embeddings for 1 texts") as failure:
+            OpenAICompatEmbedder(**options)
+        assert failure.value.__traceback__ is not None
+    else:
+        owner = OpenAICompatEmbedder(**options)
+        assert clients[0]["http_client"].close_count == 0
+        del owner
+        gc.collect()
+    [client] = clients
+    assert client["http_client"].close_count == 1
+
+
+def test_a_close_failure_keeps_the_embedders_width_probe_error(
+    clients: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cites red_proofs.toml#direct-openai-transport-close-masks-probe."""
+    sdk = sys.modules["openai"]
+    build_client = sdk.OpenAI
+
+    class FailingClose(_RecordingHttpClient):
+        def close(self) -> None:
+            super().close()
+            raise OSError("invented-close-detail")
+
+    def build_short_probe(**options: Any) -> Any:
+        client = build_client(**options)
+        client.embeddings.create = lambda **request: SimpleNamespace(data=[])
+        return client
+
+    monkeypatch.setattr(sdk, "DefaultHttpxClient", FailingClose)
+    monkeypatch.setattr(sdk, "OpenAI", build_short_probe)
+    with pytest.raises((RuntimeError, OSError)) as failure:
+        OpenAICompatEmbedder(base_url="http://localhost:8000/v1", api_key="test-key")
+
+    error_type = type(failure.value)
+    assert error_type is RuntimeError
+    assert "returned 0 embeddings for 1 texts" in str(failure.value)
+    assert failure.value.__notes__ == ["Closing the direct OpenAI transport failed."]
+    assert "invented-close-detail" not in "".join(traceback.format_exception(failure.value))
+    [client] = clients
+    assert client["http_client"].close_count == 1
 
 
 @pytest.mark.parametrize(

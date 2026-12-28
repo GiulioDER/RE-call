@@ -14,7 +14,7 @@ from recall.embedding_core import (
     batched_embed,
     retry_with_backoff,
 )
-from recall.model_http import direct_http_client
+from recall.model_http import owned_openai_transport
 
 _OPENAI_COMPAT_REMOTE_HOSTS = frozenset({"api.openai.com", "openrouter.ai"})
 
@@ -110,24 +110,25 @@ class OpenAICompatEmbedder:
         # the fleet it is meant to separate stays largely in step. This is the
         # corpus indexing path, so the multiplication lands batch after batch on a provider that
         # has just said it is overloaded.
-        self._client = openai.OpenAI(
-            api_key=key,
-            base_url=safe_base_url,
-            max_retries=0,
-            http_client=direct_http_client(openai, safe_base_url),
-        )
-        self._model = identity.model_name if identity is not None else model
-        self._name = f"{name_prefix}:{self._model}"
-        self._batch_size = batch_size
-        self._max_retries = max_retries
-        if dimensions is not None and dimensions < 1:
-            raise ValueError("dimensions must be positive")
-        self._dimensions = dimensions
-        # Probe the width once, the same way the other cloud embedder does, so a store can be built
-        # at the matching ``dim`` before the first real batch is embedded.
-        self._dim = len(self._embed_one_batch(["probe"])[0])
-        _check_declared_width(identity, self._dim, f"{base_url} model {self._model!r}")
-        self._profile = identity
+        with owned_openai_transport(self, openai, safe_base_url) as http_client:
+            self._client = openai.OpenAI(
+                api_key=key,
+                base_url=safe_base_url,
+                max_retries=0,
+                http_client=http_client,
+            )
+            self._model = identity.model_name if identity is not None else model
+            self._name = f"{name_prefix}:{self._model}"
+            self._batch_size = batch_size
+            self._max_retries = max_retries
+            if dimensions is not None and dimensions < 1:
+                raise ValueError("dimensions must be positive")
+            self._dimensions = dimensions
+            # Probe the width once, the same way the other cloud embedder does, so a store can be built
+            # at the matching ``dim`` before the first real batch is embedded.
+            self._dim = len(self._embed_one_batch(["probe"])[0])
+            _check_declared_width(identity, self._dim, f"{base_url} model {self._model!r}")
+            self._profile = identity
 
     @property
     def dim(self) -> int:

@@ -5561,6 +5561,33 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "direct-openai-transport-close-masks-probe"
+label = "the direct transport close error displaces the width-probe error"
+target = "recall/model_http.py"
+symbol = "owned_openai_transport"
+find = "    except BaseException as error:\n        try:\n            cleanup()\n        except Exception:  # BROAD-CATCH: cleanup-only\n            error.add_note(\"Closing the direct OpenAI transport failed.\")\n        raise\n"
+replace = "    except BaseException:\n        cleanup()\n        raise\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_a_close_failure_keeps_the_embedders_width_probe_error"]
+expect = "assertion"
+recorded = "2026-12-28"
+
+[[proof]]
+id = "direct-openai-transport-unowned"
+label = "the two OpenAI consumers leave direct transports open on disposal or construction failure"
+target = "recall/model_http.py"
+symbol = "owned_openai_transport"
+find = "    cleanup = weakref.finalize(owner, http_client.close)\n    try:\n        yield http_client\n    except BaseException as error:\n        try:\n            cleanup()\n        except Exception:  # BROAD-CATCH: cleanup-only\n            error.add_note(\"Closing the direct OpenAI transport failed.\")\n        raise\n"
+replace = "    yield http_client\n"
+tests = [
+    "tests/test_embedding_openai_compat_characterisation.py::test_the_embedder_closes_its_direct_transport[disposed]",
+    "tests/test_embedding_openai_compat_characterisation.py::test_the_embedder_closes_its_direct_transport[failed-width-probe]",
+    "tests/test_wizard_llm.py::test_the_wizard_client_closes_its_direct_transport[disposed]",
+    "tests/test_wizard_llm.py::test_the_wizard_client_closes_its_direct_transport[failed-sdk-construction]",
+]
+expect = "assertion"
+recorded = "2026-12-28"
+
+[[proof]]
 id = "doctor-advises-a-version-change-for-a-managed-table"
 label = "doctor treats a managed table name as a version mismatch"
 target = "recall/doctor.py"
@@ -18937,7 +18964,7 @@ id = "openai-compat-local-server-uses-the-proxy"
 label = "the embedder reaches a server on this machine through the proxy of the environment"
 target = "recall/embedding_providers/openai_compat.py"
 symbol = "OpenAICompatEmbedder.__init__"
-find = "            http_client=direct_http_client(openai, safe_base_url),\n"
+find = "                http_client=http_client,\n"
 replace = ""
 tests = [
     "tests/test_embedding_openai_compat_characterisation.py::test_only_a_server_on_this_machine_is_reached_without_the_proxy[this-machine]",
@@ -35570,7 +35597,7 @@ id = "wizard-client-plain-http-uses-the-proxy"
 label = "the setup wizard's client sends a plain http request, or one to this machine, through the proxy"
 target = "recall/wizard/llm.py"
 symbol = "OpenAICompatClient.__init__"
-find = "            http_client=direct_http_client(openai, base_url),\n"
+find = "                http_client=http_client,\n"
 replace = ""
 tests = [
     "tests/test_wizard_llm.py::test_only_a_plain_http_or_local_client_ignores_the_proxy[this-machine]",

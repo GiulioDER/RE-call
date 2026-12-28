@@ -237,7 +237,9 @@ def _openai_embedder(monkeypatch: pytest.MonkeyPatch, respond: Any) -> Any:
                 create=lambda **request: SimpleNamespace(data=respond(list(request["input"])))
             )
 
-    sdk = SimpleNamespace(OpenAI=_FakeOpenAI, DefaultHttpxClient=dict)
+    sdk = SimpleNamespace(
+        OpenAI=_FakeOpenAI, DefaultHttpxClient=lambda **kwargs: SimpleNamespace(close=lambda: None)
+    )
     monkeypatch.setitem(sys.modules, "openai", sdk)
     return OpenAICompatEmbedder(api_key="test", base_url="http://127.0.0.1:9/v1")
 

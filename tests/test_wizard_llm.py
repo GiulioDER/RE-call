@@ -17,6 +17,7 @@ not branch on which produced the set.
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 import sys
@@ -737,6 +738,13 @@ def test_every_fence_shape_a_model_emits_is_unwrapped(raw, expected) -> None:
     assert client.complete_json(system="s", user="u", schema=_SCHEMA_STUB) == expected
 
 
+class _RecordingHttpClient(dict):
+    close_count = 0
+
+    def close(self) -> None:
+        self.close_count += 1
+
+
 def test_the_constructor_configures_the_sdk_client(monkeypatch) -> None:
     """No test executed `__init__` at all, so a wrong kwarg would have shipped green."""
     seen: dict = {}
@@ -747,7 +755,7 @@ def test_the_constructor_configures_the_sdk_client(monkeypatch) -> None:
 
     fake_module = type(sys)("openai")
     fake_module.OpenAI = _FakeOpenAI
-    fake_module.DefaultHttpxClient = dict
+    fake_module.DefaultHttpxClient = _RecordingHttpClient
     monkeypatch.setitem(sys.modules, "openai", fake_module)
 
     L.OpenAICompatClient(
@@ -763,7 +771,9 @@ def test_the_constructor_configures_the_sdk_client(monkeypatch) -> None:
 def built(monkeypatch) -> list[dict]:
     """The options of every client built with a stand-in for the SDK."""
     clients: list[dict] = []
-    sdk = SimpleNamespace(OpenAI=lambda **options: clients.append(options), DefaultHttpxClient=dict)
+    sdk = SimpleNamespace(
+        OpenAI=lambda **options: clients.append(options), DefaultHttpxClient=_RecordingHttpClient
+    )
     monkeypatch.setitem(sys.modules, "openai", sdk)
     return clients
 
@@ -801,6 +811,28 @@ def test_only_a_plain_http_or_local_client_ignores_the_proxy(built, base_url, ke
     [client] = built
     transport = client.get("http_client")
     assert (transport is not None and transport["trust_env"] is False) is direct
+
+
+@pytest.mark.parametrize("fail_sdk", [False, True], ids=["disposed", "failed-sdk-construction"])
+def test_the_wizard_client_closes_its_direct_transport(built, monkeypatch, fail_sdk: bool) -> None:
+    """Cites red_proofs.toml#direct-openai-transport-unowned."""
+    options = {"base_url": "http://localhost:8000/v1", "api_key": "test-key", "model": "m"}
+    if fail_sdk:
+        def refuse_client(**options):
+            built.append(options)
+            raise RuntimeError("SDK construction failed")
+
+        monkeypatch.setattr(sys.modules["openai"], "OpenAI", refuse_client)
+        with pytest.raises(RuntimeError, match="SDK construction failed") as failure:
+            L.OpenAICompatClient(**options)
+        assert failure.value.__traceback__ is not None
+    else:
+        owner = L.OpenAICompatClient(**options)
+        assert built[0]["http_client"].close_count == 0
+        del owner
+        gc.collect()
+    [client] = built
+    assert client["http_client"].close_count == 1
 
 
 @pytest.mark.parametrize(
