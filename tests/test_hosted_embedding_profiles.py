@@ -132,7 +132,7 @@ class _StubEmbeddings:
 class _StubOpenAI:
     calls: list[dict] = []
 
-    def __init__(self, api_key: str, base_url: str, max_retries: int = 0) -> None:
+    def __init__(self, api_key: str, base_url: str, max_retries: int = 0, http_client: object = None) -> None:
         self.api_key = api_key
         self.base_url = base_url
         type(self).calls.append({"__init__": True, "base_url": base_url, "api_key": api_key})
