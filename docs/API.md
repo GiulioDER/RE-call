@@ -179,7 +179,8 @@ the embedding dimension. `recall schema compact` also requires the migration DSN
 before contacting ECS. When quickstart provisions its own database, it checks for Docker
 Compose 2.3.3 or newer before provisioning.
 
-`recall-hooks logout` reports a credential cache removal failure on stderr and exits with status 1.
+`recall-hooks logout` attempts to clear the keychain, fallback credential file, and access-token
+cache for the configured account. It reports any cleanup failures on stderr and exits with status 1.
 
 ### Snapshot-checked SQLite rules
 

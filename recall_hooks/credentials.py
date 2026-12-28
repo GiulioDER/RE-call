@@ -480,6 +480,7 @@ def logout(config: dict[str, Any], *, out: Any = None) -> int:
     """
     out = out or sys.stdout
     removed = []
+    failures: set[str] = set()
     # The bare account key is what every version before the context-v1 key stored under. It is
     # never READ any more, which is exactly why logout must still remove it: nothing else will.
     accounts = [_credential_key(config), _account(config)]
@@ -488,25 +489,41 @@ def logout(config: dict[str, Any], *, out: Any = None) -> int:
         for account in accounts:
             try:
                 ring.delete_password(KEYRING_SERVICE, account)
+            except Exception:  # BROAD-CATCH: error-translation
+                # Backends can raise for a missing entry as well as a failed deletion.
+                try:
+                    absent = ring.get_password(KEYRING_SERVICE, account) is None
+                except Exception:  # BROAD-CATCH: fail-closed
+                    absent = False
+                if not absent:
+                    failures.add("keychain")
+            else:
                 if "keychain" not in removed:
                     removed.append("keychain")
-            except Exception:  # BROAD-CATCH: fail-open
-                pass
     path = fallback_path()
     try:
-        stored = json.loads(path.read_text(encoding="utf-8"))
-        present = [a for a in accounts if isinstance(stored, dict) and a in stored]
+        try:
+            stored = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            stored = {}
+        if not isinstance(stored, dict):
+            raise ValueError("fallback credential file must be a JSON object")
+        present = [a for a in accounts if a in stored]
         if present:
             for account in present:
                 del stored[account]
             _write_private_json(path, stored)
             removed.append(str(path))
     except (OSError, ValueError):  # ValueError: undecodable bytes as well as bad JSON
-        pass
+        failures.add("fallback credential file")
+    for store in sorted(failures):
+        print(f"recall: could not clear the {store}", file=sys.stderr)
     try:
         token_cache_path(config).unlink(missing_ok=True)
     except OSError as exc:
         print(f"recall: could not clear the credential cache ({exc.strerror or exc})", file=sys.stderr)
+        return 1
+    if failures:
         return 1
     print(
         f"recall: removed the credential from {', '.join(removed)}."

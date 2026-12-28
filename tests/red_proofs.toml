@@ -17185,6 +17185,41 @@ tests = ["tests/test_hooks_credentials.py::test_logout_reports_credential_cache_
 recorded = "2026-12-28"
 
 [[proof]]
+id = "logout-fallback-cleanup-failure"
+label = "logout reports success when it cannot read or update the fallback credential file"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+        failures.add("fallback credential file")
+'''
+replace = '''
+        pass
+'''
+tests = [
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[read]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[decode]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[shape]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[rewrite]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "logout-keychain-cleanup-failure"
+label = "logout reports success when the keychain entry could not be cleared or confirmed absent"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+                if not absent:
+                    failures.add("keychain")
+'''
+replace = ""
+tests = [
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[retained]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[unverifiable]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "low-confidence-threshold-guard-is-disabled"
 label = "low confidence threshold guard is disabled"
 target = "recall/trust_gate.py"
