@@ -19789,6 +19789,19 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "policy-redaction-nested-span-keeps-the-outer-end"
+label = "a span nested inside an earlier one ends the joined span at its own end, so the tail of the outer credential stays readable"
+target = "recall/security_policy.py"
+symbol = "_joined"
+find = "joined[-1] = (first, max(last, end), name_of(kept, name))"
+replace = "joined[-1] = (first, end, name_of(kept, name))"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-nested-label-in-params-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-nested-label-in-quoted-param-header]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "policy-redaction-overlap-takes-the-first-marker"
 label = "a span two rules share is named by the weaker rule"
 target = "recall/security_policy.py"
@@ -29891,8 +29904,6 @@ replace = "            merged[-1][1] = end\n"
 tests = [
     "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-nested-label-in-params-header]",
     "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-nested-label-in-quoted-param-header]",
-    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-nested-label-in-params-header]",
-    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-nested-label-in-quoted-param-header]",
 ]
 recorded = "2026-12-12"
 
