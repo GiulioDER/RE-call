@@ -14,6 +14,7 @@ from recall.embedding_core import (
     batched_embed,
     retry_with_backoff,
 )
+from recall.model_http import direct_http_client
 
 _OPENAI_COMPAT_REMOTE_HOSTS = frozenset({"api.openai.com", "openrouter.ai"})
 
@@ -95,7 +96,7 @@ class OpenAICompatEmbedder:
                 f"OpenAICompatEmbedder needs {provider_key_env} for {base_url!r}, or an explicit api_key"
             )
         try:
-            from openai import OpenAI
+            import openai
         except ImportError as exc:  # pragma: no cover - exercised only without the SDK
             raise ImportError(
                 'OpenAICompatEmbedder requires: pip install "recall-rag[openai]"'
@@ -109,7 +110,12 @@ class OpenAICompatEmbedder:
         # the fleet it is meant to separate stays largely in step. This is the
         # corpus indexing path, so the multiplication lands batch after batch on a provider that
         # has just said it is overloaded.
-        self._client = OpenAI(api_key=key, base_url=safe_base_url, max_retries=0)
+        self._client = openai.OpenAI(
+            api_key=key,
+            base_url=safe_base_url,
+            max_retries=0,
+            http_client=direct_http_client(openai, safe_base_url),
+        )
         self._model = identity.model_name if identity is not None else model
         self._name = f"{name_prefix}:{self._model}"
         self._batch_size = batch_size
@@ -186,8 +192,8 @@ def _approved_base_url(base_url: str) -> tuple[str, str, str, str]:
         parsed_base_url = urlsplit(candidate_base_url)
         # Read for its side effect: `.port` raises ValueError on a malformed or out of range port.
         _ = parsed_base_url.port
-    except ValueError as exc:
-        raise ValueError("base_url must be a valid absolute HTTP(S) URL") from exc
+    except ValueError:
+        raise ValueError("base_url must be a valid absolute HTTP(S) URL") from None
     url_components = (
         parsed_base_url.scheme,
         parsed_base_url.netloc,

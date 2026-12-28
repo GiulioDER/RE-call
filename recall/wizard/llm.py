@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from collections.abc import Sequence
 from typing import Any, Protocol
 
+from recall.model_http import LOCAL_API_KEY, check_key_transport, direct_http_client
 from recall.offtopic_queries import _OFFTOPIC_TEMPLATES
 from recall.query_text import word_tokens
 from recall.observability import get_logger
@@ -163,7 +164,7 @@ class OpenAICompatClient:
         timeout: float = 180.0,
     ) -> None:
         try:
-            from openai import OpenAI
+            import openai
         except ImportError as exc:
             # Guarded, matching `truth_extraction/_openai_engine.py` and `embeddings.py`, whose
             # docstring states the convention: "an optional extra whose absence surfaces as a bare
@@ -175,14 +176,17 @@ class OpenAICompatClient:
                 "neither a key nor a network."
             ) from exc
 
+        api_key = api_key.strip() or LOCAL_API_KEY
+        check_key_transport("base_url", base_url, api_key=api_key)
         self.model = model
         # `max_retries=0`: a retry here re-sends several thousand tokens, and the caller would
         # rather see the failure than pay for it twice.
-        self._client = OpenAI(
-            api_key=api_key.strip() or "unused-local-key",
+        self._client = openai.OpenAI(
+            api_key=api_key,
             base_url=base_url,
             timeout=timeout,
             max_retries=0,
+            http_client=direct_http_client(openai, base_url),
         )
 
     def complete_json(self, *, system: str, user: str, schema: dict[str, Any]) -> dict[str, Any]:
@@ -341,6 +345,11 @@ def validate_credentials(*, base_url: str, api_key: str, model: str) -> str | No
     local server that is not running are the three likely failures, and each is far cheaper to
     find here than midway through generating a corpus's query set.
     """
+    api_key = api_key.strip() or LOCAL_API_KEY
+    try:
+        check_key_transport("base_url", base_url, api_key=api_key)
+    except ValueError as exc:
+        return str(exc)
     return probe_reasoning_model(base_url=base_url, api_key=api_key, model=model)
 
 

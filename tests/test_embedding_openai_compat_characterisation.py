@@ -9,6 +9,7 @@ the network and no key is spent.
 from __future__ import annotations
 
 import sys
+import traceback
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
@@ -42,6 +43,7 @@ def clients(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
     fake = ModuleType("openai")
     setattr(fake, "OpenAI", OpenAI)
+    setattr(fake, "DefaultHttpxClient", dict)
     monkeypatch.setitem(sys.modules, "openai", fake)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -153,5 +155,41 @@ def test_a_non_positive_width_is_refused_after_the_client_is_built(
         "ValueError: dimensions must be positive"
     )
     assert clients == [
-        {"api_key": "k", "base_url": "https://API.openai.com:443/v1", "max_retries": 0}
+        {"api_key": "k", "base_url": "https://API.openai.com:443/v1", "max_retries": 0, "http_client": None}
     ]
+
+
+@pytest.mark.parametrize(
+    ("base_url", "direct"),
+    [
+        pytest.param("http://localhost:8000/v1", True, id="this-machine"),
+        pytest.param("https://127.0.0.1:8000/v1", True, id="this-machine-over-https"),
+        pytest.param("https://openrouter.ai/api/v1", False, id="hosted"),
+    ],
+)
+def test_only_a_server_on_this_machine_is_reached_without_the_proxy(
+    clients: list[dict[str, Any]], base_url: str, direct: bool
+) -> None:
+    """Cites red_proofs.toml#openai-compat-local-server-uses-the-proxy."""
+    assert _refusal(base_url=base_url, api_key="k") == "built"
+    [client] = clients
+    transport = client.get("http_client")
+    assert (transport is not None and transport["trust_env"] is False) is direct
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        pytest.param("https://user:not-a-real-password\uff20x@localhost/v1", id="delimiter"),
+        pytest.param("https://user:not-a-real-password/x@localhost/v1", id="slash"),
+    ],
+)
+def test_a_base_url_that_does_not_parse_is_refused_without_its_password(
+    clients: list[dict[str, Any]], base_url: str
+) -> None:
+    """Cites red_proofs.toml#openai-compat-unparsable-url-is-not-chained."""
+    with pytest.raises(ValueError) as caught:
+        OpenAICompatEmbedder(base_url=base_url, api_key="k")
+    assert str(caught.value) == "base_url must be a valid absolute HTTP(S) URL"
+    assert "not-a-real-password" not in "".join(traceback.format_exception(caught.value))
+    assert clients == []

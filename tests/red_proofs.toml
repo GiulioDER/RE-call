@@ -18847,10 +18847,10 @@ id = "openai-compat-bad-port-message-changed"
 label = "a malformed base_url port is refused under another message"
 target = "recall/embedding_providers/openai_compat.py"
 symbol = "_approved_base_url"
-find = "raise ValueError(\"base_url must be a valid absolute HTTP(S) URL\") from exc"
-replace = "raise ValueError(\"base_url is not a valid absolute HTTP(S) URL\") from exc"
+find = "raise ValueError(\"base_url must be a valid absolute HTTP(S) URL\") from None"
+replace = "raise ValueError(\"base_url is not a valid absolute HTTP(S) URL\") from None"
 tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[bad-port]"]
-recorded = "2026-12-10"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "openai-compat-blank-base-url-accepted"
@@ -18923,6 +18923,20 @@ tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unap
 recorded = "2026-12-10"
 
 [[proof]]
+id = "openai-compat-local-server-uses-the-proxy"
+label = "the embedder reaches a server on this machine through the proxy of the environment"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "OpenAICompatEmbedder.__init__"
+find = "            http_client=direct_http_client(openai, safe_base_url),\n"
+replace = ""
+tests = [
+    "tests/test_embedding_openai_compat_characterisation.py::test_only_a_server_on_this_machine_is_reached_without_the_proxy[this-machine]",
+    "tests/test_embedding_openai_compat_characterisation.py::test_only_a_server_on_this_machine_is_reached_without_the_proxy[this-machine-over-https]",
+]
+expect = "assertion"
+recorded = "2026-12-28"
+
+[[proof]]
 id = "openai-compat-long-base-url-accepted"
 label = "an over-long OpenAI-compatible base_url is not refused for its length"
 target = "recall/embedding_providers/openai_compat.py"
@@ -18971,6 +18985,20 @@ find = "if not (is_approved_remote or is_approved_local):"
 replace = "if False:"
 tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[unapproved-host]","tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[plain-http-remote]"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-unparsable-url-is-not-chained"
+label = "the refusal of a base URL that does not parse keeps the parser's own error, which repeats part of the URL, in its traceback"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "        raise ValueError(\"base_url must be a valid absolute HTTP(S) URL\") from None"
+replace = "        raise ValueError(\"base_url must be a valid absolute HTTP(S) URL\")"
+tests = [
+    "tests/test_embedding_openai_compat_characterisation.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[delimiter]",
+    "tests/test_embedding_openai_compat_characterisation.py::test_a_base_url_that_does_not_parse_is_refused_without_its_password[slash]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "openai-compat-unrecognised-host-key-not-required"
@@ -35429,6 +35457,35 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "wizard-client-key-over-plain-http"
+label = "the setup wizard's client accepts a plain http server that would receive its key or the corpus"
+target = "recall/wizard/llm.py"
+symbol = "OpenAICompatClient.__init__"
+find = "        check_key_transport(\"base_url\", base_url, api_key=api_key)\n        self.model = model"
+replace = "        self.model = model"
+tests = [
+    "tests/test_wizard_llm.py::test_a_plain_http_server_that_would_receive_the_key_or_the_corpus_is_refused[another-machine]",
+    "tests/test_wizard_llm.py::test_a_plain_http_server_that_would_receive_the_key_or_the_corpus_is_refused[local-network-with-a-key]",
+    "tests/test_wizard_llm.py::test_a_plain_http_server_that_would_receive_the_key_or_the_corpus_is_refused[another-machine-without-a-key]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-27"
+
+[[proof]]
+id = "wizard-client-plain-http-uses-the-proxy"
+label = "the setup wizard's client sends a plain http request, or one to this machine, through the proxy"
+target = "recall/wizard/llm.py"
+symbol = "OpenAICompatClient.__init__"
+find = "            http_client=direct_http_client(openai, base_url),\n"
+replace = ""
+tests = [
+    "tests/test_wizard_llm.py::test_only_a_plain_http_or_local_client_ignores_the_proxy[this-machine]",
+    "tests/test_wizard_llm.py::test_only_a_plain_http_or_local_client_ignores_the_proxy[local-network-without-a-key]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
+
+[[proof]]
 id = "wizard-config-escape-hint-dropped"
 label = "a config with a single backslash path is refused without the Windows hint"
 target = "recall/wizard/headless_config.py"
@@ -35463,6 +35520,20 @@ tests = [
     "tests/test_wizard_split_characterisation.py::test_a_non_string_optional_value_is_refused_by_its_key",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-credential-check-sends-the-key-over-plain-http"
+label = "the setup wizard's credential check sends the key to a plain http server the client refuses"
+target = "recall/wizard/llm.py"
+symbol = "validate_credentials"
+find = "        return str(exc)"
+replace = "        pass"
+tests = [
+    "tests/test_wizard_llm.py::test_credentials_are_checked_only_where_the_client_would_send_them[another-machine]",
+    "tests/test_wizard_llm.py::test_credentials_are_checked_only_where_the_client_would_send_them[local-network-with-a-key]",
+]
+expect = "assertion"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "wizard-database-image-follows-the-moving-tag"

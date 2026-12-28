@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -746,6 +747,7 @@ def test_the_constructor_configures_the_sdk_client(monkeypatch) -> None:
 
     fake_module = type(sys)("openai")
     fake_module.OpenAI = _FakeOpenAI
+    fake_module.DefaultHttpxClient = dict
     monkeypatch.setitem(sys.modules, "openai", fake_module)
 
     L.OpenAICompatClient(
@@ -755,6 +757,71 @@ def test_the_constructor_configures_the_sdk_client(monkeypatch) -> None:
     assert seen["max_retries"] == 0, "a retry re-sends thousands of tokens"
     assert seen["base_url"] == "http://localhost:11434/v1"
     assert seen["timeout"] == 9.0
+
+
+@pytest.fixture
+def built(monkeypatch) -> list[dict]:
+    """The options of every client built with a stand-in for the SDK."""
+    clients: list[dict] = []
+    sdk = SimpleNamespace(OpenAI=lambda **options: clients.append(options), DefaultHttpxClient=dict)
+    monkeypatch.setitem(sys.modules, "openai", sdk)
+    return clients
+
+
+@pytest.mark.parametrize(
+    ("base_url", "key"),
+    [
+        ("http://models.example/v1", "secret"),
+        ("http://192.168.1.20:8000/v1", "secret"),
+        ("http://models.example/v1", ""),
+    ],
+    ids=["another-machine", "local-network-with-a-key", "another-machine-without-a-key"],
+)
+def test_a_plain_http_server_that_would_receive_the_key_or_the_corpus_is_refused(
+    built, base_url, key
+) -> None:
+    """Cites red_proofs.toml#wizard-client-key-over-plain-http."""
+    with pytest.raises(ValueError, match="^base_url must use https"):
+        L.OpenAICompatClient(base_url=base_url, api_key=key, model="m")
+    assert built == []
+
+
+@pytest.mark.parametrize(
+    ("base_url", "key", "direct"),
+    [
+        ("http://localhost:8000/v1", "any", True),
+        ("http://192.168.1.20:8000/v1", "", True),
+        ("https://models.example/v1", "secret", False),
+    ],
+    ids=["this-machine", "local-network-without-a-key", "https"],
+)
+def test_only_a_plain_http_or_local_client_ignores_the_proxy(built, base_url, key, direct) -> None:
+    """Cites red_proofs.toml#wizard-client-plain-http-uses-the-proxy."""
+    L.OpenAICompatClient(base_url=base_url, api_key=key, model="m")
+    [client] = built
+    transport = client.get("http_client")
+    assert (transport is not None and transport["trust_env"] is False) is direct
+
+
+@pytest.mark.parametrize(
+    ("base_url", "key", "sent_key"),
+    [
+        ("http://models.example/v1", "secret", None),
+        ("http://192.168.1.20:8000/v1", "secret", None),
+        ("http://192.168.1.20:8000/v1", "", "unused-local-key"),
+        ("https://models.example/v1", "secret", "secret"),
+    ],
+    ids=["another-machine", "local-network-with-a-key", "local-network-without-a-key", "https"],
+)
+def test_credentials_are_checked_only_where_the_client_would_send_them(
+    monkeypatch, base_url, key, sent_key
+) -> None:
+    """Cites red_proofs.toml#wizard-credential-check-sends-the-key-over-plain-http."""
+    sent: list[str] = []
+    monkeypatch.setattr(L, "probe_reasoning_model", lambda **call: sent.append(call["api_key"]))
+    failure = L.validate_credentials(base_url=base_url, api_key=key, model="m")
+    assert sent == ([] if sent_key is None else [sent_key])
+    assert (failure or "").startswith("base_url must use https") is (sent_key is None)
 
 
 def test_a_missing_openai_extra_says_how_to_fix_it(monkeypatch) -> None:
