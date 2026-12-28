@@ -690,7 +690,7 @@ def test_uninstall_retries_unconfirmed_relay_shutdown(tmp_path: Path, monkeypatc
     settings = tmp_path / "settings.json"
     waits: list[int] = []
 
-    def wait_for_exit(pid: int) -> bool:
+    def wait_for_exit(pid: int, *, deadline: float | None = None) -> bool:
         waits.append(pid)
         return len(waits) == 3
 
@@ -707,6 +707,80 @@ def test_uninstall_retries_unconfirmed_relay_shutdown(tmp_path: Path, monkeypatc
     assert waits == [101, 101, 101]
     assert not path.exists()
     assert not relay._stop_marker_path(path).exists()
+
+
+def test_uninstall_retry_preserves_settings_without_recall_hooks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#uninstaller-retry-rewrites-unchanged-settings"""
+    settings = tmp_path / "settings.json"
+    original = json.dumps(merge_hooks(_user_settings(), hook_entries(PYTHON))).encode("utf-8")
+    settings.write_bytes(original)
+    outcomes = iter((False, True))
+    checks: list[bool] = []
+    messages: list[str] = []
+
+    def stop_all() -> bool:
+        confirmed = next(outcomes)
+        checks.append(confirmed)
+        return confirmed
+
+    monkeypatch.setattr(relay, "stop_all", stop_all)
+    with pytest.raises(SystemExit, match="Retry uninstall"):
+        uninstall(path=settings, print_fn=messages.append)
+    assert json.loads(settings.read_bytes()) == _user_settings()
+    backups = list(tmp_path.glob("settings.json.recall-backup-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+
+    clean = _user_settings()
+    clean["hooks"]["SessionStart"].append({"matcher": "empty", "hooks": []})
+    clean["hooks"]["PreToolUse"] = []
+    clean_bytes = (json.dumps(clean, indent=4) + "\n").encode("utf-8")
+    settings.write_bytes(clean_bytes)
+    messages.clear()
+
+    uninstall(path=settings, print_fn=messages.append)
+
+    assert checks == [False, True]
+    assert settings.read_bytes() == clean_bytes
+    assert list(tmp_path.glob("settings.json.recall-backup-*")) == backups
+    assert messages == []
+
+
+@pytest.mark.parametrize("hooks", [[], ""], ids=["empty-array", "empty-string"])
+def test_uninstall_rechecks_relays_with_legacy_empty_hooks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hooks: list[Any] | str,
+) -> None:
+    """red_proofs.toml#uninstaller-empty-legacy-hooks-block-relay-recheck"""
+    settings = tmp_path / "settings.json"
+    original = json.dumps({"hooks": hooks}, indent=4).encode("utf-8")
+    settings.write_bytes(original)
+    client_config = claude_code.client_config_path()
+    client_config.parent.mkdir(parents=True, exist_ok=True)
+    client_config.write_text(
+        json.dumps({"projects": {str(tmp_path): {"mcpServers": {"recall": {}, "mine": {}}}}}),
+        encoding="utf-8",
+    )
+    checks: list[bool] = []
+
+    def stop_all() -> bool:
+        checks.append(True)
+        return True
+
+    monkeypatch.setattr(relay, "stop_all", stop_all)
+    outcome: tuple[int, str] | str
+    try:
+        outcome = _uninstall_exit(settings, project_root=tmp_path)
+    except AttributeError as exc:
+        outcome = str(exc)
+
+    assert outcome == (0, ""), "an empty legacy hooks value must allow the relay recheck"
+    assert checks == [True]
+    assert settings.read_bytes() == original
+    assert not list(tmp_path.glob("settings.json.recall-backup-*"))
+    document = json.loads(client_config.read_bytes())
+    assert document["projects"][str(tmp_path)]["mcpServers"] == {"mine": {}}
 
 
 def test_install_backs_up_before_editing(tmp_path: Path, monkeypatch: Any) -> None:

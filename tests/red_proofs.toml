@@ -33339,6 +33339,24 @@ tests = ["tests/test_claude_code.py::test_uninstall_closes_relay_launches_before
 recorded = "2026-12-28"
 
 [[proof]]
+id = "uninstaller-empty-legacy-hooks-block-relay-recheck"
+label = "an empty legacy hooks value blocks uninstall before relay shutdown is checked"
+target = "recall/claude_code.py"
+symbol = "uninstall"
+find = '''
+        for event in list(hooks):
+            groups = hooks.get(event, [])
+'''
+replace = '''
+        for event, groups in list(hooks.items()):
+'''
+tests = [
+    "tests/test_claude_code.py::test_uninstall_rechecks_relays_with_legacy_empty_hooks[empty-array]",
+    "tests/test_claude_code.py::test_uninstall_rechecks_relays_with_legacy_empty_hooks[empty-string]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "uninstaller-relay-shutdown-retry"
 label = "a second uninstall ignores a relay whose first shutdown timed out"
 target = "recall_hooks/relay.py"
@@ -33348,6 +33366,30 @@ find = '''
 '''
 replace = ""
 tests = ["tests/test_claude_code.py::test_uninstall_retries_unconfirmed_relay_shutdown"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-restarts-polling-for-each-retained-relay"
+label = "uninstall retry gives each retained relay a new exit polling window"
+target = "recall_hooks/relay.py"
+symbol = "_stop_state"
+find = '''
+    stopped = _wait_for_exit(pid) if wait_deadline is None else _wait_for_exit(pid, deadline=wait_deadline)
+'''
+replace = '''
+    stopped = _wait_for_exit(pid)
+'''
+tests = ["tests/test_write_time_relay.py::test_uninstall_retry_shares_relay_exit_polling_window"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "uninstaller-retry-rewrites-unchanged-settings"
+label = "a relay shutdown retry backs up and rewrites already clean settings"
+target = "recall/claude_code.py"
+symbol = "uninstall"
+find = "        if hooks_changed:"
+replace = "        if target.exists():"
+tests = ["tests/test_claude_code.py::test_uninstall_retry_preserves_settings_without_recall_hooks"]
 recorded = "2026-12-28"
 
 [[proof]]

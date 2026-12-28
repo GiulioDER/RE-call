@@ -52,6 +52,42 @@ def test_stop_state_waits_for_the_owned_helper_before_removing_state(monkeypatch
     assert not relay._stop_marker_path(path).exists()
 
 
+def test_uninstall_retry_shares_relay_exit_polling_window(monkeypatch, tmp_path):
+    """red_proofs.toml#uninstaller-restarts-polling-for-each-retained-relay"""
+    monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
+    directory = tmp_path / relay.STATE_DIR_NAME
+    markers = tuple(relay._stop_marker_path(directory / f"relay-{pid}.json") for pid in (101, 102, 103))
+    for pid, marker in zip((101, 102, 103), markers, strict=True):
+        relay._atomic_write(marker, {"pid": pid, "token": f"pending-{pid}"})
+    fresh = directory / "relay-104.json"
+    relay._atomic_write(fresh, {"pid": 104, "token": "fresh"})
+
+    now = 0.0
+    first_probes: dict[int, float] = {}
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    def pid_alive(pid):
+        first_probes.setdefault(pid, now)
+        if pid == 104:
+            return now < 1.5 * relay.STOP_WAIT_SECONDS
+        return pid in {101, 102}
+
+    monkeypatch.setattr(relay, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(relay, "_pid_alive", pid_alive)
+
+    assert relay.stop_all() is False
+
+    assert first_probes.keys() == {101, 102, 103, 104}
+    assert [first_probes[pid] for pid in (102, 103, 104)] == pytest.approx([relay.STOP_WAIT_SECONDS] * 3)
+    assert all(marker.exists() for marker in markers[:2])
+    assert not markers[2].exists()
+    assert not fresh.exists()
+    assert not relay._stop_marker_path(fresh).exists()
+
+
 def test_uninstall_cancels_an_unlaunched_relay_claim(monkeypatch, tmp_path):
     """red_proofs.toml#relay-spawn-ignores-cancelled-reservation"""
     monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
@@ -83,7 +119,7 @@ def test_uninstall_waits_for_a_relay_before_endpoint_publication(monkeypatch, tm
     stops = []
     waited = []
 
-    def wait_for_exit(pid):
+    def wait_for_exit(pid, *, deadline=None):
         waited.append(pid)
         return pid not in live
 

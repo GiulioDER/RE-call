@@ -351,7 +351,8 @@ python -c "from recall.claude_code import uninstall; uninstall()"
 The uninstaller disables new write-time relays before waiting for existing relays to exit. Installation
 can write the hook configuration after that wait finishes. If uninstall cannot confirm the relays
 stopped, it exits with status 1. It still removes the hook entries and can be run again to check for
-any relay that was still stopping.
+any relay that was still stopping. A retry leaves the settings file untouched once all RE-call
+hooks have been removed. Retained relays share one exit polling window on retry.
 
 ## 5. Configure your project's memory files
 

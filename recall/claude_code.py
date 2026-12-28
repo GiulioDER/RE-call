@@ -819,17 +819,28 @@ def uninstall(
         raw = target.read_text(encoding="utf-8")
         settings: dict[str, Any] = json.loads(raw) if raw.strip() else {}
         hooks = settings.get("hooks", {})
+        hooks_changed = False
         for event in list(hooks):
-            remaining = _strip_recall_groups(list(hooks.get(event, [])))
+            groups = hooks.get(event, [])
+            remaining: list[dict[str, Any]] = []
+            for group in groups:
+                if group.get("hooks"):
+                    remaining.extend(_strip_recall_groups([group]))
+                else:
+                    remaining.append(group)
+            if remaining == groups:
+                continue
+            hooks_changed = True
             if remaining:
                 hooks[event] = remaining
             else:
                 del hooks[event]
-        if not hooks:
-            settings.pop("hooks", None)
-        _backup(target)
-        _write_json(target, settings)
-        print_fn(f"Removed recall hooks from {target}")
+        if hooks_changed:
+            if not hooks:
+                settings.pop("hooks", None)
+            _backup(target)
+            _write_json(target, settings)
+            print_fn(f"Removed recall hooks from {target}")
 
     try:
         from recall_hooks.relay import close_launch_admission, stop_all

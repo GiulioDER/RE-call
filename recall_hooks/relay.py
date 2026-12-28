@@ -289,16 +289,17 @@ def _server_proof(token: str, nonce: str) -> str:
     return hmac.new(token.encode("utf-8"), b"recall-relay-server\0" + nonce.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _wait_for_exit(pid: Any) -> bool:
+def _wait_for_exit(pid: Any, *, deadline: float | None = None) -> bool:
     """Wait briefly for a helper to exit without ever killing a possibly-reused PID."""
 
     if not _pid_alive(pid):
         return True
-    deadline = time.monotonic() + STOP_WAIT_SECONDS
+    if deadline is None:
+        deadline = time.monotonic() + STOP_WAIT_SECONDS
     while time.monotonic() < deadline:
         if not _pid_alive(pid):
             return True
-        time.sleep(0.05)
+        time.sleep(max(0.0, min(0.05, deadline - time.monotonic())))
     return not _pid_alive(pid)
 
 
@@ -353,7 +354,9 @@ def _retire_state(
         return
 
 
-def _stop_state(path: Path, state: RelayState | None = None) -> bool:
+def _stop_state(
+    path: Path, state: RelayState | None = None, *, retry_deadline: float | None = None,
+) -> bool:
     """Request shutdown and keep the helper's PID until its exit is confirmed."""
 
     marker = _stop_marker_path(path)
@@ -363,10 +366,12 @@ def _stop_state(path: Path, state: RelayState | None = None) -> bool:
             return True
         state = current if current is not None else state
         pending = _read(marker, strict=True)
+        wait_deadline = None
         if state is None:
             if not pending or "pid" not in pending:
                 return True
             state = pending
+            wait_deadline = retry_deadline
         elif pending and pending.get("token") != state.get("token") and _pid_alive(pending.get("pid")):
             # Keep the older stop record if a replacement started before its helper exited.
             return False
@@ -395,7 +400,7 @@ def _stop_state(path: Path, state: RelayState | None = None) -> bool:
             _endpoint_request(state, {"op": "shutdown", "token": token})
         except Exception:  # BROAD-CATCH: cleanup-only
             pass
-    stopped = _wait_for_exit(pid)
+    stopped = _wait_for_exit(pid) if wait_deadline is None else _wait_for_exit(pid, deadline=wait_deadline)
     if stopped:
         try:
             with _state_lock(path):
@@ -720,10 +725,11 @@ def stop_all() -> bool:
         return False
     paths = {path for path in entries if path.match(f"{STATE_PREFIX}*.json")}
     paths.update(path.with_suffix("") for path in entries if path.match(f"{STATE_PREFIX}*.json.stop"))
+    retry_deadline = time.monotonic() + STOP_WAIT_SECONDS
     confirmed = True
     for path in sorted(paths):
         try:
-            if not _stop_state(path):
+            if not _stop_state(path, retry_deadline=retry_deadline):
                 confirmed = False
         except Exception:  # BROAD-CATCH: error-translation
             confirmed = False
