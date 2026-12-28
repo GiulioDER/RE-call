@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+import recall_hooks
 from recall_hooks import credentials as cred
 
 
@@ -394,6 +395,21 @@ def test_logout_with_nothing_stored_says_so(monkeypatch: pytest.MonkeyPatch) -> 
     out = _Out()
     assert cred.logout(CONFIG, out=out) == 0
     assert "no stored credential" in out.text
+
+
+def test_logout_reports_credential_cache_removal_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#logout-credential-cache-removal-failure"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    _with_keyring(monkeypatch, None)
+    recall_hooks.config_path().write_text(json.dumps(CONFIG), encoding="utf-8")
+    cred.token_cache_path(CONFIG).mkdir(parents=True)
+
+    assert recall_hooks.main(["logout"]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "could not clear the credential cache" in captured.err
 
 
 # --------------------------------------------------------------- the cache is bound to an account

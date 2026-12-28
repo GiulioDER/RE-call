@@ -17168,6 +17168,23 @@ tests = ["tests/test_eval_locomo_run_report.py::test_run_limit_and_unnamed_reran
 recorded = "2026-12-10"
 
 [[proof]]
+id = "logout-credential-cache-removal-failure"
+label = "logout returns success when it cannot remove the credential cache"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+    except OSError as exc:
+        print(f"recall: could not clear the credential cache ({exc.strerror or exc})", file=sys.stderr)
+        return 1
+'''
+replace = '''
+    except OSError:
+        pass
+'''
+tests = ["tests/test_hooks_credentials.py::test_logout_reports_credential_cache_removal_failure"]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "low-confidence-threshold-guard-is-disabled"
 label = "low confidence threshold guard is disabled"
 target = "recall/trust_gate.py"

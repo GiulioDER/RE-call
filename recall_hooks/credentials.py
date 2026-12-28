@@ -505,8 +505,9 @@ def logout(config: dict[str, Any], *, out: Any = None) -> int:
         pass
     try:
         token_cache_path(config).unlink(missing_ok=True)
-    except OSError:
-        pass
+    except OSError as exc:
+        print(f"recall: could not clear the credential cache ({exc.strerror or exc})", file=sys.stderr)
+        return 1
     print(
         f"recall: removed the credential from {', '.join(removed)}."
         if removed
