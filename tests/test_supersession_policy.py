@@ -307,6 +307,37 @@ def test_the_listing_offers_a_bare_reference_to_whoever_reads_every_source(
     assert all(f"open/{name}.md claims to replace" in listing for name in ("exact", "bare", "stray")), listing
 
 
+class _RecordedEnvironment(dict[str, str]):
+    """An empty environment that remembers which settings were asked for."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: set[str] = set()
+
+    def get(self, key: str, default: Any = None) -> Any:
+        self.asked.add(key)
+        return super().get(key, default)
+
+
+def test_the_notice_names_every_setting_that_decides_what_the_operator_may_read(
+    policy_env: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#supersession-cli-notice-omits-the-egress-setting"""
+    from recall.security_policy import access_context_from_environment
+
+    environment = _RecordedEnvironment()
+    access_context_from_environment("default", environment)
+    assert environment.asked, "no setting was recorded, so the notice was not checked"
+    database = _index_plans(tmp_path, {"open/old.md": NOTES["open/old.md"]})
+    capsys.readouterr()
+
+    _supersession(database, "list")
+
+    notice = capsys.readouterr().out
+    unnamed = {name for name in environment.asked if name not in notice}
+    assert unnamed == set(), f"the notice leaves out {sorted(unnamed)}"
+
+
 @pytest.mark.parametrize("command", ["list", "approve"])
 @pytest.mark.parametrize("broken", ["policy-file", "RECALL_CLEARANCE", "RECALL_EGRESS_ALLOWED"])
 def test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read(

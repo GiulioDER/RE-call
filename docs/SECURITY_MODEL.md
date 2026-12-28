@@ -273,8 +273,10 @@ receives the CLI guidance. The rules:
   its declaration is still held.
 - Under a source policy, the command and the tool list and approve only a declaration whose note the
   caller may read, indexed under the current policy, and whose targets are indexed and readable to
-  the caller too. The command takes the caller from `RECALL_PRINCIPAL` and `RECALL_CLEARANCE`. A
-  declaration left out is not mentioned.
+  the caller too. The command takes the caller from `RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, and
+  `RECALL_EGRESS_ALLOWED=1` for a rule that sets `allow_egress`. Set the last for this command only:
+  it also lets other commands send text the policy covers to hosted models. A declaration left out
+  is not mentioned.
 - Under a source policy, a reference that does not give the target's own folder (it names none, or
   another one) is offered only to a caller the policy lets read every source its rules name. For
   anyone else, write the reference with the target's folder and index the note again through

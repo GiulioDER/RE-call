@@ -87,7 +87,8 @@ def _cmd_list(args: argparse.Namespace) -> None:
     if policy is not None:
         print(
             "A source policy is configured: this lists only the declarations this operator may read "
-            "(RECALL_PRINCIPAL, RECALL_CLEARANCE), indexed under the current policy, whose targets are "
+            "(RECALL_PRINCIPAL, RECALL_CLEARANCE, and RECALL_EGRESS_ALLOWED=1 for a rule that sets "
+            "allow_egress), indexed under the current policy, whose targets are "
             "indexed and readable too. A reference without the target's own folder is listed only for an "
             "operator the policy lets read every source its rules name. Otherwise, if the target is in a folder, "
             "write the reference with it and index the note again through recall_index or recall_ingest"

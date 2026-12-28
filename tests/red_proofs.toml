@@ -29711,6 +29711,16 @@ tests = ["tests/test_supersession_policy.py::test_the_command_lists_and_approves
 recorded = "2026-12-26"
 
 [[proof]]
+id = "supersession-cli-notice-omits-the-egress-setting"
+label = "the policy notice leaves out the setting that a rule with allow_egress needs"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_list"
+find = ", and RECALL_EGRESS_ALLOWED=1 for a rule that sets \"\n            \"allow_egress), indexed"
+replace = "), indexed"
+tests = ["tests/test_supersession_policy.py::test_the_notice_names_every_setting_that_decides_what_the_operator_may_read"]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "supersession-cli-runs-without-the-policy"
 label = "when the policy or the operator's access settings cannot be loaded, the command goes on with no policy"
 target = "recall/cli_commands/supersession_cmd.py"
