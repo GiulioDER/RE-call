@@ -190,6 +190,16 @@ def test_generated_environment_reference_comes_from_the_schema() -> None:
     assert document.endswith(render_env_example() + "\n")
 
 
+def test_generated_egress_setting_describes_the_environment_context() -> None:
+    """The egress setting covers the access context that multiple hosted features use.
+
+    red_proofs.toml#egress-setting-description-judge-only"""
+    setting = next(line for line in render_env_example().splitlines() if line.startswith("# RECALL_EGRESS_ALLOWED="))
+    assert "access contexts built from the environment" in setting and "hosted features" in setting, (
+        "the generated reference must describe the general egress permission"
+    )
+
+
 def test_env_docs_generator_reads_its_own_checkout(tmp_path) -> None:
     """`python scripts/generate_env_docs.py` writes the reference from the checkout it sits in, even
     when another checkout's `recall_mcp` is importable, as an editable install makes it.

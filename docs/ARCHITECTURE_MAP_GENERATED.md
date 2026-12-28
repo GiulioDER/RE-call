@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_rules`, `recall_interop`, `recall_consistency`
 Modules: 594
-Cross package edges: 437
+Cross package edges: 438
 
 ## Highest fan in modules
 
@@ -61,7 +61,7 @@ Cross package edges: 437
 | Direct imports | Module |
 |---:|---|
 | 61 | `recall_mcp.service` |
-| 34 | `recall_mcp.server_lifespan` |
+| 35 | `recall_mcp.server_lifespan` |
 | 30 | `recall.application.retrieval` |
 | 30 | `recall_mcp.server` |
 | 28 | `recall.memory_lifecycle` |
@@ -368,6 +368,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_ingest` | `recall.store` |
 | `recall_mcp.server_lifespan` | `recall._env` |
 | `recall_mcp.server_lifespan` | `recall.answer_provider` |
+| `recall_mcp.server_lifespan` | `recall.answerability` |
 | `recall_mcp.server_lifespan` | `recall.application.readiness` |
 | `recall_mcp.server_lifespan` | `recall.application.repair_rules` |
 | `recall_mcp.server_lifespan` | `recall.application.retrieval` |
@@ -1129,7 +1130,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_common` | 15 | 293 |
 | `recall_mcp.server_facts` | 7 | 295 |
 | `recall_mcp.server_ingest` | 23 | 327 |
-| `recall_mcp.server_lifespan` | 34 | 311 |
+| `recall_mcp.server_lifespan` | 35 | 311 |
 | `recall_mcp.server_memory_admin` | 21 | 296 |
 | `recall_mcp.server_reasoning` | 28 | 328 |
 | `recall_mcp.server_search` | 25 | 307 |

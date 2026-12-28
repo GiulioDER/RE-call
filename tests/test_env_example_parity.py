@@ -174,6 +174,21 @@ def test_the_answerability_judge_block_names_every_setting_it_needs():
     assert not missing, f"the answerability judge block of .env.example does not name: {missing}"
 
 
+def test_environment_docs_distinguish_mcp_setup_from_in_process_judge_settings():
+    environment_doc = (ROOT / "docs" / "ENVIRONMENT.md").read_text(encoding="utf-8")
+    block = _JUDGE_BLOCK.search(environment_doc)
+    assert block, "the answerability judge block was not found in docs/ENVIRONMENT.md"
+    prose = " ".join(line.removeprefix("# ") for line in block.group().splitlines())
+    _, marker, setup_note = prose.partition("The server `recall setup` registers")
+    assert marker, "the answerability judge block must explain the registered MCP server's setup"
+    assert "only the CLI commands can use the judge" not in setup_note, (
+        "RecallAgentMemory can use the judge independently of the registered MCP server"
+    )
+    assert re.search(r"RecallAgentMemory.{0,80}\bown environment\b", setup_note), (
+        "the setup note must explain where RecallAgentMemory reads its judge settings"
+    )
+
+
 _HTTPS_RULE = re.compile(r"A non-loopback base URL must be https\b.*?HTTP_PROXY\.")
 
 #: The clients that send a key and refuse a plain http base URL, as `docs/ENVIRONMENT.md` lists them.
