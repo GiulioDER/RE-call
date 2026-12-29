@@ -215,8 +215,7 @@ def _client_from_env(
     # rather than reimplemented so one `_is_transient` classifier covers every network model
     # call in the library.
     from recall.embeddings import retry_with_backoff
-    from recall.model_http import check_key_transport
-    from recall.reasoning_expansion import _direct_http_client
+    from recall.model_http import check_key_transport, direct_http_client
 
     key = source.get(f"{prefix}_API_KEY", "").strip()
     if not key:
@@ -248,7 +247,7 @@ def _client_from_env(
         base_url=base_url,
         timeout=timeout,
         max_retries=0,
-        http_client=_direct_http_client(openai, base_url),
+        http_client=direct_http_client(openai, base_url),
     )
 
     class _Client:

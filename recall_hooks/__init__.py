@@ -180,8 +180,10 @@ def session_start(payload: dict[str, Any]) -> int:
     digest = (
         f"RE-call memory is available for {project}: {count} indexed chunks. "
         "Call `recall_search` before proposing an idea, forming a hypothesis, or "
-        "repeating past work, and treat an `abstained: true` result as 'no supported "
-        "answer' rather than as an empty one. This count is cached configuration, not live "
+        "repeating past work. Treat `abstained: true` as no supported answer about the present. "
+        "In a non-degraded search, for a question about a later date, use a hit listed in "
+        "`upcoming.candidates` only when that date is inside the hit's own period. "
+        "Cite its `chunk_id` from `recall_search`. This count is cached configuration, not live "
         "readiness or trust evidence. Use `recall_stats` for freshness and the live retrieval "
         "verdict for calibration and trust."
         if count

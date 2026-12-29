@@ -64,6 +64,13 @@ python -m pytest -q tests/test_architecture_layers.py::test_ci_refuses_function_
 The regression accepts a type-only back edge, then verifies that the CI entry point rejects the
 same dependency inside a function.
 
+The required `typecheck` job runs mypy and reports advisory Pyright diagnostics for
+`recall_mcp/indexing.py` and `recall/application/memo_edit.py`. To reproduce the advisory step,
+activate the Python 3.12 environment with the locked development dependencies and run the pinned
+command from the [CI workflow](../../.github/workflows/ci.yml) at the checkout root with npm
+available. The Pyright step's log shows its diagnostics and the Actions step duration includes
+package setup and analysis.
+
 ## Gotchas
 
 - `python scripts/check_public_tree.py` needs the private deny list (`RECALL_PUBLIC_TREE_DENYLIST`), so it is not in the block.

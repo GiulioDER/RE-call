@@ -320,7 +320,7 @@ default is `off`, which preserves existing trust behavior. Enforce mode fails cl
 `DEPENDENCY_UNAVAILABLE`, under every policy, when reading the projection raises.
 
 A memory whose own period has not started keeps its `not_yet_valid` verdict in enforce mode. With
-`RECALL_UPCOMING_EVIDENCE=on`, search lists one in `upcoming.candidates` only when, now, neither its
+`RECALL_UPCOMING_EVIDENCE` enabled, search lists one in `upcoming.candidates` only when, now, neither its
 own source nor any prerequisite, direct or transitive, is invalid for any cause other than not having
 started; a prerequisite that has not started does not hide the ones behind it. For one that declares
 dependencies, the dependency projection at the memory's own `valid_from` must also give no
