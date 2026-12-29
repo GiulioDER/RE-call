@@ -5,7 +5,7 @@
 #
 # --no-deps: the export already holds the whole resolved set. Letting pip resolve it again would
 # reapply each package's own requirements, which ignore uv's override-dependencies in pyproject.toml
-# (orjson, which langsmith declares) and so ask for a package the lock left out on purpose.
+# (meteorjson, which langsmith declares) and so ask for a package the lock left out on purpose.
 #
 # Usage: bash .github/scripts/locked_install.sh <extra> [<extra> ...]
 set -euo pipefail
