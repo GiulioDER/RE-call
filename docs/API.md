@@ -868,7 +868,10 @@ leaves a phrase alone when:
   as in "5 or 6 days ago";
 - its paragraph holds a quotation mark of any kind, a backtick, an apostrophe outside a word
   ("my parents' house"), a line that starts with `>`, or a code block, or it follows a quotation that
-  was not closed;
+  was not closed. A line indented by four spaces or a tab counts as code at the start of a paragraph,
+  after a `|` in its paragraph, and under a heading, a line of digits, or a line with `<` or `>`. So
+  does text with a wide gap, such as five spaces, after its list marker. Some indented prose is left
+  out too, because it looks like code;
 - people read it two ways: "next Friday", "this week", "a few days ago", "last week" said on a Sunday,
   and "last Monday" said after that week's Monday;
 - it is in a title such as "Last Week Tonight", or the passage gives its day another weekday, as in

@@ -23689,6 +23689,44 @@ tests = ["tests/test_relative_dates_served.py::test_the_command_line_refuses_a_m
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-code-after-marker"
+label = "code on the line of a list marker is dated"
+target = "recall/relative_dates.py"
+symbol = "_INDENTED_CODE"
+find = "r\"|^(?:[ \\t]*(?:[-*+]"
+replace = "r\"|(?!)^(?:[ \\t]*(?:[-*+]"
+tests = [
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[dash]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[plus]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[star]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[number]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[long-number]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[tabs]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[tab-and-spaces]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[spaces-and-tab]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[indented-marker]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[marker-after-a-tab]",
+    "tests/test_relative_dates.py::test_code_on_the_line_of_a_list_marker_is_left_alone[marker-in-an-item]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[blank-and-tab-after-a-marker]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-code-after-pipe"
+label = "indented code after a table is dated"
+target = "recall/relative_dates.py"
+symbol = "_INDENTED_CODE"
+find = "(?:[^|]*\\|[\\s\\S]*?\\n)?"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[table]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[table-row-without-a-pipe]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[item-under-a-table-row]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[pipe-at-the-end]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "relative-dates-code-block"
 label = "the middle of a code block is dated"
 target = "recall/relative_dates.py"
@@ -23702,6 +23740,54 @@ tests = [
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[crlf]",
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[unclosed]",
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-code-under-heading"
+label = "indented code right under a line that is no prose is dated"
+target = "recall/relative_dates.py"
+symbol = "_INDENTED_CODE"
+find = "|^(?=(?:[^\\w\\n#"
+replace = "|(?!)^(?=(?:[^\\w\\n#"
+tests = [
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[two-blank-lines]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[four-blank-lines]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[two-blank-lines-crlf]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[blank-lines-with-spaces]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[after-an-empty-first-line]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[after-a-blank-first-line-crlf]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[heading]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[deepest-heading]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[heading-tab]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[empty-heading]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[underline]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[shortest-underline]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[dash-underline]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[one-dash-underline]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[break]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[break-underscores]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[break-spaces]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[link-definition]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[link-definition-title]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[html-comment]",
+    "tests/test_relative_dates.py::test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone[end-of-a-comment]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[heading]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[heading-under-an-item]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[break]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[underline]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[empty-items]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[link-definition]",
+    "tests/test_relative_dates.py::test_indented_code_in_a_list_is_left_alone[html]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[indented-hash]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[indented-underline]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[broken-underline]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[mixed-underline]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[two-stars]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[mixed-break]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[digits]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[arrow]",
+    "tests/test_relative_dates.py::test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone[less-than]",
 ]
 recorded = "2026-12-29"
 
@@ -23817,10 +23903,32 @@ id = "relative-dates-indented-code"
 label = "indented code is dated"
 target = "recall/relative_dates.py"
 symbol = "_plain_sentences"
-find = "        elif not quoting and not paragraph.expandtabs(4).startswith(\"    \"):\n"
+find = "        elif not quoting and not _INDENTED_CODE.search(paragraph):\n"
 replace = "        elif not quoting:\n"
 tests = [
-    "tests/test_relative_dates.py::test_indented_code_is_left_alone",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[spaces]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[tab]",
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone[first-line]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-indented-prose"
+label = "an indented line that goes on with a paragraph is taken for code"
+target = "recall/relative_dates.py"
+symbol = "_INDENTED_CODE"
+find = "|^(?=(?:[^\\w\\n#"
+replace = "|^|^(?=(?:[^\\w\\n#"
+tests = [
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[under-prose]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[under-prose-tab]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[under-prose-under-a-heading]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[hashtag]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[item]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[numbered-item]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[item-in-an-item]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[bold-item]",
+    "tests/test_relative_dates.py::test_an_indented_line_that_goes_on_with_a_paragraph_is_dated[task]",
 ]
 recorded = "2026-12-29"
 
@@ -23839,8 +23947,8 @@ id = "relative-dates-long-quotation"
 label = "the middle paragraph of a quotation is dated"
 target = "recall/relative_dates.py"
 symbol = "_plain_sentences"
-find = "        elif not quoting and not paragraph.expandtabs(4).startswith(\"    \"):\n"
-replace = "        elif not paragraph.expandtabs(4).startswith(\"    \"):\n"
+find = "        elif not quoting and not _INDENTED_CODE.search(paragraph):\n"
+replace = "        elif not _INDENTED_CODE.search(paragraph):\n"
 tests = [
     "tests/test_relative_dates.py::test_a_quotation_goes_on_into_the_next_paragraph[straight]",
     "tests/test_relative_dates.py::test_a_quotation_goes_on_into_the_next_paragraph[curly]",

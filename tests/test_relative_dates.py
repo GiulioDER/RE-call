@@ -283,10 +283,163 @@ def test_a_block_of_code_or_quoted_html_is_left_alone(text: str) -> None:
     assert _found(text) == []
 
 
-def test_indented_code_is_left_alone() -> None:
-    """`red_proofs.toml#relative-dates-indented-code`."""
-    assert _found("An example:\n\n    run yesterday\n") == []
-    assert _found("An example:\n\n \trun yesterday\n") == []
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("An example:\n\n    run yesterday\n", id="spaces"),
+        pytest.param("An example:\n\n \trun yesterday\n", id="tab"),
+        pytest.param("An example:\n\n\n    run yesterday\n", id="two-blank-lines"),
+        pytest.param("An example:\n\n\n\n    run yesterday\n", id="three-blank-lines"),
+        pytest.param("An example:\n\n\n\n\n    run yesterday\n", id="four-blank-lines"),
+        pytest.param("An example:\r\n\r\n\r\n    run yesterday\r\n", id="two-blank-lines-crlf"),
+        pytest.param("An example:\n  \n \n    run yesterday\n", id="blank-lines-with-spaces"),
+        pytest.param("An example:\n\t\n    run yesterday\n", id="blank-line-with-a-tab"),
+        pytest.param("    run yesterday\n", id="first-line"),
+        pytest.param("\n    run yesterday\n", id="after-an-empty-first-line"),
+        pytest.param(" \r\n    run yesterday\r\n", id="after-a-blank-first-line-crlf"),
+    ],
+)
+def test_indented_code_is_left_alone(text: str) -> None:
+    """`red_proofs.toml#relative-dates-indented-code`, `red_proofs.toml#relative-dates-code-under-heading`."""
+    assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("# Job", id="heading"),
+        pytest.param("   ###### Job", id="deepest-heading"),
+        pytest.param("#\tJob", id="heading-tab"),
+        pytest.param("##", id="empty-heading"),
+        pytest.param("Job\n===", id="underline"),
+        pytest.param("Job\n   = ", id="shortest-underline"),
+        pytest.param("Job\n--\t", id="dash-underline"),
+        pytest.param("Job\n-", id="one-dash-underline"),
+        pytest.param("***", id="break"),
+        pytest.param("   ___ ", id="break-underscores"),
+        pytest.param("- - -", id="break-spaces"),
+        pytest.param("We met.\n*\t *\t*  *", id="break-after-prose"),
+        pytest.param("[job]: /url", id="link-definition"),
+        pytest.param("[1\\]]: /url (We met)", id="link-definition-title"),
+        pytest.param("<!-- note -->", id="html-comment"),
+        pytest.param("<!--\nnote -->", id="end-of-a-comment"),
+        pytest.param("| Job | Crane |\n| --- | --- |\n| Bo | red |", id="table"),
+        pytest.param("Crew:\nJob | Crane\n--- | ---\nBo | red\nAnn", id="table-row-without-a-pipe"),
+    ],
+)
+def test_indented_code_right_under_a_line_that_is_no_prose_is_left_alone(line: str) -> None:
+    """`red_proofs.toml#relative-dates-code-under-heading`, `red_proofs.toml#relative-dates-code-after-pipe`."""
+    for code in ("    run", "\trun", "   \trun", "        run", "\t\t./run"):
+        text = f"{line}\n{code} yesterday\n"
+        assert _found(text) == []
+        assert _found(text.replace("\n", "\r\n")) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("- ## Job\n      run yesterday\n", id="heading"),
+        pytest.param("10. Deploy\n    ## Job\n        run yesterday\n", id="heading-under-an-item"),
+        pytest.param("- ***\n      run yesterday\n", id="break"),
+        pytest.param("- Job\n  ===\n      run yesterday\n", id="underline"),
+        pytest.param("- 1.\n         run yesterday\n", id="empty-items"),
+        pytest.param("- [job]: /url\n      run yesterday\n", id="link-definition"),
+        pytest.param("- <!-- note -->\n      run yesterday\n", id="html"),
+    ],
+)
+def test_indented_code_in_a_list_is_left_alone(text: str) -> None:
+    """`red_proofs.toml#relative-dates-code-under-heading`."""
+    assert _found(text) == []
+    assert _found(text.replace("\n", "\r\n")) == []
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        pytest.param("-     ", id="dash"),
+        pytest.param("+     ", id="plus"),
+        pytest.param("*      ", id="star"),
+        pytest.param("1.     ", id="number"),
+        pytest.param("123456789)     ", id="long-number"),
+        pytest.param("-\t\t", id="tabs"),
+        pytest.param("-\t  ", id="tab-and-spaces"),
+        pytest.param("1.  \t", id="spaces-and-tab"),
+        pytest.param("We ate:\n  -     ", id="indented-marker"),
+        pytest.param("- We ate\n\t-     ", id="marker-after-a-tab"),
+        pytest.param("- - 1.     ", id="marker-in-an-item"),
+    ],
+)
+def test_code_on_the_line_of_a_list_marker_is_left_alone(marker: str) -> None:
+    """`red_proofs.toml#relative-dates-code-after-marker`."""
+    assert _found(f"{marker}run yesterday\n") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("We won\n    # Job\n    We met yesterday.", id="indented-hash"),
+        pytest.param("We won\n    ===\n    We met yesterday.", id="indented-underline"),
+        pytest.param("We won\n= =\n    We met yesterday.", id="broken-underline"),
+        pytest.param("We won\n=-\n    We met yesterday.", id="mixed-underline"),
+        pytest.param("We won\n**\n    We met yesterday.", id="two-stars"),
+        pytest.param("We won\n*_*\n    We met yesterday.", id="mixed-break"),
+        pytest.param("We won\n42\n    We met yesterday.", id="digits"),
+        pytest.param("We won -> we ate\n    and met yesterday.", id="arrow"),
+        pytest.param("<3 We won\n    and met yesterday.", id="less-than"),
+        pytest.param("Bo | red\n- We won and\n    met yesterday.", id="item-under-a-table-row"),
+        pytest.param("We won |\n    and met yesterday.", id="pipe-at-the-end"),
+        pytest.param("- \tWe met yesterday.", id="blank-and-tab-after-a-marker"),
+    ],
+)
+def test_an_indented_line_under_a_line_that_could_end_a_paragraph_is_left_alone(text: str) -> None:
+    """Prose in Markdown: under a line without letters or with a heading mark, among others, an indented
+    line is left alone. `red_proofs.toml#relative-dates-code-under-heading`,
+    `red_proofs.toml#relative-dates-code-after-marker`, `red_proofs.toml#relative-dates-code-after-pipe`."""
+    assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("We met\n    yesterday.", id="under-prose"),
+        pytest.param("We met\n\tyesterday.", id="under-prose-tab"),
+        pytest.param("# Job\nWe met\n    yesterday.", id="under-prose-under-a-heading"),
+        pytest.param("# Job\n   We met yesterday.", id="three-spaces-under-a-heading"),
+        pytest.param("We ate.\n\n\n   We met yesterday.", id="three-spaces-after-blank-lines"),
+        pytest.param("\n\nWe met yesterday.", id="after-empty-first-lines"),
+        pytest.param("#job\n    We met yesterday.", id="hashtag"),
+        pytest.param("####### Job\n    We met yesterday.", id="seven-hashes"),
+        pytest.param("#5\n    We met yesterday.", id="hash-number"),
+        pytest.param("We won\n#5 was ours\n    We met yesterday.", id="hash-number-and-words"),
+        pytest.param("We won\n** we ate\n    We met yesterday.", id="stars-before-words"),
+        pytest.param("We won ***\n    We met yesterday.", id="break-after-words"),
+        pytest.param("We use C # here\n    We met yesterday.", id="hash-after-words"),
+        pytest.param("We won [1]: gold\n    We met yesterday.", id="reference-after-words"),
+        pytest.param("- We ate\n\tand met yesterday.", id="item"),
+        pytest.param("10. We ate and\n    met yesterday.", id="numbered-item"),
+        pytest.param("- We won\n  - We ate and\n    met yesterday.", id="item-in-an-item"),
+        pytest.param("- **Ann**:\n    We met yesterday.", id="bold-item"),
+        pytest.param("- [ ] We ate and\n      met yesterday.", id="task"),
+        pytest.param("- [ ] We ate: ham\n      and met yesterday.", id="task-with-a-colon"),
+        pytest.param("- [ ]\n      We met yesterday.", id="empty-task"),
+        pytest.param("-    We met yesterday.", id="four-spaces-after-a-marker"),
+        pytest.param("-\tWe met yesterday.", id="tab-after-a-marker"),
+        pytest.param("-     \n  We met yesterday.", id="spaces-after-an-empty-marker"),
+        pytest.param("1234567890.     We met yesterday.", id="number-too-long-for-a-marker"),
+        pytest.param("We ate -     We met yesterday.", id="marker-after-words"),
+        pytest.param("We won\n    and met yesterday.\nWe ate -> we left.", id="arrow-below"),
+        pytest.param("We won\n    and met yesterday.\nBo | red", id="pipe-below"),
+        pytest.param("We won\n    and met yesterday | Bo", id="pipe-after-the-phrase"),
+        pytest.param("Bo |     and we met yesterday.", id="wide-gap-after-a-pipe"),
+        pytest.param("Bo | red\n\nWe won\n    and met yesterday.", id="pipe-in-an-earlier-paragraph"),
+        pytest.param("    run it\n\nWe met yesterday.", id="after-indented-code"),
+        pytest.param("We met yesterday.\n# Job\n    ", id="spaces-at-the-end"),
+    ],
+)
+def test_an_indented_line_that_goes_on_with_a_paragraph_is_dated(text: str) -> None:
+    """`red_proofs.toml#relative-dates-indented-prose`."""
+    for form in (text, text.replace("\n", "\r\n")):
+        assert [form[item.start:item.end] for item in find_relative_dates(form, SAID)] == ["yesterday"]
 
 
 def test_text_after_a_quotation_and_a_code_block_is_dated() -> None:

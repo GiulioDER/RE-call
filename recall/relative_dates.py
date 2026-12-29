@@ -77,6 +77,17 @@ _BLOCK = re.compile(
     re.DOTALL | re.IGNORECASE | re.MULTILINE,
 )
 _BLANK_LINE = re.compile(r"\n[ \t\r]*\n")
+#: A line indented by four columns counts as code at the start of a paragraph, after a `|` in its
+#: paragraph, and under a line that may not be prose: one without a letter, `#` or `[`, one with a
+#: heading's `#` or a link definition's `[...]:` before its first letter, or one with `<` or `>`. So does
+#: text after a list marker and five spaces, or a tab and another blank. This leaves out some prose on
+#: purpose, and does not see a link definition that is split over lines.
+_INDENTED_CODE = re.compile(
+    r"(?:(?:\A(?:[^|]*\|[\s\S]*?\n)?"
+    r"|^(?=(?:[^\w\n#\[]|[\d_])*(?:\n|#{1,6}\s|\[[^\n]*\]:)|[^\n]*[<>])[^\n]*\n)(?: {4}| {0,3}\t)"
+    r"|^(?:[ \t]*(?:[-*+]|\d{1,9}[.)]))+(?: {5}| +\t|\t[ \t]))[^\S\n]*\S",
+    re.MULTILINE,
+)
 #: A sign that a paragraph quotes or holds code. An apostrophe counts only outside a word, where it
 #: cannot be told from a quotation mark.
 _QUOTES = re.compile(
@@ -287,7 +298,7 @@ def _plain_sentences(text: str) -> Iterator[tuple[int, int]]:
             quoting ^= bool(paragraph.count('"') % 2)
             if "\u201c" in paragraph or "\u201d" in paragraph:
                 quoting = paragraph.rfind("\u201c") > paragraph.rfind("\u201d")
-        elif not quoting and not paragraph.expandtabs(4).startswith("    "):
+        elif not quoting and not _INDENTED_CODE.search(paragraph):
             for match in _SENTENCE_END.finditer(text, start, end):
                 yield start, match.start()
                 start = match.end()
