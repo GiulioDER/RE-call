@@ -95,6 +95,7 @@ def test_omitted_record_append_failure_preserves_previous_active_generation(
     """A refused ghost append must roll back publication and preserve the prior active state.
 
     red_proofs.toml#promotion-publishes-though-its-removal-record-failed
+    red_proofs.toml#promotion-records-the-removal-after-publication
     """
     outgoing, incoming = _pair(manager)
     refused: list[str] = []
