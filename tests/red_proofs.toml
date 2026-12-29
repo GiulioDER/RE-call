@@ -3773,6 +3773,16 @@ tests = ["tests/test_ci_preflight.py::test_gate_summary_links_the_first_failed_s
 recorded = "2026-12-28"
 
 [[proof]]
+id = "contract-merge-gate-refuses-an-ungated-job"
+label = "the gate stays green when a job is dropped from its needs"
+target = "scripts/contract_merge_gate.py"
+symbol = "ungated_jobs"
+find = 'sorted(jobs - needs.keys() - ADVISORY_JOBS)'
+replace = 'sorted(jobs - jobs)'
+tests = ["tests/test_ci_preflight.py::test_gate_rejects_a_job_dropped_from_its_needs"]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "contract-new-abandoned-lock"
 label = "an abandoned lock directory blocks new scaffolds"
 target = "scripts/contract_new.py"

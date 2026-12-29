@@ -4,9 +4,12 @@ import html
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 FAILED_STATES = {"failure", "cancelled", "timed_out", "action_required", "startup_failure"}
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
+ADVISORY_JOBS = {"merge-gate", "mutation", "opencode-plugin", "red-proofs-plan"}
 
 
 def failed_results(needs: dict) -> dict[str, str]:
@@ -14,6 +17,14 @@ def failed_results(needs: dict) -> dict[str, str]:
         name: job.get("result", "missing") for name, job in sorted(needs.items())
         if job.get("result") != "success"
     }
+
+
+def ungated_jobs(workflow: str, needs: dict) -> dict[str, str]:
+    """Jobs of the workflow that this gate neither waits for nor lists as advisory."""
+    jobs = set(re.findall(r"^  ([\w-]+):", workflow.partition("\njobs:\n")[2], re.MULTILINE))
+    if not jobs >= needs.keys():
+        raise SystemExit("::error::The merge gate cannot read the job list of ci.yml.")
+    return {name: "missing from needs" for name in sorted(jobs - needs.keys() - ADVISORY_JOBS)}
 
 
 def attempt_jobs() -> list[dict]:
@@ -56,7 +67,7 @@ def main() -> int:
     if not needs:
         print("::error::No required job results were supplied to the merge gate.")
         return 1
-    failures = failed_results(needs)
+    failures = failed_results(needs) | ungated_jobs(WORKFLOW.read_text(encoding="utf-8"), needs)
     jobs = []
     if failures:
         try:

@@ -1,7 +1,10 @@
 """Regression tests for the diff-based preflight and required Actions verdict."""
 
 import json
+from pathlib import Path
 import subprocess
+
+import yaml
 
 from tests.test_contract_commands import _module
 
@@ -47,6 +50,9 @@ def test_preflight_fails_when_a_selected_contract_skips(tmp_path, capsys):
 def test_gate_rejects_non_green_required_jobs_if_details_are_unavailable(tmp_path, monkeypatch):
     """red_proofs.toml#contract-merge-gate-fails-without-step-details"""
     summary = tmp_path / "summary.md"
+    workflow = tmp_path / "ci.yml"
+    workflow.write_text("\njobs:\n  targeted-preflight:\n  test:\n  docs:\n  typecheck:\n", encoding="utf-8")
+    monkeypatch.setattr(gate, "WORKFLOW", workflow)
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/project")
@@ -70,9 +76,36 @@ def test_gate_rejects_non_green_required_jobs_if_details_are_unavailable(tmp_pat
     assert "`typecheck`" not in text
     assert "https://github.com/owner/project/actions/runs/24" in text
 
+    workflow.write_text("\njobs:\n  typecheck:\n", encoding="utf-8")
     monkeypatch.setenv("REQUIRED_JOBS", '{"typecheck":{"result":"success"}}')
     assert gate.main() == 0
     assert "All required jobs passed." in summary.read_text(encoding="utf-8")
+
+
+def test_gate_rejects_a_job_dropped_from_its_needs(tmp_path, monkeypatch):
+    """red_proofs.toml#contract-merge-gate-refuses-an-ungated-job"""
+    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
+    job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["merge-gate"]
+    green = {name: {"result": "success"} for name in job["needs"]}
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
+    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/project")
+    monkeypatch.setenv("GITHUB_RUN_ID", "24")
+    monkeypatch.setattr(gate, "attempt_jobs", list)
+
+    monkeypatch.setenv("REQUIRED_JOBS", json.dumps(green))
+    assert gate.main() == 0
+    del green["test"]
+    monkeypatch.setenv("REQUIRED_JOBS", json.dumps(green))
+    assert gate.main() == 1
+    assert "`test` (missing from needs)" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+
+
+def test_gate_step_ignores_modules_beside_the_script():
+    """A `scripts/json.py` would otherwise replace the standard module the verdict is read with."""
+    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["merge-gate"]["steps"]
+    assert steps[-1]["run"].split() == ["python3", "-I", "scripts/contract_merge_gate.py"]
 
 
 def test_gate_summary_links_the_first_failed_step():

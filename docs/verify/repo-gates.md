@@ -15,6 +15,9 @@ The selected contracts run without a database and any skipped contract is report
 
 GitHub Actions runs the targeted preflight alongside the complete suite and mypy. A new revision
 of a PR supersedes that PR's older CI run. Manual runs and pushes to master get separate groups.
+The merge gate also fails when a job of `ci.yml` is neither in its `needs` nor in `ADVISORY_JOBS` of
+`scripts/contract_merge_gate.py`, so a new job must be placed in one of them.
+
 Open the merge gate's Actions summary to see which required jobs failed and links to the first
 failed steps when GitHub supplies those details.
 
