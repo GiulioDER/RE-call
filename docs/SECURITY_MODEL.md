@@ -28,116 +28,85 @@ generation and Lite backends. Its aggregate inventory cannot apply source author
 counting labels, so it must not disclose an unrestricted listing. An invalid or unreadable policy
 also refuses before inventory metadata is read.
 
-A forget or withdraw is decided on the names it was given AND on every name the rows it would
-remove are authorized by: a row's root-relative `file`, or its `source` without one. A withdrawal also
-counts the name in the memo's supersession record. One denied name refuses the whole call before
-anything is deleted.
+### Erasing under a source policy
 
-**A memo with no row**, named by its path or found by a withdrawal, is decided by the file names recorded
-for it. On a lite store and the legacy PostgreSQL table, an index or an erasure that removes its chunks
-records them, and so does an index that renames it. If the last of those records is an erasure's and holds
-names, they decide alone: a caller they allow can repeat that erasure by the path, or withdraw the memo,
-whoever erased it. Otherwise every name in every record must be allowed. The supersession record, which
-every store keeps of an erased or pruned memo whose `supersedes:` was in effect, can still deny, but never
-allows a path by itself.
+- **By full source path:** a rule that denies the path refuses the request. Otherwise every file name that decides
+  the memo must be allowed.
+- **By file name:** the name given and every name that decides the memo must be allowed. A rule that denies only the
+  path does not stop it.
+- **All or nothing:** one denied name refuses the whole call before anything is deleted, in the preview without
+  `--yes` too.
+- **What to write in the policy:** write rules on root-relative file names, and deny a memo's names as well as its
+  path. Allow the `erasure` purpose only to callers who may erase every memo when you use a generation store, or when
+  RE-call 0.19.2 or older has renamed or erased memos in this one.
 
-On those two stores, a file name no stored memo has stands for a memo with no row when those records hold it
-for that memo alone and no fact or saved evidence cites another memo by it: its facts are erased, and the
-names that decide it must be allowed as well as the one given. When the records hold the name for a memo
-stored under another name, for several memos or for none, the name is answered as not found. It is refused
-instead, as described below, when one of those memos still waits for a person (it was pruned while its
-`supersedes:` waited, and has not been erased or indexed again since) or, in a withdrawal, has no row and left a
-supersession record. A name that only a fact's evidence holds erases nothing, except for some memos no longer
-indexed, mainly those an older release removed.
+Which memo a file name stands for does not depend on the policy:
+[PROVENANCE_CONTROLLER.md](PROVENANCE_CONTROLLER.md#which-memo-a-file-name-stands-for) has the table.
 
-**What an earlier erasure left** is reached by a file name only when at least one memo is recorded under that
-name and every one of them passes this check. It holds for a withdrawal that takes back the facts of a memo
-already forgotten, whether the call gives the name or the path of a memo erased under it, and for completing,
-by a name another memo had too, an erasure whose fact step failed. A memo passes when the caller may erase it
-by its full path. A forgotten memo with no row also passes when no rule denies its path and the policy allows
-every name its erasures were recorded under (there must be at least one) and every file name that decides it,
-as above. There must be one such file name, except on a generation store, which records none. An erasure by
-full path of a memo still indexed is recorded under the path too, which a rule written on root-relative names
-does not allow. One of a memo already pruned is recorded under the names its facts and saved evidence cite,
-except on a generation store. When the call gives the path of a pruned memo whose `supersedes:` waits for a
-person, or withdraws by path a memo with no row whose `supersedes:` was in effect at an earlier erasure or
-prune, the erasure is recorded under the path too. When it gives only a file name of such a memo, it adds no
-name of its own, so the erasure may be recorded under no name.
+**The names that decide a memo**
 
-So under a policy a withdrawal by a file name takes back none of those facts when:
+| The memo | Names that must be allowed |
+|---|---|
+| is indexed | the file name on each of its rows, or its source where a row has none |
+| is indexed, and named by a path no rule matches | also the names recorded for it, as if it were gone |
+| is gone, and an erasure recorded its names last | the names of that erasure, whoever ran it |
+| is gone, otherwise | every file name in every record that a removal or a rename left of it |
+| is gone, is withdrawn, or is named by a path no rule matches | also the name in its supersession record, which can deny but never allow |
 
-- the policy denies the caller a memo recorded under the name;
-- no record holds the name;
-- a memo recorded under the name was never erased, or is indexed again, and the caller may not erase it by its
-  full path, for example because it was indexed under no policy or, if it is still indexed, only under an
-  earlier one;
-- the records of a memo erased under the name kept no file name, as after a forget by 0.19.2 or older;
-- a memo recorded under the name was erased, one of its erasures was recorded under its full path or all of
-  them under no name, as above, and the memo had only been indexed under no policy, or is on a generation store.
+**What each request needs**
 
-In the last three cases a rule that allows the memo's path lets it pass, unless the policy denies a name
-recorded for it. A memo still indexed may first need an index under the new policy. In all five an operator
-who withdraws without the policy by the file name the facts cited can still do it, or by the full source path
-when the message asks for it; a call by the name also withdraws a memo stored under the name. Either way, a name
-refused as ambiguous takes back nothing.
+| The request gives | It is accepted when |
+|---|---|
+| a path a rule allows | every name that decides the memo is allowed; an indexed memo may first need an index under the current policy |
+| a path no rule matches | the same, and an index under a policy vouches for those names (below) |
+| the path of a gone memo on a generation store | a rule allows the path, or the names a legacy table recorded for it pass as in the row above; and no name in its supersession record is denied |
+| the present file name of an indexed memo | every name that decides it is allowed; it may first need an index under the current policy |
+| a file name of a memo that is gone | the name stands for that memo alone, and every name that decides it is allowed |
+| a file name, to reach what an earlier erasure left, or a path, to take back facts already forgotten | at least one memo is recorded under the file name, and the caller may erase every one of them (below) |
+
+*A path no rule matches.* If the memo has rows, an index under the current policy must have written one. If it has none, at
+least one record must exist. Each record
+that counts, for an indexed memo too, must hold names and date from when an index under a policy had written a row; a
+record written by 0.19.2 does not say so. A memo that fails this is refused as if it had never been held.
+
+*What an earlier erasure left* is the facts of a memo already forgotten, which a withdrawal can take back, and the
+facts of an erasure that did not finish, when another memo had the name too. The caller may erase each memo recorded
+under the name if its path is accepted. A forgotten memo with no row also passes when no rule denies its path and the
+policy allows every name its erasures were recorded under and every name that decides it. At least one name of each
+kind must be recorded; on a generation store, which records no file names, the first kind is enough.
+
+So a withdrawal by an allowed file name or path can take back none of a forgotten memo's facts:
+
+| Because | What helps |
+|---|---|
+| the fact cites another file name the memo had | withdraw by that name |
+| the policy denies the caller a memo recorded under the name | an operator (below) |
+| no record holds the name | an operator (below) |
+| a memo recorded under the name was never erased, or is indexed again, and its path is not accepted | a rule that allows its path, then an index under the new policy if it is indexed |
+| the erasure kept no file name, as one by 0.19.2 or older | a rule that allows its path |
+| the memo was erased by its full path while indexed, or under no name, and was indexed only under no policy or is on a generation store | a rule that allows its path |
+
+An operator without the policy can withdraw by the memo's full path or, if that takes nothing back, by the file name
+the fact cites. Either can also take back the facts of other forgotten memos that cite that name; the name also
+withdraws a stored memo that has it.
+
+**What a refusal shows.** It shows a denied name only if the caller typed it, or typed the memo's path or another of
+its present names. The refusal of a shared name lists the full paths only to a caller who may erase each by its path.
+Any other refusal gives only what the caller typed. Two things still show: that an allowed name cannot be used alone,
+and that a memo is or was stored at a path a rule allows.
 
 **Known limits**, on a lite store and the legacy table:
 
-- For a memo that RE-call 0.19.2 or older gave another file name, this check is not complete. In some states a
-  caller the policy denies can still withdraw the facts of such a memo after it was forgotten.
-- When 0.19.2 or older began to erase such a memo and did not finish, a caller the policy denies can in some
-  states finish that erasure, or turn a forget into a withdrawal. The caller who began it can find that
-  repeating it under the policy reports nothing found and leaves the facts.
-- A file name can stand for a memo that still waits for a person, as above, or in a withdrawal for one no
-  longer indexed whose `supersedes:` was in effect, and erase its facts, though another memo had the name too
-  and a fact or saved evidence cites that one by it, when 0.19.2 or older renamed or removed the other memo and
-  did not record the name. Give the full source path.
-
-An operator closes the second limit for a memo by finishing its erasure without the policy, by its full source
-path. The first limit then applies to that memo. To be safe from these two, allow the `erasure` purpose
-only to callers who may erase every memo.
-
-A generation store decides facts by memo name instead. Once no stored memo has a file name, erasing by it erases
-the facts of every memo that had it, and a full source path does not separate them. A source policy does not
-separate them there either, so allow the `erasure` purpose only to callers who may erase all of them.
-
-Rules are usually written on root-relative names, which match no absolute path or URI. A path no rule
-matches is decided by the names on the memo's rows, in its supersession record and in the records above
-that decide a memo with no row: after an erasure that kept names, only that erasure's. All must be
-allowed. If it has rows, an index under the current policy must have written one of them; each record that
-counts must hold names, and date from when a source policy's index, current or earlier, had written one,
-which a record written by RE-call 0.19.2 does not say. Otherwise, or with neither rows nor such a record,
-the path is refused in the words for one never held.
-
-A generation store records no file names. There such a path is refused once the memo has no row, unless a
-legacy table left a record of it. Repeat an unfinished erasure by the memo's file name, but only if no
-other memo has or had that name: the repeat could erase that memo or its facts.
-
-When the call gives the path, a rule that matches and denies it decides alone. A request by file name is
-decided by the memo's names, so deny those too. A rule that allows the path does not lift a denial on a name:
-the names on the memo's rows or, once it has none, in the records that decide it must be allowed too, whether
-or not a policy's index gave them.
-
-A refusal prints a denied name only when the caller typed it, or typed the path or another name that a stored
-memo has now and a row of that memo holds the denied one. A refusal over any other denied name gives the name
-the caller typed, "not authorized for erasure by that name; a full source path is decided separately", or the
-path alone when a path was typed. If nothing else refuses it, a name shared by several stored memos, or in a
-withdrawal by a memo no longer indexed that has a supersession record and any other memo, is refused in the
-same words, unless the caller may erase each by its path and so may be shown the paths. So is a name no stored
-memo has, in a forget too, when a memo that still waits for a person, as above, shares it with
-another memo no longer indexed, or with one still indexed under another name. A file name a stored memo has
-now may instead be refused with a request to index it again under the current policy. `recall forget` and
-`recall withdraw` refuse alike with and without `--yes`. Two things remain visible. The refusal of an allowed
-file name, where an unknown name is not found, tells that it cannot be used alone. The refusal of a path a
-rule allows, where a path never held is not found, tells that a memo is or was stored there, which may have a
-denied name.
-
-One limit follows. On a lite store or the legacy table, a memo that lost chunks, its name or its rows
-while no row of it came from a policy's index is refused by a path no rule matches, even once indexed
-again under a policy. An erasure lifts this only if the memo was indexed under a policy when it was
-erased, and only until the memo next loses chunks, its name or its rows. Name it by its file name, once it
-is indexed again under the policy if it is still indexed, or, when another memo has or had that name, add
-a rule that allows its path and, if it is still indexed, index it again under the new policy.
+- For memos that RE-call 0.19.2 or older renamed, or whose erasure it left unfinished, this check is not complete: a
+  caller the policy denies can in some states withdraw or erase their facts. Limit the `erasure` purpose as the
+  summary above says.
+- A caller who repeats their own erasure that 0.19.2 or older left unfinished can be told that nothing was found. An
+  operator finishes it without the policy, by the memo's full path.
+- A memo that lost chunks, its name or its rows while it was indexed under no policy is refused by a path no rule
+  matches, even once indexed again under one; an erasure of the memo while it is indexed under a policy lifts
+  this until it next loses chunks, its name or its rows. Use
+  its file name if no other memo has or had it, after an index under the policy if it is indexed. Otherwise add a rule
+  that allows its path.
 
 ## The corpus is the asset
 

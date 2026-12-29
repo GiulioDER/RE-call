@@ -1,12 +1,7 @@
-* Under a source policy written on root-relative names, `recall forget`, `recall withdraw` and their MCP
-  tools now accept a memo's absolute path when the policy allows every name that decides that memo: the names it
-  was erased under when an erasure recorded them last, otherwise every name recorded for it. The
-  path was refused before, although it is the only way to name a memo whose file name another memo also
-  had. A rule that denies the path still denies it, and a memo with no recorded name is still refused,
-  as is one whose removal, erasure or renaming was recorded while it was indexed under no policy, or whose
-  removal was recorded by 0.19.2. Name that one by its file name, once it is indexed again under the policy if
-  it is still indexed, or, when another memo has or had that name, add a rule that allows its path. A generation store records no file names, so there the path is refused once
-  the memo is erased: repeat an unfinished erasure by its file name, if no other memo has or had that name.
-* A rule that allows a memo's absolute path no longer lets a caller erase the facts of a memo no longer
-  indexed when the policy denies a name that decides it. The call was already refused while the memo was
-  indexed.
+* Under a source policy written on relative names, a memo's full path is now accepted when the policy allows the file
+  names recorded for it and an index under a policy recorded them. A rule that allows the path no longer overrides a
+  denied name of a memo that is gone.
+* Under a source policy, a file name now reaches a memo that is gone only if the policy allows every name that decides
+  it and, when the memo was already forgotten, the caller may erase every memo recorded under the name. This can refuse
+  callers who could withdraw their own memo before, for example one forgotten by 0.19.2: see
+  [SECURITY_MODEL.md](docs/SECURITY_MODEL.md#erasing-under-a-source-policy).
