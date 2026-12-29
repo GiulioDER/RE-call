@@ -123,7 +123,10 @@ def _state_lock(path: Path, deadline: float | None = None) -> Iterator[None]:
     while time.monotonic() < wait_deadline:
         try:
             fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
+        except (FileExistsError, PermissionError) as exc:
+            # Windows refuses the name while the last holder's file is still being deleted.
+            if isinstance(exc, PermissionError) and sys.platform != "win32":
+                raise
             try:
                 if time.time() - lock.stat().st_mtime > LOCK_STALE_SECONDS:
                     lock.unlink()
@@ -170,12 +173,35 @@ def _atomic_write(path: Path, document: Mapping[str, Any]) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def _read(path: Path) -> RelayState | None:
+def _read_claim(path: Path) -> RelayState | None:
+    """The state at `path`, or None when no file holds a usable one.
+
+    Raises:
+        RelayUnavailable: a file is there and cannot be read, so a helper may own it.
+    """
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (FileNotFoundError, json.JSONDecodeError):
         return None
+    except OSError as exc:
+        raise RelayUnavailable("relay state cannot be read") from exc
     return cast(RelayState, document) if isinstance(document, dict) else None
+
+
+def _read(path: Path) -> RelayState | None:
+    try:
+        return _read_claim(path)
+    except RelayUnavailable:
+        return None
+
+
+def _poll_state(path: Path, deadline: float) -> RelayState | None:
+    """Read the state under its lock: on Windows an open reader makes a replacement fail."""
+    try:
+        with _state_lock(path, deadline):
+            return _read(path)
+    except RelayUnavailable:
+        return None
 
 
 def _fingerprint(config: dict[str, Any], options: dict[str, Any]) -> str:
@@ -443,7 +469,7 @@ def _spawn(
     if deadline is not None:
         start_deadline = min(start_deadline, deadline)
     while time.monotonic() < start_deadline:
-        state = _read(path)
+        state = _poll_state(path, start_deadline)
         if state and (state.get("token") != token or state.get("fingerprint") != fingerprint):
             # Another startup owns this path now. Do not contact or retire its endpoint.
             raise RelayUnavailable("relay startup claim changed")
@@ -482,7 +508,7 @@ def _ensure(
     fingerprint = _fingerprint(config, options)
     start = False
     with _state_lock(path, deadline):
-        state = _read(path)
+        state = _read_claim(path)
         if (
             state
             and state.get("fingerprint") == fingerprint
@@ -513,7 +539,7 @@ def _ensure(
     # detached child, and retry the state claim only after that owner has disappeared.
     wait_deadline = deadline if deadline is not None else time.monotonic() + START_TIMEOUT_SECONDS
     while time.monotonic() < wait_deadline:
-        state = _read(path)
+        state = _poll_state(path, wait_deadline)
         if state and state.get("token") == token and int(state.get("port", 0) or 0) > 0:
             return path, state
         if not state or state.get("token") != token:

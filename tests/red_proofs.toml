@@ -24677,6 +24677,26 @@ tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_client_b
 recorded = "2026-12-10"
 
 [[proof]]
+id = "relay-lock-being-deleted-escapes"
+label = "a lock file that Windows is still deleting raises instead of counting as held"
+target = "recall_hooks/relay.py"
+symbol = "_state_lock"
+find = 'except (FileExistsError, PermissionError) as exc:'
+replace = 'except FileExistsError as exc:'
+tests = ["tests/test_write_time_relay.py::test_a_lock_being_deleted_on_windows_is_a_held_lock"]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relay-lock-refusal-waits-on-posix"
+label = "a state directory POSIX refuses to write is waited on as a held lock"
+target = "recall_hooks/relay.py"
+symbol = "_state_lock"
+find = 'if isinstance(exc, PermissionError) and sys.platform != "win32":'
+replace = 'if False:'
+tests = ["tests/test_write_time_relay.py::test_a_lock_refused_on_posix_is_an_error_at_once"]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "relay-secret-compared-as-text"
 label = "the relay compares a peer's token or proof as text"
 target = "recall_hooks/relay.py"
@@ -24801,6 +24821,36 @@ find = "if authenticated and not stop_requested:"
 replace = "if not stop_requested:"
 tests = ["tests/test_write_time_relay_serve_characterisation.py::test_an_unauthenticated_request_is_refused_and_not_recorded"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-starter-polls-without-the-lock"
+label = "the hook that starts the helper reads the state without its lock"
+target = "recall_hooks/relay.py"
+symbol = "_spawn"
+find = "state = _poll_state(path, start_deadline)"
+replace = "state = _read(path)"
+tests = ["tests/test_write_time_relay.py::test_a_hook_starting_the_helper_reads_the_state_under_its_lock"]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relay-unreadable-state-read-as-absent"
+label = "a relay state that cannot be read counts as no state, and a second helper starts"
+target = "recall_hooks/relay.py"
+symbol = "_ensure"
+find = "state = _read_claim(path)"
+replace = "state = _read(path)"
+tests = ["tests/test_write_time_relay.py::test_an_unreadable_state_never_starts_a_second_helper"]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relay-waiter-polls-without-the-lock"
+label = "a hook waiting for another to start the helper reads the state without its lock"
+target = "recall_hooks/relay.py"
+symbol = "_ensure"
+find = "state = _poll_state(path, wait_deadline)"
+replace = "state = _read(path)"
+tests = ["tests/test_write_time_relay.py::test_a_hook_waiting_for_startup_reads_the_state_under_its_lock"]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "release-breaking-fragment-ignored"
