@@ -17,9 +17,11 @@ not branch on which produced the set.
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -671,6 +673,22 @@ def test_a_rate_limit_does_not_tell_the_user_to_check_their_key() -> None:
     assert fake.formats == ["json_schema"], "still fails fast, not three times"
 
 
+def test_a_redirect_requires_the_final_base_url_without_retrying() -> None:
+    """Cites red_proofs.toml#wizard-client-retries-a-redirect."""
+
+    class APIStatusError(Exception):
+        status_code = 307
+
+    raw_detail = "synthetic SDK exception detail"
+    client, fake = _client_with(lambda kw: APIStatusError(raw_detail))
+    with pytest.raises(QuerySetError) as exc:
+        client.complete_json(system="s", user="u", schema=_SCHEMA_STUB)
+
+    assert fake.formats == ["json_schema"]
+    assert "Configure the final base URL" in str(exc.value)
+    assert raw_detail not in str(exc.value)
+
+
 def test_the_api_key_cannot_reach_the_final_error_message() -> None:
     """`{last!r}` put the raw exception repr into the message, undoing `_safe_reason`.
 
@@ -736,6 +754,13 @@ def test_every_fence_shape_a_model_emits_is_unwrapped(raw, expected) -> None:
     assert client.complete_json(system="s", user="u", schema=_SCHEMA_STUB) == expected
 
 
+class _RecordingHttpClient(dict):
+    close_count = 0
+
+    def close(self) -> None:
+        self.close_count += 1
+
+
 def test_the_constructor_configures_the_sdk_client(monkeypatch) -> None:
     """No test executed `__init__` at all, so a wrong kwarg would have shipped green."""
     seen: dict = {}
@@ -746,6 +771,7 @@ def test_the_constructor_configures_the_sdk_client(monkeypatch) -> None:
 
     fake_module = type(sys)("openai")
     fake_module.OpenAI = _FakeOpenAI
+    fake_module.DefaultHttpxClient = _RecordingHttpClient
     monkeypatch.setitem(sys.modules, "openai", fake_module)
 
     L.OpenAICompatClient(
@@ -755,6 +781,95 @@ def test_the_constructor_configures_the_sdk_client(monkeypatch) -> None:
     assert seen["max_retries"] == 0, "a retry re-sends thousands of tokens"
     assert seen["base_url"] == "http://localhost:11434/v1"
     assert seen["timeout"] == 9.0
+
+
+@pytest.fixture
+def built(monkeypatch) -> list[dict]:
+    """The options of every client built with a stand-in for the SDK."""
+    clients: list[dict] = []
+    sdk = SimpleNamespace(
+        OpenAI=lambda **options: clients.append(options), DefaultHttpxClient=_RecordingHttpClient
+    )
+    monkeypatch.setitem(sys.modules, "openai", sdk)
+    return clients
+
+
+@pytest.mark.parametrize(
+    ("base_url", "key"),
+    [
+        ("http://models.example/v1", "secret"),
+        ("http://192.168.1.20:8000/v1", "secret"),
+        ("http://models.example/v1", ""),
+    ],
+    ids=["another-machine", "local-network-with-a-key", "another-machine-without-a-key"],
+)
+def test_a_plain_http_server_that_would_receive_the_key_or_the_corpus_is_refused(
+    built, base_url, key
+) -> None:
+    """Cites red_proofs.toml#wizard-client-key-over-plain-http."""
+    with pytest.raises(ValueError, match="^base_url must use https"):
+        L.OpenAICompatClient(base_url=base_url, api_key=key, model="m")
+    assert built == []
+
+
+@pytest.mark.parametrize(
+    ("base_url", "key", "direct"),
+    [
+        ("http://localhost:8000/v1", "any", True),
+        ("http://192.168.1.20:8000/v1", "", True),
+        ("https://models.example/v1", "secret", False),
+    ],
+    ids=["this-machine", "local-network-without-a-key", "https"],
+)
+def test_only_a_plain_http_or_local_client_ignores_the_proxy(built, base_url, key, direct) -> None:
+    """Cites red_proofs.toml#wizard-client-plain-http-uses-the-proxy."""
+    L.OpenAICompatClient(base_url=base_url, api_key=key, model="m")
+    [client] = built
+    transport = client.get("http_client")
+    assert (transport is not None and transport["trust_env"] is False) is direct
+
+
+@pytest.mark.parametrize("fail_sdk", [False, True], ids=["disposed", "failed-sdk-construction"])
+def test_the_wizard_client_closes_its_direct_transport(built, monkeypatch, fail_sdk: bool) -> None:
+    """Cites red_proofs.toml#direct-openai-transport-unowned."""
+    options = {"base_url": "http://localhost:8000/v1", "api_key": "test-key", "model": "m"}
+    if fail_sdk:
+        def refuse_client(**options):
+            built.append(options)
+            raise RuntimeError("SDK construction failed")
+
+        monkeypatch.setattr(sys.modules["openai"], "OpenAI", refuse_client)
+        with pytest.raises(RuntimeError, match="SDK construction failed") as failure:
+            L.OpenAICompatClient(**options)
+        assert failure.value.__traceback__ is not None
+    else:
+        owner = L.OpenAICompatClient(**options)
+        assert built[0]["http_client"].close_count == 0
+        del owner
+        gc.collect()
+    [client] = built
+    assert client["http_client"].close_count == 1
+
+
+@pytest.mark.parametrize(
+    ("base_url", "key", "sent_key"),
+    [
+        ("http://models.example/v1", "secret", None),
+        ("http://192.168.1.20:8000/v1", "secret", None),
+        ("http://192.168.1.20:8000/v1", "", "unused-local-key"),
+        ("https://models.example/v1", "secret", "secret"),
+    ],
+    ids=["another-machine", "local-network-with-a-key", "local-network-without-a-key", "https"],
+)
+def test_credentials_are_checked_only_where_the_client_would_send_them(
+    monkeypatch, base_url, key, sent_key
+) -> None:
+    """Cites red_proofs.toml#wizard-credential-check-sends-the-key-over-plain-http."""
+    sent: list[str] = []
+    monkeypatch.setattr(L, "probe_reasoning_model", lambda **call: sent.append(call["api_key"]))
+    failure = L.validate_credentials(base_url=base_url, api_key=key, model="m")
+    assert sent == ([] if sent_key is None else [sent_key])
+    assert (failure or "").startswith("base_url must use https") is (sent_key is None)
 
 
 def test_a_missing_openai_extra_says_how_to_fix_it(monkeypatch) -> None:

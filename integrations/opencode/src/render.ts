@@ -1,8 +1,9 @@
 /** `integrations/hermes/re_call_hermes/render.py`, ported line for line (first from recall-hermes 86fdc528).
  *
- * Turn RE-call's compact `recall_search` answer into the block injected before a turn. Three outcomes,
+ * Turn RE-call's compact `recall_search` answer into the block injected before a turn. Four outcomes,
  * and the model must be able to tell them apart: citable hits (`evidence.citable`), retired hits
- * (superseded or expired, flagged so the model does not state them as current), and abstention.
+ * (superseded or expired, flagged so the model does not state them as current), upcoming hits
+ * (`upcoming.candidates`, whose period has not started), and abstention.
  *
  * The Python helpers below reproduce what the original gets from Python itself, where JavaScript differs:
  * truthiness (`[]` and `{}` are false), `str()` of scalars, `str.split()` and `str.strip()` whitespace, and
@@ -14,6 +15,8 @@
  *   JavaScript prints `10000000000000000` and `0.00001`;
  * - a number or a boolean as `hits` or as `evidence.citable`: Python raises TypeError iterating it, here it
  *   counts as no hits (abstention) or no citable ids;
+ * - a nonzero number or `true` as `upcoming.candidates`: Python raises TypeError iterating it, here it
+ *   counts as no upcoming ids;
  * - `str()` of an integer JavaScript cannot hold exactly (beyond 2^53, rounded when the answer is parsed),
  *   which can also make a numeric `chunk_id` match a citable id Python would not match;
  * - `str()` of an integer from 1e21 up, which JavaScript prints in exponent form (`1e+21`).
@@ -29,6 +32,9 @@ export const ABSTAIN_LINE =
 export const CITABLE_LEAD =
   "These memories passed RE-call's calibrated trust check for this message. " + "Name the memo id when you rely on one.";
 export const RETIRED_LEAD = "Retired memories (superseded or expired): do not state these as current.";
+export const UPCOMING_LEAD =
+  "Upcoming memories (their period has not started): use one only for a date inside its period, " +
+  "never for the present or another date.";
 
 /** The injected text and how many citable memories it holds. */
 export type Rendered = { text: string; citable: number };
@@ -103,6 +109,12 @@ function citableIds(answer: Record<string, unknown>): Set<string> | null {
   return new Set(pyIter(pyTruthy(evidence.citable) ? evidence.citable : []).map(pyStr));
 }
 
+function upcomingIds(answer: Record<string, unknown>): Set<string> {
+  const upcoming = answer.upcoming;
+  if (!isMapping(upcoming)) return new Set();
+  return new Set(pyIter(pyTruthy(upcoming.candidates) ? upcoming.candidates : []).map(pyStr));
+}
+
 const textOf = (h: Record<string, unknown>): unknown => ("text" in h ? h.text : "");
 
 /** The prefetch block for one compact `recall_search` answer. */
@@ -110,14 +122,18 @@ export function renderSearch(answer: unknown): Rendered {
   const a = isMapping(answer) ? answer : {};
   const hits = pyIter(pyTruthy(a.hits) ? a.hits : []).filter(isMapping);
   const ids = citableIds(a);
+  const listed = upcomingIds(a);
   const abstained = pyTruthy(a.abstained);
 
   const citable: Record<string, unknown>[] = [];
   const retired: Record<string, unknown>[] = [];
+  const upcoming: Record<string, unknown>[] = [];
   for (const hit of hits) {
     const verdict = pyTruthy(hit.verdict) ? pyStr(hit.verdict) : "";
     if (RETIRED_VERDICTS.has(verdict)) {
       retired.push(hit);
+    } else if (verdict === "not_yet_valid" && listed.has(pyStr(hit.chunk_id))) {
+      upcoming.push(hit);
     } else if (!abstained && verdict === "ok" && (ids === null || ids.has(pyStr(hit.chunk_id)))) {
       citable.push(hit);
     }
@@ -127,7 +143,7 @@ export function renderSearch(answer: unknown): Rendered {
   if (citable.length) {
     lines.push(CITABLE_LEAD);
     for (const h of citable) {
-      lines.push(`- [ok] memo ${pyStr(h.memo_id)}${validity(h)}: ${clip(textOf(h))}`);
+      lines.push(`- [ok] memo ${oneLine(pyStr(h.memo_id))}${validity(h)}: ${clip(textOf(h))}`);
       lines.push(...scopeLines(h));
     }
   } else {
@@ -136,8 +152,15 @@ export function renderSearch(answer: unknown): Rendered {
   if (retired.length) {
     lines.push(RETIRED_LEAD);
     for (const h of retired) {
-      const replaced = pyTruthy(h.superseded_by) ? `, replaced by ${pyStr(h.superseded_by)}` : "";
-      lines.push(`- [${pyStr(h.verdict)}${replaced}] memo ${pyStr(h.memo_id)}${validity(h)}: ${clip(textOf(h))}`);
+      const replaced = pyTruthy(h.superseded_by) ? `, replaced by ${oneLine(h.superseded_by)}` : "";
+      lines.push(`- [${pyStr(h.verdict)}${replaced}] memo ${oneLine(pyStr(h.memo_id))}${validity(h)}: ${clip(textOf(h))}`);
+      lines.push(...scopeLines(h));
+    }
+  }
+  if (upcoming.length) {
+    lines.push(UPCOMING_LEAD);
+    for (const h of upcoming) {
+      lines.push(`- [not_yet_valid] memo ${oneLine(pyStr(h.memo_id))}${validity(h)}: ${clip(textOf(h))}`);
       lines.push(...scopeLines(h));
     }
   }

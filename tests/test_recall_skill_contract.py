@@ -52,6 +52,28 @@ def test_default_read_path_is_focused_and_non_blocking() -> None:
     assert "references/tool-routing.md" in text
 
 
+def test_recall_skill_guides_upcoming_answers_after_present_abstention() -> None:
+    """Red proof, 2026-12-28 on 903862620: the present abstention exception assertion failed.
+
+    On 7f129932, the same assertion failed on the linked routing guide.
+    The guidance is Markdown read at runtime. It has no Python AST symbol for a ledger row.
+    """
+    for skill in (CLAUDE_SKILL, CODEX_SKILL):
+        skill_text, routing = (
+            " ".join((skill / name).read_text(encoding="utf-8").split())
+            for name in ("SKILL.md", "references/tool-routing.md")
+        )
+        for text in (skill_text, routing):
+            assert "even if the search abstains for the present" in text
+            assert (
+                "use a hit listed in `upcoming.candidates` only when that date "
+                "is inside the hit's own period" in text
+            )
+            assert "In a non-degraded search, for a question about a later date" in text
+            assert "Cite its `chunk_id` from `recall_search`" in text
+        assert "For present-state answers, use only evidence that the trust layer marks `ok`." in routing
+
+
 def test_reference_routes_every_mcp_tool_exactly_once() -> None:
     """Red proof receipt ``focused-skill-tool-map-01``.
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import tracemalloc
 from datetime import UTC, datetime, timedelta
 
+from recall.fact_projection import _SuccessorClaims
 from recall.provenance_controller import (
     CONTROLLER_SCHEMA_VERSION,
     DecisionCode,
@@ -72,6 +73,21 @@ def _measure_projection(events: list[FactEvent]) -> tuple[tuple[FactEvent, ...],
     finally:
         tracemalloc.stop()
     return current, peak
+
+
+def test_supersession_streams_roots_in_claim_order() -> None:
+    """red_proofs.toml#fact-supersession-materializes-ordering-roots"""
+    first, second = _fact("Oslo"), _fact("Milan")
+    roots = _SuccessorClaims.of([
+        _assertion("first", first, (), NOW),
+        _assertion("second", second, (), NOW),
+        _assertion(
+            "successor", _fact("Paris"), (fact_identity(second), fact_identity(first)), NOW
+        ),
+    ]).roots()
+
+    assert [root.event_id for root in roots] == ["second", "first"]
+    assert iter(roots) is roots, "ranked roots should feed the walk as a single-pass iterator"
 
 
 def test_unrelated_legacy_tie_keeps_ordered_replay_compact() -> None:

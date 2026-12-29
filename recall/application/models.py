@@ -161,6 +161,21 @@ class HistoricalSearchEvidence(BaseModel):
     requires_validity_check: Literal[True] = True
 
 
+class UpcomingSearchEvidence(BaseModel):
+    """Relevant memories whose stated period has not started, for a question about that period.
+
+    Only certified `not_yet_valid` hits at or above the threshold enter; docs/API.md says which of
+    them are left out. They support nothing about the present, nor about a date outside the hit's
+    `valid_from` and `valid_until`.
+    """
+
+    candidates: list[str] = Field(
+        description="Chunk identifiers eligible for a question about their own coming period, "
+        "in retrieval order. These do not override present-state evidence.citable.",
+    )
+    scope: Literal["upcoming_only"] = "upcoming_only"
+
+
 class SearchResult(BaseModel):
     query_support: QuerySupport = Field(
         default_factory=QuerySupport,
@@ -291,6 +306,12 @@ class SearchResult(BaseModel):
         default=None,
         description="Conditional historical candidates from this search. Null without certified "
         "relevant archived records or when RECALL_SEARCH_EVIDENCE=off. Never present-state evidence.",
+    )
+    upcoming: UpcomingSearchEvidence | None = Field(
+        default=None,
+        description="Memories from this search whose period has not started. Null when the server "
+        "runs with RECALL_UPCOMING_EVIDENCE=off or RECALL_SEARCH_EVIDENCE=off, when "
+        "`unknown_terms` is not empty, or when no certified relevant one qualifies (docs/API.md).",
     )
     explanation: dict[str, object] | None = None
     related_items: list[SearchHit] = Field(default_factory=list)
