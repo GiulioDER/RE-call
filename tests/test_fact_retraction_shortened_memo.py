@@ -359,7 +359,8 @@ def _forget_its_names(store: LiteStore, memo: Path) -> None:
     """Leave the records of `memo` as a release before 0.19.2 wrote them, with no name."""
     with store._lock:
         store._conn.execute(
-            "UPDATE audit_events SET payload = json_remove(payload, '$.names') WHERE source_uri = ?", (str(memo),)
+            "UPDATE audit_events SET payload = json_remove(payload, '$.names', '$.aliases') WHERE source_uri = ?",
+            (str(memo),),
         )
         store._conn.commit()
 

@@ -85,7 +85,11 @@ class _IndexPruning:
         for source in sorted(removed):
             self._store.append_audit_event(
                 PRUNE_SOURCE_CHUNKS,
-                {"chunk_ids": sorted(removed[source]), "names": sorted(names.get(source, {source}))},
+                {
+                    "chunk_ids": sorted(removed[source]),
+                    "names": sorted(names.get(source, {source})),
+                    "aliases": sorted(names.get(source, set()) - {source}),
+                },
                 source_uri=source,
             )
 

@@ -5,8 +5,9 @@ from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple
 
 #: The audit record the indexer leaves: the chunk ids of a memo gone from disk, or lost when it was
-#: re-indexed, and the file names it was indexed under. RE-call 0.19.2 kept those as `aliases`, without
-#: saying who verified them; an earlier release kept none.
+#: re-indexed, and the file names it was indexed under (`names`). RE-call 0.19.2 kept those as `aliases`
+#: alone, without saying who verified them, and reads no other field, so they are still written beside
+#: `names`, for a store it opens again; an earlier release kept none.
 PRUNE_SOURCE_CHUNKS = "prune_source_chunks"
 #: The audit record a forget leaves: the chunk ids of a memo it erased, and the file names it was
 #: indexed under (absent from a record written before they were kept).
@@ -64,8 +65,8 @@ def names_by_source(rows: Iterable[Sequence[Any]]) -> dict[str, set[str]]:
     When the last record is a forget that kept names, they decide alone: they are the ones that erasure
     was decided by, so who could make it can repeat it. Otherwise every name of every record counts, so
     a prune or a rename after a forget brings them all back. A record that kept no name gives the source
-    itself, the name a policy decides a row with no `file` by, and so does one with `aliases`, beside
-    them: it does not say whether a source policy's index gave them."""
+    itself, the name a policy decides a row with no `file` by, and so does one with `aliases` alone, beside
+    them: it does not say whether a source policy's index gave them. Beside `names`, `aliases` is not read."""
     found: dict[str, set[str]] = {}
     last_forget: dict[str, set[str]] = {}
     for source, kind, names, aliases in rows:

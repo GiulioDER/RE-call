@@ -22048,6 +22048,29 @@ tests = [
 recorded = "2026-12-23"
 
 [[proof]]
+id = "prune-record-unread-by-0-19-2"
+label = "the record of a pruned or shortened memo lacks the field RE-call 0.19.2 reads its file names from"
+target = "recall/application/index_pruning.py"
+symbol = "_IndexPruning._append_chunk_records"
+find = "                    \"aliases\": sorted(names.get(source, set()) - {source}),\n"
+replace = ""
+tests = [
+    "tests/test_erasure_by_file_name.py::test_a_memo_written_while_a_prune_is_recorded_is_named_by_its_source[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_memo_written_while_a_prune_is_recorded_is_named_by_its_source[pg]",
+    "tests/test_erasure_by_file_name.py::test_a_rename_that_shortens_the_memo_records_the_lost_chunks_and_the_lost_name[lite]",
+    "tests/test_erasure_by_file_name.py::test_a_rename_that_shortens_the_memo_records_the_lost_chunks_and_the_lost_name[pg]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_holds_the_name_another_writer_gave_meanwhile[lite-pruned]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_holds_the_name_another_writer_gave_meanwhile[lite-shortened]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_holds_the_name_another_writer_gave_meanwhile[pg-pruned]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_holds_the_name_another_writer_gave_meanwhile[pg-shortened]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_keeps_the_name_of_a_memo_deleted_meanwhile[lite-pruned]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_keeps_the_name_of_a_memo_deleted_meanwhile[lite-shortened]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_keeps_the_name_of_a_memo_deleted_meanwhile[pg-pruned]",
+    "tests/test_erasure_by_file_name.py::test_the_record_of_lost_chunks_keeps_the_name_of_a_memo_deleted_meanwhile[pg-shortened]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "prune-throttle-reads-stamp-mtime"
 label = "the cleanup throttle trusts a stamp mtime that runs ahead of time.time() and reruns the cleanup"
 target = "recall_hooks/general_knowledge.py"

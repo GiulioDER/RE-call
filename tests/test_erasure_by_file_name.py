@@ -458,7 +458,8 @@ def test_a_renamed_memo_still_served_is_not_read_as_pruned(backend: Backend, tmp
 def test_a_rename_that_shortens_the_memo_records_the_lost_chunks_and_the_lost_name(
     backend: Backend, tmp_path: Path
 ) -> None:
-    """`red_proofs.toml#renamed-memo-records-no-lost-name`"""
+    """Its `aliases` are the names 0.19.2 reads, were the store opened with it again
+    (`red_proofs.toml#renamed-memo-records-no-lost-name`, `red_proofs.toml#prune-record-unread-by-0-19-2`)."""
     long = "\n\n".join(f"{word} " * 170 for word in ("alpha", "bravo", "charlie"))
     source = _nested(backend, tmp_path / "a", long)
     before = set(backend.store.chunk_ids_for_sources([source])[source])
@@ -467,7 +468,9 @@ def test_a_rename_that_shortens_the_memo_records_the_lost_chunks_and_the_lost_na
 
     assert lost, "the memo lost no chunk"
     assert _records(backend, source) == [
-        ("prune_source_chunks", {"chunk_ids": sorted(lost), "names": sorted(["n/x.md", source])}),
+        ("prune_source_chunks", {
+            "chunk_ids": sorted(lost), "names": sorted(["n/x.md", source]), "aliases": ["n/x.md"],
+        }),
         ("rename_source", {"names": sorted(["n/x.md", source])}),
     ]
 
@@ -1613,7 +1616,7 @@ def test_the_record_of_lost_chunks_keeps_the_name_of_a_memo_deleted_meanwhile(
     lost = held - set(backend.store.chunk_ids_for_sources([source]).get(source, ()))
     assert lost, "the memo lost no chunk"
     assert _records(backend, source) == [
-        ("prune_source_chunks", {"chunk_ids": sorted(lost), "names": ["notes/x.md"]})
+        ("prune_source_chunks", {"chunk_ids": sorted(lost), "names": ["notes/x.md"], "aliases": ["notes/x.md"]})
     ]
 
 
@@ -1637,7 +1640,9 @@ def test_a_memo_written_while_a_prune_is_recorded_is_named_by_its_source(
     with provenance_controller.erasure_lock_for(backend.ledger(), shared=True):
         indexer._record_pruned_chunks([source])
 
-    assert _records(backend, source) == [("prune_source_chunks", {"chunk_ids": ["theirs"], "names": [source]})]
+    assert _records(backend, source) == [
+        ("prune_source_chunks", {"chunk_ids": ["theirs"], "names": [source], "aliases": []})
+    ]
 
 
 @pytest.mark.parametrize("pruned", [False, True], ids=["shortened", "pruned"])
@@ -1663,7 +1668,9 @@ def test_the_record_of_lost_chunks_holds_the_name_another_writer_gave_meanwhile(
     _index_as_owner(backend, tmp_path / "b", NOTES_POLICY)
 
     assert _records(backend, source) == [
-        ("prune_source_chunks", {"chunk_ids": ["theirs"], "names": ["hr/x.md", "notes/x.md"]})
+        ("prune_source_chunks", {
+            "chunk_ids": ["theirs"], "names": ["hr/x.md", "notes/x.md"], "aliases": ["hr/x.md", "notes/x.md"],
+        })
     ]
 
 

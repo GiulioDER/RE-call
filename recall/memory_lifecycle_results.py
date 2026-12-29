@@ -66,8 +66,10 @@ class WithdrawResult(BaseModel):
     )
     sources_not_found: list[str] = Field(
         default_factory=list,
-        description="Requested sources that matched no chunk and no record of a removed memo for "
-        "this tenant: a typo, or a source never indexed here.",
+        description="Requested sources that matched no chunk and no record of what a removed memo "
+        "superseded, for this tenant: a typo, a source never indexed here, a file name its memo no "
+        "longer has, or a removed memo that superseded nothing. The facts of such a removed memo "
+        "may still have been withdrawn: read facts_withdrawn and message.",
     )
     message: str = Field(description="Human-readable summary of what was withdrawn.")
     outbox_events_scrubbed: int = Field(
