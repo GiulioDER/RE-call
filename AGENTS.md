@@ -129,6 +129,7 @@ root. It selects fast contract tests by changed path. Use `--plan` to see the se
 | Tests | `test` | `python -m pytest tests/ -q -n 3`, against the checkout's own database (`CLAUDE.md`) |
 | Documents | `docs` | `scripts/check` |
 | Escape comments | `comment-ratchet` | `scripts/check` |
+| Unconfined paths | `unconfined-paths` | `scripts/check` |
 | Module size | `module-size` | `scripts/check` |
 | Function length | `function-length` | `scripts/check` |
 | Ratchet rises | `ratchet-rise` | `scripts/check` prints a note; in CI a size baseline may rise only with the owner's `ratchet-rise-approved` label |
