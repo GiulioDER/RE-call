@@ -23,7 +23,7 @@ from recall.cache import (
 from recall.document import parse_document
 from recall.derived_fences import has_legacy_derived_block
 from recall.records import admit_record
-from recall.relative_dates import admit_said_at
+from recall.relative_dates import admit_said_at, said_at_by_piece
 from recall.rule_scope import RULE_SCOPE_KEY, SCOPE_KEY, admit_rule_scope
 from recall.embedding_registry import CONTEXT_POLICY_VERSION, context_version_for
 from recall.embeddings import (
@@ -920,6 +920,7 @@ class GenerationSourceBuildMixin:
                 _context_source(entry.uri),
                 inputs.context_policy,
             )
+        source_metadata = said_at_by_piece(metadata, body, pieces)
         chunks: list[Chunk] = []
         for ordinal, piece in enumerate(pieces):
             chunks.append(
@@ -928,7 +929,7 @@ class GenerationSourceBuildMixin:
                     entry,
                     ordinal,
                     piece,
-                    {**metadata, **piece_metadata[ordinal]},
+                    {**source_metadata[ordinal], **piece_metadata[ordinal]},
                     structured[ordinal] if structured else None,
                     embedding_texts[ordinal],
                     body_rule_changed,

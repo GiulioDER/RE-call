@@ -23669,16 +23669,6 @@ tests = ["tests/test_relative_dates.py::test_a_day_the_passage_gives_another_wee
 recorded = "2026-12-27"
 
 [[proof]]
-id = "relative-dates-bracket-twice"
-label = "a dated copy is dated again"
-target = "recall/relative_dates.py"
-symbol = "_CLOSES"
-find = "\\s(?!\\s*(?:=|\\[[=\\u2248]\\s))"
-replace = "\\s(?!\\s*=)"
-tests = ["tests/test_relative_dates.py::test_brackets_follow_the_phrase_and_are_not_added_twice"]
-recorded = "2026-12-27"
-
-[[proof]]
 id = "relative-dates-cli-evidence-null"
 label = "the evidence printout gains an empty dates key"
 target = "recall/cli_commands/search_cmd.py"
@@ -23697,6 +23687,23 @@ find = "        relative_dates_enabled(os.environ)\n"
 replace = ""
 tests = ["tests/test_relative_dates_served.py::test_the_command_line_refuses_a_misspelt_switch_before_it_loads_anything"]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-code-block"
+label = "the middle of a code block is dated"
+target = "recall/relative_dates.py"
+symbol = "_plain_sentences"
+find = "    text = _BLOCK.sub(lambda match: re.sub(r\"[^\\n]\", \"`\", match.group()), text)\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[shorter-inner-marker]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[blank-lines]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[opened-after-words]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[crlf]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[unclosed]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "relative-dates-compact-hit"
@@ -23719,42 +23726,59 @@ tests = ["tests/test_assistant_surface.py::test_the_compact_views_carry_the_date
 recorded = "2026-12-27"
 
 [[proof]]
-id = "relative-dates-cut-chunk"
-label = "a phrase whose first words may be in the chunk before is dated"
-target = "recall/relative_dates.py"
-symbol = "_dated_chunk"
-find = "        if not (cut and not text[:item.start].strip())\n"
-replace = ""
-tests = ["tests/test_relative_dates.py::test_a_phrase_that_opens_a_later_chunk_may_be_cut_and_is_left_alone"]
-recorded = "2026-12-27"
-
-[[proof]]
-id = "relative-dates-date-after"
-label = "a phrase with its date right after it is dated"
+id = "relative-dates-count-in-sentence"
+label = "a count is dated although its sentence holds another number or a hedge"
 target = "recall/relative_dates.py"
 symbol = "_is_plain_phrase"
-find = "        and not _DATE_AFTER.match(tail)\n"
-replace = ""
+find = "    signs = (_TIME, _COUNT_CHANGED) if match[\"count\"] else (_TIME,)\n"
+replace = "    signs = (_TIME,)\n"
 tests = [
-    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[month-and-day]",
-    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[year]",
-    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[on-month-and-day]",
-    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[which-was]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[range]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[alternative]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[about]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[at-least]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[season]",
 ]
-recorded = "2026-12-27"
+recorded = "2026-12-29"
 
 [[proof]]
-id = "relative-dates-date-before"
-label = "a mail header's count of days is dated"
+id = "relative-dates-cut-piece"
+label = "a piece gives a date that the whole memo does not"
 target = "recall/relative_dates.py"
-symbol = "_is_plain_phrase"
-find = "        and not _DATE_BEFORE.search(head)\n"
-replace = ""
+symbol = "said_at_by_piece"
+find = "        result.append(undated if unproven else meta)\n"
+replace = "        result.append(meta)\n"
 tests = [
-    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[mail-header]",
-    "tests/test_relative_dates.py::test_a_phrase_with_its_date_beside_it_is_left_alone[mail-header-narrow-space]",
+    "tests/test_relative_dates.py::test_a_piece_never_gives_a_date_the_whole_memo_does_not[cut-after]",
+    "tests/test_relative_dates.py::test_a_piece_never_gives_a_date_the_whole_memo_does_not[cut-before]",
+    "tests/test_relative_dates.py::test_a_piece_never_gives_a_date_the_whole_memo_does_not[quotation]",
+    "tests/test_relative_dates.py::test_the_pieces_of_a_code_block_give_no_dates",
 ]
-recorded = "2026-12-27"
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-cut-piece-generation"
+label = "a generation stores said_at on a piece whose dates the memo rules out"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._chunks_for_source"
+find = "{**source_metadata[ordinal], **piece_metadata[ordinal]}"
+replace = "{**metadata, **piece_metadata[ordinal]}"
+tests = [
+    "tests/test_relative_dates_served.py::test_a_generation_stores_the_pieces_of_a_cut_code_block_without_said_at",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "relative-dates-cut-piece-index"
+label = "the index stores said_at on a piece whose dates the memo rules out"
+target = "recall/index.py"
+symbol = "Indexer._queue_chunks"
+find = "**self.apply_provenance(piece_meta[i]),"
+replace = "**self.apply_provenance(meta),"
+tests = [
+    "tests/test_relative_dates_served.py::test_the_pieces_of_a_cut_code_block_are_indexed_without_said_at[lite]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "relative-dates-evidence-item"
@@ -23789,6 +23813,18 @@ tests = ["tests/test_relative_dates_served.py::test_search_and_evidence_give_the
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-indented-code"
+label = "indented code is dated"
+target = "recall/relative_dates.py"
+symbol = "_plain_sentences"
+find = "        elif not quoting and not paragraph.expandtabs(4).startswith(\"    \"):\n"
+replace = "        elif not quoting:\n"
+tests = [
+    "tests/test_relative_dates.py::test_indented_code_is_left_alone",
+]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "relative-dates-index-unchecked"
 label = "the index stores a said_at that names no day"
 target = "recall/index.py"
@@ -23797,6 +23833,19 @@ find = "            meta = admit_said_at(meta, body, str(f))\n"
 replace = ""
 tests = ["tests/test_relative_dates_served.py::test_an_unusable_said_at_is_not_stored[lite]"]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-long-quotation"
+label = "the middle paragraph of a quotation is dated"
+target = "recall/relative_dates.py"
+symbol = "_plain_sentences"
+find = "        elif not quoting and not paragraph.expandtabs(4).startswith(\"    \"):\n"
+replace = "        elif not paragraph.expandtabs(4).startswith(\"    \"):\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_quotation_goes_on_into_the_next_paragraph[straight]",
+    "tests/test_relative_dates.py::test_a_quotation_goes_on_into_the_next_paragraph[curly]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "relative-dates-misspelt"
@@ -23874,18 +23923,20 @@ recorded = "2026-12-27"
 
 [[proof]]
 id = "relative-dates-quotation"
-label = "quoted words are dated"
+label = "words in a paragraph with a quotation are dated"
 target = "recall/relative_dates.py"
-symbol = "_excluded_spans"
-find = "    spans += _quotations(text)\n"
-replace = ""
+symbol = "_plain_sentences"
+find = "        if _QUOTES.search(paragraph):\n"
+replace = "        if False:\n"
 tests = [
-    "tests/test_relative_dates.py::test_quoted_words_are_left_alone[straight]",
-    "tests/test_relative_dates.py::test_quoted_words_are_left_alone[curly]",
-    "tests/test_relative_dates.py::test_quoted_words_are_left_alone[opened-earlier]",
-    "tests/test_relative_dates.py::test_quoted_words_are_left_alone[never-closed]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[straight]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[curly]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[possessive]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[elision]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[beside-a-quotation]",
+    "tests/test_relative_dates.py::test_a_paragraph_with_a_quotation_is_left_alone[quoted-line-goes-on]",
 ]
-recorded = "2026-12-27"
+recorded = "2026-12-29"
 
 [[proof]]
 id = "relative-dates-reaches-a-store"
@@ -23948,6 +23999,18 @@ tests = ["tests/test_relative_dates_served.py::test_related_evidence_gives_the_d
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-rewritten-piece"
+label = "a piece that is not in the memo keeps its said_at unchecked"
+target = "recall/relative_dates.py"
+symbol = "said_at_by_piece"
+find = "return result + [undated] * (len(pieces) - len(result))"
+replace = "return result + [meta] * (len(pieces) - len(result))"
+tests = [
+    "tests/test_relative_dates.py::test_pieces_that_are_not_in_the_memo_get_no_said_at",
+]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "relative-dates-server-empty"
 label = "the MCP server parses the switch with a parser that refuses an empty value"
 target = "recall_mcp/settings.py"
@@ -23990,6 +24053,25 @@ find = "snapshot_format=observed, dates=dates)"
 replace = "snapshot_format=observed)"
 tests = ["tests/test_relative_dates_served.py::test_the_dates_still_point_at_their_words_after_a_snapshot_correction"]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-time-in-sentence"
+label = "a phrase is dated although its sentence names another time"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "    signs = (_TIME, _COUNT_CHANGED) if match[\"count\"] else (_TIME,)\n"
+replace = "    signs = (_COUNT_CHANGED,) if match[\"count\"] else ()\n"
+tests = [
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[two-phrases]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[joining-word]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[hours]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[count-and-weekday]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[weekday]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[short-weekday]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[ordinal]",
+    "tests/test_relative_dates.py::test_a_sentence_with_another_time_in_it_is_left_alone[title]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "relative-dates-two-readings"
@@ -26448,24 +26530,24 @@ id = "rule-scope-first-chunk-only-in-generation"
 label = "a generation stores the scope on the first chunk only"
 target = "recall/generation_source_build.py"
 symbol = "GenerationSourceBuildMixin._chunks_for_source"
-find = "                    {**metadata, **piece_metadata[ordinal]},\n"
-replace = "                    {**{k: v for k, v in metadata.items() if not ordinal or k != \"rule_scope\"}, **piece_metadata[ordinal]},\n"
+find = "                    {**source_metadata[ordinal], **piece_metadata[ordinal]},\n"
+replace = "                    {**{k: v for k, v in source_metadata[ordinal].items() if not ordinal or k != \"rule_scope\"}, **piece_metadata[ordinal]},\n"
 tests = [
     "tests/test_rule_scope_search.py::test_a_generation_stores_the_scope_on_every_chunk",
 ]
-recorded = "2026-12-16"
+recorded = "2026-12-29"
 
 [[proof]]
 id = "rule-scope-first-chunk-only-in-index"
 label = "the index stores the scope on the first chunk only"
 target = "recall/index.py"
 symbol = "Indexer._queue_chunks"
-find = "                **self.apply_provenance(meta),\n"
-replace = "                **self.apply_provenance({k: v for k, v in meta.items() if not i or k != \"rule_scope\"}),\n"
+find = "                **self.apply_provenance(piece_meta[i]),\n"
+replace = "                **self.apply_provenance({k: v for k, v in piece_meta[i].items() if not i or k != \"rule_scope\"}),\n"
 tests = [
     "tests/test_rule_scope_search.py::test_the_postgres_index_stores_the_scope_on_every_chunk",
 ]
-recorded = "2026-12-16"
+recorded = "2026-12-29"
 
 [[proof]]
 id = "rule-scope-flow-closer-dropped"

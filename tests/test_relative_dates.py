@@ -1,13 +1,8 @@
 """A relative date phrase is dated from the day its memo was said, or left alone.
 
 Red proofs: `red_proofs.toml#relative-dates-another-weekday`,
-`red_proofs.toml#relative-dates-bracket-twice`,
-`red_proofs.toml#relative-dates-cut-chunk`,
-`red_proofs.toml#relative-dates-date-after`,
-`red_proofs.toml#relative-dates-date-before`,
 `red_proofs.toml#relative-dates-name`,
 `red_proofs.toml#relative-dates-other-message`,
-`red_proofs.toml#relative-dates-quotation`,
 `red_proofs.toml#relative-dates-utc-day`,
 `red_proofs.toml#relative-dates-two-readings`.
 """
@@ -20,11 +15,13 @@ from datetime import date
 
 import pytest
 
+from recall.chunking import chunk_text
 from recall.document import parse_document
 from recall.relative_dates import (
     SAID_AT_KEY,
     admit_said_at,
     find_relative_dates,
+    said_at_by_piece,
     said_day,
     served_dates,
     with_brackets,
@@ -49,8 +46,8 @@ def _found(text: str, said: date = SAID) -> list[tuple[str, str, str, bool]]:
         ("the day before yesterday", "2023-05-08", "2023-05-08", False),
         ("tomorrow", "2023-05-11", "2023-05-11", False),
         ("the day after tomorrow", "2023-05-12", "2023-05-12", False),
-        ("three days ago", "2023-05-07", "2023-05-07", False),
-        ("10 days ago", "2023-04-30", "2023-04-30", False),
+        ("three days ago", "2023-05-07", "2023-05-07", True),
+        ("10 days ago", "2023-04-30", "2023-04-30", True),
         ("last week", "2023-05-01", "2023-05-07", False),
         ("last weekend", "2023-05-06", "2023-05-07", False),
         ("last month", "2023-04-01", "2023-04-30", False),
@@ -128,6 +125,8 @@ def test_a_phrase_people_read_two_ways_is_left_alone(said: date, text: str) -> N
         "I will do it today or tomorrow.",
         "We moved a hundred and two years ago.",
         "Our food will last month after month.",
+        "It closed last weekend but one.",
+        "It took last week and a half.",
     ],
 )
 def test_a_phrase_that_names_no_one_date_is_left_alone(text: str) -> None:
@@ -174,7 +173,8 @@ def test_a_phrase_with_its_date_beside_it_is_left_alone(text: str) -> None:
 
 def test_a_day_the_passage_gives_another_weekday_is_left_alone() -> None:
     assert _found("I will hike tomorrow. Will it be busy, since it's a Saturday?") == []
-    assert [item[0] for item in _found("I will hike tomorrow, and it's a Thursday.")] == ["tomorrow"]
+    assert _found("We hiked three days ago. I think it was a Friday.") == []
+    assert [item[0] for item in _found("I will hike tomorrow. I hope it's a Thursday.")] == ["tomorrow"]
 
 
 @pytest.mark.parametrize(
@@ -192,8 +192,106 @@ def test_quoted_words_are_left_alone(text: str) -> None:
     assert _found(text) == []
 
 
-def test_words_beside_a_quote_are_dated() -> None:
-    assert [item[0] for item in _found('She said "hello" yesterday.\n\nIt was 5" wide.')] == ["yesterday"]
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("I left a year ago yesterday.", id="two-phrases"),
+        pytest.param("I left a year ago just yesterday.", id="joining-word"),
+        pytest.param("It shipped 48 hours ago tomorrow.", id="hours"),
+        pytest.param("We moved ten days ago just Friday.", id="count-and-weekday"),
+        pytest.param("The day before  yesterday we met.", id="two-spaces"),
+        pytest.param("- We finished the day before\n  yesterday, in the rain.", id="wrapped"),
+        pytest.param("We met yesterday, on a cold Friday.", id="weekday"),
+        pytest.param("We met yesterday (Fri).", id="short-weekday"),
+        pytest.param("Because it was the 12th, we met yesterday.", id="ordinal"),
+        pytest.param("It was the 5th for Dr. Lee yesterday.", id="title"),
+    ],
+)
+def test_a_sentence_with_another_time_in_it_is_left_alone(text: str) -> None:
+    """`red_proofs.toml#relative-dates-time-in-sentence`."""
+    assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("It broke 5\u20136 days ago.", id="range"),
+        pytest.param("It broke two, maybe three days ago.", id="alternative"),
+        pytest.param("I left about two years ago.", id="about"),
+        pytest.param("I left at least a year ago.", id="at-least"),
+        pytest.param("I left a year ago in the spring.", id="season"),
+    ],
+)
+def test_a_count_with_another_number_or_a_hedge_is_left_alone(text: str) -> None:
+    """`red_proofs.toml#relative-dates-count-in-sentence`."""
+    assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("We won in 2021. We met yesterday. It was cold in May.", id="sentences"),
+        pytest.param("Plans for Friday\n\nWe met yesterday\n\nNext week we rest", id="paragraphs"),
+        pytest.param("- plans for Friday\n- we met yesterday\n- next week we rest", id="list-items"),
+    ],
+)
+def test_a_time_in_another_sentence_does_not_matter(text: str) -> None:
+    assert [item[0] for item in _found(text)] == ["yesterday"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("She wrote 'I arrived yesterday by train' on the card.", id="straight"),
+        pytest.param("She wrote \u2018I arrived yesterday by train\u2019 on the card.", id="curly"),
+        pytest.param("She wrote 'The pilots' flight arrived yesterday by noon' on the card.", id="possessive"),
+        pytest.param("She said 'I arrived yesterday and told 'em to wait' on the recording.", id="elision"),
+        pytest.param('She said "hello". I arrived yesterday.', id="beside-a-quotation"),
+        pytest.param("> She wrote:\nI arrived yesterday.", id="quoted-line-goes-on"),
+    ],
+)
+def test_a_paragraph_with_a_quotation_is_left_alone(text: str) -> None:
+    """`red_proofs.toml#relative-dates-quotation`."""
+    assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param('She wrote "Dear Bo.\n\nI arrived yesterday.\n\nYours, Ann" on a card.', id="straight"),
+        pytest.param("She wrote \u201cDear Bo.\n\nI arrived yesterday.\n\nYours, Ann\u201d.", id="curly"),
+    ],
+)
+def test_a_quotation_goes_on_into_the_next_paragraph(text: str) -> None:
+    """`red_proofs.toml#relative-dates-long-quotation`."""
+    assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("~~~~\n~~~\n\nrun yesterday\n~~~~", id="shorter-inner-marker"),
+        pytest.param("```\na\n\nrun yesterday\n\nb\n```", id="blank-lines"),
+        pytest.param("Run this: ```\na\n\nrun yesterday\n\nb\n```", id="opened-after-words"),
+        pytest.param("~~~\r\na\r\n\r\nrun yesterday\r\n~~~", id="crlf"),
+        pytest.param("~~~\na\n\nrun yesterday", id="unclosed"),
+        pytest.param("<blockquote>\n\nI arrived yesterday.\n\n</blockquote>", id="html"),
+    ],
+)
+def test_a_block_of_code_or_quoted_html_is_left_alone(text: str) -> None:
+    """`red_proofs.toml#relative-dates-code-block`."""
+    assert _found(text) == []
+
+
+def test_indented_code_is_left_alone() -> None:
+    """`red_proofs.toml#relative-dates-indented-code`."""
+    assert _found("An example:\n\n    run yesterday\n") == []
+    assert _found("An example:\n\n \trun yesterday\n") == []
+
+
+def test_text_after_a_quotation_and_a_code_block_is_dated() -> None:
+    text = 'She wrote "Dear Bo.\n\nYours, Ann" on a card.\n\n```\na\n\nb\n```\n\nWe met yesterday.'
+    assert [item[0] for item in _found(text)] == ["yesterday"]
 
 
 @pytest.mark.parametrize(
@@ -231,7 +329,7 @@ def test_positions_hold_in_text_outside_ascii() -> None:
 
 
 def test_long_text_takes_linear_time() -> None:
-    text = 'We met yesterday, he said "no" and `x` two weeks ago. ' * 8_000
+    text = "We met yesterday. We ate two weeks ago. " * 8_000 + '\n\nHe said "no" and `x` yesterday.' * 8_000
     started = time.perf_counter()
     assert len(find_relative_dates(text, SAID)) == 16_000
     assert time.perf_counter() - started < 20
@@ -304,14 +402,14 @@ def test_only_a_top_level_said_at_counts() -> None:
 
 
 def test_the_served_form_names_the_day_and_says_who_worked_it_out() -> None:
-    served = served_dates({SAID_AT_KEY: "2023-05-10", "ord": 0}, "We met yesterday, two months ago too.")
+    served = served_dates({SAID_AT_KEY: "2023-05-10", "ord": 0}, "We met yesterday. We ate two months ago.")
     assert served is not None
     assert served["said_at"] == "2023-05-10"
     assert "not part of the stored text" in str(served["note"])
     assert served["phrases"] == [
         {"words": "yesterday", "start": 7, "end": 16, "date": "2023-05-09"},
         {
-            "words": "two months ago", "start": 18, "end": 32,
+            "words": "two months ago", "start": 25, "end": 39,
             "first_day": "2023-03-01", "last_day": "2023-03-31", "approximate": True,
         },
     ]
@@ -328,19 +426,56 @@ def test_text_without_a_phrase_serves_nothing() -> None:
     assert served_dates({SAID_AT_KEY: "2023-05-10"}, "We met.") is None
 
 
-def test_a_phrase_that_opens_a_later_chunk_may_be_cut_and_is_left_alone() -> None:
-    metadata: dict[str, object] = {SAID_AT_KEY: "2023-05-10", "ord": 1}
-    assert served_dates(metadata, "yesterday we met.") is None
-    assert served_dates(metadata, "Yesterday we met.") is not None
-    assert served_dates({**metadata, "ord": 0}, "yesterday we met.") is not None
+FILLER = "The crane stood by the water and we painted it. "
+
+
+@pytest.mark.parametrize(
+    ("sentence", "marks"),
+    [
+        pytest.param("We signed the lease a year ago today.", "", id="cut-after"),
+        pytest.param("We met the day before yesterday.", "", id="cut-before"),
+        pytest.param("The cable arrived yesterday by truck.", '"', id="quotation"),
+    ],
+)
+def test_a_piece_never_gives_a_date_the_whole_memo_does_not(sentence: str, marks: str) -> None:
+    """`red_proofs.toml#relative-dates-cut-piece`."""
+    for shift in range(120):
+        body = f"Anna wrote: {marks}{'x' * shift} {FILLER * 15}{sentence} {FILLER * 20}{marks}"
+        whole = {item.words for item in find_relative_dates(body, SAID)}
+        pieces = chunk_text(body)
+        for meta, piece in zip(said_at_by_piece({SAID_AT_KEY: "2023-05-10"}, body, pieces), pieces, strict=True):
+            if SAID_AT_KEY in meta:
+                assert {item.words for item in find_relative_dates(piece, SAID)} <= whole
+
+
+def test_the_pieces_of_a_code_block_give_no_dates() -> None:
+    """`red_proofs.toml#relative-dates-cut-piece`."""
+    body = "```\n" + "\n\n".join(["echo rerun yesterday so skip"] * 80) + "\n```\n\nWe met yesterday."
+    metas = said_at_by_piece({SAID_AT_KEY: "2023-05-10"}, body, chunk_text(body))
+    assert len(metas) > 2
+    assert not any(SAID_AT_KEY in meta for meta in metas[1:])
+
+
+def test_a_piece_keeps_the_dates_that_the_whole_memo_gives() -> None:
+    body = "\n\n".join(f"We met yesterday at gate {gate}. {FILLER * 3}" for gate in range(40))
+    meta = {SAID_AT_KEY: "2023-05-10", "type": "note"}
+    pieces = chunk_text(body)
+    assert len(pieces) > 3
+    assert said_at_by_piece(meta, body, pieces) == [meta] * len(pieces)
+    assert said_at_by_piece({"type": "note"}, body, ["We met"]) == [{"type": "note"}]
+
+
+def test_pieces_that_are_not_in_the_memo_get_no_said_at() -> None:
+    """`red_proofs.toml#relative-dates-rewritten-piece`."""
+    assert said_at_by_piece({SAID_AT_KEY: "2023-05-10"}, "We met yesterday.", ["We  met yesterday."]) == [{}]
 
 
 def test_brackets_follow_the_phrase_and_are_not_added_twice() -> None:
-    text = "We met yesterday, and last week, and two weeks ago."
+    text = "We met yesterday. We ate last week. It broke two weeks ago."
     bracketed = with_brackets(text, SAID)
     assert bracketed == (
-        "We met yesterday [= 2023-05-09], and last week [= 2023-05-01 to 2023-05-07], "
-        "and two weeks ago [\u2248 2023-04-26]."
+        "We met yesterday [= 2023-05-09]. We ate last week [= 2023-05-01 to 2023-05-07]. "
+        "It broke two weeks ago [\u2248 2023-04-26]."
     )
     assert with_brackets(bracketed, SAID) == bracketed
     possessive = with_brackets("Yesterday's walk", SAID)

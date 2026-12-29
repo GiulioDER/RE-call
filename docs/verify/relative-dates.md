@@ -20,7 +20,7 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 
 ## Gotchas
 
-- A hit with no `dates` is the normal answer for a memo without `said_at`, for a phrase people read two ways, and for quoted words or code. It is not a fault.
+- A hit with no `dates` is the normal answer for a memo without `said_at`, for a phrase people read two ways, for a sentence with another sign of time in it, and for a paragraph with quoted words or code. It is not a fault.
 - A memo indexed before RE-call knew `said_at` shows no dates until it changes and is indexed again.
 - The PostgreSQL cases skip unless `RECALL_TEST_DSN` names this checkout's own database. A run with skips proves the Lite store only.
 - The block proves the rule and where the dates are served. How often the dates are right on natural text is a separate measurement.

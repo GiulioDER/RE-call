@@ -951,7 +951,7 @@ They are observations, not automatic failures.
 | `recall.records` | 9 | 49 |
 | `recall.records_files` | 5 | 52 |
 | `recall.related` | 10 | 151 |
-| `recall.relative_dates` | 3 | 9 |
+| `recall.relative_dates` | 2 | 5 |
 | `recall.repair_checks` | 1 | 1 |
 | `recall.rerank` | 8 | 28 |
 | `recall.rerank_base` | 1 | 4 |

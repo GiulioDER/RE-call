@@ -2,9 +2,11 @@
 
 A memo that states when its words were said (`said_at` in its front matter) can have its relative
 date phrases dated when it is read. `find_relative_dates` does the work, `served_dates` gives the
-`dates` field of a search hit, and the text itself is never changed. A phrase that could mean more
-than one date, or that is not about the memo's own day, is left alone: no date is better than a
-wrong one. The phrases are English.
+`dates` field of a search hit, and the text itself is never changed. The phrases are English.
+
+No date is better than a wrong one. So a phrase is dated only when nothing else in its sentence
+speaks of time and nothing in its paragraph looks quoted or like code. The rule reads signs and not
+grammar, and leaves many clear dates out on purpose.
 
 `valid_from` is not used in place of `said_at`: it says when a claim starts to hold.
 """
@@ -13,15 +15,13 @@ from __future__ import annotations
 
 import logging
 import re
-from bisect import bisect_right
 from calendar import monthrange
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 from recall._env import strict_bool
 from recall.frontmatter import SAID_AT_KEY as SAID_AT_KEY, parse_bound
-from recall.types import metadata_ordinal
 
 _log = logging.getLogger(__name__)
 
@@ -55,55 +55,64 @@ _PHRASE = re.compile(
     _FLAGS,
 )
 
-#: How much text on each side of a phrase decides whether it is dated.
-_LOOK = 64
-#: What may stand right before a phrase, and right after it. Anything else (a quote mark, `$`, `=`,
-#: `/`, `(` of a call, a hyphen) makes it part of code, of a quotation or of a longer word.
-_OPENS = re.compile(r"(?:^|\s|[\u2013\u2014]|(?:^|\s)\()\Z", re.ASCII)
-_CLOSES = re.compile(
-    r"\Z|\s(?!\s*(?:=|\[[=\u2248]\s))|[\u2013\u2014\u2026]|[.,;:!?)](?![\w=])|['\u2019]s\b(?!\s\[[=\u2248]\s)", re.ASCII
+#: Another sign of time in a sentence, which can move the phrase's date or name it already.
+_TIME = re.compile(
+    rf"\b(?:(?:{_WEEKDAY})s?|{_MONTH}|(?-i:Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)|today|tonight|yesterday|tomorrow"
+    r"|ago|last|next|hours?|days?|weeks?|weekends?|fortnights?|months?|quarters?|years?|decades?)\b"
+    r"|\b\d{4}\b|\b\d{1,2}(?:[/.:]\d{1,2}|st|nd|rd|th)\b",
+    _FLAGS,
 )
+#: What else can change a count ("5 or 6 days ago", "about a year ago", "a year ago this spring").
+_COUNT_CHANGED = re.compile(
+    rf"\d|\b(?:{'|'.join(word for word in _COUNTS if word != 'a')}|(?:twen|thir|for|fif|six|seven|eigh|nine)ty"
+    r"|dozen|hundred|thousand|half|couple|few|several|about|around|roughly|some|maybe|perhaps|almost|nearly"
+    r"|over|under|exactly|within|between|than|least|most|every|spring|summer|autumn|fall|winter|christmas|easter)\b",
+    _FLAGS,
+)
+
+#: A block of code, or of HTML that quotes. Without its end it runs to the end of the text.
+_BLOCK = re.compile(
+    r"(?P<fence>`{3,}|~{3,})(?:[^\n]*?(?P=fence)|.*?(?:^[ \t>]*(?P=fence)|\Z))"
+    r"|<(?P<tag>pre|code|blockquote|q)\b.*?(?:</(?P=tag)>|\Z)",
+    re.DOTALL | re.IGNORECASE | re.MULTILINE,
+)
+_BLANK_LINE = re.compile(r"\n[ \t\r]*\n")
+#: A sign that a paragraph quotes or holds code. An apostrophe counts only outside a word, where it
+#: cannot be told from a quotation mark.
+_QUOTES = re.compile(
+    "[\"\u201c-\u201f\u00ab\u00bb`\u2018]|^[ \\t]*>|(?<!\\w)['\u2019]|['\u2019](?!\\w)", re.MULTILINE
+)
+#: A full stop after a short capitalised word ("Dr.", "Jan.") or before a small letter or a digit
+#: does not end a sentence, and neither does a line break, except before a list item or a heading.
+_SENTENCE_END = re.compile(
+    r"(?:(?<!\b[A-Z])(?<!\b[A-Z][a-z])(?<!\b[A-Z][a-z]{2})(?<!\b[A-Z][a-z]{3})\.|[!?\u2026])[)\]*_]*"
+    r"(?=\s+(?![\sa-z0-9]))|\n(?=[ \t]*(?:[-*+]|\d+[.)]|#+)\s)"
+)
+
+#: How much text on each side of a phrase its nearest words are looked for in.
+_LOOK = 64
+#: What may stand right before a phrase, and right after it. Anything else (`$`, `=`, `/`, `(` of a
+#: call, a hyphen) makes it part of code or of a longer word.
+_OPENS = re.compile(r"(?:^|\s|[\u2013\u2014]|(?:^|\s)\()\Z", re.ASCII)
+_CLOSES = re.compile(r"\Z|\s(?!\s*=)|[\u2013\u2014\u2026]|[.,;:!?)](?![\w=])|['\u2019]s\b", re.ASCII)
 #: A shell option or an assignment, whose value the phrase would be.
 _OPERAND_BEFORE = re.compile(r"(?:=|(?:^|\s)--?[a-z][\w-]*)\s*\Z", _FLAGS)
 _SENTENCE_START = re.compile(r"(?:^|[.!?:\n\u2026]|[.!?][)\"'\u201d\u2019])\s*(?:[-*+#(\u2013\u2014]+\s*)?\Z")
 
-#: The date itself stands beside the phrase, so there is nothing to add.
-_DATE_AFTER = re.compile(
-    rf"(?:\s(?:morning|afternoon|evening|night))?\s*[,(]?\s*(?:which\s(?:is|was)\s)?"
-    rf"(?:(?:on\s)?(?:the\s)?\d{{1,2}}(?:st|nd|rd|th)?\s(?:of\s)?(?:{_MONTH})\b"
-    rf"|(?:(?:in|on)\s)?(?:{_MONTH})\b|\d{{4}}\b|\d{{1,2}}[/.]\d{{1,2}}\b)",
-    _FLAGS,
-)
-#: The same before it, as mail programs write it: `Tue, Feb 28, 3:04 PM (2 days ago)`.
-_DATE_BEFORE = re.compile(rf"(?:\b(?:{_MONTH})\s\d{{1,2}}|\d{{4}}|\d:\d\d(?:[\s\u00a0\u202f]?[ap]m)?)\s\(\Z", _FLAGS)
 #: The weekday the passage gives the day, as in "tomorrow [...] it's a Saturday".
 _STATED_WEEKDAY = re.compile(
-    rf"\b(?:it|which|that)(?:['\u2019]s|\sis|\swas|\swill\sbe)\s(?:on\s)?(?:a\s)?({_WEEKDAY})\b", _FLAGS
+    rf"\b(?:it|which|that)(?:['\u2019]s|\s+is|\s+was|\s+will\s+be)\s+(?:on\s+)?(?:a\s+)?({_WEEKDAY})\b", _FLAGS
 )
-_OR_AFTER = re.compile(r"\sor\b", _FLAGS)
+_UNCLEAR_AFTER = re.compile(r"\s+(?:or|of|but\s+one|and\s+a\s+half)\b", _FLAGS)
 _UNCLEAR_BEFORE = {
     "back": re.compile(
-        r"(?:\b(?:born|of|or|from|before|after|week|month|year|the|my|our|your|his|her|their|its|this|that|every)"
-        r"|['\u2019]s|\b(?:like|feels?|felt|seems?|seemed|as\sif|as\sthough)\b[^.!?\n]{0,24})\s\Z", _FLAGS),
-    "ahead": re.compile(
-        r"\b(?:no|better|brighter|new|the|of|or|from|before|after|week|month|year|gone|like)\s\Z", _FLAGS),
+        r"(?:\b(?:born|of|or|from|before|after|the|my|our|your|his|her|their|its|this|that|every)"
+        r"|['\u2019]s|\b(?:like|feels?|felt|seems?|seemed|as\s+if|as\s+though)\b[^.!?]{0,24})\s+\Z", _FLAGS),
+    "ahead": re.compile(r"\b(?:no|better|brighter|new|the|of|or|from|before|after|gone|like)\s+\Z", _FLAGS),
     "span": re.compile(
         r"(?:\b(?:the|this|that|these|past|my|our|your|his|her|their|its|every|very|a|one|or"
-        r"|will|would|can|could|may|might|must|should|not)|n['\u2019]t|['\u2019]s)\s\Z", _FLAGS),
-    "unit": re.compile(
-        r"(?:\b(?:over|under|than|least|most|within|almost|nearly|or|to|half|every|hundred(?:\sand)?|thousand"
-        r"|(?:twen|thir|for|fif|six|seven|eigh|nine)ty)|\b(?:days?|weeks?|months?|years?)(?:\sand)?)\s\Z",
-        _FLAGS),
+        r"|will|would|can|could|may|might|must|should|not)|n['\u2019]t|['\u2019]s)\s+\Z", _FLAGS),
 }
-_UNCLEAR_AFTER = {
-    "span": re.compile(r"\s(?:of|and\sa\shalf)\b", _FLAGS),
-    "unit": re.compile(rf"\s(?:today|yesterday|tomorrow|last|this|next|(?:on\s)?(?:{_WEEKDAY}))\b", _FLAGS),
-}
-
-_CODE_SPAN = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
-_QUOTED_LINE = re.compile(r"^[ \t]*>.*$", re.MULTILINE)
-_BLANK_LINE = re.compile(r"\n[ \t]*\n")
-_CURLY_QUOTED = re.compile("\u201c[^\u201d]*(?:\u201d|\\Z)|\\A[^\u201c]*\u201d")
 
 #: Where another person's message starts without quote marks on its lines.
 _OTHER_MESSAGE = re.compile(
@@ -165,22 +174,45 @@ def admit_said_at(meta: Mapping[str, object], body: str, source: str) -> dict[st
 
 def find_relative_dates(text: str, said: date) -> tuple[RelativeDate, ...]:
     """The relative date phrases of `text` that name one date, or one range, when said on `said`."""
-    excluded = _excluded_spans(text)
-    starts = [start for start, _ in excluded]
     found = []
-    for match in _PHRASE.finditer(text):
-        index = bisect_right(starts, match.start()) - 1
-        if index >= 0 and match.start() < excluded[index][1]:
-            continue
-        if not _is_plain_phrase(text, match):
+    for start, end in _plain_sentences(text):
+        match = _PHRASE.search(text, start, end)
+        if match is None or not _is_plain_phrase(text, match, start, end):
             continue
         resolved = _resolve(match, said)
         if resolved is not None:
             first, last, approximate = resolved
-            if first == last and not approximate and _another_weekday(text, match.end(), first):
+            if first == last and _another_weekday(text, match.end(), first):
                 continue
             found.append(RelativeDate(match.group(), *match.span(), first, last, approximate))
     return tuple(found)
+
+
+def said_at_by_piece(meta: dict[str, object], body: str, pieces: Sequence[str]) -> list[dict[str, object]]:
+    """`meta` for each piece of `body`, without `said_at` where the piece alone would give a date
+    that `body` does not, because the words or marks that rule it out are in another piece."""
+    if SAID_AT_KEY not in meta:
+        return [meta] * len(pieces)
+    said = said_day(str(meta[SAID_AT_KEY]))
+    whole = {item.start for item in find_relative_dates(body, said)}
+    undated = {key: value for key, value in meta.items() if key != SAID_AT_KEY}
+    result: list[dict[str, object]] = []
+    cursor = 0
+    for piece in pieces:
+        unproven = {item.start for item in find_relative_dates(piece, said)}
+        offset = 0
+        for block in piece.split("\n\n"):
+            position = body.find(block, cursor)
+            if position < 0:
+                # The chunker rewrote the text, so the dates of its pieces cannot be checked.
+                return result + [undated] * (len(pieces) - len(result))
+            unproven -= {start for start in unproven if start - offset + position in whole and start >= offset}
+            offset += len(block) + 2
+            cursor = position + len(block)
+        result.append(undated if unproven else meta)
+        # Pieces overlap, so the next one can start inside the last block of this one.
+        cursor = position + 1
+    return result
 
 
 def served_dates(metadata: Mapping[str, object], text: str) -> dict[str, object] | None:
@@ -212,13 +244,7 @@ def _dated_chunk(metadata: Mapping[str, object], text: str) -> tuple[date, tuple
         said = said_day(value)
     except ValueError:
         return None
-    # A chunk after the first can start inside a sentence, which may cut the words that change a
-    # phrase's meaning ("the day before | yesterday").
-    cut = metadata_ordinal(dict(metadata)) not in (None, 0) and text.lstrip()[:1].islower()
-    found = tuple(
-        item for item in find_relative_dates(text, said)
-        if not (cut and not text[:item.start].strip())
-    )
+    found = find_relative_dates(text, said)
     return (said, found) if found else None
 
 
@@ -249,56 +275,42 @@ def _served_phrase(item: RelativeDate) -> dict[str, object]:
     return phrase
 
 
-def _excluded_spans(text: str) -> list[tuple[int, int]]:
-    """The code, quotations and quoted mail of `text`, as sorted spans that do not overlap."""
-    if text.count("```") % 2:
-        return [(0, len(text))]
-    spans = [match.span() for match in _CODE_SPAN.finditer(text)]
-    spans += [match.span() for match in _QUOTED_LINE.finditer(text)]
-    spans += _quotations(text)
-    merged: list[tuple[int, int]] = []
-    for start, end in sorted(spans):
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
-        else:
-            merged.append((start, end))
-    return merged
-
-
-def _quotations(text: str) -> Iterator[tuple[int, int]]:
-    """The quoted parts of each paragraph, or the whole paragraph when its marks do not pair up."""
+def _plain_sentences(text: str) -> Iterator[tuple[int, int]]:
+    """The sentences of the paragraphs of `text` that hold no quotation and no code."""
+    text = _BLOCK.sub(lambda match: re.sub(r"[^\n]", "`", match.group()), text)
     start = 0
-    for end in [*(match.start() for match in _BLANK_LINE.finditer(text)), len(text)]:
+    quoting = False
+    for end, following in [*(match.span() for match in _BLANK_LINE.finditer(text)), (len(text), len(text))]:
         paragraph = text[start:end]
-        marks = [index for index, character in enumerate(paragraph) if character == '"']
-        # A first mark right after a word closes a quotation that opened before this chunk.
-        if len(marks) % 2 or (marks and marks[0] and paragraph[marks[0] - 1].isalnum()):
+        if _QUOTES.search(paragraph):
+            # A quotation can go on in the next paragraphs, which then hold no mark.
+            quoting ^= bool(paragraph.count('"') % 2)
+            if "\u201c" in paragraph or "\u201d" in paragraph:
+                quoting = paragraph.rfind("\u201c") > paragraph.rfind("\u201d")
+        elif not quoting and not paragraph.expandtabs(4).startswith("    "):
+            for match in _SENTENCE_END.finditer(text, start, end):
+                yield start, match.start()
+                start = match.end()
             yield start, end
-        else:
-            for opening, closing in zip(marks[::2], marks[1::2], strict=True):
-                yield start + opening, start + closing
-            for match in _CURLY_QUOTED.finditer(paragraph):
-                yield start + match.start(), start + match.end()
-        start = end
+        start = following
 
 
-def _is_plain_phrase(text: str, match: re.Match[str]) -> bool:
-    """Whether the words around the phrase leave it meaning one date in the memo's own sentence."""
+def _is_plain_phrase(text: str, match: re.Match[str], first: int, last: int) -> bool:
+    """Whether the sentence `text[first:last]` leaves the phrase meaning one date of the memo's own."""
     start, end = match.span()
+    signs = (_TIME, _COUNT_CHANGED) if match["count"] else (_TIME,)
+    if any(sign.search(text, first, start) or sign.search(text, end, last) for sign in signs):
+        return False
     head = text[max(0, start - _LOOK):start]
     tail = text[end:end + _LOOK]
     kind = match.lastgroup or ""
-    before = _UNCLEAR_BEFORE.get("back" if kind == "before" else "ahead" if kind == "after" else kind)
-    after = _UNCLEAR_AFTER.get(kind)
+    before = _UNCLEAR_BEFORE.get({"before": "back", "after": "ahead"}.get(kind, kind))
     return bool(
         _OPENS.search(head)
         and _CLOSES.match(tail)
         and not _OPERAND_BEFORE.search(head)
-        and not _OR_AFTER.match(tail)
-        and not _DATE_AFTER.match(tail)
-        and not _DATE_BEFORE.search(head)
+        and not _UNCLEAR_AFTER.match(tail)
         and not (before and before.search(head))
-        and not (after and after.match(tail))
         and not _in_a_name(match.group(), head, tail)
     )
 
@@ -324,7 +336,8 @@ def _in_a_name(words: str, head: str, tail: str) -> bool:
 
 def _resolve(match: re.Match[str], said: date) -> tuple[date, date, bool] | None:
     """The first and last day the phrase names, and whether they are approximate; None when people
-    read the phrase two ways on that day of the week."""
+    read the phrase two ways on that day of the week. Every count is approximate: people round them, and
+    no list holds every way to say so ("close to three days ago")."""
     offsets = {"before": -2, "back": -1, "ahead": 1, "after": 2}
     if match.lastgroup in offsets:
         day = said + timedelta(days=offsets[match.lastgroup])
@@ -335,7 +348,7 @@ def _resolve(match: re.Match[str], said: date) -> tuple[date, date, bool] | None
     unit = match["unit"].lower()
     if unit in ("day", "week"):
         day = said - timedelta(days=count * (7 if unit == "week" else 1))
-        return day, day, unit == "week"
+        return day, day, True
     return *(_month(said, count) if unit == "month" else _year(said, count)), True
 
 

@@ -801,7 +801,7 @@ front matter:
 ---
 said_at: 2023-05-10
 ---
-We repaired the harbour crane yesterday and ordered a spare cable two months ago.
+We repaired the harbour crane yesterday. We ordered a spare cable two months ago.
 ```
 
 A hit on that memo then carries `dates`:
@@ -848,24 +848,35 @@ approximate date.
 | Words | Date |
 |---|---|
 | yesterday, last night, tomorrow, the day before yesterday, the day after tomorrow | that day |
-| three days ago | that day |
-| two weeks ago | that day, approximate |
+| three days ago, two weeks ago | that day, approximate |
 | two months ago, three years ago | that whole month or year, approximate |
 | last week | Monday to Sunday of the week before |
 | last weekend | the Saturday and Sunday before this week |
 | last month, last year | the whole calendar month or year before |
 | last Friday | the Friday of the week before |
 
-Counts run from one to twelve in words and to 99 in digits. The words must be English. RE-call would
-rather show no date than a wrong one, so it leaves these alone:
+Counts run from one to twelve in words and to 99 in digits. The words must be English.
 
-- words people read two ways: "next Friday", "this week", "a few days ago", "last week" said on a
-  Sunday, and "last Monday" said after that week's Monday;
-- quotations, code, lines that start with `>`, titles such as "Last Week Tonight", and a phrase with
-  its date already beside it;
-- a day the passage itself gives another weekday, as in "tomorrow, since it's a Saturday" when it is not;
-- a phrase that opens a later chunk of a memo in lower case, because the words before it may change
-  its meaning.
+RE-call would rather show no date than a wrong one. It looks for signs that a date could be wrong and
+does not try to understand the sentence, so it also leaves out many dates a person would get right. It
+leaves a phrase alone when:
+
+- its sentence holds another sign of time: a weekday, a month, a year, "today", "last", "next", "3:30",
+  or a second phrase from the table. "We met yesterday and left last week" gets no date; "We met
+  yesterday. We left last week." gets two;
+- it is a count, and its sentence holds another number or a word such as "about", "over" or "maybe",
+  as in "5 or 6 days ago";
+- its paragraph holds a quotation mark of any kind, a backtick, an apostrophe outside a word
+  ("my parents' house"), a line that starts with `>`, or a code block, or it follows a quotation that
+  was not closed;
+- people read it two ways: "next Friday", "this week", "a few days ago", "last week" said on a Sunday,
+  and "last Monday" said after that week's Monday;
+- it is in a title such as "Last Week Tonight", or the passage gives its day another weekday, as in
+  "We hike tomorrow. Will it be busy, since it's a Saturday?" when it is not;
+- the memo was cut into pieces for the index, and the piece alone would show a date that the whole
+  memo does not. No date is shown for that piece.
+
+So short sentences with one date each, in paragraphs without quotations, are dated best.
 
 A pasted article, a mail thread, a story or a sample letter also uses these words, and its days are not
 the author's. RE-call cannot tell, and most dates it worked out on such text would be wrong. State

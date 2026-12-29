@@ -72,7 +72,9 @@ DIM = 64
 #: Low enough that every hit is admitted, so the evidence tools have something to return.
 CALIBRATION = Calibration(embedder=f"hashing-{DIM}", threshold=0.01)
 ON = {RELATIVE_DATES_ENV: "1"}
-TEXT = "We repaired the harbour crane yesterday and ordered a spare cable two weeks ago."
+TEXT = "We repaired the harbour crane yesterday. We ordered a spare cable two weeks ago."
+#: A code block longer than a piece, so its middle pieces hold no mark of it.
+CUT_CODE = "```\n" + "\n\n".join(["echo rerun yesterday so skip"] * 80) + "\n```"
 QUESTION = "harbour crane repaired spare cable"
 DATES = [("yesterday", "2023-05-09", None), ("two weeks ago", "2023-04-26", True)]
 
@@ -164,6 +166,27 @@ def test_a_generation_stores_only_a_usable_said_at(
 ) -> None:
     chunks = _generation_metadata(manager, _memo(said_at))
     assert {metadata.get(SAID_AT_KEY) for metadata in chunks} == stored
+
+
+def test_the_pieces_of_a_cut_code_block_are_indexed_without_said_at(store: Any, tmp_path: Path) -> None:
+    """`red_proofs.toml#relative-dates-cut-piece-index`."""
+    folder = tmp_path / "mem"
+    folder.mkdir()
+    (folder / "crane.md").write_text(_memo("2023-05-10", CUT_CODE), encoding="utf-8", newline="\n")
+    Indexer(store, HashingEmbedder(dim=DIM)).index_path(folder)
+    chunks = sorted(store.iter_chunks(), key=lambda chunk: chunk.metadata["ord"])
+    assert len(chunks) > 3
+    assert not any(SAID_AT_KEY in chunk.metadata for chunk in chunks[1:-1])
+
+
+@requires_db
+def test_a_generation_stores_the_pieces_of_a_cut_code_block_without_said_at(
+    manager: Any,  # noqa: F811  # the imported fixture
+) -> None:
+    """`red_proofs.toml#relative-dates-cut-piece-generation`."""
+    chunks = sorted(_generation_metadata(manager, _memo("2023-05-10", CUT_CODE)), key=lambda metadata: metadata["ord"])
+    assert len(chunks) > 3
+    assert not any(SAID_AT_KEY in metadata for metadata in chunks[1:-1])
 
 
 def test_related_evidence_gives_the_dates(
