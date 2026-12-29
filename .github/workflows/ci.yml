@@ -1252,12 +1252,22 @@ jobs:
       # The locked `dev` set, which carries the pinned mypy, so the checker's version moves only
       # through a lockfile bump. `pip install mypy` here resolved the newest on every run.
       - name: Install
+        id: typecheck-dependencies
         run: |
           bash .github/scripts/locked_install.sh dev
           mypy --version
 
       - name: Type check (mypy)
         run: mypy
+
+      - name: Advisory Pyright (MCP indexing and memo edits)
+        if: ${{ !cancelled() && steps.typecheck-dependencies.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          npm exec --yes --package=pyright@1.1.411 -- pyright \
+            --pythonpath "$(command -v python)" \
+            recall_mcp/indexing.py recall/application/memo_edit.py
 
   # The declared floors, actually installed and actually run.
   #
