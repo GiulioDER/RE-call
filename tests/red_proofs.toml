@@ -5991,6 +5991,95 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "erasure-trace-table-name-at-the-end"
+label = "a table's name is read from a string that ends after it, so a schema whose table is in a second string reads as the table"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_CREATE_TABLE"
+find = '(?:AS|USING)\b)))?"'
+replace = '(?:AS|USING)\b|\s*(?<![\w.}])$)))?"'
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_table_name_is_read_whole_or_not_at_all[CREATE TABLE edits -None]",
+    "tests/test_erasure_leaves_no_trace.py::test_a_table_name_is_read_whole_or_not_at_all[CREATE TABLE \"edits\"-None]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-formatted"
+label = "a value of an f-string loses its conversion and format spec, so a formatted name reads as its constant"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_rendered"
+find = "{conversion}{spec}}}"
+replace = "}}"
+tests = [
+    'tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant[{EDITS:_<12}-None]',
+    'tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant["{EDITS!r}"-None]',
+    'tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant[{EDITS:.3}-None]',
+    'tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant[{EDITS:{WIDTH}}-None]',
+    'tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant["{EDITS:{WIDTH}}"-None]',
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-literal-brace"
+label = "a literal brace is shown as an f-string's value is, so a template's placeholder reads as a constant"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_rendered"
+find = "str(node.value).replace(\"{\", \"{{\").replace(\"}\", \"}}\")"
+replace = "str(node.value)"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant[{{EDITS}}-None]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-no-break-space"
+label = "a no-break space ends a table's name, though SQLite counts it as part of the name"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_CREATE_TABLE"
+find = "re.IGNORECASE | re.ASCII"
+replace = "re.IGNORECASE"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_table_name_is_read_whole_or_not_at_all[a no-break space after the name]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-schema-apart"
+label = "the compile cache gains a table whose schema is a covered table's name, with a space before the dot"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n"
+replace = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n\n    def _create_copies(self) -> None:\n        with self._connect() as conn:\n            conn.execute(\"CREATE TABLE edits . memo_copies (key TEXT PRIMARY KEY, body TEXT NOT NULL)\")\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-unreadable"
+label = "a table's name is added to its CREATE TABLE from a second string, where the source scan cannot read it"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "\"CREATE TABLE IF NOT EXISTS compiled \""
+replace = "\"CREATE TABLE IF NOT EXISTS \" + \"compiled \""
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-with-a-space"
+label = "the compile cache gains a table whose quoted name starts with a covered table's name and a space"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n"
+replace = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n\n    def _create_copies(self) -> None:\n        with self._connect() as conn:\n            conn.execute('CREATE TABLE \"chunks copies\" (key TEXT PRIMARY KEY, body TEXT NOT NULL)')\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "erasure-trace-table-unlisted"
 label = "the lite schema gains a table that the erasure test neither fills nor lists"
 target = "recall/lite/store_schema.py"
@@ -6001,6 +6090,30 @@ tests = [
     "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
 ]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-table-unlisted-split-literal"
+label = "the compile cache gains a table, its statement split over two literals, that the erasure test neither fills nor lists"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n"
+replace = "            conn.execute(\n                \"CREATE TABLE IF NOT EXISTS memo_copies \"\n                \"(key TEXT PRIMARY KEY, body TEXT NOT NULL)\"\n            )\n            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-unseen"
+label = "a table the erasure test builds is created by a statement the source scan does not recognise"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "\"CREATE TABLE IF NOT EXISTS compiled \""
+replace = "f\"{'CREATE'} TABLE IF NOT EXISTS compiled \""
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "erasure-trace-update-mode-reads"

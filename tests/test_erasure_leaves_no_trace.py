@@ -218,6 +218,19 @@ _FILE_WRITERS: dict[str, tuple[int, str]] = {
     ),
 }
 
+#: A table FTS5 or SQLite makes for itself; no CREATE TABLE in the source names it.
+_INTERNAL_TABLE = re.compile("chunks_fts_|sqlite_")
+#: The pattern reads `name` only when it is ASCII letters, digits, underscores, dots and `{...}`,
+#: bare or in one pair of quotes or brackets, and `(`, AS or USING comes next. A name it does not
+#: read is None.
+_CREATE_TABLE = re.compile(
+    r"\bCREATE\s+(?:(?:TEMP|TEMPORARY|VIRTUAL)\s+)?TABLE\b(?:\s+IF\s+NOT\s+EXISTS\b)?"
+    r"\s*(?:(?P<quote>[\"'`])|(?P<bracket>\[))?"
+    r"(?P<name>(?:[\w.]|{[^}]*})+"
+    r"(?=(?(quote)(?P=quote)|(?(bracket)\]))(?:\s*\(|\s+(?:AS|USING)\b)))?",
+    re.IGNORECASE | re.ASCII,
+)
+
 
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -321,10 +334,50 @@ def _write_calls(node: ast.AST, scope: str = "") -> Iterator[str]:
         yield from _write_calls(child, f"{scope}.{child.name}".lstrip(".") if defines else scope)
 
 
+def _rendered(node: ast.expr) -> str:
+    """The text of a string as an f-string writes it: a value in braces, a literal brace doubled."""
+    if isinstance(node, ast.JoinedStr):
+        return "".join(_rendered(piece) for piece in node.values)
+    if isinstance(node, ast.FormattedValue):
+        conversion = f"!{chr(node.conversion)}" if node.conversion != -1 else ""
+        spec = f":{_rendered(node.format_spec)}" if node.format_spec else ""
+        return f"{{{ast.unparse(node.value)}{conversion}{spec}}}"
+    assert isinstance(node, ast.Constant)
+    return str(node.value).replace("{", "{{").replace("}", "}}")
+
+
+def _strings(tree: ast.Module) -> Iterator[tuple[int, str]]:
+    """The line and text of each string in `tree` but one that is a statement of its own, as a
+    docstring is, with adjacent literals joined."""
+    nodes = list(ast.walk(tree))
+    skip = {id(node.value) for node in nodes if isinstance(node, ast.Expr)}
+    joined = [node for node in nodes if isinstance(node, ast.JoinedStr)]
+    skip |= {id(piece) for node in joined for piece in node.values}
+    for node in nodes:
+        if id(node) in skip:
+            continue
+        if isinstance(node, ast.JoinedStr) or (
+            isinstance(node, ast.Constant) and isinstance(node.value, str)
+        ):
+            yield node.lineno, _rendered(node)
+
+
+def _declared_tables(tree: ast.Module, module: str) -> Iterator[tuple[int, str | None]]:
+    """The line and name of each table that a string in `tree` creates. A name that is one plain
+    `{CONSTANT}` is looked up in `module`; one that cannot be read is None."""
+    for line, text in _strings(tree):
+        for found in _CREATE_TABLE.finditer(text):
+            name = found["name"]
+            if name and re.fullmatch(r"{\w+}", name):
+                name = getattr(importlib.import_module(module), name[1:-1], None)
+            yield line, name if isinstance(name, str) and "{" not in name else None
+
+
 @functools.cache
 def _what_the_write_path_can_create() -> tuple[dict[str, str], Counter[str]]:
     """Every table declared, with the file declaring it, and how many calls write a file in each
-    function that has one, among the modules reachable by import from `_WRITE_PATH`."""
+    function that has one, among the modules reachable by import from `_WRITE_PATH`. A table whose
+    name cannot be read is entered under the place that declares it."""
     first_party, queue = _first_party(), list(_WRITE_PATH)
     seen: set[str] = set()
     tables: dict[str, str] = {}
@@ -334,15 +387,12 @@ def _what_the_write_path_can_create() -> tuple[dict[str, str], Counter[str]]:
         if rel in seen:
             continue
         seen.add(rel)
-        source = (ROOT / rel).read_text(encoding="utf-8")
-        tree = ast.parse(source)
+        tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
         module, is_package = _module_name(ROOT / rel)
         names = [name for _, name in _imported_names(tree, module, is_package)]
         queue += [found for name in names if (found := _resolve(name, first_party))]
-        for name in re.findall(r"CREATE (?:VIRTUAL )?TABLE (?:IF NOT EXISTS )?([\w.]+|{\w+})(?: USING|\s*\()", source):
-            if name.startswith("{"):
-                name = getattr(importlib.import_module(module), name[1:-1])
-            tables[name] = rel
+        for line, name in _declared_tables(tree, module):
+            tables[name or f"unreadable table name at {rel}:{line}"] = rel
         writers.update(f"{rel}::{name}" for name in _write_calls(tree))
     return tables, writers
 
@@ -435,7 +485,10 @@ def test_a_forgotten_memo_leaves_no_byte_of_its_text(tmp_path: Path, monkeypatch
     rows = _table_rows(store_path.parent)
     # FTS5 and SQLite keep bookkeeping rows of their own. The scan above covers the index's text: by the
     # positive control, every segment that holds the canary holds its bytes whole.
-    left = {n: c for n, c in rows.items() if c and n not in _KEEPS_ROWS and not re.match("chunks_fts_|sqlite_", n)}
+    left = {
+        n: c for n, c in rows.items()
+        if c and n not in _KEEPS_ROWS and not _INTERNAL_TABLE.match(n)
+    }
     assert left == {}, "rows derived from forgotten memos are left"
     vectors = {p.relative_to(tmp_path).as_posix(): np.load(p).size for p in store_path.parent.rglob("*.npy")}
     assert not any(vectors.values()), f"vectors of forgotten memos are left: {vectors}"
@@ -452,7 +505,12 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
     red_proofs.toml#erasure-trace-publish-writer-unlisted,
     red_proofs.toml#erasure-trace-writer-in-a-listed-module,
     red_proofs.toml#erasure-trace-second-write-in-a-listed-function,
-    red_proofs.toml#erasure-trace-writer-behind-the-mcp-ingest
+    red_proofs.toml#erasure-trace-writer-behind-the-mcp-ingest,
+    red_proofs.toml#erasure-trace-table-name-schema-apart,
+    red_proofs.toml#erasure-trace-table-name-unreadable,
+    red_proofs.toml#erasure-trace-table-name-with-a-space,
+    red_proofs.toml#erasure-trace-table-unlisted-split-literal,
+    red_proofs.toml#erasure-trace-table-unseen
     """
     _, store_path, _ = _derive_everything(tmp_path, monkeypatch)
     rows = _table_rows(store_path.parent)
@@ -462,6 +520,10 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
     assert uncovered == {}, (
         "fill each table in _derive_everything, or say in _NOT_BUILT_TABLES why it is not filled, "
         "or that this test does not cover it"
+    )
+    unseen = {name for name in rows if not _INTERNAL_TABLE.match(name)} - set(tables)
+    assert unseen == set(), (
+        "positive control: the source scan did not see the statement that creates a built table"
     )
     listed = {where: calls for where, (calls, _) in _FILE_WRITERS.items()}
     changed = {
@@ -480,6 +542,61 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
     }
     absent = [key for key, pattern in globs.items() if not list(store_path.parent.glob(pattern))]
     assert absent == [], "listed as built, but _derive_everything wrote no such file"
+
+
+@pytest.mark.parametrize(
+    ("statement", "name"),
+    [
+        ("CREATE TABLE edits (a)", "edits"),
+        ("create table if not exists edits(a)", "edits"),
+        ("CREATE TABLE IF NOT EXISTS\n    edits (a)", "edits"),
+        ("CREATE TEMP TABLE edits (a)", "edits"),
+        ("CREATE TABLE edits AS SELECT 1 AS a", "edits"),
+        ("CREATE VIRTUAL TABLE edits USING fts5(a)", "edits"),
+        ("CREATE TABLE temp.edits (a)", "temp.edits"),
+        ('CREATE TABLE "edits" (a)', "edits"),
+        ("CREATE TABLE 'edits' (a)", "edits"),
+        ("CREATE TABLE `edits` (a)", "edits"),
+        ("CREATE TABLE [edits] (a)", "edits"),
+        ("CREATE TABLE {prefix}_edits (a)", "{prefix}_edits"),
+        ('CREATE TABLE "edits copies" (a)', None),
+        ("CREATE TABLE edits . copies (a)", None),
+        ("CREATE TABLE edits ", None),
+        ('CREATE TABLE "edits"', None),
+        pytest.param("CREATE TABLE edits\u00a0(a)", None, id="a no-break space after the name"),
+    ],
+)
+def test_a_table_name_is_read_whole_or_not_at_all(statement: str, name: str | None) -> None:
+    """A part of a name read as the name could be a covered table's, and the new table would pass.
+    red_proofs.toml#erasure-trace-table-name-at-the-end,
+    red_proofs.toml#erasure-trace-table-name-no-break-space"""
+    assert [found["name"] for found in _CREATE_TABLE.finditer(statement)] == [name]
+
+
+@pytest.mark.parametrize(
+    ("shown", "name"),
+    [
+        ("{EDITS}", "edits"),
+        ('"{EDITS}"', "edits"),
+        ("{EDITS:_<12}", None),
+        ('"{EDITS!r}"', None),
+        ("{EDITS:.3}", None),
+        ("{EDITS:{WIDTH}}", None),
+        ('"{EDITS:{WIDTH}}"', None),
+        ("{EDITS}_copies", None),
+        ("{{EDITS}}", None),
+    ],
+)
+def test_a_formatted_table_name_is_not_read_as_its_constant(
+    shown: str, name: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A conversion or a format spec can make another name of the constant's value, and a literal
+    `{EDITS}` is a template that anything may fill.
+    red_proofs.toml#erasure-trace-table-name-formatted,
+    red_proofs.toml#erasure-trace-table-name-literal-brace"""
+    monkeypatch.setattr(sys.modules[__name__], "EDITS", "edits", raising=False)
+    tree = ast.parse(f"conn.execute(f'CREATE TABLE {shown} (a)')")
+    assert [found for _, found in _declared_tables(tree, __name__)] == [name]
 
 
 @pytest.mark.parametrize(
