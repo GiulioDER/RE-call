@@ -700,13 +700,18 @@ class ControlPlane:
             for table in sorted(tables):
                 corpus = SimpleNamespace(_dsn=self._dsn, _table=table, _tenant=tenant)
                 try:
-                    locks.enter_context(single_writer(corpus, purpose="route change", env={}))
+                    taken = locks.enter_context(single_writer(corpus, purpose="route change", env={}))
                 except ConcurrentIndex as busy:
                     raise ConcurrentIndex(
                         f"the route of tenant {tenant!r} did not change: another process holds the "
                         f"index lock of {table}: {busy.holder}. Try again when it finishes.",
                         holder=busy.holder,
                     ) from None
+                if not taken:
+                    raise RuntimeError(
+                        f"the route of tenant {tenant!r} did not change: the index lock of {table} "
+                        "could not be taken without a DSN"
+                    )
             yield
 
     @staticmethod

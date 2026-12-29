@@ -25700,6 +25700,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "route-change-goes-on-without-its-lock"
+label = "a route change carries the standing though it took no index lock"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "if not taken:"
+replace = "if False:"
+tests = ["tests/test_route_change_lock_refusal.py::test_a_route_change_refuses_when_it_gets_no_index_lock"]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "route-change-hides-a-missing-table"
 label = "a route change that carried nothing because a table is gone logs no warning"
 target = "recall/control_plane.py"
@@ -29390,7 +29400,7 @@ id = "supersession-approval-ignores-the-corpus-writer"
 label = "approval persists while indexing holds the same corpus's writer lock"
 target = "recall/store_sources.py"
 symbol = "SourceCatalogMixin.approve_supersession"
-find = "        with single_writer(self):\n            self._with_retry(_op)"
+find = "        with single_writer(self, purpose=\"approval\"):\n            self._with_retry(_op)"
 replace = "        self._with_retry(_op)"
 tests = ["tests/test_index_lock.py::test_legacy_approval_cannot_persist_while_indexing_holds_the_lock"]
 db = true
@@ -29441,6 +29451,17 @@ replace = "{scope} FOR UPDATE\","
 tests = ["tests/test_index_lock.py::test_an_approval_and_a_route_change_without_the_writer_lock_do_not_deadlock"]
 db = true
 recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-approval-names-itself-an-index-run"
+label = "an approval holds the lock under the name of an index run"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin.approve_supersession"
+find = "single_writer(self, purpose=\"approval\")"
+replace = "single_writer(self)"
+tests = ["tests/test_index_lock.py::test_an_approval_holds_the_lock_under_its_own_name"]
+recorded = "2026-12-29"
+db = true
 
 [[proof]]
 id = "supersession-approval-operator-context-omitted"

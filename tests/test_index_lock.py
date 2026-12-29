@@ -114,6 +114,25 @@ def test_legacy_approval_cannot_persist_while_indexing_holds_the_lock(store, mon
 
 
 @requires_db
+def test_an_approval_holds_the_lock_under_its_own_name(store, monkeypatch):
+    """An operator it blocks reads this name, and the index escape is not for an approval.
+
+    red_proofs.toml#supersession-approval-names-itself-an-index-run
+    """
+    monkeypatch.delenv(ENV_ALLOW_CONCURRENT, raising=False)
+    claim = HeldSupersession("file:///notes/new.md", "new.md", ("old",), "0" * 64)
+    holders: list[str] = []
+    monkeypatch.setattr(
+        store_sources, "pg_approve",
+        lambda conn, *_args, **_kwargs: holders.append(_holder(conn, lock_name(store._table, store._tenant))),
+    )
+
+    store.approve_supersession(claim, approved_by="reviewer")
+
+    assert [f" recall approval {store._table}/" in holder for holder in holders] == [True], holders
+
+
+@requires_db
 def test_an_approval_and_a_route_change_without_the_writer_lock_do_not_deadlock(store, monkeypatch):
     """Both lock a note's chunks, here stored out of id order.
 
