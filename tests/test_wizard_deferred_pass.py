@@ -50,9 +50,9 @@ def test_an_empty_serving_dsn_falls_through_to_recall_dsn(tmp_path: Path) -> Non
 
 
 class _Conn:
-    """Records every statement; answers each with `memo.md` present, so the request resolves.
+    """Records every statement; answers each with `memo.md` present, so that name resolves.
 
-    The archived-hold lookup finds nothing, so only the indexed rows can resolve the request.
+    No manifest, erasure record or archived hold answers, so only the indexed rows can resolve a name.
     """
 
     def __init__(self) -> None:
@@ -66,7 +66,7 @@ class _Conn:
         if "FROM recall_pruned_supersession_holds" in sql:
             self.hold_lookups.append((self.statements[-1], params))
             return SimpleNamespace(fetchall=lambda: [], fetchone=lambda: None)
-        rows = [] if "manifest" in sql else [("memo.md", "digest")]
+        rows = [] if "manifest" in sql or "recall_audit_events" in sql else [("memo.md", "digest")]
         return SimpleNamespace(fetchall=lambda: rows, fetchone=lambda: rows[0] if rows else None)
 
 
@@ -75,16 +75,16 @@ def _unscoped(statements: list[str]) -> list[str]:
 
 
 def _assert_holds_looked_up_by_name(conn: _Conn) -> None:
-    """The one archived-hold lookup filters on the requested names, as source and as file."""
+    """The one archived-hold lookup filters, as source and as file, on the requested name no row has."""
     assert len(conn.hold_lookups) == 1, conn.hold_lookups
     statement, params = conn.hold_lookups[0]
     assert "(source = ANY(%s) OR file = ANY(%s))" in statement, statement
-    assert params == ("t", "chunks", ["memo.md"], ["memo.md"]), params
+    assert params == ("t", "chunks", ["gone.md"], ["gone.md"]), params
 
 
 def _forget_args() -> argparse.Namespace:
     return argparse.Namespace(
-        dsn=_LOCAL_DSN, tenant="t", table="chunks", sources=["memo.md"], yes=False, vacuum=False,
+        dsn=_LOCAL_DSN, tenant="t", table="chunks", sources=["memo.md", "gone.md"], yes=False, vacuum=False,
         embedder="hashing", _runtime_route=None,
     )
 
@@ -103,7 +103,7 @@ def test_forget_on_postgresql_looks_up_only_the_named_sources(
     of the tenant (with a jsonb extraction per row) to check one.
     Red proof: against the pre-fix `recall/store.py` (no `PgVectorStore.sources_present`) the CLI
     fell back to `source_content_hashes`, whose DISTINCT has no `ANY(`, and the `_unscoped`
-    assertion failed."""
+    assertion failed. The hold lookup: red_proofs.toml#held-memo-lookup-reads-every-hold."""
     from recall.cli_commands import erasure
     from recall.store import PgVectorStore
 
@@ -144,7 +144,8 @@ def test_forget_on_the_generation_route_looks_up_only_the_named_sources(
     table. Failure caught: the CLI's own two probes (since replaced by
     `GenerationStore.sources_for_identifiers`) listed every source of the tenant.
     Red proof: against the pre-fix `recall/generation_store.py` and CLI call site, both DISTINCT
-    statements lacked `ANY(` and the `_unscoped` assertion failed."""
+    statements lacked `ANY(` and the `_unscoped` assertion failed. The hold lookup:
+    red_proofs.toml#held-memo-lookup-reads-every-hold."""
     import recall.generation_store as generation_store
     from recall.cli_commands import erasure
 

@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS audit_events_lookup ON audit_events(event_type, created_at);
+CREATE INDEX IF NOT EXISTS audit_events_source ON audit_events(source_uri, event_type);
 CREATE INDEX IF NOT EXISTS audit_events_supersession_latest
     ON audit_events(
         json_extract(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END, '$.scope'),

@@ -63,8 +63,8 @@ Cross package edges: 438
 | 61 | `recall_mcp.service` |
 | 35 | `recall_mcp.server_lifespan` |
 | 30 | `recall.application.retrieval` |
+| 30 | `recall.memory_lifecycle` |
 | 30 | `recall_mcp.server` |
-| 28 | `recall.memory_lifecycle` |
 | 28 | `recall_mcp.server_reasoning` |
 | 27 | `recall.trust` |
 | 25 | `recall.index` |
@@ -79,13 +79,13 @@ Cross package edges: 438
 | 22 | `recall.application.trusted_retrieval` |
 | 22 | `recall.cli_commands.provenance_cmd` |
 | 22 | `recall.generation_source_build` |
+| 21 | `recall.fact_retraction` |
 | 21 | `recall.rewrite` |
 | 21 | `recall_mcp.server_memory_admin` |
 | 20 | `recall.doctor` |
 | 20 | `recall.store` |
 | 19 | `recall.cli_commands.graph_cmd` |
 | 19 | `recall.cli_commands.search_cmd` |
-| 19 | `recall.fact_retraction` |
 | 19 | `recall.generations` |
 | 19 | `recall.lite.refresh` |
 | 19 | `recall.wizard.headless_services` |
@@ -569,7 +569,7 @@ They are observations, not automatic failures.
 | `recall.application.graph_expansion` | 13 | 181 |
 | `recall.application.graph_projection` | 8 | 74 |
 | `recall.application.graph_ranking` | 7 | 181 |
-| `recall.application.index_pruning` | 9 | 163 |
+| `recall.application.index_pruning` | 10 | 163 |
 | `recall.application.jira_config` | 0 | 0 |
 | `recall.application.jira_native` | 8 | 152 |
 | `recall.application.memo_edit` | 11 | 192 |
@@ -805,7 +805,7 @@ They are observations, not automatic failures.
 | `recall.fact_probes` | 6 | 134 |
 | `recall.fact_projection` | 2 | 6 |
 | `recall.fact_redaction` | 15 | 146 |
-| `recall.fact_retraction` | 19 | 146 |
+| `recall.fact_retraction` | 21 | 146 |
 | `recall.federation` | 4 | 167 |
 | `recall.file_lock` | 0 | 0 |
 | `recall.fix` | 11 | 35 |
@@ -882,7 +882,7 @@ They are observations, not automatic failures.
 | `recall.memo_graph` | 5 | 26 |
 | `recall.memory_index` | 6 | 164 |
 | `recall.memory_inspection` | 7 | 51 |
-| `recall.memory_lifecycle` | 28 | 233 |
+| `recall.memory_lifecycle` | 30 | 233 |
 | `recall.memory_lifecycle_results` | 0 | 0 |
 | `recall.migration` | 1 | 49 |
 | `recall.migrations` | 0 | 0 |

@@ -271,10 +271,6 @@ class _AuditedStore(_Store):
         self.note("forgotten_source_aliases", tuple(names))
         return ["old-alias.md"]
 
-    def forgotten_source_chunks(self, names: list[str]) -> list[str]:
-        self.note("forgotten_source_chunks", tuple(names))
-        return ["k-old"]
-
     def latest_chunk_records(self, ids: list[str]) -> dict[str, Any]:
         self.note("latest_chunk_records", tuple(ids))
         return {}
@@ -341,21 +337,22 @@ def test_prepare_reads_and_records_in_order_with_a_shadow_store() -> None:
     assert log == [
         ("store", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
         ("shadow", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
+        ("store", "present_chunk_ids", ("k1", "k2", "k3")),
+        ("shadow", "present_chunk_ids", ("k1", "k2", "k3")),
+        ("store", "latest_chunk_records", ("k1", "k2", "k3")),
         ("store", "sources_forgotten_as", ("a.md",)),
         ("store", "latest_source_records", ("/r/old-a.md",)),
-        ("store", "forgotten_source_aliases", ("/r/old-a.md", "a.md")),
+        ("store", "chunk_ids_for_sources", ("/r/old-a.md",)),
+        ("shadow", "chunk_ids_for_sources", ("/r/old-a.md",)),
+        ("store", "forgotten_source_aliases", ("/r/a.md", "/r/old-a.md", "a.md")),
         ("store", "append_audit_event", "forget_source_aliases", {"aliases": ["a.md"]}, "/r/a.md",
          "forget_alias_a9ded062d5db1df920c8e927b2caa49549f810951349b9fbd0e447bf57cd7ba0"),
         ("store", "chunk_ids_for_sources", ("/r/a.md",)),
         ("shadow", "chunk_ids_for_sources", ("/r/a.md",)),
         ("store", "append_audit_event", "forget_source_chunks", {"chunk_ids": ["k1", "k1s"]}, "/r/a.md", None),
-        ("store", "forgotten_source_chunks", ("/r/old-a.md", "a.md")),
-        ("store", "latest_chunk_records", ("k2", "k3")),
-        ("store", "sources_forgotten_as", ("/r/a.md", "a.md", "old-alias.md")),
-        ("store", "latest_source_records", ("/r/old-a.md",)),
         ("caller", "chunks deleted"),
-        ("store", "present_chunk_ids", ("k-old", "k1", "k1s")),
-        ("shadow", "present_chunk_ids", ("k-old", "k1", "k1s")),
+        ("store", "present_chunk_ids", ("k1", "k1s", "k2", "k3")),
+        ("shadow", "present_chunk_ids", ("k1", "k1s", "k2", "k3")),
         ("store", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
         ("shadow", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
         ("ledger", "retract_forgotten", TENANT, (("a.md", True, True), ("b.md", False, False), ("c.md", False, False))),
@@ -378,12 +375,27 @@ def test_prepare_on_a_store_that_keeps_no_records_records_nothing() -> None:
     assert erasure.redact() == 0
     assert log == [
         ("store", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
+        ("store", "present_chunk_ids", ("k1", "k2", "k3")),
         ("store", "chunk_ids_for_sources", ("/r/b.md",)),
         ("caller", "chunks deleted"),
+        ("store", "present_chunk_ids", ("k1", "k2", "k3")),
         ("store", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
-        ("store", "present_chunk_ids", ("k2",)),
         ("ledger", "retract_forgotten", TENANT, (("a.md", False, False), ("b.md", True, True), ("c.md", False, False))),
     ]
+
+
+def test_only_a_store_that_keeps_records_calls_a_withdrawn_memo_untraced() -> None:
+    """Without records, as on a generation store, nothing says whether a memo left one
+    (`red_proofs.toml#withdrawal-untraced-note-on-a-store-with-no-records`)."""
+    untraced = [
+        prepare_fact_erasure(
+            _Ledger([], CARDS), kind([], "store", before={}, after={}, chunks={}), None,
+            named=["/r/a.md"], erased=["/r/a.md"], withdraw=True,
+        ).untraced
+        for kind in (_AuditedStore, _Store)
+    ]
+
+    assert untraced == [{"/r/a.md"}, set()]
 
 
 def test_a_lookup_that_failed_after_the_deletion_is_asked_again() -> None:
@@ -399,7 +411,8 @@ def test_a_lookup_that_failed_after_the_deletion_is_asked_again() -> None:
 
     prepared = fact_retraction._PreparedErasure(
         ledger=None, events=(), store=_Flaky(), shadow_store=None, redactor=None, withdraw=False, names=["a.md"],
-        known={"a.md"}, touched_names=set(), erased_chunks=set(), pruned={}, forgotten=set(), targets=[], present=set,
+        known={"a.md"}, touched_names=set(), redacted_names=set(), latest={}, memo_of={}, decided=set(),
+        forgotten=set(), targets=[], present=set, names_left=lambda _chunks: {},
     )
     seen: list[Any] = []
     for _ in range(2):
@@ -418,7 +431,8 @@ def test_a_source_both_stores_still_serve_is_listed_once_after_the_deletion() ->
     store.deleted = shadow.deleted = True
     prepared = fact_retraction._PreparedErasure(
         ledger=None, events=(), store=store, shadow_store=shadow, redactor=None, withdraw=False, names=["a.md"],
-        known={"a.md"}, touched_names=set(), erased_chunks=set(), pruned={}, forgotten=set(), targets=[], present=set,
+        known={"a.md"}, touched_names=set(), redacted_names=set(), latest={}, memo_of={}, decided=set(),
+        forgotten=set(), targets=[], present=set, names_left=lambda _chunks: {},
     )
     assert log == [], "the lookup ran before it was asked for"
     assert prepared.remaining() == {"a.md": ["/r/a.md", "/s/a.md"]}

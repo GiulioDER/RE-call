@@ -43,6 +43,17 @@ def anchored(text: str) -> bool:
     return False
 
 
+def is_full_source(name: str) -> bool:
+    """Whether `name` is a full source path or a URI, not the file name of a memo.
+
+    Narrower than `anchored`: a stored source is always rooted or a URI, and a drive without a root
+    (`q:notes.md`) or a root without a drive (`\\x.md`) begins an ordinary file name on Linux.
+    """
+    windows = PureWindowsPath(name)
+    # Not `is_absolute()`: since Python 3.13 it is also true of any two leading backslashes.
+    return PurePosixPath(name).is_absolute() or bool(windows.drive and windows.root) or "://" in name
+
+
 def remote_elsewhere(root: PurePath | str, path: PurePath | str) -> bool:
     """Whether resolving `path` would leave `root`'s machine or drive: a UNC share other than the
     one `root` is on (resolving it contacts that host), or a drive-relative name such as `C:x`
