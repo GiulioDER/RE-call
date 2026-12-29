@@ -52,6 +52,8 @@ IDLE_TIMEOUT_SECONDS = 15 * 60.0
 RETRY_BACKOFF_SECONDS = 5.0
 LOCK_TIMEOUT_SECONDS = START_TIMEOUT_SECONDS
 LOCK_STALE_SECONDS = START_TIMEOUT_SECONDS * 3.0
+LOCK_REFUSED_SECONDS = 0.5
+STATE_REFUSED_SECONDS = 0.5
 
 
 class RelayState(TypedDict, total=False):
@@ -92,6 +94,10 @@ class RelayServiceUnavailable(RelayUnavailable):
     """The helper answered, but its database is currently unavailable."""
 
 
+class RelayStateUnreadable(RelayUnavailable):
+    """The state file is there, but the system refused to read it."""
+
+
 def _session_key(session_id: str) -> str:
     return hashlib.sha256(session_id.encode("utf-8", "surrogatepass")).hexdigest()[:32]
 
@@ -120,6 +126,7 @@ def _state_lock(path: Path, deadline: float | None = None) -> Iterator[None]:
     if deadline is not None:
         wait_deadline = min(wait_deadline, deadline)
     acquired = False
+    refused_since = float("inf")
     while time.monotonic() < wait_deadline:
         try:
             fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -127,12 +134,18 @@ def _state_lock(path: Path, deadline: float | None = None) -> Iterator[None]:
             # Windows refuses the name while the last holder's file is still being deleted.
             if isinstance(exc, PermissionError) and sys.platform != "win32":
                 raise
+            run_start, refused_since = refused_since, float("inf")
             try:
                 if time.time() - lock.stat().st_mtime > LOCK_STALE_SECONDS:
                     lock.unlink()
                     continue
+            except FileNotFoundError:
+                if isinstance(exc, PermissionError):
+                    refused_since = min(run_start, time.monotonic())
             except OSError:
                 pass
+            if time.monotonic() - refused_since >= LOCK_REFUSED_SECONDS:
+                raise RelayUnavailable("relay state lock cannot be created") from exc
             time.sleep(max(0, min(0.02, wait_deadline - time.monotonic())))
             continue
         else:
@@ -177,15 +190,40 @@ def _read_claim(path: Path) -> RelayState | None:
     """The state at `path`, or None when no file holds a usable one.
 
     Raises:
-        RelayUnavailable: a file is there and cannot be read, so a helper may own it.
+        RelayStateUnreadable: a file is there and cannot be read, so a helper may own it.
     """
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return None
     except OSError as exc:
-        raise RelayUnavailable("relay state cannot be read") from exc
+        raise RelayStateUnreadable("relay state cannot be read") from exc
     return cast(RelayState, document) if isinstance(document, dict) else None
+
+
+@contextmanager
+def _locked_claim(path: Path, deadline: float | None) -> Iterator[RelayState | None]:
+    """The claim at `path`, read under the state lock, which stays held for the body.
+
+    A refused read is tried again for STATE_REFUSED_SECONDS of pauses, with the lock released.
+
+    Raises:
+        RelayStateUnreadable: every read was refused, or `deadline` leaves no time for another.
+        RelayUnavailable: the lock was not acquired.
+    """
+    waited = 0.0
+    while True:
+        with _state_lock(path, deadline):
+            try:
+                state = _read_claim(path)
+            except RelayStateUnreadable:
+                if waited >= STATE_REFUSED_SECONDS or (deadline is not None and time.monotonic() + 0.02 >= deadline):
+                    raise
+            else:
+                yield state
+                return
+        time.sleep(0.02)
+        waited += 0.02
 
 
 def _read(path: Path) -> RelayState | None:
@@ -507,8 +545,7 @@ def _ensure(
     path = state_path(session_id)
     fingerprint = _fingerprint(config, options)
     start = False
-    with _state_lock(path, deadline):
-        state = _read_claim(path)
+    with _locked_claim(path, deadline) as state:
         if (
             state
             and state.get("fingerprint") == fingerprint
