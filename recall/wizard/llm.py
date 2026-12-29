@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from collections.abc import Sequence
 from typing import Any, Protocol
 
+from recall.model_http import LOCAL_API_KEY, check_key_transport, owned_openai_transport
 from recall.offtopic_queries import _OFFTOPIC_TEMPLATES
 from recall.query_text import word_tokens
 from recall.observability import get_logger
@@ -141,10 +142,14 @@ class LLMClient(Protocol):
 
 
 class OpenAICompatClient:
-    """The one concrete `LLMClient`, for OpenAI, OpenRouter and any local endpoint.
+    """Generate questions with OpenAI, OpenRouter, or an OpenAI-compatible local server.
 
-    One class for all three because they speak the same protocol; only `base_url` differs, which
-    is what lets the provider page change a URL and nothing else.
+    Use an absolute `base_url`. HTTPS is required except for loopback servers and keyless
+    servers with a recognized local-network hostname or IP address, which can use HTTP.
+    For a keyless server, leave `api_key` empty or use `LOCAL_API_KEY`.
+
+    Loopback connections and all permitted HTTP connections bypass environment proxy settings
+    and refuse redirects. For a direct connection, set `base_url` to the final URL for the API base.
 
     Structured output is requested through `response_format`, not asked for in prose. A model told
     to "return JSON" returns JSON with a preamble often enough to matter, and a malformed batch
@@ -163,7 +168,7 @@ class OpenAICompatClient:
         timeout: float = 180.0,
     ) -> None:
         try:
-            from openai import OpenAI
+            import openai
         except ImportError as exc:
             # Guarded, matching `truth_extraction/_openai_engine.py` and `embeddings.py`, whose
             # docstring states the convention: "an optional extra whose absence surfaces as a bare
@@ -175,15 +180,19 @@ class OpenAICompatClient:
                 "neither a key nor a network."
             ) from exc
 
+        api_key = api_key.strip() or LOCAL_API_KEY
+        check_key_transport("base_url", base_url, api_key=api_key)
         self.model = model
         # `max_retries=0`: a retry here re-sends several thousand tokens, and the caller would
         # rather see the failure than pay for it twice.
-        self._client = OpenAI(
-            api_key=api_key.strip() or "unused-local-key",
-            base_url=base_url,
-            timeout=timeout,
-            max_retries=0,
-        )
+        with owned_openai_transport(self, openai, base_url) as http_client:
+            self._client = openai.OpenAI(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=timeout,
+                max_retries=0,
+                http_client=http_client,
+            )
 
     def complete_json(self, *, system: str, user: str, schema: dict[str, Any]) -> dict[str, Any]:
         messages = [
@@ -206,6 +215,11 @@ class OpenAICompatClient:
             try:
                 completion = self._client.chat.completions.create(**kwargs)
             except Exception as exc:  # BROAD-CATCH: error-translation
+                if type(exc).__name__ == "APIStatusError":
+                    if getattr(exc, "status_code", None) in (301, 302, 303, 307, 308):
+                        raise QuerySetError(
+                            "The endpoint returned an HTTP redirect. Configure the final base URL."
+                        ) from None
                 if _is_unrecoverable(exc):
                     # A bad key, an unknown model or a refused connection is not fixed by a
                     # different response_format. Retrying it three times costs three round trips
@@ -341,6 +355,11 @@ def validate_credentials(*, base_url: str, api_key: str, model: str) -> str | No
     local server that is not running are the three likely failures, and each is far cheaper to
     find here than midway through generating a corpus's query set.
     """
+    api_key = api_key.strip() or LOCAL_API_KEY
+    try:
+        check_key_transport("base_url", base_url, api_key=api_key)
+    except ValueError as exc:
+        return str(exc)
     return probe_reasoning_model(base_url=base_url, api_key=api_key, model=model)
 
 
