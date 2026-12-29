@@ -3,24 +3,48 @@
 ``recall.confinement`` decides whether a path really lies under a root, on the resolved target, and
 returns the path to read. The ast-grep rule ``containment-via-confined`` refuses a containment check
 written another way, but it cannot see a check that was never written: ``root / name`` opened as it
-is follows a link out of the root. This check reports each such access in the production packages.
+is follows a link out of the root. This check reports each such access that it can see in the
+production packages.
 
-What it sees, inside one function: a path built with ``/`` or ``joinpath`` from a name that says it
-is a root (``ROOT_NAME``), or yielded by a walk over one, that is then opened, read, written,
-listed, moved, deleted or tested for existence. A path returned by ``confined``, ``within`` or
-``resolved_within`` is not reported. Checking a path and then using the original still is, because
-the helper's answer holds for the path it returned.
+What it sees, inside one function or in a module outside its functions: a path built with ``/`` or
+``joinpath`` from a name that says it is a root (``ROOT_NAME``), or yielded by a walk over one
+(``WALKS``), when a known call takes it. The known calls are those written as in ``FUNCTIONS`` and the
+``atomic_write`` and ``atomic_create`` helpers, in any argument, and the methods in ``METHODS``, on the
+path itself or as the one argument of ``replace`` and ``rename``; ``replace`` with more arguments edits
+text and does not count. A path returned by ``confined``, ``within`` or ``resolved_within`` is not
+reported. Checking a path and then using the original still is, because the helper's answer holds for
+the path it returned. Names are followed from one statement to the next in the order they are written,
+with no regard to branches, loops, handlers or early exits: the last ``=``, ``:=``, ``for`` or
+``with ... as`` above the access that binds the name decides.
 
-What it does not see: a root under another name, a path joined in one function and opened in
-another, and a path assembled as text (a URL, ``os.path.join``).
+What it does not see: any other form, so a clean result is not proof that a file has no such access.
+The main examples, not a complete list:
 
-A new site takes its path from the helper, or says on the line above why it needs none:
+- A root under another name, a path used in another function than the one that joined it, and a path
+  assembled as text (a URL, ``os.path.join``).
+- A path held in an attribute or a container, or bound by ``async for`` or by unpacking a tuple of values;
+  one that comes through ``a or b``, ``min``, ``max``, ``map``, ``filter``, ``zip``, ``reversed``, ``iter``
+  or ``Path(root, name)``; a starred argument; a walk whose folder is given by keyword.
+- A call under an imported name or alias, and calls in neither set, such as ``os.renames``,
+  ``os.removedirs``, ``atomic_publish_bytes`` and the argument of ``x.symlink_to`` or ``x.hardlink_to``.
+- A path that is by hand on one way to the access when the last binding above it confines it, such as one
+  confined only in the branch just above, or one confined before a loop, bound by hand further down in the
+  loop body and used at the top of the body on the next turn.
+
+It may also report a path that is safe where it is used, for example when the last binding above the access
+is on a way that does not lead there, or when a known call takes the path only as data.
+
+A new site takes its path from the helper, or says why it needs none, marker and a reason of three
+words or more together, on the one comment line directly above the line where the call starts.
+That reason covers one site: when two start on the line, both are reported until the line is split.
 
     # UNCONFINED: the folder is RE-call's own, created with this name two lines up
 
 RATCHETED: ``scripts/unconfined_paths_baseline.json`` records, per file, how many sites the tree held
 when the check was added (2026-12-27). A file over its count fails. ``--write-baseline`` rewrites the
 record; a count may fall freely, and a rise is argued for in the pull request that makes it.
+A moved, renamed or split file takes its count along by a rerun with ``--write-baseline``, and the
+total must not rise.
 
     python scripts/check_unconfined_paths.py                   # the production packages
     python scripts/check_unconfined_paths.py --write-baseline  # record the current counts
@@ -40,7 +64,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = Path(__file__).with_name("unconfined_paths_baseline.json")
 
-#: The packages `containment-via-confined` covers.
 PACKAGES = (
     "recall", "recall_mcp", "recall_hooks", "recall_rules", "recall_agent", "recall_interop", "recall_consistency",
 )
@@ -63,7 +86,8 @@ FUNCTIONS = frozenset({
     "os.listdir", "os.lstat", "os.chmod", "os.access", "os.mkdir", "os.makedirs", "os.rename", "os.rmdir",
     "os.link", "os.symlink", "os.path.exists", "os.path.lexists", "os.path.isfile", "os.path.isdir", "shutil.copy2",
 })
-MARKER = re.compile(r"#\s*UNCONFINED:\s*(?=.*[A-Za-z]{3})")
+#: The marker with its reason: three words or more that hold a letter, in any script and wherever they stand.
+MARKER = re.compile(r"#\s*UNCONFINED:(?:[\W\d_]*[^\W\d_]\S*(?:\s|$)){3}")
 
 Finding = tuple[str, int, str]
 
@@ -114,7 +138,8 @@ class _Scope(ast.NodeVisitor):
         if name in WALKS:
             walked = node.args[0] if _leaf(on) == "os" and node.args else on
             return self._under(walked)
-        return (name == "joinpath" and self._under(on)) or (name in SAME_PATH and self._by_hand(on))
+        edited_text = name == "replace" and len(node.args) > 1
+        return (name == "joinpath" and self._under(on)) or ((name in SAME_PATH or edited_text) and self._by_hand(on))
 
     def _yields_by_hand(self, node: ast.ListComp | ast.SetComp | ast.GeneratorExp) -> bool:
         """Whether the element is by hand, with the comprehension's targets bound for this question only."""
@@ -128,7 +153,7 @@ class _Scope(ast.NodeVisitor):
     def _bind(self, target: ast.expr, value: ast.expr) -> None:
         by_hand = self._by_hand(value)
         for node in ast.walk(target):
-            if isinstance(node, ast.Name):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
                 (self.by_hand.add if by_hand else self.by_hand.discard)(node.id)
 
     def visit_Assign(self, node: ast.Assign) -> None:
@@ -157,6 +182,9 @@ class _Scope(ast.NodeVisitor):
             self._bind(node.optional_vars, node.context_expr)
 
     def _comprehension(self, node: ast.ListComp | ast.SetComp | ast.GeneratorExp | ast.DictComp) -> None:
+        """Visit the parts with the loop variables bound. Those end with it; a name `:=` binds inside goes on."""
+        outside = self.by_hand.copy()
+        own = {name.id for loop in node.generators for name in ast.walk(loop.target) if isinstance(name, ast.Name)}
         for generator in node.generators:
             self.visit(generator.iter)
             self._bind(generator.target, generator.iter)
@@ -164,6 +192,7 @@ class _Scope(ast.NodeVisitor):
                 self.visit(condition)
         for part in (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,):
             self.visit(part)
+        self.by_hand = self.by_hand - own | outside & own
 
     visit_ListComp = visit_SetComp = visit_GeneratorExp = visit_DictComp = _comprehension
 
@@ -178,6 +207,8 @@ class _Scope(ast.NodeVisitor):
             paths = [node.func.value]
             if name in {"replace", "rename"} and len(given) == 1:
                 paths += given
+            elif name == "replace":
+                paths = []
         if any(self._by_hand(path) for path in paths):
             self.found.append(node)
 
@@ -188,7 +219,7 @@ class _Scope(ast.NodeVisitor):
 
 
 def findings(path: str, text: str) -> list[Finding]:
-    """Every unmarked access in one file, as (path, line, call). Raises SyntaxError on a bad file."""
+    """Every access in one file that no marker excuses, as (path, line, call). Raises SyntaxError on a bad file."""
     tree = ast.parse(text)
     lines = text.splitlines()
     out: list[Finding] = []
@@ -198,9 +229,10 @@ def findings(path: str, text: str) -> list[Finding]:
         visitor = _Scope()
         for statement in scope.body:
             visitor.visit(statement)
+        on_line = Counter(call.lineno for call in visitor.found)
         for call in visitor.found:
             above = lines[call.lineno - 2].strip() if call.lineno >= 2 else ""
-            if not (above.startswith("#") and MARKER.search(above)):
+            if on_line[call.lineno] > 1 or not (above.startswith("#") and MARKER.search(above)):
                 out.append((path, call.lineno, ast.unparse(call)))
     return sorted(out, key=lambda finding: finding[1])
 
@@ -210,11 +242,16 @@ def production_files(root: Path) -> list[str]:
     return sorted(name for name in names if not name.startswith(SKIPPED))
 
 
-def scan(root: Path) -> list[Finding]:
-    return [
-        finding for name in production_files(root)
-        for finding in findings(name, (root / name).read_text(encoding="utf-8"))
-    ]
+def scan(root: Path) -> tuple[list[Finding], list[str]]:
+    """Findings, and the files that could not be read or parsed, each with the reason."""
+    out: list[Finding] = []
+    unread: list[str] = []
+    for name in production_files(root):
+        try:
+            out.extend(findings(name, (root / name).read_text(encoding="utf-8-sig")))
+        except (OSError, UnicodeDecodeError, SyntaxError) as error:
+            unread.append(f"{name}: could not be read or parsed: {error}")
+    return out, unread
 
 
 def over_baseline(found: Iterable[Finding], baseline: dict[str, int]) -> tuple[list[Finding], int]:
@@ -232,9 +269,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--write-baseline", action="store_true", help="record the current per-file counts")
     args = parser.parse_args()
-    found = scan(ROOT)
-    if not found and not production_files(ROOT):
-        print(f"no production package under {ROOT}; refusing a clean verdict.", file=sys.stderr)
+    found, unread = scan(ROOT)
+    if unread:
+        print(*unread, sep="\n", file=sys.stderr)
+        print(f"{len(unread)} file(s) not checked; refusing a clean verdict.", file=sys.stderr)
+        return 2
+    missing = [package for package in PACKAGES if not any((ROOT / package).rglob("*.py"))]
+    if missing:
+        print(f"no Python file in {', '.join(missing)} under {ROOT}; refusing a clean verdict.", file=sys.stderr)
         return 2
     if args.write_baseline:
         counts = Counter(path for path, _, _ in found)
@@ -248,7 +290,10 @@ def main() -> int:
         print(
             f"\n{len(report)} site(s) in file(s) over {BASELINE.name}. Take the path from "
             "recall.confinement.confined(root, name) or within(root, path) and use the path it returns, "
-            "or say on the line above why it needs no check: `# UNCONFINED: <reason>`.",
+            "or say in three words or more why it needs no check, as `# UNCONFINED: <reason>`, marker and "
+            "reason together on the one "
+            "comment line directly above the line where the call starts, for one site per line. "
+            "Only for a moved, renamed or split file, rerun with --write-baseline; the total must not rise.",
             file=sys.stderr,
         )
         return 1

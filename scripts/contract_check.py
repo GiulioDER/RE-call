@@ -53,8 +53,9 @@ INDEPENDENT = {
                         "do the work a new TODO, FIXME, XXX or 'for now' defers, or give the suppression "
                         "its specific code and a reason on the same line"),
     "unconfined paths": (["scripts/check_unconfined_paths.py"],
-                         "take the path from recall.confinement, or give the reason it needs none on the line "
-                         "above as `# UNCONFINED: <reason>`"),
+                         "take the path from recall.confinement, or give the reason it needs none, as "
+                         "`# UNCONFINED: <reason>`, on the one comment line directly above the line where "
+                         "the call starts"),
     "red proof ledger": (["scripts/red_proof_ledger.py", "check"],
                          "correct the row of tests/red_proofs.toml that each line above names"),
     "red proof prose": (["scripts/red_proof_ledger.py", "prose-ratchet"],

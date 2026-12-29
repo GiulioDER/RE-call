@@ -31453,6 +31453,18 @@ expect = "did-not-raise"
 recorded = "2026-12-12"
 
 [[proof]]
+id = "unconfined-paths-annotated-not-followed"
+label = "a name bound by an annotated assignment is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_AnnAssign"
+find = "            self._bind(node.target, node.value)\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[annotated-assignment]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "unconfined-paths-any-replace-argument"
 label = "a replace with several arguments counts as a move onto one of them"
 target = "scripts/check_unconfined_paths.py"
@@ -31466,15 +31478,52 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "unconfined-paths-atomic-create-missing"
+label = "the atomic create helpers do not count as an access"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = '("atomic_write", "atomic_create")'
+replace = '"atomic_write"'
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[atomic_create_bytes]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "unconfined-paths-bare-marker"
 label = "an UNCONFINED marker counts without a reason"
 target = "scripts/check_unconfined_paths.py"
 symbol = "MARKER"
-find = "UNCONFINED:\\s*(?=.*[A-Za-z]{3})"
-replace = "UNCONFINED:"
+find = '(?:[\W\d_]*[^\W\d_]\S*(?:\s|$)){3}'
+replace = ""
 tests = [
     "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[empty]",
     "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[short]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-byte-order-mark-refused"
+label = "a file that starts with a byte order mark is refused as one that does not parse"
+target = "scripts/check_unconfined_paths.py"
+symbol = "scan"
+find = 'encoding="utf-8-sig"'
+replace = 'encoding="utf-8"'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_file_with_a_byte_order_mark_is_checked_as_any_other",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-comprehension-binds-outside"
+label = "a comprehension's loop variable goes on after the comprehension"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._comprehension"
+find = "        self.by_hand = self.by_hand - own | outside & own\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[comprehension-reuses-the-name]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[comprehension-variable-ends-with-it]",
 ]
 recorded = "2026-12-27"
 
@@ -31503,6 +31552,31 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "unconfined-paths-comprehension-question-binds-outside"
+label = "asking what a comprehension yields binds its loop variables for good"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._yields_by_hand"
+find = "        self.by_hand = outside\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[comprehension-reuses-the-name]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[comprehension-variable-ends-with-it]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-comprehension-walrus-lost"
+label = "a name assigned inside a comprehension ends with it"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._comprehension"
+find = "self.by_hand = self.by_hand - own | outside & own"
+replace = "self.by_hand = outside.copy()"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[assigned-inside-a-comprehension]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "unconfined-paths-conditional-not-followed"
 label = "a path chosen by a conditional expression is not followed"
 target = "scripts/check_unconfined_paths.py"
@@ -31513,6 +31587,39 @@ tests = [
     "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[conditional]",
 ]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-first-functions-missing"
+label = "the shutil calls and the database open are not in the table"
+target = "scripts/check_unconfined_paths.py"
+symbol = "FUNCTIONS"
+find = ' "shutil.copyfile", "shutil.copytree", "shutil.move", "shutil.rmtree", "sqlite3.connect",'
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[shutil.copyfile]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[shutil.copytree]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[shutil.move]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[shutil.rmtree]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[sqlite3.connect]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-first-methods-missing"
+label = "testing a path, reading its state and deleting it are not in the table of methods"
+target = "scripts/check_unconfined_paths.py"
+symbol = "METHODS"
+find = " \"stat\", \"lstat\", \"exists\", \"is_file\", \"is_dir\",\n    \"unlink\","
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.stat]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.lstat]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.exists]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.is_file]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.is_dir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.unlink]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "unconfined-paths-function-missing"
@@ -31568,6 +31675,66 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "unconfined-paths-marker-ascii-only"
+label = "a word of the reason counts only with an ASCII letter in it"
+target = "scripts/check_unconfined_paths.py"
+symbol = "MARKER"
+find = '[^\W\d_]'
+replace = "[A-Za-z]"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[reasoned-with-accents]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-marker-covers-a-whole-line"
+label = "one UNCONFINED marker excuses every access on the line below it"
+target = "scripts/check_unconfined_paths.py"
+symbol = "findings"
+find = "if on_line[call.lineno] > 1 or not ("
+replace = "if not ("
+tests = [
+    "tests/test_unconfined_paths.py::test_a_marker_above_two_accesses_excuses_neither",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-marker-in-a-string"
+label = "an UNCONFINED marker counts in a line that is not a comment"
+target = "scripts/check_unconfined_paths.py"
+symbol = "findings"
+find = 'above.startswith("#") and '
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_marker_that_is_not_a_comment_does_not_count",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-marker-line-unsaid"
+label = "the failure message says only that the reason goes on the line above"
+target = "scripts/check_unconfined_paths.py"
+symbol = "main"
+find = "comment line directly above the line where the call starts, for one site per line. "
+replace = "line above, for one site per line. "
+tests = [
+    "tests/test_unconfined_paths.py::test_the_command_fails_on_a_new_site_and_passes_once_it_is_recorded",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-marker-words-in-a-row"
+label = "the first three words of the reason have to hold a letter"
+target = "scripts/check_unconfined_paths.py"
+symbol = "MARKER"
+find = '(?:[\W\d_]*'
+replace = '(?:\s*'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[reasoned-with-a-number]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
 id = "unconfined-paths-method-argument-ignored"
 label = "the destination given to a path's replace or rename is not examined"
 target = "scripts/check_unconfined_paths.py"
@@ -31592,6 +31759,95 @@ tests = [
     "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.rmdir]",
     "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.symlink_to]",
     "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.hardlink_to]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-missing-package-passed-over"
+label = "a listed package missing from the tree is passed over while another is there"
+target = "scripts/check_unconfined_paths.py"
+symbol = "main"
+find = "    if missing:"
+replace = "    if len(missing) == len(PACKAGES):"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_missing_package_is_named_and_refuses_a_verdict[absent-check]",
+    "tests/test_unconfined_paths.py::test_a_missing_package_is_named_and_refuses_a_verdict[absent-write]",
+    "tests/test_unconfined_paths.py::test_a_missing_package_is_named_and_refuses_a_verdict[no-python-file-check]",
+    "tests/test_unconfined_paths.py::test_a_missing_package_is_named_and_refuses_a_verdict[no-python-file-write]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-moved-file-remedy-unsaid"
+label = "the failure message does not say what a moved, renamed or split file needs"
+target = "scripts/check_unconfined_paths.py"
+symbol = "main"
+find = "Only for a moved, renamed or split file, rerun with --write-baseline; the total must not rise."
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_the_command_fails_on_a_new_site_and_passes_once_it_is_recorded",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-moved-path-ignored"
+label = "the path a replace or rename moves is not examined"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = "paths += given"
+replace = "paths = given"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[path-replace-receiver]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-nested-async-reported-twice"
+label = "an async function inside another is visited as part of it too"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_AsyncFunctionDef"
+find = "    visit_AsyncFunctionDef = visit_FunctionDef\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_nested_function_is_reported_once[async def]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-one-word-reason"
+label = "one word counts as the reason of an UNCONFINED marker"
+target = "scripts/check_unconfined_paths.py"
+symbol = "MARKER"
+find = '{3}")'
+replace = '{1}")'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[one-word]",
+    "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[placeholder]",
+    "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[two-words]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-package-dropped"
+label = "a package the containment rule covers is not scanned"
+target = "scripts/check_unconfined_paths.py"
+symbol = "PACKAGES"
+find = "\"recall_interop\", "
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_the_packages_are_those_the_containment_rule_covers",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-parent-not-followed"
+label = "the folder of a path by hand is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._by_hand"
+find = '{"parent", "path"}'
+replace = '{"path"}'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[(root / name).parent]",
 ]
 recorded = "2026-12-27"
 
@@ -31633,6 +31889,158 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "unconfined-paths-root-word-missing"
+label = "only the lower case word root names a root"
+target = "scripts/check_unconfined_paths.py"
+symbol = "ROOT_NAME"
+find = '|folder|corpus|project|workspace|repo|home|dir|directory|base)$", re.IGNORECASE)'
+replace = ')$")'
+tests = [
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[folder]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[corpus]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[project]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[workspace]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[repo]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[home]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[dir]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[directory]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[base]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[ROOT]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-same-path-not-followed"
+label = "a path is followed through resolve only"
+target = "scripts/check_unconfined_paths.py"
+symbol = "SAME_PATH"
+find = ', "expanduser", "absolute", "with_name", "with_suffix"})'
+replace = "})"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[(root / name).expanduser()]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[(root / name).absolute()]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[(root / name).with_name(data)]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[(root / name).with_suffix(data)]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-target-read-as-bound"
+label = "the object and the index of an assignment target count as names it binds"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._bind"
+find = " and isinstance(node.ctx, ast.Store)"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[used-as-an-index]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[attribute-target]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[subscript-target]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-text-edit-count-ignored"
+label = "a move by replace counts as an edit of the text of its path"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._by_hand"
+find = " and len(node.args) > 1"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[moved-to-a-confined-path]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-text-edit-not-followed"
+label = "a path edited as text is not followed to its use"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._by_hand"
+find = " or edited_text"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[edited-as-text]",
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[edited-as-text-then-opened]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-text-form-not-followed"
+label = "a path turned into text or put in a list is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "WRAPPERS"
+find = '"str", "fspath", "sorted", "list",'
+replace = '"sorted",'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[str(root / name)]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[os.fspath(root / name)]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[list(root.rglob('*'))]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-text-replace-counted"
+label = "replacing text in a path written as a string counts as moving the file"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = "            elif name == \"replace\":\n                paths = []\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[string-replace-on-the-text-of-a-path]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[string-replace-on-a-path-as-text]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-unread-error-uncaught"
+label = "a file that cannot be read stops the check with a traceback"
+target = "scripts/check_unconfined_paths.py"
+symbol = "scan"
+find = "(OSError, UnicodeDecodeError, SyntaxError)"
+replace = "(UnicodeDecodeError, SyntaxError)"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_file_that_cannot_be_read_is_named_and_refuses_a_verdict",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-unread-file-passed-over"
+label = "a file that cannot be read or parsed is passed over in silence"
+target = "scripts/check_unconfined_paths.py"
+symbol = "scan"
+find = 'unread.append(f"{name}: could not be read or parsed: {error}")'
+replace = "continue"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_file_that_cannot_be_parsed_is_named_and_refuses_a_verdict[syntax-error]",
+    "tests/test_unconfined_paths.py::test_a_file_that_cannot_be_parsed_is_named_and_refuses_a_verdict[not-utf-8]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-walk-form-missing"
+label = "listing a folder and Path.walk are not in the table of walks"
+target = "scripts/check_unconfined_paths.py"
+symbol = "WALKS"
+find = '{"iterdir", "glob", "rglob", "walk", "scandir"}'
+replace = '{"glob", "rglob", "scandir"}'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[root.iterdir()]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[root.walk()]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-walk-not-an-access"
+label = "listing a path by hand does not count as an access"
+target = "scripts/check_unconfined_paths.py"
+symbol = "METHODS"
+find = "METHODS = WALKS | {"
+replace = "METHODS = {"
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.iterdir]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "unconfined-paths-walk-not-tracked"
 label = "what a walk under a root yields is not followed to its use"
 target = "scripts/check_unconfined_paths.py"
@@ -31641,6 +32049,18 @@ find = "        self._bind(node.target, node.iter)\n"
 replace = ""
 tests = [
     "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[walk]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-with-as-not-followed"
+label = "a name bound by a with statement is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_withitem"
+find = "            self._bind(node.optional_vars, node.context_expr)\n"
+replace = "            pass\n"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[with-as]",
 ]
 recorded = "2026-12-27"
 

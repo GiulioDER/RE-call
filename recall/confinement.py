@@ -6,7 +6,8 @@ way was wrong. The check ran on a link's name rather than its target, or after `
 already opened a UNC path (on Windows that contacts the host and sends the user's credentials), or
 without refusing a drive-relative name such as `C:x`. Every reader under a root calls this module
 instead. The ast-grep rule `containment-via-confined` refuses a hand-written `is_relative_to`, and
-`scripts/check_unconfined_paths.py` refuses a new access that makes no check at all.
+`scripts/check_unconfined_paths.py` counts, per file, accesses on a path joined or walked under a
+root by hand. That script is a net, not a proof: its docstring says what it does not see.
 
 - `confined(root, name)`: a NAME a caller supplies, joined under the root. Anything that names its
   own root, drive or share is refused before any filesystem call.
