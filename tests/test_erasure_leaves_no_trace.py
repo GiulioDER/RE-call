@@ -156,7 +156,7 @@ _FILE_WRITERS: dict[str, tuple[int, str]] = {
     "recall/lite/writer_lock.py::_next_seq": (1, "glob:memory.db.lanes/write.seq"),
     "recall/lite/writer_lock.py::_acquire": (1, "the holder's ids, process, purpose and times"),
     "recall/state_dir.py::write_ignore": (1, "a .gitignore"),
-    "recall/atomic_write.py::atomic_publish_bytes": (2, "the helper the other writers call"),
+    "recall/atomic_write.py::atomic_publish_bytes": (3, "the helper the other writers call"),
     "recall/atomic_write.py::_open_output_lock": (
         1, "an empty lock file that stays beside the target",
     ),
@@ -166,7 +166,8 @@ _FILE_WRITERS: dict[str, tuple[int, str]] = {
     "recall/atomic_write.py::_preserve_output_metadata": (
         1, "no bytes: it opens the target to read its owner, mode and attributes",
     ),
-    "recall/atomic_write.py::_staged_bytes": (2, "the helper the other writers call"),
+    "recall/atomic_write.py::_new_stage": (1, "an empty file, which _staged_bytes fills"),
+    "recall/atomic_write.py::_staged_bytes": (1, "the helper the other writers call"),
     "recall/atomic_view_store.py::AtomicViewStore.erase_digests": (
         1, "the lock file its erasures take turns on, which holds no bytes",
     ),
