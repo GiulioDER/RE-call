@@ -153,6 +153,7 @@ NOT_CREDENTIAL: dict[str, str] = {
     "recall.fact_redaction:FactRedactor.redact": "the type both fact ledger redactors declare; it erases nothing itself",
     "recall.fact_redaction:LiteFactRedactor.redact": "erases forgotten memo values from the fact ledger",
     "recall.fact_redaction:PostgresFactRedactor.redact": "erases forgotten memo values from the fact ledger",
+    "recall.fact_retraction:_redacted_names": "lists the names of the cards an earlier erasure redacted",
     "recall.fact_retraction:_PreparedErasure.redact": "runs a fact redactor over the memo values an erasure removed",
     "recall.generation_repository:GenerationRepository._scrub_sparse_rows": "deletes sparse rows of erased chunks",
     "recall.store_sparse:SparseSearchMixin._scrub_sparse_rows": "deletes sparse rows of erased chunks",
