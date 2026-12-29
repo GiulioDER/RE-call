@@ -40,7 +40,7 @@ from recall.chunk_records import (
     PRUNE_SOURCE_CHUNKS,
     ChunkRecord,
 )
-from recall.confinement import anchored
+from recall.confinement import is_full_source
 from recall.fact_projection import (
     RetractionPlan,
     retracted_facts,
@@ -79,14 +79,19 @@ FactOperation = Literal["ledger", "projection", "redaction"]
 class ErasureStore(Protocol):
     """What preparing a fact erasure reads from and records in a store.
 
-    The audit records' methods are looked up by name, so a store that keeps no records is served
-    without them; every backend has them all (`_ERASURE_STORES`).
+    A method the erasure calls directly fails it on a store without one. An audit record method it
+    looks up by name is skipped there, as on a store that keeps no such records; every backend has
+    them all (`_ERASURE_STORES`).
     """
 
     @property
     def tenant(self) -> str: ...
 
     def sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]: ...
+
+    def recorded_sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]: ...
+
+    def pruned_sources_for_erasure(self, identifiers: list[str]) -> dict[str, list[str]]: ...
 
     def chunk_ids_for_sources(self, sources: Sequence[str]) -> dict[str, list[str]]: ...
 
@@ -318,7 +323,7 @@ def chunk_targets(store: ErasureStore, shadow_store: ErasureStore | None) -> lis
 
 def _file_names(names: Collection[str]) -> list[str]:
     """Those of `names` that are no full source path."""
-    return sorted(name for name in names if not anchored(name) and "://" not in name)
+    return sorted(name for name in names if not is_full_source(name))
 
 
 def sole_recorded_sources(targets: Sequence[ErasureStore], names: Collection[str]) -> dict[str, str]:
@@ -432,36 +437,47 @@ def recorded_names(targets: Sequence[ErasureStore], sources: list[str]) -> dict[
     return known
 
 
+RecordReader = Callable[[ErasureStore, list[str]], Mapping[str, Collection[str]]]
+
+
 def read_each(
-    targets: Sequence[ErasureStore | None], readers: tuple[str, ...], names: list[str],
+    targets: Sequence[ErasureStore | None], readers: tuple[RecordReader, ...], names: list[str],
 ) -> dict[str, set[str]]:
-    """`{name: {source, ...}}`: what every one of `readers` that a store of `targets` has answers `names`."""
+    """`{name: {source, ...}}`: what every one of `readers` answers `names` on each store of `targets`."""
     found: dict[str, set[str]] = {}
-    for target in targets:
-        for read in (getattr(target, reader, None) for reader in readers):
-            for name, sources in read(names).items() if callable(read) else ():
+    for store in [target for target in targets if target is not None]:
+        for read in readers:
+            for name, sources in read(store, names).items():
                 found.setdefault(name, set()).update(sources)
     return found
+
+
+def memos_recorded_under(targets: Sequence[ErasureStore | None], names: list[str]) -> dict[str, set[str]]:
+    """`{name: {source, ...}}`: the memos recorded as having had each of `names`, or as erased by it."""
+    return read_each(targets, (
+        lambda store, asked: store.sources_once_named(asked),
+        lambda store, asked: store.sources_forgotten_as(asked),
+    ), names)
 
 
 def stored_subject_rows(target: PgVectorStore, sources: list[str]) -> list[tuple[Any, ...]]:
     """`target._erasure_subject_rows(sources)` of the memos it stores. That read also answers for a memo pruned
     while its `supersedes:` waited for a person, which is gone: no index can verify it again, and its records
     decide it."""
-    waiting = set(read_each([target], ("pruned_sources_for_erasure",), sources))
+    waiting = set(target.pruned_sources_for_erasure(sources))
     pruned = waiting - target.sources_for_identifiers(sorted(waiting)).keys() if waiting else waiting
     return [row for row in target._erasure_subject_rows(sources) if row[0] not in pruned]
 
 
 def add_memos_withdrawn_by_record(
-    targets: Sequence[PgVectorStore], requested: list[str], resolved: dict[str, list[str]], reader: str,
+    targets: Sequence[PgVectorStore], requested: list[str], resolved: dict[str, list[str]], reader: RecordReader,
 ) -> None:
     """Add to `resolved` the memos with no rows of which `reader` finds what they declared to supersede, by any
     name recorded for them, each with every other memo recorded under that name, so that
     `refuse_ambiguous_names` sees them all."""
     # A memo forgotten or pruned earlier has no rows left, only the record of what it retired or
     # still asks to retire; erasing it by a name it had is how that record is reached.
-    had = read_each(targets, ("sources_once_named", "sources_forgotten_as"), requested)
+    had = memos_recorded_under(targets, requested)
     known = sorted({*requested, *(source for sources in had.values() for source in sources)})
     recorded = read_each(targets, (reader,), known)
     declared = {source for sources in recorded.values() for source in sources}

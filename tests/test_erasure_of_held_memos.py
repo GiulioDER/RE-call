@@ -57,7 +57,7 @@ def _pruned_while_held(backend: Backend, root: Path) -> str:
 def test_a_name_a_held_memo_shared_with_a_gone_one_erases_neither(
     backend: Backend, tmp_path: Path, erase: Callable[..., Any]
 ) -> None:
-    """`red_proofs.toml#held-memo-decided-by-a-shared-name`."""
+    """`red_proofs.toml#withdrawal-name-skips-plain-namesakes`."""
     plain = _write(backend, tmp_path / "a", "city: Turin\n")
     _state_door(backend, plain, fact=CITY)
     _prune(backend, tmp_path / "a")
@@ -85,6 +85,30 @@ def test_a_held_memo_does_not_make_the_name_of_a_stored_one_ambiguous(
     assert refusal == "", "a stored memo could not be erased by its name"
     assert (_values(backend), _held(backend, held)) == (["4512"], ("old.md",))
     assert backend.store.sources_present([stored]) == set()
+
+
+def test_a_cut_forget_by_a_name_a_held_memo_had_says_to_repeat_it_by_the_path(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stored memo's name decided the first run. Its rows went, so a repeat by that name is refused beside the
+    held memo, and only the path completes the forget (CCA STAKES-004 of run 20261227T183554Z,
+    `red_proofs.toml#withdraw-retry-advice-omits-the-path`)."""
+    held = _pruned_while_held(backend, tmp_path / "b")
+    stored = _write(backend, tmp_path / "a", "city: Turin\n")
+    _state_door(backend, stored, fact=CITY)
+
+    cut = _cut_after_the_records(monkeypatch, lambda: forget_memory(backend.store, ["x.md"]).message)
+    assert sorted(map(str, _values(backend))) == ["4512", "Turin"], "the cut run already erased a fact"
+    advice = (
+        "with the same source names, with the memo's full source path if a name is refused because another memo "
+        "had it, or with its file name if the path is refused and no other memo has or had that name,"
+    )
+    assert cut.count(advice) == 2, cut
+    assert str(tmp_path) not in cut, "the advice printed a path"
+
+    assert _refused(backend, forget_memory, "x.md") == _ambiguous("x.md", stored, held)
+    forget_memory(backend.store, [stored])
+    assert (_values(backend), _held(backend, held)) == (["4512"], ("old.md",)), "the path did not finish the forget"
 
 
 def _held_memo_renamed_x_md(backend: Backend, root: Path, **policy: Any) -> str:

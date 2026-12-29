@@ -113,10 +113,13 @@ class _Rescue:
 
 
 class PlainStore(_Rows):
-    pass
+    def sources_once_named(self, names: Sequence[str]) -> dict[str, set[str]]:
+        return {}
+
+    sources_forgotten_as = sources_once_named
 
 
-class RescueFake(_Rescue, _Rows):
+class RescueFake(_Rescue, PlainStore):
     pass
 
 
@@ -383,7 +386,8 @@ def test_a_failed_fact_plan_deletes_nothing(steps: Steps, log: list[tuple[Any, .
 def test_every_failure_after_the_delete_is_reported_and_the_later_steps_still_run(
     steps: Steps, log: list[tuple[Any, ...]]
 ) -> None:
-    """red_proofs.toml#forget-retry-advice-omits-the-file-name"""
+    """red_proofs.toml#forget-retry-advice-omits-the-file-name,
+    red_proofs.toml#memo-request-retry-advice-omits-the-path"""
     store = PlainStore()
     store.setup(log, ROWS)
     steps.plan = lambda: FakeErasure(log, RuntimeError("retract"), 7)
@@ -417,10 +421,10 @@ def test_every_failure_after_the_delete_is_reported_and_the_later_steps_still_ru
             " WARNING: the chunk deletion succeeded but scrubbing the migration outbox failed; "
             "re-run this forget before the next replay or the text may be restored."
             " WARNING: retracting the facts these sources supported failed; re-run this forget "
-            "with the same source names, or with the memo's file name if its full source path is refused and no other memo has or had that name, "
+            "with the same source names, with the memo's full source path if a name is refused because another memo had it, or with its file name if the path is refused and no other memo has or had that name, "
             "or recall_current_facts keeps listing them."
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
-            "fact ledger; re-run this forget with the same source names, or with the memo's file name if its full source path is refused and no other memo has or had that name, "
+            "fact ledger; re-run this forget with the same source names, with the memo's full source path if a name is refused because another memo had it, or with its file name if the path is refused and no other memo has or had that name, "
             "to erase them."
             " WARNING: the chunk deletion succeeded but staged upload cleanup failed; "
             "remove the surviving staged files before the next index or the text may be restored."
@@ -435,7 +439,8 @@ def test_every_failure_after_the_delete_is_reported_and_the_later_steps_still_ru
             "(configured or recorded by a build) were not erased, so records quoting the deleted "
             "text may remain there: 1 root(s) the server log names."
             " WARNING: the chunk deletion succeeded but erasing the memo request journal failed, "
-            "so it still holds hashes of the memo; re-run this forget with the same source names."
+            "so it still holds hashes of the memo; repeat this forget or withdrawal with the memo's full source "
+            "path, which a source policy, if there is one, must allow; its file name may not complete this step."
         ),
     )
 

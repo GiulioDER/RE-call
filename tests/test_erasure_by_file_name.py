@@ -259,6 +259,26 @@ def test_a_withdrawal_by_a_name_a_plain_pruned_memo_also_had_is_refused(backend:
     assert backend.store.supersession_graph().successor("old.md") is None
 
 
+def test_a_store_without_the_reader_of_former_names_withdraws_nothing(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A renamed reader must not read as "no other memo had the name" (CCA CODE-005 of run 20261227T183554Z,
+    `red_proofs.toml#store-without-a-name-reader-reads-as-no-record`)."""
+    _pruned_beside_a_plain_namesake(backend, tmp_path)
+    owner = next(kind for kind in type(backend.store).__mro__ if "sources_once_named" in vars(kind))
+    monkeypatch.delattr(owner, "sources_once_named")
+
+    raised: Exception | None = None
+    try:
+        withdraw_memory(backend.store, ["x.md"])
+    except Exception as error:
+        raised = error
+
+    assert _values(backend) == ["4512"], "a missing reader let a name two memos carried withdraw the fact of one"
+    assert backend.store.supersession_graph().successor("old.md") == "x.md", "the declaration of b/x.md was erased"
+    assert isinstance(raised, AttributeError) and "sources_once_named" in str(raised)
+
+
 def test_the_cli_preview_of_a_withdrawal_refuses_a_name_a_plain_pruned_memo_also_had(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1970,8 +1990,8 @@ def test_a_name_that_leaves_no_fact_behind_is_not_reported_as_shared(
     backend: Backend, tmp_path: Path, erase: Callable[..., Any]
 ) -> None:
     """An unknown name and the path of the memo no fact cites leave a fact the call did not name
-    (`red_proofs.toml#shared-name-note-for-a-name-not-asked`). The shared name beside the path that erases
-    the fact, and a name one memo had, leave none (`red_proofs.toml#shared-name-note-for-an-erased-fact`)."""
+    (`red_proofs.toml#declined-name-reported-unasked`). The shared name beside the path that erases
+    the fact, and a name one memo had, leave none (`red_proofs.toml#declined-name-reported-though-decided`)."""
     first = _write(backend, tmp_path / "a", "text of A\n")
     stated = _write(backend, tmp_path / "b", "door_code: 4512\n")
     _state_door(backend, stated)
@@ -2707,7 +2727,6 @@ def test_an_allowed_name_does_not_complete_the_cut_erasure_of_a_memo_the_policy_
     """Route: the MCP tools recall_forget and recall_withdraw. User: alice, allowed `notes` and denied `hr`,
     who is answered as for a name no memo had (CCA FA-1-6 of run 20261225T121705Z,
     `red_proofs.toml#card-name-reaches-a-memo-the-call-does-not-decide`,
-    `red_proofs.toml#recorded-erasure-reached-by-a-card-name`,
     `red_proofs.toml#recorded-erasure-reached-without-the-policy`)."""
     source = _cut_erasure_of_a_denied_memo(backend, tmp_path, monkeypatch, tool, name_held_by)
 
@@ -3225,7 +3244,7 @@ def test_a_former_name_only_a_card_holds_keeps_the_fact_of_a_shortened_memo(
 ) -> None:
     """The memo is stored as `hr/notes/x.md`, the name that erases it, and no policy is given
     (`red_proofs.toml#cited-name-decides-a-memo-recorded-under-another`,
-    `red_proofs.toml#shortened-memo-keeps-a-lost-chunk-fact`)."""
+    `red_proofs.toml#rerun-skips-the-erased-source`)."""
     source = _cited_under_a_name_no_record_holds(backend, tmp_path, stored=True)
 
     result = erase(backend.store, ["notes/x.md"])
@@ -3578,3 +3597,66 @@ def test_a_cut_withdrawal_by_a_shared_name_says_to_repeat_it_by_the_path(
     assert _refused(backend, withdraw_memory, "x.md") == _ambiguous("x.md", first, served)
     withdraw_memory(backend.store, [served])
     assert _values(backend) == []
+
+
+#: File names on Linux that `recall.confinement.anchored` refuses to join under a root.
+DRIVE_LIKE_NAMES = {"drive": "Q: door.md", "drive-no-space": "q:notes.md", "backslash": "\\x.md"}
+
+
+@pytest.mark.parametrize("name", DRIVE_LIKE_NAMES.values(), ids=list(DRIVE_LIKE_NAMES))
+@ERASERS
+def test_a_file_name_that_begins_like_a_drive_or_a_root_erases_the_fact_of_its_pruned_memo(
+    backend: Backend, tmp_path: Path, erase: Callable[..., Any], name: str
+) -> None:
+    """It is no full source path, so it decides the one memo recorded under it (CCA ENV-002 of run
+    20261227T183554Z, `red_proofs.toml#drive-like-file-name-read-as-a-path`)."""
+    stated = _write(backend, tmp_path / "b", "door_code: 4512\n")
+    _give_rows_the_name(backend, stated, name)
+    _state_door(backend, stated, cited=name)
+    _prune(backend, tmp_path / "b")
+    assert backend.store.sources_once_named([name]) == {name: {stated}}
+
+    result = erase(backend.store, [name])
+
+    assert _values(backend) == [], f"the name was read as a path no memo had: {result.message}"
+
+
+#: `NOTES_POLICY`, and alice may erase the name `Q: door.md` too.
+DOOR_NAME_POLICY = SourceSecurityPolicy((*NOTES_POLICY.rules, _rule("Q: door.md", "alice", "owner")))
+
+
+@TOOLS
+def test_an_allowed_drive_like_name_does_not_erase_a_gone_memo_that_also_had_a_denied_one(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    """Route: the MCP tool. Users: alice, allowed the memo's last name and denied its first, and the owner.
+    The name stands for the memo, so every name of the memo decides it
+    (`red_proofs.toml#drive-like-file-name-read-as-a-path`)."""
+    source = _policed_memo(backend, tmp_path / "b", "door_code: 4512\n", DOOR_NAME_POLICY, folder="hr")
+    backend.store.append_audit_event("rename_source", {"names": ["hr/x.md"]}, source_uri=source)
+    _give_rows_the_name(backend, source, "Q: door.md")
+    _state_door(backend, source, cited="Q: door.md")
+    _prune_policed(backend, tmp_path / "b", source, DOOR_NAME_POLICY)
+
+    refused = _call_tool(backend, monkeypatch, tool, "alice", "Q: door.md", DOOR_NAME_POLICY)
+    assert _values(backend) == ["4512"], f"an allowed name erased a memo that had a denied one: {refused}"
+    assert refused == f"REFUSED: {_not_by_that_name('Q: door.md')}"
+
+    erased = _call_tool(backend, monkeypatch, tool, "owner", "Q: door.md", DOOR_NAME_POLICY)
+    assert _values(backend) == [], f"the owner could not erase the memo by its name: {erased}"
+
+
+def test_a_drive_like_name_no_record_holds_withdraws_no_forgotten_fact_of_a_denied_memo(
+    backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Route: the MCP tool recall_withdraw. User: alice, allowed the name the fact cites and denied `hr`, the
+    folder of the memo the owner forgot (`red_proofs.toml#drive-like-file-name-read-as-a-path`)."""
+    source = _policed_memo(backend, tmp_path / "b", "door_code: 4512\n", DOOR_NAME_POLICY, folder="hr")
+    _state_door(backend, source, cited="Q: door.md")
+    forgotten = _call_tool(backend, monkeypatch, "recall_forget", "owner", source, DOOR_NAME_POLICY)
+    assert _values(backend) == [], forgotten
+    assert backend.store.sources_once_named(["Q: door.md"]) == {}, "a record holds the cited name"
+
+    answer = _call_tool(backend, monkeypatch, "recall_withdraw", "alice", "Q: door.md", DOOR_NAME_POLICY)
+
+    assert _withdrawn(backend) == 0, f"alice withdrew a fact of a memo she is denied: {answer}"

@@ -68,6 +68,11 @@ class _GenerationStore:
         _GenerationStore.calls.append(("recorded", tuple(names)))
         return {name: [name] for name in names if name == "gone.md"}
 
+    def pruned_sources_for_erasure(self, names: list[str]) -> dict[str, list[str]]:
+        return {}
+
+    sources_once_named = sources_forgotten_as = pruned_sources_for_erasure
+
     def erasure_subjects(self, targets: list[str], *, recorded: bool) -> dict[str, list[str]]:
         _GenerationStore.calls.append(("subjects", tuple(targets), recorded))
         return {target: [target, f"file:{target}"] for target in targets}

@@ -14,12 +14,12 @@ from typing import TYPE_CHECKING, Any
 
 from recall._env import runtime_environment
 from recall.cache import erase_cached_digests, text_digests
-from recall.confinement import anchored
+from recall.confinement import is_full_source
 from recall.current_state import MAX_CURRENT_STATE_RECORDS, project_current_state
 from recall.errors import RecallError
 from recall.fact_retraction import (
     FactErasure, add_memos_withdrawn_by_record, fact_ledger_for,
-    forgotten_under_allowed_names, prepare_fact_erasure, read_each, recorded_names, stored_subject_rows,
+    forgotten_under_allowed_names, memos_recorded_under, prepare_fact_erasure, recorded_names, stored_subject_rows,
 )
 from recall.lineage import canonical_sha256
 from recall.observability import get_logger
@@ -33,8 +33,7 @@ from recall.supersession_hold import HeldSupersession, claims_named
 from recall.supersession_records import erasure_subjects
 from recall.uploads import delete_staged_sources
 from recall.memory_lifecycle_results import (
-    FORGET_REPEAT_NAMES,
-    WITHDRAW_REPEAT_NAMES,
+    REPEAT_NAMES,
     CurrentStateRecordModel,
     CurrentStateResult,
     ForgetResult,
@@ -540,7 +539,7 @@ def _denied_by_a_recorded_name(
 
 def _refused_as_named(name: str) -> ErasureNotAuthorized:
     """The refusal of `name` as the caller typed it, telling nothing else known of the memo."""
-    if anchored(name) or "://" in name:
+    if is_full_source(name):
         return ErasureNotAuthorized(f"source {name!r} is not authorized for erasure")
     return ErasureNotAuthorized(
         f"source {name!r} is not authorized for erasure by that name; a full source path is decided separately"
@@ -577,7 +576,7 @@ def denied_erasure_requests(
     denied = [source for source in requested if not security_policy.decide(source, security_context).allowed]
     unmatched = [
         source for source in denied
-        if (anchored(source) or "://" in source)
+        if is_full_source(source)
         and security_policy.decide(source, security_context).classification is None
     ]
     if not unmatched:
@@ -676,7 +675,7 @@ def authorize_erasure_sources(
         chunk_targets(store, shadow_store), [name for name in requested if name not in resolved]
     )
     rowless = {source: name for name, source in sole.items()}
-    rowless.update({name: name for name in requested if name not in to_delete and (anchored(name) or "://" in name)})
+    rowless.update({name: name for name in requested if name not in to_delete and is_full_source(name)})
     for source in _denied_by_a_recorded_name(store, shadow_store, list(rowless), security_policy, security_context):
         raise _refused_as_named(rowless[source])
 
@@ -770,9 +769,9 @@ def resolve_erasure_sources(
             bucket.extend(value for value in values if value not in bucket)
     targets = [target for target in (store, shadow_store) if target is not None]
     unresolved = [name for name in requested if name not in resolved]
-    add_memos_withdrawn_by_record(targets, unresolved, resolved, "pruned_sources_for_erasure")
+    add_memos_withdrawn_by_record(targets, unresolved, resolved, lambda s, n: s.pruned_sources_for_erasure(n))
     if withdraw:
-        add_memos_withdrawn_by_record(targets, requested, resolved, "recorded_sources_for_identifiers")
+        add_memos_withdrawn_by_record(targets, requested, resolved, lambda s, n: s.recorded_sources_for_identifiers(n))
     return resolved
 
 
@@ -884,12 +883,12 @@ def _prepared_fact_erasure(
             return set(names)
         assert security_context is not None
         decide = partial(security_policy.decide, context=security_context)
-        had = read_each([store, shadow_store], ("sources_once_named", "sources_forgotten_as"), sorted(names))
+        had = memos_recorded_under([store, shadow_store], sorted(names))
         by_path = cache(lambda source: _may_erase_each_by_path(
             store, shadow_store, [source], security_policy, security_context, withdraw=withdraw))
         by_name = cache(lambda source: by_path(source) or forgotten_under_allowed_names(store, shadow_store, source, decide))
         return {name for name in names if (
-            all(map(by_path, had.get(name, ()))) if anchored(name) or "://" in name
+            all(map(by_path, had.get(name, ()))) if is_full_source(name)
             else name in had and all(map(by_name, had[name])))}
 
     try:
@@ -1340,7 +1339,6 @@ def _shared_names_note(outcome: _ErasureOutcome, withdraw: bool) -> str:
 def _cleanup_notes(outcome: _ErasureOutcome, withdraw: bool) -> str:
     """The notes for the outbox, the fact ledger, the staged uploads and the embedding cache."""
     message = ""
-    repeat_names = WITHDRAW_REPEAT_NAMES if withdraw else FORGET_REPEAT_NAMES
     if outcome.outbox_events_scrubbed < 0:
         message += (
             " WARNING: the chunk deletion succeeded but scrubbing the migration outbox failed; "
@@ -1351,12 +1349,12 @@ def _cleanup_notes(outcome: _ErasureOutcome, withdraw: bool) -> str:
     if outcome.facts_retracted < 0 and withdraw:
         message += (
             " WARNING: withdrawing the facts these sources supported failed; re-run this "
-            f"withdraw with {repeat_names}, or recall_current_facts keeps their state."
+            f"withdraw with {REPEAT_NAMES}, or recall_current_facts keeps their state."
         )
     elif outcome.facts_retracted < 0:
         message += (
             " WARNING: retracting the facts these sources supported failed; re-run this forget "
-            f"with {repeat_names}, or recall_current_facts keeps listing them."
+            f"with {REPEAT_NAMES}, or recall_current_facts keeps listing them."
         )
     elif outcome.facts_retracted and withdraw:
         message += f" Withdrew {outcome.facts_retracted} fact(s) that no other memo currently supports."
@@ -1365,7 +1363,7 @@ def _cleanup_notes(outcome: _ErasureOutcome, withdraw: bool) -> str:
     if outcome.facts_redacted < 0:
         message += (
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
-            f"fact ledger; re-run this {'withdraw' if withdraw else 'forget'} with {repeat_names}, "
+            f"fact ledger; re-run this {'withdraw' if withdraw else 'forget'} with {REPEAT_NAMES}, "
             "to erase them."
         )
     elif outcome.facts_redacted:
@@ -1495,6 +1493,7 @@ def _memo_request_note(outcome: _ErasureOutcome) -> str:
     if outcome.memo_requests_erased < 0:
         return (
             " WARNING: the chunk deletion succeeded but erasing the memo request journal failed, "
-            "so it still holds hashes of the memo; re-run this forget with the same source names."
+            "so it still holds hashes of the memo; repeat this forget or withdrawal with the memo's full source "
+            "path, which a source policy, if there is one, must allow; its file name may not complete this step."
         )
     return ""

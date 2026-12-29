@@ -4,13 +4,9 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-#: What a forget, and a withdrawal, whose fact step failed must be repeated with. A policy can refuse
+#: What a forget or a withdrawal whose fact step failed must be repeated with. A policy can refuse
 #: on the repeat a path it allowed while the memo was stored (docs/SECURITY_MODEL.md).
-FORGET_REPEAT_NAMES = (
-    "the same source names, or with the memo's file name if its full source path is refused and no "
-    "other memo has or had that name"
-)
-WITHDRAW_REPEAT_NAMES = (
+REPEAT_NAMES = (
     "the same source names, with the memo's full source path if a name is refused because another "
     "memo had it, or with its file name if the path is refused and no other memo has or had that name"
 )
@@ -47,7 +43,7 @@ class ForgetResult(BaseModel):
         description="Facts the retraction took off the fact ledger's listing for every date: no "
         "remaining memo supports a statement of them still in force. A value another value had "
         "replaced everywhere is retracted but not counted. -1 means the retraction FAILED and "
-        f"this forget must be re-run with {FORGET_REPEAT_NAMES}.",
+        f"this forget must be re-run with {REPEAT_NAMES}.",
     )
     facts_redacted: int = Field(
         default=0,
@@ -56,7 +52,7 @@ class ForgetResult(BaseModel):
         "fresh ids, so the ledger no longer holds the value or a hash of it, and the replay "
         "receipts naming them are deleted. A value a surviving memo also states stays. -1 means the erasure FAILED (or "
         "was not attempted because the retraction failed) and this forget must be re-run with "
-        f"{FORGET_REPEAT_NAMES}.",
+        f"{REPEAT_NAMES}.",
     )
 
 
@@ -88,13 +84,13 @@ class WithdrawResult(BaseModel):
         description="Facts in the fact ledger withdrawn that no remaining memo lists for any date. "
         "What a withdrawn statement superseded is current again only if no other statement keeps it "
         "retired. -1 means "
-        f"the withdrawal FAILED and this withdraw must be re-run with {WITHDRAW_REPEAT_NAMES}.",
+        f"the withdrawal FAILED and this withdraw must be re-run with {REPEAT_NAMES}.",
     )
     facts_redacted: int = Field(
         default=0,
         description="As recall_forget's: fact values erased from the fact ledger because these "
         "sources supplied them. -1 means the erasure FAILED (or was not attempted because the "
-        f"withdrawal failed) and this withdraw must be re-run with {WITHDRAW_REPEAT_NAMES}.",
+        f"withdrawal failed) and this withdraw must be re-run with {REPEAT_NAMES}.",
     )
 
 
