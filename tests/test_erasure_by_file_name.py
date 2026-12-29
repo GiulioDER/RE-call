@@ -2396,7 +2396,8 @@ def test_an_erasure_of_another_fact_does_not_complete_a_cut_one(
     backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, erase: Callable[..., Any]
 ) -> None:
     """The erasure of a/x.md took its fact back and stopped. That of b/x.md, which states another fact, leaves
-    the value (`red_proofs.toml#cut-erasure-of-another-fact-completed`)."""
+    the value (`red_proofs.toml#cut-erasure-of-another-fact-completed`,
+    `red_proofs.toml#forget-record-ties-no-chunk`)."""
     first = _write(backend, tmp_path / "a", "door_code: 4512\n")
     second = _write(backend, tmp_path / "b", "city: Turin\n")
     _state_door(backend, first)

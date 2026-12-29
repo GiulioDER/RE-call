@@ -12977,18 +12977,33 @@ recorded = "2026-12-23"
 
 [[proof]]
 id = "forget-record-recovers-no-chunks"
-label = "a repeat of an erasure cut after the deletion does not read back the chunks it recorded"
+label = "an erasure does not record the chunks it deletes, so a repeat cannot tell they are gone"
 target = "recall/fact_retraction.py"
-symbol = "_cited_memos"
-find = "memo_of = {chunk_id: record.source for chunk_id, record in latest.items()}"
-replace = "memo_of = {chunk_id: record.source for chunk_id, record in latest.items() if record.kind == PRUNE_SOURCE_CHUNKS}"
+symbol = "_record_erased_chunks"
+find = "if ids and callable(append):"
+replace = "if ids and not callable(append):"
 tests = [
     "tests/test_erasure_by_file_name.py::test_an_erasure_by_path_cut_after_the_deletion_completes_on_a_repeat[lite-forget]",
     "tests/test_erasure_by_file_name.py::test_an_erasure_by_path_cut_after_the_deletion_completes_on_a_repeat[lite-withdraw]",
     "tests/test_erasure_by_file_name.py::test_an_erasure_by_path_cut_after_the_deletion_completes_on_a_repeat[pg-forget]",
     "tests/test_erasure_by_file_name.py::test_an_erasure_by_path_cut_after_the_deletion_completes_on_a_repeat[pg-withdraw]",
 ]
-recorded = "2026-12-25"
+recorded = "2026-12-29"
+
+[[proof]]
+id = "forget-record-ties-no-chunk"
+label = "the memo of a chunk an erasure recorded is not read, so its card's file name decides it"
+target = "recall/fact_retraction.py"
+symbol = "_cited_memos"
+find = "memo_of = {chunk_id: record.source for chunk_id, record in latest.items()}"
+replace = "memo_of = {chunk_id: record.source for chunk_id, record in latest.items() if record.kind == PRUNE_SOURCE_CHUNKS}"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_an_erasure_of_another_fact_does_not_complete_a_cut_one[lite-forget]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_of_another_fact_does_not_complete_a_cut_one[lite-withdraw]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_of_another_fact_does_not_complete_a_cut_one[pg-forget]",
+    "tests/test_erasure_by_file_name.py::test_an_erasure_of_another_fact_does_not_complete_a_cut_one[pg-withdraw]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "forget-record-trusts-an-unverified-name"
