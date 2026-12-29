@@ -38,7 +38,8 @@ _SINGLE_QUOTED = re.compile(r"'((?:[^']|'')*)'")
 _ESCAPE = re.compile(r"\\(.)")
 _BLOCK_HEADER = re.compile(r"[|>][-+0-9]*(?:\s+#.*)?")
 _EXCEPTION_OPENING = re.compile(
-    r"except\s+(?:when|where|if|for|in|on|at|during|that)\b|unless\b|exceptions?(?:\s+to\b|\s*:)",
+    r"except\s+(?:when|where|if|for|in|on|at|during|that|while|under|with|from|by)\b|unless\b|"
+    r"exception\s+(?:for|when)\b|exceptions?(?:\s+to\b|\s*:)",
     re.IGNORECASE,
 )
 #: The plain spellings YAML reads as no value.
@@ -108,9 +109,11 @@ def _decode(value: str) -> str:
 
 
 def admit_rule_scope(meta: Mapping[str, object], source: str) -> dict[str, object]:
-    """`meta` with its `rule_scope` kept when valid, else removed with a warning naming `source`.
+    """A copy of `meta` with its `rule_scope` kept when valid, else removed.
 
-    The warning gives the reason and never the rejected text, which may hold terminal control codes.
+    Warns, naming `source`, when it removes an invalid scope, and also when it keeps a valid scope
+    that opens with an exception. Each warning gives the reason and never the scope's text, which
+    may hold terminal control codes.
     """
     admitted = dict(meta)
     if RULE_SCOPE_KEY not in admitted:

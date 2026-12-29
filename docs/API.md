@@ -793,10 +793,15 @@ valid text so it reads back exactly. An empty value after trimming means no scop
 Say where the rule holds before you name an exception: "Applies in every case except when X", not
 "Except when X" or "Exception to the rule: X". A reader can take an exception alone for the place
 where the rule holds, which is its opposite. `recall_remember` refuses a scope that opens that way
-and says how to write it; a retry of a memo it already saved still returns its receipt. In a file
-written by hand the scope is served as written, and indexing logs a warning that names the file. The
-check knows the English openings "except when", "unless", "exception to" and their near forms. It
-cannot tell whether other wording states where the rule holds.
+and says how to write it; a retry that repeats the `request_id` of a memo it already saved still
+returns its receipt. In a file written by hand the scope is served as written, and indexing logs
+a warning that names the file when it processes the file: when the file is new or changed, or is
+rebuilt under different settings. An unchanged file that indexing skips or reuses gives no warning.
+The check reads these English openings: "except" followed by "when", "where", "if", "for", "in",
+"on", "at", "during", "that", "while", "under", "with", "from" or "by"; "unless"; "exception to" or
+"exceptions to"; "exception for"; "exception when"; and "exception:" or "exceptions:". It does not
+notice "Except" followed directly by a noun, as in "Except local builds". It cannot tell whether
+other wording states where the rule holds.
 
 The line follows these rules:
 

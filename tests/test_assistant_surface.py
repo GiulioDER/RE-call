@@ -38,7 +38,9 @@ Invariants and the failure each one catches:
 - A14 a bad scope is refused by name and the folder keeps its bytes: a memo saved without the limit
   its author stated.
 - A15 without a scope (omitted or blank) the memo is byte for byte what it was before.
-- A16 the scope is part of a request: a retry with another one is `request_mismatch`.
+- A16 the scope is part of a request: a retry with another one is `request_mismatch`, and a retry of
+  a memo saved before its scope's form was refused still returns its receipt: a caller told that
+  its saved memo was refused.
 
 Red proof, 2026-10-16, on a Linux test host: each mutation applied alone to the commit's tree, its
 test run alone, failing in the intended assertion, then restored byte for byte (sha256 checked) and
