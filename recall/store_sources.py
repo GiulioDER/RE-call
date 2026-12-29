@@ -11,7 +11,8 @@ from recall.frontmatter import SUPERSEDES_HELD_KEY
 from recall.index_lock import single_writer
 from recall.supersession_hold import HeldSupersession, SupersessionStanding, held_claims, pg_approve, standing_of
 from recall.supersession_records import (
-    erasure_subjects, pg_pruned_hold_scope_sql, pg_pruned_hold_subjects, pg_records, records_matching, sources_matching,
+    erasure_subjects, names_to_record, pg_pruned_hold_scope_sql, pg_pruned_hold_subjects, pg_records,
+    records_matching, sources_matching,
 )
 from recall.types import IMAGE_RECORD_TYPE
 
@@ -104,6 +105,11 @@ class SourceCatalogMixin:
             else []
         )
         return erasure_subjects([(source, file) for source, file, _digest in rows], records)
+
+    def names_to_record(self, sources: list[str]) -> dict[str, set[str]]:
+        """The names a removal or rename record of `sources` keeps, read before their rows go
+        (`recall.supersession_records.names_to_record` states the rule)."""
+        return names_to_record(self._erasure_subject_rows(sources)) if sources else {}
 
     def _erasure_subject_rows(self, sources: list[str]) -> list[tuple[Any, ...]]:
         """`(source, file, policy_digest)` for every row of `sources` in this tenant."""

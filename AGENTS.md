@@ -119,6 +119,9 @@ when `grimp` is installed, and runs every gate marked `scripts/check` below, sid
 whose tool is missing is named in a note and left to CI; `pip install -e ".[dev,analysis]"` installs
 them all. Follow a failure's `fix:` instruction. Types and tests have their own commands.
 
+Before pushing a pull request, also run `python scripts/contract_preflight.py` from the checkout
+root. It selects fast contract tests by changed path. Use `--plan` to see the selection first.
+
 | Gate | CI job | Locally |
 |---|---|---|
 | Lint | `test` | `scripts/check`, or `python -m ruff check .` (never `ruff format`) |
@@ -126,6 +129,7 @@ them all. Follow a failure's `fix:` instruction. Types and tests have their own 
 | Tests | `test` | `python -m pytest tests/ -q -n 3`, against the checkout's own database (`CLAUDE.md`) |
 | Documents | `docs` | `scripts/check` |
 | Escape comments | `comment-ratchet` | `scripts/check` |
+| Unconfined paths | `unconfined-paths` | `scripts/check` |
 | Module size | `module-size` | `scripts/check` |
 | Function length | `function-length` | `scripts/check` |
 | Ratchet rises | `ratchet-rise` | `scripts/check` prints a note; in CI a size baseline may rise only with the owner's `ratchet-rise-approved` label |

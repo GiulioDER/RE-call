@@ -276,8 +276,9 @@ OPENROUTER_API_KEY=
 # (RECALL_SOURCE_POLICY_FILE), nothing is sent for a caller not allowed egress, in either mode: the
 # egress_allowed claim over MCP, RECALL_EGRESS_ALLOWED=1 for the CLI commands and
 # RecallAgentMemory. query_support is then not_checked and the calibrated threshold decides alone. A
-# library caller that does not pass the configured policy to the search is never judged either. The
-# model is
+# stdio caller never carries that claim, so a stdio server with the judge on and a source policy logs
+# one startup warning that the judge never runs there. A library caller that does not pass the
+# configured policy to the search is never judged either. The model is
 # deepseek/deepseek-v4-pro-0813 (about USD 0.0023 and 1.4 s median per query as measured on
 # 2026-11-28; source: recall-lab research/preregistrations/2026-11-27-as0-luna-deepseek-judges.md,
 # result commit 2787ac36, rows in research/results/as0-ld/).
@@ -288,8 +289,13 @@ OPENROUTER_API_KEY=
 # running then finishes in the background, holding one of the 4 slots judge calls may use at once
 # per process, and a search that finds all 4 busy reports failed. Needs OPENROUTER_API_KEY; the
 # server refuses to start when the judge is on without it. The server `recall setup` registers
-# does not read .env, and setup forwards OPENROUTER_API_KEY but not the two judge variables: set
-# them in that server's environment, or only `recall search` is judged.
+# does not read .env. Setup forwards OPENROUTER_API_KEY. Set the two judge variables in that
+# server's environment.
+# The CLI can use the judge in `recall search` and, in gate mode, `recall provenance apply`,
+# `recall reasoning query`, `trace` and `audit`, and `recall calibration served-gap`, which can judge
+# each labelled query and refuses to run with a source policy. `RecallAgentMemory` reads the judge
+# settings from its own environment. With a source policy, it and the other commands need
+# RECALL_EGRESS_ALLOWED=1 in their respective environments.
 # RECALL_ANSWERABILITY_JUDGE=0
 # RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN=30      # ceiling on PAID judge calls, per PROCESS,
 #                                                      # in any 60 second span; over it a search
@@ -676,13 +682,13 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # rule as recall_evidence, plus the optional `historical` candidates. off, 0, false or no
 # (any case) sets both to null and drops their citation advice; any other value leaves them on.
 #
-# Upcoming memories (RECALL_UPCOMING_EVIDENCE, default off). When on, recall_search lists its
+# Upcoming memories (RECALL_UPCOMING_EVIDENCE, default on). When on, recall_search lists its
 # relevant, certified hits whose period has not started in `upcoming.candidates` (docs/API.md says
 # which are left out), and its advice says to use one only for a date inside that period.
 # recall_search lists none when the RECALL_UNKNOWN_TERM_GATE check reports a term of the question
-# absent from the memory. Without RECALL_UPCOMING_EVIDENCE, a model that follows `evidence.citable`
+# absent from the memory. With RECALL_UPCOMING_EVIDENCE=off, a model that follows `evidence.citable`
 # can answer "unknown" about a stored plan. Needs RECALL_SEARCH_EVIDENCE on. Accepts 1/true/yes/on
-# and 0/false/no/off or empty; any other value refuses startup.
+# and 0/false/no/off; empty means on, and any other value refuses startup.
 #
 # Paged evidence depth (RECALL_PAGED_EVIDENCE, default off). When on, recall_evidence called
 # WITHOUT k returns the profile's paged depth (20 on fast, quality, code and legacy) if at least

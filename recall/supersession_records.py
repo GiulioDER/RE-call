@@ -328,6 +328,21 @@ def erasure_subjects(
     return subjects
 
 
+def names_to_record(rows: Sequence[Sequence[Any]]) -> dict[str, set[str]]:
+    """`erasure_subjects` for a removal or rename record, from `(source, file, policy_digest)` rows.
+
+    A source none of whose rows a source policy's index wrote also gets itself as a name. A policy
+    that decides its path by the recorded names then refuses it, as it refuses the path while the memo
+    is served. One row such an index wrote is enough, under an older policy too: every policy's index
+    names files alike, and the current policy decides the name.
+    """
+    names = erasure_subjects([(source, file) for source, file, _digest in rows])
+    verified = {str(source) for source, _file, digest in rows if digest}
+    for source in names.keys() - verified:
+        names[source].add(source)
+    return names
+
+
 def _sqlite_bad_claims_sql(safe_json: str) -> str:
     return f"""(
         (
@@ -467,6 +482,7 @@ __all__ = [
     "PG_RECORD_REVISION_SQL",
     "WITHDRAW_ACTOR",
     "erasure_subjects",
+    "names_to_record",
     "pending_records",
     "pg_delete_removals",
     "pg_record_revision",

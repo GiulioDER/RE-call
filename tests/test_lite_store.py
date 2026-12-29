@@ -396,6 +396,27 @@ def test_the_project_file_delete_uses_its_index(store: LiteStore) -> None:
     assert any("chunks_project_file" in str(row[-1]) for row in plan), f"every indexer flush scans the table: {plan}"
 
 
+@pytest.mark.parametrize("made", ["now", "before-the-index"])
+def test_the_names_recorded_for_a_memo_are_found_through_an_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, made: str
+) -> None:
+    """An erasure under a policy reads them for each memo, so a scan of every removal record is paid as often
+    (CCA PERF-001 of run 20261226T164559Z, `red_proofs.toml#lite-recorded-names-found-by-a-scan`)."""
+    path = tmp_path / "memory.db"
+    if made == "before-the-index":
+        LiteStore(path, dim=DIM).close()
+        _raw(path, "DROP INDEX IF EXISTS audit_events_source;")
+    store = LiteStore(path, dim=DIM)
+    asked: list[tuple[str, Any]] = []
+    monkeypatch.setattr(store, "_metadata_values", lambda sql, params=(): asked.append((sql, params)) or [])
+
+    store.names_once_recorded(["/m/a.md"])
+
+    [(sql, params)] = asked
+    plan = [str(row[-1]) for row in store._conn.execute(f"EXPLAIN QUERY PLAN {sql}", params)]
+    assert any("audit_events_source (source_uri=? AND event_type=?)" in step for step in plan), plan
+
+
 def test_k_must_be_positive(store: LiteStore) -> None:
     store.upsert([_chunk("a1", "alpha")], [_vec(1, 0)])
     with pytest.raises(ValueError, match="k must be a positive int"):

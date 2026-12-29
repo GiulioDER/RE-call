@@ -133,6 +133,7 @@ def atomic_publish_bytes(path: Path, data: bytes) -> None:
     ) as stage_dir:
         staged = Path(stage_dir) / "output"
         if sys.platform == "win32":
+            # UNCONFINED: a fixed name in the private directory created above
             stage = open(staged, "wb", opener=_open_unshared)
         else:
             stage = staged.open("wb")

@@ -457,7 +457,7 @@ def test_erased_source_aliases_do_not_rescan_resolved_names(monkeypatch: pytest.
     names_of = {
         "/memos/first.md": ["first.md", "shared.md", "z/first.md"],
         "/memos/second.md": ["second.md", "shared.md"],
-        "/memos/unnamed.md": ["/memos/unnamed.md"],
+        "/memos/unnamed.md": [],
     }
 
     def prepare(unrelated: int, erased: list[str]) -> int:
@@ -516,6 +516,7 @@ def test_pruned_references_do_not_rebuild_the_named_and_erased_union() -> None:
         store = SimpleNamespace(
             sources_for_identifiers=lambda _: {},
             chunk_ids_for_sources=lambda _: {},
+            present_chunk_ids=lambda _: set(),
             latest_chunk_records=lambda _: latest,
         )
         redactor = Mock(card_references=lambda: {("pruned.md", chunk_id) for chunk_id in latest})

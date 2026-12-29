@@ -133,7 +133,7 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
     embedder = HashingEmbedder(dim=64)
     profile = resolve_retrieval_profile({})
 
-    def retrieve(store: object, _embedder: object, query: str, *_args: object) -> _Retrieval:
+    def retrieve(store: object, _embedder: object, query: str, *_args: object, **_options: object) -> _Retrieval:
         tenant = str(store).split(":", 1)[1]
         trusted = _result(tenant, f"{tenant}-chunk")
         if tenant == "memory":
@@ -247,7 +247,7 @@ def test_shadow_preserves_the_primary_out_of_scope_decision() -> None:
     query = "When did I take this photo?"
     scoped = out_of_scope_result(query, MULTIMODAL_TENANT)
 
-    def retrieve(store: object, _embedder: object, _query: str, *_args: object) -> _Retrieval:
+    def retrieve(store: object, _embedder: object, _query: str, *_args: object, **_options: object) -> _Retrieval:
         tenant = str(store).split(":", 1)[1]
         return _Retrieval(
             result=scoped if tenant == MULTIMODAL_TENANT else _result(tenant, "code-chunk"),
@@ -542,7 +542,7 @@ def test_federation_preserves_the_delivered_result_window(mode: Literal["active"
         extra_primary = _result("memory", "memory-next").hits[0]
         control = replace(control, hits=[*control.hits, extra_primary])
 
-    def retrieve(store: object, _embedder: object, _query: str, *_args: object) -> _Retrieval:
+    def retrieve(store: object, _embedder: object, _query: str, *_args: object, **_options: object) -> _Retrieval:
         return _Retrieval(
             result=control if store == "store:memory" else _result("code", "code-chunk"),
             timed=TimedEmbedder(embedder),
