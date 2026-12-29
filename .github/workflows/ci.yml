@@ -16,6 +16,10 @@ on:
         required: false
         default: ""
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Least privilege for the whole workflow. Every job here only reads the tree: checkout, setup and
 # `run` steps, and two artifact uploads (the Terraform validation logs and the red proof report),
 # which need no `contents` grant; no job makes a `gh` call or a push.
@@ -27,6 +31,45 @@ permissions:
   contents: read
 
 jobs:
+  targeted-preflight:
+    name: Targeted contract preflight
+    runs-on: ubuntu-latest
+    env:
+      BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/master' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Select contract tests
+        id: scope
+        run: |
+          tests=$(python scripts/contract_preflight.py --base "$BASE_REF" --plan)
+          if [[ -n "$tests" ]]; then
+            printf '%s\n' "$tests"
+            echo 'has-tests=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'No preflight contracts matched the changed files.'
+          fi
+
+      - name: Install uv
+        if: steps.scope.outputs.has-tests == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Install
+        if: steps.scope.outputs.has-tests == 'true'
+        run: bash .github/scripts/locked_install.sh dev analysis
+
+      - name: Run selected contract tests
+        if: steps.scope.outputs.has-tests == 'true'
+        run: python scripts/contract_preflight.py --base "$BASE_REF"
+
   architecture:
     name: Architecture and dependency contracts
     runs-on: ubuntu-latest
@@ -1252,12 +1295,22 @@ jobs:
       # The locked `dev` set, which carries the pinned mypy, so the checker's version moves only
       # through a lockfile bump. `pip install mypy` here resolved the newest on every run.
       - name: Install
+        id: typecheck-dependencies
         run: |
           bash .github/scripts/locked_install.sh dev
           mypy --version
 
       - name: Type check (mypy)
         run: mypy
+
+      - name: Advisory Pyright (MCP indexing and memo edits)
+        if: ${{ !cancelled() && steps.typecheck-dependencies.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          npm exec --yes --package=pyright@1.1.411 -- pyright \
+            --pythonpath "$(command -v python)" \
+            recall_mcp/indexing.py recall/application/memo_edit.py
 
   # The declared floors, actually installed and actually run.
   #
@@ -1934,6 +1987,7 @@ jobs:
     name: Merge gate (complete suite, coverage, audit)
     if: always()
     needs:
+      - targeted-preflight
       - architecture
       - optional-import-profiles
       - schema-migrations
@@ -1967,47 +2021,16 @@ jobs:
       - hermes-provider
       - red-proofs
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
       - name: Require every CI contract
-        shell: bash
-        run: |
-          failed=0
-          for result in \
-            "${{ needs.architecture.result }}" \
-            "${{ needs.optional-import-profiles.result }}" \
-            "${{ needs.schema-migrations.result }}" \
-            "${{ needs.tenant-databases.result }}" \
-            "${{ needs.test.result }}" \
-            "${{ needs.clean-install.result }}" \
-            "${{ needs.first-run-lite.result }}" \
-            "${{ needs.upgrade-from-release.result }}" \
-            "${{ needs.pgvector-floor.result }}" \
-            "${{ needs.desktop.result }}" \
-            "${{ needs.desktop-image.result }}" \
-            "${{ needs.session-db.result }}" \
-            "${{ needs.citations.result }}" \
-            "${{ needs.public-tree.result }}" \
-            "${{ needs.comment-ratchet.result }}" \
-            "${{ needs.module-size.result }}" \
-            "${{ needs.function-length.result }}" \
-            "${{ needs.ratchet-rise.result }}" \
-            "${{ needs.docs.result }}" \
-            "${{ needs.typecheck.result }}" \
-            "${{ needs.floor.result }}" \
-            "${{ needs.citation-anchors.result }}" \
-            "${{ needs.mcp-metadata.result }}" \
-            "${{ needs.audit.result }}" \
-            "${{ needs.terraform.result }}" \
-            "${{ needs.resilience-redis.result }}" \
-            "${{ needs.prior-art.result }}" \
-            "${{ needs.workflow-security.result }}" \
-            "${{ needs.test-py314.result }}" \
-            "${{ needs.test-pg19.result }}" \
-            "${{ needs.hermes-provider.result }}" \
-            "${{ needs.red-proofs.result }}"; do
-            if [[ "$result" != success ]]; then
-              echo "::error::required CI job result was $result"
-              failed=1
-            fi
-          done
-          exit "$failed"
+        env:
+          REQUIRED_JOBS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/contract_merge_gate.py

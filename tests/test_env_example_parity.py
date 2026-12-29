@@ -174,6 +174,48 @@ def test_the_answerability_judge_block_names_every_setting_it_needs():
     assert not missing, f"the answerability judge block of .env.example does not name: {missing}"
 
 
+def test_environment_docs_distinguish_mcp_setup_from_in_process_judge_settings():
+    environment_doc = (ROOT / "docs" / "ENVIRONMENT.md").read_text(encoding="utf-8")
+    block = _JUDGE_BLOCK.search(environment_doc)
+    assert block, "the answerability judge block was not found in docs/ENVIRONMENT.md"
+    prose = " ".join(line.removeprefix("# ") for line in block.group().splitlines())
+    _, marker, setup_note = prose.partition("The server `recall setup` registers")
+    assert marker, "the answerability judge block must explain the registered MCP server's setup"
+    assert "only the CLI commands can use the judge" not in setup_note, (
+        "RecallAgentMemory can use the judge independently of the registered MCP server"
+    )
+    assert re.search(r"RecallAgentMemory.{0,80}\bown environment\b", setup_note), (
+        "the setup note must explain where RecallAgentMemory reads its judge settings"
+    )
+
+
+_HTTPS_RULE = re.compile(r"A non-loopback base URL must be https\b.*?HTTP_PROXY\.")
+
+#: The clients that send a key and refuse a plain http base URL, as `docs/ENVIRONMENT.md` lists them.
+_HTTPS_RULE_CLIENTS = {
+    "openrouter",
+    "proof provider",
+    "query expansion",
+    "compiled graph",
+    "supersession arbiter",
+    "openai extraction engine",
+}
+
+
+def test_the_https_rule_names_every_client_that_follows_it():
+    """An operator reading the rule for base URLs sees each client it applies to.
+
+    Red proof, 2026-12-27, against `.env.example` at ec5d3cc93: failed on the last assertion,
+    missing `compiled graph`, `openai extraction engine` and `supersession arbiter`. No row can hold
+    it: a target must parse as Python.
+    """
+    unwrapped = re.sub(r"\s*\n#\s*", " ", ENV_EXAMPLE.read_text(encoding="utf-8"))
+    rule = _HTTPS_RULE.search(unwrapped)
+    assert rule, "the https rule for base URLs was not found in .env.example"
+    missing = sorted(client for client in _HTTPS_RULE_CLIENTS if client not in rule.group())
+    assert not missing, f"the https rule of .env.example does not name: {missing}"
+
+
 _HOSTED_RERANK_BLOCK = re.compile(
     r"^# Hosted re-ranker:.*?(?=^# Code reranker profile:$)", re.MULTILINE | re.DOTALL
 )

@@ -132,9 +132,17 @@ pass an explicit environment mapping, which takes precedence over the process en
 
 The gate checks entity-like query tokens against the entire Lite FTS5 vocabulary using its own
 tokenizer and stemming. Tokens have at least three characters and contain a letter and a digit,
-are all-capital names, or contain an inner capital. Plain words are not checked. An absent token
-demotes otherwise `ok` hits to `unknown_term` and abstains. It is a vocabulary heuristic and
-cannot establish that a passage states an answer, resolve aliases, or reject every near-miss.
+are all-capital names, or contain an inner capital. Plain words are not checked, and neither are
+ordinals, decades and clock times (`5th`, `1990s`, `10am`, `10a.m.`, `14h`, `14h30`, the UTC hour
+`12Z`; with four digits, decades from the 1100s to the 2190s). Timestamps such as
+`2027-01-05T10:00:00.123Z` and the compact `20270105T100000Z` (years 1900 to 2099) are skipped too.
+The match goes by shape, so a name with one of these shapes is skipped too, such as `45th` in "the
+45th tournament". The period codes `FY27`, `2027Q1` and `1H27` are checked, and so are `14H` and
+`1990S`, written with a capital, `24h` and `1030am`.
+An absent token
+demotes otherwise `ok` hits to `unknown_term` and abstains. `recall_search` then lists no upcoming
+memories. The gate is a vocabulary heuristic and cannot establish that a passage states an answer,
+resolve aliases, or reject every near-miss.
 
 A PostgreSQL generation store checks the same tokens against the active generation's full-text
 index (`tsv`) with that generation's text configuration. A token the configuration drops entirely
@@ -268,8 +276,9 @@ OPENROUTER_API_KEY=
 # (RECALL_SOURCE_POLICY_FILE), nothing is sent for a caller not allowed egress, in either mode: the
 # egress_allowed claim over MCP, RECALL_EGRESS_ALLOWED=1 for the CLI commands and
 # RecallAgentMemory. query_support is then not_checked and the calibrated threshold decides alone. A
-# library caller that does not pass the configured policy to the search is never judged either. The
-# model is
+# stdio caller never carries that claim, so a stdio server with the judge on and a source policy logs
+# one startup warning that the judge never runs there. A library caller that does not pass the
+# configured policy to the search is never judged either. The model is
 # deepseek/deepseek-v4-pro-0813 (about USD 0.0023 and 1.4 s median per query as measured on
 # 2026-11-28; source: recall-lab research/preregistrations/2026-11-27-as0-luna-deepseek-judges.md,
 # result commit 2787ac36, rows in research/results/as0-ld/).
@@ -280,8 +289,13 @@ OPENROUTER_API_KEY=
 # running then finishes in the background, holding one of the 4 slots judge calls may use at once
 # per process, and a search that finds all 4 busy reports failed. Needs OPENROUTER_API_KEY; the
 # server refuses to start when the judge is on without it. The server `recall setup` registers
-# does not read .env, and setup forwards OPENROUTER_API_KEY but not the two judge variables: set
-# them in that server's environment, or only `recall search` is judged.
+# does not read .env. Setup forwards OPENROUTER_API_KEY. Set the two judge variables in that
+# server's environment.
+# The CLI can use the judge in `recall search` and, in gate mode, `recall provenance apply`,
+# `recall reasoning query`, `trace` and `audit`, and `recall calibration served-gap`, which can judge
+# each labelled query and refuses to run with a source policy. `RecallAgentMemory` reads the judge
+# settings from its own environment. With a source policy, it and the other commands need
+# RECALL_EGRESS_ALLOWED=1 in their respective environments.
 # RECALL_ANSWERABILITY_JUDGE=0
 # RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN=30      # ceiling on PAID judge calls, per PROCESS,
 #                                                      # in any 60 second span; over it a search
@@ -383,8 +397,9 @@ OPENROUTER_API_KEY=
 # the first backend to attach an Authorization header to that URL, so plaintext http would put
 # the key on the wire. Loopback (localhost / 127.0.0.1 / ::1) may still use http, which is how a
 # local OpenAI-compatible gateway is reached.
-# The same rule holds for openrouter, the proof provider and query expansion. A server on the local
-# network or Tailscale that needs no key may use http when its key is set to `unused-local-key`.
+# The same rule holds for openrouter, the proof provider, query expansion, the compiled graph, the
+# supersession arbiter and the openai extraction engine. A server on the local network or Tailscale
+# that needs no key may use http when its key is set to `unused-local-key`.
 # ollama has no key: http is for this machine, the local network and Tailscale, https for the rest.
 # None of these sends a plain http request through HTTP_PROXY; https still uses HTTPS_PROXY, except
 # for a server on this machine.
@@ -666,6 +681,14 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # decision, reason code and the chunk ids of its own hits an answer may cite, built by the same
 # rule as recall_evidence, plus the optional `historical` candidates. off, 0, false or no
 # (any case) sets both to null and drops their citation advice; any other value leaves them on.
+#
+# Upcoming memories (RECALL_UPCOMING_EVIDENCE, default on). When on, recall_search lists its
+# relevant, certified hits whose period has not started in `upcoming.candidates` (docs/API.md says
+# which are left out), and its advice says to use one only for a date inside that period.
+# recall_search lists none when the RECALL_UNKNOWN_TERM_GATE check reports a term of the question
+# absent from the memory. With RECALL_UPCOMING_EVIDENCE=off, a model that follows `evidence.citable`
+# can answer "unknown" about a stored plan. Needs RECALL_SEARCH_EVIDENCE on. Accepts 1/true/yes/on
+# and 0/false/no/off; empty means on, and any other value refuses startup.
 #
 # Paged evidence depth (RECALL_PAGED_EVIDENCE, default off). When on, recall_evidence called
 # WITHOUT k returns the profile's paged depth (20 on fast, quality, code and legacy) if at least

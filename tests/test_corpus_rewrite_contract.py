@@ -230,16 +230,19 @@ def test_a_crlf_memo_gains_only_crlf_lines(tmp_path: Path) -> None:
     assert raw.endswith(original), "the CRLF prose must be untouched"
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="atomic_write_bytes does not call copymode on Windows, where it would carry only the "
+    "read only bit and os.replace refuses a read only target",
+)
 def test_the_staged_file_takes_the_originals_mode_before_the_swap(
     tmp_path: Path, monkeypatch
 ) -> None:
     """`mkstemp` creates 0600. Without `copymode` the swap silently tightens the user's memo.
 
-    This asserts the MECHANISM rather than the outcome, because the outcome is not observable on
-    every platform this is developed on: Windows encodes only the read-only bit in `st_mode`, so a
-    memo at 0640 and `mkstemp`'s 0600 both read back as 0o666 and an outcome comparison there
-    compares 0o666 to itself — a guard that cannot fail. Ordering is part of the assertion:
-    copying the mode AFTER the rename would apply it to a path that no longer exists.
+    This asserts the mechanism, on the systems that use it: the mode is read from the original, and
+    it is copied before the swap. Copying it after the rename would apply it to a path that no
+    longer exists. The next test asserts the outcome.
     """
     calls: list[str] = []
     real_copymode, real_replace = shutil.copymode, os.replace
@@ -266,8 +269,8 @@ def test_the_staged_file_takes_the_originals_mode_before_the_swap(
 
 @pytest.mark.skipif(
     os.name == "nt",
-    reason="Windows st_mode carries only the read-only bit, so 0640 and mkstemp's 0600 both read "
-    "back as 0o666 and this comparison cannot fail; the mechanism is covered portably above",
+    reason="Windows st_mode carries only the read-only bit, so a memo set to 0640 and a new stage "
+    "both read back as 0o666 and this comparison cannot fail",
 )
 def test_the_file_permission_bits_survive_the_atomic_swap(tmp_path: Path) -> None:
     """The outcome the mechanism above exists to produce, on a platform that can observe it."""

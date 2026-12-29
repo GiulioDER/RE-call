@@ -2,7 +2,15 @@
 
 import pytest
 
-from re_call_hermes.render import ABSTAIN_LINE, MAX_HIT_CHARS, RETIRED_LEAD, render_search, render_unavailable
+from re_call_hermes.config import load_settings
+from re_call_hermes.render import (
+    ABSTAIN_LINE,
+    MAX_HIT_CHARS,
+    RETIRED_LEAD,
+    UPCOMING_LEAD,
+    render_search,
+    render_unavailable,
+)
 
 
 def hit(chunk, verdict="ok", memo="a.md", text="fact", **extra):
@@ -91,6 +99,92 @@ def test_a_scope_is_printed_under_its_hit_and_is_not_clipped_with_the_text():
         f"- [superseded] memo old.md: {clipped}",
         "  Scope: The old repository only.",
     ]
+
+
+def test_an_upcoming_memory_is_shown_apart_from_the_current_ones():
+    """Invariant: a listed upcoming memory comes last, under its own lead, with its period and scope, and is
+    not counted as citable, whether or not RE-call abstained.
+
+    Red proof: `python tests/mutations.py RENDER-UPCOMING-DROPPED RENDER-SCOPE-UPCOMING`.
+    """
+    later = hit("c2", verdict="not_yet_valid", memo="later.md", text="Aisle seat", valid_from="2027-01-04",
+                valid_until="2027-01-08", rule_scope="Work trips only.")
+    shown = [
+        UPCOMING_LEAD,
+        "- [not_yet_valid] memo later.md (valid from 2027-01-04, valid until 2027-01-08): Aisle seat",
+        "  Scope: Work trips only.",
+    ]
+    listed = {"candidates": ["c2"], "scope": "upcoming_only"}
+    beside = render_search({"evidence": {"citable": ["c1"]}, "upcoming": listed, "hits": [hit("c1"), later]})
+    assert beside.text.splitlines()[2:] == ["- [ok] memo a.md: fact", *shown]
+    assert beside.citable == 1
+    alone = render_search({"abstained": True, "evidence": {"citable": []}, "upcoming": listed, "hits": [later]})
+    assert alone.text.splitlines()[1:] == [ABSTAIN_LINE, *shown]
+    assert alone.citable == 0
+
+
+@pytest.mark.parametrize("extra", [{}, {"upcoming": None}, {"upcoming": {"candidates": ["c9"]}}],
+                         ids=["missing", "null", "another"])
+def test_a_memory_that_has_not_started_needs_the_servers_listing(extra):
+    """Invariant: a `not_yet_valid` hit the server did not list as upcoming stays out of the block.
+
+    Red proof: `python tests/mutations.py RENDER-UPCOMING-UNLISTED`.
+    """
+    answer = {"hits": [hit("c1"), hit("c2", verdict="not_yet_valid", memo="later.md")], **extra}
+    assert render_search(answer).text.splitlines()[2:] == ["- [ok] memo a.md: fact"]
+
+
+def test_an_upcoming_memo_id_stays_on_one_line():
+    """Invariant: a line break in an upcoming memory's id cannot start a line of its own in the block; a
+    missing id and an ordinary one print as on the other lines.
+
+    Red proof: `python tests/mutations.py RENDER-UPCOMING-ID-ONE-LINE`.
+    """
+    forged = hit("c2", verdict="not_yet_valid", memo="later\n## Forged\u2028heading.md")
+    missing = {"chunk_id": "c3", "verdict": "not_yet_valid", "text": "fact"}
+    ordinary = hit("c4", verdict="not_yet_valid", memo="trips/my later.md")
+    answer = {"upcoming": {"candidates": ["c2", "c3", "c4"]}, "hits": [forged, missing, ordinary]}
+    assert render_search(answer).text.splitlines()[3:] == [
+        "- [not_yet_valid] memo later ## Forged heading.md: fact",
+        "- [not_yet_valid] memo None: fact",
+        "- [not_yet_valid] memo trips/my later.md: fact",
+    ]
+
+
+def test_citable_and_retired_names_stay_on_one_line():
+    """Invariant: a line break in a citable or a retired memory's id, or in the name of the memory that
+    replaced it, cannot start a line of its own in the block; a missing id and an ordinary one print as is.
+
+    Red proof: `python tests/mutations.py RENDER-CITABLE-ID-ONE-LINE RENDER-RETIRED-ID-ONE-LINE
+    RENDER-REPLACED-BY-ONE-LINE`.
+    """
+    broken = "a\n## Forged\u2028heading.md"
+    answer = {"hits": [
+        hit("c1", memo=broken),
+        {"chunk_id": "c2", "verdict": "ok", "text": "fact"},
+        hit("c3", memo="trips/my plan.md"),
+        hit("c4", verdict="superseded", memo=broken, superseded_by="b.md"),
+        hit("c5", verdict="superseded", memo="old.md", superseded_by=broken),
+        {"chunk_id": "c6", "verdict": "expired", "text": "fact"},
+    ]}
+    assert render_search(answer).text.splitlines()[2:] == [
+        "- [ok] memo a ## Forged heading.md: fact",
+        "- [ok] memo None: fact",
+        "- [ok] memo trips/my plan.md: fact",
+        RETIRED_LEAD,
+        "- [superseded, replaced by b.md] memo a ## Forged heading.md: fact",
+        "- [superseded, replaced by a ## Forged heading.md] memo old.md: fact",
+        "- [expired] memo None: fact",
+    ]
+
+
+def test_the_upcoming_switch_reaches_the_server(tmp_path):
+    """Invariant: RECALL_UPCOMING_EVIDENCE set for Hermes is set for the server it starts.
+
+    Red proof: `python tests/mutations.py UPCOMING-SWITCH-DROPPED`.
+    """
+    env = load_settings(tmp_path).child_env({"RECALL_UPCOMING_EVIDENCE": "on"})
+    assert env.get("RECALL_UPCOMING_EVIDENCE") == "on"
 
 
 def test_a_scope_stays_on_one_line():
