@@ -615,11 +615,12 @@ it held then. These candidates never expand present-state citations. Setting
 `RECALL_SEARCH_EVIDENCE` to `off` (or `0`, `false`, `no`) sets both evidence fields to null and
 removes their citation advice.
 
-With `RECALL_UPCOMING_EVIDENCE=on` (default off), search also lists individually relevant, certified
-hits whose `valid_from` is still ahead (verdict `not_yet_valid`) in `upcoming.candidates`, with scope
-`upcoming_only`, and `advice` ends with how to use them. Use one only for a question about a time
-between its `valid_from` and `valid_until`. For the present, and for any other date, answer from
-`evidence.citable` as if it were not listed. A memory is left out when an approved successor
+When `RECALL_UPCOMING_EVIDENCE` is enabled (the default), search also lists individually relevant,
+certified hits whose `valid_from` is still ahead (verdict `not_yet_valid`) in `upcoming.candidates`,
+with scope `upcoming_only`, and `advice` ends with how to use them. Use one only for a question about
+a time between its `valid_from` and `valid_until`. Cite its `chunk_id` from `recall_search` for that
+time even if the search abstains for the present. For the present, and for any other date, answer
+from `evidence.citable` as if it were not listed. A memory is left out when an approved successor
 (`supersedes`), direct or through a chain, is valid during any part of its period, even if search did
 not retrieve that successor. A successor whose period only touches the memory's at one end does not
 count, unless one of the two lasts a single instant; one whose validity cannot be read counts as

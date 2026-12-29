@@ -16,8 +16,14 @@ or changing external state, call `recall_search` once. Search for the concrete a
 operation plus prior decisions, constraints, failures, and supersessions. This is how you discover
 relevant history whose existence you could not have known in advance.
 
-If the search abstains, is degraded, or returns no relevant `ok` hit, continue from current sources
-and say memory did not establish a constraint. Do not turn a nearby hit into an answer.
+If the search is degraded, continue from current sources and say memory did not establish a constraint.
+
+In a non-degraded search, for a question about a later date, even if the search abstains for the
+present, use a hit listed in `upcoming.candidates` only when that date is inside the hit's own period.
+Cite its `chunk_id` from `recall_search`.
+
+If no such candidate applies and the search abstains or returns no relevant `ok` hit, continue from
+current sources and say memory did not establish a constraint. Do not turn a nearby hit into an answer.
 
 If an `ok` hit could change what you will do, select the source that most directly contains the
 current approved decision and call `recall_evidence` once with the same intent, that exact `source`, and `max_items=2`. Use this focused bundle instead of mixing the other search hits into

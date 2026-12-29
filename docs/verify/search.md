@@ -12,9 +12,9 @@ be served: certified answer, abstention, or a refusal with a code.
 - `search-certified`: an answer (exit 0) or an abstention (exit 4). Needs a certified calibration.
 - `search-memo-scope`: a hit carries its memo's `scope:` line, as `rule_scope` over MCP and as a
   `scope:` line on the command line.
-- `search-upcoming`: with `RECALL_UPCOMING_EVIDENCE=on`, `recall_search` lists relevant memories whose
-  period has not started in `upcoming.candidates`; [API.md](../API.md) says which are
-  left out. Needs a certified calibration.
+- `search-upcoming`: with `RECALL_UPCOMING_EVIDENCE` enabled, `recall_search` lists relevant memories
+  whose period has not started in `upcoming.candidates`. See [API.md](../API.md) for exclusions.
+  Needs a certified calibration.
 
 ## Reach it
 
