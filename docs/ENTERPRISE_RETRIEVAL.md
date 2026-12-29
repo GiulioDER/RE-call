@@ -464,7 +464,7 @@ lists what the carry does not cover.
 **The cutover waits for index runs.** An index run reads a note's standing before it embeds and writes
 it back after, so one that overlapped the swap could undo the carry. The cutover therefore takes the
 lock an index run holds, for this tenant, on the outgoing table and on the promoted one. It waits up
-to 20 seconds for each, then refuses, names the holder and leaves the route as it was: run it again
+to 20 <!--@ citation-pending: a configured time limit, not a measured result --> seconds for each, then refuses, names the holder and leaves the route as it was: run it again
 when that run ends. An approval of a declaration takes the same lock, and an index run or an approval
 that starts during the swap waits for it in the same way. ⚠️ An index run started with
 `RECALL_INDEX_ALLOW_CONCURRENT` takes no lock, so the cutover cannot see it: do not cut over while one
@@ -567,7 +567,7 @@ needs, not because it is a read.
 the route there and, when the active generation changes, also carry the tenant's supersession standing:
 they read and lock the chunk rows concerned in both generation tables, update those in the promoted
 one, and write `recall_audit_events`, `recall_supersession_revisions` and
-`recall_pruned_supersession_holds` as needed. Apply migration 0048 with `recall schema apply` first:
+`recall_pruned_supersession_holds` as needed. Apply migration 0048 <!--@ citation-pending: a migration number, not a measured result --> with `recall schema apply` first:
 it creates the last of these, and the carry reads it every time.
 All of them fall back to `RECALL_DSN`, so a single-variable deployment keeps working.
 

@@ -7,7 +7,7 @@ test database; no live database is an allowed target.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 import psycopg
@@ -48,15 +48,41 @@ def _pair(manager: GenerationManager) -> tuple[str, str]:
     return outgoing, incoming
 
 
-def _omitted_append(query: object, params: Any, tenant: str) -> bool:
+def _omitted_append(query: object, rows: Sequence[Any], tenant: str) -> bool:
     """Recognize the real retained-record write without depending on parameter positions."""
     return (
         isinstance(query, str)
         and query.lstrip().upper().startswith("INSERT INTO RECALL_AUDIT_EVENTS")
-        and isinstance(params, (list, tuple))
-        and _RECORD_TYPE in params
-        and tenant in params
+        and any(isinstance(row, (list, tuple)) and _RECORD_TYPE in row and tenant in row for row in rows)
     )
+
+
+def _around_omitted_append(
+    patch: pytest.MonkeyPatch, tenant: str, before: Callable[[], None], after: Callable[[], None]
+) -> None:
+    """Call `before` and `after` around the write, whether it sends one row or a batch.
+
+    `Connection.execute` runs through `Cursor.execute`, so the cursor sees every statement."""
+    real_execute, real_executemany = psycopg.Cursor.execute, psycopg.Cursor.executemany
+
+    def watched(real: Callable[..., Any], cursor: Any, query: Any, params: Any, rows: Sequence[Any], **kwargs: Any) -> Any:
+        omitted = _omitted_append(query, rows, tenant)
+        if omitted:
+            before()
+        result = real(cursor, query, params, **kwargs)
+        if omitted:
+            after()
+        return result
+
+    def execute(cursor: Any, query: Any, params: Any = None, **kwargs: Any) -> Any:
+        return watched(real_execute, cursor, query, params, [params], **kwargs)
+
+    def executemany(cursor: Any, query: Any, params_seq: Any, **kwargs: Any) -> Any:
+        rows = list(params_seq)
+        return watched(real_executemany, cursor, query, rows, rows, **kwargs)
+
+    patch.setattr(psycopg.Cursor, "execute", execute)
+    patch.setattr(psycopg.Cursor, "executemany", executemany)
 
 
 class _AppendRefused(RuntimeError):
@@ -68,25 +94,17 @@ def test_omitted_record_append_failure_preserves_previous_active_generation(
 ) -> None:
     """A refused ghost append must roll back publication and preserve the prior active state.
 
-    Node: tests/test_generation_retirement_cca.py::
-    test_omitted_record_append_failure_preserves_previous_active_generation.
-    Baseline: ab1a48ba427599bd174e9d99b5280182f37b2aea (PR987).
-    Target: GenerationManager.promote and its omitted-record audit INSERT. Expected baseline
-    RED: "a failed retirement append published the incoming generation" after the old helper
-    swallows the injected failure. Original-head RED and repaired GREEN were observed; see the audit receipts.
+    red_proofs.toml#promotion-publishes-though-its-removal-record-failed
     """
     outgoing, incoming = _pair(manager)
-    real_execute = psycopg.Connection.execute
     refused: list[str] = []
 
-    def execute(conn: Any, query: Any, params: Any = None, *args: Any, **kwargs: Any) -> Any:
-        if _omitted_append(query, params, manager.tenant_id):
-            refused.append(incoming)
-            raise _AppendRefused("injected omitted-record audit INSERT refusal")
-        return real_execute(conn, query, params, *args, **kwargs)
+    def refuse() -> None:
+        refused.append(incoming)
+        raise _AppendRefused("injected omitted-record audit INSERT refusal")
 
     with monkeypatch.context() as patch:
-        patch.setattr(psycopg.Connection, "execute", execute)
+        _around_omitted_append(patch, manager.tenant_id, before=refuse, after=lambda: None)
         try:
             manager.promote(incoming, unsafe_development=True)
         except _AppendRefused:
@@ -123,18 +141,12 @@ def test_publication_boundary_never_exposes_a_before_its_ghost_is_durable(
 ) -> None:
     """Independent readers must see either outgoing B or incoming A plus B's durable ghost.
 
-    Node: tests/test_generation_retirement_cca.py::
-    test_publication_boundary_never_exposes_a_before_its_ghost_is_durable.
-    Baseline: ab1a48ba427599bd174e9d99b5280182f37b2aea (PR987).
-    Target: GenerationManager.promote's publication transaction. Reader observations occur
-    synchronously on separate real connections before/after the actual audit INSERT and at
-    the stated-facts callback, which marks the post-commit boundary. No scheduling or timing
-    assumption is needed. Expected baseline RED: "a publication-boundary reader saw A current"
-    at the callback before the old implementation appends B's ghost. Original-head RED and repaired GREEN
-    were observed; see the audit receipts.
+    The readers use separate real connections, before and after the actual audit INSERT and at the
+    stated-facts callback, which marks the post-commit boundary. No timing assumption is needed.
+
+    red_proofs.toml#promotion-records-the-removal-after-publication
     """
     outgoing, incoming = _pair(manager)
-    real_execute = psycopg.Connection.execute
     real_stated: Callable[[str], int] = manager._record_stated_facts_after_activation
     observations: list[tuple[str, str, str | None, bool]] = []
     source = f"s3://approved/corpora/{manager.tenant_id}/b.md"
@@ -146,22 +158,16 @@ def test_publication_boundary_never_exposes_a_before_its_ghost_is_durable(
             durable = reader.recorded_sources_for_identifiers(["b.md"]) == {"b.md": [source]}
         observations.append((stage, active, successor, durable))
 
-    def execute(conn: Any, query: Any, params: Any = None, *args: Any, **kwargs: Any) -> Any:
-        omitted = _omitted_append(query, params, manager.tenant_id)
-        if omitted:
-            observe("before-append")
-        result = real_execute(conn, query, params, *args, **kwargs)
-        if omitted:
-            observe("after-uncommitted-append")
-        return result
-
     def after_activation(generation_id: str) -> int:
         assert generation_id == incoming
         observe("post-commit")
         return real_stated(generation_id)
 
     with monkeypatch.context() as patch:
-        patch.setattr(psycopg.Connection, "execute", execute)
+        _around_omitted_append(
+            patch, manager.tenant_id,
+            before=lambda: observe("before-append"), after=lambda: observe("after-uncommitted-append"),
+        )
         patch.setattr(manager, "_record_stated_facts_after_activation", after_activation)
         manager.promote(incoming, unsafe_development=True)
 
