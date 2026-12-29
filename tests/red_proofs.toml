@@ -7393,14 +7393,346 @@ tests = [
 recorded = "2026-12-25"
 
 [[proof]]
+id = "erasure-trace-append-writer-unlisted"
+label = "a module of the write path starts writing a file, opened with mode a+b, that no list names"
+target = "recall/lite/graph.py"
+symbol = "clear_graph"
+find = "    for table in _TABLES:\n"
+replace = "    if not _TABLES:\n        open(\"graph.bin\", \"a+b\").close()\n    for table in _TABLES:\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-compiled-graph-not-built"
+label = "a tenant without a mode of its own no longer takes the global one, so the compiled graph is off and never built"
+target = "recall/compiled_graph/config.py"
+symbol = "compiled_graph_mode"
+find = "chosen if chosen is not None else env.get(MODE_ENV, \"\")"
+replace = "chosen if chosen is not None else \"\""
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "erasure-trace-file-writer-unlisted"
+label = "a module of the write path starts writing a file that no list names"
+target = "recall/lite/graph.py"
+symbol = "clear_graph"
+find = "    for table in _TABLES:\n"
+replace = "    if not _TABLES:\n        open(\"graph.bin\", \"wb\").close()\n    for table in _TABLES:\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-index-merged-before-the-deletes"
+label = "an erasure merges the full-text index before its deletes, so the segments keep the deleted terms"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.erasing"
+find = "                yield\n                with self._write():\n                    self._conn.execute(\"INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')\")\n"
+replace = "                with self._write():\n                    self._conn.execute(\"INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')\")\n                yield\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-index-terms-kept"
+label = "an erasure leaves the full-text index unmerged, so its segments keep the deleted terms"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.erasing"
+find = "\"INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')\""
+replace = "\"SELECT 1\""
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-list-names-a-gone-table"
+label = "the list of tables that need no scan names a table nothing creates"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_NOT_BUILT_TABLES"
+find = "    \"recall_schema_versions\": \"PostgreSQL only\",\n"
+replace = "    \"recall_schema_versions\": \"PostgreSQL only\",\n    \"chunk_digests\": \"PostgreSQL only\",\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_the_store_lists_name_only_what_exists",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-list-names-a-gone-writer"
+label = "the list of file writers names a function of a listed module that writes no file"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_FILE_WRITERS"
+find = "    \"recall/state_dir.py::write_ignore\": (1, \"a .gitignore\"),\n"
+replace = "    \"recall/state_dir.py::write_ignore\": (1, \"a .gitignore\"),\n    \"recall/state_dir.py::make_dir\": (1, \"a .gitignore\"),\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_the_store_lists_name_only_what_exists",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "erasure-trace-patch-undone"
 label = "the definition site is patched before the CLI copy is first imported"
 target = "tests/test_erasure_leaves_no_trace.py"
-symbol = "_derive_everything"
+symbol = "_patch_cli_embedder"
 find = "for module in (*_CLI_COPIES, \"recall.cli_commands._shared\"):"
 replace = "for module in (\"recall.cli_commands._shared\", *_CLI_COPIES):"
 tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_does_not_outlive_the_test"]
 recorded = "2026-11-30"
+
+[[proof]]
+id = "erasure-trace-path-read-as-mode"
+label = "a file name that looks like a mode is read as the mode"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_opens_to_write"
+find = "set(modes[-1])"
+replace = "set(modes[0])"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_call_that_writes_no_file_is_not_reported[archive.open('a', 'r')]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-publish-writer-unlisted"
+label = "a module of the write path starts writing a file, with atomic_publish_bytes, that no list names"
+target = "recall/lite/graph.py"
+symbol = "clear_graph"
+find = "    for table in _TABLES:\n"
+replace = "    if not _TABLES:\n        from recall.atomic_write import atomic_publish_bytes\n\n        atomic_publish_bytes(\"graph.bin\", b\"\")\n    for table in _TABLES:\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-rescue-matrix-kept"
+label = "a forget counts the rescue artifacts built with the memo and leaves them on disk"
+target = "recall/lite/atomic.py"
+symbol = "erase_forgotten"
+find = "                removed = remove_artifact_directories(doomed, root)\n"
+replace = "                removed = len(doomed)\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-second-write-in-a-listed-function"
+label = "a function that the erasure test lists starts writing a second file"
+target = "recall/lite/refresh.py"
+symbol = "_write_state"
+find = "            atomic_write_bytes(state_path(db), data)\n"
+replace = "            atomic_write_bytes(state_path(db), data)\n            db.with_name(\"refresh.bin\").write_bytes(data)\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-table-declared-twice"
+label = "the compile cache gains a table with the name of a covered table of another file"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n"
+replace = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n            conn.execute(\"CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)\")\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "erasure-trace-table-declared-twice-in-one-file"
+label = "the embedding cache gains a second statement creating a table its own file already creates"
+target = "recall/cache.py"
+symbol = "EmbeddingCache.__init__"
+find = "            \"CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, vec TEXT NOT NULL)\"\n        )\n"
+replace = "            \"CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, vec TEXT NOT NULL)\"\n        )\n        self._conn.execute(\"CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, body TEXT)\")\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "erasure-trace-table-name-at-the-end"
+label = "a table's name is read from a string that ends after it, so a schema whose table is in a second string reads as the table"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_CREATE_TABLE"
+find = '(?:AS|USING)\b)))?"'
+replace = '(?:AS|USING)\b|\s*(?<![\w.}])$)))?"'
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_table_name_is_read_whole_or_not_at_all[CREATE TABLE edits -None]",
+    "tests/test_erasure_leaves_no_trace.py::test_a_table_name_is_read_whole_or_not_at_all[CREATE TABLE \"edits\"-None]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-formatted"
+label = "a value of an f-string loses its conversion and format spec, so a formatted name reads as its constant"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_rendered"
+find = "{conversion}{spec}}}"
+replace = "}}"
+tests = [
+    'tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant[{EDITS:_<12}-None]',
+    'tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant["{EDITS!r}"-None]',
+    'tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant[{EDITS:.3}-None]',
+    'tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant[{EDITS:{WIDTH}}-None]',
+    'tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant["{EDITS:{WIDTH}}"-None]',
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-literal-brace"
+label = "a literal brace is shown as an f-string's value is, so a template's placeholder reads as a constant"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_rendered"
+find = "str(node.value).replace(\"{\", \"{{\").replace(\"}\", \"}}\")"
+replace = "str(node.value)"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_formatted_table_name_is_not_read_as_its_constant[{{EDITS}}-None]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-no-break-space"
+label = "a no-break space ends a table's name, though SQLite counts it as part of the name"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_CREATE_TABLE"
+find = "re.IGNORECASE | re.ASCII"
+replace = "re.IGNORECASE"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_table_name_is_read_whole_or_not_at_all[a no-break space after the name]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-schema-apart"
+label = "the compile cache gains a table whose schema is a covered table's name, with a space before the dot"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n"
+replace = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n\n    def _create_copies(self) -> None:\n        with self._connect() as conn:\n            conn.execute(\"CREATE TABLE edits . memo_copies (key TEXT PRIMARY KEY, body TEXT NOT NULL)\")\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-unreadable"
+label = "a table's name is added to its CREATE TABLE from a second string, where the source scan cannot read it"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "\"CREATE TABLE IF NOT EXISTS compiled \""
+replace = "\"CREATE TABLE IF NOT EXISTS \" + \"compiled \""
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-name-with-a-space"
+label = "the compile cache gains a table whose quoted name starts with a covered table's name and a space"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n"
+replace = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n\n    def _create_copies(self) -> None:\n        with self._connect() as conn:\n            conn.execute('CREATE TABLE \"chunks copies\" (key TEXT PRIMARY KEY, body TEXT NOT NULL)')\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-unlisted"
+label = "the lite schema gains a table that the erasure test neither fills nor lists"
+target = "recall/lite/store_schema.py"
+symbol = "LITE_SCHEMA"
+find = "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n"
+replace = "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS chunk_digests (digest TEXT PRIMARY KEY);\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-table-unlisted-split-literal"
+label = "the compile cache gains a table, its statement split over two literals, that the erasure test neither fills nor lists"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n"
+replace = "            conn.execute(\n                \"CREATE TABLE IF NOT EXISTS memo_copies \"\n                \"(key TEXT PRIMARY KEY, body TEXT NOT NULL)\"\n            )\n            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-table-unseen"
+label = "a table the erasure test builds is created by a statement the source scan does not recognise"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "\"CREATE TABLE IF NOT EXISTS compiled \""
+replace = "f\"{'CREATE'} TABLE IF NOT EXISTS compiled \""
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-update-mode-reads"
+label = "a mode that updates a file in place counts as a read"
+target = "tests/test_erasure_leaves_no_trace.py"
+symbol = "_opens_to_write"
+find = ".isdisjoint(\"wax+\")"
+replace = ".isdisjoint(\"wax\")"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_call_that_writes_a_file_is_seen[open(p, 'r+')]",
+    "tests/test_erasure_leaves_no_trace.py::test_a_call_that_writes_a_file_is_seen[open(p, mode='r+b')]",
+    "tests/test_erasure_leaves_no_trace.py::test_a_call_that_writes_a_file_is_seen[p.open('rb+')]",
+    "tests/test_erasure_leaves_no_trace.py::test_a_call_that_writes_a_file_is_seen[p.open(mode='r+')]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-view-rows-kept"
+label = "the view store's erasure deletes no row"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore._erase"
+find = "\"DELETE FROM micro_views WHERE digest = ?\""
+replace = "\"DELETE FROM micro_views WHERE 0 AND digest = ?\""
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-writer-behind-the-mcp-ingest"
+label = "an upload's staging, which only the MCP server's ingest tool reaches, writes a second file"
+target = "recall/desktop/uploads.py"
+symbol = "stage_uploads"
+find = "            target.write_bytes(data)\n"
+replace = "            target.write_bytes(data)\n            (root / f\"{name}.orig\").write_bytes(data)\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "erasure-trace-writer-in-a-listed-module"
+label = "a new function of a module that the erasure test already lists starts writing a file"
+target = "recall/lite/refresh.py"
+symbol = "_write_state"
+find = "def _write_state(db: Path, document: dict[str, Any]) -> None:\n"
+replace = "def _write_copy(db: Path, data: bytes) -> None:\n    db.with_name(\"refresh.bin\").write_bytes(data)\n\n\ndef _write_state(db: Path, document: dict[str, Any]) -> None:\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "erasure-unerased-memo-keeps-its-name"
@@ -35678,6 +36010,633 @@ tests = [
 ]
 expect = "did-not-raise"
 recorded = "2026-12-12"
+
+[[proof]]
+id = "unconfined-paths-annotated-not-followed"
+label = "a name bound by an annotated assignment is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_AnnAssign"
+find = "            self._bind(node.target, node.value)\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[annotated-assignment]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-any-replace-argument"
+label = "a replace with several arguments counts as a move onto one of them"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = " and len(given) == 1:"
+replace = ":"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[string-replace-of-a-path]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[dataclass-replace]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-atomic-create-missing"
+label = "the atomic create helpers do not count as an access"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = '("atomic_write", "atomic_create")'
+replace = '"atomic_write"'
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[atomic_create_bytes]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-bare-marker"
+label = "an UNCONFINED marker counts without a reason"
+target = "scripts/check_unconfined_paths.py"
+symbol = "MARKER"
+find = '(?:[\W\d_]*[^\W\d_]\S*(?:\s|$)){3}'
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[empty]",
+    "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[short]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-byte-order-mark-refused"
+label = "a file that starts with a byte order mark is refused as one that does not parse"
+target = "scripts/check_unconfined_paths.py"
+symbol = "scan"
+find = 'encoding="utf-8-sig"'
+replace = 'encoding="utf-8"'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_file_with_a_byte_order_mark_is_checked_as_any_other",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-comprehension-binds-outside"
+label = "a comprehension's loop variable goes on after the comprehension"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._comprehension"
+find = "        self.by_hand = self.by_hand - own | outside & own\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[comprehension-reuses-the-name]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[comprehension-variable-ends-with-it]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-comprehension-element-ignored"
+label = "a comprehension over a walk counts whatever its element is"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._yields_by_hand"
+find = "by_hand = self._by_hand(node.elt)"
+replace = "by_hand = bool(self.by_hand)"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[comprehension-within]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-comprehension-not-followed"
+label = "the paths a comprehension hands on are not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._by_hand"
+find = "return self._yields_by_hand(node)"
+replace = "return False"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[filtered-comprehension]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-comprehension-question-binds-outside"
+label = "asking what a comprehension yields binds its loop variables for good"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._yields_by_hand"
+find = "        self.by_hand = outside\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[comprehension-reuses-the-name]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[comprehension-variable-ends-with-it]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-comprehension-walrus-lost"
+label = "a name assigned inside a comprehension ends with it"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._comprehension"
+find = "self.by_hand = self.by_hand - own | outside & own"
+replace = "self.by_hand = outside.copy()"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[assigned-inside-a-comprehension]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-conditional-not-followed"
+label = "a path chosen by a conditional expression is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._by_hand"
+find = "return self._by_hand(node.body) or self._by_hand(node.orelse)"
+replace = "return False"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[conditional]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-first-functions-missing"
+label = "the shutil calls and the database open are not in the table"
+target = "scripts/check_unconfined_paths.py"
+symbol = "FUNCTIONS"
+find = ' "shutil.copyfile", "shutil.copytree", "shutil.move", "shutil.rmtree", "sqlite3.connect",'
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[shutil.copyfile]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[shutil.copytree]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[shutil.move]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[shutil.rmtree]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[sqlite3.connect]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-first-methods-missing"
+label = "testing a path, reading its state and deleting it are not in the table of methods"
+target = "scripts/check_unconfined_paths.py"
+symbol = "METHODS"
+find = " \"stat\", \"lstat\", \"exists\", \"is_file\", \"is_dir\",\n    \"unlink\","
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.stat]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.lstat]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.exists]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.is_file]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.is_dir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.unlink]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "unconfined-paths-function-missing"
+label = "the ordinary os and shutil calls behind the check's verbs are not in the table"
+target = "scripts/check_unconfined_paths.py"
+symbol = "FUNCTIONS"
+find = "    \"os.listdir\", \"os.lstat\", \"os.chmod\", \"os.access\", \"os.mkdir\", \"os.makedirs\", \"os.rename\", \"os.rmdir\",\n    \"os.link\", \"os.symlink\", \"os.path.exists\", \"os.path.lexists\", \"os.path.isfile\", \"os.path.isdir\", \"shutil.copy2\",\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.listdir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.lstat]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.chmod]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.access]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.mkdir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.makedirs]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.rename]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.rmdir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.link]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.symlink]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.path.exists]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.path.lexists]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.path.isfile]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[os.path.isdir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[shutil.copy2]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-keyword-ignored"
+label = "a path passed by keyword is not examined"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = ", *(keyword.value for keyword in node.keywords)]"
+replace = "]"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[path-replace-keyword]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[open-keyword]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[atomic-write-keyword]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-later-argument-ignored"
+label = "only the first positional argument of a call is examined"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = "given = [*node.args,"
+replace = "given = [*node.args[:1],"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[os-replace]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[shutil-copy]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-marker-ascii-only"
+label = "a word of the reason counts only with an ASCII letter in it"
+target = "scripts/check_unconfined_paths.py"
+symbol = "MARKER"
+find = '[^\W\d_]'
+replace = "[A-Za-z]"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[reasoned-with-accents]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-marker-covers-a-whole-line"
+label = "one UNCONFINED marker excuses every access on the line below it"
+target = "scripts/check_unconfined_paths.py"
+symbol = "findings"
+find = "if on_line[call.lineno] > 1 or not ("
+replace = "if not ("
+tests = [
+    "tests/test_unconfined_paths.py::test_a_marker_above_two_accesses_excuses_neither",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-marker-in-a-string"
+label = "an UNCONFINED marker counts in a line that is not a comment"
+target = "scripts/check_unconfined_paths.py"
+symbol = "findings"
+find = 'above.startswith("#") and '
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_marker_that_is_not_a_comment_does_not_count",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-marker-line-unsaid"
+label = "the failure message says only that the reason goes on the line above"
+target = "scripts/check_unconfined_paths.py"
+symbol = "main"
+find = "comment line directly above the line where the call starts, for one site per line. "
+replace = "line above, for one site per line. "
+tests = [
+    "tests/test_unconfined_paths.py::test_the_command_fails_on_a_new_site_and_passes_once_it_is_recorded",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-marker-words-in-a-row"
+label = "the first three words of the reason have to hold a letter"
+target = "scripts/check_unconfined_paths.py"
+symbol = "MARKER"
+find = '(?:[\W\d_]*'
+replace = '(?:\s*'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[reasoned-with-a-number]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-method-argument-ignored"
+label = "the destination given to a path's replace or rename is not examined"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = "paths += given"
+replace = "paths += []"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[path-replace]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[path-rename]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[path-replace-keyword]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-method-missing"
+label = "removing a folder and making a link are not in the table of methods"
+target = "scripts/check_unconfined_paths.py"
+symbol = "METHODS"
+find = "    \"rmdir\", \"symlink_to\", \"hardlink_to\",\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.rmdir]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.symlink_to]",
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.hardlink_to]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-missing-package-passed-over"
+label = "a listed package missing from the tree is passed over while another is there"
+target = "scripts/check_unconfined_paths.py"
+symbol = "main"
+find = "    if missing:"
+replace = "    if len(missing) == len(PACKAGES):"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_missing_package_is_named_and_refuses_a_verdict[absent-check]",
+    "tests/test_unconfined_paths.py::test_a_missing_package_is_named_and_refuses_a_verdict[absent-write]",
+    "tests/test_unconfined_paths.py::test_a_missing_package_is_named_and_refuses_a_verdict[no-python-file-check]",
+    "tests/test_unconfined_paths.py::test_a_missing_package_is_named_and_refuses_a_verdict[no-python-file-write]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-moved-file-remedy-unsaid"
+label = "the failure message does not say what a moved, renamed or split file needs"
+target = "scripts/check_unconfined_paths.py"
+symbol = "main"
+find = "Only for a moved, renamed or split file, rerun with --write-baseline; the total must not rise."
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_the_command_fails_on_a_new_site_and_passes_once_it_is_recorded",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-moved-path-ignored"
+label = "the path a replace or rename moves is not examined"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = "paths += given"
+replace = "paths = given"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_is_reported_wherever_the_call_takes_it[path-replace-receiver]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-nested-async-reported-twice"
+label = "an async function inside another is visited as part of it too"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_AsyncFunctionDef"
+find = "    visit_AsyncFunctionDef = visit_FunctionDef\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_nested_function_is_reported_once[async def]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-one-word-reason"
+label = "one word counts as the reason of an UNCONFINED marker"
+target = "scripts/check_unconfined_paths.py"
+symbol = "MARKER"
+find = '{3}")'
+replace = '{1}")'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[one-word]",
+    "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[placeholder]",
+    "tests/test_unconfined_paths.py::test_a_marker_without_a_reason_does_not_count[two-words]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-package-dropped"
+label = "a package the containment rule covers is not scanned"
+target = "scripts/check_unconfined_paths.py"
+symbol = "PACKAGES"
+find = "\"recall_interop\", "
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_the_packages_are_those_the_containment_rule_covers",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-parent-not-followed"
+label = "the folder of a path by hand is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._by_hand"
+find = '{"parent", "path"}'
+replace = '{"path"}'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[(root / name).parent]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-rebinding-ignored"
+label = "a name bound to the helper's answer still counts as a path placed by hand"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._bind"
+find = "self.by_hand.discard"
+replace = "self.by_hand.intersection"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[walk-within]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[rebound]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-reported-per-path"
+label = "a call is reported once for each of its paths by hand"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = "if any(self._by_hand(path) for path in paths):"
+replace = "for _ in filter(self._by_hand, paths):"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_call_with_two_paths_by_hand_is_reported_once",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-rise-allowed"
+label = "a file may exceed its recorded count by one"
+target = "scripts/check_unconfined_paths.py"
+symbol = "over_baseline"
+find = "> baseline.get(finding[0], 0)]"
+replace = "> baseline.get(finding[0], 0) + 1]"
+tests = [
+    "tests/test_unconfined_paths.py::test_the_command_fails_on_a_new_site_and_passes_once_it_is_recorded",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-root-word-missing"
+label = "only the lower case word root names a root"
+target = "scripts/check_unconfined_paths.py"
+symbol = "ROOT_NAME"
+find = '|folder|corpus|project|workspace|repo|home|dir|directory|base)$", re.IGNORECASE)'
+replace = ')$")'
+tests = [
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[folder]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[corpus]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[project]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[workspace]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[repo]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[home]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[dir]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[directory]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[base]",
+    "tests/test_unconfined_paths.py::test_each_word_for_a_root_names_one[ROOT]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-same-path-not-followed"
+label = "a path is followed through resolve only"
+target = "scripts/check_unconfined_paths.py"
+symbol = "SAME_PATH"
+find = ', "expanduser", "absolute", "with_name", "with_suffix"})'
+replace = "})"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[(root / name).expanduser()]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[(root / name).absolute()]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[(root / name).with_name(data)]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[(root / name).with_suffix(data)]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-target-read-as-bound"
+label = "the object and the index of an assignment target count as names it binds"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._bind"
+find = " and isinstance(node.ctx, ast.Store)"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[used-as-an-index]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[attribute-target]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[subscript-target]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-text-edit-count-ignored"
+label = "a move by replace counts as an edit of the text of its path"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._by_hand"
+find = " and len(node.args) > 1"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[moved-to-a-confined-path]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-text-edit-not-followed"
+label = "a path edited as text is not followed to its use"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope._by_hand"
+find = " or edited_text"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[edited-as-text]",
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[edited-as-text-then-opened]",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-text-form-not-followed"
+label = "a path turned into text or put in a list is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "WRAPPERS"
+find = '"str", "fspath", "sorted", "list",'
+replace = '"sorted",'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[str(root / name)]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[os.fspath(root / name)]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[list(root.rglob('*'))]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-text-replace-counted"
+label = "replacing text in a path written as a string counts as moving the file"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_Call"
+find = "            elif name == \"replace\":\n                paths = []\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[string-replace-on-the-text-of-a-path]",
+    "tests/test_unconfined_paths.py::test_a_confined_or_reasoned_access_is_not_reported[string-replace-on-a-path-as-text]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-unread-error-uncaught"
+label = "a file that cannot be read stops the check with a traceback"
+target = "scripts/check_unconfined_paths.py"
+symbol = "scan"
+find = "(OSError, UnicodeDecodeError, SyntaxError)"
+replace = "(UnicodeDecodeError, SyntaxError)"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_file_that_cannot_be_read_is_named_and_refuses_a_verdict",
+]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "unconfined-paths-unread-file-passed-over"
+label = "a file that cannot be read or parsed is passed over in silence"
+target = "scripts/check_unconfined_paths.py"
+symbol = "scan"
+find = 'unread.append(f"{name}: could not be read or parsed: {error}")'
+replace = "continue"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_file_that_cannot_be_parsed_is_named_and_refuses_a_verdict[syntax-error]",
+    "tests/test_unconfined_paths.py::test_a_file_that_cannot_be_parsed_is_named_and_refuses_a_verdict[not-utf-8]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-walk-form-missing"
+label = "listing a folder and Path.walk are not in the table of walks"
+target = "scripts/check_unconfined_paths.py"
+symbol = "WALKS"
+find = '{"iterdir", "glob", "rglob", "walk", "scandir"}'
+replace = '{"glob", "rglob", "scandir"}'
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[root.iterdir()]",
+    "tests/test_unconfined_paths.py::test_a_path_by_hand_stays_one_in_another_form[root.walk()]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-walk-not-an-access"
+label = "listing a path by hand does not count as an access"
+target = "scripts/check_unconfined_paths.py"
+symbol = "METHODS"
+find = "METHODS = WALKS | {"
+replace = "METHODS = {"
+tests = [
+    "tests/test_unconfined_paths.py::test_each_ordinary_file_call_is_an_access[.iterdir]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-walk-not-tracked"
+label = "what a walk under a root yields is not followed to its use"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_For"
+find = "        self._bind(node.target, node.iter)\n"
+replace = ""
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[walk]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-with-as-not-followed"
+label = "a name bound by a with statement is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "_Scope.visit_withitem"
+find = "            self._bind(node.optional_vars, node.context_expr)\n"
+replace = "            pass\n"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[with-as]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "unconfined-paths-wrappers-not-followed"
+label = "a walk passed through enumerate, tuple, set or next is not followed"
+target = "scripts/check_unconfined_paths.py"
+symbol = "WRAPPERS"
+find = ', "enumerate", "tuple", "set", "next"})'
+replace = "})"
+tests = [
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[enumerate]",
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[tuple]",
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[set]",
+    "tests/test_unconfined_paths.py::test_a_path_placed_under_a_root_by_hand_is_reported[next]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "unknown-term-clock-time-begins-inside-a-number"
