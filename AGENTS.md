@@ -119,6 +119,9 @@ when `grimp` is installed, and runs every gate marked `scripts/check` below, sid
 whose tool is missing is named in a note and left to CI; `pip install -e ".[dev,analysis]"` installs
 them all. Follow a failure's `fix:` instruction. Types and tests have their own commands.
 
+Before pushing a pull request, also run `python scripts/contract_preflight.py` from the checkout
+root. It selects fast contract tests by changed path. Use `--plan` to see the selection first.
+
 | Gate | CI job | Locally |
 |---|---|---|
 | Lint | `test` | `scripts/check`, or `python -m ruff check .` (never `ruff format`) |

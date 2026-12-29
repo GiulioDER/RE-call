@@ -7,13 +7,27 @@ The checks CI runs on the repository itself.
 `python scripts/check` runs the gates that `AGENTS.md` marks `scripts/check`, and names in a note each
 one whose tool or git history is missing. `AGENTS.md` lists the gates and their CI jobs.
 
+Run `python scripts/contract_preflight.py` before pushing to check the fast contracts affected by
+the diff. It compares with the merge base of `origin/master` by default, includes local edits and
+untracked files, and accepts `--base` for another target branch. `--plan` lists the selected pytest
+targets without importing or running them. Run the tests with the development and analysis extras.
+The selected contracts run without a database and any skipped contract is reported as a failure.
+
+GitHub Actions runs the targeted preflight alongside the complete suite and mypy. A new revision
+of a PR supersedes that PR's older CI run. Manual runs and pushes to master get separate groups.
+The merge gate also fails when a job of `ci.yml` is neither in its `needs` nor in `ADVISORY_JOBS` of
+`scripts/contract_merge_gate.py`, so a new job must be placed in one of them.
+
+Open the merge gate's Actions summary to see which required jobs failed and links to the first
+failed steps when GitHub supplies those details.
+
 ## Drive it
 
 Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
 python scripts/check
-python -m pytest -q tests/test_contract_commands.py tests/test_public_tree*.py tests/test_comment_ratchet.py tests/test_unconfined_paths.py tests/test_citation_anchors.py tests/test_doc_citations.py tests/test_feature_map.py tests/test_verify_recall.py tests/test_red_proof_*.py tests/test_prior_art_*.py tests/test_release_script.py tests/test_verify_release_tag.py
+python -m pytest -q tests/test_ci_preflight.py tests/test_contract_commands.py tests/test_public_tree*.py tests/test_comment_ratchet.py tests/test_unconfined_paths.py tests/test_citation_anchors.py tests/test_doc_citations.py tests/test_feature_map.py tests/test_verify_recall.py tests/test_red_proof_*.py tests/test_prior_art_*.py tests/test_release_script.py tests/test_verify_release_tag.py
 ```
 
 ## Evidence

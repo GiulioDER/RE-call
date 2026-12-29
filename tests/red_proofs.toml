@@ -3753,6 +3753,36 @@ tests = ["tests/test_contract_commands.py::test_a_shallow_clone_leaves_the_citat
 recorded = "2026-12-26"
 
 [[proof]]
+id = "contract-merge-gate-fails-without-step-details"
+label = "the merge gate succeeds with a failed job if step details are unavailable"
+target = "scripts/contract_merge_gate.py"
+symbol = "main"
+find = "return int(bool(failures))"
+replace = "return 0"
+tests = ["tests/test_ci_preflight.py::test_gate_rejects_non_green_required_jobs_if_details_are_unavailable"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "contract-merge-gate-links-first-failed-step"
+label = "the failure summary picks a successful setup step instead of the failed test step"
+target = "scripts/contract_merge_gate.py"
+symbol = "render"
+find = 'if step["conclusion"] in FAILED_STATES)'
+replace = 'if step["conclusion"] == "success")'
+tests = ["tests/test_ci_preflight.py::test_gate_summary_links_the_first_failed_step"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "contract-merge-gate-refuses-an-ungated-job"
+label = "the gate stays green when a job is dropped from its needs"
+target = "scripts/contract_merge_gate.py"
+symbol = "ungated_jobs"
+find = 'sorted(jobs - needs.keys() - ADVISORY_JOBS)'
+replace = 'sorted(jobs - jobs)'
+tests = ["tests/test_ci_preflight.py::test_gate_rejects_a_job_dropped_from_its_needs"]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "contract-new-abandoned-lock"
 label = "an abandoned lock directory blocks new scaffolds"
 target = "scripts/contract_new.py"
@@ -3901,6 +3931,26 @@ find = "filled = [key for key, value in feature.items() if _has_placeholder(valu
 replace = "filled: list[str] = []"
 tests = ["tests/test_contract_commands.py::test_new_writes_stubs_the_map_check_refuses_until_filled"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-preflight-keeps-deleted-and-untracked-paths"
+label = "preflight drops tracked changes, including removed source files"
+target = "scripts/contract_preflight.py"
+symbol = "changed_paths"
+find = "(tracked + untracked).split"
+replace = "untracked.split"
+tests = ["tests/test_ci_preflight.py::test_preflight_routes_removed_and_untracked_paths"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "contract-preflight-refuses-skipped-contract"
+label = "preflight passes when a selected contract skips"
+target = "scripts/contract_preflight.py"
+symbol = "run_tests"
+find = "return int(bool(skipped))"
+replace = "return 0"
+tests = ["tests/test_ci_preflight.py::test_preflight_fails_when_a_selected_contract_skips"]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "contradictions-are-accepted-without-authored-supersession"
