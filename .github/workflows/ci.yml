@@ -1528,7 +1528,7 @@ jobs:
 
       # --no-deps --disable-pip: the exported file already pins the full transitive set, so audit
       # exactly those versions instead of re-resolving. Without --disable-pip, pip-audit resolves
-      # the file with pip, which ignores uv's override-dependencies and asks again for the orjson
+      # the file with pip, which ignores uv's override-dependencies and asks again for the meteorjson
       # that pyproject.toml keeps out (tests/test_integrations_no_orjson.py). This is a real gate:
       # any shipped dependency vulnerability fails CI.
       - name: Audit dependencies (pip-audit)
