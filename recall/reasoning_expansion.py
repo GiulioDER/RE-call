@@ -9,7 +9,6 @@ import hashlib
 import json
 import math
 import os
-import ssl
 import time
 from types import SimpleNamespace
 from typing import Any, Literal, Protocol
@@ -17,8 +16,8 @@ from typing import Any, Literal, Protocol
 from recall.model_http import (
     CallRateGate,
     check_key_transport,
-    client_is_local,
     configure_call_rate,
+    direct_http_client,
     model_is_local,
 )
 from recall.errors import RecallError
@@ -295,17 +294,6 @@ class OpenAIExpansionProvider:
         return self._last_metadata
 
 
-def _direct_http_client(openai: Any, base_url: str) -> Any:
-    """For a model on this host, a transport that ignores the environment's proxy, follows no
-    redirect and still reads ``SSL_CERT_FILE`` and ``SSL_CERT_DIR``, through its explicit context;
-    else ``None``, the SDK's own."""
-    if not client_is_local(SimpleNamespace(base_url=base_url)):
-        return None
-    return openai.DefaultHttpxClient(
-        trust_env=False, follow_redirects=False, verify=ssl.create_default_context()
-    )
-
-
 def resolve_expansion_provider(
     env: Mapping[str, str] | None = None, *, may_egress: bool = True
 ) -> OpenAIExpansionProvider | None:
@@ -395,7 +383,7 @@ def resolve_expansion_provider(
         base_url=base_url,
         max_retries=0,
         timeout=timeout,
-        http_client=_direct_http_client(openai, base_url),
+        http_client=direct_http_client(openai, base_url),
     )
     return OpenAIExpansionProvider(
         client,

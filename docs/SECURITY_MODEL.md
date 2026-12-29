@@ -28,10 +28,85 @@ generation and Lite backends. Its aggregate inventory cannot apply source author
 counting labels, so it must not disclose an unrestricted listing. An invalid or unreadable policy
 also refuses before inventory metadata is read.
 
-A forget or withdraw is decided on the names it was given AND on every name the rows it would
-remove are authorized by: a row's root-relative `file`, or its `source` without one, and for a
-withdrawal the same two names in the record of a memo forgotten earlier. One denied name refuses
-the whole call before anything is deleted.
+### Erasing under a source policy
+
+- **By full source path:** a rule that denies the path refuses the request. Otherwise every file name that decides
+  the memo must be allowed.
+- **By file name:** the name given and every name that decides the memo must be allowed. A rule that denies only the
+  path does not stop it.
+- **All or nothing:** one denied name refuses the whole call before anything is deleted, in the preview without
+  `--yes` too.
+- **What to write in the policy:** write rules on root-relative file names, and deny a memo's names as well as its
+  path. Allow the `erasure` purpose only to callers who may erase every memo when you use a generation store, or when
+  RE-call 0.19.2 or older has renamed or erased memos in this one.
+
+Which memo a file name stands for does not depend on the policy:
+[PROVENANCE_CONTROLLER.md](PROVENANCE_CONTROLLER.md#which-memo-a-file-name-stands-for) has the table.
+
+**The names that decide a memo**
+
+| The memo | Names that must be allowed |
+|---|---|
+| is indexed | the file name on each of its rows, or its source where a row has none |
+| is indexed, and named by a path no rule matches | also the names recorded for it, as if it were gone |
+| is gone, and an erasure recorded its names last | the names of that erasure, whoever ran it |
+| is gone, otherwise | every file name in every record that a removal or a rename left of it |
+| is gone, is withdrawn, or is named by a path no rule matches | also the name in its supersession record, which can deny but never allow |
+
+**What each request needs**
+
+| The request gives | It is accepted when |
+|---|---|
+| a path a rule allows | every name that decides the memo is allowed; an indexed memo may first need an index under the current policy |
+| a path no rule matches | the same, and an index under a policy vouches for those names (below) |
+| the path of a gone memo on a generation store | a rule allows the path, or the names a legacy table recorded for it pass as in the row above; and no name in its supersession record is denied |
+| the present file name of an indexed memo | every name that decides it is allowed; it may first need an index under the current policy |
+| a file name of a memo that is gone | the name stands for that memo alone, and every name that decides it is allowed |
+| a file name, to reach what an earlier erasure left, or a path, to take back facts already forgotten | at least one memo is recorded under the file name, and the caller may erase every one of them (below) |
+
+*A path no rule matches.* If the memo has rows, an index under the current policy must have written one. If it has none, at
+least one record must exist. Each record
+that counts, for an indexed memo too, must hold names and date from when an index under a policy had written a row; a
+record written by 0.19.2 does not say so. A memo that fails this is refused as if it had never been held.
+
+*What an earlier erasure left* is the facts of a memo already forgotten, which a withdrawal can take back, and the
+facts of an erasure that did not finish, when another memo had the name too. The caller may erase each memo recorded
+under the name if its path is accepted. A forgotten memo with no row also passes when no rule denies its path and the
+policy allows every name its erasures were recorded under and every name that decides it. At least one name of each
+kind must be recorded; on a generation store, which records no file names, the first kind is enough.
+
+So a withdrawal by an allowed file name or path can take back none of a forgotten memo's facts:
+
+| Because | What helps |
+|---|---|
+| the fact cites another file name the memo had | withdraw by that name |
+| the policy denies the caller a memo recorded under the name | an operator (below) |
+| no record holds the name | an operator (below) |
+| a memo recorded under the name was never erased, or is indexed again, and its path is not accepted | a rule that allows its path, then an index under the new policy if it is indexed |
+| the erasure kept no file name, as one by 0.19.2 or older | a rule that allows its path |
+| the memo was erased by its full path while indexed, or under no name, and was indexed only under no policy or is on a generation store | a rule that allows its path |
+
+An operator without the policy can withdraw by the memo's full path or, if that takes nothing back, by the file name
+the fact cites. Either can also take back the facts of other forgotten memos that cite that name; the name also
+withdraws a stored memo that has it.
+
+**What a refusal shows.** It shows a denied name only if the caller typed it, or typed the memo's path or another of
+its present names. The refusal of a shared name lists the full paths only to a caller who may erase each by its path.
+Any other refusal gives only what the caller typed. Two things still show: that an allowed name cannot be used alone,
+and that a memo is or was stored at a path a rule allows.
+
+**Known limits**, on a lite store and the legacy table:
+
+- For memos that RE-call 0.19.2 or older renamed, or whose erasure it left unfinished, this check is not complete: a
+  caller the policy denies can in some states withdraw or erase their facts. Limit the `erasure` purpose as the
+  summary above says.
+- A caller who repeats their own erasure that 0.19.2 or older left unfinished can be told that nothing was found. An
+  operator finishes it without the policy, by the memo's full path.
+- A memo that lost chunks, its name or its rows while it was indexed under no policy is refused by a path no rule
+  matches, even once indexed again under one; an erasure of the memo while it is indexed under a policy lifts
+  this until it next loses chunks, its name or its rows. Use
+  its file name if no other memo has or had it, after an index under the policy if it is indexed. Otherwise add a rule
+  that allows its path.
 
 ## The corpus is the asset
 
@@ -49,8 +124,16 @@ source rules. Each rule names a source prefix, classification, allowed principal
 redaction names such as `email`, `phone`, or `secret`, and whether egress requires explicit
 permission. `secret` hides credential assignments (`API_KEY=...`, `passwd=...`, a JSON
 `"password"` field; a value may start with `,` or `;`, while `Password=;Server=db` is an empty field),
+also when common Markdown or HTML marks open and close around the name on its line (`**Password:** ...`,
+`<b>Token</b>: ...`; past a blank line, a value counts only for a credential name and only when it
+opens the paragraph, quoted or token shaped: 8 characters or more with a digit or `=`, or 24 or
+more; not every spelling is recognized),
 the credential of an `Authorization` header of any scheme, and the userinfo of a URI; `phone`
 keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
+The order of the redaction names does not change what is hidden; where two rules hide overlapping text,
+the marker names the first of `secret`, `email` and `phone`.
+A policy that names both `secret` and `email` also hides the host of a URI with credentials when the
+`email` rule reads `password@host.example` as an address; with `secret` alone the host stays.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated
 principal and tenant. `recall_agent.RecallAgentMemory` and the command line bind it to the operator
 the environment names (`RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, `RECALL_EGRESS_ALLOWED`).
@@ -384,7 +467,9 @@ setting is process wide, for every tenant the process serves. Off by default. Wi
 policy, the setting itself is the permission. With one, passages are sent only for a caller allowed
 egress: the `egress_allowed` claim over MCP, which stdio callers lack, or `RECALL_EGRESS_ALLOWED=1`
 for the CLI commands and `RecallAgentMemory`. Any other caller is answered on the calibrated
-threshold alone, in `gate` mode too, and the reply reports `query_support` as `not_checked`. While
+threshold alone, in `gate` mode too, and the reply reports `query_support` as `not_checked`. A stdio
+server with the judge on and a source policy logs one startup warning, since the judge never runs
+there. While
 `RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded policy to the search (a
 library caller, for example) is never judged either, whatever `RECALL_EGRESS_ALLOWED` says.
 
@@ -397,8 +482,9 @@ a private network one included, counts as leaving the host. So does a model name
 its cloud (tag `cloud`, or a tag ending in `-cloud`), even at a loopback address. RE-call recognises
 such a model by that name only: one stored under another name is not detected, and the operator must
 treat it as hosted. While `RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded
-policy also reaches only a model on this host. A model on this host is reached directly, without the
-proxy variables of the environment. RE-call cannot see where a local proxy or tunnel forwards to.
+policy also reaches only a model on this host. A model on this host, or over plain http, is reached
+directly, without the proxy variables of the environment. RE-call cannot see where a local proxy or
+tunnel forwards to.
 When the model is withheld, the answer and the proof report `egress_not_allowed`, and expansion
 makes no model call. `recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
 
@@ -419,6 +505,13 @@ application wrote itself is not recognised as hosted unless it declares `on_host
 the part that sends nothing off the host (the re-ranker itself when no part sends any, since any other
 object counts as a hosted part withheld), or `None`: otherwise, whether it may send passages is the
 application's decision.
+
+The opt-in vision ordering (`recall.vision_rerank`, `RECALL_VISION_RERANK`) is another. After trust
+evaluation it sends the query and the eligible originals of an image search to OpenRouter
+(`OPENROUTER_API_KEY`). It follows the same rule: with a source policy, only for a caller allowed
+egress, and never for a search made without passing the policy `RECALL_SOURCE_POLICY_FILE` names.
+A search that does carry an access context must allow egress even without a source policy. Any other
+image search keeps its order.
 
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with

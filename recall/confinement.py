@@ -5,7 +5,9 @@ CCA's `access-control` class holds 35 confirmed RE-call findings, 20 of them P1 
 way was wrong. The check ran on a link's name rather than its target, or after `Path.resolve()` had
 already opened a UNC path (on Windows that contacts the host and sends the user's credentials), or
 without refusing a drive-relative name such as `C:x`. Every reader under a root calls this module
-instead, and the ast-grep rule `containment-via-confined` refuses a hand-written `is_relative_to`.
+instead. The ast-grep rule `containment-via-confined` refuses a hand-written `is_relative_to`, and
+`scripts/check_unconfined_paths.py` counts, per file, accesses on a path joined or walked under a
+root by hand. That script is a net, not a proof: its docstring says what it does not see.
 
 - `confined(root, name)`: a NAME a caller supplies, joined under the root. Anything that names its
   own root, drive or share is refused before any filesystem call.
@@ -39,6 +41,17 @@ def anchored(text: str) -> bool:
         if candidate.anchor or candidate.drive:
             return True
     return False
+
+
+def is_full_source(name: str) -> bool:
+    """Whether `name` is a full source path or a URI, not the file name of a memo.
+
+    Narrower than `anchored`: a stored source is always rooted or a URI, and a drive without a root
+    (`q:notes.md`) or a root without a drive (`\\x.md`) begins an ordinary file name on Linux.
+    """
+    windows = PureWindowsPath(name)
+    # Not `is_absolute()`: since Python 3.13 it is also true of any two leading backslashes.
+    return PurePosixPath(name).is_absolute() or bool(windows.drive and windows.root) or "://" in name
 
 
 def remote_elsewhere(root: PurePath | str, path: PurePath | str) -> bool:

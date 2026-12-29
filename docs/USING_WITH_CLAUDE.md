@@ -179,7 +179,7 @@ one that honoured it.
 | **`recall_index`** | To add a markdown file/folder to memory (bounded by `RECALL_INDEX_ROOT`). |
 | **`recall_forget`** | To permanently delete indexed memory for source values returned by `recall_search`. Requires `recall:forget` on authenticated transports; irreversible, so check the returned `sources_not_found` before assuming a request matched. A fact whose only evidence was a forgotten source is retracted and no longer listed, and its value is erased from the fact ledger (`facts_redacted`). Whatever a forgotten memory superseded stays retired. |
 | **`recall_source_status`** | Since 0.19.1, check a complete stored source ID. The answer is only `remembered`, `erased` or `unknown`. On authenticated HTTP, it requires `recall:forget`. Available on Lite and PostgreSQL generation stores without a source security policy. [Tool contract](API.md#mcp). |
-| **`recall_withdraw`** | When a memory was a MISTAKE and what it replaced should be current again. Erases it as `recall_forget` does (same scope, fact values included), then voids its `supersedes:` claims and splices the chain (withdrawing B in A -> B -> C leaves A retired by C); a memory forgotten earlier is withdrawn by the name it had. |
+| **`recall_withdraw`** | When a memory was a MISTAKE and what it replaced should be current again. Erases it as `recall_forget` does (same scope, fact values included), then voids its `supersedes:` claims and splices the chain (withdrawing B in A -> B -> C leaves A retired by C); a memory forgotten or pruned earlier is withdrawn by its full source path, or by a file name only it had; the facts of one already forgotten are taken back by its path too, or, if it had been renamed, by the file name they cite, which also withdraws a stored memory that has it ([which memory a file name stands for](PROVENANCE_CONTROLLER.md#which-memo-a-file-name-stands-for)). |
 | **`recall_stats`** | To check how much memory exists and whether the index is stale. |
 | **`recall_reasoning_query`** | When the agent explicitly needs the reasoning layer. It runs over trusted retrieval, obeys the configured policy and budget, and returns cited output, review state, clarification, or abstention. |
 | **`recall_reasoning_projection`** | To inspect the generation-bound reasoning graph projection without answering. |
@@ -187,13 +187,16 @@ one that honoured it.
 | **`recall_reasoning_audit`** | To verify reasoning integration state and diagnostics before relying on the reasoning layer. |
 
 `recall_search` returns `abstained`, `reason`, `calibrated`, calibration identity, tenant and
-generation identity, `stale`, `gap_warning`, `advice`, `evidence`, the optional `historical`, and
-hits carrying `verdict`, `score`, `confidence`, `superseded_by`, `valid_until`, and `indexed_at`.
+generation identity, `stale`, `gap_warning`, `advice`, `evidence`, the optional `historical` and
+`upcoming`, and hits carrying `verdict`, `score`, `confidence`, `superseded_by`, `valid_until`, and
+`indexed_at`.
 `calibrated` is true only for a certified exact generation binding. When `abstained` is true, say
 you do not know and do not answer from the hits. Otherwise answer only from the hits whose
 `chunk_id` is in `evidence.citable` and cite those ids; `evidence` also carries `decision` and
-`reason_code`. `historical.candidates` is only for a question about an earlier time (see
-[API.md](API.md)).
+`reason_code`. `historical.candidates` is only for a question about an earlier time, and
+`upcoming.candidates`, left out when the server runs with `RECALL_UPCOMING_EVIDENCE=off`, only for a
+date inside the hit's own coming period. For such a date, a hit listed there may be used even when
+`abstained` is true (see [API.md](API.md)).
 
 For non-English presentation, pass `locale` to `recall_search` or `recall_evidence` after enabling
 the optional translation endpoint; localized text is additive and never replaces canonical

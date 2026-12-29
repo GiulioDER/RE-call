@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+from bisect import bisect_right
 from dataclasses import dataclass, field, replace
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, get_args, runtime_checkable
@@ -45,8 +46,8 @@ class SourceRule:
     #: file uses (`"principals": []`), and the opposite of `purposes`, where empty admits none.
     principals: frozenset[str] = field(default_factory=frozenset)
     purposes: frozenset[str] = field(default_factory=lambda: frozenset({"retrieval"}))
-    #: Applied in this order, which can change the output when two patterns overlap, so the
-    #: order is part of both policy digests.
+    #: The order does not change the stored text. `digest` holds it: a stored chunk is readable only
+    #: under the `digest` it was written with. `content_digest` holds it too, for rebuilds only.
     redactions: tuple[str, ...] = ()
     #: Despite the name, True RESTRICTS the source: reading it then requires a caller whose
     #: `AccessContext.egress_allowed` is True. False leaves egress unchecked for this source.
@@ -197,6 +198,7 @@ def _auth_credential_end(text: str, start: int, end: int) -> tuple[int, int] | N
 
 def _authorization_spans(text: str) -> Iterator[tuple[int, int]]:
     """Each authorization credential; a quoted value is redacted to its own closing quote."""
+    line_end = -1
     for label in _AUTH_LABEL.finditer(text):
         start = label.end()
         quote = text[start : start + 1]
@@ -208,8 +210,11 @@ def _authorization_spans(text: str) -> Iterator[tuple[int, int]]:
             if span is not None:
                 yield span[0], close.end()
             continue
-        line_end = text.find("\n", start)
-        span = _auth_credential_end(text, start, len(text) if line_end < 0 else line_end)
+        if start > line_end:
+            line_end = text.find("\n", start)
+            if line_end < 0:
+                line_end = len(text)
+        span = _auth_credential_end(text, start, line_end)
         if span is not None:
             yield span
 
@@ -251,9 +256,64 @@ def _userinfo_spans(text: str) -> Iterator[tuple[int, int]]:
             yield start, at
 
 
+#: Marks that end Markdown or HTML emphasis or code around a label: `**Password:** x`,
+#: `` `api_key`: x ``, `<b>Token</b>: x`.
+_CLOSING_MARK = r"(?:[*_~`]{1,6}|</(?:b|strong|i|em|code|u)>)"
+_MARKED_LABEL = re.compile(
+    r"(?i)\b(?P<lead>_*+)(?:" + _CREDENTIAL_NAME_START + r"|authorization)(?P<inner>"
+    + _CLOSING_MARK + r")?[\"']?[ \t]*[:=](?P<outer>" + _CLOSING_MARK + r")?"
+)
+#: How far back on its line a label's opening mark may stand.
+_OPENING_MARK_REACH = 200
+#: `` `token=` parameter `` is prose about a name, and a paragraph under a label is mostly prose, so
+#: after a code mark that closes past the separator, or a blank line, only a quoted or token shaped
+#: word is a value. In a paragraph a code fence line is no value unless its tildes close on it, and
+#: backticks quote one word only.
+_CERTAIN_WORD = r"(?=[^\s,;]{0,40}[0-9=])[^\s,;]{8}|[^\s,;]{24}"
+_CERTAIN_VALUE = re.compile(r"[ \t]*(?:[\"'`]|" + _CERTAIN_WORD + r")")
+_PARAGRAPH_VALUE = re.compile(
+    r"(?!(?:`{3,}+[^`\r\n]*+|~{3,}+(?![^\r\n]*~{3})[^\r\n]*+)(?:\r?\n|\Z))"
+    r"(?:[\"']|`++[^\s`]++`|`*+(?:" + _CERTAIN_WORD + r"))"
+)
+_LABEL_PARAGRAPH_BREAK = re.compile(r"[ \t]*+\r?\n[ \t]*+\r?\n\s*+")
+
+
+def _without_label_marks(text: str) -> str:
+    """`text` with the marks around each credential label blanked, every offset unchanged.
+
+    A mark counts only when its opening form stands earlier on the line, within
+    `_OPENING_MARK_REACH`, so a masked `password=***` keeps its value.
+    """
+
+    def blank(label: re.Match[str]) -> str:
+        name = label.end("lead")
+        before = text[max(0, name - _OPENING_MARK_REACH) : name].rpartition("\n")[2].lower()
+        marked = label.group()
+        plain = marked
+        for group in ("inner", "outer"):
+            mark = label.group(group)
+            if mark is None or (f"<{mark[2:-1].lower()}" if mark[0] == "<" else mark[::-1]) not in before:
+                continue
+            if group == "outer" and "`" in mark and not _CERTAIN_VALUE.match(text, label.end()):
+                continue
+            start = label.start(group) - label.start()
+            plain = plain[:start] + " " * len(mark) + plain[start + len(mark) :]
+        if plain == marked:
+            return plain
+        if label["outer"] is None or plain.endswith(" "):
+            gap = _LABEL_PARAGRAPH_BREAK.match(text, label.end())
+            if gap and not _PARAGRAPH_VALUE.match(text, gap.end()):
+                return marked
+        lead = len(label["lead"])
+        return " " * lead + plain[lead:]
+
+    return _MARKED_LABEL.sub(blank, text)
+
+
 def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
-    yield from (match.span() for match in _SECRET_ASSIGNMENT.finditer(text))
-    yield from _authorization_spans(text)
+    for reading in {text, _without_label_marks(text)}:
+        yield from (match.span() for match in _SECRET_ASSIGNMENT.finditer(reading))
+        yield from _authorization_spans(reading)
     yield from _userinfo_spans(text)
 
 
@@ -289,7 +349,9 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: 2: the phone rule keeps dates, the secret rule reads any authorization scheme and URI userinfo.
 #: 3: the secret rule reads `passwd`, a value starting with `,` or `;`, and an empty assignment
 #: as a value.
-_REDACTION_RULES_VERSION = 3
+#: 4: the secret rule reads a label through the Markdown or HTML marks around it.
+#: Also 4, which no release held before: the rules of a policy hide the same text in every order.
+_REDACTION_RULES_VERSION = 4
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.
@@ -329,9 +391,94 @@ def splice_spans(text: str, spans: Iterable[tuple[int, int]], marker: str) -> st
     return "".join(pieces) + text[done:]
 
 
-def _redacted(text: str, name: str) -> str:
-    """`text` with every span the named rule finds replaced."""
-    return splice_spans(text, _REDACTIONS[name](text), f"[REDACTED:{name}]")
+#: A span of the original text and the rule that hides it.
+_Hidden = tuple[int, int, str]
+#: The rule that names a span two rules share, strongest first.
+_MARKER_ORDER = ("secret", "email", "phone")
+
+
+def _joined(spans: Iterable[_Hidden], name_of: Callable[[str, str], str]) -> tuple[_Hidden, ...]:
+    """`spans`, in start order, with those that overlap made one, named by `name_of` of both names.
+
+    Spans that only touch become one when the same rule found both.
+    """
+    joined: list[_Hidden] = []
+    for start, end, name in spans:
+        if start >= end:
+            continue
+        if joined and (start < joined[-1][1] or (start == joined[-1][1] and name == joined[-1][2])):
+            first, last, kept = joined[-1]
+            joined[-1] = (first, max(last, end), name_of(kept, name))
+        else:
+            joined.append((start, end, name))
+    return tuple(joined)
+
+
+def _marked_text(text: str, hidden: Iterable[_Hidden]) -> tuple[str, list[tuple[int, int, int, int]]]:
+    """`text` with each hidden span as its rule's marker, and where each marker stands.
+
+    A marker is `(start, end)` in the returned text, then `(start, end)` of what it hides in `text`.
+    """
+    pieces: list[str] = []
+    markers: list[tuple[int, int, int, int]] = []
+    done = length = 0
+    for start, end, name in hidden:
+        marker = f"[REDACTED:{name}]"
+        pieces.extend((text[done:start], marker))
+        length += start - done + len(marker)
+        markers.append((length - len(marker), length, start, end))
+        done = end
+    return "".join(pieces) + text[done:], markers
+
+
+def _hidden_in_every_order(text: str, names: Iterable[str]) -> Iterator[_Hidden]:
+    """Every span of `text` that applying the named rules one after another hides, in any order.
+
+    One rule can cut a value another rule needs whole, or leave a marker that makes another rule
+    match more, so neither one order nor each rule on `text` alone finds everything. A name given
+    twice is applied twice.
+    """
+    found: dict[tuple[str, str], tuple[_Hidden, ...]] = {}
+    pending: list[tuple[tuple[_Hidden, ...], tuple[str, ...]]] = [((), tuple(sorted(names)))]
+    seen = set(pending)
+    while pending:
+        hidden, left = pending.pop()
+        view, markers = _marked_text(text, hidden)
+        starts = [marker[0] for marker in markers]
+
+        def original(position: int, side: int) -> int:
+            """Where the character at `position` of `view` starts (0) or ends (1) in `text`."""
+            index = bisect_right(starts, position) - 1
+            if index < 0:
+                return position + side
+            _, marker_end, *covered = markers[index]
+            return covered[side] if position < marker_end else position - marker_end + covered[1] + side
+
+        for name in left:
+            if (view, name) not in found:
+                spans = sorted((start, end, name) for start, end in _REDACTIONS[name](view))
+                found[view, name] = _joined(spans, lambda kept, _other: kept)
+            new = [(original(start, 0), original(end - 1, 1), name) for start, end, _ in found[view, name]]
+            yield from new
+            # A stable sort: where a new span covers exactly one old marker, the new rule names it.
+            both = sorted([*new, *hidden], key=lambda span: (span[0], -span[1]))
+            rest = list(left)
+            rest.remove(name)
+            state = (_joined(both, lambda kept, _other: kept), tuple(rest))
+            if state[1] and state not in seen:
+                seen.add(state)
+                pending.append(state)
+
+
+def _redacted(text: str, *names: str) -> str:
+    """`text` with every span the named rules hide replaced, the same whatever order they are named in."""
+    hidden = _joined(
+        sorted(_hidden_in_every_order(text, names)),
+        lambda kept, other: min(kept, other, key=_MARKER_ORDER.index),
+    )
+    return _marked_text(text, hidden)[0]
+
+
 #: The only keys a policy file may use. An unknown key is refused rather than ignored, because
 #: every rule default is the permissive one: a misspelled `classification` silently became
 #: `internal`, and a misspelled `allow_egress` silently dropped the egress requirement.
@@ -404,9 +551,8 @@ class SourceSecurityPolicy:
                     "classification": rule.classification,
                     "principals": sorted(rule.principals),
                     "purposes": sorted(rule.purposes),
-                    # Authored order, not sorted: `redact_with_decision` applies them in this
-                    # order and overlapping patterns give different text, so a reorder must
-                    # change the digest the generation build reuses chunks on.
+                    # Authored order, though it no longer changes the text: a stored chunk is
+                    # readable only under the digest it was written with.
                     "redactions": list(rule.redactions),
                     "allow_egress": rule.allow_egress,
                 }
@@ -493,15 +639,13 @@ class SourceSecurityPolicy:
         return digest == self.digest and self.decide(name, context).allowed
 
     def redact_with_decision(self, text: str, decision: PolicyDecision) -> tuple[str, PolicyDecision]:
-        """Apply the decision's redactions in order; raise PermissionError when it denies."""
+        """Apply the decision's redactions, in no particular order; raise PermissionError when it denies."""
         if not decision.allowed:
             raise PermissionError(f"source {decision.source!r} denied: {decision.reason}")
-        redacted = text
         for name in decision.redactions:
             if name not in _REDACTIONS:
                 raise ValueError(f"unknown redaction rule {name!r}")
-            redacted = _redacted(redacted, name)
-        return redacted, decision
+        return _redacted(text, *decision.redactions), decision
 
     def scope_for(self, context: AccessContext) -> Scope:
         # A prefix scope is a conservative representation of longest-prefix policy evaluation.

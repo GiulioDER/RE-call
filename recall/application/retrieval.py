@@ -70,6 +70,7 @@ from recall.application.models import (
     SearchEvidence,
     SearchHit,
     SearchResult,
+    UpcomingSearchEvidence,
 )
 from recall.application.response_shaping import HELD_SUPERSESSION_NOTE, _held_supersessions
 from recall.application.response_shaping import (  # re-exported: moved verbatim, same objects
@@ -80,6 +81,7 @@ from recall.application.response_shaping import (  # re-exported: moved verbatim
     SEARCH_EVIDENCE_NOTE as SEARCH_EVIDENCE_NOTE,
     STALE_INDEX_NOTE as STALE_INDEX_NOTE,
     UNCALIBRATED_NOTE as UNCALIBRATED_NOTE,
+    UPCOMING_RECORD_NOTE as UPCOMING_RECORD_NOTE,
     _advice_suffixes as _advice_suffixes,
     _degraded_note as _degraded_note,
     _evidence_advice as _evidence_advice,
@@ -90,6 +92,7 @@ from recall.application.response_shaping import (  # re-exported: moved verbatim
     _search_hit_model as _search_hit_model,
     _trusted_evidence_item_model as _trusted_evidence_item_model,
     search_evidence_enabled as search_evidence_enabled,
+    upcoming_evidence_enabled as upcoming_evidence_enabled,
 )
 from recall.application.evidence_cards import register_evidence_cards
 from recall.application.reasoning_common import _one_snapshot
@@ -105,7 +108,7 @@ from recall.application.trusted_retrieval import (
     _searched_generation as _searched_generation,
 )
 from recall.paged_evidence import DEFAULT_EVIDENCE_K, paged_evidence_enabled
-from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_may_egress
 from recall._env import runtime_environment
 
 # Each of the 12 JSON keys contributes a letter token and a separate punctuation token
@@ -231,25 +234,49 @@ class _ImageDelivery:
 
 
 _HISTORICAL_VERDICTS = frozenset({"superseded", "expired"})
+_UPCOMING_VERDICTS = frozenset({"not_yet_valid"})
+
+
+def _conditional_candidates(
+    result: TrustedResult, verdicts: frozenset[str], effective_k: int,
+) -> list[str]:
+    """The individually relevant hits with one of `verdicts`, for an answer about their own time.
+
+    Temporal verdicts precede relevance in the gate, so each candidate needs its own confidence
+    check. The 0.5 boundary is usable only with certified trust. No requested instant is supplied
+    to this API: the reader must match the time asked about to the hit's validity bounds.
+    """
+    if not result.calibrated:
+        return []
+    return [
+        hit.chunk.id for hit in result.hits
+        if hit.verdict in verdicts and hit.confidence >= 0.5 and not hit.validity.superseded_in_period
+        and hit.validity.prerequisite_doubt is None
+    ][:max(1, min(effective_k, MAX_SEARCH_K))]
 
 
 def _historical_evidence(
     result: TrustedResult, effective_k: int,
 ) -> HistoricalSearchEvidence | None:
-    """Project individually relevant archived assertions for a conditional historical answer.
-
-    Temporal verdicts precede relevance in the gate, so each candidate needs its own confidence
-    check. The 0.5 boundary is usable only with certified trust. No requested historical instant
-    is supplied to this API: candidates therefore require a validity check, not a blanket claim
-    that the record held throughout the past.
-    """
-    if not result.calibrated:
-        return None
-    candidates = [
-        hit.chunk.id for hit in result.hits
-        if hit.verdict in _HISTORICAL_VERDICTS and hit.confidence >= 0.5
-    ][:max(1, min(effective_k, MAX_SEARCH_K))]
+    """Archived assertions for a conditional historical answer, not a claim that they held then."""
+    candidates = _conditional_candidates(result, _HISTORICAL_VERDICTS, effective_k)
     return HistoricalSearchEvidence(candidates=candidates) if candidates else None
+
+
+def _upcoming_evidence(result: TrustedResult, effective_k: int) -> UpcomingSearchEvidence | None:
+    """Memories whose period has not started, for a question about that period.
+
+    One that a successor replaces during any part of its period is left out
+    (`Validity.superseded_in_period`), whether or not the successor was retrieved, and so is one
+    whose own source or prerequisites are in doubt (`Validity.prerequisite_doubt`).
+
+    None are listed when the vocabulary check reports a term of the question absent
+    (`diagnostics.unknown_terms`).
+    """
+    if result.diagnostics.unknown_terms:
+        return None
+    candidates = _conditional_candidates(result, _UPCOMING_VERDICTS, effective_k)
+    return UpcomingSearchEvidence(candidates=candidates) if candidates else None
 
 
 def _packed_evidence(
@@ -400,6 +427,7 @@ def _run_pipeline(
         env,
         **({"paged_depth": True} if paged else {}),
         **_native_jira_request(env),
+        **({"upcoming": True} if evidence and not evidence_tool and upcoming_evidence_enabled(values) else {}),
     )
     route = route_query(query)
     active_routing = configured_routing_mode(values) == "active"
@@ -497,6 +525,7 @@ def _delivered_search_hits(
     result: TrustedResult,
     query: str,
     env: Mapping[str, str] | None,
+    security_policy: SourceSecurityPolicy | None,
     access_context: AccessContext | None,
     media_tenants: frozenset[str],
     media_principal: str | None,
@@ -517,7 +546,7 @@ def _delivered_search_hits(
     ranked_hits = list(zip(result.hits, hit_tenants, strict=True))
     if result.trust_state == "trusted" and not result.abstained and (
         access_context is None or access_context.egress_allowed
-    ):
+    ) and caller_may_egress(media_env, security_policy, access_context):
         _rank_delivered_images(query, ranked_hits, media_env, principal)
     related_hits = [(hit, result.tenant_id) for hit in run.related_hits]
     hits = [
@@ -550,8 +579,11 @@ def _search_advice_and_evidence(
     compact: EvidenceBundle | None,
     reasoning_available: bool,
     held: list[HeldSupersessionModel],
-) -> tuple[str, SearchEvidence | None, AnswerCheck, HistoricalSearchEvidence | None]:
-    """The advice, the citable evidence, the answer check and the historical candidates."""
+    upcoming_enabled: bool,
+) -> tuple[
+    str, SearchEvidence | None, AnswerCheck, HistoricalSearchEvidence | None, UpcomingSearchEvidence | None,
+]:
+    """The advice, the citable evidence, the answer check, the historical and upcoming candidates."""
     evidence_enabled = run.evidence_enabled
     advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
     if held:
@@ -580,7 +612,13 @@ def _search_advice_and_evidence(
         advice += _degraded_note(result.failure_code)
     if historical is not None:
         advice += HISTORICAL_RECORD_NOTE
-    return advice, evidence, check, historical
+    upcoming = (
+        _upcoming_evidence(result, run.retrieval.effective_k)
+        if evidence_enabled and upcoming_enabled else None
+    )
+    if upcoming is not None:
+        advice += UPCOMING_RECORD_NOTE
+    return advice, evidence, check, historical, upcoming
 
 
 def _search_explanation(run: _Pipeline, result: TrustedResult) -> dict[str, Any]:
@@ -608,6 +646,7 @@ def _search_result(
     hits: list[SearchHit],
     evidence: SearchEvidence | None,
     historical: HistoricalSearchEvidence | None,
+    upcoming: UpcomingSearchEvidence | None,
     explanation: dict[str, Any] | None,
     related_items: list[SearchHit],
 ) -> SearchResult:
@@ -654,6 +693,7 @@ def _search_result(
         hits=hits,
         evidence=evidence,
         historical=historical,
+        upcoming=upcoming,
         explanation=explanation,
         related_items=related_items,
         related_diagnostics=run.related_diagnostics,
@@ -702,6 +742,7 @@ def search_memory(
     search was authorised to read; an image memory from one of them is delivered with the
     reference to its original.
     """
+    upcoming_enabled = upcoming_evidence_enabled(runtime_environment() if env is None else env)
     run = _run_pipeline(
         store, embedder, query, source=source, k=k, calibration=calibration, policy=policy,
         include_related=include_related, related_relation=related_relation,
@@ -711,17 +752,17 @@ def search_memory(
     )
     result, compact, judge_ms = _judged_search(run, query)
     hits, related_items = _delivered_search_hits(
-        run, result, query, env, access_context, media_tenants, media_principal
+        run, result, query, env, security_policy, access_context, media_tenants, media_principal
     )
     held = _held_supersessions(result.hits)
-    advice, evidence, check, historical = _search_advice_and_evidence(
-        run, result, hits, compact, reasoning_available, held
+    advice, evidence, check, historical, upcoming = _search_advice_and_evidence(
+        run, result, hits, compact, reasoning_available, held, upcoming_enabled
     )
     cost = run.cost(judge_ms)
     explanation = _search_explanation(run, result) if explain else None
     return _search_result(
         query, run=run, result=result, check=check, advice=advice, held=held, cost=cost,
-        hits=hits, evidence=evidence, historical=historical, explanation=explanation,
+        hits=hits, evidence=evidence, historical=historical, upcoming=upcoming, explanation=explanation,
         related_items=related_items,
     )
 

@@ -356,9 +356,10 @@ def _register_recall_forget(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         (an erased successor keeps its validity window, which bounds what it hides).
         A fact with evidence in a memo that survives stays. On a lite store or the legacy table a
         memo whose file was deleted from disk, and pruned by the next index, counts as surviving:
-        its fact is hidden until the file comes back, unless this call names that memo too (a
-        memo pruned before 0.15.0 left no record and counts as forgotten). A name that matches nothing still
-        completes the erasure of facts it supplied, so re-run a forget that reported a failure.
+        its fact is hidden until the file comes back, unless this call names that memo too, by its
+        file name if no other memo had that name, otherwise by its full source path (a memo pruned
+        before 0.15.0 left no record and counts as forgotten). Named that way, a memo already gone
+        still has the facts it supplied erased, so re-run a forget that reported a failure.
         Whatever a forgotten memory superseded stays retired; for a memory that was a mistake,
         and should give back what it replaced, use `recall_withdraw` instead.
 
@@ -403,8 +404,13 @@ def _register_recall_withdraw(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         accepted on its evidence alone is withdrawn and stops retiring what it superseded, and the
         values it supplied are erased as `recall_forget` erases them. A fact another memory still
         states stays current and can keep retiring that value; naming every memory that states it
-        in one call takes them all back. A memory forgotten earlier can be withdrawn by the name it
-        had. Scoped to the caller's tenant.
+        in one call takes them all back. A memory forgotten earlier can be withdrawn by its file name
+        if no other memory had that name, otherwise by its full source path; a generation store decides
+        facts by memory name, which a full path does not separate. On every store the facts of a
+        memory already forgotten are decided by its memory name, so withdrawing any memory that had
+        that name, by its full source path too, can also withdraw them, under a source policy only
+        when a memory is recorded under that name and the caller may erase each one. Scoped to the
+        caller's tenant.
 
         Args:
             sources: one or more source values to withdraw, exactly as they appear in

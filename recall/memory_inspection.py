@@ -11,6 +11,7 @@ from recall.guards import staleness
 from recall.observability import METRICS
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.supersession import ReferenceIndex, reference_stem_key, stored_supersession_graph
+from recall.supersession_hold import HeldSupersession, claims_named
 from recall.memory_lifecycle_results import (
     AmbiguousReference,
     InventoryEntry,
@@ -22,7 +23,6 @@ from recall.memory_lifecycle_results import (
 
 if TYPE_CHECKING:
     from recall.store import PgVectorStore
-    from recall.supersession_hold import HeldSupersession
 
 
 def memory_stats(
@@ -190,6 +190,19 @@ def reviewable_supersessions(
         )
 
     return [claim for claim in claims if readable(claim)]
+
+
+def held_supersessions_named(
+    store: PgVectorStore,
+    name: str,
+    *,
+    security_policy: SourceSecurityPolicy | None = None,
+    access_context: AccessContext | None = None,
+) -> list[HeldSupersession]:
+    """The `supersedes:` declarations of the source `name` spells that the caller may decide on."""
+    return claims_named(
+        reviewable_supersessions(store, security_policy=security_policy, access_context=access_context), name
+    )
 
 
 def ambiguous_references(

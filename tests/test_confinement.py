@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from recall.confinement import anchored, confined, remote_elsewhere, within
+from recall.confinement import anchored, confined, is_full_source, remote_elsewhere, within
 
 
 @pytest.fixture
@@ -52,6 +52,27 @@ def test_anchored_names(text: str) -> None:
 @pytest.mark.parametrize("text", ["notes/a.md", "a.md", "./a.md", "../a.md"])
 def test_relative_names_are_not_anchored(text: str) -> None:
     assert not anchored(text)
+
+
+@pytest.mark.parametrize(
+    ("name", "full"),
+    [
+        pytest.param("/x.md", True, id="posix"),
+        pytest.param("C:/x.md", True, id="drive-slash"),
+        pytest.param("C:\\x.md", True, id="drive-backslash"),
+        pytest.param("\\\\h\\s\\x.md", True, id="share"),
+        pytest.param("file:///x.md", True, id="uri"),
+        pytest.param("Q: door.md", False, id="drive-like-space"),
+        pytest.param("q:notes.md", False, id="drive-like"),
+        pytest.param("\\x.md", False, id="one-backslash"),
+        pytest.param("\\\\x.md", False, id="two-backslashes"),
+        pytest.param("notes/x.md", False, id="relative"),
+    ],
+)
+def test_a_full_source_is_told_from_a_file_name(name: str, full: bool) -> None:
+    """Red proof: red_proofs.toml#drive-like-file-name-read-as-a-path and
+    red_proofs.toml#full-source-ignores-a-windows-path."""
+    assert is_full_source(name) is full
 
 
 def test_remote_elsewhere() -> None:

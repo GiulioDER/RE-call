@@ -2,11 +2,18 @@
 from __future__ import annotations
 
 import math
+import os
 import re
+import ssl
 import threading
 import time
+import weakref
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from ipaddress import ip_address, ip_network
+from types import SimpleNamespace
+from typing import Any, Literal
 from urllib import request
 from urllib.parse import urlparse
 
@@ -157,10 +164,60 @@ def host_is_local(host: str | None) -> bool:
         return False
 
 
+def _client_url(client: object) -> str:
+    return str(getattr(client, "endpoint", None) or getattr(client, "base_url", None) or "")
+
+
 def client_is_local(client: object) -> bool:
     """Whether a model client's address is this host. An address it does not expose is not."""
-    url = getattr(client, "endpoint", None) or getattr(client, "base_url", None) or ""
-    return host_is_local(urlparse(str(url)).hostname)
+    return host_is_local(urlparse(_client_url(client)).hostname)
+
+
+def client_is_direct(client: object) -> bool:
+    """Whether a model client skips the environment's proxy: it is on this host, or it uses plain
+    http, which a proxy can read."""
+    return client_is_local(client) or urlparse(_client_url(client)).scheme == "http"
+
+
+def _sdk_ca_verification() -> ssl.SSLContext | Literal[True]:
+    if cafile := os.environ.get("SSL_CERT_FILE"):
+        return ssl.create_default_context(cafile=cafile)
+    if capath := os.environ.get("SSL_CERT_DIR"):
+        return ssl.create_default_context(capath=capath)
+    return True
+
+
+def direct_http_client(openai: Any, base_url: str, *, preserve_sdk_ca: bool = False) -> Any:
+    """Use a proxy-free, redirect-refusing transport for direct clients, else use the SDK's own.
+
+    Owned HTTPS transports keep the SDK's CA policy while proxy discovery is disabled.
+    """
+    if not client_is_direct(SimpleNamespace(base_url=base_url)):
+        return None
+    verify = (
+        _sdk_ca_verification()
+        if preserve_sdk_ca and urlparse(base_url).scheme == "https"
+        else ssl.create_default_context()
+    )
+    return openai.DefaultHttpxClient(trust_env=False, follow_redirects=False, verify=verify)
+
+
+@contextmanager
+def owned_openai_transport(owner: object, openai: Any, base_url: str) -> Iterator[Any]:
+    """Close a direct transport on construction failure or when its owner is collected."""
+    http_client = direct_http_client(openai, base_url, preserve_sdk_ca=True)
+    if http_client is None:
+        yield None
+        return
+    cleanup = weakref.finalize(owner, http_client.close)
+    try:
+        yield http_client
+    except BaseException as error:
+        try:
+            cleanup()
+        except Exception:  # BROAD-CATCH: cleanup-only
+            error.add_note("Closing the direct OpenAI transport failed.")
+        raise
 
 
 def model_is_local(client: object, model_id: str) -> bool:
@@ -182,7 +239,10 @@ def check_key_transport(name: str, url: str, *, api_key: str) -> None:
 
     Plain http is for this machine, and for a server on the local network that needs no key.
     """
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        raise ValueError(f"{name} must be an absolute http(s) URL") from None
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError(f"{name} must be an absolute http(s) URL")
     host = parsed.hostname or ""
@@ -220,5 +280,5 @@ class _NoRedirect(request.HTTPRedirectHandler):
 
 NO_REDIRECT_OPENER = request.build_opener(_NoRedirect)
 
-#: For a client that `client_is_local`: the environment's proxy variables do not apply to it.
+#: For a client that `client_is_direct`: the environment's proxy variables do not apply to it.
 DIRECT_OPENER = request.build_opener(request.ProxyHandler({}), _NoRedirect)

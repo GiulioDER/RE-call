@@ -426,9 +426,9 @@ def test_owner_a_rerun_by_bare_name_never_forgets_the_pruned_namesake(store: Lit
     The same forget run again, once /A/x.md has no rows left (how a failed erasure is completed):
     `x.md` serves nothing now and /A's card is redacted, but the first forget recorded /A under
     `x.md` (`forget_source_aliases`), so the name still stands for two memos and decides neither.
-    Red, mutation of `_pruned_and_decided` (recall/fact_retraction.py: the `sources_forgotten_as`
-    lookup skipped, so a name counts only the chunk records of cited cards): fails on "a re-run by
-    bare name forgot the pruned namesake".
+    Red, mutation of `_cited_memos` (recall/fact_retraction.py: the `sources_forgotten_as` and
+    `sources_once_named` lookups skipped, so a name counts only the chunk records of cited cards): fails
+    on "a re-run by bare name forgot the pruned namesake".
     """
     assert _apply(store, "A", "r1").code == DecisionCode.APPLIED
     assert _apply(store, "B", "r2").code == DecisionCode.DUPLICATE
@@ -447,7 +447,7 @@ def test_owner_control_a_bare_name_that_names_only_the_pruned_memo_forgets_it(st
 
     Control: /A holds no memo and has no record, so `x.md` names the pruned /B/x.md alone, and
     forgetting it by that name is a decision: the fact is retracted. Red, mutation of
-    `_pruned_and_decided` (the bare-name branch of `names_it` returning False): fails on "the
+    `prepare_fact_erasure` (the names of `_names_of_nameless_memos` not looked at): fails on "the
     pruned memo the bare name named kept its fact".
     """
     store.delete_sources(["/A/x.md"])

@@ -192,10 +192,14 @@ class ActivityHealthPagesMixin:
                 if issue["code"] == triage.CODE:
                     continue
                 by_code.setdefault(issue["code"], []).append((node["id"], issue["level"], issue["message"]))
+        unreadable = {issue["file"] for issue in graph["unreadable"]}
+        for issue in graph["unreadable"]:
+            by_code.setdefault(issue["code"], []).append((issue["file"], issue["level"], issue["message"]))
         sections: list[str] = []
         for code, found in sorted(by_code.items(), key=lambda item: -len(item[1])):
             items = "".join(
-                f"<li>{self._memo_link(name)} <a class='muted' href='/graph#memo={_e(quote(name, safe=''))}'>graph</a></li>" for name, _level, _msg in found[:MAX_ISSUES_LISTED]
+                f"<li>{_e(name)}</li>" if name in unreadable
+                else f"<li>{self._memo_link(name)} <a class='muted' href='/graph#memo={_e(quote(name, safe=''))}'>graph</a></li>" for name, _level, _msg in found[:MAX_ISSUES_LISTED]
             )
             more = f"<li class='muted'>and {len(found) - MAX_ISSUES_LISTED} more</li>" if len(found) > MAX_ISSUES_LISTED else ""
             sections.append(

@@ -1,7 +1,7 @@
 /** The tools the plugin offers: RE-call's six trained tools, vendored, and the extras RE-call 0.15.0
  * Lite serves, taken from the server's own `tools/list`. */
 
-import { type Config, isLiteDsn } from "./config";
+import type { Config } from "./config";
 import extraTools from "./extra_tools.json";
 import type { ToolDef } from "./mcp_client";
 

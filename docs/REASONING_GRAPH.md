@@ -319,6 +319,15 @@ default is `off`, which preserves existing trust behavior. Enforce mode fails cl
 `DEPENDENCY_GRAPH_NOT_READY` when the generation has no projection, and with
 `DEPENDENCY_UNAVAILABLE`, under every policy, when reading the projection raises.
 
+A memory whose own period has not started keeps its `not_yet_valid` verdict in enforce mode. With
+`RECALL_UPCOMING_EVIDENCE` enabled, search lists one in `upcoming.candidates` only when, now, neither its
+own source nor any prerequisite, direct or transitive, is invalid for any cause other than not having
+started; a prerequisite that has not started does not hide the ones behind it. For one that declares
+dependencies, the dependency projection at the memory's own `valid_from` must also give no
+invalidation reason for it. This second check reads one more projection per distinct `valid_from`,
+about the cost of the search itself, and only for a memory that would otherwise be listed. If that
+projection is missing or cannot be read, the memory is left out and the search still answers.
+
 ## Identity Rules
 
 Every graph identity is deterministic. Node, edge, diagnostic, and graph identifiers are derived
