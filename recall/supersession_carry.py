@@ -159,11 +159,11 @@ def _with_unknown_holds(
     `pruned_hold_rows`: each names a subject an erase must be authorized for."""
     merged = {(source, file, digest): set(targets) for source, file, digest, targets in served}
     unknown: dict[tuple[str, str, str], set[str]] = {}
-    for source, file, digest, targets in own:
+    for source, file, digest, archived in own:
         if source in keeping:
             known = _known(standing.get(source, SupersessionStanding()))
             unknown[source, file, digest] = {
-                target for target in targets if reference_path_key(target) not in known
+                target for target in archived if reference_path_key(target) not in known
             }
     holding = {subject[0] for subject, targets in unknown.items() if targets}
     for subject, targets in unknown.items():
