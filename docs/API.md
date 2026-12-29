@@ -790,6 +790,14 @@ memo it saves. A control character or line separator anywhere in the input cause
 written. RE-call then trims surrounding whitespace and refuses text longer than 500 characters. It quotes
 valid text so it reads back exactly. An empty value after trimming means no scope.
 
+Say where the rule holds before you name an exception: "Applies in every case except when X", not
+"Except when X" or "Exception to the rule: X". A reader can take an exception alone for the place
+where the rule holds, which is its opposite. `recall_remember` refuses a scope that opens that way
+and says how to write it; a retry of a memo it already saved still returns its receipt. In a file
+written by hand the scope is served as written, and indexing logs a warning that names the file. The
+check knows the English openings "except when", "unless", "exception to" and their near forms. It
+cannot tell whether other wording states where the rule holds.
+
 The line follows these rules:
 
 - It is at the top level of the front matter of a markdown file. An indented `scope:` belongs to

@@ -24,6 +24,10 @@ RULE_SCOPE_MAX_CHARS = 500
 
 NOT_ONE_LINE = "it must be written on one line"
 DECLARED_TWICE = "it is declared more than once"
+OPENS_WITH_AN_EXCEPTION = (
+    "it opens with an exception, which reads as the place where the rule holds; say where it holds "
+    'first, as in "Applies in every case except when ..."'
+)
 _CONTROL_CHARACTER = "it holds a control character or a line separator"
 
 #: Control characters, lone surrogates, and the line and paragraph separators. Together they cover
@@ -33,6 +37,10 @@ _DOUBLE_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
 _SINGLE_QUOTED = re.compile(r"'((?:[^']|'')*)'")
 _ESCAPE = re.compile(r"\\(.)")
 _BLOCK_HEADER = re.compile(r"[|>][-+0-9]*(?:\s+#.*)?")
+_EXCEPTION_OPENING = re.compile(
+    r"except\s+(?:when|where|if|for|in|on|at|during|that)\b|unless\b|exceptions?(?:\s+to\b|\s*:)",
+    re.IGNORECASE,
+)
 #: The plain spellings YAML reads as no value.
 _YAML_NULLS = frozenset({"null", "Null", "NULL", "~"})
 
@@ -50,6 +58,13 @@ def rule_scope_problem(text: str) -> str | None:
     if _holds_control_character(text):
         return _CONTROL_CHARACTER
     return None
+
+
+def rule_scope_form_problem(text: str) -> str | None:
+    """Why a valid scope text misleads its reader, or None. A new write is refused for it; a scope
+    already in a file is served with a warning, because without it the bare rule is applied more.
+    """
+    return OPENS_WITH_AN_EXCEPTION if _EXCEPTION_OPENING.match(text) else None
 
 
 def normalize_rule_scope(text: str) -> tuple[str, str | None]:
@@ -108,6 +123,9 @@ def admit_rule_scope(meta: Mapping[str, object], source: str) -> dict[str, objec
     else:
         problem = "it is not text"
     if problem is None:
+        form_problem = rule_scope_form_problem(str(value))
+        if form_problem is not None:
+            _log.warning("%s: scope served as written, but rewrite it: %s", source, form_problem)
         return admitted
     _log.warning("%s: scope ignored, the document is indexed without it: %s", source, problem)
     del admitted[RULE_SCOPE_KEY]
