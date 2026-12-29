@@ -367,8 +367,8 @@ def _strings(tree: ast.Module) -> Iterator[tuple[int, str]]:
 
 
 def _declared_tables(tree: ast.Module, module: str) -> Iterator[tuple[int, str | None]]:
-    """The line and name of each table that a string in `tree` creates. A name that is one plain
-    `{CONSTANT}` is looked up in `module`; one that cannot be read is None."""
+    """The line where its string starts, and the name, of each table that a string in `tree` creates.
+    A name that is one plain `{CONSTANT}` is looked up in `module`; one that cannot be read is None."""
     for line, text in _strings(tree):
         for found in _CREATE_TABLE.finditer(text):
             name = found["name"]
@@ -381,7 +381,7 @@ def _declared_tables(tree: ast.Module, module: str) -> Iterator[tuple[int, str |
 def _what_the_write_path_can_create() -> tuple[dict[str, list[str]], Counter[str]]:
     """Every table declared, with the file of each statement declaring it, and how many calls write
     a file in each function that has one, among the modules reachable by import from `_WRITE_PATH`.
-    A table whose name cannot be read is entered under the place that declares it."""
+    A table whose name cannot be read is entered under the file and the line where its string starts."""
     first_party, queue = _first_party(), list(_WRITE_PATH)
     seen: set[str] = set()
     tables: dict[str, list[str]] = {}
@@ -533,7 +533,9 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
     uncovered = {name: files for name, files in tables.items() if not rows.get(name) and name not in _NOT_BUILT_TABLES}
     assert uncovered == {}, (
         "fill each table in _derive_everything, or say in _NOT_BUILT_TABLES why it is not filled, "
-        "or that this test does not cover it"
+        "or that this test does not cover it; if a name is unreadable, write the statement in a "
+        "form _CREATE_TABLE reads, with the name written out or as one plain {CONSTANT} of its "
+        "module; if that string creates no table, reword it so that _CREATE_TABLE does not match it"
     )
     shared = {name: sorted(files) for name, files in tables.items() if len(files) > 1}
     assert shared == {
