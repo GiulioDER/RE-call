@@ -92,7 +92,7 @@ _WRITE_PATH = (
 #: Tables that may hold rows once every memo is forgotten. The byte scan still covers their text.
 _KEEPS_ROWS = {
     "meta": "the store's own versions and settings",
-    "cache_meta": "the embedding cache's schema version",
+    "cache_meta": "a count of vector bytes written since the embedding cache's size was last checked",
     "store_meta": "the view store's schema version",
     "calibrations": "thresholds and counts of the fit; its questions are in calibration_evidence",
     "audit_events": "the audit log; its rows here are the ones `recall forget` writes: its records "
@@ -234,7 +234,11 @@ _CREATE_TABLE = re.compile(
 
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("RECALL_ENV", "RECALL_INDEX_MODE", "RECALL_SERVING_DSN", "RECALL_DSN", "RECALL_TRUST_MODE"):
+    for name in (
+        "RECALL_ENV", "RECALL_INDEX_MODE", "RECALL_SERVING_DSN", "RECALL_DSN", "RECALL_TRUST_MODE",
+        "RECALL_ATOMIC_RESCUE_MODE_BY_TENANT", "RECALL_COMPILED_GRAPH_MODE_BY_TENANT",
+        "RECALL_SOURCE_POLICY_FILE",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RECALL_EMBED_CACHE", "off")
 
@@ -374,13 +378,13 @@ def _declared_tables(tree: ast.Module, module: str) -> Iterator[tuple[int, str |
 
 
 @functools.cache
-def _what_the_write_path_can_create() -> tuple[dict[str, str], Counter[str]]:
-    """Every table declared, with the file declaring it, and how many calls write a file in each
-    function that has one, among the modules reachable by import from `_WRITE_PATH`. A table whose
-    name cannot be read is entered under the place that declares it."""
+def _what_the_write_path_can_create() -> tuple[dict[str, list[str]], Counter[str]]:
+    """Every table declared, with the file of each statement declaring it, and how many calls write
+    a file in each function that has one, among the modules reachable by import from `_WRITE_PATH`.
+    A table whose name cannot be read is entered under the place that declares it."""
     first_party, queue = _first_party(), list(_WRITE_PATH)
     seen: set[str] = set()
-    tables: dict[str, str] = {}
+    tables: dict[str, list[str]] = {}
     writers: Counter[str] = Counter()
     while queue:
         rel = queue.pop()
@@ -392,15 +396,16 @@ def _what_the_write_path_can_create() -> tuple[dict[str, str], Counter[str]]:
         names = [name for _, name in _imported_names(tree, module, is_package)]
         queue += [found for name in names if (found := _resolve(name, first_party))]
         for line, name in _declared_tables(tree, module):
-            tables[name or f"unreadable table name at {rel}:{line}"] = rel
+            tables.setdefault(name or f"unreadable table name at {rel}:{line}", []).append(rel)
         writers.update(f"{rel}::{name}" for name in _write_calls(tree))
     return tables, writers
 
 
 def _derive_everything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
-    """49 memos holding the canary, one of which states a fact whose value is the canary: indexed,
-    calibrated, searched into cards, and the fact applied. Returns the memo folder, the store file
-    and the fact memo."""
+    """49 memos holding the canary, one of which states a fact whose value is the canary: indexed
+    through the embedding cache, calibrated, its semantic graph built, its atomic rescue built
+    (`ensure_rescue_artifact` builds the compiled graph too), searched into cards, and the fact
+    applied. Returns the memo folder, the store file and the fact memo."""
     folder = tmp_path / "mem"
     folder.mkdir()
     # Every heading holds the canary, so the calibration fit's questions, built from headings,
@@ -435,6 +440,8 @@ def _derive_everything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple
         store.rebuild_semantic_graph()
         built = ensure_rescue_artifact(store, embedder)
         assert built is not None and built.manifest is not None, built
+        compiled = list(store_path.parent.glob("compiled/tenant-*/cg-*/vectors.npy"))
+        assert compiled, "the compiled graph was not built"
         retrieval = _retrieve_trusted(
             store, embedder, f"user drink {CANARY}", source=None, k=5, calibration=None, policy=None
         )
@@ -446,12 +453,7 @@ def _derive_everything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     inputs.mkdir()
     (inputs / "cards.json").write_text(json.dumps([c.to_payload() for c in cards]), encoding="utf-8")
     (inputs / "claim.json").write_text(json.dumps(CLAIM), encoding="utf-8")
-    # `forget` imports `_make_embedder` by name, so the CLI's own copies are patched as well; without
-    # it forget builds the default embedder, which needs an extra CI does not install. The copies are
-    # patched first: resolving it may be its first import, which must bind the real factory, not
-    # this patch (`test_the_cli_embedder_patch_does_not_outlive_the_test`).
-    for module in (*_CLI_COPIES, "recall.cli_commands._shared"):
-        monkeypatch.setattr(f"{module}._make_embedder", lambda *_a, **_k: ContentWordEmbedder())
+    _patch_cli_embedder(monkeypatch)
     dsn = "sqlite:///" + store_path.as_posix()
     applied = _run(["--dsn", dsn, "provenance", "apply", "--claim", str(inputs / "claim.json"),
                     "--cards", str(inputs / "cards.json"), "--request-id", "r1", "--generation", generation])
@@ -462,8 +464,18 @@ def _derive_everything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple
 _CLI_COPIES = ("recall.cli_commands.index_cmd", "recall.cli_commands.search_cmd", "recall.cli_commands.erasure")
 
 
+def _patch_cli_embedder(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `forget` imports `_make_embedder` by name, so the CLI's own copies are patched as well; without
+    # it forget builds the default embedder, which needs an extra CI does not install. The copies are
+    # patched first: resolving it may be its first import, which must bind the real factory, not
+    # this patch (`test_the_cli_embedder_patch_does_not_outlive_the_test`).
+    for module in (*_CLI_COPIES, "recall.cli_commands._shared"):
+        monkeypatch.setattr(f"{module}._make_embedder", lambda *_a, **_k: ContentWordEmbedder())
+
+
 def test_a_forgotten_memo_leaves_no_byte_of_its_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """red_proofs.toml#erasure-trace-index-merged-before-the-deletes,
+    """red_proofs.toml#erasure-trace-compiled-graph-not-built,
+    red_proofs.toml#erasure-trace-index-merged-before-the-deletes,
     red_proofs.toml#erasure-trace-index-terms-kept, red_proofs.toml#erasure-trace-rescue-matrix-kept,
     red_proofs.toml#erasure-trace-view-rows-kept"""
     folder, store_path, memo = _derive_everything(tmp_path, monkeypatch)
@@ -506,6 +518,8 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
     red_proofs.toml#erasure-trace-writer-in-a-listed-module,
     red_proofs.toml#erasure-trace-second-write-in-a-listed-function,
     red_proofs.toml#erasure-trace-writer-behind-the-mcp-ingest,
+    red_proofs.toml#erasure-trace-table-declared-twice,
+    red_proofs.toml#erasure-trace-table-declared-twice-in-one-file,
     red_proofs.toml#erasure-trace-table-name-schema-apart,
     red_proofs.toml#erasure-trace-table-name-unreadable,
     red_proofs.toml#erasure-trace-table-name-with-a-space,
@@ -516,10 +530,17 @@ def test_every_store_the_write_path_can_create_is_covered(tmp_path: Path, monkey
     rows = _table_rows(store_path.parent)
     tables, writers = _what_the_write_path_can_create()
 
-    uncovered = {name: rel for name, rel in tables.items() if not rows.get(name) and name not in _NOT_BUILT_TABLES}
+    uncovered = {name: files for name, files in tables.items() if not rows.get(name) and name not in _NOT_BUILT_TABLES}
     assert uncovered == {}, (
         "fill each table in _derive_everything, or say in _NOT_BUILT_TABLES why it is not filled, "
         "or that this test does not cover it"
+    )
+    shared = {name: sorted(files) for name, files in tables.items() if len(files) > 1}
+    assert shared == {
+        "recall_redaction_session": ["recall/fact_ledger_local.py", "recall/fact_observations.py"],
+    }, (
+        "rows are counted by name, so a table with a covered table's name passes unchecked: rename "
+        "the table, or list it here if the statements create one shared table"
     )
     unseen = {name for name in rows if not _INTERNAL_TABLE.match(name)} - set(tables)
     assert unseen == set(), (
@@ -694,7 +715,6 @@ def test_the_cli_embedder_patch_does_not_outlive_the_test(tmp_path: Path) -> Non
     store as the 64-dimension hashing store they had indexed; this test does what they do.
     red_proofs.toml#erasure-trace-patch-undone
     """
-    (tmp_path / "patched").mkdir()
     package = importlib.import_module("recall.cli_commands")
     for module in _CLI_COPIES:
         importlib.import_module(module)
@@ -706,7 +726,7 @@ def test_the_cli_embedder_patch_does_not_outlive_the_test(tmp_path: Path) -> Non
             fresh.delitem(sys.modules, module)
             fresh.delattr(package, module.rsplit(".", 1)[1])
         with pytest.MonkeyPatch.context() as patch:
-            _derive_everything(tmp_path / "patched", patch)
+            _patch_cli_embedder(patch)
         folder = tmp_path / "later"
         folder.mkdir()
         (folder / "note.md").write_text("# Note\n\nA later test's memo.\n", encoding="utf-8")

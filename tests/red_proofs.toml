@@ -5873,6 +5873,18 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "erasure-trace-compiled-graph-not-built"
+label = "a tenant without a mode of its own no longer takes the global one, so the compiled graph is off and never built"
+target = "recall/compiled_graph/config.py"
+symbol = "compiled_graph_mode"
+find = "chosen if chosen is not None else env.get(MODE_ENV, \"\")"
+replace = "chosen if chosen is not None else \"\""
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_a_forgotten_memo_leaves_no_byte_of_its_text",
+]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "erasure-trace-file-writer-unlisted"
 label = "a module of the write path starts writing a file that no list names"
 target = "recall/lite/graph.py"
@@ -5936,7 +5948,7 @@ recorded = "2026-12-27"
 id = "erasure-trace-patch-undone"
 label = "the definition site is patched before the CLI copy is first imported"
 target = "tests/test_erasure_leaves_no_trace.py"
-symbol = "_derive_everything"
+symbol = "_patch_cli_embedder"
 find = "for module in (*_CLI_COPIES, \"recall.cli_commands._shared\"):"
 replace = "for module in (\"recall.cli_commands._shared\", *_CLI_COPIES):"
 tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_does_not_outlive_the_test"]
@@ -5989,6 +6001,30 @@ tests = [
     "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
 ]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "erasure-trace-table-declared-twice"
+label = "the compile cache gains a table with the name of a covered table of another file"
+target = "recall/compiled_graph/cache.py"
+symbol = "CompileCache._create"
+find = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n"
+replace = "            conn.execute(\"CREATE INDEX IF NOT EXISTS compiled_source ON compiled (source)\")\n            conn.execute(\"CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)\")\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "erasure-trace-table-declared-twice-in-one-file"
+label = "the embedding cache gains a second statement creating a table its own file already creates"
+target = "recall/cache.py"
+symbol = "EmbeddingCache.__init__"
+find = "            \"CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, vec TEXT NOT NULL)\"\n        )\n"
+replace = "            \"CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, vec TEXT NOT NULL)\"\n        )\n        self._conn.execute(\"CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, body TEXT)\")\n"
+tests = [
+    "tests/test_erasure_leaves_no_trace.py::test_every_store_the_write_path_can_create_is_covered",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "erasure-trace-table-name-at-the-end"
