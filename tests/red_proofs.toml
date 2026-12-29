@@ -24694,6 +24694,7 @@ symbol = "_state_lock"
 find = 'if isinstance(exc, PermissionError) and sys.platform != "win32":'
 replace = 'if False:'
 tests = ["tests/test_write_time_relay.py::test_a_lock_refused_on_posix_is_an_error_at_once"]
+expect = "did-not-raise"
 recorded = "2026-12-29"
 
 [[proof]]
