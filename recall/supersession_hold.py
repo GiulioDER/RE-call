@@ -280,7 +280,8 @@ def pg_approve(
         params += (list(generation_ids),)
     rows = conn.execute(
         f"SELECT {', '.join(id_columns)}, metadata FROM {table} WHERE tenant_id = %s "
-        f"AND {source_column} = %s AND metadata ? '{SUPERSEDES_HELD_KEY}'{scope} FOR UPDATE",
+        f"AND {source_column} = %s AND metadata ? '{SUPERSEDES_HELD_KEY}'"
+        f"{scope} ORDER BY {', '.join(id_columns)} FOR UPDATE",
         params,
     ).fetchall()
     if approved_at is None:

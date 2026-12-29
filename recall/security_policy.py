@@ -599,7 +599,7 @@ def load_source_policy(env: dict[str, str] | None = None) -> SourceSecurityPolic
         redactions = raw["redactions"]
         if not isinstance(prefix, str):
             raise ValueError(f"source policy rule {index} prefix must be a string")
-        if classification not in _CLEARANCE_ORDER:
+        if not isinstance(classification, str) or classification not in _CLEARANCE_ORDER:
             raise ValueError(f"source policy rule {index} classification is invalid")
         for name, value in (("principals", principals), ("purposes", purposes), ("redactions", redactions)):
             if not isinstance(value, list) or not all(isinstance(item, str) for item in value):

@@ -8,6 +8,10 @@
 * Under a source policy, the MCP tool `recall_resolve_reference` matches a reference only among
   the memories the caller may read, and answers `dangling` for one that names a folder when no
   readable memory is at that path. It could answer with a readable memory of the same name in another
-  folder.
+  folder. It also judges each memory by its path in the indexed folder, as search does, so it no
+  longer answers `dangling` for a readable memory when the policy names relative paths.
 * The README and the `keep-memory-current` skills for Claude Code and Codex now say that a
   `supersedes:` declaration written through `recall_ingest` or `recall_index` waits for a person.
+* The dialog of `recall_decide_supersession` now asks the question first, then shows what comes from
+  the two memories under separate headings, with every line taken from a memory marked `>`. The
+  dialog of the new `recall_approve_supersession` has the same form.

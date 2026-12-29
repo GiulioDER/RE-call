@@ -51,6 +51,16 @@ def _check_access(
         raise PermissionError("access context tenant does not match the store")
 
 
+def _may_read(
+    index: ReferenceIndex, key: str, security_policy: SourceSecurityPolicy, access_context: AccessContext
+) -> bool:
+    """Whether the current rules let the caller read the memo at `key`, judged by its file.
+
+    Unlike retrieval, it does not check which policy the memo was indexed under.
+    """
+    return security_policy.decide(index.nodes[key][0], access_context).allowed
+
+
 def _readable_keys(
     index: ReferenceIndex,
     keys: list[str],
@@ -59,18 +69,13 @@ def _readable_keys(
 ) -> list[str]:
     """The keys among `keys` whose memo the caller may read; all of them when no policy is set.
 
-    A memo whose stored source the policy denies is left out (2026-11-04 hunt, SEC-001).
+    A memo the policy denies is left out (2026-11-04 hunt, SEC-001).
     Under a policy `resolve_served_reference` matches among the keys left, so search, which matches
-    among all of them, can resolve the reference differently. A memo with no source cannot be asked
-    about, so a policy never admits it.
+    among all of them, can resolve the reference differently.
     """
     if security_policy is None or access_context is None:
         return keys
-    return [
-        key
-        for key in keys
-        if (source := index.nodes[key][2]) is not None and security_policy.decide(source, access_context).allowed
-    ]
+    return [key for key in keys if _may_read(index, key, security_policy, access_context)]
 
 
 def _matched_by_path(index: ReferenceIndex, reference: str, keys: list[str]) -> bool:
@@ -159,7 +164,7 @@ def reviewable_supersessions(
     """
     _check_access(store, security_policy, access_context)
     claims = store.held_supersessions()
-    if security_policy is None or access_context is None:
+    if not claims or security_policy is None or access_context is None:
         return claims
     graph = stored_supersession_graph(store)
     if graph is None or graph.references is None:
@@ -173,7 +178,7 @@ def reviewable_supersessions(
     def may_retire(target: str, claimant: str) -> bool:
         keys = index.match(target, claimant)[1]
         return bool(keys) and (_matched_by_path(index, target, keys) or reads_every_source) and all(
-            security_policy.decide(index.nodes[key][0], access_context).allowed for key in keys
+            _may_read(index, key, security_policy, access_context) for key in keys
         )
 
     def readable(claim: HeldSupersession) -> bool:

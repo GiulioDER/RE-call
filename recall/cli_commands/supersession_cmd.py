@@ -50,7 +50,10 @@ def _source_policy(tenant: str) -> tuple[SourceSecurityPolicy | None, AccessCont
         policy = load_source_policy()
         return policy, None if policy is None else access_context_from_environment(tenant)
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"recall supersession: cannot load source policy ({type(exc).__name__})") from exc
+        raise SystemExit(
+            "recall supersession: cannot load the source policy, or RECALL_CLEARANCE or "
+            f"RECALL_EGRESS_ALLOWED is invalid ({type(exc).__name__})"
+        ) from exc
 
 
 def _line(claim: HeldSupersession) -> str:
@@ -60,12 +63,12 @@ def _line(claim: HeldSupersession) -> str:
     )
 
 
-def _selected(claims: Sequence[HeldSupersession], names: Sequence[str]) -> list[HeldSupersession]:
+def _selected(claims: Sequence[HeldSupersession], names: Sequence[str], note: str) -> list[HeldSupersession]:
     chosen: list[HeldSupersession] = []
     for name in names:
         found = claims_named(claims, name)
         if not found:
-            raise SystemExit(f"supersession: {name!r} holds no declaration that waits; nothing approved")
+            raise SystemExit(f"supersession: {name!r} holds no declaration that waits; nothing approved{note}")
         if len({claim.source for claim in found}) > 1:
             raise SystemExit(
                 f"supersession: {name!r} names several sources; nothing approved. Name one of: "
@@ -116,15 +119,19 @@ def _cmd_approve(args: argparse.Namespace) -> None:
     if args.revision is not None and len(args.sources) != 1:
         raise SystemExit("supersession: --revision requires exactly one source")
     policy, context = _source_policy(args.tenant)
+    note = "" if policy is None else (
+        "\nA source policy is configured, so only declarations this operator may decide on are considered; "
+        "`recall supersession list` names the settings."
+    )
     with _open_store(args) as store:
         claims = reviewable_supersessions(store, security_policy=policy, access_context=context)
-        chosen = tuple(claims if args.all else _selected(claims, args.sources))
+        chosen = tuple(claims if args.all else _selected(claims, args.sources, note))
         if args.revision is not None:
             chosen = tuple(claim for claim in chosen if claim.revision == args.revision)
             if not chosen:
-                raise SystemExit("supersession: that revision does not wait for this source; run list again")
+                raise SystemExit(f"supersession: that revision does not wait for this source; run list again{note}")
         if not chosen:
-            print("No supersession declarations wait for approval.")
+            print(f"No supersession declarations wait for approval.{note}")
             return
         if any(not claim.revision for claim in chosen):
             raise SystemExit("supersession: a selected declaration has no revision; reindex its source")

@@ -23,8 +23,9 @@ from recall.cli import main as cli_main
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
 from recall.lite.store import LiteStore
-from recall.memory_lifecycle import reviewable_supersessions
+from recall.memory_lifecycle import resolve_served_reference, reviewable_supersessions
 from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceRule, SourceSecurityPolicy
+from recall.supersession import stored_supersession_graph
 from recall.supersession_hold import HeldSupersession
 
 from .conftest import TEST_DSN, requires_db
@@ -97,6 +98,46 @@ def test_a_caller_decides_only_what_the_policy_lets_them_read(store: Any) -> Non
     """
     assert _listed(store, "operator", _policy()) == {"open/new.md", "secret/plan-two.md", "open/reach.md"}
     assert _listed(store, "reader", _policy()) == {"open/new.md"}
+
+
+def test_the_references_are_read_only_when_something_is_held(
+    empty_store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#supersession-review-reads-references-with-nothing-held"""
+    reads: list[object] = []
+
+    def recorded(store: Any) -> Any:
+        reads.append(store)
+        return stored_supersession_graph(store)
+
+    monkeypatch.setattr("recall.memory_inspection.stored_supersession_graph", recorded)
+    _index(empty_store, tmp_path / "mem", {"open/old.md": NOTES["open/old.md"]}, _policy())
+    assert _listed(empty_store, "reader", _policy()) == set()
+    assert reads == [], "the references were read with nothing held"
+
+    _index(empty_store, tmp_path / "mem", {"open/new.md": NOTES["open/new.md"]}, _policy())
+    assert _listed(empty_store, "reader", _policy()) == {"open/new.md"}
+    assert len(reads) == 1
+
+
+def test_a_reference_resolves_by_the_file_the_rules_name(store: Any) -> None:
+    """The notes were indexed by absolute path, which no rule names.
+
+    red_proofs.toml#reference-lookup-judges-a-memo-by-its-stored-source
+    red_proofs.toml#reference-lookup-matches-unreadable-memos
+    """
+    assert all(Path(source).is_absolute() for source in store.source_raw_hashes())
+
+    def ask(principal: str, reference: str) -> tuple[str, list[str]]:
+        found = resolve_served_reference(
+            store, reference, security_policy=_policy(), access_context=AccessContext(principal, store.tenant)
+        )
+        return found.status, [candidate.file for candidate in found.candidates]
+
+    assert ask("operator", "secret/plan") == ("resolved", ["secret/plan.md"])
+    assert ask("reader", "open/old") == ("resolved", ["open/old.md"])
+    for reference in ("secret/plan", "plan"):
+        assert ask("reader", reference) == ("dangling", []), "a memo the caller may not read was named"
 
 
 #: `open/new.md` matches its target by path, the other two by name alone.
@@ -338,6 +379,50 @@ def test_the_notice_names_every_setting_that_decides_what_the_operator_may_read(
     assert unnamed == set(), f"the notice leaves out {sorted(unnamed)}"
 
 
+@pytest.mark.parametrize(("arguments", "answer"), [
+    (("--all",), "No supersession declarations wait for approval."),
+    (("secret/plan-two.md",), "holds no declaration that waits"),
+    (("open/new.md", "--revision", "unknown"), "that revision does not wait for this source"),
+], ids=["all", "source", "revision"])
+def test_approve_says_that_a_policy_limits_what_it_considers(
+    policy_env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    arguments: tuple[str, ...], answer: str,
+) -> None:
+    """The answer is the same whether or not a declaration the operator may not read is held.
+
+    red_proofs.toml#supersession-cli-approve-omits-the-policy-notice
+    """
+    readable = ["open/old.md", "open/new.md"] if "--revision" in arguments else ["open/old.md"]
+    hidden = ["secret/plan.md", "secret/plan-two.md"]
+    monkeypatch.setenv("RECALL_PRINCIPAL", "reader")
+    database = _index_plans(tmp_path, {name: NOTES[name] for name in readable})
+
+    def approve() -> str:
+        capsys.readouterr()
+        refusal = ""
+        try:
+            _supersession(database, "approve", *arguments)
+        except SystemExit as exc:
+            refusal = str(exc)
+        return capsys.readouterr().out + refusal
+
+    nothing_hidden = approve()
+    with monkeypatch.context() as without_policy:
+        without_policy.delenv(SOURCE_POLICY_ENV)
+        unlimited = approve()
+    _index_plans(tmp_path, {name: NOTES[name] for name in hidden})
+    with LiteStore(database, dim=DIM) as opened:
+        assert "secret/plan-two.md" in {claim.file for claim in opened.held_supersessions()}
+
+    assert approve() == nothing_hidden, "the answer tells of a declaration the operator may not read"
+    assert answer in nothing_hidden and answer in unlimited
+    assert "A source policy is configured" not in unlimited
+    assert (
+        "A source policy is configured, so only declarations this operator may decide on are considered; "
+        "`recall supersession list` names the settings."
+    ) in nothing_hidden
+
+
 @pytest.mark.parametrize("command", ["list", "approve"])
 @pytest.mark.parametrize("broken", ["policy-file", "RECALL_CLEARANCE", "RECALL_EGRESS_ALLOWED"])
 def test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read(
@@ -345,6 +430,7 @@ def test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read(
     broken: str, command: str,
 ) -> None:
     """red_proofs.toml#supersession-cli-ignores-an-invalid-access-setting
+    red_proofs.toml#supersession-cli-refusal-omits-the-access-settings
     red_proofs.toml#supersession-cli-runs-without-the-policy"""
     database = _index_plans(tmp_path, NOTES)
     with LiteStore(database, dim=DIM) as opened:
@@ -371,6 +457,8 @@ def test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read(
             "", {}, before
         ), "the command listed or approved a declaration without its policy"
     assert isinstance(refusal, str) and refusal
+    if broken != "policy-file":
+        assert broken in refusal, "the refusal does not name the setting to correct"
 
 
 def _ask(env: dict[str, str], source: str) -> tuple[dict[str, Any], list[str]]:
@@ -403,6 +491,37 @@ def test_the_dialog_opens_under_a_policy(served: dict[str, str]) -> None:
 
     assert out.get("decision") == "approved", out
     assert len(asked) == 1 and "The billing port is 5402." in asked[0]
+
+
+@pytest.mark.parametrize(("dialogs", "decision"), [(False, "not_asked"), (True, "not_approved")])
+def test_the_handoff_names_the_settings_the_command_judges_its_caller_by(
+    served: dict[str, str], monkeypatch: pytest.MonkeyPatch, dialogs: bool, decision: str,
+) -> None:
+    """red_proofs.toml#supersession-handoff-omits-the-policy-settings
+    red_proofs.toml#supersession-handoff-names-the-server-caller
+    red_proofs.toml#supersession-handoff-notes-a-policy-nobody-set"""
+    from recall.security_policy import access_context_from_environment
+
+    async def index(call: Any) -> None:
+        await call("recall_index", path=served["RECALL_INDEX_ROOT"])
+
+    def handed_off(env: dict[str, str]) -> dict[str, Any]:
+        no = SimpleNamespace(action="decline", data=None)
+        return _approve_through_dialog(env, "open/new.md", no, dialogs=dialogs, before=index)[0]
+
+    environment = _RecordedEnvironment()
+    access_context_from_environment("default", environment)
+    under_policy = handed_off(served)
+    monkeypatch.delenv(SOURCE_POLICY_ENV)
+    without_policy = handed_off({name: value for name, value in served.items() if name != SOURCE_POLICY_ENV})
+
+    assert (under_policy["decision"], without_policy["decision"]) == (decision, decision)
+    note = under_policy.get("operator_note", "")
+    unnamed = {name for name in (SOURCE_POLICY_ENV, *environment.asked) if name not in note}
+    assert unnamed == set(), f"the handoff leaves out {sorted(unnamed)}"
+    assert "for this command only" in note, "the handoff does not limit the egress setting to the command"
+    assert "local" not in note, "the handoff names the principal the server judged"
+    assert "operator_note" not in without_policy
 
 
 def test_the_dialog_never_opens_on_a_claim_about_a_note_the_caller_may_not_read(

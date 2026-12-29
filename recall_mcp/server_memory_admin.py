@@ -428,6 +428,14 @@ class SupersessionApproval(BaseModel):
 #: How much of the claiming memory the dialog quotes.
 _APPROVAL_EXCERPT = 400
 
+#: Fixed text, so the answer never carries the principal this server judged.
+_POLICY_OPERATOR_NOTE = (
+    "A source policy applies. The command judges its own caller: set the server's "
+    "RECALL_SOURCE_POLICY_FILE and a RECALL_PRINCIPAL the policy admits (default `cli`), with "
+    "RECALL_CLEARANCE and RECALL_EGRESS_ALLOWED if its rules need them. Set RECALL_EGRESS_ALLOWED "
+    "for this command only: it also lets other commands send text the policy covers to hosted models."
+)
+
 
 def _approval_question(
     store: PgVectorStore, claim: HeldSupersession,
@@ -509,6 +517,8 @@ def _register_recall_approve_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -
         if not isinstance(store, GenerationStore) and (table := getattr(store, "table", None)) is not None:
             operator_context["table"] = table
         handoff = {"person_runs": "recall supersession list", "operator_context": operator_context}
+        if policy is not None:
+            handoff["operator_note"] = _POLICY_OPERATOR_NOTE
         if _runtime_settings_for(state).transport != "stdio" or not shows_form(ctx):
             return json.dumps({"decision": "not_asked", **asked, **handoff})
         if len(claims) != 1:

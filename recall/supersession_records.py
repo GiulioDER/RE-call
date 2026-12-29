@@ -173,12 +173,17 @@ def pg_append_records(
     """
     from psycopg.types.json import Jsonb  # here, so a lite store never loads psycopg for this
 
-    for record in records:
-        conn.execute(
+    if not records:
+        return
+    with conn.cursor() as cursor:
+        cursor.executemany(
             "INSERT INTO recall_audit_events "
             "(tenant_id, event_id, event_type, actor, generation_id, source_uri, payload, created_at) "
             "VALUES (%s, %s, %s, %s, NULL, %s, %s, clock_timestamp())",
-            (tenant, f"evt_{uuid4().hex}", record.kind, actor, record.source, Jsonb(record.payload(scope))),
+            [
+                (tenant, f"evt_{uuid4().hex}", record.kind, actor, record.source, Jsonb(record.payload(scope)))
+                for record in records
+            ],
         )
 
 

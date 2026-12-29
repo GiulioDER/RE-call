@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -47,7 +49,9 @@ from recall.index_lock import (
     single_writer,
 )
 from recall.store import PgVectorStore
+from recall.supersession_carry import carry_supersession_state
 from recall.supersession_hold import HeldSupersession
+from recall.types import Chunk
 
 from tests.conftest import TEST_DSN, requires_db
 
@@ -107,6 +111,58 @@ def test_legacy_approval_cannot_persist_while_indexing_holds_the_lock(store, mon
 
     store.approve_supersession(claim, approved_by="reviewer")
     persist.assert_called_once()
+
+
+@requires_db
+def test_an_approval_and_a_route_change_without_the_writer_lock_do_not_deadlock(store, monkeypatch):
+    """Both lock a note's chunks, here stored out of id order.
+
+    red_proofs.toml#supersession-approval-locks-chunks-in-storage-order
+    """
+    monkeypatch.setenv(ENV_ALLOW_CONCURRENT, "1")
+    source = "file:///notes/new.md"
+    held = {"file": "new.md", "supersedes_held": "old", "content_hash": "r1"}
+    chunks = [Chunk(id=f"new#{key}", source=source, text=key, metadata=dict(held)) for key in "zma"]
+    store.upsert(chunks, HashingEmbedder(dim=DIM).embed([chunk.text for chunk in chunks]))
+    claim, = store.held_supersessions()
+
+    def carry(incoming: str) -> None:
+        with psycopg.connect(TEST_DSN) as conn:
+            carry_supersession_state(conn, store._tenant, store._table, incoming)
+
+    with PgVectorStore(TEST_DSN, dim=DIM, table=store._table + "_in") as incoming:
+        incoming.ensure_schema()
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                with psycopg.connect(TEST_DSN) as blocker:
+                    assert blocker.execute(
+                        f"SELECT id FROM {store._table} WHERE id = 'new#m' FOR UPDATE"
+                    ).fetchall()
+                    running = [
+                        pool.submit(store.approve_supersession, claim, approved_by="reviewer"),
+                        pool.submit(carry, incoming._table),
+                    ]
+                    _wait_for_lock_waiters(store._table, len(running))
+                assert [command.exception(timeout=30) for command in running] == [None, None]
+        finally:
+            incoming.drop_table()
+    assert store.held_supersessions() == []
+
+
+def _wait_for_lock_waiters(table: str, count: int) -> None:
+    """Return once `count` statements on `table` wait for a lock."""
+    deadline = time.monotonic() + 30
+    with psycopg.connect(TEST_DSN, autocommit=True) as observer:
+        while time.monotonic() < deadline:
+            waiting = observer.execute(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND wait_event_type = 'Lock' AND position(%s IN query) > 0",
+                (table,),
+            ).fetchone()
+            if waiting == (count,):
+                return
+            time.sleep(0.02)
+    pytest.fail(f"{count} statements never waited for a lock on {table}")
 
 
 @requires_db

@@ -18834,6 +18834,16 @@ db = true
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-classification-type-checked-first"
+label = "a classification that is a list escapes the policy loader as a TypeError"
+target = "recall/security_policy.py"
+symbol = "load_source_policy"
+find = "if not isinstance(classification, str) or classification not in _CLEARANCE_ORDER:"
+replace = "if classification not in _CLEARANCE_ORDER:"
+tests = ["tests/test_security_policy.py::test_a_classification_that_is_a_list_is_refused_as_any_invalid_one"]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "policy-content-digest-follows-the-rules"
 label = "the content digest ignores the redaction rules version"
 target = "recall/security_policy.py"
@@ -23260,6 +23270,19 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "reference-lookup-judges-a-memo-by-its-stored-source"
+label = "whether a memo is readable is asked about its stored source, which rules for root relative files never match"
+target = "recall/memory_inspection.py"
+symbol = "_may_read"
+find = "decide(index.nodes[key][0], access_context)"
+replace = "decide(index.nodes[key][2] or \"\", access_context)"
+tests = [
+    "tests/test_supersession_policy.py::test_a_reference_resolves_by_the_file_the_rules_name[lite]",
+    "tests/test_supersession_policy.py::test_a_reference_resolves_by_the_file_the_rules_name[postgres]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "reference-lookup-matches-unreadable-memos"
 label = "under a policy the lookup matches among unreadable memos too"
 target = "recall/memory_inspection.py"
@@ -23273,6 +23296,8 @@ tests = [
     "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[moved-memo]",
     "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[upload]",
     "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[missing-path]",
+    "tests/test_supersession_policy.py::test_a_reference_resolves_by_the_file_the_rules_name[lite]",
+    "tests/test_supersession_policy.py::test_a_reference_resolves_by_the_file_the_rules_name[postgres]",
 ]
 recorded = "2026-12-27"
 
@@ -29407,6 +29432,17 @@ db = true
 recorded = "2026-12-24"
 
 [[proof]]
+id = "supersession-approval-locks-chunks-in-storage-order"
+label = "an approval locks a note's chunks in another order than a route change does"
+target = "recall/supersession_hold.py"
+symbol = "pg_approve"
+find = "{scope} ORDER BY {', '.join(id_columns)} FOR UPDATE\","
+replace = "{scope} FOR UPDATE\","
+tests = ["tests/test_index_lock.py::test_an_approval_and_a_route_change_without_the_writer_lock_do_not_deadlock"]
+db = true
+recorded = "2026-12-29"
+
+[[proof]]
 id = "supersession-approval-operator-context-omitted"
 label = "the CLI handoff omits the tenant and legacy table"
 target = "recall_mcp/server_memory_admin.py"
@@ -29629,6 +29665,24 @@ tests = ["tests/test_supersession_route_change.py::test_leaving_a_generation_tha
 recorded = "2026-12-26"
 
 [[proof]]
+id = "supersession-carry-updates-one-note-at-a-time"
+label = "a route change sends one call per changed note while it holds the tenant's locks"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = '''
+            cursor.executemany(
+                f"UPDATE {incoming} SET metadata = %s WHERE tenant_id = %s AND id = %s", changed,
+            )
+'''
+replace = '''
+            for row in changed:
+                cursor.execute(f"UPDATE {incoming} SET metadata = %s WHERE tenant_id = %s AND id = %s", row)
+'''
+tests = ["tests/test_supersession_carry_batch.py::test_a_route_change_sends_one_batch_however_many_notes_changed"]
+db = true
+recorded = "2026-12-29"
+
+[[proof]]
 id = "supersession-cli-accepts-a-revision-prefix"
 label = "the CLI accepts a truncated revision for approval"
 target = "recall/cli_commands/supersession_cmd.py"
@@ -29637,6 +29691,20 @@ find = "claim.revision == args.revision"
 replace = "bool(claim.revision and claim.revision.startswith(args.revision))"
 tests = ["tests/test_supersession_hold.py::test_cli_refuses_a_truncated_revision"]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-cli-approve-omits-the-policy-notice"
+label = "approve says that nothing waits without saying that a source policy limits what it considers"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_approve"
+find = "note = \"\" if policy is None else ("
+replace = "note = \"\" and ("
+tests = [
+    "tests/test_supersession_policy.py::test_approve_says_that_a_policy_limits_what_it_considers[all]",
+    "tests/test_supersession_policy.py::test_approve_says_that_a_policy_limits_what_it_considers[source]",
+    "tests/test_supersession_policy.py::test_approve_says_that_a_policy_limits_what_it_considers[revision]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "supersession-cli-approves-past-the-policy"
@@ -29721,11 +29789,26 @@ tests = ["tests/test_supersession_policy.py::test_the_notice_names_every_setting
 recorded = "2026-12-28"
 
 [[proof]]
+id = "supersession-cli-refusal-omits-the-access-settings"
+label = "the refusal over an invalid access setting names only the source policy"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_source_policy"
+find = "cannot load the source policy, or RECALL_CLEARANCE or \"\n            f\"RECALL_EGRESS_ALLOWED is invalid ("
+replace = "cannot load source policy \"\n            f\"("
+tests = [
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-approve]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-approve]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "supersession-cli-runs-without-the-policy"
 label = "when the policy or the operator's access settings cannot be loaded, the command goes on with no policy"
 target = "recall/cli_commands/supersession_cmd.py"
 symbol = "_source_policy"
-find = "raise SystemExit(f\"recall supersession: cannot load source policy ({type(exc).__name__})\") from exc"
+find = "raise SystemExit(\n            \"recall supersession: cannot load the source policy, or RECALL_CLEARANCE or \"\n            f\"RECALL_EGRESS_ALLOWED is invalid ({type(exc).__name__})\"\n        ) from exc"
 replace = "return None, None"
 tests = [
     "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[policy-file-list]",
@@ -29897,6 +29980,45 @@ find = "reversed(text.split(\"\\n\")[1:span])"
 replace = "reversed(text.splitlines()[1:span])"
 tests = ["tests/test_supersession_proposals.py::test_stated_proposal_counts_unicode_separators_as_part_of_a_frontmatter_line"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-handoff-names-the-server-caller"
+label = "the operator note names the principal the MCP server judged"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "            handoff[\"operator_note\"] = _POLICY_OPERATOR_NOTE\n"
+replace = "            handoff[\"operator_note\"] = f\"{_POLICY_OPERATOR_NOTE} {access.principal}\"\n"
+tests = [
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[False-not_asked]",
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[True-not_approved]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-handoff-notes-a-policy-nobody-set"
+label = "the approval handoff speaks of a source policy when none is configured"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "        if policy is not None:\n            handoff[\"operator_note\"]"
+replace = "        if True:\n            handoff[\"operator_note\"]"
+tests = [
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[False-not_asked]",
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[True-not_approved]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-handoff-omits-the-policy-settings"
+label = "under a source policy the approval handoff does not say that the command judges its own caller"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "        if policy is not None:\n            handoff[\"operator_note\"] = _POLICY_OPERATOR_NOTE\n"
+replace = ""
+tests = [
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[False-not_asked]",
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[True-not_approved]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "supersession-hold-advice-prescribes-approval"
@@ -30486,6 +30608,34 @@ tests = ["tests/test_supersession_proposals.py::test_proposal_decision_leaves_li
 recorded = "2026-12-04"
 
 [[proof]]
+id = "supersession-record-stamped-when-its-transaction-began"
+label = "a removal record is dated by the start of its transaction, not by its write"
+target = "recall/supersession_records.py"
+symbol = "pg_append_records"
+find = "%s, %s, clock_timestamp())"
+replace = "%s, %s, now())"
+tests = ["tests/test_supersession_records.py::test_w4_a_withdrawal_that_began_before_a_forget_but_wrote_after_it_decides[postgres]"]
+db = true
+recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-records-inserted-one-at-a-time"
+label = "removal records are sent one call each while the tenant's locks are held"
+target = "recall/supersession_records.py"
+symbol = "pg_append_records"
+find = '''
+    with conn.cursor() as cursor:
+        cursor.executemany(
+'''
+replace = '''
+    with conn.cursor() as cursor:
+        (lambda query, rows: [cursor.execute(query, row) for row in rows])(
+'''
+tests = ["tests/test_supersession_records.py::test_w5_many_records_are_sent_in_one_batch_and_keep_the_order_they_were_written_in[postgres]"]
+db = true
+recorded = "2026-12-29"
+
+[[proof]]
 id = "supersession-records-payload-preserves-an-offset"
 label = "a removed claim's approval time is serialized with the connection offset"
 target = "recall/supersession_model.py"
@@ -30678,11 +30828,24 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "supersession-review-reads-references-with-nothing-held"
+label = "the review reads every reference of the tenant when no declaration is held"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "if not claims or security_policy is None"
+replace = "if security_policy is None"
+tests = [
+    "tests/test_supersession_policy.py::test_the_references_are_read_only_when_something_is_held[lite]",
+    "tests/test_supersession_policy.py::test_the_references_are_read_only_when_something_is_held[postgres]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "supersession-review-retires-an-unreadable-memo"
 label = "the review offers a declaration that would retire a memo the caller may not read"
 target = "recall/memory_inspection.py"
 symbol = "reviewable_supersessions"
-find = "security_policy.decide(index.nodes[key][0], access_context).allowed for key"
+find = "_may_read(index, key, security_policy, access_context) for key"
 replace = "True for key"
 tests = [
     "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[lite]",

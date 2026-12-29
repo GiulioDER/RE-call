@@ -188,7 +188,7 @@ def _carry_declarations(
         declared[source].update(
             reference_path_key(target) for target in (*chunk_supersedes_targets(metadata), *held_targets(metadata))
         )
-    changed = False
+    changed: list[tuple[Jsonb, str, str]] = []
     for chunk_id, source, metadata in rows:
         if source not in standing and SUPERSEDES_CARRIED_KEY not in metadata:
             continue
@@ -197,12 +197,13 @@ def _carry_declarations(
         hold_unapproved(metadata, merged, hold_new=False)
         carry_undeclared(metadata, merged, declared[source])
         if metadata != before:
-            conn.execute(
-                f"UPDATE {incoming} SET metadata = %s WHERE tenant_id = %s AND id = %s",
-                (Jsonb(metadata), tenant, chunk_id),
+            changed.append((Jsonb(metadata), tenant, chunk_id))
+    if changed:
+        with conn.cursor() as cursor:
+            cursor.executemany(
+                f"UPDATE {incoming} SET metadata = %s WHERE tenant_id = %s AND id = %s", changed,
             )
-            changed = True
-    return changed
+    return bool(changed)
 
 
 def _carry_records(

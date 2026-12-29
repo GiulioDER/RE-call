@@ -470,6 +470,9 @@ that starts during the swap waits for it in the same way. ⚠️ An index run st
 `RECALL_INDEX_ALLOW_CONCURRENT` takes no lock, so the cutover cannot see it: do not cut over while one
 is writing to either table. The cutover itself ignores that variable.
 
+While the standing is carried, writes and erasures for this tenant wait, and one that waits past its
+timeout fails and must be sent again.
+
 ```console
 recall-enterprise cutover acme
 recall-enterprise status --tenant acme      # confirm the swap
@@ -556,10 +559,16 @@ table cannot be reached even if a route still names it. This works only before s
 `recall-enterprise` picks its credential by subcommand, so the operator no longer has to.
 `migrate` and `create-generation` perform DDL and read `RECALL_MIGRATION_DSN`; `readiness`,
 `status`, `parity` and `replay` take `RECALL_SERVING_DSN`; `mark-ready`, `set-route`,
-`cutover` and `retire` are DML against the control-plane tables and take the migration credential.
+`cutover` and `retire` take the migration credential.
 ⚠️ Of that middle group only `readiness`, `status` and `parity` are read-only. **`replay` writes**,
 into both generations; it takes the serving credential because that is the credential the drain
 needs, not because it is a read.
+`mark-ready` and `retire` are DML against the control-plane tables. `set-route` and `cutover` write
+the route there and, when the active generation changes, also carry the tenant's supersession standing:
+they read and lock the chunk rows concerned in both generation tables, update those in the promoted
+one, and write `recall_audit_events`, `recall_supersession_revisions` and
+`recall_pruned_supersession_holds` as needed. Apply migration 0048 with `recall schema apply` first:
+it creates the last of these, and the carry reads it every time.
 All of them fall back to `RECALL_DSN`, so a single-variable deployment keeps working.
 
 The split matters most for `readiness`, which reports whether row level security constrains "the

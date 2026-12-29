@@ -72,7 +72,7 @@ class _Decision:
 
 class _Policy:
     def decide(self, source: str, context: object) -> _Decision:
-        return _Decision(allowed="/b/" not in source)
+        return _Decision(allowed=not source.startswith("b/"))
 
 
 @dataclass
