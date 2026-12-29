@@ -27666,6 +27666,42 @@ tests = [
 recorded = "2026-12-17"
 
 [[proof]]
+id = "remember-scope-exception-published"
+label = "a scope that opens with an exception is published under a request id"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "validity_error or claim_error or form_error,"
+replace = "validity_error or claim_error,"
+tests = [
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[exception-first]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "remember-scope-exception-retry-refused"
+label = "a retry of a memo saved with an exception scope loses its receipt"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "(form_error is not None and request_id is None)"
+replace = "form_error is not None"
+tests = [
+    "tests/test_assistant_surface.py::test_a_memo_saved_with_an_exception_scope_still_returns_its_receipt",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "remember-scope-exception-written"
+label = "a scope that opens with an exception is written without a request id"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "_scope_refusal(rule_scope_form_problem(scope))"
+replace = "None"
+tests = [
+    "tests/test_assistant_surface.py::test_a_scope_opening_with_an_exception_is_refused_without_a_request_id",
+]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "remember-scope-not-passed-to-write"
 label = "remember takes a scope and write never sees it"
 target = "recall_mcp/assistant.py"
@@ -29991,6 +30027,126 @@ tests = [
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[next-line-at-the-end-crlf]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-exception-bare-except-refused"
+label = "a scope that opens with except and a plain noun is taken for an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "except\\s+(?:when|where|if|for|in|on|at|during|that|while|under|with|from|by)\\b"
+replace = "except\\b"
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[about-except-clauses]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[bare-noun]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-middle-words-unread"
+label = "a scope that opens with except where, if, for, in, on, at, during or that is not seen as an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "where|if|for|in|on|at|during|that|"
+replace = ""
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-at]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-during]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-for]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-if]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-in]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-on]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-that]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-where]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-near-words-unread"
+label = "a scope that opens with except while, under, with, from or by is not seen as an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "|while|under|with|from|by)"
+replace = ")"
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-by]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-from]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-under]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-while]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-with]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-noun-form-unread"
+label = "a scope that opens with exception for or exception when is not seen as an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "exception\\s+(?:for|when)\\b|"
+replace = ""
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[exception-for]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[exception-when]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-opening-unread"
+label = "a scope that opens with unless is not seen as an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "\\b|unless\\b|"
+replace = "\\b|"
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[unless]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-ordinary-scope-refused"
+label = "an ordinary scope is taken for an exception"
+target = "recall/rule_scope.py"
+symbol = "rule_scope_form_problem"
+find = " if _EXCEPTION_OPENING.match(text) else None"
+replace = ""
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[about-except-clauses]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[about-exceptions]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[bare-noun]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[holds-first]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[place-only]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[plural-in]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[plural-when]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-warning-missing"
+label = "a hand-written exception scope is served without a warning"
+target = "recall/rule_scope.py"
+symbol = "admit_rule_scope"
+find = "        if form_problem is not None:\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-when]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[exception-to]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[exceptions-colon]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[unless]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-word-alone-refused"
+label = "a scope about exception handling is taken for an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "exceptions?(?:\\s+to\\b|\\s*:)"
+replace = "exceptions?\\b"
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[about-exceptions]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[plural-in]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[plural-when]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "rule-scope-first-chunk-only-in-generation"

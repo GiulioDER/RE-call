@@ -110,7 +110,9 @@ def test_the_skill_asks_for_one_honest_report_after_a_task() -> None:
 
 MEMO_SCOPE_GUIDANCE = (
     "If the memo's main rule or finding holds only in some place, add `scope:` to the front matter: "
-    "where it applies, and the nearest place someone might wrongly apply it. Keep it on one line of at "
+    "where it applies, and the nearest place someone might wrongly apply it. Say where it applies "
+    'before any exception: "Applies in every case except when X", never "Except when X". '
+    "Keep it on one line of at "
     "most 500 characters, and do not start it with a quote. Leave it out when you know of no limit. Do "
     "not repeat the topic, and do not use it for limits of a side detail or for status."
 )
@@ -123,6 +125,8 @@ def test_every_memo_writing_skill_says_when_to_add_a_scope() -> None:
     plugins) hold the same paragraph, so an agent in either client learns when `scope:` belongs.
     Failure mode: a copy that lacks it, or states a different rule, leaves that client writing
     scopes for status or side details, or never writing one.
+    Red proof, 2026-12-29: with "Say where it applies before any" reworded in the Codex `re-call`
+    copy, this failed with "lacks the scope guidance"; a ledger row cannot target a Markdown file.
     """
 
     for plugin in ("plugin", "codex-plugin"):
