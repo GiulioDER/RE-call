@@ -29628,18 +29628,18 @@ db = true
 
 [[proof]]
 id = "route-change-obeys-the-concurrent-index-escape"
-label = "the escape for index runs also lets a route change skip the locks"
+label = "the escape for index runs also lets a route change go on without the locks"
 target = "recall/control_plane.py"
 symbol = "ControlPlane._index_locks"
-find = "single_writer(corpus, purpose=\"route change\", env={})"
-replace = "single_writer(corpus, purpose=\"route change\")"
+find = "single_writer(corpus, purpose=\"route change\", env={}))\n                except ConcurrentIndex as busy:\n                    raise ConcurrentIndex(\n                        f\"the route of tenant {tenant!r} did not change: another process holds the \"\n                        f\"index lock of {table}: {busy.holder}. Try again when it finishes.\",\n                        holder=busy.holder,\n                    ) from None\n                if not taken:"
+replace = "single_writer(corpus, purpose=\"route change\"))\n                except ConcurrentIndex as busy:\n                    raise ConcurrentIndex(\n                        f\"the route of tenant {tenant!r} did not change: another process holds the \"\n                        f\"index lock of {table}: {busy.holder}. Try again when it finishes.\",\n                        holder=busy.holder,\n                    ) from None\n                if False:"
 tests = [
     "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-cutover]",
     "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-set-route]",
     "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[shadow-cutover]",
     "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[shadow-set-route]",
 ]
-recorded = "2026-12-27"
+recorded = "2026-12-29"
 db = true
 expect = "did-not-raise"
 
