@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import sys
+import traceback
 from types import SimpleNamespace
 
 import pytest
 
 from recall.answer_provider import OpenRouterAnswerProvider, resolve_answer_provider
+from recall.compiled_graph.provider import ProviderConfig
 from recall.proof_provider import resolve_proof_provider
 from recall.reasoning_expansion import resolve_expansion_provider
 from recall.setup import LOCAL_API_KEY
+from recall.truth_extraction._openai_engine import _client_from_env
 
 
 def _resolve_answer(url: str, key: str, provider: str = "openai") -> object:
@@ -69,6 +72,29 @@ def test_an_expansion_key_is_not_sent_over_plain_http(monkeypatch: pytest.Monkey
                 "RECALL_REASONING_EXPANSION_BASE_URL": "http://gateway.example/v1",
             }
         )
+
+
+@pytest.mark.parametrize("prefix", ["RECALL_EXTRACTION", "RECALL_ARBITER", "RECALL_COMPILED_GRAPH"])
+def test_a_base_url_that_does_not_parse_is_refused_without_its_password(
+    monkeypatch: pytest.MonkeyPatch, prefix: str
+) -> None:
+    """Red proof: `red_proofs.toml#key-transport-unparsable-url-is-not-quoted`,
+    `red_proofs.toml#key-transport-unparsable-url-is-not-chained`."""
+    sdk = SimpleNamespace(OpenAI=lambda **kwargs: object(), DefaultHttpxClient=dict)
+    monkeypatch.setitem(sys.modules, "openai", sdk)
+    password = "not-a-real-password"
+    env = {
+        f"{prefix}_API_KEY": "a-key",
+        f"{prefix}_MODEL": "a-model",
+        f"{prefix}_BASE_URL": f"https://user:{password}\uff20x@gateway.example/v1",
+    }
+    with pytest.raises(ValueError) as caught:
+        if prefix == "RECALL_COMPILED_GRAPH":
+            ProviderConfig.from_env(env)
+        else:
+            _client_from_env(env, prefix=prefix)
+    assert str(caught.value) == f"{prefix}_BASE_URL must be an absolute http(s) URL"
+    assert password not in "".join(traceback.format_exception(caught.value))
 
 
 @pytest.mark.parametrize(

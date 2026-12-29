@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -132,7 +133,7 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
     embedder = HashingEmbedder(dim=64)
     profile = resolve_retrieval_profile({})
 
-    def retrieve(store: object, _embedder: object, query: str, *_args: object) -> _Retrieval:
+    def retrieve(store: object, _embedder: object, query: str, *_args: object, **_options: object) -> _Retrieval:
         tenant = str(store).split(":", 1)[1]
         trusted = _result(tenant, f"{tenant}-chunk")
         if tenant == "memory":
@@ -246,7 +247,7 @@ def test_shadow_preserves_the_primary_out_of_scope_decision() -> None:
     query = "When did I take this photo?"
     scoped = out_of_scope_result(query, MULTIMODAL_TENANT)
 
-    def retrieve(store: object, _embedder: object, _query: str, *_args: object) -> _Retrieval:
+    def retrieve(store: object, _embedder: object, _query: str, *_args: object, **_options: object) -> _Retrieval:
         tenant = str(store).split(":", 1)[1]
         return _Retrieval(
             result=scoped if tenant == MULTIMODAL_TENANT else _result(tenant, "code-chunk"),
@@ -280,13 +281,28 @@ def test_shadow_preserves_the_primary_out_of_scope_decision() -> None:
     assert diagnostics["fanout_count"] == 2
 
 
-@pytest.mark.parametrize("requested", [True, False])
-def test_adapter_asks_only_the_served_leg_for_native_jira_items(requested: bool) -> None:
+@pytest.mark.parametrize(
+    ("mode", "requested", "asked"),
+    [
+        ("active", {"native_jira": True}, {"native_jira": True}),
+        ("shadow", {"native_jira": True, "upcoming": True}, {"native_jira": True, "upcoming": True}),
+        ("active", {"native_jira": True, "upcoming": True}, {"native_jira": True}),
+        ("active", {}, {}),
+    ],
+    ids=["True", "upcoming-shadow", "upcoming-active", "False"],
+)
+def test_adapter_asks_only_the_served_leg_for_native_jira_items(
+    mode: Literal["active", "shadow"], requested: dict[str, bool], asked: dict[str, bool],
+) -> None:
     """STAKES-003: a federated search asks the primary leg, whose native items it serves, exactly
     when its caller did, and never a secondary leg, whose native items the merge discards.
 
     Red proof, 2026-11-28: with the adapter dropping the keyword (`native = {}`), the
     requested case failed at the final assertion, `assert ([{}, {}] and False)`.
+    The check of upcoming memories is asked for the same way in shadow mode, and of no leg in
+    active mode, whose merge serves no upcoming memory:
+    red_proofs.toml#search-upcoming-federation-drops-the-check,
+    red_proofs.toml#search-upcoming-federation-checks-in-active-mode
     """
     registry = _Registry()
     profile = resolve_retrieval_profile({})
@@ -302,7 +318,7 @@ def test_adapter_asks_only_the_served_leg_for_native_jira_items(requested: bool)
 
     execution = prepare_federated_execution(
         _plan(),
-        config=FederationConfig(mode="active", max_legs=2, result_k=2, primary_prefix=1, rescue_slots=1),
+        config=FederationConfig(mode=mode, max_legs=2, result_k=2, primary_prefix=1, rescue_slots=1),
         registry=registry,  # type: ignore[arg-type]  # a two-method double, not a StoreRegistry
         current_store="store:memory",
         current_embedder=HashingEmbedder(dim=64),
@@ -312,13 +328,51 @@ def test_adapter_asks_only_the_served_leg_for_native_jira_items(requested: bool)
     assert execution.retrieve_trusted is not None
     execution.retrieve_trusted(
         execution.store, execution.embedder, "q", None, 5, None, None, None, None, {},
-        **({"native_jira": True} if requested else {}),
+        **requested,
     )
     assert {tenant for tenant, _ in seen} == {"memory", "code"}
     assert all(
-        call == ({"native_jira": True} if requested and tenant == "memory" else {})
+        call == (asked if tenant == "memory" else {})
         for tenant, call in seen
     )
+
+
+def test_active_federation_answers_when_the_upcoming_check_would_overrun_the_leg(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#search-upcoming-federation-checks-in-active-mode"""
+    embedder = HashingEmbedder(dim=64)
+    late: set[int] = set()
+
+    def retrieve(store: object, *_args: object, upcoming: bool = False) -> _Retrieval:
+        tenant = str(store).split(":", 1)[1]
+        if upcoming:
+            late.add(0)
+        return _Retrieval(
+            result=_result(tenant, f"{tenant}-chunk"), timed=TimedEmbedder(embedder),
+            profile=resolve_retrieval_profile({}), request_started=0.0, admission_wait_ms=0.0, effective_k=5,
+        )
+
+    def execute_legs(
+        legs: tuple[FederationLeg, ...], query: str, *_args: object
+    ) -> tuple[dict[int, tuple[TrustedResult, float]], set[int]]:
+        done = {index: (leg.retrieve(query, 1), 0.0) for index, leg in enumerate(legs)}
+        return {index: outcome for index, outcome in done.items() if index not in late}, late
+
+    monkeypatch.setattr(federation, "_execute_legs", execute_legs)
+    env = {"RECALL_UPCOMING_EVIDENCE": "on"}
+    execution = prepare_federated_execution(
+        _plan(), config=FederationConfig(mode="active", max_legs=2),
+        registry=cast(StoreRegistry, _Registry()), current_store="store:memory",
+        current_embedder=embedder, env=env, retrieve_trusted_fn=retrieve,
+    )
+    assert execution.retrieve_trusted is not None
+    served: list[str] = []
+    with contextlib.suppress(RuntimeError):
+        served = [hit.chunk_id for hit in search_memory(
+            execution.store, execution.embedder, "q", k=5, env=env, retrieve=execution.retrieve_trusted,
+        ).hits]
+    assert served == ["memory-chunk", "code-chunk"], "the check cost the whole answer"
 
 
 def test_adapter_keeps_tenant_generation_and_profile_bound_per_leg() -> None:
@@ -488,7 +542,7 @@ def test_federation_preserves_the_delivered_result_window(mode: Literal["active"
         extra_primary = _result("memory", "memory-next").hits[0]
         control = replace(control, hits=[*control.hits, extra_primary])
 
-    def retrieve(store: object, _embedder: object, _query: str, *_args: object) -> _Retrieval:
+    def retrieve(store: object, _embedder: object, _query: str, *_args: object, **_options: object) -> _Retrieval:
         return _Retrieval(
             result=control if store == "store:memory" else _result("code", "code-chunk"),
             timed=TimedEmbedder(embedder),

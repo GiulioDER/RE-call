@@ -8,9 +8,9 @@ tenant's rows rather than none.
 
 Supersession is resolved with the same SQL fragment and the same pure resolver the trust layer
 uses (`recall.supersession`), so a file drawn as superseded here is one search marks superseded.
-The graph has the JSON shape `recall.dashboard.graph.build_graph` returns, so the same page draws
-it, plus three fields that say where it came from (`origin`, `tenant`, `generation`) and one more
-edge kind:
+The graph has the JSON shape `recall.dashboard.graph.build_graph` returns, without `unreadable`
+(only a memo file can be that), so the same page draws it, plus three fields that say where it
+came from (`origin`, `tenant`, `generation`) and one more edge kind:
 
 - `supersedes`: the newer file to the one it replaces, as for memo files;
 - `link`: an authored `references` or `depends_on` relation, or a Python import

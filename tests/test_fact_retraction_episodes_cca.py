@@ -7,7 +7,7 @@ statement is of, and which facts a withdrawal counts.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -462,6 +462,113 @@ def test_withdrawing_a_repeat_and_a_later_statement_counts_the_fact_it_takes_off
     count = withdraw_memory(ledgered.store, ["b"]).facts_withdrawn
     assert _listed(ledgered) == ["Rome"]
     assert count == 1, f"Paris left the listing and was counted {count} times"
+
+
+def test_withdrawal_prepares_each_episode_question_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#fact-withdrawal-rescans-each-episode-question"""
+    from recall import fact_projection as projection
+    from tests.test_fact_supersession_unknown_targets import _assertion
+
+    paris_id = fact_identity(PARIS)
+    bounded_rome = replace(ROME, valid_until=NOW + timedelta(days=1))
+    events = [
+        _assertion("first-paris", PARIS, (), NOW),
+        _assertion("bounded-rome", bounded_rome, (paris_id,), NOW + timedelta(seconds=1)),
+        _assertion("later-paris", PARIS, (), NOW + timedelta(seconds=2)),
+    ]
+    reads = 0
+
+    class CountedQuestion(tuple[int, tuple[str, int]]):
+        def __iter__(self) -> Iterator[int | tuple[str, int]]:
+            nonlocal reads
+            reads += 1
+            return super().__iter__()
+
+    settle = projection._settled_statements
+
+    def counted(*args: Any) -> Any:
+        kept, asked = settle(*args)
+        return kept, {place: [CountedQuestion(question) for question in group] for place, group in asked.items()}
+
+    monkeypatch.setattr(projection, "_settled_statements", counted)
+    assert projection._episode_survives(events, [(paris_id, 0)], [2]) == {(paris_id, 0)}
+    assert reads == 2, "one read to prepare the question and one to answer it"
+
+
+def test_withdrawal_keeps_settled_and_walked_episodes_in_one_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#fact-withdrawal-copies-kept-episodes"""
+    from recall import fact_projection as projection
+    from tests.test_fact_supersession_unknown_targets import _assertion
+
+    bounded_rome = replace(ROME, valid_until=NOW + timedelta(days=1))
+    paris_id, rome_id = fact_identity(PARIS), fact_identity(bounded_rome)
+    events = [
+        _assertion("first-paris", PARIS, (), NOW),
+        _assertion("bounded-rome", bounded_rome, (paris_id,), NOW + timedelta(seconds=1)),
+        _assertion("later-paris", PARIS, (), NOW + timedelta(seconds=2)),
+        _assertion("later-rome", bounded_rome, (), NOW + timedelta(seconds=3)),
+    ]
+    paris_statement, rome_statement = (paris_id, 0), (rome_id, 1)
+    settle = projection._settled_statements
+    settled: set[tuple[str, int]] | None = None
+
+    def track_set(
+        history: projection._StatementHistory, statements: Collection[tuple[str, int]], surviving: Sequence[int]
+    ) -> tuple[set[tuple[str, int]], projection._Questions]:
+        nonlocal settled
+        kept, asked = settle(history, statements, surviving)
+        assert kept == {rome_statement}
+        assert asked
+        settled = kept
+        return kept, asked
+
+    monkeypatch.setattr(projection, "_settled_statements", track_set)
+    kept = projection._episode_survives(events, [paris_statement, rome_statement], [2, 3])
+    assert kept == {paris_statement, rome_statement}
+    assert kept is settled, "the withdrawal walk copied the set of kept episodes"
+
+
+def test_withdrawal_sorts_each_bucket_when_building_its_window_tree(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#fact-withdrawal-rescans-successor-buckets-to-sort"""
+    from recall import fact_projection as projection
+    from tests.test_fact_supersession_unknown_targets import _assertion
+
+    paris_id, rome_id = fact_identity(PARIS), fact_identity(ROME)
+    bounded_oslo = replace(ROME, object="Oslo", valid_until=NOW + timedelta(days=1))
+    events = [
+        _assertion("first-paris", PARIS, (), NOW),
+        _assertion("first-rome", ROME, (), NOW + timedelta(seconds=1)),
+        _assertion("bounded-oslo", bounded_oslo, (paris_id, rome_id), NOW + timedelta(seconds=2)),
+        _assertion("later-paris", PARIS, (), NOW + timedelta(seconds=3)),
+        _assertion("later-rome", ROME, (), NOW + timedelta(seconds=4)),
+    ]
+    phases: list[str] = []
+    successor = tuple[int, int, projection.Interval]
+    hide = projection._hiding_successors
+    tree = projection._WindowTree
+
+    class TrackedBucket(list[successor]):
+        def sort(self, **kwargs: Any) -> None:
+            phases.append("sort")
+            super().sort(**kwargs)
+
+    def track_buckets(
+        events: Sequence[FactEvent],
+        buckets: dict[str, list[successor]],
+        held: dict[str, projection.Interval],
+    ) -> dict[int, int]:
+        buckets.update((fact_id, TrackedBucket(bucket)) for fact_id, bucket in buckets.items())
+        return hide(events, buckets, held)
+
+    def track_tree(windows: Sequence[tuple[projection.Interval, ...]]) -> projection._WindowTree:
+        phases.append("build")
+        return tree(windows)
+
+    monkeypatch.setattr(projection, "_hiding_successors", track_buckets)
+    monkeypatch.setattr(projection, "_WindowTree", track_tree)
+    statements = [(paris_id, 0), (rome_id, 1)]
+    assert projection._episode_survives(events, statements, [3, 4]) == set(statements)
+    assert phases == ["sort", "build", "sort", "build"], "bucket sorting should share the tree setup pass"
 
 
 @pytest.mark.parametrize(

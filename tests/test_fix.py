@@ -424,13 +424,13 @@ def test_atomic_replacement_keeps_the_stage_short_for_a_short_target(tmp_path, m
 
     path = tmp_path / "a"
     path.write_bytes(b"old")
-    mkstemp = atomic_write.tempfile.mkstemp
+    new_stage = atomic_write._new_stage
 
     def stage(*, dir, prefix, suffix):
         assert len(prefix) <= len(f".{path.name}."), "a short target needs more directory path space"
-        return mkstemp(dir=dir, prefix=prefix, suffix=suffix)
+        return new_stage(dir=dir, prefix=prefix, suffix=suffix)
 
-    monkeypatch.setattr(atomic_write.tempfile, "mkstemp", stage)
+    monkeypatch.setattr(atomic_write, "_new_stage", stage)
     atomic_write.atomic_write_bytes(path, b"new")
     assert path.read_bytes() == b"new"
 
@@ -439,17 +439,17 @@ def test_atomic_write_stages_away_from_a_missing_hidden_output(tmp_path, monkeyp
     """Cites red_proofs.toml#atomic-write-keeps-stage-separate-from-destination."""
     from recall import atomic_write
 
-    mkstemp = atomic_write.tempfile.mkstemp
+    new_stage = atomic_write._new_stage
     for name in (".0destination.tmp", ".1destination.tmp"):
         path = tmp_path / name
 
         def stage(*, dir, prefix, suffix):
             assert not name.startswith(prefix)
             assert not path.exists()
-            return mkstemp(dir=dir, prefix=prefix, suffix=suffix)
+            return new_stage(dir=dir, prefix=prefix, suffix=suffix)
 
         with monkeypatch.context() as patch:
-            patch.setattr(atomic_write.tempfile, "mkstemp", stage)
+            patch.setattr(atomic_write, "_new_stage", stage)
             atomic_write.atomic_write_bytes(path, b"new")
         assert path.read_bytes() == b"new"
 

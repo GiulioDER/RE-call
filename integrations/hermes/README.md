@@ -4,7 +4,10 @@ A Hermes memory provider backed by [RE-call](https://github.com/GiulioDER/RE-cal
 local SQLite file. Before each turn Hermes receives the memories that passed RE-call's calibrated
 trust check, with a verdict and a memo id for each. Memories that a later one superseded are
 flagged as retired, and when nothing clears the threshold the block says that RE-call abstained,
-so the model knows it should not answer about the present from memory.
+so the model knows it should not answer about the present from memory. The block shows the memories
+the server lists as upcoming (their period has not started) apart, with their dates. Start Hermes with
+`RECALL_UPCOMING_EVIDENCE=off` in its environment to leave them out: the provider passes it to its
+server.
 
 ```text
 ## RE-call memory
