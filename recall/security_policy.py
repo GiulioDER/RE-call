@@ -79,14 +79,37 @@ _CLEARANCE_ORDER: dict[Classification, int] = {
 _ACCOUNT_FILE_WORD = r"(?<!/etc/|/bin/)passwd"
 #: The words that make a `key` a credential.
 _KEY_WORD = r"(?:api|private|access|account)"
+#: Marks that end Markdown or HTML emphasis or code around a label: `**Password:** x`,
+#: `` `api_key`: x ``, `<b>Token</b>: x`.
+_CLOSING_MARK = r"(?:[*_~`]{1,6}|</(?:b|strong|i|em|code|u)>)"
+#: Where a whole value ends.
+_VALUE_END = r"(?:[\s,;]|\Z)"
+#: A variable or command that names a directory, alone or before a slash.
+_DIRECTORY_NAME = r"(?:`pwd`|%cd%|\$\w{0,40}(?:dir|cwd|pwd|path|root|home))"
+#: A directory only when it is the whole value, since a password may start like it.
+_WHOLE_DIRECTORY = (
+    r"(?:~|\.{1,2}|" + _DIRECTORY_NAME + r"|[\w.]{0,40}(?:cwd|getwd)\(\)(?:\.\w{1,20}\(\)){0,3})"
+)
+#: What stands after `PWD:` when it is no password, the mark that closes a bold label included: the
+#: start of a path or a variable; a whole directory, closed by the quote that opened it; or an error
+#: message of the `pwd` command.
+_DIRECTORY_VALUE = (
+    r"(?:" + _CLOSING_MARK + r"(?=\s))?\s*(?:"
+    r"[\"'`]?(?:(?:~|\.{1,2})?/|(?:~|\.{1,2})\\|\$(?:[({]|(?-i:[A-Z]))|[a-z]:[\\/]"
+    r"|\\{2,4}[\w.-]{1,64}\\|" + _DIRECTORY_NAME + r"[\\/])"
+    r"|(?:\"" + _WHOLE_DIRECTORY + r"\"|'" + _WHOLE_DIRECTORY + r"'|`" + _WHOLE_DIRECTORY + r"`)"
+    r"[\"'`)\]}]{0,3}" + _VALUE_END +
+    r"|" + _WHOLE_DIRECTORY + r"[\"'`]{0,2}[)\]}]{0,3}" + _VALUE_END +
+    r"|(?:too many arguments|error retrieving current directory|ignoring non-option arguments)(?!\w))"
+)
 #: The word that makes a name a credential.
-#: `PWD` is also the working directory, so a path after it is no password. `pass` alone counts
+#: `PWD` is also the working directory, so a directory after it is no password. `pass` alone counts
 #: passed tests or names a step (`first_pass`), so it needs a service or account before it;
 #: `.pgpass:` names a file.
 _CREDENTIAL_WORD = (
     r"(?:" + _KEY_WORD + r"[_ -]?key|token|secret|passwords?|passphrase"
     r"|" + _ACCOUNT_FILE_WORD +
-    r"|pwd(?![\"']?\s*[:=]\s*[\"']?(?:(?:~|\.{1,2})?/|\$(?:[({]|(?-i:[A-Z]))|[a-z]:[\\/]))"
+    r"|pwd(?![\"']?\s*(?::?=|:)" + _DIRECTORY_VALUE + r")"
     r"|(?:db|database|sql|mysql|mssql|(?<!\.)pg|postgres|mongo|redis|smtp|imap|mail|email|ftp|sftp"
     r"|ssh|ldap|proxy|admin|root|user)_?pass)"
 )
@@ -311,11 +334,6 @@ def _userinfo_spans(text: str) -> Iterator[tuple[int, int]]:
         scanned = index
         if at > start:
             yield start, at
-
-
-#: Marks that end Markdown or HTML emphasis or code around a label: `**Password:** x`,
-#: `` `api_key`: x ``, `<b>Token</b>: x`.
-_CLOSING_MARK = r"(?:[*_~`]{1,6}|</(?:b|strong|i|em|code|u)>)"
 
 
 def _marked_label(start: str) -> re.Pattern[str]:

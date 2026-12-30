@@ -538,7 +538,7 @@ def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
     "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;",
              "**token:** ", "`token=`", "__token__=", "_",
              "accessToken=", "x&_authToken=", "Pwd= ", "a__",
-             'passwords: "token=" ', '"token=""', '"a, token":', '"a token":'],
+             'passwords: "token=" ', '"token=""', '"a, token":', '"a token":', "pwd:** ", "pwd:$"],
 )
 def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
     """A chain of labels or empty fields costs one scan, not one per label.
@@ -864,6 +864,30 @@ def test_secret_rule_reads_a_name_after_a_leading_underscore() -> None:
         pytest.param("PWD=/home/app", id="working-directory"),
         pytest.param("PWD=$HOME/app and pwd: ${ROOT}", id="working-directory-variable"),
         pytest.param("Pwd: C:\\Users\\app", id="working-directory-windows"),
+        pytest.param("PWD: `/home/app`", id="working-directory-in-backticks"),
+        pytest.param("`PWD`: `/home/app`", id="working-directory-and-label-in-backticks"),
+        pytest.param("- **pwd:** `/srv/app`", id="working-directory-after-a-bold-label-in-backticks"),
+        pytest.param("**PWD:** /home/app", id="working-directory-after-a-bold-label"),
+        pytest.param("<b>PWD:</b> /home/app", id="working-directory-after-an-html-label"),
+        pytest.param("PWD=`pwd`", id="working-directory-from-the-command"),
+        pytest.param("PWD=%CD%", id="working-directory-cmd-variable"),
+        pytest.param("pwd: .", id="working-directory-dot"),
+        pytest.param("PWD=. make", id="working-directory-dot-before-a-command"),
+        pytest.param('{"pwd": "."}', id="working-directory-dot-in-json"),
+        pytest.param("pwd: ~", id="working-directory-home"),
+        pytest.param("pwd=$dir/x", id="working-directory-lowercase-variable"),
+        pytest.param("pwd = os.getcwd()", id="working-directory-python-call"),
+        pytest.param("pwd = Path.cwd().resolve()", id="working-directory-python-call-chain"),
+        pytest.param("pwd := os.Getwd()", id="working-directory-go-call"),
+        pytest.param(r"PWD=\\server\share", id="working-directory-unc"),
+        pytest.param("bash: pwd: too many arguments", id="pwd-command-error"),
+        pytest.param(r"pwd: .\src", id="working-directory-dot-backslash"),
+        pytest.param(r"pwd: ~\src", id="working-directory-home-backslash"),
+        pytest.param('"PWD: ."', id="working-directory-dot-in-a-quoted-string"),
+        pytest.param("'pwd=.'", id="working-directory-dot-in-a-single-quoted-string"),
+        pytest.param("""'{"pwd": "."}'""", id="working-directory-dot-in-quoted-json"),
+        pytest.param("pwd: error retrieving current directory: getcwd: cannot access", id="pwd-command-error-unreadable"),
+        pytest.param("bash: pwd: ignoring non-option arguments", id="pwd-command-error-ignored-arguments"),
         pytest.param("pass: 12, fail: 3", id="passed-count"),
         pytest.param("first_pass: rerank", id="pass-as-a-step"),
         pytest.param("~/.pgpass: mode 0600", id="pgpass-file"),
@@ -883,12 +907,46 @@ def test_secret_rule_reads_a_name_after_a_leading_underscore() -> None:
     ],
 )
 def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: str) -> None:
-    """A path after `PWD`, a pass count, a token budget and a longer word hold no credential.
+    """A directory after `PWD`, a pass count, a token budget and a longer word hold no credential.
 
     Proofs: red_proofs.toml#policy-pwd-before-a-path-is-a-directory, #policy-pass-needs-a-service,
-    #policy-pgpass-is-a-file, #policy-numbered-token-needs-a-prefix, #policy-glued-pwd-needs-its-capital.
+    #policy-pgpass-is-a-file, #policy-numbered-token-needs-a-prefix, #policy-glued-pwd-needs-its-capital,
+    #policy-directory-follows-a-closing-mark, #policy-directory-may-stand-in-backticks,
+    #policy-directory-may-be-a-whole-value, #policy-directory-may-follow-a-backslash,
+    #policy-directory-may-be-a-network-share, #policy-pwd-command-error-is-no-password.
     """
     assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("**PWD:** hunter2zebra", "**[REDACTED:secret]", id="after-a-bold-label"),
+        pytest.param("`pwd`: `hunter2zebra`", "`[REDACTED:secret]", id="in-backticks"),
+        pytest.param("DB_PWD: `hunter2zebra`", "[REDACTED:secret]", id="prefixed-name-in-backticks"),
+        pytest.param("passwd = None", "[REDACTED:secret]", id="passwd-is-no-directory-name"),
+        pytest.param("pwd=.Secret1", "[REDACTED:secret]", id="starts-with-a-dot"),
+        pytest.param("pwd=~Secret1", "[REDACTED:secret]", id="starts-with-a-tilde"),
+        pytest.param("pwd=$ecret1", "[REDACTED:secret]", id="starts-with-a-dollar"),
+        pytest.param("pwd=$dirSecret1", "[REDACTED:secret]", id="starts-like-a-variable"),
+        pytest.param("pwd=%CD%Secret1", "[REDACTED:secret]", id="starts-like-a-cmd-variable"),
+        pytest.param("pwd=.)Secret1", "[REDACTED:secret]", id="starts-with-a-dot-and-a-bracket"),
+        pytest.param("pwd=os.getcwd()Secret1", "[REDACTED:secret]", id="starts-like-a-call"),
+        pytest.param('pwd=".,K9zebra77"', "[REDACTED:secret]", id="double-quoted-dot-then-comma"),
+        pytest.param('"pwd": "~;K9zebra77"', '"[REDACTED:secret]', id="double-quoted-tilde-then-semicolon"),
+        pytest.param('DB_PWD="~ K9zebra77"', "[REDACTED:secret]", id="double-quoted-tilde-then-blank"),
+        pytest.param('pwd="$dir,K9zebra77"', "[REDACTED:secret]", id="double-quoted-variable-then-comma"),
+        pytest.param("pwd='..,K9zebra77'", "[REDACTED:secret]", id="single-quoted-dots-then-comma"),
+        pytest.param("pwd=\".' K9zebra77\"", "[REDACTED:secret]", id="closed-by-another-quote"),
+    ],
+)
+def test_secret_rule_reads_a_password_that_only_starts_like_a_directory(text: str, redacted: str) -> None:
+    """A mark before a value, or a directory form at its start, does not make it a directory.
+
+    Proofs: red_proofs.toml#policy-directory-form-is-the-whole-value,
+    #policy-directory-needs-its-closing-quote.
+    """
+    assert _redact("secret", text) == redacted
 
 
 @pytest.mark.parametrize(

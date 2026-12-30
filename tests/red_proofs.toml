@@ -21669,6 +21669,117 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "policy-directory-follows-a-closing-mark"
+label = "a directory after the mark that closes a bold label is read as a password"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "    r\"(?:\" + _CLOSING_MARK + r\"(?=\\s))?\\s*(?:\"\n"
+replace = "    r\"\\s*(?:\"\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-after-a-bold-label-in-backticks]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-after-a-bold-label]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-after-an-html-label]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-directory-form-is-the-whole-value"
+label = "a value that only starts like a directory is read as one"
+target = "recall/security_policy.py"
+symbol = "_VALUE_END"
+find = "_VALUE_END = r\"(?:[\\s,;]|\\Z)\"\n"
+replace = "_VALUE_END = \"\"\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[starts-like-a-call]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[starts-like-a-cmd-variable]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[starts-like-a-variable]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[starts-with-a-dot-and-a-bracket]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[starts-with-a-dot]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[starts-with-a-tilde]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-directory-may-be-a-network-share"
+label = "a network share after PWD is read as a password"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "|\\\\{2,4}[\\w.-]{1,64}\\\\|"
+replace = "|"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-unc]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-directory-may-be-a-whole-value"
+label = "a directory named by a call, a variable or a dot is read as a password"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "    r\"|\\\\{2,4}[\\w.-]{1,64}\\\\|\" + _DIRECTORY_NAME + r\"[\\\\/])\"\n    r\"|(?:\\\"\" + _WHOLE_DIRECTORY + r\"\\\"|'\" + _WHOLE_DIRECTORY + r\"'|`\" + _WHOLE_DIRECTORY + r\"`)\"\n    r\"[\\\"'`)\\]}]{0,3}\" + _VALUE_END +\n    r\"|\" + _WHOLE_DIRECTORY + r\"[\\\"'`]{0,2}[)\\]}]{0,3}\" + _VALUE_END +\n"
+replace = "    r\"|\\\\{2,4}[\\w.-]{1,64}\\\\)\"\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-cmd-variable]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-dot-before-a-command]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-dot-in-a-quoted-string]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-dot-in-a-single-quoted-string]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-dot-in-json]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-dot-in-quoted-json]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-dot]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-from-the-command]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-go-call]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-home]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-lowercase-variable]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-python-call-chain]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-python-call]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-directory-may-follow-a-backslash"
+label = "a relative Windows path after PWD is read as a password"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "|(?:~|\\.{1,2})\\\\|"
+replace = "|"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-dot-backslash]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-home-backslash]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-directory-may-stand-in-backticks"
+label = "a directory in backticks is read as a password"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "    r\"[\\\"'`]?(?:(?:~|\\.{1,2})?/|(?:~|\\.{1,2})\\\\|\\$(?:[({]|(?-i:[A-Z]))|[a-z]:[\\\\/]\"\n"
+replace = "    r\"[\\\"']?(?:(?:~|\\.{1,2})?/|(?:~|\\.{1,2})\\\\|\\$(?:[({]|(?-i:[A-Z]))|[a-z]:[\\\\/]\"\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-after-a-bold-label-in-backticks]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-and-label-in-backticks]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-in-backticks]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-directory-needs-its-closing-quote"
+label = "a quoted value that only starts like a directory is read as one"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "    r\"|(?:\\\"\" + _WHOLE_DIRECTORY + r\"\\\"|'\" + _WHOLE_DIRECTORY + r\"'|`\" + _WHOLE_DIRECTORY + r\"`)\"\n"
+replace = "    r\"|[\\\"'`]?\" + _WHOLE_DIRECTORY +\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[closed-by-another-quote]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[double-quoted-dot-then-comma]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[double-quoted-tilde-then-blank]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[double-quoted-tilde-then-semicolon]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[double-quoted-variable-then-comma]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[single-quoted-dots-then-comma]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-double-underscore-prefix"
 label = "a double underscore ends the prefix"
 target = "recall/security_policy.py"
@@ -22219,7 +22330,7 @@ id = "policy-pwd-before-a-path-is-a-directory"
 label = "the working directory is read as a password"
 target = "recall/security_policy.py"
 symbol = "_CREDENTIAL_WORD"
-find = "    r\"|pwd(?![\\\"']?\\s*[:=]\\s*[\\\"']?(?:(?:~|\\.{1,2})?/|\\$(?:[({]|(?-i:[A-Z]))|[a-z]:[\\\\/]))\"\n"
+find = "    r\"|pwd(?![\\\"']?\\s*(?::?=|:)\" + _DIRECTORY_VALUE + r\")\"\n"
 replace = "    r\"|pwd\"\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-variable]",
@@ -22229,11 +22340,25 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-pwd-command-error-is-no-password"
+label = "an error message of the pwd command is read as a password"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "    r\"|(?:too many arguments|error retrieving current directory|ignoring non-option arguments)(?!\\w))\"\n"
+replace = "    r\")\"\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[pwd-command-error-ignored-arguments]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[pwd-command-error-unreadable]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[pwd-command-error]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-pwd-is-a-password"
 label = "pwd is not read"
 target = "recall/security_policy.py"
 symbol = "_CREDENTIAL_WORD"
-find = "    r\"|pwd(?![\\\"']?\\s*[:=]\\s*[\\\"']?(?:(?:~|\\.{1,2})?/|\\$(?:[({]|(?-i:[A-Z]))|[a-z]:[\\\\/]))\"\n"
+find = "    r\"|pwd(?![\\\"']?\\s*(?::?=|:)\" + _DIRECTORY_VALUE + r\")\"\n"
 replace = "    r\"|(?!)\"\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[MYSQL_PWD]",
