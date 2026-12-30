@@ -177,7 +177,7 @@ def secrets_in(text: str) -> list[Finding]:
 #: first line.
 _JWT_SIGNATURE = re.compile(r"[A-Za-z0-9_\-]*")
 _KEY_RUN = re.compile(r"[A-Za-z0-9+/=]{16}")
-_KEY_END = re.compile(r"-----END (?:[A-Z ]+ )?PRIVATE KEY-----")
+_KEY_EDGE = re.compile(r"-----(?P<edge>BEGIN|END) (?:[A-Z ]+ )?PRIVATE KEY-----")
 #: The lines of a key that lost its end line, quoted (`> `) or not. A break may be written `\n`, as
 #: in a JSON string.
 _KEY_LINES = re.compile(r"(?:(?:[\s>]|\\[nr])*+[A-Za-z0-9+/=]{16,}+)*")
@@ -186,12 +186,16 @@ _KEY_LINES = re.compile(r"(?:(?:[\s>]|\\[nr])*+[A-Za-z0-9+/=]{16,}+)*")
 _EDGE_UNDERSCORES = re.compile(r"(?<!\w)_{1,3}(?!_)|(?<!_)_{1,3}(?!\w)")
 
 
-def _private_key_end(text: str, start: int) -> int:
-    """Where the key whose first line ends at `start` ends; `start` itself when no key follows."""
-    dashes = text.find("-----", start)
-    closing = _KEY_END.match(text, dashes) if dashes >= 0 else None
-    if closing is not None:
-        return closing.end() if _KEY_RUN.search(text, start, dashes) else start
+def _private_key_end(text: str, reading: str, start: int) -> int:
+    """Where the key whose first line ends at `start` ends; `start` itself when no key follows.
+
+    `reading` is the form of `text` that line was found in: the search for the end line stops at the
+    next first line found there. One long run before the end line hides all the text up to it, a name
+    in a sentence included: in doubt, hide.
+    """
+    edge = _KEY_EDGE.search(reading, start)
+    if edge is not None and edge["edge"] == "END":
+        return edge.end() if _KEY_RUN.search(reading, start, edge.start()) else start
     lines = _KEY_LINES.match(text, start)
     assert lines is not None  # a `*` pattern always matches
     return lines.end()
@@ -217,7 +221,7 @@ def token_spans(text: str) -> Iterator[tuple[int, int]]:
                 assert signature is not None  # a `*` pattern always matches
                 end = signature.end()
             elif text.startswith("-----BEGIN", start):
-                first_line, end = end, _private_key_end(text, end)
+                first_line, end = end, _private_key_end(text, reading, end)
                 if end == first_line:
                     continue
             yield start, end

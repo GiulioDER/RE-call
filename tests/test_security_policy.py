@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import random
 import re
+from collections.abc import Callable
 from itertools import permutations
 
 import pytest
@@ -1058,6 +1060,12 @@ _KEY_BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\
 _KEY_BEGIN, _KEY_END = ("-----" + edge + " PRIVATE KEY-----" for edge in ("BEGIN", "END"))
 
 
+def _pem(prefix: str = "", *, label: str = "", body: str = _KEY_BODY) -> str:
+    """A private key with `prefix` before each line."""
+    lines = [_KEY_BEGIN, *body.split("\n"), _KEY_END]
+    return "\n".join(prefix + line for line in lines).replace(" PRIVATE", f" {label}PRIVATE")
+
+
 @pytest.mark.parametrize("rule", sorted(set(LIVE) - {"a private key"}))
 def test_secret_rule_hides_a_bare_token(rule: str) -> None:
     """A token its vendor's shape identifies is hidden whole with no label beside it.
@@ -1080,13 +1088,21 @@ def test_secret_rule_hides_a_bare_token(rule: str) -> None:
                      "> [REDACTED:secret]\n\nThe rest is lost.", id="quoted-with-no-end-line"),
         pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n{_KEY_BEGIN}\n{_KEY_BODY}\n{_KEY_END} b",
                      "[REDACTED:secret]\n[REDACTED:secret] b", id="cut-key-then-whole-key"),
+        pytest.param(_pem("-", label="RSA ") + "\nend", "-[REDACTED:secret]\nend", id="removed-lines-of-a-diff"),
+        pytest.param(_pem("-    ") + "\nend", "-    [REDACTED:secret]\nend", id="indented-removed-lines-of-a-diff"),
+        pytest.param(_pem(body=f"-----\n{_KEY_BODY}\n-----") + " b", "[REDACTED:secret] b", id="dashes-around-the-body"),
+        pytest.param(_pem(label="___ ") + " b", "[REDACTED:secret] b", id="underscores-for-a-label"),
+        pytest.param(f"`{_KEY_BEGIN}` is read by normalizeLineEndings, `{_KEY_END}` too", "`[REDACTED:secret]` too",
+                     id="long-name-between-both-lines-goes-too"),
     ],
 )
 def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -> None:
     """The key is its body, not the line that announces it.
 
     Proofs: red_proofs.toml#token-span-covers-a-key-to-its-end-line,
-    #token-span-covers-a-key-with-no-end-line, #token-span-reads-a-quoted-key.
+    #token-span-covers-a-key-with-no-end-line, #token-span-reads-a-quoted-key,
+    #token-span-finds-an-end-line-past-other-dashes, #token-span-stops-at-the-next-first-line,
+    #token-span-reads-the-end-line-where-it-read-the-first.
     """
     assert _redact("secret", text) == redacted
 
@@ -1107,6 +1123,39 @@ def test_secret_rule_leaves_text_about_tokens_alone(text: str) -> None:
     #token-span-skips-a-lone-first-line.
     """
     assert _redact("secret", text) == text
+
+
+def _lines(body: str, width: int = 64) -> list[str]:
+    return [_KEY_BEGIN, *(body[at : at + width] for at in range(0, len(body), width)), _KEY_END]
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [
+        pytest.param(lambda body: "\n".join(_lines(body)), id="plain"),
+        pytest.param(lambda body: "-" + "\n-".join(_lines(body)), id="removed-lines-of-a-diff"),
+        pytest.param(lambda body: "+" + "\n+".join(_lines(body)), id="added-lines-of-a-diff"),
+        pytest.param(lambda body: "> " + "\n> ".join(_lines(body)), id="quoted"),
+        pytest.param(lambda body: "\n".join(_lines(body, 16)), id="16-a-line"),
+        pytest.param(lambda body: '{"key": "' + "\\n".join(_lines(body)) + '"}', id="json"),
+        pytest.param(lambda body: "\n".join(f"12:00:00 INFO loader: {line}" for line in _lines(body)), id="log-prefix"),
+        pytest.param(lambda body: "| " + " | ".join(_lines(body)) + " |", id="table-row"),
+        pytest.param(lambda body: " ".join(_lines(body)), id="one-line-with-blanks"),
+    ],
+)
+def test_secret_rule_hides_a_random_private_key_in_every_layout(layout: Callable[[str], str]) -> None:
+    """No 16 characters in a row of a complete key stay in any of these layouts.
+
+    Proofs: red_proofs.toml#token-span-finds-an-end-line-past-other-dashes,
+    #token-span-covers-a-key-to-its-end-line.
+    """
+    draw = random.Random(2)
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    for head, size in (("MC4CAQAwBQYDK2VwBCIEI", 43), ("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", 1592)) * 3:
+        body = head + "".join(draw.choices(letters, k=size))
+        left = _redact("secret", layout(body))
+        assert "[REDACTED:secret]" in left
+        assert not [at for at in range(len(body) - 15) if body[at : at + 16] in left]
 
 
 @pytest.mark.parametrize("order", [("phone", "secret"), ("secret", "phone")])

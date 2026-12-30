@@ -38002,15 +38002,18 @@ id = "token-span-covers-a-key-to-its-end-line"
 label = "a private key's end line is not looked for"
 target = "recall_rules/__init__.py"
 symbol = "_private_key_end"
-find = "    if closing is not None:\n"
+find = "    if edge is not None and edge[\"edge\"] == \"END\":\n"
 replace = "    if False:\n"
 tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[log-prefix]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[table-row]",
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[indented-removed-lines-of-a-diff]",
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[pem]",
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted]",
 ]
-recorded = "2026-12-26"
+recorded = "2026-12-30"
 
 [[proof]]
 id = "token-span-covers-a-key-with-no-end-line"
@@ -38026,16 +38029,30 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "token-span-finds-an-end-line-past-other-dashes"
+label = "the end line is looked for at the first five dashes only"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "_KEY_EDGE.search(reading, start)"
+replace = "_KEY_EDGE.match(reading, max(start, reading.find(\"-----\", start)))"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_random_private_key_in_every_layout[removed-lines-of-a-diff]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[dashes-around-the-body]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[removed-lines-of-a-diff]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "token-span-needs-a-key-body"
 label = "the two edge lines of a key in prose count as a key"
 target = "recall_rules/__init__.py"
 symbol = "_private_key_end"
-find = "        return closing.end() if _KEY_RUN.search(text, start, dashes) else start\n"
-replace = "        return closing.end()\n"
+find = "        return edge.end() if _KEY_RUN.search(reading, start, edge.start()) else start\n"
+replace = "        return edge.end()\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[both-lines-in-prose]",
 ]
-recorded = "2026-12-26"
+recorded = "2026-12-30"
 
 [[proof]]
 id = "token-span-reads-a-quoted-key"
@@ -38048,6 +38065,18 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[quoted-with-no-end-line]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-reads-the-end-line-where-it-read-the-first"
+label = "the end line is looked for in another reading than the first line"
+target = "recall_rules/__init__.py"
+symbol = "_private_key_end"
+find = "_KEY_EDGE.search(reading, start)"
+replace = "_KEY_EDGE.search(text, start)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[underscores-for-a-label]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "token-span-reads-through-underscores"
@@ -38086,6 +38115,18 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[documented-example]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-stops-at-the-next-first-line"
+label = "a key that lost its end line takes the end line of the next key"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_EDGE"
+find = "(?P<edge>BEGIN|END)"
+replace = "(?P<edge>END)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "touch-files-bumps-supersession-revision"

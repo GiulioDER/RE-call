@@ -131,13 +131,16 @@ more; not every spelling is recognized),
 under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `Pwd`), the
 credential of an `Authorization` header of any scheme, the userinfo of a URI, and, with no label beside
 it, a token whose vendor's shape identifies it (AWS key ids, GitHub, Anthropic, OpenAI, Voyage, Slack,
-Google, Stripe, npm and PyPI tokens, JWTs) or a PEM private key. A credential with neither a label nor
-such a shape stays readable, as does a documented example such as `AKIAIOSFODNN7EXAMPLE`. The rule does
-not recognize every credential name. It reads the name, not the meaning of the value: a setting whose
-name ends in a word such as `token` or `secret` can be hidden, name and value, although it holds no
-secret (`mountServiceToken: false`, `existingSecret: my-app`), while `tokenCount: 5` and
-`secretName: my-app` stay. In source code, an assignment to such a name can be hidden too (`self._token = token`).
-The text comes back only when the source is indexed again under a policy without `secret`.
+Google, Stripe, npm and PyPI tokens, JWTs) or a PEM private key. A text that quotes both the first and
+the last line of a private key loses what stands between them when that holds 16 or more letters,
+digits, `+`, `/` or `=` in a row, such as a long function name, however far apart the two lines are.
+Only the stored copy is affected, never the memo file. A credential with neither a label nor such a
+shape stays readable, as does a documented example such as `AKIAIOSFODNN7EXAMPLE`. The rule does not
+recognize every credential name. It reads the name, not the meaning of the value: a setting whose name
+ends in a word such as `token` or `secret` can be hidden, name and value, although it holds no secret
+(`mountServiceToken: false`, `existingSecret: my-app`), while `tokenCount: 5` and `secretName: my-app`
+stay. In source code, an assignment to such a name can be hidden too (`self._token = token`). The text
+comes back only when the source is indexed again under a policy without `secret`.
 A directory after `PWD` stays when it is written as a path or as a
 variable such as `$HOME` (`PWD=/a/path`, `PWD=$HOME`, `pwd: .`). A lower-case variable stays only in
 braces or with a name that ends in `dir`, `cwd`, `pwd`, `path`, `root` or `home`. A bare relative name
