@@ -273,7 +273,7 @@ def test_the_day_or_a_day_that_opens_its_sentence_is_dated(text: str, words: str
     [
         pytest.param("We watched the film Yesterday together.", id="film"),
         pytest.param("I saw Last Night in Soho.", id="two-words"),
-        pytest.param("They show Last Week Tonight here.", id="show"),
+        pytest.param("They play Last Week by Ann here.", id="show"),
         pytest.param("Tomorrow Labs raised money.", id="company"),
         pytest.param("LAST WEEK WAS HARD", id="heading"),
     ],

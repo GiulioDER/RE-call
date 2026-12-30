@@ -75,6 +75,8 @@ ON = {RELATIVE_DATES_ENV: "1"}
 TEXT = "We repaired the harbour crane yesterday. We ordered a spare cable two weeks ago."
 #: A code block longer than a piece, so its middle pieces hold no mark of it.
 CUT_CODE = "```\n" + "\n\n".join(["echo rerun yesterday so skip"] * 80) + "\n```"
+#: The words of someone else, which the memo's own `said_at` cannot date.
+OTHER_MESSAGE = f"Begin forwarded message:\n\n{TEXT}"
 QUESTION = "harbour crane repaired spare cable"
 DATES = [("yesterday", "2023-05-09", None), ("two weeks ago", "2023-04-26", True)]
 
@@ -90,9 +92,9 @@ def _phrases(dates: dict[str, Any] | None) -> list[tuple[str, str | None, bool |
     return [(entry["words"], entry.get("date"), entry.get("approximate")) for entry in entries]
 
 
-def _indexed(store: Any, folder: Path, said_at: str | None) -> Any:
+def _indexed(store: Any, folder: Path, said_at: str | None, body: str = TEXT) -> Any:
     folder.mkdir(exist_ok=True)
-    (folder / "crane.md").write_text(_memo(said_at), encoding="utf-8", newline="\n")
+    (folder / "crane.md").write_text(_memo(said_at, body), encoding="utf-8", newline="\n")
     (folder / "other.md").write_text("The harbour office opens at nine.\n", encoding="utf-8", newline="\n")
     Indexer(store, HashingEmbedder(dim=DIM)).index_path(folder)
     return store
@@ -148,11 +150,18 @@ def test_a_memo_without_said_at_gets_no_dates(store: Any, tmp_path: Path) -> Non
     assert not any("dates" in hit for hit in _served(search_memory, store, ON)["hits"])
 
 
+@pytest.mark.parametrize(
+    ("said_at", "body"),
+    [
+        pytest.param("last week", TEXT, id="no-day"),
+        pytest.param("2023-05-10", OTHER_MESSAGE, id="other-message"),
+    ],
+)
 def test_an_unusable_said_at_is_not_stored(
-    store: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    store: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture, said_at: str, body: str
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="recall.relative_dates"):
-        _indexed(store, tmp_path / "mem", "last week")
+        _indexed(store, tmp_path / "mem", said_at, body)
     assert not any(SAID_AT_KEY in chunk.metadata for chunk in store.iter_chunks())
     assert ["crane.md" in record.getMessage() for record in caplog.records if record.name == "recall.relative_dates"] == [
         True
@@ -160,11 +169,18 @@ def test_an_unusable_said_at_is_not_stored(
 
 
 @requires_db
-@pytest.mark.parametrize(("said_at", "stored"), [("2023-05-10", {"2023-05-10"}), ("last week", {None})])
+@pytest.mark.parametrize(
+    ("said_at", "body", "stored"),
+    [
+        pytest.param("2023-05-10", TEXT, {"2023-05-10"}, id="usable"),
+        pytest.param("last week", TEXT, {None}, id="no-day"),
+        pytest.param("2023-05-10", OTHER_MESSAGE, {None}, id="other-message"),
+    ],
+)
 def test_a_generation_stores_only_a_usable_said_at(
-    manager: Any, said_at: str, stored: set[str | None]  # noqa: F811  # the imported fixture
+    manager: Any, said_at: str, body: str, stored: set[str | None]  # noqa: F811  # the imported fixture
 ) -> None:
-    chunks = _generation_metadata(manager, _memo(said_at))
+    chunks = _generation_metadata(manager, _memo(said_at, body))
     assert {metadata.get(SAID_AT_KEY) for metadata in chunks} == stored
 
 

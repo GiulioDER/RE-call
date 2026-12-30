@@ -23935,15 +23935,15 @@ recorded = "2026-12-27"
 
 [[proof]]
 id = "relative-dates-generation-unchecked"
-label = "a generation stores a said_at that names no day"
+label = "a generation stores the said_at of a memo that holds another message"
 target = "recall/generation_source_build.py"
 symbol = "_source_metadata"
 find = "admit_said_at(admitted, body, entry.uri)"
 replace = "admitted"
 tests = [
-    "tests/test_relative_dates_served.py::test_a_generation_stores_only_a_usable_said_at[last week-stored1]",
+    "tests/test_relative_dates_served.py::test_a_generation_stores_only_a_usable_said_at[other-message]",
 ]
-recorded = "2026-12-27"
+recorded = "2026-12-30"
 
 [[proof]]
 id = "relative-dates-heading-above"
@@ -24018,13 +24018,13 @@ recorded = "2026-12-29"
 
 [[proof]]
 id = "relative-dates-index-unchecked"
-label = "the index stores a said_at that names no day"
+label = "the index stores the said_at of a memo that holds another message"
 target = "recall/index.py"
 symbol = "Indexer._admitted_document"
 find = "            meta = admit_said_at(meta, body, str(f))\n"
 replace = ""
-tests = ["tests/test_relative_dates_served.py::test_an_unusable_said_at_is_not_stored[lite]"]
-recorded = "2026-12-27"
+tests = ["tests/test_relative_dates_served.py::test_an_unusable_said_at_is_not_stored[lite-other-message]"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "relative-dates-last-night"
@@ -24097,7 +24097,7 @@ tests = [
     "tests/test_relative_dates.py::test_a_name_is_not_a_date[company]",
     "tests/test_relative_dates.py::test_a_name_is_not_a_date[heading]",
 ]
-recorded = "2026-12-27"
+recorded = "2026-12-30"
 
 [[proof]]
 id = "relative-dates-null-in-answers"
