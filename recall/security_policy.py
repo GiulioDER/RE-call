@@ -167,8 +167,9 @@ _GLUED_PREFIX = (
 _CREDENTIAL_NAME = (
     r"_{0,2}(?:[a-z0-9]{1,48}_{1,2}){0,12}" + _GLUED_PREFIX + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
 )
-#: Where a match STARTS the prefix is unbounded, as it always was: the `\b` before it sits only
-#: at the start of a word run, so that scan is linear. Only the stop check below is bounded.
+#: Where a match STARTS the words joined by `_` are unbounded. A match starts at a word start or after
+#: at most two leading underscores, so each run is tried at most three times and that scan is linear.
+#: A prefix written without `_` is capped at 48 characters, and the stop check above is bounded.
 #: The lookahead tries a word only when the word of a credential stands in it, which most do not.
 _CREDENTIAL_NAME_START = (
     r"(?=\w*(?:" + r"|".join(_CREDENTIAL_WORDS) + r"|" + _KEY_WORD + r"[ -]key))"
@@ -501,7 +502,8 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: as a value.
 #: 4: the secret rule reads a label through the Markdown or HTML marks around it.
 #: Also 4, which no release held before: the rules of a policy hide the same text in every order.
-#: 5: the secret rule reads camelCase, numbered and further credential names.
+#: 5: the secret rule reads camelCase, numbered and further credential names, and ends a value at a
+#: quoted credential label.
 _REDACTION_RULES_VERSION = 5
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts

@@ -129,9 +129,10 @@ also when common Markdown or HTML marks open and close around the name on its li
 opens the paragraph, quoted or token shaped: 8 characters or more with a digit or `=`, or 24 or
 more; not every spelling is recognized),
 under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`,
-`Pwd`, but not a directory after it, as in `PWD=/a/path`), where a quoted label ends the value before it,
+`Pwd`, but not a directory after it, as in `PWD=/a/path`),
 the credential of an `Authorization` header of any scheme, and the userinfo of a URI. The rule does not
-recognize every credential name. `phone` keeps dates from year 1000 to 2999 (`2026-12-12`,
+recognize every credential name. After any of these names, a quoted credential name that is itself a
+label ends the value before it; an ordinary quoted label does not. `phone` keeps dates from year 1000 to 2999 (`2026-12-12`,
 `2026-12-12T10:00`) out of a phone match.
 The order of the redaction names does not change what is hidden; where two rules hide overlapping text,
 the marker names the first of `secret`, `email` and `phone`.

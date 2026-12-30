@@ -21771,6 +21771,20 @@ tests = [
 recorded = "2026-12-30"
 
 [[proof]]
+id = "policy-directory-may-be-a-relative-path"
+label = "a path under the home, this or the parent directory is read as a password"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "r\"|(?:~|\\.{1,2}|[a-z]:|\" + _DIRECTORY_NAME + r\")?/)\""
+replace = "r\"|(?:[a-z]:|\" + _DIRECTORY_NAME + r\")?/)\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-under-home]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-under-the-parent]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-under-this-one]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-directory-may-be-a-whole-value"
 label = "a directory named by a call, a variable or a dot is read as a password"
 target = "recall/security_policy.py"
@@ -22085,13 +22099,14 @@ recorded = "2026-12-15"
 
 [[proof]]
 id = "policy-glued-api-key-is-read"
-label = "an api key after a glued prefix is not read"
+label = "api key and passphrase after a glued prefix are not read"
 target = "recall/security_policy.py"
 symbol = "_GLUED_PREFIX"
 find = "passphrase|\" + _KEY_WORD + r\"key\""
-replace = "passphrase|(?:private|access|account)key\""
+replace = "(?:private|access|account)key\""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[googleApiKey]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[keyPassphrase]",
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[openaiApiKey]",
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[xApiKey]",
 ]
@@ -22147,13 +22162,14 @@ recorded = "2026-12-26"
 
 [[proof]]
 id = "policy-glued-pwd-needs-its-capital"
-label = "pwd and passwd after a glued prefix are read in any case"
+label = "token, pwd and passwd after a glued prefix are read in any case"
 target = "recall/security_policy.py"
 symbol = "_GLUED_PREFIX"
 find = "(?-i:Token|(?<=[a-z0-9])(?:Pwd|Passwd))"
-replace = "pwd|passwd|(?-i:Token)"
+replace = "token|pwd|passwd"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[chpasswd-command]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[glued-token-without-its-capital]",
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[htpasswd-file]",
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[old-working-directory-relative]",
 ]
@@ -22170,6 +22186,20 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[APIToken2]",
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[accessToken2]",
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[accessToken_2]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-glued-words-before-token"
+label = "only auth is read straight before token"
+target = "recall/security_policy.py"
+symbol = "_GLUED_PREFIX"
+find = "(?:access|auth|refresh|session)(?=token)"
+replace = "(?:auth)(?=token)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[accesstoken]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[refreshtoken]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[sessiontoken]",
 ]
 recorded = "2026-12-30"
 
@@ -22456,12 +22486,13 @@ recorded = "2026-12-27"
 
 [[proof]]
 id = "policy-name-check-knows-every-word"
-label = "the check before the name patterns misses the short password words"
+label = "the check before the name patterns misses the password words"
 target = "recall/security_policy.py"
 symbol = "_NAME_WORDS"
 find = "_NAME_WORDS = (*_CREDENTIAL_WORDS, "
-replace = "_NAME_WORDS = (\"key\", \"token\", \"secret\", \"password\", "
+replace = "_NAME_WORDS = (\"key\", \"token\", \"secret\", "
 tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-pgpassword]",
     "tests/test_security_policy.py::test_secret_rule_skips_no_text_that_holds_a_name[DB_PASS: zebra4242]",
     "tests/test_security_policy.py::test_secret_rule_skips_no_text_that_holds_a_name[Pwd: zebra4242]",
     "tests/test_security_policy.py::test_secret_rule_skips_no_text_that_holds_a_name[passphrase: zebra4242]",

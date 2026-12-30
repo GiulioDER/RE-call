@@ -384,8 +384,6 @@ def test_a_redaction_rule_change_reindexes_but_keeps_reads(monkeypatch: pytest.M
 
     Proof: red_proofs.toml#policy-content-digest-follows-the-rules.
     """
-    import recall.security_policy as security_policy
-
     rules = (SourceRule("notes", redactions=("secret",)),)
     before = SourceSecurityPolicy(rules)
     monkeypatch.setattr(security_policy, "_REDACTION_RULES_VERSION", 999)
@@ -397,8 +395,6 @@ def test_a_redaction_rule_change_reindexes_but_keeps_reads(monkeypatch: pytest.M
 
 def _widen_secret_rule(monkeypatch: pytest.MonkeyPatch, widened: object) -> None:
     """Ship a secret rule that matches more, raising the rules version as a release must."""
-    import recall.security_policy as security_policy
-
     monkeypatch.setitem(security_policy._REDACTIONS, "secret", widened)
     monkeypatch.setattr(
         security_policy, "_REDACTION_RULES_VERSION", security_policy._REDACTION_RULES_VERSION + 1
@@ -415,7 +411,6 @@ def test_a_widened_redaction_rule_reindexes_text_an_older_rule_stored(
     Proof: red_proofs.toml#policy-build-digest-follows-the-rules-version,
     #index-fingerprint-folds-the-policy-build-digest.
     """
-    import recall.security_policy as security_policy
     from recall.lite.store import LiteStore
 
     root = tmp_path / "corpus"
@@ -447,7 +442,6 @@ def test_a_redaction_rules_version_bump_makes_a_lite_refresh_stale(
 
     Proof: red_proofs.toml#lite-policy-key-folds-the-policy-build-digest.
     """
-    import recall.security_policy as security_policy
     from recall.lite.refresh import policy_key
 
     context = AccessContext("local", "tenant")
@@ -867,6 +861,10 @@ def test_secret_rule_reads_a_key_name_of_two_words(name: str) -> None:
         "proxy_pass",
         "SSHPASS",
         "accesskey",
+        "accesstoken",
+        "refreshtoken",
+        "sessiontoken",
+        "keyPassphrase",
     ],
 )
 def test_secret_rule_reads_the_credential_names_in_use(name: str) -> None:
@@ -879,7 +877,7 @@ def test_secret_rule_reads_the_credential_names_in_use(name: str) -> None:
     #policy-glued-api-key-is-read, #policy-glued-camel-pwd-is-read, #policy-glued-capitals-before-token,
     #policy-secret-key-base-in-camel-case, #policy-glued-token-may-be-numbered,
     #policy-prefixed-token-may-be-numbered, #policy-plural-and-passphrase-are-read,
-    #policy-sshpass-in-capitals-is-a-password.
+    #policy-sshpass-in-capitals-is-a-password, #policy-glued-words-before-token.
     """
     assert _redact("secret", f"set {name}={_KEY}; next") == "set [REDACTED:secret]; next"
 
@@ -925,6 +923,9 @@ def test_secret_rule_reads_a_name_with_two_underscores(text: str, redacted: str)
     [
         pytest.param("PWD=/home/app", id="working-directory"),
         pytest.param("PWD=$HOME/app and pwd: ${ROOT}", id="working-directory-variable"),
+        pytest.param("PWD=~/app", id="working-directory-under-home"),
+        pytest.param("PWD=./x", id="working-directory-under-this-one"),
+        pytest.param("PWD=../x", id="working-directory-under-the-parent"),
         pytest.param("Pwd: C:\\Users\\app", id="working-directory-windows"),
         pytest.param("PWD: `/home/app`", id="working-directory-in-backticks"),
         pytest.param("`PWD`: `/home/app`", id="working-directory-and-label-in-backticks"),
@@ -981,6 +982,7 @@ def test_secret_rule_reads_a_name_with_two_underscores(text: str, redacted: str)
         pytest.param("chpasswd: the manual", id="chpasswd-command"),
         pytest.param("htpasswd=/etc/x", id="htpasswd-file"),
         pytest.param("MAXTokens: 5", id="glued-token-budget"),
+        pytest.param("mytoken: 5", id="glued-token-without-its-capital"),
         pytest.param("apiKeys: 3", id="key-count"),
         pytest.param("APITokenCount: 5, IDTokenizer: x", id="longer-words-after-capitals"),
         pytest.param("proxy_pass: http://localhost:8080/api", id="proxy-pass-url"),
@@ -1001,7 +1003,7 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
     #policy-directory-may-be-a-network-share, #policy-pwd-command-error-is-no-password,
     #policy-proxy-pass-url-is-no-password, #policy-sshpass-is-a-command, #policy-keyboard-key-is-no-credential,
     #policy-value-quote-may-be-escaped, #policy-directory-may-end-in-a-backslash,
-    #policy-keyboard-key-may-be-a-quote.
+    #policy-keyboard-key-may-be-a-quote, #policy-directory-may-be-a-relative-path.
     """
     assert _redact("secret", text) == text
 
@@ -1143,7 +1145,6 @@ def test_text_stored_under_an_older_rules_version_is_redacted_again(
     Proofs: red_proofs.toml#policy-rules-version-covers-the-wider-secret-rule,
     #policy-rules-version-covers-label-markup, #policy-rules-version-covers-the-wider-names.
     """
-    import recall.security_policy as security_policy
     from recall.lite.store import LiteStore
 
     root = tmp_path / "corpus"
