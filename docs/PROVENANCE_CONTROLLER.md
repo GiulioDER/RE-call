@@ -492,9 +492,14 @@ source path. Even a path does not protect the facts of a memo pruned before 0.15
 stored memo has it.
 
 **On a generation store** a memo is stored, under each name it has there, while any generation or the legacy table the
-store took over holds it, served or not. RE-call 0.19.2 and older recorded nothing there when they collected a
-generation or erased a memo. A fact whose text such a release removed is still decided by the name it cites: once no
-stored memo has that name, erasing by it, or by the path of any memo that had it, erases the fact.
+store took over holds it, served or not. RE-call 0.19.2 and older kept no chunk ids there of a memo they collected or
+erased, so a fact whose text they removed is tied to no memo, and only the name it cites decides it. An erasure by that
+name, unless refused, erases it, whichever memo it came from. So does an erasure, by full path or another file name, of
+any memo that is stored under the name, or already has an erasure recorded under it, if the call leaves no stored memo
+with the name. Any other erasure leaves it. The answer may mention none of this. The file name of a memo they collected
+or erased can therefore reach facts that its full path does not. Give it only if everything else it erases may go: what
+the table above says it erases, and every other such fact that cites the name, or another name of a memo the call
+erases.
 
 ## Observations
 
