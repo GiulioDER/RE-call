@@ -348,20 +348,28 @@ The hooks are removable exactly, without disturbing anything else in the file:
 python -c "from recall.claude_code import uninstall; uninstall()"
 ```
 
-The uninstaller disables new write-time relays before waiting for existing relays to exit. Installation
-can write the hook configuration after that wait finishes. If uninstall cannot confirm the relays
-stopped, it exits with status 1. It still removes the hook entries and can be run again to check for
-any relay that was still stopping. A retry leaves the settings file untouched once all RE-call
-hooks have been removed. On retry, relays already asked to stop share
-one waiting period.
+The uninstaller removes the hook configuration to prevent new write-time relays before waiting for
+existing relays to exit. It holds the lifecycle lock during this step so installation can write the
+configuration only after the wait finishes. If either the lifecycle lock or the relay launch lock
+is unavailable, the configuration stays in place and the wait is deferred. Uninstall still removes
+the hook entries and the project's RE-call MCP registration. It exits with status 1 whenever it
+cannot confirm exit. A retry can complete once lock contention clears or a relay finishes exiting.
+It leaves the settings file untouched once all RE-call hooks have been removed. Relays already
+asked to stop share one waiting period on retry.
 
-This check has two known limits, because it confirms that a relay has exited only by its saved
-process ID:
+A relay launch that the OS refuses with `EAGAIN` or `ENOMEM` releases its startup claim. The
+session can attempt another launch on a later write-time search.
+
+The uninstaller confirms relay exit using saved process IDs. These limitations apply:
 
 - In rare timing cases, such as a search timing out while its relay is still busy, that ID is lost.
   The uninstaller can then succeed while the relay is still closing. The relay normally closes by itself.
 - If the relay has exited and the system has given its ID to another program, uninstall keeps exiting
-  with status 1 until that program ends. The hooks are removed all the same.
+  with status 1 until that program ends. An older unresolved stop record for the same session also
+  delays the request to stop the current relay.
+- An interrupted launch or an ambiguous launch error can leave a claim without a confirmed process ID.
+  A legacy startup claim without a process ID or a damaged state file can also leave the process
+  identity unknown. These records can keep uninstall returning status 1 on every retry.
 
 ## 5. Configure your project's memory files
 
