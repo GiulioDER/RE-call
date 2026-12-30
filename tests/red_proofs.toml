@@ -620,6 +620,26 @@ tests = ["tests/test_supersession_arbiter.py::test_a_confident_claim_needs_two_g
 recorded = "2026-12-12"
 
 [[proof]]
+id = "architecture-compare-reports-added-imports"
+label = "the comparison omits added runtime edges and their source locations"
+target = "tools/architecture_compare.py"
+symbol = "_changes"
+find = "    added = after.imports.keys() - before.imports.keys()"
+replace = "    added = after.imports.keys() - after.imports.keys()"
+tests = ["tests/test_architecture_map.py::test_compare_uses_committed_runtime_imports_and_policy"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "architecture-compare-writes-no-bytecode"
+label = "the read-only comparison creates a checkout bytecode cache"
+target = "tools/architecture_map.py"
+symbol = "main"
+find = "        sys.dont_write_bytecode = True\n"
+replace = ""
+tests = ["tests/test_architecture_map.py::test_compare_uses_committed_runtime_imports_and_policy"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "architecture-layers-explain-how-to-choose-a-rank"
 label = "an unassigned module is reported without the names of the ranks"
 target = "tools/architecture_map.py"

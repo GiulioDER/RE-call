@@ -27,12 +27,20 @@ Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
 python scripts/check
+python tools/architecture_map.py --compare HEAD HEAD
 python -m pytest -q tests/test_ci_preflight.py tests/test_contract_commands.py tests/test_public_tree*.py tests/test_comment_ratchet.py tests/test_unconfined_paths.py tests/test_citation_anchors.py tests/test_doc_citations.py tests/test_feature_map.py tests/test_verify_recall.py tests/test_red_proof_*.py tests/test_prior_art_*.py tests/test_release_script.py tests/test_verify_release_tag.py
 ```
 
 ## Evidence
 
 The walk's report lists each block it ran with its exit code, and prints a failing block's command and the tail of its output. Keep that report, or the output of the block run by hand, with the claim.
+
+Run `python tools/architecture_map.py --compare BASE HEAD` on local commits to see the
+runtime import changes relative to the merge base. With `--direct` the base is the first
+ref itself. The command writes Markdown to stdout. Exit zero means the report completed,
+including when it finds a violation. Run `--check` to enforce the policy on the current
+checkout. An unavailable revision or missing policy or feature map produces a diagnostic
+without a report.
 
 Run the lazy facade regression with:
 
