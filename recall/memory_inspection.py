@@ -157,7 +157,8 @@ def reviewable_supersessions(
 
     Under a policy, only a declaration whose every indexed row the caller may read, as retrieval
     decides it, and whose every target is indexed and readable to them: approving it would retire
-    that memo, now or once it is indexed. A target matched by name alone, not by its folder and name,
+    that memo, now or once it is indexed. A removed target whose own `supersedes:` was in effect when
+    it was removed left a record and still counts as indexed. A target matched by name alone, not by its folder and name,
     counts only for a caller the policy lets read every source its rules name: for anyone else the
     answer could change with an unreadable memo of the same name. One left out is not mentioned,
     because saying so could say that an unreadable memo exists.

@@ -12,7 +12,8 @@ The outgoing generation decides, because it is what was served and what a person
   the time it was approved. A reference it does not know keeps the incoming generation's standing,
   except that a hold in the incoming generation's archive of removed notes is dropped when all the
   outgoing one has of the note is a removal record. A prune with nothing on hold and an erase leave
-  the same kind of record, and the carry must not keep what an erase removed;
+  the same kind of record, so that hold may be one an erase meant to remove. A note erased in the
+  outgoing generation alone and indexed there again is present, so the incoming archive keeps its hold;
 - where the incoming generation has the note at a revision that does not declare the reference, its
   rows keep that standing apart (`SUPERSEDES_CARRIED_KEY`): it retires nothing and is not listed,
   and the next write of the note applies it. The next route change into that generation keeps the

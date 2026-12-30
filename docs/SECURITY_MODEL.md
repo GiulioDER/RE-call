@@ -356,7 +356,8 @@ receives the CLI guidance. The rules:
   its declaration is still held.
 - Under a source policy, the command and the tool list and approve only a declaration whose note the
   caller may read, indexed under the current policy, and whose targets are indexed and readable to
-  the caller too. The command takes the caller from `RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, and
+  the caller too. A removed target still counts as indexed if its own `supersedes:` was in effect
+  when it was removed; the caller must still be allowed to read it. The command takes the caller from `RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, and
   `RECALL_EGRESS_ALLOWED=1` for a rule that sets `allow_egress`. Set the last for this command only:
   it also lets other commands send text the policy covers to hosted models. A declaration left out
   is not mentioned.
