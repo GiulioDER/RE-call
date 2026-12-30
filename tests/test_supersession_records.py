@@ -15,6 +15,8 @@ Invariants, each a test below, on lite, the legacy PostgreSQL table and a Genera
 - W1 withdrawing the head of a line makes its predecessor current again.
 - W2 withdrawing the middle of a chain splices it, never two current versions.
 - W3 withdrawing a memo already forgotten gives back what the forget kept retired.
+- W4 the record written last decides, whichever transaction began first (PostgreSQL).
+- W5 many records are sent in one batch and keep the order they were written in (PostgreSQL).
 - R1 a record stands in for its memo only while no memo by that name is indexed, and forgetting a
   re-indexed memo that claims nothing replaces the record; a generation keeps a forgotten memo out.
 - P1 the indexer's prune counts as a forget, and a restored file decides again.
@@ -249,6 +251,65 @@ def test_w3_withdrawing_a_forgotten_memo_gives_back_what_it_retired(corpus: Corp
     corpus.forget("rome.md")
     corpus.withdraw("rome.md")
     assert corpus.successor("paris.md") is None, "the forget record still stands"
+
+
+@pytest.mark.parametrize("corpus", ["postgres"], indirect=True)
+def test_w4_a_withdrawal_that_began_before_a_forget_but_wrote_after_it_decides(corpus: Corpus) -> None:
+    """The record written last is the latest, whichever transaction began first.
+
+    red_proofs.toml#supersession-record-stamped-when-its-transaction-began
+    """
+    import psycopg
+
+    from recall.supersession import FORGOTTEN_RECORD, WITHDRAWN_RECORD
+    from recall.supersession_records import pg_delete_removals, pg_records
+
+    corpus.index({"old.md": {}, "new.md": {"supersedes": "old.md"}})
+    source = "/notes/new.md"
+    with psycopg.connect(TEST_DSN) as conn:
+        conn.execute("SELECT now()")
+        corpus.store.delete_sources([source], erase=True)
+        pg_delete_removals(conn, corpus.tenant, corpus.table, [source], withdraw=True)
+    with psycopg.connect(TEST_DSN) as conn:
+        written = conn.execute(
+            "SELECT event_type FROM recall_audit_events WHERE tenant_id = %s AND source_uri = %s",
+            (corpus.tenant, source),
+        ).fetchall()
+        latest = pg_records(conn, corpus.tenant, corpus.table)
+    assert sorted(kind for kind, in written) == [FORGOTTEN_RECORD, WITHDRAWN_RECORD]
+    assert [record.kind for record in latest] == [WITHDRAWN_RECORD]
+
+
+@pytest.mark.parametrize("corpus", ["postgres"], indirect=True)
+def test_w5_many_records_are_sent_in_one_batch_and_keep_the_order_they_were_written_in(corpus: Corpus) -> None:
+    """red_proofs.toml#supersession-records-inserted-one-at-a-time"""
+    import psycopg
+
+    from recall.supersession import FORGOTTEN_RECORD, SupersessionRecord
+    from recall.supersession_records import pg_append_records
+    from tests.test_supersession_carry_batch import CountingCursor
+
+    calls: list[int] = []
+    for count in (2, 20):
+        scope = f"scope_{count}"
+        records = [
+            SupersessionRecord(FORGOTTEN_RECORD, f"new{n}.md", f"/{scope}/new{n}.md", ((f"old{n}", None, None, None),))
+            for n in reversed(range(count))
+        ]
+        with psycopg.connect(TEST_DSN, cursor_factory=CountingCursor) as conn:
+            before = CountingCursor.calls
+            pg_append_records(conn, tenant=corpus.tenant, scope=scope, records=records, actor="pytest")
+            calls.append(CountingCursor.calls - before)
+            written = conn.execute(
+                "SELECT event_type, source_uri, payload, created_at FROM recall_audit_events "
+                "WHERE tenant_id = %s AND payload->>'scope' = %s ORDER BY created_at",
+                (corpus.tenant, scope),
+            ).fetchall()
+        assert [row[:3] for row in written] == [
+            (record.kind, record.source, record.payload(scope)) for record in records
+        ]
+        assert len({row[3] for row in written}) == count, "two records share a stamp"
+    assert calls == [1, 1]
 
 
 def test_r1_a_record_stands_only_while_no_memo_by_its_name_is_indexed(corpus: Corpus) -> None:

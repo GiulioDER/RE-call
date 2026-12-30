@@ -658,6 +658,12 @@ def _strict_bool(raw: object, *, field_name: str) -> bool:
     raise ValueError(f"{field_name} must be a boolean")
 
 
+def stored_subject(source: str, metadata: Mapping[str, object]) -> tuple[str, str | None]:
+    """The name a stored row is authorized by, and the digest of the policy it was indexed under."""
+    file, digest = metadata.get("file"), metadata.get("security_policy_digest")
+    return file if isinstance(file, str) and file else source, digest if isinstance(digest, str) else None
+
+
 class SourceSecurityPolicy:
     """A deny by default source policy that can constrain both writes and reads."""
 
@@ -762,10 +768,11 @@ class SourceSecurityPolicy:
 
     def allows_stored_chunk(self, chunk: Chunk, context: AccessContext) -> bool:
         """Authorize the stored representation against the current policy as retrieval does."""
-        file = chunk.metadata.get("file")
-        return chunk.metadata.get("security_policy_digest") == self.digest and self.decide(
-            file if isinstance(file, str) and file else chunk.source, context
-        ).allowed
+        return self.allows_stored(*stored_subject(chunk.source, chunk.metadata), context)
+
+    def allows_stored(self, name: str, digest: str | None, context: AccessContext) -> bool:
+        """`allows_stored_chunk` for a row given as its `stored_subject`."""
+        return digest == self.digest and self.decide(name, context).allowed
 
     def redact_with_decision(self, text: str, decision: PolicyDecision) -> tuple[str, PolicyDecision]:
         """Apply the decision's redactions, in no particular order; raise PermissionError when it denies."""
@@ -872,7 +879,7 @@ def load_source_policy(env: dict[str, str] | None = None) -> SourceSecurityPolic
         redactions = raw["redactions"]
         if not isinstance(prefix, str):
             raise ValueError(f"source policy rule {index} prefix must be a string")
-        if classification not in _CLEARANCE_ORDER:
+        if not isinstance(classification, str) or classification not in _CLEARANCE_ORDER:
             raise ValueError(f"source policy rule {index} classification is invalid")
         for name, value in (("principals", principals), ("purposes", purposes), ("redactions", redactions)):
             if not isinstance(value, list) or not all(isinstance(item, str) for item in value):

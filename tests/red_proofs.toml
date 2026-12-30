@@ -2913,6 +2913,20 @@ tests = ["tests/test_cli_command_branches.py::test_cli_driver_errors_use_safe_di
 recorded = "2026-12-12"
 
 [[proof]]
+id = "cli-enterprise-leaks-a-busy-table"
+label = "a route change that finds a table busy ends in a traceback"
+target = "recall/enterprise_cli.py"
+symbol = "_cmd_change_route"
+find = "except ConcurrentIndex as busy:"
+replace = "except ZeroDivisionError as busy:"
+tests = [
+    "tests/test_enterprise_cli.py::test_a_route_change_blocked_by_an_index_run_prints_why[cutover]",
+    "tests/test_enterprise_cli.py::test_a_route_change_blocked_by_an_index_run_prints_why[set-route]",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
 id = "cli-enterprise-retire-global-help"
 label = "retire help omits the database-wide effect"
 target = "recall/enterprise_cli.py"
@@ -4234,10 +4248,10 @@ id = "control-plane-set-route-lock"
 label = "assigning a route skips tenant exclusion"
 target = "recall/control_plane.py"
 symbol = "ControlPlane.set_route"
-find = "with self._outbox_session(tenant) as conn, conn.transaction():\n            state_rows = conn.execute("
-replace = "with self._connect() as conn, conn.transaction():\n            self._set_tenant(conn, tenant)\n            state_rows = conn.execute("
+find = "            self._index_locks(tenant, outgoing, active_generation),\n            self._outbox_session(tenant) as conn,\n            conn.transaction(),\n        ):\n            state_rows = conn.execute("
+replace = "            self._index_locks(tenant, outgoing, active_generation),\n            self._connect() as conn,\n            conn.transaction(),\n        ):\n            self._set_tenant(conn, tenant)\n            state_rows = conn.execute("
 tests = ["tests/test_enterprise_control_plane.py::test_route_assignment_and_retirement_share_tenant_exclusion[assign]"]
-recorded = "2026-12-10"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "control-plane-set-tenant-accepts-whitespace"
@@ -4697,10 +4711,10 @@ id = "cutover-check-holds-outbox-lock"
 label = "the final cutover check does not exclude outbox writers"
 target = "recall/control_plane.py"
 symbol = "ControlPlane.cutover"
-find = "with self._outbox_session(tenant) as conn, conn.transaction():\n            self._require_no_pending_events(conn, tenant)"
-replace = "with self._connect() as conn, conn.transaction():\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant)"
+find = "            self._index_locks(tenant, *expected),\n            self._outbox_session(tenant) as conn,\n            conn.transaction(),\n        ):\n            self._require_no_pending_events(conn, tenant)"
+replace = "            self._index_locks(tenant, *expected),\n            self._connect() as conn,\n            conn.transaction(),\n        ):\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant)"
 tests = ["tests/test_enterprise_control_plane.py::test_final_cutover_check_holds_the_tenant_outbox_lock"]
-recorded = "2026-12-10"
+recorded = "2026-12-27"
 
 [[proof]]
 id = "cutover-flag-skips-host-facts"
@@ -4734,6 +4748,20 @@ tests = [
     "tests/test_cutover_host_facts.py::test_a_combined_refusal_reports_both_causes_without_naming_the_flag",
 ]
 recorded = "2026-12-14"
+
+[[proof]]
+id = "cutover-takes-the-outbox-lock-first"
+label = "a cutover asks for the index locks inside the outbox lock"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.cutover"
+find = "            self._index_locks(tenant, *expected),\n            self._outbox_session(tenant) as conn,\n"
+replace = "            self._outbox_session(tenant) as conn,\n            self._index_locks(tenant, *expected),\n"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-cutover]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[shadow-cutover]",
+]
+recorded = "2026-12-27"
+db = true
 
 [[proof]]
 id = "dashboard-accept-omits-older-version"
@@ -16234,6 +16262,28 @@ db = true
 recorded = "2026-12-14"
 
 [[proof]]
+id = "index-lock-offers-the-escape-against-any-holder"
+label = "a refused run is told to skip the lock whoever holds it"
+target = "recall/index_lock.py"
+symbol = "single_writer"
+find = "only if the holder is another index run and the two runs"
+replace = "if the two runs"
+tests = ["tests/test_index_lock.py::test_the_escape_is_offered_against_another_index_run_only"]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "index-lock-refusal-assumes-an-index-run"
+label = "the refusal calls every holder an index run"
+target = "recall/index_lock.py"
+symbol = "single_writer"
+find = "another process holds the index lock of "
+replace = "another process is already indexing "
+tests = ["tests/test_supersession_route_change.py::test_an_index_run_stopped_by_a_route_change_is_told_so"]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
 id = "index-memory-step-ambiguous-count"
 label = "the receipt leaves out the ambiguous reference count"
 target = "recall_mcp/indexing.py"
@@ -21569,6 +21619,16 @@ db = true
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-classification-type-checked-first"
+label = "a classification that is a list escapes the policy loader as a TypeError"
+target = "recall/security_policy.py"
+symbol = "load_source_policy"
+find = "if not isinstance(classification, str) or classification not in _CLEARANCE_ORDER:"
+replace = "if classification not in _CLEARANCE_ORDER:"
+tests = ["tests/test_security_policy.py::test_a_classification_that_is_a_list_is_refused_as_any_invalid_one"]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "policy-code-label-needs-a-token-shaped-value"
 label = "a code label in prose costs the word after it"
 target = "recall/security_policy.py"
@@ -23622,6 +23682,31 @@ tests = [
     "tests/test_generation_promotion.py::test_a_certified_promotion_builds_the_rescue_before_it_promotes",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "promotion-publishes-though-its-removal-record-failed"
+label = "a promotion goes on when the record of an omitted memo cannot be written"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = "            omitted_records = self._record_omitted_supersession(conn, active, generation_id)\n            if active:\n"
+replace = "            omitted_records = 0\n            try:\n                with conn.transaction():\n                    omitted_records = self._record_omitted_supersession(conn, active, generation_id)\n            except Exception:\n                pass\n            if active:\n"
+tests = ["tests/test_generation_retirement_cca.py::test_omitted_record_append_failure_preserves_previous_active_generation"]
+recorded = "2026-12-30"
+db = true
+
+[[proof]]
+id = "promotion-records-the-removal-after-publication"
+label = "a promotion writes the records of omitted memos after it published"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = "            omitted_records = self._record_omitted_supersession(conn, active, generation_id)\n            if active:\n                conn.execute(\n                    \"UPDATE recall_generations SET state = 'retired', \"\n                    \"retired_at = clock_timestamp() \"\n                    \"WHERE tenant_id = %s AND generation_id = %s AND state = 'active'\",\n                    (self.tenant_id, active),\n                )\n            conn.execute(\n                \"UPDATE recall_generations SET state = 'active', \"\n                \"activated_at = clock_timestamp(), retired_at = NULL \"\n                \"WHERE tenant_id = %s AND generation_id = %s\",\n                (self.tenant_id, generation_id),\n            )\n            conn.execute(\n                \"UPDATE recall_tenant_state SET active_generation_id = %s, \"\n                \"previous_generation_id = %s, updated_at = clock_timestamp() \"\n                \"WHERE tenant_id = %s\",\n                (generation_id, active, self.tenant_id),\n            )\n            self._audit(\n                conn,\n                \"generation_promoted_certified\" if self.certification_required else \"generation_promoted_unsafe_development\",\n                generation_id=generation_id,\n                payload={\"previous_generation_id\": active},\n            )\n        self.last_omitted_records = omitted_records\n"
+replace = "            if active:\n                conn.execute(\n                    \"UPDATE recall_generations SET state = 'retired', \"\n                    \"retired_at = clock_timestamp() \"\n                    \"WHERE tenant_id = %s AND generation_id = %s AND state = 'active'\",\n                    (self.tenant_id, active),\n                )\n            conn.execute(\n                \"UPDATE recall_generations SET state = 'active', \"\n                \"activated_at = clock_timestamp(), retired_at = NULL \"\n                \"WHERE tenant_id = %s AND generation_id = %s\",\n                (self.tenant_id, generation_id),\n            )\n            conn.execute(\n                \"UPDATE recall_tenant_state SET active_generation_id = %s, \"\n                \"previous_generation_id = %s, updated_at = clock_timestamp() \"\n                \"WHERE tenant_id = %s\",\n                (generation_id, active, self.tenant_id),\n            )\n            self._audit(\n                conn,\n                \"generation_promoted_certified\" if self.certification_required else \"generation_promoted_unsafe_development\",\n                generation_id=generation_id,\n                payload={\"previous_generation_id\": active},\n            )\n        with self._connect() as conn:\n            omitted_records = self._record_omitted_supersession(conn, active, generation_id)\n        self.last_omitted_records = omitted_records\n"
+tests = [
+    "tests/test_generation_retirement_cca.py::test_omitted_record_append_failure_preserves_previous_active_generation",
+    "tests/test_generation_retirement_cca.py::test_publication_boundary_never_exposes_a_before_its_ghost_is_durable",
+]
+recorded = "2026-12-30"
+db = true
 
 [[proof]]
 id = "promotion-refuses-nothing-without-building"
@@ -27479,6 +27564,73 @@ tests = ["tests/test_refs_phase4.py::test_the_lookup_names_only_memos_the_caller
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reference-lookup-falls-back-to-the-name-under-a-policy"
+label = "under a policy the lookup answers a reference to a missing path with a readable namesake"
+target = "recall/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = '        status, shown = "dangling", []'
+replace = "        pass"
+tests = ["tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[missing-path]"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "reference-lookup-forgets-which-memos-are-removed"
+label = "under a policy the lookup treats a removed memo as an indexed one"
+target = "recall/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = "if key in index.ghosts]"
+replace = "if False]"
+tests = [
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[moved-memo]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[upload]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "reference-lookup-forgets-which-memos-are-uploads"
+label = "under a policy the lookup lets an upload displace a removed memo"
+target = "recall/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = "if key in index.staged]"
+replace = "if False]"
+tests = [
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[upload]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "reference-lookup-judges-a-memo-by-its-stored-source"
+label = "whether a memo is readable is asked about its stored source, which rules for root relative files never match"
+target = "recall/memory_inspection.py"
+symbol = "_may_read"
+find = "decide(index.nodes[key][0], access_context)"
+replace = "decide(index.nodes[key][2] or \"\", access_context)"
+tests = [
+    "tests/test_supersession_policy.py::test_a_reference_resolves_by_the_file_the_rules_name[lite]",
+    "tests/test_supersession_policy.py::test_a_reference_resolves_by_the_file_the_rules_name[postgres]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "reference-lookup-matches-unreadable-memos"
+label = "under a policy the lookup matches among unreadable memos too"
+target = "recall/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = "_readable_keys(index, list(index.nodes), security_policy, access_context)"
+replace = "list(index.nodes)"
+tests = [
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[self]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[two-roots]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[removed-memo]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[moved-memo]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[upload]",
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[missing-path]",
+    "tests/test_supersession_policy.py::test_a_reference_resolves_by_the_file_the_rules_name[lite]",
+    "tests/test_supersession_policy.py::test_a_reference_resolves_by_the_file_the_rules_name[postgres]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
 id = "refusal-decisions-are-marked-allowed"
 label = "refusal decisions are marked allowed"
 target = "recall/provenance_controller.py"
@@ -28239,6 +28391,42 @@ tests = [
     "tests/test_assistant_surface.py::test_a_scope_is_read_back_as_it_was_written[non-ascii]",
 ]
 recorded = "2026-12-17"
+
+[[proof]]
+id = "remember-scope-exception-published"
+label = "a scope that opens with an exception is published under a request id"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "validity_error or claim_error or form_error,"
+replace = "validity_error or claim_error,"
+tests = [
+    "tests/test_assistant_surface.py::test_a_bad_scope_is_refused_and_writes_nothing[exception-first]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "remember-scope-exception-retry-refused"
+label = "a retry of a memo saved with an exception scope loses its receipt"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "(form_error is not None and request_id is None)"
+replace = "form_error is not None"
+tests = [
+    "tests/test_assistant_surface.py::test_a_memo_saved_with_an_exception_scope_still_returns_its_receipt",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "remember-scope-exception-written"
+label = "a scope that opens with an exception is written without a request id"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "_scope_refusal(rule_scope_form_problem(scope))"
+replace = "None"
+tests = [
+    "tests/test_assistant_surface.py::test_a_scope_opening_with_an_exception_is_refused_without_a_request_id",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "remember-scope-not-passed-to-write"
@@ -30150,6 +30338,124 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "route-change-goes-on-without-its-lock"
+label = "a route change carries the standing though it took no index lock"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "if not taken:"
+replace = "if False:"
+tests = ["tests/test_route_change_lock_refusal.py::test_a_route_change_refuses_when_it_gets_no_index_lock"]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "route-change-hides-a-missing-table"
+label = "a route change that carried nothing because a table is gone logs no warning"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._carry_supersession"
+find = "_log.warning(\n                \"the route change of tenant"
+replace = "_log.debug(\n                \"the route change of tenant"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_change_warns_when_a_missing_table_leaves_nothing_to_carry[outgoing]",
+    "tests/test_supersession_route_change.py::test_a_route_change_warns_when_a_missing_table_leaves_nothing_to_carry[incoming]",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "route-change-locks-an-unchanged-generation"
+label = "a route that keeps its active generation waits for index runs"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "if outgoing is not None and outgoing != incoming:"
+replace = "if outgoing is not None:"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_that_keeps_the_served_generation_waits_for_no_index_run",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "route-change-locks-the-promoted-table-only"
+label = "an index run on the outgoing table does not stop a route change"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "for table in sorted(tables):"
+replace = "for table in tables[1:]:"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-cutover]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-set-route]",
+]
+recorded = "2026-12-27"
+db = true
+expect = "did-not-raise"
+
+[[proof]]
+id = "route-change-misses-a-missing-incoming-table"
+label = "a route change checks the outgoing table only and uses it in place of a missing incoming one"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._carry_tables"
+find = "if outgoing not in tables or incoming not in tables:\n            return ()\n        return tables[outgoing], tables[incoming]"
+replace = "if outgoing not in tables:\n            return ()\n        return tables[outgoing], tables.get(incoming, tables[outgoing])"
+tests = ["tests/test_supersession_route_change.py::test_a_route_change_warns_when_a_missing_table_leaves_nothing_to_carry[incoming]"]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "route-change-names-itself-an-index-run"
+label = "a route change holds the lock under the name of an index run"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "purpose=\"route change\", "
+replace = ""
+tests = ["tests/test_supersession_route_change.py::test_an_index_run_stopped_by_a_route_change_is_told_so"]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "route-change-obeys-the-concurrent-index-escape"
+label = "the escape for index runs also lets a route change go on without the locks"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "single_writer(corpus, purpose=\"route change\", env={}))\n                except ConcurrentIndex as busy:\n                    raise ConcurrentIndex(\n                        f\"the route of tenant {tenant!r} did not change: another process holds the \"\n                        f\"index lock of {table}: {busy.holder}. Try again when it finishes.\",\n                        holder=busy.holder,\n                    ) from None\n                if not taken:"
+replace = "single_writer(corpus, purpose=\"route change\"))\n                except ConcurrentIndex as busy:\n                    raise ConcurrentIndex(\n                        f\"the route of tenant {tenant!r} did not change: another process holds the \"\n                        f\"index lock of {table}: {busy.holder}. Try again when it finishes.\",\n                        holder=busy.holder,\n                    ) from None\n                if False:"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-cutover]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-set-route]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[shadow-cutover]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[shadow-set-route]",
+]
+recorded = "2026-12-29"
+db = true
+expect = "did-not-raise"
+
+[[proof]]
+id = "route-change-takes-no-index-lock"
+label = "a route change carries the standing while an index run is in flight"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._index_locks"
+find = "for table in sorted(tables):"
+replace = "for table in ():"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_hold_survives_an_index_run_the_route_change_met[cutover]",
+    "tests/test_supersession_route_change.py::test_a_hold_survives_an_index_run_the_route_change_met[set-route]",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "route-change-waits-with-nothing-to-carry"
+label = "leaving a generation whose table is gone waits for index runs on the other"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._carry_tables"
+find = "return ()"
+replace = "return tuple(tables.values())"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_leaves_a_generation_whose_table_is_gone_during_an_index_run",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
 id = "routing-mode-search-path-parses-itself"
 label = "the search path reads RECALL_ROUTING_MODE itself and accepts a value startup refuses"
 target = "recall/model_factories.py"
@@ -30448,6 +30754,126 @@ tests = [
     "tests/test_rule_scope.py::test_a_bad_scope_is_dropped_with_a_warning[next-line-at-the-end-crlf]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "rule-scope-exception-bare-except-refused"
+label = "a scope that opens with except and a plain noun is taken for an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "except\\s+(?:when|where|if|for|in|on|at|during|that|while|under|with|from|by)\\b"
+replace = "except\\b"
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[about-except-clauses]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[bare-noun]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-middle-words-unread"
+label = "a scope that opens with except where, if, for, in, on, at, during or that is not seen as an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "where|if|for|in|on|at|during|that|"
+replace = ""
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-at]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-during]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-for]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-if]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-in]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-on]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-that]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-where]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-near-words-unread"
+label = "a scope that opens with except while, under, with, from or by is not seen as an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "|while|under|with|from|by)"
+replace = ")"
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-by]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-from]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-under]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-while]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-with]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-noun-form-unread"
+label = "a scope that opens with exception for or exception when is not seen as an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "exception\\s+(?:for|when)\\b|"
+replace = ""
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[exception-for]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[exception-when]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-opening-unread"
+label = "a scope that opens with unless is not seen as an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "\\b|unless\\b|"
+replace = "\\b|"
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[unless]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-ordinary-scope-refused"
+label = "an ordinary scope is taken for an exception"
+target = "recall/rule_scope.py"
+symbol = "rule_scope_form_problem"
+find = " if _EXCEPTION_OPENING.match(text) else None"
+replace = ""
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[about-except-clauses]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[about-exceptions]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[bare-noun]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[holds-first]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[place-only]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[plural-in]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[plural-when]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-warning-missing"
+label = "a hand-written exception scope is served without a warning"
+target = "recall/rule_scope.py"
+symbol = "admit_rule_scope"
+find = "        if form_problem is not None:\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[except-when]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[exception-to]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[exceptions-colon]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[unless]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "rule-scope-exception-word-alone-refused"
+label = "a scope about exception handling is taken for an exception"
+target = "recall/rule_scope.py"
+symbol = "_EXCEPTION_OPENING"
+find = "exceptions?(?:\\s+to\\b|\\s*:)"
+replace = "exceptions?\\b"
+tests = [
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[about-exceptions]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[plural-in]",
+    "tests/test_rule_scope.py::test_a_scope_that_opens_with_an_exception_is_served_with_a_warning[plural-when]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "rule-scope-first-chunk-only-in-generation"
@@ -32765,6 +33191,34 @@ tests = ["tests/test_schema_migrations.py::test_serving_grants_name_the_table_as
 recorded = "2026-12-11"
 
 [[proof]]
+id = "set-route-takes-the-outbox-lock-first"
+label = "set-route asks for the index locks inside the outbox lock"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.set_route"
+find = "            self._index_locks(tenant, outgoing, active_generation),\n            self._outbox_session(tenant) as conn,\n"
+replace = "            self._outbox_session(tenant) as conn,\n            self._index_locks(tenant, outgoing, active_generation),\n"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[active-set-route]",
+    "tests/test_supersession_route_change.py::test_a_route_change_refuses_while_either_table_is_being_indexed[shadow-set-route]",
+]
+recorded = "2026-12-27"
+db = true
+
+[[proof]]
+id = "set-route-trusts-the-route-it-chose-locks-by"
+label = "set-route goes ahead after another command moved the route"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.set_route"
+find = "if (routed[0] if routed else None) != outgoing:"
+replace = "if False:"
+tests = [
+    "tests/test_supersession_route_change.py::test_set_route_refuses_when_the_route_moved_before_it_was_locked",
+]
+recorded = "2026-12-27"
+db = true
+expect = "did-not-raise"
+
+[[proof]]
 id = "setup-applies-the-https-rule"
 label = "setup probes and verifies a base URL the reasoning arm refuses"
 target = "recall/setup.py"
@@ -34534,6 +34988,16 @@ tests = ["tests/test_mcp_auth_hunt_regressions.py::test_http_supersession_approv
 recorded = "2026-12-23"
 
 [[proof]]
+id = "supersession-approval-dialog-line-marks"
+label = "the dialog leaves out its line marks"
+target = "recall_mcp/server_common.py"
+symbol = "_quoted"
+find = "f\"> {line}\""
+replace = "line"
+tests = ["tests/test_supersession_hold.py::test_the_dialog_marks_every_line_of_the_memory"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-approval-dialog-refuses-stdio"
 label = "the stdio tool skips a supported local dialog"
 target = "recall_mcp/server_memory_admin.py"
@@ -34578,7 +35042,7 @@ id = "supersession-approval-ignores-the-corpus-writer"
 label = "approval persists while indexing holds the same corpus's writer lock"
 target = "recall/store_sources.py"
 symbol = "SourceCatalogMixin.approve_supersession"
-find = "        with single_writer(self):\n            self._with_retry(_op)"
+find = "        with single_writer(self, purpose=\"approval\"):\n            self._with_retry(_op)"
 replace = "        self._with_retry(_op)"
 tests = ["tests/test_index_lock.py::test_legacy_approval_cannot_persist_while_indexing_holds_the_lock"]
 db = true
@@ -34618,6 +35082,28 @@ replace = "min(COALESCE(c.first_indexed_at, c.indexed_at))"
 tests = ["tests/test_supersession_records.py::test_approval_preserves_replay_while_supersession_was_held[postgres]"]
 db = true
 recorded = "2026-12-24"
+
+[[proof]]
+id = "supersession-approval-locks-chunks-in-storage-order"
+label = "an approval locks a note's chunks in another order than a route change does"
+target = "recall/supersession_hold.py"
+symbol = "pg_approve"
+find = "{scope} ORDER BY {', '.join(id_columns)} FOR UPDATE\","
+replace = "{scope} FOR UPDATE\","
+tests = ["tests/test_index_lock.py::test_an_approval_and_a_route_change_without_the_writer_lock_do_not_deadlock"]
+db = true
+recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-approval-names-itself-an-index-run"
+label = "an approval holds the lock under the name of an index run"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin.approve_supersession"
+find = "single_writer(self, purpose=\"approval\")"
+replace = "single_writer(self)"
+tests = ["tests/test_index_lock.py::test_an_approval_holds_the_lock_under_its_own_name"]
+recorded = "2026-12-29"
+db = true
 
 [[proof]]
 id = "supersession-approval-operator-context-omitted"
@@ -34670,6 +35156,196 @@ tests = ["tests/test_supersession_arbiter.py::test_a_declaration_resolved_to_a_m
 recorded = "2026-12-24"
 
 [[proof]]
+id = "supersession-carry-drops-an-unknown-archived-hold"
+label = "the carry deletes an archived hold the served table did not know"
+target = "recall/supersession_carry.py"
+symbol = "_with_unknown_holds"
+find = "            merged.setdefault(subject, set()).update(targets)\n"
+replace = "            pass\n"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_hold_only_the_new_corpus_archived_crosses_a_cutover[declares-one-expected0]",
+    "tests/test_supersession_route_change.py::test_a_hold_only_the_new_corpus_archived_crosses_a_cutover[declares-none-again-expected1]",
+    "tests/test_supersession_route_change.py::test_a_hold_only_the_new_corpus_archived_crosses_a_cutover[pruned-one-on-hold-expected2]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "supersession-carry-drops-pruned-holds"
+label = "the carry loses the holds of pruned and dropped notes"
+target = "recall/supersession_carry.py"
+symbol = "carry_supersession_state"
+find = "pg_archive_pruned_holds(conn, tenant, incoming, pruned,"
+replace = "pg_archive_pruned_holds(conn, tenant, incoming, [],"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_pruned_notes_hold_crosses_a_cutover",
+    "tests/test_supersession_route_change.py::test_a_held_note_the_new_corpus_dropped_is_still_held_when_it_returns",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-forgets-a-carried-reference"
+label = "a second route change forgets what the first one carried"
+target = "recall/supersession_carry.py"
+symbol = "_declaring_rows"
+find = "OR metadata ? '{SUPERSEDES_CARRIED_KEY}' OR source"
+replace = "OR source"
+tests = ["tests/test_supersession_route_change.py::test_an_undeclared_hold_and_approval_cross_two_route_changes"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-forgets-a-dropped-note"
+label = "a note the promoted corpus left out leaves no removal record"
+target = "recall/supersession_carry.py"
+symbol = "carry_supersession_state"
+find = "served_records, sorted(dropped))"
+replace = "served_records, [])"
+tests = ["tests/test_supersession_route_change.py::test_a_note_the_new_corpus_dropped_keeps_retired_what_it_retired"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-forgets-an-archived-subject"
+label = "the carry drops the archive rows of a kept note that hold no unknown reference"
+target = "recall/supersession_carry.py"
+symbol = "_with_unknown_holds"
+find = "if subject[0] in holding:"
+replace = "if targets:"
+tests = ["tests/test_supersession_route_change.py::test_a_kept_archived_hold_keeps_every_name_an_erase_is_authorized_by"]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "supersession-carry-forgets-an-undeclared-reference"
+label = "the carry drops the standing of a reference the promoted revision does not declare"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = "        carry_undeclared(metadata, merged, declared[source])\n"
+replace = ""
+tests = [
+    "tests/test_supersession_route_change.py::test_a_hold_outlives_a_promoted_revision_that_does_not_declare_it",
+    "tests/test_supersession_route_change.py::test_an_effective_reference_outlives_a_promoted_revision_that_does_not_declare_it[True]",
+    "tests/test_supersession_route_change.py::test_an_effective_reference_outlives_a_promoted_revision_that_does_not_declare_it[False]",
+    "tests/test_supersession_route_change.py::test_an_undeclared_hold_and_approval_cross_two_route_changes",
+    "tests/test_supersession_route_change.py::test_a_pruned_notes_hold_reaches_a_live_revision_that_does_not_declare_it",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-holds-an-unknown-declaration"
+label = "the carry holds a declaration in effect in a note the served corpus never had"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = "        if source not in standing and SUPERSEDES_CARRIED_KEY not in metadata:\n            continue\n        before = dict(metadata)\n        merged = _merged(own[source], standing.get(source, SupersessionStanding()))\n        hold_unapproved(metadata, merged, hold_new=False)\n"
+replace = "        before = dict(metadata)\n        merged = standing.get(source, SupersessionStanding())\n        hold_unapproved(metadata, merged, hold_new=True)\n"
+tests = ["tests/test_supersession_route_change.py::test_a_note_only_the_new_corpus_has_keeps_its_own_standing[cli_index-expected1]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-keeps-a-record-the-server-never-had"
+label = "the promoted table keeps a removal record the served table never had"
+target = "recall/supersession_carry.py"
+symbol = "_carry_records"
+find = "wanted.setdefault(source, SupersessionRecord(FORGOTTEN_RECORD, record.file, source))"
+replace = "wanted.setdefault(source, record)"
+tests = ["tests/test_supersession_route_change.py::test_a_declaration_nobody_approved_retires_nothing_once_its_note_is_forgotten"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-keeps-an-ended-approval"
+label = "an approval an earlier route change carried counts as the promoted table's own"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = "    own = standing_of(\n        ((source, {**metadata, SUPERSEDES_CARRIED_KEY: None}) for _id, source, metadata in rows),\n        pruned_holds=[(source, held_targets(_carried(metadata))) for _id, source, metadata in rows],\n    )\n"
+replace = "    own = standing_of((source, metadata) for _id, source, metadata in rows)\n"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_carried_approval_ends_when_the_served_note_drops_the_reference[no-reference-left]",
+    "tests/test_supersession_route_change.py::test_a_carried_approval_ends_when_the_served_note_drops_the_reference[one-reference-left]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-keeps-the-hold-of-an-erased-note"
+label = "the carry keeps the archived hold of a note erased from the served table"
+target = "recall/supersession_carry.py"
+symbol = "carry_supersession_state"
+find = "keeping = {*present, *(row[0] for row in served_pruned)}"
+replace = "keeping = {*present, *removed}"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_note_erased_from_the_served_table_leaves_no_archived_hold[erased]",
+    "tests/test_supersession_route_change.py::test_a_note_erased_from_the_served_table_leaves_no_archived_hold[withdrawn]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "supersession-carry-releases-an-added-reference"
+label = "the carry releases a held reference the served version of the note did not make"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = "_merged(own[source], standing.get(source, SupersessionStanding()))"
+replace = "standing.get(source, SupersessionStanding())"
+tests = ["tests/test_supersession_route_change.py::test_a_reference_added_in_the_new_corpus_keeps_its_own_hold"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-releases-an-unknown-hold"
+label = "the carry releases the hold of a note the served corpus never had"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = "        if source not in standing and SUPERSEDES_CARRIED_KEY not in metadata:\n            continue\n        before = dict(metadata)\n        merged = _merged(own[source], standing.get(source, SupersessionStanding()))\n        hold_unapproved(metadata, merged, hold_new=False)\n"
+replace = "        before = dict(metadata)\n        merged = standing.get(source, SupersessionStanding())\n        hold_unapproved(metadata, merged, hold_new=False)\n"
+tests = ["tests/test_supersession_route_change.py::test_a_note_only_the_new_corpus_has_keeps_its_own_standing[recall_index-expected0]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-revives-the-record-of-a-returned-note"
+label = "the carry copies the old removal record of a dropped note that was live again without its line"
+target = "recall/supersession_carry.py"
+symbol = "carry_supersession_state"
+find = "in served_rows), *(removed - gone)}"
+replace = "in served_rows)}"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_dropped_note_indexed_again_without_its_line_retires_nothing[cutover]",
+    "tests/test_supersession_route_change.py::test_a_dropped_note_indexed_again_without_its_line_retires_nothing[set-route]",
+]
+recorded = "2026-12-27"
+
+[[proof]]
+id = "supersession-carry-skips-a-note-that-declares-nothing"
+label = "the carry skips a carried approval when the served note declares nothing"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = "        if source not in standing and SUPERSEDES_CARRIED_KEY not in metadata:\n"
+replace = "        if source not in standing:\n"
+tests = ["tests/test_supersession_route_change.py::test_a_carried_approval_ends_when_the_served_note_drops_the_reference[no-reference-left]"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-starts-from-an-empty-generation"
+label = "leaving a generation that never held the tenant voids the promoted table's records"
+target = "recall/supersession_carry.py"
+symbol = "carry_supersession_state"
+find = "    if not (has_rows or served_records or served_pruned):\n        return\n"
+replace = ""
+tests = ["tests/test_supersession_route_change.py::test_leaving_a_generation_that_never_held_the_tenant_changes_nothing"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-carry-updates-one-note-at-a-time"
+label = "a route change sends one call per changed note while it holds the tenant's locks"
+target = "recall/supersession_carry.py"
+symbol = "_carry_declarations"
+find = '''
+            cursor.executemany(
+                f"UPDATE {incoming} SET metadata = %s WHERE tenant_id = %s AND id = %s", changed,
+            )
+'''
+replace = '''
+            for row in changed:
+                cursor.execute(f"UPDATE {incoming} SET metadata = %s WHERE tenant_id = %s AND id = %s", row)
+'''
+tests = ["tests/test_supersession_carry_batch.py::test_a_route_change_sends_one_batch_however_many_notes_changed"]
+db = true
+recorded = "2026-12-29"
+
+[[proof]]
 id = "supersession-cli-accepts-a-revision-prefix"
 label = "the CLI accepts a truncated revision for approval"
 target = "recall/cli_commands/supersession_cmd.py"
@@ -34678,6 +35354,30 @@ find = "claim.revision == args.revision"
 replace = "bool(claim.revision and claim.revision.startswith(args.revision))"
 tests = ["tests/test_supersession_hold.py::test_cli_refuses_a_truncated_revision"]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-cli-approve-omits-the-policy-notice"
+label = "approve says that nothing waits without saying that a source policy limits what it considers"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_approve"
+find = "note = \"\" if policy is None else ("
+replace = "note = \"\" and ("
+tests = [
+    "tests/test_supersession_policy.py::test_approve_says_that_a_policy_limits_what_it_considers[all]",
+    "tests/test_supersession_policy.py::test_approve_says_that_a_policy_limits_what_it_considers[source]",
+    "tests/test_supersession_policy.py::test_approve_says_that_a_policy_limits_what_it_considers[revision]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-cli-approves-past-the-policy"
+label = "the command approves declarations the operator may not read"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_approve"
+find = "reviewable_supersessions(store, security_policy=policy, access_context=context)\n        chosen"
+replace = "store.held_supersessions()\n        chosen"
+tests = ["tests/test_supersession_policy.py::test_the_command_lists_and_approves_under_a_policy"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "supersession-cli-approves-without-review"
@@ -34691,6 +35391,21 @@ tests = [
     "tests/test_supersession_hold.py::test_cli_approval_requires_review_in_a_noninteractive_session[all]",
 ]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-cli-ignores-an-invalid-access-setting"
+label = "an invalid access setting is ignored and the command goes on with default access for the principal in RECALL_PRINCIPAL"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_source_policy"
+find = "return policy, None if policy is None else access_context_from_environment(tenant)"
+replace = "try:\n            return policy, None if policy is None else access_context_from_environment(tenant)\n        except ValueError:\n            import os\n            return policy, AccessContext(os.environ.get(\"RECALL_PRINCIPAL\", \"cli\"), tenant)"
+tests = [
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-approve]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-approve]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "supersession-cli-leaks-a-concurrent-index"
@@ -34715,6 +35430,58 @@ find = "  revision={terminal_safe(claim.revision or '<unavailable>')}"
 replace = ""
 tests = ["tests/test_supersession_hold.py::test_cli_list_displays_the_full_held_revision"]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "supersession-cli-lists-past-the-policy"
+label = "the command lists declarations the operator may not read"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_list"
+find = "reviewable_supersessions(store, security_policy=policy, access_context=context)\n    for claim in claims:"
+replace = "store.held_supersessions()\n    for claim in claims:"
+tests = ["tests/test_supersession_policy.py::test_the_command_lists_and_approves_under_a_policy"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-cli-notice-omits-the-egress-setting"
+label = "the policy notice leaves out the setting that a rule with allow_egress needs"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_cmd_list"
+find = ", and RECALL_EGRESS_ALLOWED=1 for a rule that sets \"\n            \"allow_egress), indexed"
+replace = "), indexed"
+tests = ["tests/test_supersession_policy.py::test_the_notice_names_every_setting_that_decides_what_the_operator_may_read"]
+recorded = "2026-12-28"
+
+[[proof]]
+id = "supersession-cli-refusal-omits-the-access-settings"
+label = "the refusal over an invalid access setting names only the source policy"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_source_policy"
+find = "cannot load the source policy, or RECALL_CLEARANCE or \"\n            f\"RECALL_EGRESS_ALLOWED is invalid ("
+replace = "cannot load source policy \"\n            f\"("
+tests = [
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-approve]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-approve]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-cli-runs-without-the-policy"
+label = "when the policy or the operator's access settings cannot be loaded, the command goes on with no policy"
+target = "recall/cli_commands/supersession_cmd.py"
+symbol = "_source_policy"
+find = "raise SystemExit(\n            \"recall supersession: cannot load the source policy, or RECALL_CLEARANCE or \"\n            f\"RECALL_EGRESS_ALLOWED is invalid ({type(exc).__name__})\"\n        ) from exc"
+replace = "return None, None"
+tests = [
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[policy-file-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[policy-file-approve]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_CLEARANCE-approve]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-list]",
+    "tests/test_supersession_policy.py::test_the_command_refuses_when_it_cannot_tell_what_the_operator_may_read[RECALL_EGRESS_ALLOWED-approve]",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "supersession-cli-terminal-omits-the-revision"
@@ -34747,6 +35514,21 @@ tests = ["tests/test_fix_confinement.py::test_corpus_readers_exclude_a_memo_deni
 recorded = "2026-12-10"
 
 [[proof]]
+id = "supersession-cutover-carries-nothing"
+label = "a cutover moves the route and leaves the supersession standing behind"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.cutover"
+find = "            self._carry_supersession(conn, tenant, *expected)\n"
+replace = ""
+tests = [
+    "tests/test_supersession_route_change.py::test_a_cutover_keeps_a_waiting_declaration_held",
+    "tests/test_supersession_route_change.py::test_a_cutover_keeps_an_approval_and_its_time",
+    "tests/test_supersession_route_change.py::test_a_cutover_keeps_retired_what_a_forgotten_note_retired",
+    "tests/test_supersession_route_change.py::test_a_cutover_keeps_a_withdrawal",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-decide-tool-offered-on-postgres"
 label = "a PostgreSQL server offers the lite-only decide tool"
 target = "recall_mcp/server.py"
@@ -34755,6 +35537,16 @@ find = "surface = surface - LITE_ONLY_TOOLS"
 replace = "surface = surface"
 tests = ["tests/test_supersession_proposals.py::test_a_postgres_server_does_not_offer_the_decide_tool"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-decision-dialog-line-marks"
+label = "the decision dialog leaves out the line marks of a quote"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_decision_question"
+find = "{_quoted(newer_quote)}"
+replace = "{newer_quote}"
+tests = ["tests/test_supersession_proposals.py::test_the_decision_dialog_marks_every_line_of_the_memos"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "supersession-decision-inverted"
@@ -34778,6 +35570,36 @@ find = "accept=answer.data.accept,"
 replace = "accept=not answer.data.accept,"
 tests = ["tests/test_supersession_proposals.py::test_the_decide_tool_writes_only_what_the_person_answers"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-dialog-names-past-the-policy"
+label = "the approval tool reads the held declarations without the policy"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "held_supersessions_named(store, source, security_policy=policy, access_context=access)"
+replace = "held_supersessions_named(store, source)"
+tests = ["tests/test_supersession_policy.py::test_the_dialog_never_opens_on_a_claim_about_a_note_the_caller_may_not_read"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-dialog-quotes-a-stale-policy-text"
+label = "the dialog quotes text indexed under an earlier policy"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_approval_question"
+find = "(policy is None or access is not None\n"
+replace = "(True or access is not None\n"
+tests = ["tests/test_supersession_policy.py::test_the_dialog_quotes_only_text_indexed_under_the_policy"]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-dialog-refuses-under-a-policy"
+label = "the approval tool refuses whenever a source policy is configured"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "        if not claims:\n"
+replace = "        if not claims or policy is not None:\n"
+tests = ["tests/test_supersession_policy.py::test_the_dialog_opens_under_a_policy"]
+recorded = "2026-12-26"
 
 [[proof]]
 id = "supersession-dialog-reopens-configured-root"
@@ -34821,6 +35643,45 @@ find = "reversed(text.split(\"\\n\")[1:span])"
 replace = "reversed(text.splitlines()[1:span])"
 tests = ["tests/test_supersession_proposals.py::test_stated_proposal_counts_unicode_separators_as_part_of_a_frontmatter_line"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-handoff-names-the-server-caller"
+label = "the operator note names the principal the MCP server judged"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "            handoff[\"operator_note\"] = _POLICY_OPERATOR_NOTE\n"
+replace = "            handoff[\"operator_note\"] = f\"{_POLICY_OPERATOR_NOTE} {access.principal}\"\n"
+tests = [
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[False-not_asked]",
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[True-not_approved]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-handoff-notes-a-policy-nobody-set"
+label = "the approval handoff speaks of a source policy when none is configured"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "        if policy is not None:\n            handoff[\"operator_note\"]"
+replace = "        if True:\n            handoff[\"operator_note\"]"
+tests = [
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[False-not_asked]",
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[True-not_approved]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-handoff-omits-the-policy-settings"
+label = "under a source policy the approval handoff does not say that the command judges its own caller"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_approve_supersession"
+find = "        if policy is not None:\n            handoff[\"operator_note\"] = _POLICY_OPERATOR_NOTE\n"
+replace = ""
+tests = [
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[False-not_asked]",
+    "tests/test_supersession_policy.py::test_the_handoff_names_the_settings_the_command_judges_its_caller_by[True-not_approved]",
+]
+recorded = "2026-12-29"
 
 [[proof]]
 id = "supersession-hold-advice-prescribes-approval"
@@ -35477,6 +36338,16 @@ db = true
 recorded = "2026-12-24"
 
 [[proof]]
+id = "supersession-prune-forgets-a-carried-hold"
+label = "pruning a note loses the hold a route change left on it"
+target = "recall/supersession_hold.py"
+symbol = "pruned_hold_rows"
+find = "held_targets(metadata), held_targets(_carried(metadata)),"
+replace = "held_targets(metadata),"
+tests = ["tests/test_supersession_route_change.py::test_pruning_a_revision_that_does_not_declare_a_carried_hold_keeps_it"]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-prune-loses-held-standing"
 label = "a routine prune drops a held reference"
 target = "recall/supersession_hold.py"
@@ -35521,6 +36392,34 @@ find = '        _close_report(root, item, "accepted", reviewer, note, now, plan=
 replace = '            _close_report(root, item, "accepted", reviewer, note, now, plan=plan)'
 tests = ["tests/test_supersession_proposals.py::test_proposal_decision_leaves_lite_lane_free_during_sidecar_work[queue_close]"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-record-stamped-when-its-transaction-began"
+label = "a removal record is dated by the start of its transaction, not by its write"
+target = "recall/supersession_records.py"
+symbol = "pg_append_records"
+find = "%s, %s, clock_timestamp())"
+replace = "%s, %s, now())"
+tests = ["tests/test_supersession_records.py::test_w4_a_withdrawal_that_began_before_a_forget_but_wrote_after_it_decides[postgres]"]
+db = true
+recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-records-inserted-one-at-a-time"
+label = "removal records are sent one call each while the tenant's locks are held"
+target = "recall/supersession_records.py"
+symbol = "pg_append_records"
+find = '''
+    with conn.cursor() as cursor:
+        cursor.executemany(
+'''
+replace = '''
+    with conn.cursor() as cursor:
+        (lambda query, rows: [cursor.execute(query, row) for row in rows])(
+'''
+tests = ["tests/test_supersession_records.py::test_w5_many_records_are_sent_in_one_batch_and_keep_the_order_they_were_written_in[postgres]"]
+db = true
+recorded = "2026-12-29"
 
 [[proof]]
 id = "supersession-records-payload-preserves-an-offset"
@@ -35618,6 +36517,68 @@ tests = ["tests/test_supersession_proposals.py::test_legacy_queue_migration_retr
 recorded = "2026-12-04"
 
 [[proof]]
+id = "supersession-review-accepts-a-stale-policy"
+label = "a row indexed under another policy passes the current one"
+target = "recall/security_policy.py"
+symbol = "SourceSecurityPolicy.allows_stored"
+find = "digest == self.digest and "
+replace = ""
+tests = [
+    "tests/test_supersession_policy.py::test_a_note_indexed_under_another_policy_is_not_listed[lite]",
+    "tests/test_supersession_policy.py::test_a_note_indexed_under_another_policy_is_not_listed[postgres]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-review-accepts-one-readable-row"
+label = "the review offers a claim when only one of its indexed rows is readable under the policy"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "and all(security_policy.allows_stored("
+replace = "and any(security_policy.allows_stored("
+tests = ["tests/test_supersession_policy.py::test_a_rebuild_under_an_edited_policy_is_listed_once_promoted"]
+db = true
+recorded = "2026-12-27"
+
+[[proof]]
+id = "supersession-review-ignores-the-policy"
+label = "the review lists every held declaration whatever the policy says"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "return [claim for claim in claims if readable(claim)]"
+replace = "return claims"
+tests = [
+    "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[lite]",
+    "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[postgres]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-review-judges-by-what-is-indexed"
+label = "whether the caller may read every source the rules name is judged from the memos in the index"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "security_policy.decide(rule.prefix, access_context).allowed for rule in security_policy.rules"
+replace = "security_policy.decide(node[0], access_context).allowed for node in index.nodes.values()"
+tests = [
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[lite]",
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[postgres]",
+    "tests/test_supersession_policy.py::test_the_listing_is_the_same_with_and_without_an_unreadable_namesake",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-review-keeps-one-row-per-claim"
+label = "a claim keeps the authorization subject of its last row only"
+target = "recall/supersession_hold.py"
+symbol = "held_claims"
+find = "subjects=claim.subjects | {stored_subject(source, metadata)}"
+replace = "subjects=frozenset({stored_subject(source, metadata)})"
+tests = ["tests/test_supersession_policy.py::test_a_rebuild_under_an_edited_policy_is_listed_once_promoted"]
+db = true
+recorded = "2026-12-27"
+
+[[proof]]
 id = "supersession-review-list-empty"
 label = "recall lite review list shows nothing while a proposal waits"
 target = "recall/cli_commands/lite_cmd.py"
@@ -35628,6 +36589,88 @@ tests = ["tests/test_supersession_proposals.py::test_the_review_command"]
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-review-never-offers-a-bare-name"
+label = "a reference matched by name alone is left out even for a caller who may read every source the rules name"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "_matched_by_path(index, target, keys) or reads_every_source"
+replace = "_matched_by_path(index, target, keys)"
+tests = [
+    "tests/test_supersession_policy.py::test_the_listing_offers_a_bare_reference_to_whoever_reads_every_source",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-review-offers-an-unindexed-target"
+label = "the review offers a declaration whose target is not indexed, so nothing says who may read it"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "return bool(keys) and "
+replace = "return "
+tests = [
+    "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[lite]",
+    "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[postgres]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-review-reads-references-with-nothing-held"
+label = "the review reads every reference of the tenant when no declaration is held"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "if not claims or security_policy is None"
+replace = "if security_policy is None"
+tests = [
+    "tests/test_supersession_policy.py::test_the_references_are_read_only_when_something_is_held[lite]",
+    "tests/test_supersession_policy.py::test_the_references_are_read_only_when_something_is_held[postgres]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "supersession-review-retires-an-unreadable-memo"
+label = "the review offers a declaration that would retire a memo the caller may not read"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "_may_read(index, key, security_policy, access_context) for key"
+replace = "True for key"
+tests = [
+    "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[lite]",
+    "tests/test_supersession_policy.py::test_a_caller_decides_only_what_the_policy_lets_them_read[postgres]",
+    "tests/test_supersession_policy.py::test_a_memo_no_rule_covers_any_more_is_not_retired_by_name[lite]",
+    "tests/test_supersession_policy.py::test_a_memo_no_rule_covers_any_more_is_not_retired_by_name[postgres]",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-review-tells-of-an-unreadable-namesake"
+label = "a reference matched by name alone is judged by the memos it matches, unreadable namesakes included"
+target = "recall/memory_inspection.py"
+symbol = "reviewable_supersessions"
+find = "(_matched_by_path(index, target, keys) or reads_every_source) and "
+replace = ""
+tests = [
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[lite]",
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[postgres]",
+    "tests/test_supersession_policy.py::test_the_listing_is_the_same_with_and_without_an_unreadable_namesake",
+]
+recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-review-trusts-any-folder-in-a-reference"
+label = "a reference whose folder holds no such memo counts as matched by path"
+target = "recall/memory_inspection.py"
+symbol = "_matched_by_path"
+find = '"/" in path and all(reference_path_key(index.nodes[key][0]) == path for key in keys)'
+replace = '"/" in path'
+tests = [
+    "tests/test_refs_phase4.py::test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo[missing-path]",
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[lite]",
+    "tests/test_supersession_policy.py::test_a_reference_by_name_alone_does_not_say_whether_an_unreadable_namesake_exists[postgres]",
+    "tests/test_supersession_policy.py::test_the_listing_is_the_same_with_and_without_an_unreadable_namesake",
+]
+recorded = "2026-12-26"
+
+[[proof]]
 id = "supersession-revision-statement-has-two-copies"
 label = "the store writes its own copy of the statement that advances the supersession revision"
 target = "recall/store.py"
@@ -35636,6 +36679,19 @@ find = "        cur.execute(BUMP_REVISION_SQL, (self._tenant,))"
 replace = "        cur.execute(\n            \"INSERT INTO recall_supersession_revisions (tenant_id, revision) VALUES (%s, 1) \"\n            \"ON CONFLICT (tenant_id) DO UPDATE \"\n            \"SET revision = recall_supersession_revisions.revision + 1\",\n            (self._tenant,),\n        )"
 tests = ["tests/test_supersession_hold.py::test_one_module_holds_the_statement_that_advances_the_revision"]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "supersession-rollback-carries-nothing"
+label = "a rollback moves the route and leaves the supersession standing behind"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.set_route"
+find = "self._carry_supersession(conn, tenant, outgoing, active_generation)"
+replace = "pass"
+tests = [
+    "tests/test_supersession_route_change.py::test_a_rollback_keeps_an_approval_given_since_the_cutover",
+    "tests/test_supersession_route_change.py::test_a_rollback_keeps_retired_what_was_forgotten_since_the_cutover",
+]
+recorded = "2026-12-27"
 
 [[proof]]
 id = "supersession-search-depends-on-auto-refresh"
@@ -35672,10 +36728,10 @@ id = "supersession-standing-repeats-declared-references"
 label = "supersession standing repeats the same raw effective references from each stored chunk"
 target = "recall/supersession_hold.py"
 symbol = "standing_of"
-find = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    for source, metadata in rows:\n        effective, held = found[source]\n        for target in chunk_supersedes_targets(metadata):\n            when = supersession_approval_time(metadata, target)\n            prior = effective.get(target, when)\n            effective[target] = min(prior, when) if prior is not None and when is not None else None\n        for target in held_targets(metadata):\n            held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(tuple(effective), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
-replace = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    declared: dict[str, tuple[str, ...]] = {}\n    for source, metadata in rows:\n        effective, held = found[source]\n        targets = chunk_supersedes_targets(metadata)\n        declared[source] = (*declared.get(source, ()), *targets)\n        for target in targets:\n            when = supersession_approval_time(metadata, target)\n            prior = effective.get(target, when)\n            effective[target] = min(prior, when) if prior is not None and when is not None else None\n        for target in held_targets(metadata):\n            held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(declared.get(source, tuple(effective)), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
+find = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    for source, metadata in rows:\n        effective, held = found[source]\n        for claims in (metadata, _carried(metadata)):\n            for target in chunk_supersedes_targets(claims):\n                when = supersession_approval_time(claims, target)\n                prior = effective.get(target, when)\n                effective[target] = min(prior, when) if prior is not None and when is not None else None\n            for target in held_targets(claims):\n                held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(tuple(effective), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
+replace = "    found: defaultdict[str, tuple[dict[str, datetime | None], dict[str, None]]] = defaultdict(lambda: ({}, {}))\n    declared: dict[str, tuple[str, ...]] = {}\n    for source, metadata in rows:\n        effective, held = found[source]\n        for claims in (metadata, _carried(metadata)):\n            targets = chunk_supersedes_targets(claims)\n            declared[source] = (*declared.get(source, ()), *targets)\n            for target in targets:\n                when = supersession_approval_time(claims, target)\n                prior = effective.get(target, when)\n                effective[target] = min(prior, when) if prior is not None and when is not None else None\n            for target in held_targets(claims):\n                held[target] = None\n    for record in records:\n        if record.kind == FORGOTTEN_RECORD:\n            stamps = dict(record.approved_at)\n            found.setdefault(record.source, ({claim[0]: stamps.get(claim[0]) for claim in record.claims}, {}))\n    for source, targets in pruned_holds:\n        _, held = found[source]\n        for target in targets:\n            held[target] = None\n    return {\n        source: SupersessionStanding(declared.get(source, tuple(effective)), tuple(held), tuple(\n            (target, when) for target, when in effective.items() if when is not None\n        ))\n        for source, (effective, held) in found.items()\n    }"
 tests = ["tests/test_supersession_hold.py::test_standing_keeps_distinct_raw_references_in_chunk_order"]
-recorded = "2026-12-23"
+recorded = "2026-12-26"
 
 [[proof]]
 id = "supersession-upgrade-drops-unavailable-mount"

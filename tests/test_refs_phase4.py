@@ -20,10 +20,15 @@ the pre-change code has no resolver to run against:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from types import SimpleNamespace
 
-from recall.supersession import resolve_supersession_graph
+import pytest
+
+from recall.supersession import ReferenceIndex, resolve_supersession_graph
 from recall.memory_lifecycle import ambiguous_references, resolve_served_reference
+from recall.memory_lifecycle_results import ReferenceResolution
+from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 
 
 def _store(rows: list[tuple[object, ...]]) -> object:
@@ -67,7 +72,7 @@ class _Decision:
 
 class _Policy:
     def decide(self, source: str, context: object) -> _Decision:
-        return _Decision(allowed="/b/" not in source)
+        return _Decision(allowed=not source.startswith("b/"))
 
 
 @dataclass
@@ -88,6 +93,52 @@ def test_the_lookup_names_only_memos_the_caller_may_read() -> None:
     )
     assert [c.file for c in solo.candidates] == ["c/solo.md"]
     assert solo.write is None
+
+
+PLAN, NAMESAKE = ("open/plan.md", "open/plan.md"), ("secret/plan.md", "secret/plan.md")
+ROOTS = [("open/plan.md", "/a/open/plan.md"), ("open/plan.md", "/b/open/plan.md"), ("open/new.md", "/a/open/new.md")]
+MOVED = ("open/moved/plan.md", "open/moved/plan.md")
+
+
+@pytest.mark.parametrize(("reference", "written_in", "files", "ghosts", "staged", "unreadable", "expected"), [
+    pytest.param("plan", "plan.md", [("plan.md", "plan.md")], [], [], NAMESAKE, ("self", []), id="self"),
+    pytest.param("plan", "open/new.md", ROOTS, [], [], ("secret/plan.md", "/a/secret/plan.md"),
+                 ("resolved", ["/a/open/plan.md"]), id="two-roots"),
+    pytest.param("plan", "", [], [PLAN], [], NAMESAKE, ("resolved", ["open/plan.md"]), id="removed-memo"),
+    pytest.param("plan", "", [MOVED], [PLAN], [], NAMESAKE, ("resolved", ["open/moved/plan.md"]), id="moved-memo"),
+    pytest.param("plan", "", [MOVED], [PLAN], [MOVED], NAMESAKE, ("resolved", ["open/plan.md"]), id="upload"),
+    pytest.param("secret/plan", "", [PLAN], [], [], NAMESAKE, ("dangling", []), id="missing-path"),
+    pytest.param("open/plan", "", [PLAN], [], [], NAMESAKE, ("resolved", ["open/plan.md"]), id="readable-path"),
+])
+def test_the_lookup_answers_the_same_with_and_without_an_unreadable_memo(
+    reference: str, written_in: str, files: list[tuple[str, str]], ghosts: list[tuple[str, str]],
+    staged: list[tuple[str, str]], unreadable: tuple[str, str], expected: tuple[str, list[str]],
+) -> None:
+    """`ghosts`, the removed memos that can still be named, are given here: they are chosen before
+    the lookup, over every memo.
+
+    red_proofs.toml#reference-lookup-falls-back-to-the-name-under-a-policy
+    red_proofs.toml#reference-lookup-forgets-which-memos-are-removed
+    red_proofs.toml#reference-lookup-forgets-which-memos-are-uploads
+    red_proofs.toml#reference-lookup-matches-unreadable-memos
+    red_proofs.toml#supersession-review-trusts-any-folder-in-a-reference
+    """
+    operator = frozenset({"operator"})
+    policy = SourceSecurityPolicy((
+        SourceRule("open"), SourceRule("plan.md"), SourceRule("/a"), SourceRule("/b"),
+        SourceRule("secret", principals=operator), SourceRule("/a/secret", principals=operator),
+    ))
+
+    def ask(indexed: list[tuple[str, str]]) -> ReferenceResolution:
+        graph = replace(resolve_supersession_graph([]), references=ReferenceIndex(indexed, ghosts, staged))
+        store = SimpleNamespace(tenant="t", supersession_graph=lambda: graph)
+        return resolve_served_reference(
+            store, reference, written_in=written_in, security_policy=policy, access_context=AccessContext("reader", "t")
+        )
+
+    without = ask(files)
+    assert (without.status, [c.source for c in without.candidates]) == expected
+    assert ask([*files, unreadable]) == without
 
 
 def test_the_index_receipt_does_not_say_an_unreadable_namesake_exists() -> None:

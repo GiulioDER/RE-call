@@ -29,7 +29,6 @@ from recall.security_policy import (
     SourceSecurityPolicy,
     refuse_foreign_context as _validate_security_context,
 )
-from recall.supersession_hold import HeldSupersession, claims_named
 from recall.supersession_records import erasure_subjects
 from recall.uploads import delete_staged_sources
 from recall.memory_lifecycle_results import (
@@ -42,9 +41,11 @@ from recall.memory_lifecycle_results import (
 
 from recall.memory_inspection import (
     ambiguous_references as ambiguous_references,
+    held_supersessions_named as held_supersessions_named,
     memory_inventory as memory_inventory,
     memory_stats as memory_stats,
     resolve_served_reference as resolve_served_reference,
+    reviewable_supersessions as reviewable_supersessions,
 )
 
 if TYPE_CHECKING:
@@ -208,11 +209,6 @@ def _forget_retractions(
         ledger, store, shadow_store, named=requested, erased=to_delete, redactor=redactor,
         withdraw=withdraw, may_use=may_use,
     )
-
-
-def held_supersessions_named(store: PgVectorStore, name: str) -> list[HeldSupersession]:
-    """The `supersedes:` declarations of the source `name` spells that wait for a person."""
-    return claims_named(store.held_supersessions(), name)
 
 
 def forget_memory(

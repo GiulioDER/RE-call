@@ -271,7 +271,7 @@ class SourceCatalogMixin:
                     source_column=self._SOURCE_COL, approved_by=approved_by,
                 )
 
-        with single_writer(self):
+        with single_writer(self, purpose="approval"):
             self._with_retry(_op)
 
     def source_raw_hashes(self) -> dict[str, str]:
