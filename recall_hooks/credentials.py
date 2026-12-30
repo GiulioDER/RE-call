@@ -490,19 +490,20 @@ def logout(config: dict[str, Any], *, out: Any = None) -> int:
         for account in accounts:
             try:
                 ring.delete_password(KEYRING_SERVICE, account)
+                deleted = True
             except no_backend_error:
                 continue
             except Exception:  # BROAD-CATCH: error-translation
                 # Backends can raise for a missing entry as well as a failed deletion.
-                try:
-                    absent = ring.get_password(KEYRING_SERVICE, account) is None
-                except Exception:  # BROAD-CATCH: fail-closed
-                    absent = False
-                if not absent:
-                    failures.add("keychain")
-            else:
-                if "keychain" not in removed:
-                    removed.append("keychain")
+                deleted = False
+            try:
+                absent = ring.get_password(KEYRING_SERVICE, account) is None
+            except Exception:  # BROAD-CATCH: fail-closed
+                absent = False
+            if not absent:
+                failures.add("keychain")
+            elif deleted and "keychain" not in removed:
+                removed.append("keychain")
     path = fallback_path()
     try:
         try:

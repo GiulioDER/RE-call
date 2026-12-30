@@ -19328,16 +19328,23 @@ id = "logout-keychain-cleanup-failure"
 label = "logout reports success when the keychain entry could not be cleared or confirmed absent"
 target = "recall_hooks/credentials.py"
 symbol = "logout"
-find = '''
-                if not absent:
-                    failures.add("keychain")
-'''
-replace = ""
+find = '                failures.add("keychain")'
+replace = "                pass"
 tests = [
     "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[retained]",
     "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[unverifiable]",
 ]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "logout-keychain-retained-after-successful-delete"
+label = "logout trusts successful keychain deletion without requiring the entry to be absent"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = "            if not absent:"
+replace = "            if not absent and not deleted:"
+tests = ["tests/test_hooks_credentials.py::test_logout_reports_keychain_entry_retained_after_successful_delete"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "lost-chunks-record-has-no-name"

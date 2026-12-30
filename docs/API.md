@@ -182,6 +182,7 @@ Compose 2.3.3 or newer before provisioning.
 `recall-hooks logout` attempts to clear the keychain, fallback credential file, and access-token
 cache for the configured account. It reports any cleanup failures on stderr and exits with status 1.
 A machine without a keychain backend is already clean for that store.
+Keychain verification is limited to entries visible to the selected backend after the delete attempt.
 
 ### Snapshot-checked SQLite rules
 

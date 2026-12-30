@@ -484,6 +484,32 @@ def test_logout_reports_keychain_cleanup_failure(
     assert not cred.token_cache_path(CONFIG).exists()
 
 
+def test_logout_reports_keychain_entry_retained_after_successful_delete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#logout-keychain-retained-after-successful-delete"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    recall_hooks.config_path().write_text(json.dumps(CONFIG), encoding="utf-8")
+    ring = FakeKeyring()
+    _with_keyring(monkeypatch, ring)
+    cred.write_refresh_token(CONFIG, "<keychain-refresh>")
+    legacy_entry = (cred.KEYRING_SERVICE, CONFIG["account"])
+    ring.set_password(*legacy_entry, "<legacy-refresh>")
+    delete_password = ring.delete_password
+
+    def delete_with_retained_legacy(service: str, account: str) -> None:
+        if (service, account) != legacy_entry:
+            delete_password(service, account)
+
+    monkeypatch.setattr(ring, "delete_password", delete_with_retained_legacy)
+
+    assert recall_hooks.main(["logout"]) == 1
+    output = capsys.readouterr()
+    assert not output.out
+    assert output.err == "recall: could not clear the keychain\n"
+    assert ring.store == {legacy_entry: "<legacy-refresh>"}
+
+
 @pytest.mark.parametrize("failure", ["read", "decode", "shape", "rewrite"])
 def test_logout_reports_fallback_cleanup_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str,
