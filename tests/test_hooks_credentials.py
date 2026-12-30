@@ -443,6 +443,23 @@ def test_logout_reports_credential_cache_removal_failure(
     assert "could not clear the credential cache" in captured.err
 
 
+def test_logout_uses_a_fixed_cache_cleanup_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#logout-credential-cache-fixed-diagnostic"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    recall_hooks.config_path().write_text(json.dumps(CONFIG), encoding="utf-8")
+    _with_keyring(monkeypatch, FakeKeyring())
+
+    def fail_unlink(**_kwargs: bool) -> None:
+        raise OSError("synthetic filesystem error")
+
+    monkeypatch.setattr(cred, "token_cache_path", lambda _config: SimpleNamespace(unlink=fail_unlink))
+
+    recall_hooks.main(["logout"])
+    assert capsys.readouterr().err == "recall: could not clear the credential cache\n"
+
+
 @pytest.mark.parametrize("lookup_fails", [False, True], ids=["retained", "unverifiable"])
 def test_logout_reports_keychain_cleanup_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lookup_fails: bool,

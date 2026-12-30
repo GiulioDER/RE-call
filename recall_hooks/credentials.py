@@ -524,8 +524,8 @@ def logout(config: dict[str, Any], *, out: Any = None) -> int:
         print(f"recall: could not clear the {store}", file=sys.stderr)
     try:
         token_cache_path(config).unlink(missing_ok=True)
-    except OSError as exc:
-        print(f"recall: could not clear the credential cache ({exc.strerror or exc})", file=sys.stderr)
+    except OSError:
+        print("recall: could not clear the credential cache", file=sys.stderr)
         return 1
     if failures:
         return 1

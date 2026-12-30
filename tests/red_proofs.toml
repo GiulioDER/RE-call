@@ -19288,21 +19288,32 @@ tests = ["tests/test_hooks_credentials.py::test_logout_treats_an_absent_keychain
 recorded = "2026-12-30"
 
 [[proof]]
+id = "logout-credential-cache-fixed-diagnostic"
+label = "logout adds extra detail to the cache cleanup diagnostic"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '        print("recall: could not clear the credential cache", file=sys.stderr)'
+replace = '        print("recall: could not clear the credential cache (cleanup failed)", file=sys.stderr)'
+tests = ["tests/test_hooks_credentials.py::test_logout_uses_a_fixed_cache_cleanup_diagnostic"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "logout-credential-cache-removal-failure"
 label = "logout returns success when it cannot remove the credential cache"
 target = "recall_hooks/credentials.py"
 symbol = "logout"
 find = '''
-    except OSError as exc:
-        print(f"recall: could not clear the credential cache ({exc.strerror or exc})", file=sys.stderr)
+    except OSError:
+        print("recall: could not clear the credential cache", file=sys.stderr)
         return 1
 '''
 replace = '''
     except OSError:
-        pass
+        print("recall: could not clear the credential cache", file=sys.stderr)
+        return 0
 '''
 tests = ["tests/test_hooks_credentials.py::test_logout_reports_credential_cache_removal_failure"]
-recorded = "2026-12-28"
+recorded = "2026-12-30"
 
 [[proof]]
 id = "logout-fallback-cleanup-failure"
