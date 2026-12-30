@@ -36,6 +36,7 @@ from recall.memory_lifecycle_results import (
     CurrentStateResult,
     ForgetResult,
     WithdrawResult,
+    unmatched_sources_summary,
 )
 
 from recall.memory_inspection import (
@@ -1306,7 +1307,7 @@ def _erasure_summary(targets: _ErasureTargets, outcome: _ErasureOutcome, did: st
         )
     if targets.found:
         return f"{did} {outcome.chunks_removed} chunk(s) from {source_count} source(s)."
-    return f"No matching source(s) found — nothing deleted: {', '.join(targets.not_found)}."
+    return unmatched_sources_summary(targets.not_found)
 
 
 def _untraced_facts_note(outcome: _ErasureOutcome) -> str:

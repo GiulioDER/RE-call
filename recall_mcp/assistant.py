@@ -48,6 +48,7 @@ from recall._env import strict_bool
 from recall.declared_keys import STATED_KEY_SUCCESSOR_RULE, settle_precondition, settle_target
 from recall.lite import LiteStore
 from recall.lite.assistant_memos import ASSISTANT_AUTHOR, MEMO_ID, MemoFolder
+from recall.memory_lifecycle_results import unmatched_sources_summary
 
 from recall.application.models import ForgetResult, WithdrawResult
 
@@ -505,8 +506,8 @@ class AssistantMemos(MemoFolder):
         never indexed (a crash after publication, no refresh since): it is deleted, and its request
         cancelled, like any other. The answer's fields are the pinned
         contract's; a completed forget has erased the values too (`forget_memory`). A forget whose
-        erasure elsewhere (the embedding cache, the atomic rescue) was incomplete adds `warning`,
-        `forget_memory`'s message, which says what is left.
+        erasure elsewhere (the embedding cache, the atomic rescue) was incomplete adds a
+        `warning` saying what is left.
         """
         with self._lane(store, "forget"):
             result = self._erase_memo(
@@ -533,7 +534,11 @@ class AssistantMemos(MemoFolder):
             # The rows and the file are gone, but something else the forget erases (the embedding
             # cache, the atomic rescue) may still hold the text; the message is the only place
             # that says what is left and where, and a re-run finds no rows (CCA STAKES-001).
-            answer["warning"] = result.message
+            warning = result.message
+            if result.sources_not_found and not result.sources_removed:
+                detail = warning.removeprefix(unmatched_sources_summary(result.sources_not_found))
+                warning = "Deleted the memo file. No indexed chunks matched." + detail
+            answer["warning"] = warning
         return answer
 
     def forget_result(

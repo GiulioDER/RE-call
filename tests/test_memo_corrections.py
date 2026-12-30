@@ -1016,6 +1016,39 @@ def test_forget_keeps_cleanup_warning_when_refresh_fails(serving, monkeypatch):
     assert result == {"deleted": 1, "memo_id": memo_id, "facts_retracted": 0, "warning": warning}
 
 
+@pytest.mark.parametrize(
+    ("cleanup", "expected_detail"),
+    [("staging", "staged memo cleanup failed"), ("checkpoint", "write-ahead log")],
+    ids=["staging", "checkpoint"],
+)
+def test_unindexed_memo_forget_reports_the_completed_deletion(serving, monkeypatch, cleanup, expected_detail):
+    """red_proofs.toml#memo-forget-reports-unindexed-deletion"""
+    from recall.lite import assistant_memos as memo_folder
+
+    store, memos = serving
+    memo_id = "note-0001"
+    path = memos.path_of(memo_id)
+    assert path is not None
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("Synthetic memo.\n", encoding="utf-8")
+    assert str(path) not in store.source_raw_hashes()
+
+    if cleanup == "staging":
+        monkeypatch.setattr(memo_folder, "sweep_staged", lambda _folder: False)
+    else:
+        monkeypatch.setattr(store, "checkpoint", lambda: False)
+
+    result = memos.forget(store, ContentWordEmbedder(), memo_id)
+
+    assert not path.exists()
+    warning = result.get("warning", "")
+    assert result == {"deleted": 1, "memo_id": memo_id, "facts_retracted": 0, "warning": warning}
+    assert expected_detail in warning
+    accurate_summary = warning.startswith("Deleted the memo file. No indexed chunks matched.")
+    assert accurate_summary, "the warning must describe the completed deletion"
+    assert str(path) not in warning
+
+
 def test_mcp_forget_warns_when_the_erase_checkpoint_is_blocked(tmp_path, monkeypatch):
     """red_proofs.toml#memo-forget-sqlite-cleanup-warning"""
     envs = base_envs.__wrapped__(tmp_path, monkeypatch)

@@ -19720,6 +19720,27 @@ tests = ["tests/test_memo_corrections.py::test_forget_keeps_cleanup_warning_when
 recorded = "2026-12-30"
 
 [[proof]]
+id = "memo-forget-reports-unindexed-deletion"
+label = "the cleanup warning gives the wrong summary for a deleted unindexed memo"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.forget"
+find = '''
+            warning = result.message
+            if result.sources_not_found and not result.sources_removed:
+                detail = warning.removeprefix(unmatched_sources_summary(result.sources_not_found))
+                warning = "Deleted the memo file. No indexed chunks matched." + detail
+            answer["warning"] = warning
+'''
+replace = '''
+            answer["warning"] = result.message
+'''
+tests = [
+    "tests/test_memo_corrections.py::test_unindexed_memo_forget_reports_the_completed_deletion[staging]",
+    "tests/test_memo_corrections.py::test_unindexed_memo_forget_reports_the_completed_deletion[checkpoint]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "memo-forget-sqlite-cleanup-warning"
 label = "memo forget returns no warning after SQLite cannot truncate the write-ahead log"
 target = "recall_mcp/assistant.py"
