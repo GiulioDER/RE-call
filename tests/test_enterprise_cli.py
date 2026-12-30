@@ -20,6 +20,7 @@ import pytest
 from recall.control_plane import ControlPlane
 from recall.embeddings import HashingEmbedder
 from recall.enterprise_cli import main
+from recall.index_lock import single_writer
 from recall.schema import apply_migrations
 from recall.store import PgVectorStore
 from recall.types import Chunk
@@ -663,6 +664,29 @@ def test_status_never_prints_a_pending_events_payload(cli, capsys) -> None:
 # --------------------------------------------------------------------------------------------
 # retire
 # --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("command", ["cutover", "set-route"])
+def test_a_route_change_blocked_by_an_index_run_prints_why(cli, monkeypatch, command) -> None:
+    """red_proofs.toml#cli-enterprise-leaks-a-busy-table"""
+    monkeypatch.setitem(single_writer.__wrapped__.__kwdefaults__, "wait_seconds", 0.0)
+    cli.control.set_generation_state(cli.shadow_id, "ready")
+    cli.control.set_route(cli.tenant, cli.active_id, cli.shadow_id)
+    chunk = Chunk(id="a#0", source="/corpus/a.md", text="alpha", metadata={})
+    argv = [command, cli.tenant, *([cli.shadow_id] if command == "set-route" else [])]
+    monkeypatch.setattr("sys.argv", ["recall-enterprise", *argv])
+    with (
+        cli.store(cli.active_id, cli.active_table) as active,
+        cli.store(cli.shadow_id, cli.shadow_table) as shadow,
+    ):
+        for store in (active, shadow):
+            store.upsert([chunk], HashingEmbedder(dim=DIM).embed([chunk.text]))
+        with single_writer(shadow), pytest.raises((SystemExit, RuntimeError)) as stopped:
+            main()
+
+    assert stopped.type is SystemExit, stopped.value
+    assert str(stopped.value.code).startswith(f"recall-enterprise {command}: ")
+    assert "did not change" in str(stopped.value.code)
 
 
 def test_retire_refuses_a_routed_generation_and_accepts_an_unrouted_one(cli) -> None:

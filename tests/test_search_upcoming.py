@@ -1,4 +1,4 @@
-"""`recall_search` lists memories whose period has not started, when RECALL_UPCOMING_EVIDENCE is on.
+"""`recall_search` lists memories whose period has not started, unless RECALL_UPCOMING_EVIDENCE is off.
 
 The mutations that turn each test red are rows of `tests/red_proofs.toml`, cited in its docstring.
 """
@@ -39,6 +39,7 @@ from recall_mcp.settings import bootstrap_settings
 from tests.test_search_evidence import _STALE, _both, _Embedder, _Store, _transform_fake_result
 
 ON = {"RECALL_UPCOMING_EVIDENCE": "on"}
+OFF = {"RECALL_UPCOMING_EVIDENCE": "off"}
 
 BEFORE_THE_TRIP = datetime(2026, 12, 26, 12, tzinfo=UTC)
 TRIP = {"valid_from": "2027-01-04", "valid_until": "2027-01-08"}
@@ -122,10 +123,21 @@ def _searched(
         )
 
 
-def test_upcoming_is_off_by_default_and_leaves_the_answer_unchanged() -> None:
-    """red_proofs.toml#search-upcoming-on-by-default, red_proofs.toml#search-upcoming-null-is-served"""
-    search, _ = _both(["ok", "not_yet_valid"], demoted_confidence=0.7)
-    assert search.upcoming is None, "upcoming candidates without the switch"
+@pytest.mark.parametrize(
+    "env", [{}, {"RECALL_UPCOMING_EVIDENCE": ""}, {"RECALL_UPCOMING_EVIDENCE": "  "}], ids=["unset", "empty", "blank"],
+)
+def test_upcoming_is_on_by_default(env: dict[str, str]) -> None:
+    """red_proofs.toml#search-upcoming-off-by-default"""
+    search, _ = _both(["ok", "not_yet_valid"], env=env, demoted_confidence=0.7)
+    assert search.upcoming is not None, "a memory that has not started was left out without being asked to"
+    assert search.upcoming.candidates == ["c1"]
+    assert search.advice.endswith(retrieval.UPCOMING_RECORD_NOTE), "the advice does not say how to use it"
+
+
+def test_switching_upcoming_off_leaves_the_answer_without_it() -> None:
+    """red_proofs.toml#search-upcoming-ignores-the-switch, red_proofs.toml#search-upcoming-null-is-served"""
+    search, _ = _both(["ok", "not_yet_valid"], env=OFF, demoted_confidence=0.7)
+    assert search.upcoming is None, "upcoming candidates with the switch off"
     assert retrieval.UPCOMING_RECORD_NOTE not in search.advice
     assert "upcoming" not in json.loads(serving_json(search)), "an unused field reached the client"
 
@@ -532,7 +544,7 @@ def test_a_retrieval_that_skips_the_start_check_withholds_the_plan(
 @pytest.mark.parametrize(
     ("memos", "env", "certified"),
     [
-        (HEALTHY, {**ENFORCED, "RECALL_UPCOMING_EVIDENCE": "off"}, True),
+        (HEALTHY, {**ENFORCED, **OFF}, True),
         (HEALTHY, {**ENFORCED, "RECALL_SEARCH_EVIDENCE": "off"}, True),
         ({**HEALTHY, "plan.md": TRIP}, ENFORCED, True),
         ({**HEALTHY, "plan.md": {**PLAN, "valid_from": "2026-12-01"}}, ENFORCED, True),

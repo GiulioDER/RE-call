@@ -13,7 +13,7 @@ A trusted local stdio client with form support can relay the person's answer to 
 Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
-python -m pytest -q tests/test_supersession_hold.py
+python -m pytest -q tests/test_supersession_hold.py tests/test_supersession_policy.py tests/test_supersession_route_change.py
 ```
 
 ## Evidence
@@ -22,6 +22,7 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 
 ## Gotchas
 
+- Under a source policy, `recall supersession list` shows only what the operator described by `RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, and `RECALL_EGRESS_ALLOWED=1` for a rule that sets `allow_egress`, may read. Set `RECALL_EGRESS_ALLOWED` for `recall supersession list` and `approve` only: it also lets other commands send text the policy covers to hosted models. A reference that does not give the target's own folder is offered only to a caller the policy lets read every source its rules name. Otherwise, if the target is in a folder, write the reference with that folder and index the note again through `recall_index` or `recall_ingest`, so that it is held for review. A declaration indexed under an earlier policy appears after the source is indexed again; on a generation store, if the note's text has not changed, only once the new generation is promoted.
 - A note written straight into the memory folder is not held when the folder refresh or `recall index` first picks it up. That is the documented limit, and one test records it (`docs/SECURITY_MODEL.md`).
 - The first `recall_index` of a folder of your own notes holds every declaration in it. In a terminal, `recall supersession approve --all` displays the batch and asks you to confirm those exact revisions. Pass source names to `approve` without `--revision` to review only those declarations in the terminal. Running `recall index` later leaves an existing hold in place while the note keeps its path and its declaration.
 - Declarations indexed before this feature stay in effect.

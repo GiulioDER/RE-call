@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from itertools import permutations
 
 import pytest
@@ -194,6 +195,22 @@ def test_policy_booleans_share_the_environment_vocabulary(tmp_path) -> None:
         load_source_policy({"RECALL_SOURCE_POLICY_FILE": str(policy)})
     with pytest.raises(ValueError, match="RECALL_EGRESS_ALLOWED must be a boolean"):
         access_context_from_environment("t", {"RECALL_EGRESS_ALLOWED": "maybe"})
+
+
+def test_a_classification_that_is_a_list_is_refused_as_any_invalid_one(tmp_path) -> None:
+    """The commands turn a ValueError of the loader into a refusal; any other type escapes them.
+
+    Proof: red_proofs.toml#policy-classification-type-checked-first.
+    """
+    policy = tmp_path / "policy.json"
+    rule = {"prefix": "a", "principals": [], "purposes": [], "redactions": [], "classification": ["internal"]}
+    policy.write_text(json.dumps({"rules": [rule]}), encoding="utf-8")
+    refusal: Exception | None = None
+    try:
+        load_source_policy({"RECALL_SOURCE_POLICY_FILE": str(policy)})
+    except (TypeError, ValueError) as exc:
+        refusal = exc
+    assert (type(refusal), str(refusal)) == (ValueError, "source policy rule 0 classification is invalid")
 
 
 def test_enterprise_startup_refuses_without_a_source_policy(monkeypatch: pytest.MonkeyPatch) -> None:

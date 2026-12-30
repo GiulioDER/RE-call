@@ -363,6 +363,11 @@ def test_the_forget_preview_warns_of_the_tombstone_on_the_generation_route(
         def sources_for_identifiers(self, names: list[str]) -> dict[str, list[str]]:
             return {"memo.md": ["memo.md"]}
 
+        def pruned_sources_for_erasure(self, names: list[str]) -> dict[str, list[str]]:
+            return {}
+
+        sources_once_named = sources_forgotten_as = pruned_sources_for_erasure
+
     monkeypatch.setattr(generation_store, "GenerationStore", _GenerationStore)
     monkeypatch.setattr(erasure, "_make_embedder", lambda name: SimpleNamespace(dim=8))
     erasure._cmd_forget(
