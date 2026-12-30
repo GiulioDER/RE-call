@@ -340,6 +340,37 @@ def test_k4_forget_prints_the_same_on_postgres_and_lite(tmp_path: Path, cli_tabl
     assert "forgot 1 chunk(s) from 1 source(s)" in dict(transcripts["lite"])["delete"]
 
 
+@requires_db
+@pytest.mark.parametrize(("command", "verb"), [("forget", "forgot"), ("withdraw", "withdrew")])
+def test_legacy_erasure_reports_cleanup_failure(
+    tmp_path: Path, cli_table: str, monkeypatch: pytest.MonkeyPatch, command: str, verb: str,
+) -> None:
+    """red_proofs.toml#cli-erasure-partial-receipt-exit"""
+    from recall import memory_lifecycle
+
+    for name in ("RECALL_SOURCE_POLICY_FILE", "RECALL_COMPILED_GRAPH_ARTIFACT_ROOT",
+                 "RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT"):
+        monkeypatch.delenv(name, raising=False)
+
+    folder = _memos(tmp_path / "mem", _MEMOS)
+    base = ["--embedder", "hashing", "--dsn", TEST_DSN, "--table", cli_table]
+    _run([*base, "index", str(folder)])
+    clean = _run([*base, command, str(folder / "deploy.md"), "--yes"])
+    assert clean.strip() == f"{verb} 1 chunk(s) from 1 source(s).", clean
+
+    def fail_cleanup(*_args: object) -> int:
+        raise OSError("synthetic staged upload cleanup failure")
+
+    monkeypatch.setattr(memory_lifecycle, "delete_staged_sources", fail_cleanup)
+    source = str(folder / "rate.md")
+    out = _run([*base, command, source, "--yes"])
+    assert out.startswith(f"{verb} 1 chunk(s) from 1 source(s)."), out
+    assert "staged upload cleanup failed" in out, out
+    preview = _run([*base, command, source])
+    assert f"DRY RUN: would {command} 0 source(s)" in preview, preview
+    assert out.endswith("\nEXIT: 1"), out
+
+
 def test_k8_a_refused_forget_builds_no_embedder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Erasure embeds nothing, so a forget refused on a lite DSN loads no model and sends no
     billed probe.

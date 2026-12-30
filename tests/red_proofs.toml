@@ -2978,6 +2978,28 @@ tests = ["tests/test_enterprise_cli_status_unit.py::test_retire_help_explains_gl
 recorded = "2026-12-13"
 
 [[proof]]
+id = "cli-erasure-finalizer-error-receipt"
+label = "a late SQLite cleanup error propagates and discards the committed erasure receipt"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.erasing_for_receipt"
+find = '''
+            except sqlite3.Error:
+                if not completed:
+                    raise
+                self.erase_finalization_failed = True
+                _log.exception("SQLite erasure finalization failed for %s", self.path)
+'''
+replace = '''
+            except sqlite3.Error:
+                raise
+'''
+tests = [
+    "tests/test_cli_erasure_phases.py::test_finalizer_error_preserves_receipt_and_runs_vacuum[forget-forgot]",
+    "tests/test_cli_erasure_phases.py::test_finalizer_error_preserves_receipt_and_runs_vacuum[withdraw-withdrew]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "cli-erasure-generation-unseen-note"
 label = "a forget preview on the generation route stops naming the names it will not erase or tombstone"
 target = "recall/cli_commands/erasure.py"
@@ -2989,6 +3011,39 @@ tests = [
     "tests/test_cli_erasure_phases.py::test_a_generation_preview_with_nothing_found_prints_none_and_no_tombstone",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "cli-erasure-partial-receipt-exit"
+label = "forget and withdraw return success after printing an incomplete erasure receipt"
+target = "recall/cli_commands/erasure.py"
+symbol = "_erase"
+find = '''
+    if cleanup_incomplete:
+        raise SystemExit(1)
+'''
+replace = ""
+tests = [
+    "tests/test_cli_erasure_phases.py::test_partial_erasure_prints_receipt_and_exits_nonzero[forget-forgot]",
+    "tests/test_cli_erasure_phases.py::test_partial_erasure_prints_receipt_and_exits_nonzero[withdraw-withdrew]",
+    "tests/test_erasure_generation_names.py::test_generation_erasure_reports_cleanup_failure[forget-forgot]",
+    "tests/test_erasure_generation_names.py::test_generation_erasure_reports_cleanup_failure[withdraw-withdrew]",
+    "tests/test_lite_cli_forget.py::test_legacy_erasure_reports_cleanup_failure[forget-forgot]",
+    "tests/test_lite_cli_forget.py::test_legacy_erasure_reports_cleanup_failure[withdraw-withdrew]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "cli-erasure-vacuum-checkpoint-receipt"
+label = "optional vacuum discards the blocked checkpoint result so neither erasure command warns about the retained log"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.vacuum"
+find = "        return self.checkpoint()"
+replace = "        self.checkpoint()"
+tests = [
+    "tests/test_cli_erasure_phases.py::test_vacuum_reports_its_blocked_checkpoint[forget-forgot]",
+    "tests/test_cli_erasure_phases.py::test_vacuum_reports_its_blocked_checkpoint[withdraw-withdrew]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "cli-erasure-yes-passes-unseen-after-targets"
@@ -13243,8 +13298,8 @@ recorded = "2026-12-02"
 [[proof]]
 id = "forget-masks-a-disconnected-root"
 label = "a prior usable probe masks a root that disconnected"
-target = "recall/memory_lifecycle.py"
-symbol = "_RescueRoots.refresh"
+target = "recall/rescue_build.py"
+symbol = "ErasureRescueRoots.refresh"
 find = "        unavailable.update({Path(raw): (raw, True) for raw in found.unreached})"
 replace = "        unavailable.update({Path(raw): (raw, True) for raw in found.unreached if Path(raw) not in self.usable})"
 tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_forget_uses_current_rescue_root_status[disconnect]"]
@@ -19672,6 +19727,68 @@ find = "            result = memory_stats(store, include_metrics=state.get(\"sto
 replace = "            result = memory_stats(store)"
 tests = ["tests/test_mcp_stats_metrics_scope.py::test_stats_keeps_global_observability_on_local_stdio"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "memo-forget-refresh-preserves-cleanup-warning"
+label = "a failed refresh hides the cleanup warning after the memo was deleted"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.forget"
+find = '''
+                    if not result.cleanup_incomplete:
+                        raise
+'''
+replace = '''
+                    raise
+'''
+tests = ["tests/test_memo_corrections.py::test_forget_keeps_cleanup_warning_when_refresh_fails"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "memo-forget-reports-unindexed-deletion"
+label = "the cleanup warning gives the wrong summary for a deleted unindexed memo"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.forget"
+find = '''
+            warning = result.message
+            if result.sources_not_found and not result.sources_removed:
+                detail = warning.removeprefix(unmatched_sources_summary(result.sources_not_found))
+                warning = "Deleted the memo file. No indexed chunks matched." + detail
+            answer["warning"] = warning
+'''
+replace = '''
+            answer["warning"] = result.message
+'''
+tests = [
+    "tests/test_memo_corrections.py::test_unindexed_memo_forget_reports_the_completed_deletion[staging]",
+    "tests/test_memo_corrections.py::test_unindexed_memo_forget_reports_the_completed_deletion[checkpoint]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "memo-forget-sqlite-cleanup-warning"
+label = "memo forget returns no warning after SQLite cannot truncate the write-ahead log"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.forget"
+find = '        if result.cleanup_incomplete or " WARNING: " in result.message or " NOTE: " in result.message:'
+replace = '        if " WARNING: " in result.message or " NOTE: " in result.message:'
+tests = ["tests/test_memo_corrections.py::test_mcp_forget_warns_when_the_erase_checkpoint_is_blocked"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "memo-forget-staging-cleanup-warning"
+label = "memo forget returns its receipt without warning about failed staging cleanup"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos._erase_memo"
+find = '''
+            if not self.unlink_cancelled(path, previous):
+                result.cleanup_incomplete = True
+                result.message += " WARNING: staged memo cleanup failed. Staging files may still hold memo text."
+'''
+replace = '''
+            self.unlink_cancelled(path, previous)
+'''
+tests = ["tests/test_memo_corrections.py::test_forget_warns_when_staged_memo_cleanup_fails"]
+recorded = "2026-12-28"
 
 [[proof]]
 id = "memo-request-retry-advice-omits-the-path"
