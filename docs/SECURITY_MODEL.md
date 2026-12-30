@@ -130,7 +130,11 @@ opens the paragraph, quoted or token shaped: 8 characters or more with a digit o
 more; not every spelling is recognized),
 under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `Pwd`),
 the credential of an `Authorization` header of any scheme, and the userinfo of a URI. The rule does not
-recognize every credential name. A directory after `PWD` stays when it is written as a path or as a
+recognize every credential name. It reads the name, not the meaning of the value: a setting whose name
+ends in a word such as `token` or `secret` can be hidden, name and value, although it holds no secret
+(`mountServiceToken: false`, `existingSecret: my-app`), while `tokenCount: 5` and `secretName: my-app`
+stay. The text comes back only when the source is indexed again under a policy without `secret`.
+A directory after `PWD` stays when it is written as a path or as a
 variable such as `$HOME` (`PWD=/a/path`, `PWD=$HOME`, `pwd: .`). A lower-case variable stays only in
 braces or with a name that ends in `dir`, `cwd`, `pwd`, `path`, `root` or `home`. A bare relative name
 such as `pwd: src/app` is hidden. After any name the rule reads, a quoted credential name that is itself
