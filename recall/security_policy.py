@@ -84,23 +84,37 @@ _KEY_WORD = r"(?:api|private|access|account)"
 _CLOSING_MARK = r"(?:[*_~`]{1,6}|</(?:b|strong|i|em|code|u)>)"
 #: What stands between a name and its value: the separator, and the mark that closes a bold label.
 _VALUE_LEAD = r"[\"']?\s*(?::?=|:)(?:" + _CLOSING_MARK + r"(?=\s))?\s*"
+#: The quotes a guard below knows around a value: plain, or escaped in a JSON or source string.
+_VALUE_QUOTES = tuple(escape + quote for escape in ("", r"\\", r"\\\\") for quote in "\"'`")
+_QUOTE = r"(?:" + r"|".join(_VALUE_QUOTES) + r")"
+#: A backslash that belongs to a path, not to an escaped quote.
+_PATH_BACKSLASH = r"\\(?!\\?[\"'`])"
+
+
+def _in_quotes(value: str) -> str:
+    """The pattern `value` closed by the quote that opened it, escaped the same way."""
+    return r"(?:" + r"|".join(quote + value + quote for quote in _VALUE_QUOTES) + r")"
+
+
 #: Where a whole value ends.
 _VALUE_END = r"(?:[\s,;]|\Z)"
 #: A variable or command that names a directory, alone or before a slash.
 _DIRECTORY_NAME = r"(?:`pwd`|%cd%|\$\w{0,40}(?:dir|cwd|pwd|path|root|home))"
+#: What a path may start with before a backslash: also a drive or a server.
+_DIRECTORY_ROOT = r"(?:~|\.{1,2}|[a-z]:|\\{2,4}[\w.-]{1,64}|" + _DIRECTORY_NAME + r")"
 #: A directory only when it is the whole value, since a password may start like it.
 _WHOLE_DIRECTORY = (
     r"(?:~|\.{1,2}|" + _DIRECTORY_NAME + r"|[\w.]{0,40}(?:cwd|getwd)\(\)(?:\.\w{1,20}\(\)){0,3})"
 )
-#: What stands after `PWD:` when it is no password: the start of a path or a variable; a whole
+#: What stands after `PWD:` when it is no password: the start of a path or a variable; a root
+#: whose backslash stands before a plain closing quote (`"C:\"`, or `"C:\\"` in JSON); a whole
 #: directory, closed by the quote that opened it; or an error message of the `pwd` command.
 _DIRECTORY_VALUE = (
-    r"(?:"
-    r"[\"'`]?(?:(?:~|\.{1,2})?/|(?:~|\.{1,2})\\|\$(?:[({]|(?-i:[A-Z]))|[a-z]:[\\/]"
-    r"|\\{2,4}[\w.-]{1,64}\\|" + _DIRECTORY_NAME + r"[\\/])"
-    r"|(?:\"" + _WHOLE_DIRECTORY + r"\"|'" + _WHOLE_DIRECTORY + r"'|`" + _WHOLE_DIRECTORY + r"`)"
-    r"[\"'`)\]}]{0,3}" + _VALUE_END +
-    r"|" + _WHOLE_DIRECTORY + r"[\"'`]{0,2}[)\]}]{0,3}" + _VALUE_END +
+    r"(?:" + _QUOTE + r"?(?:\$(?:[({]|(?-i:[A-Z]))|" + _DIRECTORY_ROOT + _PATH_BACKSLASH +
+    r"|(?:~|\.{1,2}|[a-z]:|" + _DIRECTORY_NAME + r")?/)"
+    r"|[\"'`]?" + _DIRECTORY_ROOT + r"\\{1,2}[\"'`](?!\w)"
+    r"|" + _in_quotes(_WHOLE_DIRECTORY) + r"[\"'`)\]}]{0,3}" + _VALUE_END +
+    r"|" + _WHOLE_DIRECTORY + _QUOTE + r"{0,2}[)\]}]{0,3}" + _VALUE_END +
     r"|(?:too many arguments|error retrieving current directory|ignoring non-option arguments)(?!\w))"
 )
 #: The services whose `pass` is a password. `pass` alone counts passed tests or names a step
@@ -108,12 +122,13 @@ _DIRECTORY_VALUE = (
 _PASS_SERVICES = (
     "db", "database", "sql", "mysql", "mssql", r"(?<!\.)pg", "postgres", "mongo", "redis", "smtp", "imap",
     "mail", "email", "ftp", "sftp", r"ssh(?!(?-i:pass))", "ldap",
-    r"proxy(?!_?pass" + _VALUE_LEAD + r"[\"'`]?https?://)", "admin", "root", "user",
+    r"proxy(?!_?pass" + _VALUE_LEAD + _QUOTE + r"?https?://)", "admin", "root", "user",
 )
 #: HTML's `accesskey="s"` names a key of the keyboard: one character, closed by the quote that opened it,
-#: or one letter or digit without quotes.
+#: or one letter or digit without quotes. Between escaped quotes it is no quote and no backslash.
 _KEYBOARD_KEY = (
-    r"accesskey" + _VALUE_LEAD + r"(?:\"[^\s\"]\"|'[^\s']'|`[^\s`]`|\w[\"'`]?)"
+    r"accesskey" + _VALUE_LEAD + r"(?:\"[^\s\"]\"|'[^\s']'|`[^\s`]`|"
+    + _in_quotes(r"[^\s\\\"'`]") + r"|\w" + _QUOTE + r"?)"
     r"(?:/?>|[)\]}]{0,3}" + _VALUE_END + r")"
 )
 #: The words that make a name a credential, each under a part that every spelling of it holds. A text,

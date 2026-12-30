@@ -942,6 +942,22 @@ def test_secret_rule_reads_a_name_with_two_underscores(text: str, redacted: str)
         pytest.param("""'{"pwd": "."}'""", id="working-directory-dot-in-quoted-json"),
         pytest.param("pwd: error retrieving current directory: getcwd: cannot access", id="pwd-command-error-unreadable"),
         pytest.param("bash: pwd: ignoring non-option arguments", id="pwd-command-error-ignored-arguments"),
+        pytest.param(r'{"cmd": "export PWD=\"/srv/app\" && ls"}', id="working-directory-in-escaped-quotes"),
+        pytest.param(r'{"cmd": "pwd=\".\""}', id="working-directory-dot-in-escaped-quotes"),
+        pytest.param(r"export PWD=\\'$dir\\' next", id="working-directory-after-two-backslashes"),
+        pytest.param(r'{"conf": "proxy_pass=\"http://b\""}', id="proxy-pass-url-in-escaped-quotes"),
+        pytest.param(r'{"html": "<a accesskey=\"s\">Save</a>"}', id="keyboard-key-in-escaped-quotes"),
+        pytest.param(r'{"cmd": "sh -c \"pwd=os.getcwd()\""}', id="working-directory-before-an-escaped-quote"),
+        pytest.param(r'{"html": "<i title=\"accesskey: s\">"}', id="keyboard-key-before-an-escaped-quote"),
+        pytest.param(r'PWD="C:\"', id="working-directory-drive-root"),
+        pytest.param(r'{"pwd": "C:\\"}', id="working-directory-drive-root-in-json"),
+        pytest.param(r'pwd="$dir\"', id="working-directory-variable-then-a-backslash"),
+        pytest.param(r'x="pwd=C:\" y', id="working-directory-drive-root-in-a-quoted-string"),
+        pytest.param(r'PWD: `C:\`.', id="working-directory-drive-root-in-backticks-before-a-full-stop"),
+        pytest.param(r'PWD="C:\"&&ls', id="working-directory-drive-root-before-a-command"),
+        pytest.param(r'<x pwd="C:\">', id="working-directory-drive-root-in-an-attribute"),
+        pytest.param(r'{"a":{"b":{"c":{"pwd":"C:\\"}}}}', id="working-directory-drive-root-in-nested-json"),
+        pytest.param('<a accesskey="\'">', id="keyboard-key-is-a-quote"),
         pytest.param("pass: 12, fail: 3", id="passed-count"),
         pytest.param("first_pass: rerank", id="pass-as-a-step"),
         pytest.param("~/.pgpass: mode 0600", id="pgpass-file"),
@@ -975,7 +991,9 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
     #policy-directory-follows-a-closing-mark, #policy-directory-may-stand-in-backticks,
     #policy-directory-may-be-a-whole-value, #policy-directory-may-follow-a-backslash,
     #policy-directory-may-be-a-network-share, #policy-pwd-command-error-is-no-password,
-    #policy-proxy-pass-url-is-no-password, #policy-sshpass-is-a-command, #policy-keyboard-key-is-no-credential.
+    #policy-proxy-pass-url-is-no-password, #policy-sshpass-is-a-command, #policy-keyboard-key-is-no-credential,
+    #policy-value-quote-may-be-escaped, #policy-directory-may-end-in-a-backslash,
+    #policy-keyboard-key-may-be-a-quote.
     """
     assert _redact("secret", text) == text
 
@@ -987,13 +1005,18 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
         pytest.param('accesskey="s K9zebra77"', "[REDACTED:secret]", id="access-key-with-a-blank"),
         pytest.param("accesskey=s/K9zebra77", "[REDACTED:secret]", id="access-key-with-a-slash"),
         pytest.param("accessKey = , K9zebra77", "[REDACTED:secret]", id="access-key-after-a-comma"),
+        pytest.param(r'accesskey=\"K9zebra77\"', "[REDACTED:secret]", id="access-key-in-escaped-quotes"),
+        pytest.param(r'accesskey=\"s"', "[REDACTED:secret]", id="access-key-closed-by-a-plain-quote"),
+        pytest.param(r'accesskey="\"K9zebra77"', "[REDACTED:secret]", id="access-key-after-an-escaped-quote"),
+        pytest.param(r'proxy_pass=\"hunter2zebra\"', "[REDACTED:secret]", id="proxy-password-in-escaped-quotes"),
     ],
 )
 def test_secret_rule_reads_a_credential_in_a_value_it_may_leave(text: str, redacted: str) -> None:
     """The user and password of a proxy URL, and an access key that only starts with one character.
 
     Proofs: red_proofs.toml#policy-proxy-pass-url-is-no-password, #policy-keyboard-key-is-closed-by-its-quote,
-    #policy-keyboard-key-is-the-whole-value, #policy-keyboard-key-is-a-letter-or-digit.
+    #policy-keyboard-key-is-the-whole-value, #policy-keyboard-key-is-a-letter-or-digit,
+    #policy-value-quote-closes-as-it-opened.
     """
     assert _redact("secret", text) == redacted
 
@@ -1018,13 +1041,22 @@ def test_secret_rule_reads_a_credential_in_a_value_it_may_leave(text: str, redac
         pytest.param('pwd="$dir,K9zebra77"', "[REDACTED:secret]", id="double-quoted-variable-then-comma"),
         pytest.param("pwd='..,K9zebra77'", "[REDACTED:secret]", id="single-quoted-dots-then-comma"),
         pytest.param("pwd=\".' K9zebra77\"", "[REDACTED:secret]", id="closed-by-another-quote"),
+        pytest.param(r'pwd=\"hunter2zebra\"', "[REDACTED:secret]", id="escaped-quotes"),
+        pytest.param(r'pwd=\"$ecret1\"', "[REDACTED:secret]", id="escaped-quote-then-a-dollar"),
+        pytest.param(r"pwd=\hunter2", "[REDACTED:secret]", id="starts-with-a-backslash"),
+        pytest.param(r'pwd=\"$dir"', "[REDACTED:secret]", id="escaped-quote-closed-by-a-plain-one"),
+        pytest.param(r'pwd=\".\"K9zebra77\"', "[REDACTED:secret]", id="escaped-dot-then-more"),
+        pytest.param(r'pwd=\"\\K9zebra77\"', "[REDACTED:secret]", id="escaped-quotes-around-backslashes"),
+        pytest.param(r'pwd="C:\"K9zebra77"', "[REDACTED:secret]", id="drive-root-then-more"),
+        pytest.param(r'pwd="$dir\"K9zebra77"', "[REDACTED:secret]", id="variable-and-a-backslash-then-more"),
     ],
 )
 def test_secret_rule_reads_a_password_that_only_starts_like_a_directory(text: str, redacted: str) -> None:
     """A mark before a value, or a directory form at its start, does not make it a directory.
 
     Proofs: red_proofs.toml#policy-directory-form-is-the-whole-value,
-    #policy-directory-needs-its-closing-quote.
+    #policy-directory-needs-its-closing-quote, #policy-value-quote-closes-as-it-opened,
+    #policy-path-backslash-escapes-no-quote, #policy-directory-quote-stands-before-no-word.
     """
     assert _redact("secret", text) == redacted
 
