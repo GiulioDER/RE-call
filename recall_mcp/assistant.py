@@ -524,7 +524,7 @@ class AssistantMemos(MemoFolder):
             return {"deleted": 0}
         assert isinstance(result, ForgetResult)
         answer: dict[str, Any] = {"deleted": 1, "memo_id": memo_id, "facts_retracted": result.facts_retracted}
-        if " WARNING: " in result.message or " NOTE: " in result.message:
+        if result.cleanup_incomplete or " WARNING: " in result.message or " NOTE: " in result.message:
             # The rows and the file are gone, but something else the forget erases (the embedding
             # cache, the atomic rescue) may still hold the text; the message is the only place
             # that says what is left and where, and a re-run finds no rows (CCA STAKES-001).

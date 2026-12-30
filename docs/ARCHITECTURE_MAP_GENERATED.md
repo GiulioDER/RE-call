@@ -633,7 +633,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.dashboard_cmd` | 5 | 307 |
 | `recall.cli_commands.demo_code` | 6 | 231 |
 | `recall.cli_commands.doctor_cmd` | 1 | 301 |
-| `recall.cli_commands.erasure` | 14 | 238 |
+| `recall.cli_commands.erasure` | 13 | 238 |
 | `recall.cli_commands.extract_cmd` | 9 | 231 |
 | `recall.cli_commands.extract_rewrite` | 2 | 233 |
 | `recall.cli_commands.generation_cmd` | 14 | 246 |

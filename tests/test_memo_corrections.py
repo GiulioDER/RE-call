@@ -988,6 +988,29 @@ def test_forget_warns_when_staged_memo_cleanup_fails(serving, monkeypatch):
     assert "staged memo cleanup failed" in result.get("warning", "")
 
 
+def test_mcp_forget_warns_when_the_erase_checkpoint_is_blocked(tmp_path, monkeypatch):
+    """red_proofs.toml#memo-forget-sqlite-cleanup-warning"""
+    envs = base_envs.__wrapped__(tmp_path, monkeypatch)
+
+    async def body(assistant, _plain, state):
+        written = json.loads(await assistant("recall_remember", text="The user drinks tea."))
+        memo_id = written["memo_id"]
+        path = tmp_path / "memos" / f"{memo_id}.md"
+        store = state["store"]
+        assert store.source_raw_hash(str(path)) is not None
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "checkpoint", lambda: False)
+            result = json.loads(await assistant("recall_forget_memo", memo_id=memo_id))
+
+        assert result["deleted"] == 1
+        assert not path.exists()
+        assert store.source_raw_hash(str(path)) is None
+        assert "write-ahead log" in result.get("warning", "")
+
+    _serve_both(envs, body)
+
+
 def test_a_successor_the_store_resolves_makes_the_target_stale(serving):
     """CCA STAKES-001. A person's memo naming the target in another case is a successor to the
     store, which folds case. Red: 0dd4d135 compares exact keys in the folder only, so a second

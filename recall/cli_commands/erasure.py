@@ -309,10 +309,6 @@ def _erase(
                 message = _restate_after_withdrawal(store, message)
         finally:
             print(message[:1].lower() + message[1:])
-        if lite_meta is not None and not cleanup_incomplete:
-            from recall.lite.store import erase_note
-
-            cleanup_incomplete = bool(erase_note(store))
     if found.unseen:
         print(found.unseen_note)
     if getattr(args, "vacuum", False):

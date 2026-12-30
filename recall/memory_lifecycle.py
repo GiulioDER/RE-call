@@ -258,15 +258,16 @@ def forget_memory(
     _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="deletion")
     erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
-    with write_session(store, "forget"), _erasure_lock(store) as ledger, erasing, pending as scrub_pending:
-        result = _forget_memory_unlocked(
-            store, sources, shadow_store, scrub_pending, security_policy, security_context,
-            erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots, ledger=ledger,
-        )
-    message = _with_checkpoint_note(store, result.message)
+    with write_session(store, "forget"), _erasure_lock(store) as ledger:
+        with erasing, pending as scrub_pending:
+            result = _forget_memory_unlocked(
+                store, sources, shadow_store, scrub_pending, security_policy, security_context,
+                erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots, ledger=ledger,
+            )
+        result = _with_checkpoint_note(store, result)
     if result.chunks_removed:
-        message = _after_lite_erasure(store, embedder, message)
-    return result.model_copy(update={"message": message})
+        return result.model_copy(update={"message": _after_lite_erasure(store, embedder, result.message)})
+    return result
 
 
 def _other_model(store: PgVectorStore, embedder: Embedder) -> str | None:
@@ -346,13 +347,14 @@ def _after_lite_erasure(
     return message
 
 
-def _with_checkpoint_note(store: object, message: str) -> str:
-    """`message`, saying so when a lite erase's closing checkpoint was blocked by a reader or its
-    one-time VACUUM failed (`recall.lite.store.erase_note`)."""
+def _with_checkpoint_note(store: object, result: ForgetResult) -> ForgetResult:
+    """Include a blocked Lite checkpoint or failed one-time VACUUM in the erasure receipt."""
     from recall.lite.store import erase_note
 
     note = erase_note(store)
-    return f"{message} {note}" if note else message
+    if note:
+        return result.model_copy(update={"message": f"{result.message} {note}", "cleanup_incomplete": True})
+    return result
 
 
 def withdraw_memory(
@@ -403,17 +405,19 @@ def withdraw_memory(
     erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
     erasures: list[FactErasure] = []
-    with write_session(store, "forget"), _erasure_lock(store) as ledger, erasing, pending as scrub_pending:
-        result = _forget_memory_unlocked(
-            store, sources, shadow_store, scrub_pending, security_policy, security_context,
-            withdraw=True, erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
-            erasures=erasures, ledger=ledger,
-        )
+    with write_session(store, "forget"), _erasure_lock(store) as ledger:
+        with erasing, pending as scrub_pending:
+            result = _forget_memory_unlocked(
+                store, sources, shadow_store, scrub_pending, security_policy, security_context,
+                withdraw=True, erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
+                erasures=erasures, ledger=ledger,
+            )
+        result = _with_checkpoint_note(store, result)
     freed = any(erasure.withdrew() for erasure in erasures)
     if withdrew is not None:
         withdrew.append(freed)
         freed = False
-    message = _with_checkpoint_note(store, result.message)
+    message = result.message
     if result.chunks_removed:
         message = _after_lite_erasure(store, embedder, message, restate=freed)
     elif freed:
