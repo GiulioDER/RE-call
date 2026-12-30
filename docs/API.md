@@ -178,7 +178,12 @@ If the checkpoint after that vacuum does not finish, the command prints a separa
   without a text digest and rescue or compiled graph roots that could not be checked. On Lite,
   a failed SQLite finalization or one-time vacuum, or a blocked checkpoint during erasure or
   after `--vacuum`, also gives status 1.
-- **Status 0** means erasure cleanup succeeded. A receipt can still note that a shared file name
+  A recorded rescue or compiled graph folder that no longer exists cannot be checked, so it can give
+  status 1 on every run. If the folder was deleted and not moved, create it again, empty.
+- **Status 0** means that every cleanup step this run had to do succeeded. It does not clear a warning
+  from an earlier run: a repeat that finds nothing left to delete does not retry the staged uploads,
+  the embedding cache or the atomic rescue, so remove what the first receipt named.
+  A receipt can still note that a shared file name
   deliberately left a fact or saved evidence in place. A withdrawal can also note that a fact
   could not be traced because a memo was already missing and had no record of its chunks.
   Both notes are informational and leave the status at 0 when cleanup succeeds.
