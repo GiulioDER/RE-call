@@ -136,6 +136,69 @@ def test_a_phrase_that_names_no_one_date_is_left_alone(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
+        pytest.param("We had one last night out with the team.", id="one"),
+        pytest.param("On the very last night we danced.", id="very"),
+        pytest.param("They gave us a last night in the old house.", id="a"),
+        pytest.param("We had one\n  last night out with the team.", id="wrapped"),
+        pytest.param("# Log\nWe had one\nlast night out.", id="wrapped-under-a-heading"),
+        pytest.param("# Log\nWe had one last night out.", id="right-under-a-heading"),
+        pytest.param("We had one last night out.\n\n# Next", id="over-a-heading"),
+        pytest.param("#family we had one\nlast night out.", id="hashtag"),
+        pytest.param("####### we had one\nlast night out.", id="too-many-hashes"),
+        pytest.param("It feels like last night.", id="feels-like"),
+        pytest.param("It seems like last night we were children.", id="seems-like"),
+    ],
+)
+def test_a_last_night_that_is_not_the_night_before_is_left_alone(text: str) -> None:
+    """`red_proofs.toml#relative-dates-last-night`, for every case but the two with "like",
+    `red_proofs.toml#relative-dates-heading-line`."""
+    assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        pytest.param("We danced last night.", "last night", id="ends"),
+        pytest.param("Last night we danced.", "Last night", id="opens"),
+        pytest.param("# Phase one\nLast night we shipped the parser.", "Last night", id="under-a-heading"),
+        pytest.param("We picked this one yesterday.", "yesterday", id="one-before-yesterday"),
+    ],
+)
+def test_the_night_and_the_day_before_are_dated(text: str, words: str) -> None:
+    assert _found(text) == [(words, "2023-05-09", "2023-05-09", False)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("# phase one\nlast night we met.", id="line-break"),
+        pytest.param("# phase one\r\nlast night we met.", id="crlf"),
+        pytest.param("  ## phase one\nlast night we met.", id="indented"),
+        pytest.param("# phase one\n\nlast night we met.\n\n# next", id="between-headings"),
+        pytest.param("We met.\n\n## v1. Plan a\nlast night we met.", id="sentence-end-inside"),
+        pytest.param("- Log\n\t######\tphase one\n  last night we met.", id="deepest-in-a-list"),
+    ],
+)
+def test_a_heading_does_not_change_the_last_night_under_it(text: str) -> None:
+    """`red_proofs.toml#relative-dates-heading-above`."""
+    assert [item[0] for item in _found(text)] == ["last night"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Phase one\nLast night we met.", id="title"),
+        pytest.param("- Phase one\n  Last night we met.", id="list-item"),
+    ],
+)
+def test_a_capital_last_night_opens_its_sentence(text: str) -> None:
+    """`red_proofs.toml#relative-dates-last-night-capital`."""
+    assert [item[0] for item in _found(text)] == ["Last night"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         pytest.param("We watched the film Yesterday together.", id="film"),
         pytest.param("I saw Last Night in Soho.", id="two-words"),
         pytest.param("They show Last Week Tonight here.", id="show"),

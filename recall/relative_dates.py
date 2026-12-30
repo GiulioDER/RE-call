@@ -99,6 +99,7 @@ _SENTENCE_END = re.compile(
     r"(?:(?<!\b[A-Z])(?<!\b[A-Z][a-z])(?<!\b[A-Z][a-z]{2})(?<!\b[A-Z][a-z]{3})\.|[!?\u2026])[)\]*_]*"
     r"(?=\s+(?![\sa-z0-9]))|\n(?=[ \t]*(?:[-*+]|\d+[.)]|#+)\s)"
 )
+_HEADING = re.compile(r"[ \t]*#{1,6}[ \t]")
 
 #: How much text on each side of a phrase its nearest words are looked for in.
 _LOOK = 64
@@ -322,8 +323,17 @@ def _is_plain_phrase(text: str, match: re.Match[str], first: int, last: int) -> 
         and not _OPERAND_BEFORE.search(head)
         and not _UNCLEAR_AFTER.match(tail)
         and not (before and before.search(head))
+        and not (match.group().startswith("last") and _UNCLEAR_BEFORE["span"].search(_sentence_head(text, first, start)))
         and not _in_a_name(match.group(), head, tail)
     )
+
+
+def _sentence_head(text: str, first: int, start: int) -> str:
+    """The end of `text[first:start]`, without a heading that ends on the line above `start`."""
+    line = text.rfind("\n", first, start) + 1
+    if line and _HEADING.match(text, text.rfind("\n", 0, line - 1) + 1):
+        first = line
+    return text[max(first, start - _LOOK):start]
 
 
 def _another_weekday(text: str, end: int, day: date) -> bool:

@@ -23889,6 +23889,33 @@ tests = [
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-heading-above"
+label = "a word of the heading above rules out the last night under it"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = ".search(_sentence_head(text, first, start))"
+replace = ".search(head)"
+tests = [
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[line-break]",
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[crlf]",
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[indented]",
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[between-headings]",
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[sentence-end-inside]",
+    "tests/test_relative_dates.py::test_a_heading_does_not_change_the_last_night_under_it[deepest-in-a-list]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-heading-line"
+label = "a last night right under a heading loses the words before it on its own line"
+target = "recall/relative_dates.py"
+symbol = "_sentence_head"
+find = "first = line"
+replace = "return \"\""
+tests = ["tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[right-under-a-heading]"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "relative-dates-hit"
 label = "a search hit leaves the dates out"
 target = "recall/application/response_shaping.py"
@@ -23941,6 +23968,39 @@ find = "            meta = admit_said_at(meta, body, str(f))\n"
 replace = ""
 tests = ["tests/test_relative_dates_served.py::test_an_unusable_said_at_is_not_stored[lite]"]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-last-night"
+label = "a final night is dated as the night before"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and not (match.group().startswith(\"last\") and _UNCLEAR_BEFORE[\"span\"].search(_sentence_head(text, first, start)))\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[one]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[very]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[a]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[wrapped]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[wrapped-under-a-heading]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[right-under-a-heading]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[over-a-heading]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[hashtag]",
+    "tests/test_relative_dates.py::test_a_last_night_that_is_not_the_night_before_is_left_alone[too-many-hashes]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-last-night-capital"
+label = "the line above a sentence that opens with Last night rules it out"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "match.group().startswith(\"last\")"
+replace = "match.group().lower().startswith(\"last\")"
+tests = [
+    "tests/test_relative_dates.py::test_a_capital_last_night_opens_its_sentence[title]",
+    "tests/test_relative_dates.py::test_a_capital_last_night_opens_its_sentence[list-item]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "relative-dates-long-quotation"

@@ -874,12 +874,25 @@ leaves a phrase alone when:
   out too, because it looks like code;
 - people read it two ways: "next Friday", "this week", "a few days ago", "last week" said on a Sunday,
   and "last Monday" said after that week's Monday;
+- a word such as "the", "my", "one", "a" or "very" stands right before "last", where "last" can mean
+  final. This also leaves out ordinary sentences such as "I liked this one last night", and a "last
+  night" in small letters right under a plain title or a list item that ends in such a word, such as
+  `- # Phase one`;
 - it is in a title such as "Last Week Tonight", or the passage gives its day another weekday, as in
   "We hike tomorrow. Will it be busy, since it's a Saturday?" when it is not;
 - the memo was cut into pieces for the index, and the piece alone would show a date that the whole
   memo does not. No date is shown for that piece.
 
 So short sentences with one date each, in paragraphs without quotations, are dated best.
+
+Known limits, where a wrong date can be shown:
+
+- "last" can also mean final after other words, such as "and" or "to": "our first and last week" and "the
+  second to last night" get a date;
+- a word before "last" is not seen when it is in italics, bold or brackets: `the *very* last night` gets a
+  date;
+- "Last night" with a capital letter at the start of a line is taken as the start of a sentence, even when
+  the line above ends in "one" and the sentence runs on.
 
 A pasted article, a mail thread, a story or a sample letter also uses these words, and its days are not
 the author's. RE-call cannot tell, and most dates it worked out on such text would be wrong. State
