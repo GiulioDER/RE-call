@@ -10,6 +10,14 @@ _LAST_SOURCE_DELETION = "last_source_deletion"
 
 LITE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pruned_supersession_holds (
+    source TEXT NOT NULL,
+    file TEXT NOT NULL,
+    policy_digest TEXT NOT NULL,
+    targets TEXT NOT NULL,
+    PRIMARY KEY (source, file, policy_digest)
+);
+CREATE INDEX IF NOT EXISTS pruned_supersession_holds_file ON pruned_supersession_holds(file);
 CREATE TABLE IF NOT EXISTS chunks (
     -- AUTOINCREMENT so a deleted row's rowid is never handed to a new row: the
     -- keyword leg joins FTS rowids to rows cached under an earlier read.
@@ -54,6 +62,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS audit_events_lookup ON audit_events(event_type, created_at);
+CREATE INDEX IF NOT EXISTS audit_events_source ON audit_events(source_uri, event_type);
 CREATE INDEX IF NOT EXISTS audit_events_supersession_latest
     ON audit_events(
         json_extract(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END, '$.scope'),

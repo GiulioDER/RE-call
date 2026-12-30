@@ -4,6 +4,13 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+#: What a forget or a withdrawal whose fact step failed must be repeated with. A policy can refuse
+#: on the repeat a path it allowed while the memo was stored (docs/SECURITY_MODEL.md).
+REPEAT_NAMES = (
+    "the same source names, with the memo's full source path if a name is refused because another "
+    "memo had it, or with its file name if the path is refused and no other memo has or had that name"
+)
+
 
 class ForgetResult(BaseModel):
     chunks_removed: int = Field(
@@ -36,7 +43,7 @@ class ForgetResult(BaseModel):
         description="Facts the retraction took off the fact ledger's listing for every date: no "
         "remaining memo supports a statement of them still in force. A value another value had "
         "replaced everywhere is retracted but not counted. -1 means the retraction FAILED and "
-        "this forget must be re-run with the same source names.",
+        f"this forget must be re-run with {REPEAT_NAMES}.",
     )
     facts_redacted: int = Field(
         default=0,
@@ -45,7 +52,7 @@ class ForgetResult(BaseModel):
         "fresh ids, so the ledger no longer holds the value or a hash of it, and the replay "
         "receipts naming them are deleted. A value a surviving memo also states stays. -1 means the erasure FAILED (or "
         "was not attempted because the retraction failed) and this forget must be re-run with "
-        "the same source names.",
+        f"{REPEAT_NAMES}.",
     )
 
 
@@ -59,8 +66,10 @@ class WithdrawResult(BaseModel):
     )
     sources_not_found: list[str] = Field(
         default_factory=list,
-        description="Requested sources that matched no chunk and no record of a removed memo for "
-        "this tenant: a typo, or a source never indexed here.",
+        description="Requested sources that matched no chunk and no record of what a removed memo "
+        "superseded, for this tenant: a typo, a source never indexed here, a file name its memo no "
+        "longer has, or a removed memo that superseded nothing. The facts of such a removed memo "
+        "may still have been withdrawn: read facts_withdrawn and message.",
     )
     message: str = Field(description="Human-readable summary of what was withdrawn.")
     outbox_events_scrubbed: int = Field(
@@ -77,13 +86,13 @@ class WithdrawResult(BaseModel):
         description="Facts in the fact ledger withdrawn that no remaining memo lists for any date. "
         "What a withdrawn statement superseded is current again only if no other statement keeps it "
         "retired. -1 means "
-        "the withdrawal FAILED and this withdraw must be re-run with the same source names.",
+        f"the withdrawal FAILED and this withdraw must be re-run with {REPEAT_NAMES}.",
     )
     facts_redacted: int = Field(
         default=0,
         description="As recall_forget's: fact values erased from the fact ledger because these "
         "sources supplied them. -1 means the erasure FAILED (or was not attempted because the "
-        "withdrawal failed) and this withdraw must be re-run with the same source names.",
+        f"withdrawal failed) and this withdraw must be re-run with {REPEAT_NAMES}.",
     )
 
 

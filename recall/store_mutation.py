@@ -15,6 +15,7 @@ import psycopg
 from recall.observability import get_logger
 from recall.store_sparse import _lock_sparse_writes
 from recall.supersession_records import (
+    pg_clear_pruned_holds,
     pg_delete_removals,
 )
 from recall.types import Chunk
@@ -182,6 +183,9 @@ class SourceMutationMixin:
                 # instead of silently serving stale vectors for changed text — the intended
                 # direction.
                 self._scrub_sparse_rows(conn, self._table, sorted(removed_ids))
+                empty_sources = sorted(set(sources) - {chunk.source for chunk in chunks})
+                if empty_sources:
+                    pg_clear_pruned_holds(conn, self._tenant, self._table, empty_sources)
                 if chunks:
                     self._upsert_in(conn, chunks, embeddings)  # savepoint, same commit
                     restore = [
@@ -210,7 +214,7 @@ class SourceMutationMixin:
         self._with_read_committed_transaction(_op)
         return len(chunks)
 
-    def delete_sources(self, sources: list[str], *, withdraw: bool = False) -> int:
+    def delete_sources(self, sources: list[str], *, withdraw: bool = False, erase: bool = False) -> int:
         """Delete every chunk belonging to the given `source` values; returns rows removed.
 
         Standalone removal API (the Indexer uses the atomic `replace_sources` instead).
@@ -219,6 +223,9 @@ class SourceMutationMixin:
         (`recall.supersession_records`): a forget keeps retired what it retired, and `withdraw`
         gives that back instead and splices its chain. `withdraw` also covers a source with no
         rows left that a record stands in for.
+
+        Ordinary maintenance keeps pending supersession standing. An explicit `erase` or
+        `withdraw` clears it, including for a source with no live chunks.
 
         ⚠️ The returned count can UNDERCOUNT after a reconnect-retry. The delete and its sidecar
         scrub now share a transaction whose COMMIT runs inside the retried op, so a connection
@@ -238,14 +245,14 @@ class SourceMutationMixin:
         def _op(conn: "psycopg.Connection") -> int:
             with conn.transaction():
                 _lock_sparse_writes(conn, self._table, self._tenant, exclusive=True)
-                ids = pg_delete_removals(conn, self._tenant, self._table, sources, withdraw=withdraw)
+                ids = pg_delete_removals(conn, self._tenant, self._table, sources, withdraw=withdraw, erase=erase)
                 self._scrub_sparse_rows(conn, self._table, ids)
                 return len(ids)
 
         return self._with_read_committed_transaction(_op)
 
     def delete_sources_across(
-        self, tables: list[str], sources: list[str], *, withdraw: bool = False
+        self, tables: list[str], sources: list[str], *, withdraw: bool = False, erase: bool = False
     ) -> int:
         """Atomically erase tenant sources from active and shadow generation tables.
 
@@ -274,7 +281,7 @@ class SourceMutationMixin:
                 for table in sorted(unique_tables):
                     _lock_sparse_writes(conn, table, self._tenant, exclusive=True)
                 for table in unique_tables:
-                    ids = pg_delete_removals(conn, self._tenant, table, sources, withdraw=withdraw)
+                    ids = pg_delete_removals(conn, self._tenant, table, sources, withdraw=withdraw, erase=erase)
                     # Under THAT table's name: the sidecar keys shadow-table rows by the
                     # chunk_table column, so each table scrubs its own.
                     self._scrub_sparse_rows(conn, table, ids)

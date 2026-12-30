@@ -22,8 +22,10 @@ import sys
 import psycopg
 
 from recall.control_plane import SERVABLE_STATES, ControlPlane, IndexGeneration
+from recall.index_lock import ConcurrentIndex
 from recall.migration import validate_generation_parity
 from recall.store import PgVectorStore, require_secure_dsn
+from recall.trust_verdicts import terminal_safe
 
 
 #: Commands using the serving credential, because their checks must evaluate the runtime role.
@@ -356,6 +358,16 @@ def _cmd_status(control: ControlPlane, tenant: str | None, as_json: bool) -> int
     return 0
 
 
+def _cmd_change_route(control: ControlPlane, args: argparse.Namespace) -> None:
+    try:
+        if args.command == "cutover":
+            control.cutover(args.tenant, allow_divergent_corpus=args.allow_divergent_corpus)
+        else:
+            control.set_route(args.tenant, args.active_generation, args.shadow_generation)
+    except ConcurrentIndex as busy:
+        raise SystemExit(f"recall-enterprise {args.command}: {terminal_safe(str(busy))}") from None
+
+
 def main() -> None:
     from recall._env import refuse_current_directory_executables
 
@@ -398,13 +410,8 @@ def main() -> None:
             args.generation_id, "ready",
             chunk_count=args.chunks, source_count=args.sources,
         )
-    elif args.command == "set-route":
-        control.set_route(
-            args.tenant, args.active_generation, args.shadow_generation
-        )
-    elif args.command == "cutover":
-
-        control.cutover(args.tenant, allow_divergent_corpus=args.allow_divergent_corpus)
+    elif args.command in {"set-route", "cutover"}:
+        _cmd_change_route(control, args)
     elif args.command == "replay":
         raise SystemExit(_cmd_replay(control, dsn, args.tenant))
     elif args.command == "parity":

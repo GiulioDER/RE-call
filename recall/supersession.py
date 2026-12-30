@@ -13,6 +13,7 @@ from typing import cast
 
 from recall.frontmatter import (
     NoRepresentableValidityInstant,
+    SUPERSEDES_HELD_KEY,
     supersedes_targets,
     validity_bounds,
 )
@@ -24,6 +25,7 @@ from recall.supersession_model import (
     reference_stem_key as reference_stem_key,
     FORGOTTEN_RECORD as FORGOTTEN_RECORD,
     SUPERSESSION_RECORD_TYPES as SUPERSESSION_RECORD_TYPES,
+    SUPERSEDES_APPROVED_AT_KEY,
     WITHDRAWN_RECORD as WITHDRAWN_RECORD,
     RecordClaim as RecordClaim,
     SupersessionRecord as SupersessionRecord,
@@ -88,7 +90,9 @@ SUPERSEDES_TARGET_ROWS_SQL = """
 """
 
 
-def supersession_rows_sql(table: str, *, source_column: str, scope: str) -> str:
+def supersession_rows_sql(
+    table: str, *, source_column: str, scope: str, include_held: bool = False, include_approval: bool = False,
+) -> str:
     """The supersession scan, one row per distinct (file, claim, source, raw window).
 
     `scope` is the WHERE condition on the chunk alias ``c`` (tenant, and generation where the
@@ -100,20 +104,37 @@ def supersession_rows_sql(table: str, *, source_column: str, scope: str) -> str:
     resolver compares parsed windows, so equivalent date spellings still agree. `ORDER BY` is
     load-bearing (`PgVectorStore.supersession_all`).
 
+    The date is when an approved claim took effect, or the chunk's first write otherwise.
+    `include_approval` retains whether the date came from approval for removal records.
+    `include_held` appends the distinct held metadata values in each group from the same snapshot.
+
     Every interpolated part is an identifier or a condition fixed by the calling store, never a
     request value; the tenant and generation stay bound parameters.
     """
+    held = (
+        f", jsonb_agg(DISTINCT c.metadata->'{SUPERSEDES_HELD_KEY}') "
+        f"FILTER (WHERE c.metadata ? '{SUPERSEDES_HELD_KEY}') AS held"
+        if include_held else ""
+    )
+    approval = (
+        ", CASE WHEN count(a.approved_at) = count(*) THEN min(a.approved_at) END AS approved_at"
+        if include_approval else ""
+    )
+    stamp = f"c.metadata->'{SUPERSEDES_APPROVED_AT_KEY}'->>t.supersedes"
     return f"""
         SELECT c.metadata->>'file' AS file,
                t.supersedes AS supersedes,
-               -- COALESCE, mirroring the hit path's fallback: a row predating the column has no
-               -- first write recorded, and its last write is the only evidence there is.
-               min(COALESCE(c.first_indexed_at, c.indexed_at)) AS first_indexed,
+               min(COALESCE(a.approved_at, c.first_indexed_at, c.indexed_at)) AS first_indexed,
                c.{source_column} AS source,
                c.metadata->>'valid_from' AS valid_from,
-               c.metadata->>'valid_until' AS valid_until
+               c.metadata->>'valid_until' AS valid_until{approval}{held}
         FROM {table} AS c
         CROSS JOIN LATERAL ({SUPERSEDES_TARGET_ROWS_SQL}) AS t
+        CROSS JOIN LATERAL (
+            SELECT CASE WHEN length({stamp}) = 32 AND right({stamp}, 6) = '+00:00'
+                        AND pg_input_is_valid({stamp}, 'timestamp with time zone')
+                        THEN ({stamp})::timestamptz END AS approved_at
+        ) AS a
         WHERE {scope} AND c.metadata ? 'file'
         GROUP BY 1, 2, 4, 5, 6
         ORDER BY 1, 2, 4, 5, 6
@@ -155,6 +176,24 @@ def window_contains(window: Window | None, instant: datetime) -> bool:
     start, end = window
     moment = instant if instant.tzinfo is not None else instant.replace(tzinfo=UTC)
     return (start is None or start <= moment) and (end is None or moment <= end)
+
+
+def windows_overlap(window: Window | None, other: Window) -> bool:
+    """Whether the windows share some time; an unknown window (None) overlaps every one.
+
+    One window ending at the instant the other starts is a handover, not an overlap. A window that
+    is itself a single instant overlaps every window that contains that instant, bounds included.
+    """
+    if window is None:
+        return True
+    starts = [start for start in (window[0], other[0]) if start is not None]
+    ends = [end for end in (window[1], other[1]) if end is not None]
+    if not starts or not ends:
+        return True
+    latest_start, earliest_end = max(starts), min(ends)
+    if latest_start == earliest_end:
+        return (latest_start, earliest_end) in (window, other)
+    return latest_start < earliest_end
 
 
 def _dangling_key(reference: str) -> str:
@@ -207,6 +246,9 @@ class SupersessionGraph:
     #: one more reference the same way (`recall_resolve_reference`). Read-only; None for a graph
     #: built from parts.
     references: ReferenceIndex | None = field(default=None, compare=False, repr=False)
+    #: older file -> the files whose claim to supersede it waits for a person's approval
+    #: (`recall.supersession_hold`). They retire nothing; a reader shows them beside the hit.
+    held: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def from_parts(
@@ -249,6 +291,7 @@ class SupersessionGraph:
             self.collided,
             dict(self.ambiguous_claims),
             self.references,
+            dict(self.held),
         )
 
     def successor(
@@ -307,6 +350,7 @@ def as_supersession_graph(
             value.collided,
             value.ambiguous_claims,
             value.references,
+            value.held,
         )
     return SupersessionGraph.from_parts(value, unresolved, candidates)
 
@@ -492,6 +536,36 @@ def successor_path(
     return tuple(reversed(path))
 
 
+def superseded_during(
+    file: str,
+    period: Window,
+    supersession: Mapping[str, str],
+    edge_candidates: EdgeCandidates | None = None,
+    known_as_of: datetime | None = None,
+    *,
+    windows: Mapping[str, Window] | None = None,
+) -> bool:
+    """Whether any successor of `file`, direct or through a chain, is valid in part of `period`.
+
+    `successor_path` answers for one instant; this answers for a whole period, for a memo whose
+    own period has not started. Every claimant is followed, not only the primary one, and an
+    unknown window counts as overlapping, as it does there. With `known_as_of`, only the claims
+    asserted by then are followed, per step.
+    """
+    visited = {file}
+    pending = [file]
+    while pending:
+        _primary, every = _live_claims(pending.pop(), supersession, edge_candidates, known_as_of)
+        for claimant in every:
+            if claimant in visited:
+                continue
+            if windows is None or windows_overlap(windows.get(claimant), period):
+                return True
+            visited.add(claimant)
+            pending.append(claimant)
+    return False
+
+
 def resolve_successor(
     file: str,
     supersession: Mapping[str, str],
@@ -572,7 +646,8 @@ def resolve_supersession_candidates(
 ) -> tuple[dict[str, str], frozenset[str], EdgeCandidates]:
     """``(winner, unresolved, candidates)`` from ``(file, supersedes, first_indexed)`` rows.
 
-    An edge ``A -> B`` becomes assertable when B is written, because the claim lives in B's
+    A held edge becomes assertable when a person approves it. Other edges use B's first write,
+    because the claim lives in B's
     `supersedes:` frontmatter. So it is dated by the EARLIEST `indexed_at` among the chunks of B
     that CARRY that claim: a chunk existing implies the frontmatter existed, and the earliest is
     the conservative reading. Per claim, not per file, because one file can carry several
@@ -592,7 +667,7 @@ def resolve_supersession_candidates(
     `winner` is what `supersession()` has always returned and is unchanged. `candidates` is the
     superset a replay needs; see `recall.trust.resolve_successor` for how it is consumed.
 
-    Dates come from `first_indexed_at`, the FIRST write, preserved across re-indexing. Using
+    Absent approval, dates come from `first_indexed_at`, the FIRST write, preserved across re-indexing. Using
     `indexed_at` (the last write) meant editing a superseding memo re-dated its edge, so a past
     replay dropped a long-standing claim and served the stale memory as current.
 

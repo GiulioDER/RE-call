@@ -14,10 +14,12 @@ already in place, can replay without rechecking the supersession target.
   published after its journal directory sync succeeds. If the sync fails, the same request can
   retry publication. A retry finishes the original write and refreshes that memo instead of
   allocating another one. Reusing an id for different intent
-  returns `conflict="request_mismatch"`. After a validity grammar upgrade, a matching retry
+  returns `conflict="request_mismatch"`. After an upgrade that tightens the validity grammar
+  or the form of a scope, a matching retry
   returns a receipt for the same memo id and revision when its published bytes are still on
   disk. The receipt reports the current indexing and calibration status. Publishing a memo
-  requires dates the current reader accepts. Request metadata contains hashes and ids, never
+  requires dates the current reader accepts and a scope that does not open with an exception
+  ([Memo scope](API.md#memo-scope)). Request metadata contains hashes and ids, never
   memo text.
 * `expected_revision`: the lowercase SHA-256 digest of the indexed memo representation. Pass it
   together with `supersedes`. Search hits, including the compact assistant view, carry `revision`

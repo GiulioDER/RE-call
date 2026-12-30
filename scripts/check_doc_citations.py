@@ -54,6 +54,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -90,6 +91,8 @@ CITATION = re.compile(
     r"`(?P<path>[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_.-]+)+"
     r"\.(?:py|sql|toml|yml|yaml|sh)):(?P<start>\d+)(?:-(?P<end>\d+))?`"
 )
+#: Git processes in flight at once. Eight keeps a loaded machine responsive.
+GIT_WORKERS = 8
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -277,7 +280,7 @@ def check() -> tuple[list[Finding], list[str]]:
     skipped: list[str] = []
     # Asked ONCE, before the loop. See `dirty_paths`: this replaced one `git status` per document.
     dirty = dirty_paths()
-    cache: dict[tuple[str, str], list[tuple[int, int, int, int]] | None] = {}
+    checked: list[tuple[Path, str, int | None]] = []
 
     for doc in docs:
         rel = doc.relative_to(REPO).as_posix()
@@ -313,18 +316,34 @@ def check() -> tuple[list[Finding], list[str]]:
             skipped.append(rel)
             continue
 
-        base = git("log", "-1", "--format=%H", "--", rel).strip()
-        if not base:
-            continue  # never committed, or no history for it; nothing to compare against
+        checked.append((doc, rel, boundary))
 
-        frozen_here = frozen_citations_for(rel, per_citation)
-        for doc_line, text in enumerate(doc.read_text(encoding="utf-8").splitlines(), start=1):
-            if boundary is not None and doc_line < boundary:
-                continue  # registered predictions: their citations are history, not pointers
-            for m in CITATION.finditer(text):
-                if m.group(0).strip("`") in frozen_here:
-                    continue  # named in the policy as historical; see `frozen_citations_for`
-                findings.extend(check_one(rel, doc_line, m, base, cache))
+    # Waiting for one git process at a time is this checker's whole cost, so every question of a
+    # kind is asked before the loop that reads the answers. Each document and each file still gets
+    # its own command: one `git log` over every document would choose another commit wherever the
+    # history holds a merge.
+    with ThreadPoolExecutor(max_workers=GIT_WORKERS) as pool:
+        bases = list(pool.map(
+            lambda entry: git("log", "-1", "--format=%H", "--", entry[1]).strip(), checked))
+        cited: list[tuple[str, int, re.Match, str]] = []
+        for (doc, rel, boundary), base in zip(checked, bases, strict=True):
+            if not base:
+                continue  # never committed, or no history for it; nothing to compare against
+
+            frozen_here = frozen_citations_for(rel, per_citation)
+            for doc_line, text in enumerate(doc.read_text(encoding="utf-8").splitlines(), start=1):
+                if boundary is not None and doc_line < boundary:
+                    continue  # registered predictions: their citations are history, not pointers
+                cited.extend(
+                    (rel, doc_line, m, base) for m in CITATION.finditer(text)
+                    if m.group(0).strip("`") not in frozen_here  # historical; see `frozen_citations_for`
+                )
+        keys = sorted({(m.group("path"), base) for _rel, _line, m, base in cited})
+        maps = pool.map(lambda key: line_map(*key), keys)
+        cache = {key: None if raw is None else raw["hunks"] for key, raw in zip(keys, maps, strict=True)}
+
+    for rel, doc_line, m, base in cited:
+        findings.extend(check_one(rel, doc_line, m, base, cache))
     return findings, skipped
 
 

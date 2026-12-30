@@ -67,7 +67,7 @@ class _Resolution(NamedTuple):
 
 def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
     """`recall forget`, or with `withdraw`, `recall withdraw`: one preview-then-erase flow."""
-    from recall.memory_lifecycle import ErasureRequestInvalid, refuse_ambiguous_names
+    from recall.memory_lifecycle import ErasurePreflightRefused, refuse_ambiguous_names
 
     command = "withdraw" if withdraw else "forget"
     route = _runtime_route(args)
@@ -91,16 +91,18 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
     gen_store, forget_store = _open_erasure_store(args, dim, generation_mode)
     with forget_store as store:
         store.check_schema()
-        requested = _requested_sources(args.sources, command, security_policy, security_context)
+        requested = _requested_sources(store, args.sources, command, security_policy, security_context)
         found = _resolve(store, requested, withdraw=withdraw, generation_route=gen_store is not None)
-        if security_policy is not None and found.targets:
+        if security_policy is not None:
             assert security_context is not None
             _authorize_targets(
                 store, command, requested, found, security_policy, security_context, withdraw=withdraw
             )
         try:
-            refuse_ambiguous_names(found.resolved, found.targets)
-        except ErasureRequestInvalid as exc:
+            refuse_ambiguous_names(
+                store, None, found.resolved, found.targets, security_policy, security_context, withdraw=withdraw
+            )
+        except ErasurePreflightRefused as exc:
             raise SystemExit(f"{command}: {exc}; nothing deleted") from None
         if not args.yes:
             _print_preview(command, found, generation_route=gen_store is not None)
@@ -150,6 +152,7 @@ def _open_erasure_store(
 
 
 def _requested_sources(
+    store: PgVectorStore,
     sources: list[str],
     command: str,
     security_policy: SourceSecurityPolicy | None,
@@ -165,12 +168,10 @@ def _requested_sources(
             f"{command}: empty source argument (an unset shell variable?); nothing deleted"
         )
     if security_policy is not None:
+        from recall.memory_lifecycle import denied_erasure_requests
+
         assert security_context is not None
-        denied = [
-            source
-            for source in requested
-            if not security_policy.decide(source, security_context).allowed
-        ]
+        denied = denied_erasure_requests(store, None, requested, security_policy, security_context)
         if denied:
             raise SystemExit(f"{command}: source authorization denied for " + ", ".join(denied))
     return requested
@@ -213,13 +214,13 @@ def _authorize_targets(
     *,
     withdraw: bool,
 ) -> None:
-    """Refuse the erasure if the policy denies any name a found source is known by."""
+    """Refuse the erasure if the policy denies any name a found source, or a requested path the store
+    has no row for, is known by."""
     from recall.memory_lifecycle import ErasureNotAuthorized, authorize_erasure_sources
 
-    erasable = sorted({source for name in found.targets for source in found.resolved[name]})
     try:
         authorize_erasure_sources(
-            store, None, erasable, security_policy, security_context,
+            store, None, found.resolved, security_policy, security_context,
             withdraw=withdraw, requested=requested,
         )
     except ErasureNotAuthorized as exc:
@@ -347,16 +348,19 @@ def _register_forget(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
             "production) a PERMANENT TOMBSTONE is also written, and no future generation "
             "build will re-admit that URI even if the file is there; nothing deletes a tombstone "
             "and there is no `unforget`. Name a source exactly as stored, which is the `source` "
-            "field printed by `recall search`; a name matching more than one stored source (a `recall index` path and a generation's file:// URI for one memo) is refused as ambiguous, and the refusal lists the exact names to pass. A source this store has never seen is reported as NOT "
-            "erased and NOT tombstoned rather than acted on, though the facts it supplied are still "
-            "erased, which is how a forget whose fact erasure failed is completed. The fact values "
+            "field printed by `recall search`; a name matching more than one stored source (a `recall index` path and a generation's file:// URI for one memo) is refused as ambiguous, and the refusal lists the exact names to pass (under a source policy, only if you may erase each by its path). A source this store has never seen is reported as NOT "
+            "erased and NOT tombstoned rather than acted on, though on a lite store or the legacy table the facts it supplied are still "
+            "erased if no other memo had that name, which is how a forget whose fact erasure failed is completed. "
+            "A generation store decides facts by memo name: there they are erased once no stored memo has that "
+            "name, and a full path does not separate memos that shared it. The fact values "
             "these sources supplied are erased with them: a fact whose only evidence they were is "
             "retracted, so it is no longer listed, and its value and every evidence card citing these "
             "sources are rewritten in place under fresh ids, and the replay receipts naming them are "
             "deleted, so the fact ledger keeps the shape of its history and not the value. A value another "
             "surviving memo also states stays. On a lite store or the legacy table a memo whose "
             "file was deleted from disk, and pruned by the next index, counts as surviving: its "
-            "fact is hidden until the file comes back, unless this forget names that memo too "
+            "fact is hidden until the file comes back, unless this forget names that memo too, "
+            "by its file name if no other memo had that name, otherwise by its full source path "
             "(a memo pruned before 0.15.0 left no record and counts as forgotten). On a lite store the freed bytes are zeroed in the "
             f"file and its write-ahead log; on PostgreSQL, {PG_DEAD_ROW_VERSIONS}, and PostgreSQL's "
             "WAL, replicas and backups are the operator's to manage. Whatever a forgotten memo "
@@ -405,7 +409,12 @@ def _register_withdraw(sub: argparse._SubParsersAction[argparse.ArgumentParser])
             "stays current and can keep retiring that value, so name every memo that states it in "
             "one call to take them all back. The fact values these sources "
             "supplied are erased as `recall forget` erases them. A memo forgotten or pruned "
-            "earlier can be withdrawn by the name it had."
+            "earlier can be withdrawn by its file name if no other memo had that name, otherwise by "
+            "its full source path; a generation store decides facts by memo name, which a full path does "
+            "not separate. On every store the facts of a memo already forgotten are decided by its memo "
+            "name, so withdrawing any memo that had that name, by its full source path too, can also "
+            "withdraw them, under a source policy only when a memo is recorded under that name and you "
+            "may erase each one."
         ),
         help="erase memory that was a mistake and bring back what it replaced; irreversible",
     )

@@ -172,3 +172,85 @@ def test_the_answerability_judge_block_names_every_setting_it_needs():
     assert block, "the answerability judge block was not found in .env.example"
     missing = sorted(_JUDGE_PREREQUISITES - set(re.findall(r"\b[A-Z][A-Z0-9_]+\b", block.group())))
     assert not missing, f"the answerability judge block of .env.example does not name: {missing}"
+
+
+def test_environment_docs_distinguish_mcp_setup_from_in_process_judge_settings():
+    environment_doc = (ROOT / "docs" / "ENVIRONMENT.md").read_text(encoding="utf-8")
+    block = _JUDGE_BLOCK.search(environment_doc)
+    assert block, "the answerability judge block was not found in docs/ENVIRONMENT.md"
+    prose = " ".join(line.removeprefix("# ") for line in block.group().splitlines())
+    _, marker, setup_note = prose.partition("The server `recall setup` registers")
+    assert marker, "the answerability judge block must explain the registered MCP server's setup"
+    assert "only the CLI commands can use the judge" not in setup_note, (
+        "RecallAgentMemory can use the judge independently of the registered MCP server"
+    )
+    assert re.search(r"RecallAgentMemory.{0,80}\bown environment\b", setup_note), (
+        "the setup note must explain where RecallAgentMemory reads its judge settings"
+    )
+
+
+_HTTPS_RULE = re.compile(r"A non-loopback base URL must be https\b.*?HTTP_PROXY\.")
+
+#: The clients that send a key and refuse a plain http base URL, as `docs/ENVIRONMENT.md` lists them.
+_HTTPS_RULE_CLIENTS = {
+    "openrouter",
+    "proof provider",
+    "query expansion",
+    "compiled graph",
+    "supersession arbiter",
+    "openai extraction engine",
+}
+
+
+def test_the_https_rule_names_every_client_that_follows_it():
+    """An operator reading the rule for base URLs sees each client it applies to.
+
+    Red proof, 2026-12-27, against `.env.example` at ec5d3cc93: failed on the last assertion,
+    missing `compiled graph`, `openai extraction engine` and `supersession arbiter`. No row can hold
+    it: a target must parse as Python.
+    """
+    unwrapped = re.sub(r"\s*\n#\s*", " ", ENV_EXAMPLE.read_text(encoding="utf-8"))
+    rule = _HTTPS_RULE.search(unwrapped)
+    assert rule, "the https rule for base URLs was not found in .env.example"
+    missing = sorted(client for client in _HTTPS_RULE_CLIENTS if client not in rule.group())
+    assert not missing, f"the https rule of .env.example does not name: {missing}"
+
+
+_HOSTED_RERANK_BLOCK = re.compile(
+    r"^# Hosted re-ranker:.*?(?=^# Code reranker profile:$)", re.MULTILINE | re.DOTALL
+)
+
+#: The switch of the hosted re-ranker, and the source policy that limits who it serves.
+_HOSTED_RERANK_SETTINGS = {"RECALL_RERANK", "RECALL_RERANK_MODEL", "RECALL_SOURCE_POLICY_FILE"}
+
+_VISION_RERANK_BLOCK = re.compile(
+    r"^# Vision ordering sends\b.*?^# RECALL_VISION_RERANK_MAX_CALLS_PER_MIN=60$",
+    re.MULTILINE | re.DOTALL,
+)
+
+#: The switch of the vision ordering, and the source policy that limits who it serves.
+_VISION_RERANK_SETTINGS = {"RECALL_VISION_RERANK", "RECALL_SOURCE_POLICY_FILE"}
+
+
+@pytest.mark.parametrize(
+    ("name", "pattern", "settings"),
+    [
+        ("hosted re-ranker", _HOSTED_RERANK_BLOCK, _HOSTED_RERANK_SETTINGS),
+        ("vision ordering", _VISION_RERANK_BLOCK, _VISION_RERANK_SETTINGS),
+    ],
+    ids=["hosted-reranker", "vision-ordering"],
+)
+def test_a_block_that_sends_text_out_names_its_switch_and_the_source_policy(
+    name, pattern, settings
+):
+    """An operator reading the block sees the switch and the source policy, not every egress setting.
+
+    Red proof, 2026-12-26, against `.env.example` at ca4c0adce: failed on the assertion, missing
+    `RECALL_RERANK`, `RECALL_RERANK_MODEL` and `RECALL_SOURCE_POLICY_FILE`. The vision ordering case,
+    2026-12-26, against `.env.example` at 0a331dff4: failed on the assertion, missing
+    `RECALL_SOURCE_POLICY_FILE`. No row can hold either: a target must parse as Python.
+    """
+    block = pattern.search(ENV_EXAMPLE.read_text(encoding="utf-8"))
+    named = set(re.findall(r"\bRECALL_[A-Z0-9_]+\b", block.group())) if block else set()
+    missing = sorted(settings - named)
+    assert not missing, f"the {name} block of .env.example does not name: {missing}"

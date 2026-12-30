@@ -15,7 +15,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -32,7 +32,7 @@ from recall.reasoning import ReasoningResponse
 from recall.evidence import AnswerProfile, EvidenceBundle
 from recall.current_state import MAX_CURRENT_STATE_RECORDS
 from recall.observability import METRICS
-from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.security_policy import AccessContext, SourceSecurityPolicy, caller_provider
 from recall.lite import LiteStore
 from recall_mcp.assistant import REPORT_STALE_DESCRIPTION, REPORT_USE_DESCRIPTION, AssistantMemos
 from recall.store import PgVectorStore
@@ -65,11 +65,13 @@ from recall_mcp.server_common import (
     _ToolDeps,
     _mutation_fingerprint,
     _parse_as_of,
+    _quoted,
     _release_mutation_reservation,
     _runtime_env_for,
     _runtime_settings_for,
     _tool_error_for_trust_refusal,
     _trust_policy_for,
+    shows_form,
 )
 
 
@@ -391,7 +393,8 @@ def _register_current_state(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
 
 
 def _proof_response(
-    execute_reasoning: Callable[[str, str], ReasoningResponse], query: str, state: dict
+    execute_reasoning: Callable[[str, str], ReasoningResponse], query: str, state: dict,
+    access_context: AccessContext | None,
 ) -> dict[str, object]:
     """The retrieval only response to ``query`` with its evidence proof receipt attached."""
     initial_response = execute_reasoning("retrieval_only", query)
@@ -405,11 +408,11 @@ def _proof_response(
             raise ValueError("proof repair crossed a tenant or generation boundary")
         return repaired_response.trusted_evidence
 
-    proof = run_proof_obligations(
-        initial_response.trusted_evidence,
-        cast(ProofProvider | None, state.get("proof_provider")),
-        repair,
-    )
+    configured = cast(ProofProvider | None, state.get("proof_provider"))
+    provider = caller_provider(configured, state.get("source_security_policy"), access_context)
+    proof = run_proof_obligations(initial_response.trusted_evidence, provider, repair)
+    if configured is not None and proof.reason_code == "no_proof_provider":
+        proof = replace(proof, reason_code="egress_not_allowed")
     payload = initial_response.to_dict()
     payload["proof_obligations"] = _proof_payload(proof)
     return payload
@@ -510,7 +513,11 @@ def _register_reasoning_query(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             if mode == "evidence_proof":
                 return await _proof_to_thread(
                     lambda: json.dumps(
-                        _proof_response(execute_reasoning, query, state), indent=2, default=str
+                        _proof_response(
+                            execute_reasoning, query, state, _access_context(state, store)
+                        ),
+                        indent=2,
+                        default=str,
                     )
                 )
             return await _to_thread(
@@ -844,6 +851,17 @@ def _register_report_stale(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         return payload
 
 
+def _decision_question(newer: str, newer_quote: str, older: str, older_quote: str) -> str:
+    """What the dialog asks, then the evidence from both memos."""
+    return (
+        "Does a newer memo replace an older one? Accept writes a `supersedes:` line that names the "
+        "older memo into the newer one.\n\n"
+        "Every line marked > below comes from the memos.\n\n"
+        f"The newer memo:\n{_quoted(newer)}\n\nIt says:\n{_quoted(newer_quote)}\n\n"
+        f"The older memo:\n{_quoted(older)}\n\nIt says:\n{_quoted(older_quote)}"
+    )
+
+
 def _register_decide_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _require = deps.require
     _require_mutation = deps.require_mutation
@@ -897,15 +915,10 @@ def _register_decide_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 "Append --store <database-file> and --memory <memo-root> if your terminal uses different defaults."
             ),
         }
-        capabilities = ctx.client_capabilities
-        elicitation = capabilities.elicitation if capabilities is not None else None
-        if elicitation is None or (
-            getattr(elicitation, "form", None) is None and getattr(elicitation, "url", None) is not None
-        ):
+        if not shows_form(ctx):
             return json.dumps({"decision": "not_asked", "reason": "this client shows no form dialog", **commands})
         answer = await ctx.elicit(
-            f"Does {found.replacing} replace {found.stale}?\n\nolder: {found.stale_quote}\n"
-            f"newer: {found.current_quote}\n\nAccept writes `supersedes: {found.stale}` into {found.replacing}.",
+            _decision_question(found.replacing, found.current_quote, found.stale, found.stale_quote),
             SupersessionDecision,
         )
         if answer.action != "accept":

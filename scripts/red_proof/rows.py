@@ -13,6 +13,7 @@ import ast
 import re
 import tomllib
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -119,13 +120,23 @@ def _names(node: ast.stmt) -> list[str]:
     return _assigned_names(node)
 
 
+@lru_cache(maxsize=None)
+def _tree(source: str) -> ast.Module:
+    """The parsed source, shared by every row that reads it, so a caller must not change the tree.
+
+    The ledger's thousands of rows name a few hundred files, and parsing each file again for each
+    row was most of the check's time.
+    """
+    return ast.parse(source)
+
+
 def symbol_span(source: str, symbol: str) -> range | None:
     """Lines (1-based) of a def or an assigned name, at module level or in a class, decorators included.
 
     `symbol` is `name` or `Class.name`; the name is a function, or the plain target of an assignment
     such as `_PATTERN = re.compile(...)` or `TABLE: dict[str, int] = {...}`. The first binding wins.
     """
-    scope: list[ast.stmt] = ast.parse(source).body
+    scope: list[ast.stmt] = _tree(source).body
     *owners, leaf = symbol.split(".")
     for owner in owners:
         classes = [n for n in scope if isinstance(n, ast.ClassDef) and n.name == owner]
@@ -175,7 +186,7 @@ def _is_parametrize(decorator: ast.expr) -> bool:
 
 def _parametrized(source: str, names: list[str]) -> bool:
     """Whether the test `names` (classes, then the function) carries a parametrize mark."""
-    scope: list[ast.stmt] = ast.parse(source).body
+    scope: list[ast.stmt] = _tree(source).body
     marked = False
     for name in names:
         kinds = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
@@ -264,4 +275,5 @@ def validate(rows: list[Row], root: Path) -> list[str]:
         )
         problems.extend(_anchor_problems(row, root))
         problems.extend(_parametrize_problems(row, root, sources))
+    _tree.cache_clear()
     return problems

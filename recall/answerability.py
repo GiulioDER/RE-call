@@ -41,8 +41,7 @@ from recall.observability import get_logger
 from recall.security_policy import (
     AccessContext,
     SourceSecurityPolicy,
-    may_leave_host,
-    source_policy_configured,
+    caller_may_egress,
 )
 from recall.support_model import QuerySupport
 from recall.trust_verdicts import NOT_STATED_REASON, decision_state_for
@@ -222,9 +221,7 @@ def caller_judge(
     """The judge for one caller's search: None when it is off or this caller's text must stay here,
     which includes a configured source policy the caller did not pass."""
     judge = resolve_answerability_judge(env)
-    if policy is None and source_policy_configured(env):
-        return None
-    return judge if may_leave_host(policy, context) else None
+    return judge if caller_may_egress(env, policy, context) else None
 
 
 def judge_query_support(

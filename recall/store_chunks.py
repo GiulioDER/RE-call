@@ -98,6 +98,9 @@ class ChunkReadMixin:
             (Chunk(id=row[0], source=row[1], text=row[2], metadata=row[3] or {}) for row in rows),
         )
 
+    #: The name `LiteStore` has it under, for a caller of either store (`fact_retraction.ErasureStore`).
+    _chunks_by_ids = chunks_by_ids
+
     def chunk_metadata_by_ids(self, chunk_ids: Sequence[str]) -> dict[str, Chunk]:
         """Return candidate identity and metadata without transferring passage text."""
         wanted = _wanted_chunk_ids(chunk_ids)

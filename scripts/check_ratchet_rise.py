@@ -14,6 +14,7 @@ so adding the label and re-running the failed jobs is enough.
 
     python scripts/check_ratchet_rise.py --base origin/master             # fail on any rise
     python scripts/check_ratchet_rise.py --base origin/master --approved  # report it, pass
+    python scripts/check_ratchet_rise.py --merge-base origin/master       # from a branch, before a push
 """
 
 from __future__ import annotations
@@ -54,16 +55,29 @@ def _at_base(base: str, path: str, root: Path) -> dict[str, int]:
     return json.loads(shown.stdout)
 
 
+def _merge_base(revision: str, root: Path) -> str:
+    """Where HEAD left ``revision``: a branch that is behind must not look like it raised a count."""
+    found = subprocess.run(
+        ["git", "-C", str(root), "merge-base", "HEAD", revision], capture_output=True, text=True, encoding="utf-8",
+    )
+    if found.returncode != 0:
+        raise SystemExit(f"no merge base with {revision}, so a rise cannot be told; fetch it first")
+    return found.stdout.strip()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--base", required=True, help="the git revision the pull request merges into")
+    base = parser.add_mutually_exclusive_group(required=True)
+    base.add_argument("--base", help="the git revision the pull request merges into")
+    base.add_argument("--merge-base", metavar="REV", help="compare with the commit HEAD last shared with REV")
     parser.add_argument("--approved", action="store_true", help=f"the pull request carries {LABEL}")
     args = parser.parse_args()
+    revision = args.base or _merge_base(args.merge_base, ROOT)
 
     found = []
     for path in BASELINES:
         after = json.loads((ROOT / path).read_text(encoding="utf-8"))
-        for key, old, new in rises(_at_base(args.base, path, ROOT), after):
+        for key, old, new in rises(_at_base(revision, path, ROOT), after):
             found.append(f"{path}: {key}: {'unrecorded' if old is None else old} -> {new}")
     for line in found:
         print(line)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from recall._env import upcoming_evidence_enabled as upcoming_evidence_enabled
 from recall.evidence import (
     EvidenceBundle,
     EvidenceItem,
@@ -17,14 +18,62 @@ from recall.evidence import (
 )
 from recall.frontmatter import INDEXED_VIA_KEY
 from recall.rule_scope import RULE_SCOPE_KEY
+from recall.supersession import reference_path_key, reference_stem_key
+from recall.supersession_hold import held_targets
 from recall.types import EvidenceCard, TrustedHit, TrustedResult
 from recall.application.models import (
     EvidenceCardModel,
     EvidenceItemModel,
+    HeldSupersessionModel,
     ImageReference,
     SearchEvidence,
     SearchHit,
 )
+
+
+#: How many unapproved supersession claims an answer lists.
+HELD_LISTED = 10
+HELD_SUPERSESSION_NOTE = (
+    " NOTE: a memory here claims to replace another and no person has approved it, so both are "
+    "served. See `held_supersessions` and ask the user to review the claim."
+)
+
+
+def _held_supersessions(hits: Sequence[TrustedHit]) -> list[HeldSupersessionModel]:
+    """The unapproved claims these hits make or are the target of, each once.
+
+    From the older hit the claimant is known even when it was not retrieved; from the newer one
+    only the name as written is, which is left out when the older hit already gave the pair.
+    """
+    pairs = [
+        (claimant, hit.provenance.file or hit.chunk.source)
+        for hit in hits for claimant in hit.validity.held_superseded_by
+    ]
+    named_hits = {
+        (claimant, hit.chunk.id)
+        for hit in hits for claimant in hit.validity.held_superseded_by
+    }
+    named: dict[tuple[str, str], set[str]] = {}
+    for claimant, older in pairs:
+        named.setdefault((claimant, reference_stem_key(older)), set()).add(older)
+    for hit in hits:
+        claimant = hit.provenance.file or hit.chunk.source
+        resolved_aliases = {
+            reference for reference, claimant_key, target_id in hit._held_reference_matches
+            if (claimant_key, target_id) in named_hits
+        }
+        for target in held_targets(hit.chunk.metadata):
+            path = reference_path_key(target)
+            matching = [
+                older for older in named.get((claimant, reference_stem_key(target)), ())
+                if "/" not in path or reference_path_key(older) == path
+            ]
+            if len(matching) != 1 and target not in resolved_aliases:
+                pairs.append((claimant, target))
+    return [
+        HeldSupersessionModel(source=claimant, supersedes=older)
+        for claimant, older in list(dict.fromkeys(pairs))[:HELD_LISTED]
+    ]
 
 
 def _search_hit_model(
@@ -152,8 +201,9 @@ SEARCH_EVIDENCE_NOTE = (
     " To answer from memory, rely only on the hits listed in `evidence.citable` and cite their "
     "chunk_id values."
 )
-#: Appended last when certified historical candidates are explicitly projected. This qualifies
-#: the present-state rules without treating every demoted hit, or every earlier instant, as valid.
+#: Appended after the other notes, and before UPCOMING_RECORD_NOTE, when certified historical
+#: candidates are explicitly projected. This qualifies the present-state rules without treating
+#: every demoted hit, or every earlier instant, as valid.
 #: It names fields only, never corpus text or identifiers in the instruction channel.
 HISTORICAL_RECORD_NOTE = (
     " EXCEPTION, only for a question about an earlier time: only chunk_ids listed in "
@@ -163,6 +213,16 @@ HISTORICAL_RECORD_NOTE = (
     "superseded or expired. Otherwise, describe only the archived assertion and do not claim "
     "it held then. These candidates never override "
     "`evidence.citable` for a question about the present."
+)
+#: Appended last when upcoming candidates are projected. Two readers
+#: were measured with this exact sentence (2026-12-25), and an earlier wording made one of them
+#: answer "unknown" more often for dates outside the period.
+UPCOMING_RECORD_NOTE = (
+    " EXCEPTION, only for a question about a later time: chunk_ids listed in `upcoming.candidates` state "
+    "something for a period that has not started. When the time asked about falls between such a hit's "
+    "`valid_from` and `valid_until` (no end when null), answer from that hit and say when its period starts; "
+    "for that period it comes before `evidence.citable`. It changes nothing outside that period: for the "
+    "present, and for any other date, answer from `evidence.citable` as if that hit were not there."
 )
 
 

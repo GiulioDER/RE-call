@@ -14,6 +14,7 @@ from recall.embedding_core import (
     batched_embed,
     retry_with_backoff,
 )
+from recall.model_http import owned_openai_transport
 
 _OPENAI_COMPAT_REMOTE_HOSTS = frozenset({"api.openai.com", "openrouter.ai"})
 
@@ -43,6 +44,9 @@ class OpenAICompatEmbedder:
     ``https://api.openai.com/v1``, or a server on ``localhost``, ``127.0.0.1`` or ``::1`` (a local
     vLLM, for example). Every other host, Azure and a remote vLLM included, is refused at
     construction, so a configured URL cannot send document text to an arbitrary endpoint.
+    For loopback servers, the client connects directly and bypasses environment proxy settings.
+    When configuring a loopback server, set ``base_url`` to the final URL for the API base
+    because the client refuses redirects.
 
     Defaults to OpenRouter so the exact ``openai/text-embedding-3-small`` model is reachable on the
     same key the benchmark already uses for its generator and judge — no separate OpenAI billing,
@@ -95,7 +99,7 @@ class OpenAICompatEmbedder:
                 f"OpenAICompatEmbedder needs {provider_key_env} for {base_url!r}, or an explicit api_key"
             )
         try:
-            from openai import OpenAI
+            import openai
         except ImportError as exc:  # pragma: no cover - exercised only without the SDK
             raise ImportError(
                 'OpenAICompatEmbedder requires: pip install "recall-rag[openai]"'
@@ -109,19 +113,25 @@ class OpenAICompatEmbedder:
         # the fleet it is meant to separate stays largely in step. This is the
         # corpus indexing path, so the multiplication lands batch after batch on a provider that
         # has just said it is overloaded.
-        self._client = OpenAI(api_key=key, base_url=safe_base_url, max_retries=0)
-        self._model = identity.model_name if identity is not None else model
-        self._name = f"{name_prefix}:{self._model}"
-        self._batch_size = batch_size
-        self._max_retries = max_retries
-        if dimensions is not None and dimensions < 1:
-            raise ValueError("dimensions must be positive")
-        self._dimensions = dimensions
-        # Probe the width once, the same way the other cloud embedder does, so a store can be built
-        # at the matching ``dim`` before the first real batch is embedded.
-        self._dim = len(self._embed_one_batch(["probe"])[0])
-        _check_declared_width(identity, self._dim, f"{base_url} model {self._model!r}")
-        self._profile = identity
+        with owned_openai_transport(self, openai, safe_base_url) as http_client:
+            self._client = openai.OpenAI(
+                api_key=key,
+                base_url=safe_base_url,
+                max_retries=0,
+                http_client=http_client,
+            )
+            self._model = identity.model_name if identity is not None else model
+            self._name = f"{name_prefix}:{self._model}"
+            self._batch_size = batch_size
+            self._max_retries = max_retries
+            if dimensions is not None and dimensions < 1:
+                raise ValueError("dimensions must be positive")
+            self._dimensions = dimensions
+            # Probe the width once, the same way the other cloud embedder does, so a store can be built
+            # at the matching ``dim`` before the first real batch is embedded.
+            self._dim = len(self._embed_one_batch(["probe"])[0])
+            _check_declared_width(identity, self._dim, f"{base_url} model {self._model!r}")
+            self._profile = identity
 
     @property
     def dim(self) -> int:
@@ -186,8 +196,8 @@ def _approved_base_url(base_url: str) -> tuple[str, str, str, str]:
         parsed_base_url = urlsplit(candidate_base_url)
         # Read for its side effect: `.port` raises ValueError on a malformed or out of range port.
         _ = parsed_base_url.port
-    except ValueError as exc:
-        raise ValueError("base_url must be a valid absolute HTTP(S) URL") from exc
+    except ValueError:
+        raise ValueError("base_url must be a valid absolute HTTP(S) URL") from None
     url_components = (
         parsed_base_url.scheme,
         parsed_base_url.netloc,
