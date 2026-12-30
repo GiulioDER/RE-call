@@ -256,7 +256,8 @@ def test_secret_redaction_closes_the_remaining_gaps(text: str, leaked: str) -> N
     change's first draft (a value stop that disagreed with `\b` on `_`, and a narrower bare bearer
     rule), which the regression review caught before commit. The two long names are red on
     fbffb0726, whose starting match bounded the prefix (found by the commit-time security review).
-    Production lines: `_CREDENTIAL_NAME` and `_VALUE_CHAR` in `recall/security_policy.py`.
+    Production lines in `recall/security_policy.py`: `_CREDENTIAL_NAME`, and `value_char` in
+    `_secret_pattern`.
     """
     policy = SourceSecurityPolicy((SourceRule("notes", redactions=("secret",)),))
     redacted, _ = policy.redact("notes/a.md", text, AccessContext("alice", "t"))
