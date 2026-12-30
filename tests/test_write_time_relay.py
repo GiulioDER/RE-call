@@ -658,7 +658,7 @@ def test_an_unreadable_state_never_starts_a_second_helper(monkeypatch, tmp_path)
     monkeypatch.setattr(relay, "state_path", lambda _session_id: path)
     relay._atomic_write(path, _published_state("live"))
     starts = []
-    monkeypatch.setattr(relay, "_spawn", lambda *args, **kwargs: starts.append(args) or _published_state("second"))
+    monkeypatch.setattr(relay, "_reserve_relay", lambda *args: starts.append(args) or "second")
 
     def refused(self, *_args, **_kwargs):
         raise PermissionError(13, "Permission denied")
@@ -697,7 +697,7 @@ def _live_relay(monkeypatch, path):
     monkeypatch.setattr(relay, "state_path", lambda _session_id: path)
     relay._atomic_write(path, _published_state("live"))
     monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok", "hits": []})
-    monkeypatch.setattr(relay, "_spawn", lambda *args, **kwargs: starts.append(args) or _published_state("second"))
+    monkeypatch.setattr(relay, "_reserve_relay", lambda *args: starts.append(args) or "second")
     return starts
 
 
