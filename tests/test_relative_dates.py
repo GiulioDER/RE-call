@@ -727,13 +727,17 @@ FILLER = "The crane stood by the water and we painted it. "
 )
 def test_a_piece_never_gives_a_date_the_whole_memo_does_not(sentence: str, marks: str) -> None:
     """`red_proofs.toml#relative-dates-cut-piece`."""
+    wrong_alone = 0
     for shift in range(120):
-        body = f"Anna wrote: {marks}{'x' * shift} {FILLER * 15}{sentence} {FILLER * 20}{marks}"
-        whole = {item.words for item in find_relative_dates(body, SAID)}
+        body = f"Anna wrote: {marks}{'x' * shift} {FILLER * 14}{sentence} {FILLER * 20}{marks}"
+        whole = {item.first for item in find_relative_dates(body, SAID)}
         pieces = chunk_text(body)
         for meta, piece in zip(said_at_by_piece({SAID_AT_KEY: "2023-05-10"}, body, pieces), pieces, strict=True):
+            alone = {item.first for item in find_relative_dates(piece, SAID)}
+            wrong_alone += not alone <= whole
             if SAID_AT_KEY in meta:
-                assert {item.words for item in find_relative_dates(piece, SAID)} <= whole
+                assert alone <= whole
+    assert wrong_alone, "no piece was cut where it alone gives a wrong date"
 
 
 def test_the_pieces_of_a_code_block_give_no_dates() -> None:
