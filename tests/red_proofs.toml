@@ -14411,6 +14411,19 @@ tests = [
 recorded = "2026-12-11"
 
 [[proof]]
+id = "generation-gc-records-a-name-not-lost"
+label = "gc records a memo no policy verified as renamed though it kept its name"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "elif had[source] - kept.get(source, set()):"
+replace = "elif names[source] - kept.get(source, set()):"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_unchanged_since_before_the_policy_is_erased_by_its_path",
+    "tests/test_generation_facts_by_chunk.py::test_gc_records_no_rename_of_a_memo_that_kept_its_name",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "generation-gc-records-an-unverified-name"
 label = "gc records a file name no policy verified as if one had"
 target = "recall/generation_retention.py"
@@ -14441,9 +14454,19 @@ id = "generation-gc-records-no-lost-name"
 label = "gc keeps no record of a name a memo with the same text loses"
 target = "recall/generation_retention.py"
 symbol = "GenerationRetentionMixin._record_collected_chunks"
-find = "elif renamed := names[source] - kept.get(source, set()):"
-replace = "elif renamed := set():"
+find = "elif had[source] - kept.get(source, set()):"
+replace = "elif set():"
 tests = ["tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[unchanged]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-renames-without-the-unverified-marker"
+label = "gc records the lost name of a memo no policy verified as if one had"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "sorted(names[source] - kept.get(source, set()))"
+replace = "sorted(had[source] - kept.get(source, set()))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_records_a_renamed_memo_no_policy_verified_under_its_own_path_too"]
 recorded = "2026-12-30"
 
 [[proof]]

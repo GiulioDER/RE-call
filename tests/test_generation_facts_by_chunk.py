@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import psycopg
 import pytest
 
+from recall.chunk_records import RENAME_SOURCE
 from recall.fact_ledger import PostgresFactLedger, fact_erasure_lock
 from recall.generation_store import GenerationStore
 from recall.generations import GenerationManager
@@ -112,6 +113,15 @@ class Corpus:
         with self.store() as store:
             return erase(store, list(names))
 
+    def forget_as(self, user: str, name: str) -> str:
+        """What `user` is answered when they forget `name` under `POLICY`."""
+        context = AccessContext(user, self.tenant, purpose="erasure")
+        with self.store() as store:
+            try:
+                return forget_memory(store, [name], security_policy=POLICY, security_context=context).message
+            except PermissionError as refused:
+                return f"REFUSED: {refused}"
+
     def current(self) -> list[object]:
         """The values the ledger lists, whatever the store serves."""
         return sorted(
@@ -121,6 +131,15 @@ class Corpus:
     def values(self) -> set[object]:
         """Every value any event of the ledger still holds."""
         return {event.fact.object for event in self.ledger.events if event.fact}
+
+    def renames(self) -> list[tuple[Any, ...]]:
+        """`(source, names)` of every rename the audit trail records."""
+        with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+            conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (self.tenant,))
+            return conn.execute(
+                "SELECT source_uri, payload->'names' FROM recall_audit_events WHERE tenant_id = %s AND event_type = %s",
+                (self.tenant, RENAME_SOURCE),
+            ).fetchall()
 
     def stored(self) -> dict[str, set[str]]:
         """`{source: names}` of the memos any generation holds."""
@@ -269,18 +288,43 @@ def test_the_names_gc_recorded_decide_a_path_no_rule_matches(corpus: Corpus, bui
     corpus.collect_all_but({SECOND: TEXTS[SECOND]})
     assert corpus.stored().keys() == {SECOND}, "gc left the first memo stored"
 
-    def forget_as(user: str) -> str:
-        context = AccessContext(user, corpus.tenant, purpose="erasure")
-        with corpus.store() as store:
-            try:
-                return forget_memory(store, [FIRST], security_policy=POLICY, security_context=context).message
-            except PermissionError as refused:
-                return f"REFUSED: {refused}"
-
-    answer = forget_as("bob")
+    answer = corpus.forget_as("bob", FIRST)
     assert corpus.values() == {"4512"}, answer
-    answer = forget_as("alice")
+    answer = corpus.forget_as("alice", FIRST)
     assert corpus.values() == ({"4512"} if built == "under-none" else set()), answer
+
+
+def _unchanged_under_no_policy(corpus: Corpus) -> None:
+    corpus.promote({FIRST: TEXTS[FIRST]})
+    corpus.collect_all_but({FIRST: TEXTS[FIRST]})
+    assert corpus.stored() == {FIRST: {"memo.md"}}, "the memo lost its name"
+
+
+def test_gc_records_no_rename_of_a_memo_that_kept_its_name(corpus: Corpus) -> None:
+    """`red_proofs.toml#generation-gc-records-a-name-not-lost`."""
+    _unchanged_under_no_policy(corpus)
+
+    assert corpus.renames() == [], "gc recorded a name the memo still has as lost"
+
+
+def test_gc_records_a_renamed_memo_no_policy_verified_under_its_own_path_too(corpus: Corpus) -> None:
+    """`red_proofs.toml#generation-gc-renames-without-the-unverified-marker`."""
+    _both_served(corpus)
+    corpus.collect_all_but({SECOND: TEXTS[SECOND], FILLER: "Tulips."})
+    assert corpus.stored() == {SECOND: {"notes/memo.md"}}, "the memo was not renamed"
+
+    assert corpus.renames() == [(SECOND, ["memo.md", SECOND])], "the record does not say no policy verified the name"
+
+
+def test_a_memo_unchanged_since_before_the_policy_is_erased_by_its_path(corpus: Corpus) -> None:
+    """`red_proofs.toml#generation-gc-records-a-name-not-lost`."""
+    _unchanged_under_no_policy(corpus)
+    corpus.promote({FIRST: TEXTS[FIRST], FILLER: "Tulips."}, POLICY)
+    assert corpus.stored() == {FIRST: {"memo.md"}}, "the build under the policy renamed the memo"
+
+    answer = corpus.forget_as("alice", FIRST)
+
+    assert corpus.stored() == {}, answer
 
 
 def test_a_memo_only_an_older_generation_holds_takes_its_fact(corpus: Corpus) -> None:

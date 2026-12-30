@@ -410,13 +410,15 @@ class GenerationRetentionMixin:
         ).fetchall()
         # Every generation's rows, so that one a policy's index wrote vouches for the names of all.
         names = names_to_record([row[:3] for row in rows])
+        had = erasure_subjects([row[:2] for row in rows if row[3]])
         kept = erasure_subjects([row[:2] for row in rows if not row[3]])
-        for source in sorted({str(row[0]) for row in rows if row[3]}):
+        for source in sorted(had):
             if source in lost:
                 payload = {"chunk_ids": lost[source], "names": sorted(names[source])}
                 self._audit(conn, PRUNE_SOURCE_CHUNKS, source_uri=source, payload=payload)
-            elif renamed := names[source] - kept.get(source, set()):
-                self._audit(conn, RENAME_SOURCE, source_uri=source, payload={"names": sorted(renamed)})
+            elif had[source] - kept.get(source, set()):
+                payload = {"names": sorted(names[source] - kept.get(source, set()))}
+                self._audit(conn, RENAME_SOURCE, source_uri=source, payload=payload)
 
     def hold(self, generation_id: str, reason: str) -> None:
         """Keep `generation_id` from every `gc`, whatever its age or rank, until `release_hold`.
