@@ -538,7 +538,7 @@ def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
     "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;",
              "**token:** ", "`token=`", "__token__=", "_",
              "accessToken=", "x&_authToken=", "Pwd= ", "a__",
-             'passwords: "token=" ', '"token=""', '"a, token":', '"a token":', "pwd:** ", "pwd:$"],
+             'passwords: "token=" ', '"token=""', '"a, token":', '"a token":', "pwd:** ", "pwd:$", "accessToken2=", 'accesskey="s" ', "proxy_pass: http://a "],
 )
 def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
     """A chain of labels or empty fields costs one scan, not one per label.
@@ -834,6 +834,14 @@ def test_secret_rule_reads_a_key_name_of_two_words(name: str) -> None:
         "IDToken",
         "secretKeyBase",
         "SecretKeyBase",
+        "accessToken2",
+        "accessToken_2",
+        "APIToken2",
+        "GH_TOKEN2",
+        "APITokenValue",
+        "proxy_pass",
+        "SSHPASS",
+        "accesskey",
     ],
 )
 def test_secret_rule_reads_the_credential_names_in_use(name: str) -> None:
@@ -844,9 +852,21 @@ def test_secret_rule_reads_the_credential_names_in_use(name: str) -> None:
     #policy-secret-key-may-end-in-base, #policy-double-underscore-prefix, #policy-pwd-is-a-password,
     #policy-pass-after-a-service-is-a-password, #policy-word-lookahead-knows-every-word,
     #policy-glued-api-key-is-read, #policy-glued-camel-pwd-is-read, #policy-glued-capitals-before-token,
-    #policy-secret-key-base-in-camel-case.
+    #policy-secret-key-base-in-camel-case, #policy-glued-token-may-be-numbered,
+    #policy-prefixed-token-may-be-numbered, #policy-plural-and-passphrase-are-read,
+    #policy-sshpass-in-capitals-is-a-password.
     """
     assert _redact("secret", f"set {name}={_KEY}; next") == "set [REDACTED:secret]; next"
+
+
+@pytest.mark.parametrize(
+    "service",
+    ["DB", "DATABASE", "SQL", "MYSQL", "MSSQL", "PG", "POSTGRES", "MONGO", "REDIS", "SMTP", "IMAP", "MAIL",
+     "EMAIL", "FTP", "SFTP", "SSH", "LDAP", "PROXY", "ADMIN", "ROOT", "USER"],
+)
+def test_secret_rule_reads_the_password_of_each_service(service: str) -> None:
+    """Proof: red_proofs.toml#policy-each-service-has-a-password."""
+    assert _redact("secret", f"set {service}_PASS={_KEY}; next") == "set [REDACTED:secret]; next"
 
 
 def test_secret_rule_reads_a_name_after_a_leading_underscore() -> None:
@@ -856,6 +876,23 @@ def test_secret_rule_reads_a_name_after_a_leading_underscore() -> None:
     """
     assert _redact("secret", f"//npm.example/:_authToken={_KEY} next") == "//npm.example/:_[REDACTED:secret] next"
     assert _KEY not in _redact("secret", f"token=a&_authToken= {_KEY} next")
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param(f"token=a&Db__Password= {_KEY} next", "[REDACTED:secret] next", id="inside-a-name-after-a-value"),
+        pytest.param(f"token=a&__authToken= {_KEY} next", "[REDACTED:secret] next", id="before-a-name-after-a-value"),
+        pytest.param(f"__authToken={_KEY} next", "__[REDACTED:secret] next", id="before-a-name"),
+    ],
+)
+def test_secret_rule_reads_a_name_with_two_underscores(text: str, redacted: str) -> None:
+    """Two underscores inside or before a name keep it a name, also where a value before it must stop.
+
+    Proofs: red_proofs.toml#policy-value-stops-at-a-double-underscore,
+    #policy-value-stops-at-two-leading-underscores, #policy-name-may-follow-two-underscores.
+    """
+    assert _redact("secret", text) == redacted
 
 
 @pytest.mark.parametrize(
@@ -904,6 +941,13 @@ def test_secret_rule_reads_a_name_after_a_leading_underscore() -> None:
         pytest.param("htpasswd=/etc/x", id="htpasswd-file"),
         pytest.param("MAXTokens: 5", id="glued-token-budget"),
         pytest.param("apiKeys: 3", id="key-count"),
+        pytest.param("APITokenCount: 5, IDTokenizer: x", id="longer-words-after-capitals"),
+        pytest.param("proxy_pass: http://localhost:8080/api", id="proxy-pass-url"),
+        pytest.param("proxy_pass = 'https://up'", id="proxy-pass-quoted-url"),
+        pytest.param("- **proxy_pass:** `http://up`", id="proxy-pass-url-after-a-bold-label"),
+        pytest.param("sshpass: a tool, sshpass=1.09", id="sshpass-command"),
+        pytest.param('<a accesskey="s">Save</a>', id="keyboard-key"),
+        pytest.param("<button accesskey='s'/> <a accesskey=s>", id="keyboard-key-in-other-quotes"),
     ],
 )
 def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: str) -> None:
@@ -913,9 +957,28 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
     #policy-pgpass-is-a-file, #policy-numbered-token-needs-a-prefix, #policy-glued-pwd-needs-its-capital,
     #policy-directory-follows-a-closing-mark, #policy-directory-may-stand-in-backticks,
     #policy-directory-may-be-a-whole-value, #policy-directory-may-follow-a-backslash,
-    #policy-directory-may-be-a-network-share, #policy-pwd-command-error-is-no-password.
+    #policy-directory-may-be-a-network-share, #policy-pwd-command-error-is-no-password,
+    #policy-proxy-pass-url-is-no-password, #policy-sshpass-is-a-command, #policy-keyboard-key-is-no-credential.
     """
     assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("proxy_pass: http://bob:pw@h/x", "proxy_pass: http://[REDACTED:secret]@h/x", id="proxy-pass-userinfo"),
+        pytest.param('accesskey="s K9zebra77"', "[REDACTED:secret]", id="access-key-with-a-blank"),
+        pytest.param("accesskey=s/K9zebra77", "[REDACTED:secret]", id="access-key-with-a-slash"),
+        pytest.param("accessKey = , K9zebra77", "[REDACTED:secret]", id="access-key-after-a-comma"),
+    ],
+)
+def test_secret_rule_reads_a_credential_in_a_value_it_may_leave(text: str, redacted: str) -> None:
+    """The user and password of a proxy URL, and an access key that only starts with one character.
+
+    Proofs: red_proofs.toml#policy-proxy-pass-url-is-no-password, #policy-keyboard-key-is-closed-by-its-quote,
+    #policy-keyboard-key-is-the-whole-value, #policy-keyboard-key-is-a-letter-or-digit.
+    """
+    assert _redact("secret", text) == redacted
 
 
 @pytest.mark.parametrize(
@@ -991,12 +1054,15 @@ def test_secret_rule_tries_no_name_in_a_text_that_can_hold_none(
         "Bearer zebra4242-1234567", "Authorization: Basic zebra4242", "https://bob:zebra4242@host/x",
         pytest.param("pa\u017f\u017fword: zebra4242", id="long-s"),
         pytest.param("api_\u212aey: zebra4242", id="kelvin-sign"),
+        pytest.param("AUTHOR\u0130ZAT\u0130ON: Basic zebra4242", id="dotted-capital-i"),
+        pytest.param("Author\u0131zation: Basic zebra4242", id="dotless-i"),
     ],
 )
 def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
     """The patterns ignore case as Unicode folds it, so the check before them must too.
 
-    Proofs: red_proofs.toml#policy-name-check-folds-case, #policy-name-check-knows-every-word.
+    Proofs: red_proofs.toml#policy-name-check-folds-case, #policy-name-check-knows-every-word,
+    #policy-name-check-reads-each-form-of-i.
     """
     assert "zebra4242" not in _redact("secret", text)
 

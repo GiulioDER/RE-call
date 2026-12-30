@@ -82,6 +82,8 @@ _KEY_WORD = r"(?:api|private|access|account)"
 #: Marks that end Markdown or HTML emphasis or code around a label: `**Password:** x`,
 #: `` `api_key`: x ``, `<b>Token</b>: x`.
 _CLOSING_MARK = r"(?:[*_~`]{1,6}|</(?:b|strong|i|em|code|u)>)"
+#: What stands between a name and its value: the separator, and the mark that closes a bold label.
+_VALUE_LEAD = r"[\"']?\s*(?::?=|:)(?:" + _CLOSING_MARK + r"(?=\s))?\s*"
 #: Where a whole value ends.
 _VALUE_END = r"(?:[\s,;]|\Z)"
 #: A variable or command that names a directory, alone or before a slash.
@@ -90,11 +92,10 @@ _DIRECTORY_NAME = r"(?:`pwd`|%cd%|\$\w{0,40}(?:dir|cwd|pwd|path|root|home))"
 _WHOLE_DIRECTORY = (
     r"(?:~|\.{1,2}|" + _DIRECTORY_NAME + r"|[\w.]{0,40}(?:cwd|getwd)\(\)(?:\.\w{1,20}\(\)){0,3})"
 )
-#: What stands after `PWD:` when it is no password, the mark that closes a bold label included: the
-#: start of a path or a variable; a whole directory, closed by the quote that opened it; or an error
-#: message of the `pwd` command.
+#: What stands after `PWD:` when it is no password: the start of a path or a variable; a whole
+#: directory, closed by the quote that opened it; or an error message of the `pwd` command.
 _DIRECTORY_VALUE = (
-    r"(?:" + _CLOSING_MARK + r"(?=\s))?\s*(?:"
+    r"(?:"
     r"[\"'`]?(?:(?:~|\.{1,2})?/|(?:~|\.{1,2})\\|\$(?:[({]|(?-i:[A-Z]))|[a-z]:[\\/]"
     r"|\\{2,4}[\w.-]{1,64}\\|" + _DIRECTORY_NAME + r"[\\/])"
     r"|(?:\"" + _WHOLE_DIRECTORY + r"\"|'" + _WHOLE_DIRECTORY + r"'|`" + _WHOLE_DIRECTORY + r"`)"
@@ -102,17 +103,30 @@ _DIRECTORY_VALUE = (
     r"|" + _WHOLE_DIRECTORY + r"[\"'`]{0,2}[)\]}]{0,3}" + _VALUE_END +
     r"|(?:too many arguments|error retrieving current directory|ignoring non-option arguments)(?!\w))"
 )
-#: The word that makes a name a credential.
-#: `PWD` is also the working directory, so a directory after it is no password. `pass` alone counts
-#: passed tests or names a step (`first_pass`), so it needs a service or account before it;
-#: `.pgpass:` names a file.
-_CREDENTIAL_WORD = (
-    r"(?:" + _KEY_WORD + r"[_ -]?key|token|secret|passwords?|passphrase"
-    r"|" + _ACCOUNT_FILE_WORD +
-    r"|pwd(?![\"']?\s*(?::?=|:)" + _DIRECTORY_VALUE + r")"
-    r"|(?:db|database|sql|mysql|mssql|(?<!\.)pg|postgres|mongo|redis|smtp|imap|mail|email|ftp|sftp"
-    r"|ssh|ldap|proxy|admin|root|user)_?pass)"
+#: The services whose `pass` is a password. `pass` alone counts passed tests or names a step
+#: (`first_pass`). `.pgpass:` names a file, `sshpass:` a command, and nginx's `proxy_pass` takes a URL.
+_PASS_SERVICES = (
+    "db", "database", "sql", "mysql", "mssql", r"(?<!\.)pg", "postgres", "mongo", "redis", "smtp", "imap",
+    "mail", "email", "ftp", "sftp", r"ssh(?!(?-i:pass))", "ldap",
+    r"proxy(?!_?pass" + _VALUE_LEAD + r"[\"'`]?https?://)", "admin", "root", "user",
 )
+#: HTML's `accesskey="s"` names a key of the keyboard: one character, closed by the quote that opened it,
+#: or one letter or digit without quotes.
+_KEYBOARD_KEY = (
+    r"accesskey" + _VALUE_LEAD + r"(?:\"[^\s\"]\"|'[^\s']'|`[^\s`]`|\w[\"'`]?)"
+    r"(?:/?>|[)\]}]{0,3}" + _VALUE_END + r")"
+)
+#: The words that make a name a credential, each under a part that every spelling of it holds. A text,
+#: or a run of word characters, without one of these parts is skipped before the names are tried.
+#: `PWD` is also the working directory, so a directory after it is no password.
+_CREDENTIAL_WORDS = {
+    "key": r"(?!" + _KEYBOARD_KEY + r")" + _KEY_WORD + r"[_ -]?key",
+    "token": r"token",
+    "secret": r"secret",
+    "pass": r"passwords?|passphrase|" + _ACCOUNT_FILE_WORD + r"|(?:" + r"|".join(_PASS_SERVICES) + r")_?pass",
+    "pwd": r"pwd(?!" + _VALUE_LEAD + _DIRECTORY_VALUE + r")",
+}
+_CREDENTIAL_WORD = r"(?:" + r"|".join(_CREDENTIAL_WORDS.values()) + r")"
 #: A credential name: the word with an optional prefix (`OPENAI_API_KEY`, `DB_PASSWORD`: `_` is a
 #: word character, so a bare `\b` never matched inside one) and an optional suffix from a closed
 #: list that must END in key, token, secret or value (`AWS_SECRET_ACCESS_KEY`), or `_id`
@@ -124,16 +138,15 @@ _CREDENTIAL_WORD = (
 _CREDENTIAL_SUFFIX = (
     r"(?:(?:[_ -]?(?:access|private|signing|client|session|refresh|auth)){0,4}"
     r"[_ -]?(?:key|token|secret|value)|(?<=secret)_id)?(?:(?<=secret_key)_base|(?<=secretkey)base)?"
-    r"(?:(?:(?<!token)_?|(?<=[a-z0-9]_token)_)[0-9]{1,3})?"
+    r"(?:(?:(?<!token)|(?<=[a-z0-9]token)|(?<=[a-z0-9]_token))_?[0-9]{1,3})?"
 )
 #: A prefix written without `_`. In any case: letters and digits before password, secret,
 #: passphrase or a key (`PGPASSWORD`, `openaiApiKey`), and access, auth, refresh or session before
-#: token (`authtoken`). By its capital: `Token`, `Pwd` or `Passwd` after a small letter or a digit
-#: (`csrfToken`, `dbPwd`), since `OLDPWD` is a directory and `htpasswd` a file, and `Token` after a
-#: capital when no letter follows it (`APIToken`).
+#: token (`authtoken`). By its capital: `Token` (`csrfToken`, `APIToken`), and `Pwd` or `Passwd` after
+#: a small letter or a digit (`dbPwd`), since `OLDPWD` is a directory and `htpasswd` a file.
 _GLUED_PREFIX = (
     r"(?:[a-z0-9]{1,48}(?=password|secret|passphrase|" + _KEY_WORD + r"key"
-    r"|(?-i:(?<=[a-z0-9])(?:Token|Pwd|Passwd)|(?<=[A-Z])Token(?![A-Za-z])))"
+    r"|(?-i:Token|(?<=[a-z0-9])(?:Pwd|Passwd)))"
     r"|(?:access|auth|refresh|session)(?=token))?"
 )
 _CREDENTIAL_NAME = (
@@ -143,7 +156,7 @@ _CREDENTIAL_NAME = (
 #: at the start of a word run, so that scan is linear. Only the stop check below is bounded.
 #: The lookahead tries a word only when the word of a credential stands in it, which most do not.
 _CREDENTIAL_NAME_START = (
-    r"(?=\w*(?:key|token|secret|pass|pwd|" + _KEY_WORD + r"[ -]key))"
+    r"(?=\w*(?:" + r"|".join(_CREDENTIAL_WORDS) + r"|" + _KEY_WORD + r"[ -]key))"
     r"(?:[a-z0-9]+_{1,2})*" + _GLUED_PREFIX + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
 )
 #: The names this rule read before version 5. A wider name can split a value in another place, so
@@ -394,8 +407,9 @@ def _without_label_marks(text: str, labels: re.Pattern[str]) -> str:
 
 
 #: Each credential name, and each header the rule reads, holds one of these. Text with none skips the
-#: patterns that try every word of it.
-_NAME_WORDS = ("key", "token", "secret", "pass", "pwd", "bearer", "authorization")
+#: patterns that try every word of it. `author` stands for the header `authorization`: the patterns also
+#: match the Turkish forms of its `i`, which case folding keeps apart.
+_NAME_WORDS = (*_CREDENTIAL_WORDS, "bearer", "author")
 
 
 def _assignment_spans(text: str) -> Iterator[tuple[int, int]]:
