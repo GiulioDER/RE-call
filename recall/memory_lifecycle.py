@@ -6,10 +6,9 @@ import hashlib
 import json
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from functools import cache, partial
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from recall._env import runtime_environment
@@ -37,6 +36,7 @@ from recall.memory_lifecycle_results import (
     CurrentStateResult,
     ForgetResult,
     WithdrawResult,
+    unmatched_sources_summary,
 )
 
 from recall.memory_inspection import (
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from recall.current_state import CurrentStateProjection
     from recall.embeddings import Embedder
     from recall.generation_store import GenerationStore
-    from recall.rescue_build import RescueStore
+    from recall.rescue_build import ErasureRescueRoots, RescueStore
     from recall.stated_facts import StatedFactsReport
     from recall.store import PgVectorStore
 
@@ -257,17 +257,18 @@ def forget_memory(
     # queued every fact application behind a request that erased nothing (2026-11-05 deferred
     # pass, SEC-003).
     _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="deletion")
-    erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
+    erasing = store.erasing_for_receipt() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
-    with write_session(store, "forget"), _erasure_lock(store) as ledger, erasing, pending as scrub_pending:
-        result = _forget_memory_unlocked(
-            store, sources, shadow_store, scrub_pending, security_policy, security_context,
-            erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots, ledger=ledger,
-        )
-    message = _with_checkpoint_note(store, result.message)
+    with write_session(store, "forget"), _erasure_lock(store) as ledger:
+        with erasing, pending as scrub_pending:
+            result = _forget_memory_unlocked(
+                store, sources, shadow_store, scrub_pending, security_policy, security_context,
+                erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots, ledger=ledger,
+            )
+        result = _with_checkpoint_note(store, result)
     if result.chunks_removed:
-        message = _after_lite_erasure(store, embedder, message)
-    return result.model_copy(update={"message": message})
+        return result.model_copy(update={"message": _after_lite_erasure(store, embedder, result.message)})
+    return result
 
 
 def _other_model(store: PgVectorStore, embedder: Embedder) -> str | None:
@@ -347,13 +348,14 @@ def _after_lite_erasure(
     return message
 
 
-def _with_checkpoint_note(store: object, message: str) -> str:
-    """`message`, saying so when a lite erase's closing checkpoint was blocked by a reader or its
-    one-time VACUUM failed (`recall.lite.store.erase_note`)."""
+def _with_checkpoint_note(store: object, result: ForgetResult) -> ForgetResult:
+    """Include incomplete SQLite cleanup in the erasure receipt."""
     from recall.lite.store import erase_note
 
     note = erase_note(store)
-    return f"{message} {note}" if note else message
+    if note:
+        return result.model_copy(update={"message": f"{result.message} {note}", "cleanup_incomplete": True})
+    return result
 
 
 def withdraw_memory(
@@ -401,25 +403,28 @@ def withdraw_memory(
     from recall.lite import LiteStore
 
     _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="withdrawal")
-    erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
+    erasing = store.erasing_for_receipt() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
     erasures: list[FactErasure] = []
-    with write_session(store, "forget"), _erasure_lock(store) as ledger, erasing, pending as scrub_pending:
-        result = _forget_memory_unlocked(
-            store, sources, shadow_store, scrub_pending, security_policy, security_context,
-            withdraw=True, erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
-            erasures=erasures, ledger=ledger,
-        )
+    with write_session(store, "forget"), _erasure_lock(store) as ledger:
+        with erasing, pending as scrub_pending:
+            result = _forget_memory_unlocked(
+                store, sources, shadow_store, scrub_pending, security_policy, security_context,
+                withdraw=True, erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
+                erasures=erasures, ledger=ledger,
+            )
+        result = _with_checkpoint_note(store, result)
     freed = any(erasure.withdrew() for erasure in erasures)
     if withdrew is not None:
         withdrew.append(freed)
         freed = False
-    message = _with_checkpoint_note(store, result.message)
+    message = result.message
     if result.chunks_removed:
         message = _after_lite_erasure(store, embedder, message, restate=freed)
     elif freed:
         message = _restate_after_withdrawal(store, message)
     return WithdrawResult(
+        cleanup_incomplete=result.cleanup_incomplete,
         chunks_removed=result.chunks_removed,
         sources_withdrawn=result.sources_removed,
         sources_not_found=result.sources_not_found,
@@ -947,27 +952,6 @@ def _read_erased_text(
     return _ErasedText(digests, rescue_texts)
 
 
-@dataclass
-class _RescueRoots:
-    """The atomic rescue roots an erasure erases under, as its latest lookup found them; a root
-    stays unreached from the lookup that could not use it until a later one can."""
-
-    usable: list[Path] = field(default_factory=list)
-    unreached: dict[Path, tuple[str, bool]] = field(default_factory=dict)
-    unread: bool = False
-
-    def refresh(self, rescuer: RescueStore) -> None:
-        found = rescuer.atomic_rescue_roots(runtime_environment())
-        self.unread = found.unread
-        usable = set(found.usable)
-        unavailable = {Path(raw): (raw, False) for raw in found.unchecked}
-        unavailable.update({Path(raw): (raw, True) for raw in found.unreached})
-        self.usable = sorted((set(self.usable) - unavailable.keys()) | usable)
-        self.unreached.update(unavailable)
-        for root in usable:
-            self.unreached.pop(root, None)
-
-
 def _delete_chunks(
     store: PgVectorStore,
     shadow_store: PgVectorStore | None,
@@ -975,7 +959,7 @@ def _delete_chunks(
     *,
     withdraw: bool,
     erased: _ErasedText,
-    roots: _RescueRoots,
+    roots: ErasureRescueRoots,
 ) -> int:
     """Delete the rows of `to_delete`, as the store's kind deletes them: the chunks removed."""
     from recall.generation_store import GenerationStore
@@ -1010,7 +994,7 @@ def _delete_generation_sources(
     *,
     withdraw: bool,
     erased: _ErasedText,
-    roots: _RescueRoots,
+    roots: ErasureRescueRoots,
 ) -> int:
     """`_delete_chunks` for a generation store, which commits source by source and returns the
     text it deleted: added to `erased`, or erased from the caches when a later source fails."""
@@ -1101,7 +1085,7 @@ def _erase_embedding_cache(store: PgVectorStore, digests: set[str]) -> tuple[int
 def _erase_rescue(
     store: PgVectorStore,
     rescue_store: RescueStore,
-    roots: _RescueRoots,
+    roots: ErasureRescueRoots,
     texts: list[str],
     to_delete: list[str],
 ) -> tuple[int, int, list[str], str]:
@@ -1178,6 +1162,24 @@ class _ErasureOutcome:
     shared_names: list[str]
     untraced_names: list[str]
 
+    def cleanup_incomplete(self, roots: ErasureRescueRoots) -> bool:
+        return bool(
+            min(
+                self.outbox_events_scrubbed,
+                self.facts_retracted,
+                self.facts_redacted,
+                self.staged_files_removed,
+                self.cache_entries_erased,
+                self.rescue_views_erased,
+                self.compiled_graph_removed,
+                self.memo_requests_erased,
+            ) < 0
+            or self.cache_entries_undigested
+            or self.failed_roots
+            or self.compiled_graph_unreached
+            or (self.chunks_removed and (roots.unread or roots.unreached))
+        )
+
 
 def _forget_memory_unlocked(
     store: PgVectorStore,
@@ -1196,7 +1198,7 @@ def _forget_memory_unlocked(
     """`forget_memory` (or with `withdraw`, `withdraw_memory`) without the lite store's write
     lane; call one of those. `erasures` receives the fact erasure it ran, if any; `ledger` is
     `_forget_retractions`'s."""
-    from recall.rescue_build import RescueStore
+    from recall.rescue_build import ErasureRescueRoots, RescueStore
 
     verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
     targets = _erasure_targets(
@@ -1213,7 +1215,7 @@ def _forget_memory_unlocked(
     ] if erasure is not None else []
     rescue_store = store if isinstance(store, RescueStore) else None
     erased = _read_erased_text(store, shadow_store, targets.to_delete, rescue_store)
-    roots = _RescueRoots()
+    roots = ErasureRescueRoots()
     if rescue_store is not None and targets.to_delete:
         roots.refresh(rescue_store)
     if erase_memo_requests:
@@ -1259,6 +1261,7 @@ def _forget_memory_unlocked(
         untraced_names=untraced_names,
     )
     return ForgetResult(
+        cleanup_incomplete=outcome.cleanup_incomplete(roots),
         chunks_removed=chunks_removed,
         sources_removed=targets.found,
         sources_not_found=targets.not_found,
@@ -1276,7 +1279,7 @@ def _erasure_message(
     store: PgVectorStore,
     targets: _ErasureTargets,
     outcome: _ErasureOutcome,
-    roots: _RescueRoots,
+    roots: ErasureRescueRoots,
     *,
     did: str,
     withdraw: bool,
@@ -1304,7 +1307,7 @@ def _erasure_summary(targets: _ErasureTargets, outcome: _ErasureOutcome, did: st
         )
     if targets.found:
         return f"{did} {outcome.chunks_removed} chunk(s) from {source_count} source(s)."
-    return f"No matching source(s) found — nothing deleted: {', '.join(targets.not_found)}."
+    return unmatched_sources_summary(targets.not_found)
 
 
 def _untraced_facts_note(outcome: _ErasureOutcome) -> str:
@@ -1429,7 +1432,7 @@ def _compiled_graph_notes(store: PgVectorStore, outcome: _ErasureOutcome, name_r
 
 
 def _rescue_notes(
-    store: PgVectorStore, outcome: _ErasureOutcome, roots: _RescueRoots, name_rescue_roots: bool
+    store: PgVectorStore, outcome: _ErasureOutcome, roots: ErasureRescueRoots, name_rescue_roots: bool
 ) -> str:
     message = ""
     failed_roots = outcome.failed_roots

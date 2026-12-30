@@ -17,6 +17,7 @@ red_proofs.toml#cli-erasure-yes-passes-unseen-after-targets.
 from __future__ import annotations
 
 import argparse
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -27,6 +28,7 @@ import recall.fact_redaction as fact_redaction
 import recall.generation_store as generation_store
 import recall.memory_lifecycle as lifecycle
 from recall.cli_commands import erasure, provenance_cmd
+from recall.lite import LiteStore
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_cli import _MEMOS, _dsn, _memos
 
@@ -108,7 +110,7 @@ def generation_route(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
             removed.append((kind, store is not None, list(names), kwargs["control_plane"].dsn,
                             kwargs["security_policy"], kwargs["security_context"],
                             kwargs["embedder"].dim))
-            return SimpleNamespace(message=f"Removed {len(names)} name(s).")
+            return SimpleNamespace(message=f"Removed {len(names)} name(s).", cleanup_incomplete=False)
         return run
 
     monkeypatch.setattr(lifecycle, "forget_memory", remove("forget"))
@@ -264,3 +266,90 @@ def test_vacuum_runs_on_a_lite_store_after_the_erasure(tmp_path: Path) -> None:
     lines = out.splitlines()
     assert lines[0].startswith("forgot 1 chunk(s) from 1 source(s)"), out
     assert lines[-1] == "vacuumed the lite store file", out
+
+
+@pytest.mark.parametrize(("command", "verb"), [("forget", "forgot"), ("withdraw", "withdrew")])
+def test_partial_erasure_prints_receipt_and_exits_nonzero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, verb: str,
+) -> None:
+    """red_proofs.toml#cli-erasure-partial-receipt-exit"""
+    folder = _memos(tmp_path / "mem", _MEMOS)
+    base = ["--embedder", "hashing", "--dsn", _dsn(tmp_path)]
+    run_cli([*base, "index", str(folder)])
+
+    def fail_cleanup(*_args: object) -> int:
+        raise OSError("synthetic staged upload cleanup failure")
+
+    monkeypatch.setattr(lifecycle, "delete_staged_sources", fail_cleanup)
+    source = str((folder / "rate.md").resolve())
+    output = run_cli([*base, command, source, "--yes"])
+
+    assert output.startswith(f"{verb} 1 chunk(s) from 1 source(s).")
+    assert "staged upload cleanup failed" in output
+    assert output.endswith("\nEXIT: 1"), output
+
+
+@pytest.mark.parametrize(("command", "verb"), [("forget", "forgot"), ("withdraw", "withdrew")])
+def test_finalizer_error_preserves_receipt_and_runs_vacuum(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, verb: str,
+) -> None:
+    """red_proofs.toml#cli-erasure-finalizer-error-receipt"""
+    folder = _memos(tmp_path / "mem", _MEMOS)
+    base = ["--embedder", "hashing", "--dsn", _dsn(tmp_path)]
+    run_cli([*base, "index", str(folder)])
+    source = str((folder / "rate.md").resolve())
+    checkpoint = LiteStore.checkpoint
+    checkpoint_calls = 0
+
+    def fail_cleanup(*_args: object) -> int:
+        raise OSError("synthetic staged upload cleanup failure")
+
+    def fail_first_checkpoint(store: LiteStore) -> bool:
+        nonlocal checkpoint_calls
+        checkpoint_calls += 1
+        if checkpoint_calls == 1:
+            assert store.source_raw_hash(source) is None, "checkpoint preceded the deletion"
+            raise sqlite3.OperationalError("synthetic closing checkpoint failure")
+        return checkpoint(store)
+
+    monkeypatch.setattr(lifecycle, "delete_staged_sources", fail_cleanup)
+    monkeypatch.setattr(LiteStore, "checkpoint", fail_first_checkpoint)
+    output = run_cli([*base, command, source, "--yes", "--vacuum"])
+    lines = [line for line in output.splitlines() if line]
+
+    assert lines[0].startswith(f"{verb} 1 chunk(s) from 1 source(s)."), output
+    assert "staged upload cleanup failed" in lines[0], output
+    assert "SQLite erasure finalization failed" in lines[0], output
+    assert lines[1:] == ["vacuumed the lite store file", "EXIT: 1"], output
+    assert checkpoint_calls == 2, output
+
+
+@pytest.mark.parametrize(("command", "verb"), [("forget", "forgot"), ("withdraw", "withdrew")])
+def test_vacuum_reports_its_blocked_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, verb: str,
+) -> None:
+    """red_proofs.toml#cli-erasure-vacuum-checkpoint-receipt"""
+    folder = _memos(tmp_path / "mem", _MEMOS)
+    base = ["--embedder", "hashing", "--dsn", _dsn(tmp_path)]
+    run_cli([*base, "index", str(folder)])
+    source = str((folder / "rate.md").resolve())
+    checkpoint = LiteStore.checkpoint
+    checkpoint_calls = 0
+
+    def block_second_checkpoint(store: LiteStore) -> bool:
+        nonlocal checkpoint_calls
+        checkpoint_calls += 1
+        if checkpoint_calls == 2:
+            return False
+        return checkpoint(store)
+
+    monkeypatch.setattr(LiteStore, "checkpoint", block_second_checkpoint)
+    output = run_cli([*base, command, source, "--yes", "--vacuum"])
+    lines = [line for line in output.splitlines() if line]
+
+    assert checkpoint_calls == 2, output
+    assert lines[0].startswith(f"{verb} 1 chunk(s) from 1 source(s)."), output
+    assert lines[1] == "vacuumed the lite store file", output
+    assert "the vacuum checkpoint did not finish" in output, output
+    assert "deleted bytes may remain in the write-ahead log" in output, output
+    assert lines[-1] == "EXIT: 1", output
