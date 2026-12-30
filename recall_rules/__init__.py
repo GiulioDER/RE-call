@@ -184,6 +184,8 @@ _KEY_LINES = re.compile(r"(?:(?:[\s>]|\\[nr])*+[A-Za-z0-9+/=]{16,}+)*")
 
 #: Markdown underscores at the edge of a word, which hide the word edge a rule starts or ends at.
 _EDGE_UNDERSCORES = re.compile(r"(?<!\w)_{1,3}(?!_)|(?<!_)_{1,3}(?!\w)")
+#: The same, but not where a hyphen stands on the outer side: a token may hold `-_` or `_-`.
+_OUTER_UNDERSCORES = re.compile(r"(?<![\w\-])_{1,3}(?!_)|(?<!_)_{1,3}(?![\w\-])")
 
 
 def _private_key_end(text: str, reading: str, start: int) -> int:
@@ -209,8 +211,10 @@ def token_spans(text: str) -> Iterator[tuple[int, int]]:
     """
     if not any(literal in text for literal in LITERALS):
         return
-    plain = _EDGE_UNDERSCORES.sub(lambda mark: " " * len(mark.group()), text)
-    for pattern, reading in product((pattern for _rule, pattern in RULES), {text, plain}):
+    plain, outer = (
+        marks.sub(lambda mark: " " * len(mark.group()), text) for marks in (_EDGE_UNDERSCORES, _OUTER_UNDERSCORES)
+    )
+    for pattern, reading in product((pattern for _rule, pattern in RULES), {text, plain, outer}):
         for match in pattern.finditer(reading):
             token = pattern.groupindex.get("token", 0)
             if _is_placeholder(match.group(token)):

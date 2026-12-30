@@ -1056,6 +1056,31 @@ def test_secret_rule_hides_a_token_in_italics(mark: str) -> None:
     assert _redact("secret", text) == f"Use {mark}[REDACTED:secret]{mark} now"
 
 
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param("Use _sk-" + "ant-A1b2C3d4E5f6G7h8I9j0K1l2M3n4-_A1b2C3d4E5f6G7h8I9j0K1l2M3n4_ now",
+                     "Use _[REDACTED:secret]_ now", id="hyphen-then-underscore"),
+        pytest.param("Use _AI" + "zaA1b2C3d4E5f6G7h-_I9j0K1l2M3n4P5q6R7_ now",
+                     "Use _[REDACTED:secret]_ now", id="hyphen-then-underscore-in-a-fixed-length"),
+        pytest.param("Use __AI" + "zaA1b2C3d4E5f6G7h_-I9j0K1l2M3n4P5q6R7__ now",
+                     "Use __[REDACTED:secret]__ now", id="underscore-then-hyphen-in-bold"),
+        pytest.param("Use _AI" + "zaA1b2C3d4E5f6G7h-_I9j0K1l2M3n4P5q6R-_ now",
+                     "Use _[REDACTED:secret]_ now", id="hyphen-at-the-end"),
+        pytest.param("x-_gh" + "p_" + "a1B2" * 9 + "_ y", "x-_[REDACTED:secret]_ y", id="italics-after-a-hyphen"),
+        pytest.param("Use _sk-" + "ant-A1b2C3d4E5f6G7h8I9j0K1l2M3n4_-rotated on monday",
+                     "Use _[REDACTED:secret] on monday", id="words-joined-by-a-hyphen-go-too"),
+    ],
+)
+def test_secret_rule_hides_a_token_in_italics_beside_a_hyphen(text: str, redacted: str) -> None:
+    """One reading takes an underscore with a hyphen on its outer side for a mark, another for part of the token.
+
+    Proofs: red_proofs.toml#token-span-reads-underscores-beside-a-hyphen-as-text,
+    #token-span-reads-underscores-beside-a-hyphen-as-marks.
+    """
+    assert _redact("secret", text) == redacted
+
+
 _KEY_BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\nq83Zk1w="
 _KEY_BEGIN, _KEY_END = ("-----" + edge + " PRIVATE KEY-----" for edge in ("BEGIN", "END"))
 

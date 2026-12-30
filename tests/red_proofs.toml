@@ -38083,13 +38083,41 @@ id = "token-span-reads-through-underscores"
 label = "a token in Markdown underscores is not read"
 target = "recall_rules/__init__.py"
 symbol = "token_spans"
-find = "{text, plain}"
+find = "{text, plain, outer}"
 replace = "{text}"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics[_]",
     "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics[__]",
 ]
-recorded = "2026-12-26"
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-underscores-beside-a-hyphen-as-marks"
+label = "an underscore with a hyphen on its outer side never counts as a mark around the token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text, outer}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[italics-after-a-hyphen]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-reads-underscores-beside-a-hyphen-as-text"
+label = "an underscore with a hyphen on its outer side always counts as a mark around the token"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "{text, plain, outer}"
+replace = "{text, plain}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-at-the-end]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-then-underscore-in-a-fixed-length]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[hyphen-then-underscore]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[underscore-then-hyphen-in-bold]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_token_in_italics_beside_a_hyphen[words-joined-by-a-hyphen-go-too]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "token-span-skips-a-lone-first-line"
