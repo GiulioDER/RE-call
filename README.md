@@ -104,7 +104,8 @@ AGPL. A closed source product or a proprietary hosted service needs the
 ## What changes for your agent
 
 - Every search comes back trusted, degraded or abstained, with the reason.
-- A memo that declares `supersedes:` outranks the memo it replaces.
+- A memo that declares `supersedes:` outranks the memo it replaces. If an agent wrote it through
+  `recall_ingest` or `recall_index`, that waits until a person approves it.
 - A memo past its validity date comes back flagged as expired.
 - On Lite, forget zeroes the deleted bytes in the store.
 - Storing a memory makes no LLM call.
