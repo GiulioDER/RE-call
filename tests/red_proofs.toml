@@ -7800,6 +7800,18 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "evidence-card-batch-binds-duplicate-row"
+label = "the same evidence card is bound twice in one insert"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "    batch = tuple(unique_cards.values())"
+replace = "    batch = cards"
+tests = [
+    "tests/test_provenance_cards.py::test_put_cards_accepts_one_card_given_in_its_python_and_its_json_form",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "evidence-card-batch-compares-raw-cards"
 label = "a batch refuses one card given in its Python and its JSON form"
 target = "recall/provenance_cards.py"
@@ -7850,6 +7862,19 @@ tests = [
 recorded = "2026-12-30"
 
 [[proof]]
+id = "evidence-card-json-reports-unrelated-nonfinite-error"
+label = "a local store reports an unrelated error for a nonfinite card"
+target = "recall/provenance_cards.py"
+symbol = "_card_json"
+find = "    payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))"
+replace = "    try:\n        payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))\n    except ValueError as exc:\n        raise ValueError(\"unrelated card encoding error\") from exc"
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[sqlite]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "evidence-card-json-sorts-raw-keys"
 label = "a fact's integer and string keys are sorted before they become strings"
 target = "recall/provenance_cards.py"
@@ -7884,6 +7909,21 @@ target = "recall/provenance_cards.py"
 symbol = "_put_cards"
 find = "            if existing_by_id.get(card.card_id) != _card_json(card):"
 replace = "            stored = existing_by_id.get(card.card_id)\n            if stored is None or evidence_card_from_payload(json.loads(stored)) != card:"
+tests = [
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[integer-key]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[mixed-keys]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[tuple]",
+]
+db = true
+recorded = "2026-12-30"
+
+[[proof]]
+id = "evidence-card-postgres-drops-resolved-row"
+label = "PostgreSQL resolves an existing evidence card as absent after a retry"
+target = "recall/provenance_cards.py"
+symbol = "PostgresEvidenceCardStore.resolve"
+find = "            raise ValueError(\"durable evidence card projection mismatch\")\n        return card"
+replace = "            raise ValueError(\"durable evidence card projection mismatch\")\n        return None"
 tests = [
     "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[integer-key]",
     "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[mixed-keys]",

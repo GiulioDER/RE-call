@@ -104,7 +104,9 @@ def test_postgres_cards_and_ledger_are_tenant_scoped_and_direct_assertion_is_ref
     ids=["mixed-keys", "integer-key", "tuple"],
 )
 def test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again(value):
-    """red_proofs.toml#evidence-card-postgres-compares-raw-cards"""
+    """red_proofs.toml#evidence-card-postgres-compares-raw-cards,
+    red_proofs.toml#evidence-card-postgres-drops-resolved-row
+    """
     tenant, _generation, claim, card = _fixture()
     card = replace(card, card_id="", structured_facts=(replace(claim, object=value),))
     cards = PostgresEvidenceCardStore(TEST_DSN, tenant_id=tenant)
@@ -115,7 +117,9 @@ def test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again(val
     except ValueError as error:
         refused = str(error)
     assert refused is None
-    assert cards.resolve(card.card_id).card_id == card.card_id
+    resolved = cards.resolve(card.card_id)
+    assert resolved is not None
+    assert resolved.card_id == card.card_id
 
 
 def test_postgres_apply_fact_never_reads_the_tenants_current_facts():

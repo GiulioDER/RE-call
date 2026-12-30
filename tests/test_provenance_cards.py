@@ -219,16 +219,39 @@ def test_a_local_store_keeps_a_card_whose_fact_json_spells_differently(
 def test_a_local_store_refuses_a_card_with_a_non_finite_number(tmp_path: Path, kind: str) -> None:
     """JSON has no such number, and PostgreSQL refuses it too.
 
-    red_proofs.toml#evidence-card-json-admits-non-finite-numbers
+    red_proofs.toml#evidence-card-json-admits-non-finite-numbers,
+    red_proofs.toml#evidence-card-json-reports-unrelated-nonfinite-error
     """
     card = _fact_card(float("nan"))
     with _local_store(kind, tmp_path / "cards.sqlite") as cards:
-        assert _refusal(cards.put, (card,)) is not None
+        error = _refusal(cards.put, (card,))
+        assert error is not None
+        assert error.startswith("ValueError("), error
+        assert "Out of range float values are not JSON compliant" in error, error
+        assert cards.resolve(card.card_id) is None
 
 
 def test_put_cards_accepts_one_card_given_in_its_python_and_its_json_form() -> None:
-    """Both carry one id and one content (red_proofs.toml#evidence-card-batch-compares-raw-cards)."""
+    """Both carry one id and one content.
+
+    red_proofs.toml#evidence-card-batch-binds-duplicate-row,
+    red_proofs.toml#evidence-card-batch-compares-raw-cards
+    """
     connection = _RecordingConnection()
-    pair = (_fact_card({1: "x", "a": 2}), _fact_card({"1": "x", "a": 2}))
+    card = _fact_card({1: "x", "a": 2})
+    pair = (card, _fact_card({"1": "x", "a": 2}))
     assert _refusal(_put_cards, connection, "tenant-a", pair) is None
     assert len(connection.calls) == 1
+
+    statement, params = connection.calls[0]
+    assert statement.startswith("INSERT")
+    assert len(params) == 7
+    assert params[:5] == (
+        card.card_id,
+        card.tenant_id,
+        card.generation_id,
+        card.chunk_id,
+        card.source_digest,
+    )
+    assert json.loads(json.dumps(params[5].obj)) == json.loads(json.dumps(card.to_payload()))
+    assert params[6] == card.indexed_at
