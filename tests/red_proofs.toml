@@ -19288,6 +19288,35 @@ tests = ["tests/test_hooks_credentials.py::test_logout_treats_an_absent_keychain
 recorded = "2026-12-30"
 
 [[proof]]
+id = "logout-cleanup-before-diagnostics"
+label = "logout reports an earlier cleanup failure before trying to remove the credential cache"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+    cache_failed = False
+    try:
+        token_cache_path(config).unlink(missing_ok=True)
+    except OSError:
+        cache_failed = True
+    for store in sorted(failures):
+        print(f"recall: could not clear the {store}", file=sys.stderr)
+    if cache_failed:
+        print("recall: could not clear the credential cache", file=sys.stderr)
+        return 1
+'''
+replace = '''
+    for store in sorted(failures):
+        print(f"recall: could not clear the {store}", file=sys.stderr)
+    try:
+        token_cache_path(config).unlink(missing_ok=True)
+    except OSError:
+        print("recall: could not clear the credential cache", file=sys.stderr)
+        return 1
+'''
+tests = ["tests/test_hooks_credentials.py::test_logout_clears_the_cache_when_writing_a_cleanup_diagnostic_fails"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "logout-credential-cache-fixed-diagnostic"
 label = "logout adds extra detail to the cache cleanup diagnostic"
 target = "recall_hooks/credentials.py"
@@ -19303,12 +19332,12 @@ label = "logout returns success when it cannot remove the credential cache"
 target = "recall_hooks/credentials.py"
 symbol = "logout"
 find = '''
-    except OSError:
+    if cache_failed:
         print("recall: could not clear the credential cache", file=sys.stderr)
         return 1
 '''
 replace = '''
-    except OSError:
+    if cache_failed:
         print("recall: could not clear the credential cache", file=sys.stderr)
         return 0
 '''

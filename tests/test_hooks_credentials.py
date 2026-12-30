@@ -8,6 +8,7 @@ and "it probably works" is not a claim this file is willing to make about a secr
 from __future__ import annotations
 
 import json
+import os
 import stat
 import sys
 from pathlib import Path
@@ -564,6 +565,45 @@ def test_logout_reports_fallback_cleanup_failure(
         assert fallback.is_dir()
     else:
         assert fallback.read_text(encoding="utf-8") == contents
+
+
+def test_logout_clears_the_cache_when_writing_a_cleanup_diagnostic_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#logout-cleanup-before-diagnostics"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    recall_hooks.config_path().write_text(json.dumps(CONFIG), encoding="utf-8")
+    _with_keyring(monkeypatch, FakeKeyring())
+    cred.store_access_token(CONFIG, _credential())
+    cache = cred.token_cache_path(CONFIG)
+    fallback = cred.fallback_path()
+    stored = json.dumps({
+        cred._credential_key(CONFIG): "<fallback-refresh>",
+        cred._credential_key(OTHER): "<other-refresh>",
+    }).encode("utf-8")
+    fallback.write_bytes(stored)
+    assert cache.is_file()
+
+    replace = os.replace
+
+    def fail_fallback_replace(source: Path, destination: Path) -> None:
+        if destination == fallback:
+            raise OSError("synthetic fallback replace failure")
+        replace(source, destination)
+
+    def fail_stderr_write(_text: str) -> int:
+        raise OSError("synthetic stderr write failure")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(os, "replace", fail_fallback_replace)
+        scoped.setattr(cred, "sys", SimpleNamespace(
+            stdout=sys.stdout, stderr=SimpleNamespace(write=fail_stderr_write),
+        ))
+        with pytest.raises(OSError, match="synthetic stderr write failure"):
+            recall_hooks.main(["logout"])
+
+    assert not cache.exists()
+    assert fallback.read_bytes() == stored
 
 
 # --------------------------------------------------------------- the cache is bound to an account

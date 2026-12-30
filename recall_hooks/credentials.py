@@ -520,11 +520,14 @@ def logout(config: dict[str, Any], *, out: Any = None) -> int:
             removed.append(str(path))
     except (OSError, ValueError):  # ValueError: undecodable bytes as well as bad JSON
         failures.add("fallback credential file")
-    for store in sorted(failures):
-        print(f"recall: could not clear the {store}", file=sys.stderr)
+    cache_failed = False
     try:
         token_cache_path(config).unlink(missing_ok=True)
     except OSError:
+        cache_failed = True
+    for store in sorted(failures):
+        print(f"recall: could not clear the {store}", file=sys.stderr)
+    if cache_failed:
         print("recall: could not clear the credential cache", file=sys.stderr)
         return 1
     if failures:
