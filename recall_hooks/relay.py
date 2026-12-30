@@ -549,7 +549,12 @@ def _start_owned_process(
     try:
         child = _launch_process(path, token)
     except OSError as exc:
-        if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (errno.EMFILE, errno.ENFILE):
+        # CPython Popen reads a blocking exec report after fork and closes handles
+        # after CreateProcess on Windows. The resource errors below come from
+        # setting up the launch or from a failed exec whose child was reaped.
+        if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (
+            errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,
+        ):
             path.unlink(missing_ok=True)
         raise
     active = _read(path, strict=True)

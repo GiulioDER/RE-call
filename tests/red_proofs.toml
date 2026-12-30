@@ -27506,7 +27506,7 @@ id = "relay-spawn-ambiguous-error-confirms-unlaunched"
 label = "a launch error with unknown child status erases the unconfirmed relay"
 target = "recall_hooks/relay.py"
 symbol = "_start_owned_process"
-find = "if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (errno.EMFILE, errno.ENFILE):"
+find = "if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (\n            errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,\n        ):"
 replace = "if True:"
 tests = ["tests/test_write_time_relay.py::test_ambiguous_process_creation_error_keeps_relay_shutdown_unconfirmed"]
 recorded = "2026-12-28"
@@ -27526,8 +27526,8 @@ id = "relay-spawn-error-keeps-an-unstarted-reservation"
 label = "descriptor exhaustion leaves a reservation indistinguishable from an unresolved launch"
 target = "recall_hooks/relay.py"
 symbol = "_start_owned_process"
-find = "if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (errno.EMFILE, errno.ENFILE):"
-replace = "if isinstance(exc, (FileNotFoundError, PermissionError)):"
+find = "errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,"
+replace = "errno.EAGAIN, errno.ENOMEM,"
 tests = ["tests/test_write_time_relay.py::test_failed_process_creation_releases_its_relay_reservation"]
 recorded = "2026-12-28"
 
@@ -27540,6 +27540,19 @@ find = "if initialize and current is None:"
 replace = "if current is None:"
 tests = ["tests/test_write_time_relay.py::test_uninstall_cancels_an_unlaunched_relay_claim"]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "relay-spawn-resource-refusal-keeps-reservation"
+label = "process slot or memory exhaustion leaves an unresolved claim that blocks a later launch"
+target = "recall_hooks/relay.py"
+symbol = "_start_owned_process"
+find = "errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,"
+replace = "errno.EMFILE, errno.ENFILE,"
+tests = [
+    "tests/test_write_time_relay.py::test_refused_process_creation_allows_same_session_to_launch_again[EAGAIN]",
+    "tests/test_write_time_relay.py::test_refused_process_creation_allows_same_session_to_launch_again[ENOMEM]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "relay-starter-lock-timeout-escapes"

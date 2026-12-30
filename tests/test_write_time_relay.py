@@ -169,6 +169,37 @@ def test_failed_process_creation_releases_its_relay_reservation(monkeypatch, tmp
     assert not path.exists()
 
 
+@pytest.mark.parametrize(
+    "error_number",
+    [pytest.param(errno.EAGAIN, id="EAGAIN"), pytest.param(errno.ENOMEM, id="ENOMEM")],
+)
+def test_refused_process_creation_allows_same_session_to_launch_again(monkeypatch, tmp_path, error_number):
+    """red_proofs.toml#relay-spawn-resource-refusal-keeps-reservation"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.0)
+    config = {"dsn": "postgresql://127.0.0.1:1/db"}
+    options = {"k": 5, "connect_timeout": 2.0}
+    relay._atomic_write(relay.config_path(), config)
+    launches = 0
+
+    def launch(*_args, **_kwargs):
+        nonlocal launches
+        launches += 1
+        if launches == 1:
+            raise OSError(error_number, "synthetic process creation refusal")
+        return SimpleNamespace(pid=42, poll=lambda: 0)
+
+    monkeypatch.setattr(relay.subprocess, "Popen", launch)
+    with pytest.raises(OSError, match="synthetic process creation refusal"):
+        relay._ensure("session", config, options)
+
+    with pytest.raises(relay.RelayUnavailable):
+        relay._ensure("session", config, options)
+
+    assert launches == 2
+    assert not relay.state_path("session").exists()
+
+
 def test_ambiguous_process_creation_error_keeps_relay_shutdown_unconfirmed(monkeypatch, tmp_path):
     """red_proofs.toml#relay-spawn-ambiguous-error-confirms-unlaunched"""
     monkeypatch.setattr(relay, "claude_config_home", lambda: tmp_path)
