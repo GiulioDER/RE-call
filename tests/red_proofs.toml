@@ -21639,8 +21639,8 @@ id = "policy-credential-words-in-use"
 label = "private key, access key, passphrase and passwords are no credential words"
 target = "recall/security_policy.py"
 symbol = "_CREDENTIAL_WORD"
-find = "(?:(?:api|private|access|account)[_ -]?key|token|secret|passwords?|passphrase\""
-replace = "(?:api[_ -]?key|token|secret|password\""
+find = "r\"(?:\" + _KEY_WORD + r\"[_ -]?key|token|secret|passwords?|passphrase\""
+replace = "r\"(?:api[_ -]?key|token|secret|password\""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[AccountKey]",
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[SharedAccessKey]",
@@ -21768,6 +21768,49 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "policy-glued-api-key-is-read"
+label = "an api key after a glued prefix is not read"
+target = "recall/security_policy.py"
+symbol = "_GLUED_PREFIX"
+find = "passphrase|\" + _KEY_WORD + r\"key\""
+replace = "passphrase|(?:private|access|account)key\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[googleApiKey]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[openaiApiKey]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[xApiKey]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-glued-camel-pwd-is-read"
+label = "Pwd and Passwd after a glued prefix are not read"
+target = "recall/security_policy.py"
+symbol = "_GLUED_PREFIX"
+find = "(?:Token|Pwd|Passwd)"
+replace = "Token"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[dbPasswd]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[dbPwd]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[userPasswd]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[userPwd]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-glued-capitals-before-token"
+label = "Token after a prefix in capitals is not read"
+target = "recall/security_policy.py"
+symbol = "_GLUED_PREFIX"
+find = "|(?<=[A-Z])Token(?![A-Za-z])"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[APIToken]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[IDToken]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[JWTToken]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-glued-prefix-is-read"
 label = "a prefix without an underscore hides the name"
 target = "recall/security_policy.py"
@@ -21783,6 +21826,20 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[dbPassword]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-glued-pwd-needs-its-capital"
+label = "pwd and passwd after a glued prefix are read in any case"
+target = "recall/security_policy.py"
+symbol = "_GLUED_PREFIX"
+find = "|(?-i:(?<=[a-z0-9])(?:Token|Pwd|Passwd)|"
+replace = "|pwd|passwd|(?-i:(?<=[a-z0-9])Token|"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[chpasswd-command]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[htpasswd-file]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[old-working-directory-relative]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "policy-label-in-a-quoted-value-is-read"
@@ -22475,11 +22532,24 @@ tests = [
 recorded = "2026-12-15"
 
 [[proof]]
+id = "policy-secret-key-base-in-camel-case"
+label = "secretKeyBase is not read"
+target = "recall/security_policy.py"
+symbol = "_CREDENTIAL_SUFFIX"
+find = "|(?<=secretkey)base"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[SecretKeyBase]",
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[secretKeyBase]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-secret-key-may-end-in-base"
 label = "secret_key_base is not read"
 target = "recall/security_policy.py"
 symbol = "_CREDENTIAL_SUFFIX"
-find = "(?:(?<=secret_key)_base)?"
+find = "(?<=secret_key)_base|"
 replace = ""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[secret_key_base]",
@@ -22677,8 +22747,8 @@ id = "policy-word-lookahead-crosses-a-blank"
 label = "the look for a credential word misses a key name of two words"
 target = "recall/security_policy.py"
 symbol = "_CREDENTIAL_NAME_START"
-find = "|pwd|(?:api|private|access|account)[ -]key))"
-replace = "|pwd))"
+find = "|pwd|\" + _KEY_WORD + r\"[ -]key))\""
+replace = "|pwd))\""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[Account key]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[Private key]",
@@ -22691,8 +22761,8 @@ id = "policy-word-lookahead-knows-every-word"
 label = "the look for a credential word misses the short password words"
 target = "recall/security_policy.py"
 symbol = "_CREDENTIAL_NAME_START"
-find = "secret|pass|pwd|(?:api"
-replace = "secret|password|(?:api"
+find = "secret|pass|pwd|"
+replace = "secret|password|"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[DB_PASS]",
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[MYSQL_PWD]",

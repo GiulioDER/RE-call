@@ -77,12 +77,14 @@ _CLEARANCE_ORDER: dict[Classification, int] = {
 }
 #: `/etc/passwd:` and `/usr/bin/passwd:` name the file and the command, not a credential.
 _ACCOUNT_FILE_WORD = r"(?<!/etc/|/bin/)passwd"
+#: The words that make a `key` a credential.
+_KEY_WORD = r"(?:api|private|access|account)"
 #: The word that makes a name a credential.
 #: `PWD` is also the working directory, so a path after it is no password. `pass` alone counts
 #: passed tests or names a step (`first_pass`), so it needs a service or account before it;
 #: `.pgpass:` names a file.
 _CREDENTIAL_WORD = (
-    r"(?:(?:api|private|access|account)[_ -]?key|token|secret|passwords?|passphrase"
+    r"(?:" + _KEY_WORD + r"[_ -]?key|token|secret|passwords?|passphrase"
     r"|" + _ACCOUNT_FILE_WORD +
     r"|pwd(?![\"']?\s*[:=]\s*[\"']?(?:(?:~|\.{1,2})?/|\$(?:[({]|(?-i:[A-Z]))|[a-z]:[\\/]))"
     r"|(?:db|database|sql|mysql|mssql|(?<!\.)pg|postgres|mongo|redis|smtp|imap|mail|email|ftp|sftp"
@@ -91,21 +93,25 @@ _CREDENTIAL_WORD = (
 #: A credential name: the word with an optional prefix (`OPENAI_API_KEY`, `DB_PASSWORD`: `_` is a
 #: word character, so a bare `\b` never matched inside one) and an optional suffix from a closed
 #: list that must END in key, token, secret or value (`AWS_SECRET_ACCESS_KEY`), or `_id`
-#: straight after secret (`CLIENT_SECRET_ID`), or `_base` after secret key. A number may follow
-#: (`DB_PASSWORD_2`), but `token1` and `token_2` are words of a text, so a numbered token needs a
-#: prefix (`GH_TOKEN_2`). So a setting such as `token_count: 5`,
+#: straight after secret (`CLIENT_SECRET_ID`), or base after secret key (`secret_key_base`,
+#: `secretKeyBase`). A number may follow (`DB_PASSWORD_2`), but `token1` and `token_2` are words of
+#: a text, so a numbered token needs a prefix (`GH_TOKEN_2`). So a setting such as `token_count: 5`,
 #: `token_id: 12` or `password_auth: enabled` stays readable. Bounded, so the check below,
 #: which runs at every character of a value, stays linear.
 _CREDENTIAL_SUFFIX = (
     r"(?:(?:[_ -]?(?:access|private|signing|client|session|refresh|auth)){0,4}"
-    r"[_ -]?(?:key|token|secret|value)|(?<=secret)_id)?(?:(?<=secret_key)_base)?"
+    r"[_ -]?(?:key|token|secret|value)|(?<=secret)_id)?(?:(?<=secret_key)_base|(?<=secretkey)base)?"
     r"(?:(?:(?<!token)_?|(?<=[a-z0-9]_token)_)[0-9]{1,3})?"
 )
-#: A prefix written without `_`: anything before password, secret or a key (`PGPASSWORD`,
-#: `clientSecret`), and before token a capital `T` or a known word (`accessToken`, `authtoken`).
+#: A prefix written without `_`. In any case: letters and digits before password, secret,
+#: passphrase or a key (`PGPASSWORD`, `openaiApiKey`), and access, auth, refresh or session before
+#: token (`authtoken`). By its capital: `Token`, `Pwd` or `Passwd` after a small letter or a digit
+#: (`csrfToken`, `dbPwd`), since `OLDPWD` is a directory and `htpasswd` a file, and `Token` after a
+#: capital when no letter follows it (`APIToken`).
 _GLUED_PREFIX = (
-    r"(?:[a-z0-9]{1,48}(?=password|secret|passphrase|(?:private|access|account)key"
-    r"|(?-i:(?<=[a-z0-9])Token))|(?:access|auth|refresh|session)(?=token))?"
+    r"(?:[a-z0-9]{1,48}(?=password|secret|passphrase|" + _KEY_WORD + r"key"
+    r"|(?-i:(?<=[a-z0-9])(?:Token|Pwd|Passwd)|(?<=[A-Z])Token(?![A-Za-z])))"
+    r"|(?:access|auth|refresh|session)(?=token))?"
 )
 _CREDENTIAL_NAME = (
     r"_{0,2}(?:[a-z0-9]{1,48}_{1,2}){0,12}" + _GLUED_PREFIX + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
@@ -114,7 +120,7 @@ _CREDENTIAL_NAME = (
 #: at the start of a word run, so that scan is linear. Only the stop check below is bounded.
 #: The lookahead tries a word only when the word of a credential stands in it, which most do not.
 _CREDENTIAL_NAME_START = (
-    r"(?=\w*(?:key|token|secret|pass|pwd|(?:api|private|access|account)[ -]key))"
+    r"(?=\w*(?:key|token|secret|pass|pwd|" + _KEY_WORD + r"[ -]key))"
     r"(?:[a-z0-9]+_{1,2})*" + _GLUED_PREFIX + _CREDENTIAL_WORD + _CREDENTIAL_SUFFIX
 )
 #: The names this rule read before version 5. A wider name can split a value in another place, so

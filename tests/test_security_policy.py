@@ -822,6 +822,18 @@ def test_secret_rule_reads_a_key_name_of_two_words(name: str) -> None:
         "Secret Access Key",
         "secret_key_base",
         "Db__Password",
+        "openaiApiKey",
+        "xApiKey",
+        "googleApiKey",
+        "dbPwd",
+        "userPwd",
+        "userPasswd",
+        "dbPasswd",
+        "APIToken",
+        "JWTToken",
+        "IDToken",
+        "secretKeyBase",
+        "SecretKeyBase",
     ],
 )
 def test_secret_rule_reads_the_credential_names_in_use(name: str) -> None:
@@ -830,7 +842,9 @@ def test_secret_rule_reads_the_credential_names_in_use(name: str) -> None:
     Proofs: red_proofs.toml#policy-credential-words-in-use, #policy-glued-prefix-is-read,
     #policy-credential-suffix-needs-no-underscore, #policy-credential-name-may-be-numbered,
     #policy-secret-key-may-end-in-base, #policy-double-underscore-prefix, #policy-pwd-is-a-password,
-    #policy-pass-after-a-service-is-a-password, #policy-word-lookahead-knows-every-word.
+    #policy-pass-after-a-service-is-a-password, #policy-word-lookahead-knows-every-word,
+    #policy-glued-api-key-is-read, #policy-glued-camel-pwd-is-read, #policy-glued-capitals-before-token,
+    #policy-secret-key-base-in-camel-case.
     """
     assert _redact("secret", f"set {name}={_KEY}; next") == "set [REDACTED:secret]; next"
 
@@ -859,13 +873,20 @@ def test_secret_rule_reads_a_name_after_a_leading_underscore() -> None:
         pytest.param("tokenizer: bpe, secretary: Ann", id="longer-words"),
         pytest.param("private_key_path: keys/a.pem", id="key-path"),
         pytest.param("passwordless: true", id="passwordless"),
+        pytest.param("OLDPWD=/a", id="old-working-directory"),
+        pytest.param("OLDPWD=build", id="old-working-directory-relative"),
+        pytest.param("dbPwd=/a", id="glued-pwd-before-a-path"),
+        pytest.param("chpasswd: the manual", id="chpasswd-command"),
+        pytest.param("htpasswd=/etc/x", id="htpasswd-file"),
+        pytest.param("MAXTokens: 5", id="glued-token-budget"),
+        pytest.param("apiKeys: 3", id="key-count"),
     ],
 )
 def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: str) -> None:
     """A path after `PWD`, a pass count, a token budget and a longer word hold no credential.
 
     Proofs: red_proofs.toml#policy-pwd-before-a-path-is-a-directory, #policy-pass-needs-a-service,
-    #policy-pgpass-is-a-file, #policy-numbered-token-needs-a-prefix.
+    #policy-pgpass-is-a-file, #policy-numbered-token-needs-a-prefix, #policy-glued-pwd-needs-its-capital.
     """
     assert _redact("secret", text) == text
 
