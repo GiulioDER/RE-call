@@ -11,6 +11,7 @@ import json
 import stat
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -395,6 +396,36 @@ def test_logout_with_nothing_stored_says_so(monkeypatch: pytest.MonkeyPatch) -> 
     out = _Out()
     assert cred.logout(CONFIG, out=out) == 0
     assert "no stored credential" in out.text
+
+
+def test_logout_treats_an_absent_keychain_backend_as_clean(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#logout-absent-keychain-backend"""
+
+    class NoKeyringError(RuntimeError):
+        pass
+
+    class NoBackend(FakeKeyring):
+        errors = SimpleNamespace(NoKeyringError=NoKeyringError)
+
+        def get_password(self, service: str, account: str) -> str | None:
+            raise NoKeyringError("no synthetic backend")
+
+        def delete_password(self, service: str, account: str) -> None:
+            raise NoKeyringError("no synthetic backend")
+
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    recall_hooks.config_path().write_text(json.dumps(CONFIG), encoding="utf-8")
+    _with_keyring(monkeypatch, None)
+    cred.write_refresh_token(CONFIG, "<fallback-refresh>")
+    cred.store_access_token(CONFIG, _credential())
+    _with_keyring(monkeypatch, NoBackend())
+
+    assert recall_hooks.main(["logout"]) == 0
+    assert not capsys.readouterr().err
+    assert json.loads(cred.fallback_path().read_text(encoding="utf-8")) == {}
+    assert not cred.token_cache_path(CONFIG).exists()
 
 
 def test_logout_reports_credential_cache_removal_failure(

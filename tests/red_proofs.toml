@@ -19275,6 +19275,19 @@ tests = ["tests/test_eval_locomo_run_report.py::test_run_limit_and_unnamed_reran
 recorded = "2026-12-10"
 
 [[proof]]
+id = "logout-absent-keychain-backend"
+label = "logout reports a cleanup failure when the keyring has no backend"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+            except no_backend_error:
+                continue
+'''
+replace = ""
+tests = ["tests/test_hooks_credentials.py::test_logout_treats_an_absent_keychain_backend_as_clean"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "logout-credential-cache-removal-failure"
 label = "logout returns success when it cannot remove the credential cache"
 target = "recall_hooks/credentials.py"

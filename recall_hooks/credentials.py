@@ -486,9 +486,12 @@ def logout(config: dict[str, Any], *, out: Any = None) -> int:
     accounts = [_credential_key(config), _account(config)]
     ring = _keyring()
     if ring is not None:
+        no_backend_error = getattr(getattr(ring, "errors", None), "NoKeyringError", ())
         for account in accounts:
             try:
                 ring.delete_password(KEYRING_SERVICE, account)
+            except no_backend_error:
+                continue
             except Exception:  # BROAD-CATCH: error-translation
                 # Backends can raise for a missing entry as well as a failed deletion.
                 try:
