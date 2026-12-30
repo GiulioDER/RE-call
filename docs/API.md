@@ -891,6 +891,9 @@ So short sentences with one date each, in paragraphs without quotations, are dat
 
 Known limits, where a wrong date can be shown:
 
+- a count of months or years gives one whole calendar month or year, which can end before the day that is
+  meant: said on 2023-12-10, "close to a year ago" gets 2022-01-01 to 2022-12-31, although it can mean
+  January 2023;
 - "last" can also mean final after other words, such as "and" or "to": "our first and last week" and "the
   second to last night" get a date;
 - a word before "last" is not seen when it is in italics, bold or brackets: `the *very* last night` gets a
@@ -898,10 +901,13 @@ Known limits, where a wrong date can be shown:
 - "Last night", "Day after tomorrow" or "Day before yesterday" with a capital letter at the start of a line
   is taken as the start of a sentence, even when the line above ends in "one" or "any" and the sentence
   runs on;
-- a word that is left out is not seen: "[...] day after tomorrow is free" gets a date. Dots or an ellipsis
-  can also be taken for the end of a sentence, which hides the words before them: "The . . . day after
-  tomorrow is free", "The [ ... ] day after tomorrow is free" and "The… [...] day after tomorrow is free" get
-  a date.
+- a word that is left out is not seen: "[...] day after tomorrow is free" gets a date. Dots, an
+  ellipsis, a question mark, an exclamation mark or the full stop of an abbreviation inside a sentence can
+  also be taken for its end, which hides the words on the other side: "The . . . day after tomorrow is
+  free", "The [ ... ] day after tomorrow is free", "The… [...] day after tomorrow is free", "The first
+  working (?) (day after tomorrow) is free" and "Any etc. (day after tomorrow) is free" get a date.
+  "On Monday at 3 p.m. Anna said that he had left yesterday" gets one too, although "yesterday" there is
+  the day before that Monday.
 
 A pasted article, a mail thread, a story or a sample letter also uses these words, and its days are not
 the author's. RE-call cannot tell, and most dates it worked out on such text would be wrong. State
