@@ -21603,6 +21603,18 @@ tests = ["tests/test_security_policy.py::test_authorization_spans_find_each_line
 recorded = "2026-12-27"
 
 [[proof]]
+id = "policy-bold-directory-is-the-whole-value"
+label = "a value that only starts with a path between bold marks is left"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "{0,200}\\*\\*\" + _VALUE_END +"
+replace = "{0,200}\\*\\*\" +"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[bold-path-then-more]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-build-digest-follows-the-rules-version"
 label = "the policy build digest ignores the redaction rules version"
 target = "recall/security_policy.py"
@@ -21655,8 +21667,8 @@ id = "policy-credential-name-may-be-numbered"
 label = "a numbered name is not read"
 target = "recall/security_policy.py"
 symbol = "_CREDENTIAL_SUFFIX"
-find = "_?[0-9]{1,3})?\""
-replace = "_?[0-9]{1,3}){0}\""
+find = "(?:(?<!token)_?[0-9]{1,4}|(?:(?<=[a-z0-9]token)|(?<=[a-z0-9]_token))_?[0-9]{1,3})?\""
+replace = "(?:(?<!token)_?[0-9]{1,4}|(?:(?<=[a-z0-9]token)|(?<=[a-z0-9]_token))_?[0-9]{1,3}){0}\""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[DB_PASSWORD_2]",
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[GH_TOKEN_2]",
@@ -21696,7 +21708,7 @@ recorded = "2026-12-15"
 
 [[proof]]
 id = "policy-credential-words-in-use"
-label = "private key, access key, passphrase and passwords are no credential words"
+label = "private key, access key and account key are no credential words"
 target = "recall/security_policy.py"
 symbol = "_KEY_WORD"
 find = "_KEY_WORD = r\"(?:api|private|access|account)\""
@@ -21766,6 +21778,7 @@ symbol = "_DIRECTORY_ROOT"
 find = "|\\\\{2,4}[\\w.-]{1,64}"
 replace = ""
 tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-unc-in-json]",
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-unc]",
 ]
 recorded = "2026-12-30"
@@ -21809,6 +21822,19 @@ tests = [
 recorded = "2026-12-30"
 
 [[proof]]
+id = "policy-directory-may-be-bold"
+label = "a directory between bold marks is read as a password"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "    r\"|\\*\\*(?:~|\\.{1,2}|[a-z]:|\" + _DIRECTORY_NAME + r\")?/[^\\s*]{0,200}\\*\\*\" + _VALUE_END +\n"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-in-bold]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-under-home-in-bold]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-directory-may-end-in-a-backslash"
 label = "a quoted directory that ends in a backslash is read as a password"
 target = "recall/security_policy.py"
@@ -21841,6 +21867,33 @@ tests = [
 recorded = "2026-12-30"
 
 [[proof]]
+id = "policy-directory-may-follow-an-opening-tag"
+label = "a directory in an HTML tag is read as a password"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "(?:<(?:b|strong|i|em|code|u)>)?"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-and-label-in-tags]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-in-a-bold-tag]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-in-a-code-tag]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-directory-may-stand-before-a-bracket"
+label = "a directory before a closing bracket is read as a password"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_VALUE"
+find = "_WHOLE_DIRECTORY + _QUOTE + r\"{0,2}[)\\]}]{0,3}\""
+replace = "_WHOLE_DIRECTORY + _QUOTE + r\"{0,2}\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-dot-before-a-bracket]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-variable-before-a-bracket]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-directory-may-stand-in-backticks"
 label = "a directory in backticks is read as a password"
 target = "recall/security_policy.py"
@@ -21850,6 +21903,7 @@ replace = "for quote in \"\\\"'\")"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-after-a-bold-label-in-backticks]",
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-and-label-in-backticks]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-dot-in-backticks]",
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-in-backticks]",
 ]
 recorded = "2026-12-30"
@@ -21881,6 +21935,22 @@ replace = "\\\\{1,2}[\\\"'`]\""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[drive-root-then-more]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_password_that_only_starts_like_a_directory[variable-and-a-backslash-then-more]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-directory-variable-has-one-of-six-endings"
+label = "a variable that ends in cwd, pwd, path, root or home names no directory"
+target = "recall/security_policy.py"
+symbol = "_DIRECTORY_NAME"
+find = "(?:dir|cwd|pwd|path|root|home)"
+replace = "(?:dir)"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-variable-cwd]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-variable-home]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-variable-path]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-variable-pwd]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[working-directory-variable-root]",
 ]
 recorded = "2026-12-30"
 
@@ -22180,7 +22250,7 @@ id = "policy-glued-token-may-be-numbered"
 label = "a number after a camelCase token ends the name"
 target = "recall/security_policy.py"
 symbol = "_CREDENTIAL_SUFFIX"
-find = "|(?<=[a-z0-9]token)"
+find = "(?<=[a-z0-9]token)|"
 replace = ""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[APIToken2]",
@@ -22220,7 +22290,7 @@ id = "policy-keyboard-key-is-closed-by-its-quote"
 label = "a quoted access key that starts with one character is left"
 target = "recall/security_policy.py"
 symbol = "_KEYBOARD_KEY"
-find = "_in_quotes(r\"[^\\s\\\\\\\"'`]\")"
+find = "_in_quotes(r\"[^\\s\\\\\\\"'`]?\")"
 replace = "_QUOTE + r\"?\" + r\"[^\\s\\\\\\\"'`]\""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_credential_in_a_value_it_may_leave[access-key-with-a-blank]",
@@ -22235,6 +22305,7 @@ symbol = "_CREDENTIAL_WORDS"
 find = "r\"(?!\" + _KEYBOARD_KEY + r\")\" + _KEY_WORD"
 replace = "_KEY_WORD"
 tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[keyboard-key-in-backticks]",
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[keyboard-key-in-other-quotes]",
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[keyboard-key]",
 ]
@@ -22257,10 +22328,48 @@ id = "policy-keyboard-key-may-be-a-quote"
 label = "an HTML accesskey that is a quote is read as a credential"
 target = "recall/security_policy.py"
 symbol = "_KEYBOARD_KEY"
-find = "r\"(?:\\\"[^\\s\\\"]\\\"|'[^\\s']'|`[^\\s`]`|\"\n    + _in_quotes("
+find = "r\"(?:\\\"[^\\s\\\"]?\\\"|'[^\\s']?'|`[^\\s`]?`|\"\n    + _in_quotes("
 replace = "r\"(?:\" + _in_quotes("
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[keyboard-key-is-a-quote]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-keyboard-key-may-be-empty"
+label = "an empty HTML accesskey is read as a credential"
+target = "recall/security_policy.py"
+symbol = "_KEYBOARD_KEY"
+find = "(?:\\\"[^\\s\\\"]?\\\"|'[^\\s']?'|`[^\\s`]?`|\"\n    + _in_quotes(r\"[^\\s\\\\\\\"'`]?\")"
+replace = "(?:\\\"[^\\s\\\"]\\\"|'[^\\s']'|`[^\\s`]`|\"\n    + _in_quotes(r\"[^\\s\\\\\\\"'`]\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[keyboard-key-is-empty-in-escaped-quotes]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[keyboard-key-is-empty]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-keyboard-key-may-stand-before-a-bracket"
+label = "an accesskey before a closing bracket is read as a credential"
+target = "recall/security_policy.py"
+symbol = "_KEYBOARD_KEY"
+find = "r\"(?:/?>|[)\\]}]{0,3}\""
+replace = "r\"(?:/?>|\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[keyboard-key-before-a-bracket]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[quoted-keyboard-key-before-a-bracket]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-label-after-a-rejected-label-is-read"
+label = "the search jumps past the value of a label it rejects"
+target = "recall/security_policy.py"
+symbol = "_assignment_spans"
+find = "            elif inner[\"quoted\"] is not None:\n"
+replace = "            elif False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_inside_a_quoted_value[after-a-label-with-no-quote]",
 ]
 recorded = "2026-12-30"
 
@@ -22514,6 +22623,18 @@ tests = [
 recorded = "2026-12-30"
 
 [[proof]]
+id = "policy-name-may-be-numbered-by-year"
+label = "a name with a number of four digits is not read"
+target = "recall/security_policy.py"
+symbol = "_CREDENTIAL_SUFFIX"
+find = "(?<!token)_?[0-9]{1,4}"
+replace = "(?<!token)_?[0-9]{1,3}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[DB_PASSWORD_2024]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-name-may-follow-two-underscores"
 label = "a name after two underscores is not read"
 target = "recall/security_policy.py"
@@ -22538,14 +22659,28 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-numbered-token-has-at-most-three-digits"
+label = "a number of four digits after token is read as part of a name"
+target = "recall/security_policy.py"
+symbol = "_CREDENTIAL_SUFFIX"
+find = "_token))_?[0-9]{1,3}"
+replace = "_token))_?[0-9]{1,4}"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[token-length-after-an-underscore]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[token-length]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-numbered-token-needs-a-prefix"
 label = "token1 is read as a credential"
 target = "recall/security_policy.py"
 symbol = "_CREDENTIAL_SUFFIX"
-find = "(?:(?<!token)|(?<=[a-z0-9]token)|(?<=[a-z0-9]_token))_?"
-replace = "_?"
+find = "r\"(?:(?<!token)_?[0-9]{1,4}|(?:(?<=[a-z0-9]token)|(?<=[a-z0-9]_token))_?[0-9]{1,3})?\""
+replace = "r\"(?:_?[0-9]{1,4})?\""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[numbered-words]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[word-numbered-by-year]",
 ]
 recorded = "2026-12-26"
 
@@ -22736,12 +22871,14 @@ id = "policy-pwd-command-error-is-no-password"
 label = "an error message of the pwd command is read as a password"
 target = "recall/security_policy.py"
 symbol = "_DIRECTORY_VALUE"
-find = "    r\"|(?:too many arguments|error retrieving current directory|ignoring non-option arguments)(?!\\w))\"\n"
+find = "    r\"|(?:too many arguments|command not found|write error|error retrieving current directory\"\n    r\"|ignoring non-option arguments)(?!\\w))\"\n"
 replace = "    r\")\"\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[pwd-command-error-ignored-arguments]",
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[pwd-command-error-unreadable]",
     "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[pwd-command-error]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[pwd-command-not-found]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_names_that_only_look_like_credentials_alone[pwd-command-write-error]",
 ]
 recorded = "2026-12-30"
 

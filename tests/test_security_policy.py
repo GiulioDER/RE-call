@@ -736,6 +736,10 @@ def test_secret_value_ends_before_a_quoted_label(text: str, redacted: str) -> No
         pytest.param(f'password: "abc, password": "{_KEY}" next', "[REDACTED:secret] next", id="after-an-older-name"),
         pytest.param(f'accessToken: "a, clientSecret": "{_KEY}" next', "[REDACTED:secret] next", id="newer-name-inside"),
         pytest.param(
+            f'accessToken: "a clientSecret=\'b, dbPassword": "{_KEY}" it\'s', "[REDACTED:secret] it's",
+            id="after-a-label-with-no-quote",
+        ),
+        pytest.param(
             f'accessToken: "a, password": "b, token": "{_KEY}" next', "[REDACTED:secret] next", id="three-labels"
         ),
         pytest.param(
@@ -746,7 +750,8 @@ def test_secret_value_ends_before_a_quoted_label(text: str, redacted: str) -> No
 def test_secret_rule_reads_a_label_inside_a_quoted_value(text: str, redacted: str) -> None:
     """A quoted value that ends in a label of its own does not hide that label from the rule.
 
-    Proof: red_proofs.toml#policy-label-in-a-quoted-value-is-read.
+    Proofs: red_proofs.toml#policy-label-in-a-quoted-value-is-read,
+    #policy-label-after-a-rejected-label-is-read.
     """
     assert _redact("secret", text) == redacted
 
@@ -828,6 +833,7 @@ def test_secret_rule_reads_a_key_name_of_two_words(name: str) -> None:
         "dbPassword",
         "passwords",
         "DB_PASSWORD_2",
+        "DB_PASSWORD_2024",
         "password1",
         "GH_TOKEN_2",
         "private_key",
@@ -877,7 +883,8 @@ def test_secret_rule_reads_the_credential_names_in_use(name: str) -> None:
     #policy-glued-api-key-is-read, #policy-glued-camel-pwd-is-read, #policy-glued-capitals-before-token,
     #policy-secret-key-base-in-camel-case, #policy-glued-token-may-be-numbered,
     #policy-prefixed-token-may-be-numbered, #policy-plural-and-passphrase-are-read,
-    #policy-sshpass-in-capitals-is-a-password, #policy-glued-words-before-token.
+    #policy-sshpass-in-capitals-is-a-password, #policy-glued-words-before-token,
+    #policy-name-may-be-numbered-by-year.
     """
     assert _redact("secret", f"set {name}={_KEY}; next") == "set [REDACTED:secret]; next"
 
@@ -932,6 +939,11 @@ def test_secret_rule_reads_a_name_with_two_underscores(text: str, redacted: str)
         pytest.param("- **pwd:** `/srv/app`", id="working-directory-after-a-bold-label-in-backticks"),
         pytest.param("**PWD:** /home/app", id="working-directory-after-a-bold-label"),
         pytest.param("<b>PWD:</b> /home/app", id="working-directory-after-an-html-label"),
+        pytest.param("PWD: <code>/srv/app</code>", id="working-directory-in-a-code-tag"),
+        pytest.param("<b>PWD:</b> <code>/srv/app</code>", id="working-directory-and-label-in-tags"),
+        pytest.param("PWD: **/srv/app**", id="working-directory-in-bold"),
+        pytest.param("PWD: **~/app**", id="working-directory-under-home-in-bold"),
+        pytest.param("PWD: <b>/srv/app</b>", id="working-directory-in-a-bold-tag"),
         pytest.param("PWD=`pwd`", id="working-directory-from-the-command"),
         pytest.param("PWD=%CD%", id="working-directory-cmd-variable"),
         pytest.param("pwd: .", id="working-directory-dot"),
@@ -939,11 +951,22 @@ def test_secret_rule_reads_a_name_with_two_underscores(text: str, redacted: str)
         pytest.param('{"pwd": "."}', id="working-directory-dot-in-json"),
         pytest.param("pwd: ~", id="working-directory-home"),
         pytest.param("pwd=$dir/x", id="working-directory-lowercase-variable"),
+        pytest.param("pwd=$cwd x", id="working-directory-variable-cwd"),
+        pytest.param("pwd=$pwd x", id="working-directory-variable-pwd"),
+        pytest.param("pwd=$path x", id="working-directory-variable-path"),
+        pytest.param("pwd=$root x", id="working-directory-variable-root"),
+        pytest.param("pwd=$home x", id="working-directory-variable-home"),
+        pytest.param("pwd: `.`", id="working-directory-dot-in-backticks"),
+        pytest.param("f(pwd=.)", id="working-directory-dot-before-a-bracket"),
+        pytest.param("(pwd: $dir)", id="working-directory-variable-before-a-bracket"),
         pytest.param("pwd = os.getcwd()", id="working-directory-python-call"),
         pytest.param("pwd = Path.cwd().resolve()", id="working-directory-python-call-chain"),
         pytest.param("pwd := os.Getwd()", id="working-directory-go-call"),
         pytest.param(r"PWD=\\server\share", id="working-directory-unc"),
+        pytest.param(r'{"pwd": "\\\\server\\share"}', id="working-directory-unc-in-json"),
         pytest.param("bash: pwd: too many arguments", id="pwd-command-error"),
+        pytest.param("pwd: command not found", id="pwd-command-not-found"),
+        pytest.param("-bash: pwd: write error: Broken pipe", id="pwd-command-write-error"),
         pytest.param(r"pwd: .\src", id="working-directory-dot-backslash"),
         pytest.param(r"pwd: ~\src", id="working-directory-home-backslash"),
         pytest.param('"PWD: ."', id="working-directory-dot-in-a-quoted-string"),
@@ -973,6 +996,9 @@ def test_secret_rule_reads_a_name_with_two_underscores(text: str, redacted: str)
         pytest.param("tokens: 512, max_tokens: 4096", id="token-budget"),
         pytest.param("token_count: 5", id="token-count"),
         pytest.param("token1: noun, token_2: verb", id="numbered-words"),
+        pytest.param("token2024: 5", id="word-numbered-by-year"),
+        pytest.param("max_token2048: 5", id="token-length"),
+        pytest.param("n_token_4096: 3.2", id="token-length-after-an-underscore"),
         pytest.param("tokenizer: bpe, secretary: Ann", id="longer-words"),
         pytest.param("private_key_path: keys/a.pem", id="key-path"),
         pytest.param("passwordless: true", id="passwordless"),
@@ -990,6 +1016,11 @@ def test_secret_rule_reads_a_name_with_two_underscores(text: str, redacted: str)
         pytest.param("- **proxy_pass:** `http://up`", id="proxy-pass-url-after-a-bold-label"),
         pytest.param("sshpass: a tool, sshpass=1.09", id="sshpass-command"),
         pytest.param('<a accesskey="s">Save</a>', id="keyboard-key"),
+        pytest.param('<a accesskey="">Save</a>', id="keyboard-key-is-empty"),
+        pytest.param(r'{"html": "<a accesskey=\"\">Save</a>"}', id="keyboard-key-is-empty-in-escaped-quotes"),
+        pytest.param("accesskey=`s` next", id="keyboard-key-in-backticks"),
+        pytest.param("(accesskey: s)", id="keyboard-key-before-a-bracket"),
+        pytest.param('{accesskey: "s"}', id="quoted-keyboard-key-before-a-bracket"),
         pytest.param("<button accesskey='s'/> <a accesskey=s>", id="keyboard-key-in-other-quotes"),
     ],
 )
@@ -1003,7 +1034,11 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
     #policy-directory-may-be-a-network-share, #policy-pwd-command-error-is-no-password,
     #policy-proxy-pass-url-is-no-password, #policy-sshpass-is-a-command, #policy-keyboard-key-is-no-credential,
     #policy-value-quote-may-be-escaped, #policy-directory-may-end-in-a-backslash,
-    #policy-keyboard-key-may-be-a-quote, #policy-directory-may-be-a-relative-path.
+    #policy-keyboard-key-may-be-a-quote, #policy-directory-may-be-a-relative-path,
+    #policy-directory-variable-has-one-of-six-endings, #policy-directory-may-stand-before-a-bracket,
+    #policy-directory-may-follow-an-opening-tag, #policy-directory-may-be-bold,
+    #policy-keyboard-key-may-be-empty, #policy-keyboard-key-may-stand-before-a-bracket,
+    #policy-numbered-token-has-at-most-three-digits.
     """
     assert _redact("secret", text) == text
 
@@ -1013,6 +1048,7 @@ def test_secret_rule_leaves_names_that_only_look_like_credentials_alone(text: st
     [
         pytest.param("proxy_pass: http://bob:pw@h/x", "proxy_pass: http://[REDACTED:secret]@h/x", id="proxy-pass-userinfo"),
         pytest.param('accesskey="s K9zebra77"', "[REDACTED:secret]", id="access-key-with-a-blank"),
+        pytest.param('accesskey=""K9zebra77', "[REDACTED:secret]", id="access-key-after-an-empty-pair-of-quotes"),
         pytest.param("accesskey=s/K9zebra77", "[REDACTED:secret]", id="access-key-with-a-slash"),
         pytest.param("accessKey = , K9zebra77", "[REDACTED:secret]", id="access-key-after-a-comma"),
         pytest.param(r'accesskey=\"K9zebra77\"', "[REDACTED:secret]", id="access-key-in-escaped-quotes"),
@@ -1037,6 +1073,10 @@ def test_secret_rule_reads_a_credential_in_a_value_it_may_leave(text: str, redac
         pytest.param("**PWD:** hunter2zebra", "**[REDACTED:secret]", id="after-a-bold-label"),
         pytest.param("`pwd`: `hunter2zebra`", "`[REDACTED:secret]", id="in-backticks"),
         pytest.param("DB_PWD: `hunter2zebra`", "[REDACTED:secret]", id="prefixed-name-in-backticks"),
+        pytest.param("PWD: **/srv**K9zebra77", "[REDACTED:secret]", id="bold-path-then-more"),
+        pytest.param("PWD: **hunter2zebra**", "[REDACTED:secret]", id="in-bold"),
+        pytest.param("PWD: <code>hunter2zebra</code>", "[REDACTED:secret]", id="in-a-code-tag"),
+        pytest.param('pwd: "command K9zebra77"', "[REDACTED:secret]", id="starts-like-a-command-error"),
         pytest.param("passwd = None", "[REDACTED:secret]", id="passwd-is-no-directory-name"),
         pytest.param("pwd=.Secret1", "[REDACTED:secret]", id="starts-with-a-dot"),
         pytest.param("pwd=~Secret1", "[REDACTED:secret]", id="starts-with-a-tilde"),
@@ -1066,7 +1106,8 @@ def test_secret_rule_reads_a_password_that_only_starts_like_a_directory(text: st
 
     Proofs: red_proofs.toml#policy-directory-form-is-the-whole-value,
     #policy-directory-needs-its-closing-quote, #policy-value-quote-closes-as-it-opened,
-    #policy-path-backslash-escapes-no-quote, #policy-directory-quote-stands-before-no-word.
+    #policy-path-backslash-escapes-no-quote, #policy-directory-quote-stands-before-no-word,
+    #policy-bold-directory-is-the-whole-value.
     """
     assert _redact("secret", text) == redacted
 

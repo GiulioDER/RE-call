@@ -106,16 +106,20 @@ _DIRECTORY_ROOT = r"(?:~|\.{1,2}|[a-z]:|\\{2,4}[\w.-]{1,64}|" + _DIRECTORY_NAME 
 _WHOLE_DIRECTORY = (
     r"(?:~|\.{1,2}|" + _DIRECTORY_NAME + r"|[\w.]{0,40}(?:cwd|getwd)\(\)(?:\.\w{1,20}\(\)){0,3})"
 )
-#: What stands after `PWD:` when it is no password: the start of a path or a variable; a root
+#: What stands after `PWD:` when it is no password: the start of a path or a variable, also after an
+#: opening HTML tag; a path between bold marks (`**/a/path**`); a root
 #: whose backslash stands before a plain closing quote (`"C:\"`, or `"C:\\"` in JSON); a whole
 #: directory, closed by the quote that opened it; or an error message of the `pwd` command.
 _DIRECTORY_VALUE = (
-    r"(?:" + _QUOTE + r"?(?:\$(?:[({]|(?-i:[A-Z]))|" + _DIRECTORY_ROOT + _PATH_BACKSLASH +
+    r"(?:(?:<(?:b|strong|i|em|code|u)>)?"
+    + _QUOTE + r"?(?:\$(?:[({]|(?-i:[A-Z]))|" + _DIRECTORY_ROOT + _PATH_BACKSLASH +
     r"|(?:~|\.{1,2}|[a-z]:|" + _DIRECTORY_NAME + r")?/)"
     r"|[\"'`]?" + _DIRECTORY_ROOT + r"\\{1,2}[\"'`](?!\w)"
     r"|" + _in_quotes(_WHOLE_DIRECTORY) + r"[\"'`)\]}]{0,3}" + _VALUE_END +
     r"|" + _WHOLE_DIRECTORY + _QUOTE + r"{0,2}[)\]}]{0,3}" + _VALUE_END +
-    r"|(?:too many arguments|error retrieving current directory|ignoring non-option arguments)(?!\w))"
+    r"|\*\*(?:~|\.{1,2}|[a-z]:|" + _DIRECTORY_NAME + r")?/[^\s*]{0,200}\*\*" + _VALUE_END +
+    r"|(?:too many arguments|command not found|write error|error retrieving current directory"
+    r"|ignoring non-option arguments)(?!\w))"
 )
 #: The services whose `pass` is a password. `pass` alone counts passed tests or names a step
 #: (`first_pass`). `.pgpass:` names a file, `sshpass:` a command, and nginx's `proxy_pass` takes a URL.
@@ -124,11 +128,11 @@ _PASS_SERVICES = (
     "mail", "email", "ftp", "sftp", r"ssh(?!(?-i:pass))", "ldap",
     r"proxy(?!_?pass" + _VALUE_LEAD + _QUOTE + r"?https?://)", "admin", "root", "user",
 )
-#: HTML's `accesskey="s"` names a key of the keyboard: one character, closed by the quote that opened it,
-#: or one letter or digit without quotes. Between escaped quotes it is no quote and no backslash.
+#: HTML's `accesskey="s"` names a key of the keyboard: one character, or none, closed by the quote that
+#: opened it, or one letter or digit without quotes. Between escaped quotes it is no quote and no backslash.
 _KEYBOARD_KEY = (
-    r"accesskey" + _VALUE_LEAD + r"(?:\"[^\s\"]\"|'[^\s']'|`[^\s`]`|"
-    + _in_quotes(r"[^\s\\\"'`]") + r"|\w" + _QUOTE + r"?)"
+    r"accesskey" + _VALUE_LEAD + r"(?:\"[^\s\"]?\"|'[^\s']?'|`[^\s`]?`|"
+    + _in_quotes(r"[^\s\\\"'`]?") + r"|\w" + _QUOTE + r"?)"
     r"(?:/?>|[)\]}]{0,3}" + _VALUE_END + r")"
 )
 #: The words that make a name a credential, each under a part that every spelling of it holds. A text,
@@ -147,13 +151,14 @@ _CREDENTIAL_WORD = r"(?:" + r"|".join(_CREDENTIAL_WORDS.values()) + r")"
 #: list that must END in key, token, secret or value (`AWS_SECRET_ACCESS_KEY`), or `_id`
 #: straight after secret (`CLIENT_SECRET_ID`), or base after secret key (`secret_key_base`,
 #: `secretKeyBase`). A number may follow (`DB_PASSWORD_2`), but `token1` and `token_2` are words of
-#: a text, so a numbered token needs a prefix (`GH_TOKEN_2`). So a setting such as `token_count: 5`,
-#: `token_id: 12` or `password_auth: enabled` stays readable. Bounded, so the check below,
-#: which runs at every character of a value, stays linear.
+#: a text, so a numbered token needs a prefix (`GH_TOKEN_2`), and a number of four digits after
+#: `token` is mostly a length (`max_token2048`). So a setting such as `token_count: 5`, `token_id: 12` or
+#: `password_auth: enabled` stays readable. Bounded, so the check below, which runs at every character
+#: of a value, stays linear.
 _CREDENTIAL_SUFFIX = (
     r"(?:(?:[_ -]?(?:access|private|signing|client|session|refresh|auth)){0,4}"
     r"[_ -]?(?:key|token|secret|value)|(?<=secret)_id)?(?:(?<=secret_key)_base|(?<=secretkey)base)?"
-    r"(?:(?:(?<!token)|(?<=[a-z0-9]token)|(?<=[a-z0-9]_token))_?[0-9]{1,3})?"
+    r"(?:(?<!token)_?[0-9]{1,4}|(?:(?<=[a-z0-9]token)|(?<=[a-z0-9]_token))_?[0-9]{1,3})?"
 )
 #: A prefix written without `_`. In any case: letters and digits before password, secret,
 #: passphrase or a key (`PGPASSWORD`, `openaiApiKey`), and access, auth, refresh or session before
@@ -433,8 +438,9 @@ def _assignment_spans(text: str) -> Iterator[tuple[int, int]]:
 
     `"db password": "x"` after `passwords:` is a value that holds a label of its own. An inner label
     counts only when a quote closes it before its separator, so `"Enter your token:", "user"` holds
-    none. Neither `position` nor `inner` goes back, so the text is searched once however many labels
-    are nested.
+    none; the search goes on inside its quoted value, where a later label may be closed. After a label
+    that counts, it goes on at the end of its value. Neither `position` nor `inner` goes back, and
+    each step starts past the label before it.
     """
     position = 0
     inner: re.Match[str] | None = None
@@ -450,6 +456,9 @@ def _assignment_spans(text: str) -> Iterator[tuple[int, int]]:
                 break
             if inner["label_quote"] is not None:
                 yield inner.span()
+            elif inner["quoted"] is not None:
+                position = inner.start("quoted")
+                continue
             position = inner.end()
 
 
