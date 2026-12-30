@@ -214,7 +214,7 @@ HISTORICAL_RECORD_NOTE = (
     "it held then. These candidates never override "
     "`evidence.citable` for a question about the present."
 )
-#: Appended last when upcoming candidates are projected (RECALL_UPCOMING_EVIDENCE=on). Two readers
+#: Appended last when upcoming candidates are projected. Two readers
 #: were measured with this exact sentence (2026-12-25), and an earlier wording made one of them
 #: answer "unknown" more often for dates outside the period.
 UPCOMING_RECORD_NOTE = (

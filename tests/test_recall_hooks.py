@@ -56,6 +56,25 @@ def test_session_start_emits_the_documented_envelope(tmp_path: Path, monkeypatch
     assert "demo" in emitted["additionalContext"]
 
 
+def test_session_start_guides_upcoming_answers_after_present_abstention(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """red_proofs.toml#hook-session-start-loses-upcoming-answers"""
+    _configure(tmp_path, monkeypatch, chunks=12)
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+
+    assert recall_hooks.session_start({"cwd": str(tmp_path)}) == 0
+
+    context = json.loads(sys.stdout.getvalue())["hookSpecificOutput"]["additionalContext"]
+    assert "`abstained: true` as no supported answer about the present" in context
+    assert (
+        "use a hit listed in `upcoming.candidates` only when that date " "is inside the hit's own period"
+        in context
+    )
+    assert "In a non-degraded search, for a question about a later date" in context
+    assert "Cite its `chunk_id` from `recall_search`" in context
+
+
 def test_session_start_does_not_touch_the_database(tmp_path: Path, monkeypatch: Any) -> None:
     """The count comes from the cache. A DSN pointing at a closed port must cost nothing."""
     _configure(tmp_path, monkeypatch, dsn="postgresql://u:p@127.0.0.1:1/db", chunks=12)

@@ -225,8 +225,9 @@ def strict_bool(raw: str | None, *, name: str) -> bool:
 
 
 def upcoming_evidence_enabled(env: Mapping[str, str]) -> bool:
-    """`RECALL_UPCOMING_EVIDENCE`: off unless set to a true value; an unknown one is refused."""
-    return strict_bool(env.get("RECALL_UPCOMING_EVIDENCE"), name="RECALL_UPCOMING_EVIDENCE")
+    """`RECALL_UPCOMING_EVIDENCE`: on when unset or blank; a value that is not a boolean is refused."""
+    raw = env.get("RECALL_UPCOMING_EVIDENCE", "").strip() or "on"
+    return strict_bool(raw, name="RECALL_UPCOMING_EVIDENCE")
 
 
 def env_is_production(env: "dict[str, str] | None" = None) -> bool:

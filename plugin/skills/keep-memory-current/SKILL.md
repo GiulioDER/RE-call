@@ -50,9 +50,10 @@ The cost is not decoration. It is what lets a future reader judge how hard to de
 new evidence arrives, and it is what makes a stale memo removable instead of load-bearing.
 
 If the memo's main rule or finding holds only in some place, add `scope:` to the front matter: where
-it applies, and the nearest place someone might wrongly apply it. Keep it on one line of at most 500
-characters, and do not start it with a quote. Leave it out when you know of no limit. Do not repeat
-the topic, and do not use it for limits of a side detail or for status.
+it applies, and the nearest place someone might wrongly apply it. Say where it applies before any
+exception: "Applies in every case except when X", never "Except when X". Keep it on one line of at
+most 500 characters, and do not start it with a quote. Leave it out when you know of no limit. Do
+not repeat the topic, and do not use it for limits of a side detail or for status.
 
 ### Link liberally, including to things that do not exist
 
@@ -87,10 +88,16 @@ outside and is the failure this whole step exists to prevent.
 ### When a new memo changes an older one
 
 If you know which memo the new one replaces, declare it: `supersedes: <older memo>` in the new
-memo's frontmatter. Otherwise RE-call may propose one: the search after you write lists it under
-`pending_supersessions` with evidence from both memos, and the prompt hook can supply the claim
-reference. Call `recall_decide_supersession` if the tool is available. The person sees the evidence
-and decides in a form dialog. If that path is unavailable, ask the person to run
+memo's frontmatter. A declaration written through `recall_ingest` or `recall_index` waits for a
+person: until they approve it, both memos are served and searches list the pair under
+`held_supersessions`. Tell the person, and call `recall_approve_supersession` if the tool is
+available; otherwise ask them to run `recall supersession list`. Never run the approval command
+yourself.
+
+If you do not know which memo it replaces, RE-call may propose one: the search after you write lists
+it under `pending_supersessions` with evidence from both memos, and the prompt hook can supply the
+claim reference. Call `recall_decide_supersession` if the tool is available. The person sees the
+evidence and decides in a form dialog. If that path is unavailable, ask the person to run
 `recall lite review list` against the same Lite store.
 
 ## Three failure modes worth knowing before you meet them

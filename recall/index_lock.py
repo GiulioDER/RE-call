@@ -64,7 +64,11 @@ _POLL_SECONDS = 0.25
 
 
 class ConcurrentIndex(RuntimeError, RecallError):
-    """Another process is indexing this corpus. Carries the holder's identity in its message."""
+    """Another process holds this corpus's index lock. Carries the holder's identity in its message."""
+
+    def __init__(self, message: str, *, holder: str = "") -> None:
+        super().__init__(message)
+        self.holder = holder
 
 
 def lock_name(table: str, tenant: str) -> str:
@@ -76,12 +80,13 @@ def lock_name(table: str, tenant: str) -> str:
     return f"index\x1f{table}\x1f{tenant}"
 
 
-def _application_name(table: str, tenant: str) -> str:
+def _application_name(table: str, tenant: str, purpose: str = "index") -> str:
     """What a blocked run will read in `pg_stat_activity` when it asks who holds the lock.
 
     Postgres truncates `application_name` at 63 bytes, so the identifying part (host and pid)
     comes FIRST: a truncated name that still says which machine and which process is useful,
-    while one truncated to "recall index chunks/very-long-tena…" is not.
+    while one truncated to "recall index chunks/very-long-tena…" is not. `purpose` follows them:
+    what the lock is held for.
 
     The server does not store a non-ASCII name as sent: it rewrites every byte outside printable
     ASCII as a four character `\\xNN` escape and only then clips to 63 (measured on PostgreSQL
@@ -91,7 +96,7 @@ def _application_name(table: str, tenant: str) -> str:
     what `pg_stat_activity` shows.
     """
     host = _clip(_server_form(socket.gethostname()), _HOST_BUDGET)
-    name = f"{host} pid={os.getpid()} recall index {table}/{tenant}"
+    name = f"{host} pid={os.getpid()} recall {purpose} {table}/{tenant}"
     return _clip(_server_form(name), _APPLICATION_NAME_BUDGET)
 
 
@@ -170,6 +175,7 @@ def single_writer(
     *,
     wait_seconds: float = DEFAULT_WAIT_SECONDS,
     env: Mapping[str, str] | None = None,
+    purpose: str = "index",
 ) -> Iterator[bool]:
     """Hold this corpus's index lock for the duration of the block. Yields whether it was taken.
 
@@ -220,7 +226,7 @@ def single_writer(
     try:
         conn.execute(
             "SELECT set_config('application_name', %s, false)",
-            (_application_name(table, tenant),),
+            (_application_name(table, tenant, purpose),),
         )
         # Ask PostgreSQL to fold and truncate the unquoted identifier exactly as
         # the store's SQL does, including the server encoding's byte limit.
@@ -242,14 +248,16 @@ def single_writer(
             if row is not None and row[0]:
                 break
             if time.monotonic() >= deadline:
+                holder = _holder(conn, key)
                 raise ConcurrentIndex(
-                    f"another process is already indexing {table}/{tenant}: {_holder(conn, key)}.\n"
-                    "Indexing one corpus is serialised on purpose: two runs read the same "
-                    "'what is already indexed', so the second replaces rows the first had just "
-                    "written and decided to skip, and two embedders at once multiply the peak "
-                    "memory on the host doing the work.\n"
-                    "Wait for that run to finish and try again. If you have confirmed the two "
-                    f"runs cannot touch the same files, set {ENV_ALLOW_CONCURRENT}=1."
+                    f"another process holds the index lock of {table}/{tenant}: {holder}.\n"
+                    "Index runs, approvals and route changes take this lock in turn, because two at "
+                    "once can undo each other's writes; two index runs also multiply the embedder's "
+                    "peak memory.\n"
+                    "Wait for that process to finish and try again.\n"
+                    f"Set {ENV_ALLOW_CONCURRENT}=1 only if the holder is another index run and the two runs "
+                    "cannot touch the same files.",
+                    holder=holder,
                 )
             time.sleep(_POLL_SECONDS)
         try:

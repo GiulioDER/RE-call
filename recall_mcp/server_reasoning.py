@@ -65,6 +65,7 @@ from recall_mcp.server_common import (
     _ToolDeps,
     _mutation_fingerprint,
     _parse_as_of,
+    _quoted,
     _release_mutation_reservation,
     _runtime_env_for,
     _runtime_settings_for,
@@ -850,6 +851,17 @@ def _register_report_stale(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         return payload
 
 
+def _decision_question(newer: str, newer_quote: str, older: str, older_quote: str) -> str:
+    """What the dialog asks, then the evidence from both memos."""
+    return (
+        "Does a newer memo replace an older one? Accept writes a `supersedes:` line that names the "
+        "older memo into the newer one.\n\n"
+        "Every line marked > below comes from the memos.\n\n"
+        f"The newer memo:\n{_quoted(newer)}\n\nIt says:\n{_quoted(newer_quote)}\n\n"
+        f"The older memo:\n{_quoted(older)}\n\nIt says:\n{_quoted(older_quote)}"
+    )
+
+
 def _register_decide_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _require = deps.require
     _require_mutation = deps.require_mutation
@@ -906,8 +918,7 @@ def _register_decide_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         if not shows_form(ctx):
             return json.dumps({"decision": "not_asked", "reason": "this client shows no form dialog", **commands})
         answer = await ctx.elicit(
-            f"Does {found.replacing} replace {found.stale}?\n\nolder: {found.stale_quote}\n"
-            f"newer: {found.current_quote}\n\nAccept writes `supersedes: {found.stale}` into {found.replacing}.",
+            _decision_question(found.replacing, found.current_quote, found.stale, found.stale_quote),
             SupersessionDecision,
         )
         if answer.action != "accept":

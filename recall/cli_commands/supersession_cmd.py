@@ -10,9 +10,12 @@ from collections.abc import Sequence
 from recall.backends import lite_route_refusal, open_legacy_store, write_session
 from recall.cli_commands._shared import _runtime_route
 from recall.cli_commands.erasure import _check_lite_forget_target
-from recall.cli_commands.policy import _refuse_under_source_policy
 from recall.index_lock import ConcurrentIndex
 from recall.lite import is_lite_dsn
+from recall.memory_inspection import reviewable_supersessions
+from recall.security_policy import (
+    AccessContext, SourceSecurityPolicy, access_context_from_environment, load_source_policy,
+)
 from recall.store import PgVectorStore
 from recall.supersession_hold import HeldSupersession, SupersessionNotHeld, claims_named
 from recall.trust import terminal_safe
@@ -25,7 +28,6 @@ def _open_store(args: argparse.Namespace) -> PgVectorStore:
     from recall.runtime_route import RouteConfigurationError
 
     command = "recall supersession"
-    _refuse_under_source_policy(command, "the listing cannot enforce source authorization")
     try:
         route = _runtime_route(args)
     except RouteConfigurationError as exc:
@@ -42,6 +44,18 @@ def _open_store(args: argparse.Namespace) -> PgVectorStore:
     return open_legacy_store(args.dsn, dim=1, table=args.table, tenant=args.tenant)
 
 
+def _source_policy(tenant: str) -> tuple[SourceSecurityPolicy | None, AccessContext | None]:
+    """The configured source policy, and the operator it judges as `recall search` does."""
+    try:
+        policy = load_source_policy()
+        return policy, None if policy is None else access_context_from_environment(tenant)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            "recall supersession: cannot load the source policy, or RECALL_CLEARANCE or "
+            f"RECALL_EGRESS_ALLOWED is invalid ({type(exc).__name__})"
+        ) from exc
+
+
 def _line(claim: HeldSupersession) -> str:
     return (
         f"{terminal_safe(claim.file)} claims to replace {terminal_safe(', '.join(claim.targets))}"
@@ -49,12 +63,12 @@ def _line(claim: HeldSupersession) -> str:
     )
 
 
-def _selected(claims: Sequence[HeldSupersession], names: Sequence[str]) -> list[HeldSupersession]:
+def _selected(claims: Sequence[HeldSupersession], names: Sequence[str], note: str) -> list[HeldSupersession]:
     chosen: list[HeldSupersession] = []
     for name in names:
         found = claims_named(claims, name)
         if not found:
-            raise SystemExit(f"supersession: {name!r} holds no declaration that waits; nothing approved")
+            raise SystemExit(f"supersession: {name!r} holds no declaration that waits; nothing approved{note}")
         if len({claim.source for claim in found}) > 1:
             raise SystemExit(
                 f"supersession: {name!r} names several sources; nothing approved. Name one of: "
@@ -65,13 +79,23 @@ def _selected(claims: Sequence[HeldSupersession], names: Sequence[str]) -> list[
 
 
 def _cmd_list(args: argparse.Namespace) -> None:
+    policy, context = _source_policy(args.tenant)
     with _open_store(args) as store:
-        claims = store.held_supersessions()
+        claims = reviewable_supersessions(store, security_policy=policy, access_context=context)
     for claim in claims:
         print(_line(claim))
     print(f"{len(claims)} declaration(s) wait for approval" + (
         "; approve one with `recall supersession approve <source> --revision <revision>`" if claims else ""
     ))
+    if policy is not None:
+        print(
+            "A source policy is configured: this lists only the declarations this operator may read "
+            "(RECALL_PRINCIPAL, RECALL_CLEARANCE, and RECALL_EGRESS_ALLOWED=1 for a rule that sets "
+            "allow_egress), indexed under the current policy, whose targets are "
+            "indexed and readable too. A reference without the target's own folder is listed only for an "
+            "operator the policy lets read every source its rules name. Otherwise, if the target is in a folder, "
+            "write the reference with it and index the note again through recall_index or recall_ingest"
+        )
 
 
 def _confirm_review(claims: Sequence[HeldSupersession]) -> None:
@@ -94,15 +118,20 @@ def _cmd_approve(args: argparse.Namespace) -> None:
         raise SystemExit("supersession: name the source(s) to approve, or pass --all")
     if args.revision is not None and len(args.sources) != 1:
         raise SystemExit("supersession: --revision requires exactly one source")
+    policy, context = _source_policy(args.tenant)
+    note = "" if policy is None else (
+        "\nA source policy is configured, so only declarations this operator may decide on are considered; "
+        "`recall supersession list` names the settings."
+    )
     with _open_store(args) as store:
-        claims = store.held_supersessions()
-        chosen = tuple(claims if args.all else _selected(claims, args.sources))
+        claims = reviewable_supersessions(store, security_policy=policy, access_context=context)
+        chosen = tuple(claims if args.all else _selected(claims, args.sources, note))
         if args.revision is not None:
             chosen = tuple(claim for claim in chosen if claim.revision == args.revision)
             if not chosen:
-                raise SystemExit("supersession: that revision does not wait for this source; run list again")
+                raise SystemExit(f"supersession: that revision does not wait for this source; run list again{note}")
         if not chosen:
-            print("No supersession declarations wait for approval.")
+            print(f"No supersession declarations wait for approval.{note}")
             return
         if any(not claim.revision for claim in chosen):
             raise SystemExit("supersession: a selected declaration has no revision; reindex its source")

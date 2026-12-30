@@ -6,6 +6,14 @@ Red proofs: `red_proofs.toml#rule-scope-block-form-read-as-text`,
 `red_proofs.toml#rule-scope-control-character-kept`,
 `red_proofs.toml#rule-scope-doubled-single-quote-kept`,
 `red_proofs.toml#rule-scope-edge-control-character-trimmed`,
+`red_proofs.toml#rule-scope-exception-bare-except-refused`,
+`red_proofs.toml#rule-scope-exception-middle-words-unread`,
+`red_proofs.toml#rule-scope-exception-near-words-unread`,
+`red_proofs.toml#rule-scope-exception-noun-form-unread`,
+`red_proofs.toml#rule-scope-exception-opening-unread`,
+`red_proofs.toml#rule-scope-exception-ordinary-scope-refused`,
+`red_proofs.toml#rule-scope-exception-warning-missing`,
+`red_proofs.toml#rule-scope-exception-word-alone-refused`,
 `red_proofs.toml#rule-scope-flow-closer-dropped`,
 `red_proofs.toml#rule-scope-length-unbounded`,
 `red_proofs.toml#rule-scope-lone-single-quote-kept`,
@@ -33,6 +41,7 @@ from recall.rule_scope import (
     RULE_SCOPE_MAX_CHARS,
     admit_rule_scope,
     parse_rule_scope,
+    rule_scope_form_problem,
     rule_scope_problem,
 )
 
@@ -186,3 +195,48 @@ def test_parse_and_check_agree_at_the_limit() -> None:
     assert rule_scope_problem(longest) is None
     assert rule_scope_problem(longest + "x") is not None
     assert parse_rule_scope(f'  "{longest}"  ') == longest
+
+
+@pytest.mark.parametrize(
+    ("text", "misleads"),
+    [
+        pytest.param("Except when the build is local.", True, id="except-when"),
+        pytest.param("unless the build is local", True, id="unless"),
+        pytest.param("Exception to rule 13: except when the build is local.", True, id="exception-to"),
+        pytest.param("Exceptions: local builds", True, id="exceptions-colon"),
+        pytest.param("Applies in every case except when the build is local.", False, id="holds-first"),
+        pytest.param("The docs monorepo only. Not for others.", False, id="place-only"),
+        pytest.param("Exception handlers in the billing service only.", False, id="about-exceptions"),
+        pytest.param("Except clauses in Python code only.", False, id="about-except-clauses"),
+        pytest.param("Except while the build is local.", True, id="except-while"),
+        pytest.param("Except under a local build.", True, id="except-under"),
+        pytest.param("Except with a local build.", True, id="except-with"),
+        pytest.param("Except from a local build.", True, id="except-from"),
+        pytest.param("Except by a local build.", True, id="except-by"),
+        pytest.param("Except where the build is local.", True, id="except-where"),
+        pytest.param("Except if the build is local.", True, id="except-if"),
+        pytest.param("Except for a local build.", True, id="except-for"),
+        pytest.param("Except in a local build.", True, id="except-in"),
+        pytest.param("Except on a local build.", True, id="except-on"),
+        pytest.param("Except at a local build.", True, id="except-at"),
+        pytest.param("Except during a local build.", True, id="except-during"),
+        pytest.param("Except that a local build may skip it.", True, id="except-that"),
+        pytest.param("Exception for local builds.", True, id="exception-for"),
+        pytest.param("Exception when the build is local.", True, id="exception-when"),
+        pytest.param("Exceptions in the billing service only.", False, id="plural-in"),
+        pytest.param("Exceptions when calling the payment API only.", False, id="plural-when"),
+        pytest.param("Except local builds.", False, id="bare-noun"),
+    ],
+)
+def test_a_scope_that_opens_with_an_exception_is_served_with_a_warning(
+    text: str, misleads: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        admitted = admit_rule_scope({**OTHER_KEYS, RULE_SCOPE_KEY: text}, "a.md")
+
+    assert admitted == {**OTHER_KEYS, RULE_SCOPE_KEY: text}
+    assert (rule_scope_form_problem(text) is not None) == misleads
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == misleads
+    assert all("a.md" in message and "say where it holds first" in message for message in messages)
+    assert not any("build" in message for message in messages)

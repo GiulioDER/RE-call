@@ -1,8 +1,9 @@
-"""orjson stays out of RE-call's environment, and the langchain integration works without it.
+"""orjson and its fork meteorjson stay out of the lock, and the langchain integration needs neither.
 
-Every orjson release up to 3.13.0 carries PYSEC-2026-4403, PYSEC-2026-4405 and PYSEC-2026-4406,
-and orjson reaches the lock only through langsmith, which falls back to the standard json module
-when it is absent. `[tool.uv] override-dependencies` in pyproject.toml keeps it out.
+Every orjson release up to 3.13.0 carries PYSEC-2026-4403, PYSEC-2026-4405 and PYSEC-2026-4406, and
+meteorjson 3.13.0 carries GHSA-qqhf-38q8-r27p, GHSA-qrww-563p-hxwh and GHSA-42ff-wvjr-wm4m. Only
+langsmith asks for either (meteorjson since 0.16.11), and it falls back to the standard json module
+when its choice is absent. `[tool.uv] override-dependencies` in pyproject.toml keeps it out.
 """
 
 from __future__ import annotations
@@ -17,10 +18,12 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 NEVER = "sys_platform == 'never'"
+EXCLUDED = ("orjson", "meteorjson")
 
 _WITHOUT_ORJSON = """
 import sys
 sys.modules["orjson"] = None
+sys.modules["meteorjson"] = None
 from langsmith._internal import _orjson
 from recall.integrations.langchain import RecallRetriever
 from tests.test_integrations_langchain import _hit, _result
@@ -33,19 +36,19 @@ print("ok")
 
 
 def test_the_lock_resolves_orjson_for_no_platform() -> None:
-    """Every lock reference to orjson carries the never-true marker of the override.
+    """Every lock reference to orjson or meteorjson carries the never-true marker of the override.
 
-    Red proof (the ledger mutates Python only): run against origin/master 3b57db8a9's uv.lock,
-    this test failed in its assertion, langsmith's orjson marked platform_python_implementation.
+    Red proof (the ledger mutates Python only): run against 06cea0d68's uv.lock, this test failed
+    in its last assertion, langsmith's meteorjson marked platform_python_implementation.
     """
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     references = [
         (package["name"], dependency.get("marker"))
         for package in lock["package"]
         for dependency in package.get("dependencies", [])
-        if dependency["name"] == "orjson"
+        if dependency["name"] in EXCLUDED
     ]
-    assert references, "nothing in the lock depends on orjson; drop the override and this test"
+    assert references, "nothing in the lock depends on either; drop the override and this test"
     assert [ref for ref in references if ref[1] != NEVER] == []
 
 

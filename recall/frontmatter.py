@@ -43,6 +43,10 @@ SUPERSEDES = "supersedes"
 #: Chunk metadata holding the `supersedes` references that wait for a person's approval
 #: (`recall.supersession_hold`). Never a frontmatter key, so a document cannot write it.
 SUPERSEDES_HELD_KEY = "supersedes_held"
+#: Chunk metadata holding the standing of references this revision of the note does not declare,
+#: under the keys a chunk that declares them would have (`recall.supersession_carry`). Never a
+#: frontmatter key, so a document cannot write it.
+SUPERSEDES_CARRIED_KEY = "supersedes_carried"
 GRAPH_KEY = "recall_graph"
 #: Chunk metadata naming the write channel a source first entered the index through
 #: (`Indexer(indexed_via=...)`). Never a frontmatter key, so a document cannot name its own channel.
