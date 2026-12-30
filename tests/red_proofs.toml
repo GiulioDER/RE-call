@@ -21533,9 +21533,9 @@ recorded = "2026-12-12"
 id = "policy-authorization-label-may-be-marked"
 label = "a marked Authorization label is not read"
 target = "recall/security_policy.py"
-symbol = "_MARKED_LABEL"
-find = "_CREDENTIAL_NAME_START + r\"|authorization)(?P<inner>\""
-replace = "_CREDENTIAL_NAME_START + r\")(?P<inner>\""
+symbol = "_marked_label"
+find = "start + r\"|authorization)(?P<inner>\""
+replace = "start + r\")(?P<inner>\""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-authorization]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscored-authorization]",
@@ -21681,6 +21681,30 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-earlier-marks-are-still-read"
+label = "the earlier names are read only in a text whose newer labels lost their marks"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "_without_label_marks(text, _EARLIER_MARKED_LABEL)"
+replace = "_without_label_marks(text, _MARKED_LABEL)"
+tests = ["tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[newer-name-between-marks]"]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "policy-earlier-names-are-still-read"
+label = "only the newer, wider names are read"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "_EARLIER_ASSIGNMENT.finditer(reading)"
+replace = "()"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[newer-name-between-marks]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[newer-name-in-the-value]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[newer-names-glued]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
 id = "policy-email-starts-where-the-previous-one-ended"
 label = "an address that starts where the previous one ended loses its first characters"
 target = "recall/security_policy.py"
@@ -21709,7 +21733,7 @@ recorded = "2026-12-15"
 id = "policy-empty-assignment-has-no-value"
 label = "an assignment followed by a value is taken as empty"
 target = "recall/security_policy.py"
-symbol = "_EMPTY_ASSIGNMENT"
+symbol = "_secret_pattern"
 find = "[:=](?!\\s*+[^\\s,;]|\" + _LEADING_DELIMITER + r\")\""
 replace = "[:=]\""
 tests = [
@@ -21722,9 +21746,9 @@ recorded = "2026-12-15"
 id = "policy-empty-assignment-reads-one-link"
 label = "each label of a chain scans the whole chain for its empty end"
 target = "recall/security_policy.py"
-symbol = "_EMPTY_ASSIGNMENT"
-find = "r\"[ \\t]*+\" + _CREDENTIAL_NAME + r\"[\\\"']?[ \\t]*+[:=](?!"
-replace = "r\"(?:[ \\t]*+\" + _CREDENTIAL_NAME + r\"[\\\"']?[ \\t]*+[:=])+(?!"
+symbol = "_secret_pattern"
+find = "r\"[ \\t]*+\" + name + r\"[\\\"']?[ \\t]*+[:=](?!"
+replace = "r\"(?:[ \\t]*+\" + name + r\"[\\\"']?[ \\t]*+[:=])+(?!"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_scans_repeated_assignments_in_linear_time[passwd=a_]",
     "tests/test_security_policy.py::test_secret_rule_scans_repeated_assignments_in_linear_time[token=]",
@@ -21735,9 +21759,9 @@ recorded = "2026-12-15"
 id = "policy-empty-assignment-sits-on-its-line"
 label = "an empty assignment on the next line is a value"
 target = "recall/security_policy.py"
-symbol = "_EMPTY_ASSIGNMENT"
-find = "r\"[ \\t]*+\" + _CREDENTIAL_NAME"
-replace = "r\"\\s*+\" + _CREDENTIAL_NAME"
+symbol = "_secret_pattern"
+find = "r\"[ \\t]*+\" + name"
+replace = "r\"\\s*+\" + name"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_an_empty_credential_field_alone[nested-empty-yaml]",
 ]
@@ -21759,6 +21783,45 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_the_credential_names_in_use[dbPassword]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "policy-label-in-a-quoted-value-is-read"
+label = "a label inside a quoted value is not read"
+target = "recall/security_policy.py"
+symbol = "_assignment_spans"
+find = "        if outer[\"quoted\"] is None:\n"
+replace = "        if True:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_inside_a_quoted_value[after-an-older-name]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_inside_a_quoted_value[four-labels]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_label_inside_a_quoted_value[newer-name-inside]",
+]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "policy-label-in-a-quoted-value-is-read-once"
+label = "each label inside a quoted value restarts the scan right after itself"
+target = "recall/security_policy.py"
+symbol = "_assignment_spans"
+find = "            position = inner.end()\n"
+replace = "            position = inner.start() + 1\n"
+tests = ["tests/test_security_policy.py::test_secret_rule_scans_repeated_assignments_in_linear_time[\"a token\":]"]
+recorded = "2026-12-29"
+
+[[proof]]
+id = "policy-label-in-a-quoted-value-needs-its-own-quote"
+label = "a label whose separator stands inside the quoted value is read"
+target = "recall/security_policy.py"
+symbol = "_assignment_spans"
+find = "            if inner[\"label_quote\"] is not None:\n"
+replace = "            if True:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_keeps_the_fields_after_a_value_that_ends_in_a_separator[compact-json]",
+    "tests/test_security_policy.py::test_secret_rule_keeps_the_fields_after_a_value_that_ends_in_a_separator[json]",
+    "tests/test_security_policy.py::test_secret_rule_keeps_the_fields_after_a_value_that_ends_in_a_separator[sentence]",
+    "tests/test_security_policy.py::test_secret_rule_keeps_the_fields_after_a_value_that_ends_in_a_separator[single-quoted-dict]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "policy-label-markup-hides-a-tilde-wrapped-value"
@@ -22009,7 +22072,7 @@ recorded = "2026-12-26"
 id = "policy-passwd-path-is-no-credential"
 label = "the passwd file or command before a colon is a credential name"
 target = "recall/security_policy.py"
-symbol = "_CREDENTIAL_WORD"
+symbol = "_ACCOUNT_FILE_WORD"
 find = "(?<!/etc/|/bin/)passwd"
 replace = "passwd"
 tests = [
@@ -22126,15 +22189,10 @@ id = "policy-quoted-label-ends-a-value"
 label = "a value runs on through the quoted label after it"
 target = "recall/security_policy.py"
 symbol = "_QUOTED"
-find = "_QUOTED = r\"(?![\\\"']\" + _CREDENTIAL_NAME + r\"[\\\"']\\s*[:=])(?:"
-replace = "_QUOTED = r\"(?:"
-tests = [
-    "tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_label[after-an-empty-line]",
-    "tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_label[after-an-empty-value]",
-    "tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_label[after-an-older-name]",
-    "tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_label[single-quotes]",
-]
-recorded = "2026-12-28"
+find = "_QUOTED = r\"(?![\\\"']\" + _CREDENTIAL_NAME + r\"[\\\"']\\s*[:=])\" + _QUOTED_TEXT"
+replace = "_QUOTED = _QUOTED_TEXT"
+tests = ["tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_label[after-an-empty-inner-value]"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "policy-redaction-applies-a-repeated-name-again"
@@ -22432,9 +22490,9 @@ recorded = "2026-12-26"
 id = "policy-secret-rule-reads-passwd"
 label = "the secret rule does not know the name passwd"
 target = "recall/security_policy.py"
-symbol = "_CREDENTIAL_WORD"
-find = "    r\"|(?<!/etc/|/bin/)passwd\"\n"
-replace = ""
+symbol = "_ACCOUNT_FILE_WORD"
+find = "r\"(?<!/etc/|/bin/)passwd\""
+replace = "r\"(?!)\""
 tests = [
     "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[passwd=hunter22]",
     "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[PASSWD: hunter22]",
@@ -22449,9 +22507,9 @@ recorded = "2026-12-15"
 id = "policy-secret-rule-reads-through-label-markup"
 label = "the marks around a label are read as its value"
 target = "recall/security_policy.py"
-symbol = "_secret_spans"
-find = "    for reading in {text, _without_label_marks(text)}:\n"
-replace = "    for reading in {text}:\n"
+symbol = "_without_label_marks"
+find = "    return labels.sub(blank, text)\n"
+replace = "    return text\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-authorization]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-italic]",
@@ -22562,8 +22620,8 @@ recorded = "2026-12-12"
 id = "policy-value-may-be-an-empty-assignment"
 label = "a value that is an empty assignment is not read"
 target = "recall/security_policy.py"
-symbol = "_SECRET_PATTERN"
-find = "[:=](?:\" + _EMPTY_ASSIGNMENT\n    + r\"|(?:\""
+symbol = "_secret_pattern"
+find = "[:=](?:\" + empty_assignment\n        + r\"|(?:\""
 replace = "[:=](?:\" + r\"(?:\""
 tests = [
     "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_once_missed[13 links then nothing]",
@@ -22581,7 +22639,7 @@ recorded = "2026-12-15"
 id = "policy-value-may-start-with-a-delimiter"
 label = "a value starting with a comma or semicolon is not read"
 target = "recall/security_policy.py"
-symbol = "_SECRET_PATTERN"
+symbol = "_secret_pattern"
 find = "r\"|(?:\" + _LEADING_DELIMITER + r\"|\\s*)\""
 replace = "r\"|\\s*\""
 tests = [
@@ -22622,11 +22680,9 @@ symbol = "_CREDENTIAL_NAME_START"
 find = "|pwd|(?:api|private|access|account)[ -]key))"
 replace = "|pwd))"
 tests = [
-    "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[API key]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[Account key]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[Private key]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[access-key]",
-    "tests/test_security_policy.py::test_secret_rule_reads_a_key_name_of_two_words[api-key]",
 ]
 recorded = "2026-12-28"
 

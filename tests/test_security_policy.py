@@ -537,12 +537,14 @@ def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
 @pytest.mark.parametrize(
     "unit", ["token=", "token=,", "token=;a ", "token = , ", "token=secret=,", "passwd=a_", "a_passwd ", ",;",
              "**token:** ", "`token=`", "__token__=", "_",
-             "accessToken=", "x&_authToken=", "Pwd= ", "a__"],
+             "accessToken=", "x&_authToken=", "Pwd= ", "a__",
+             'passwords: "token=" ', '"token=""', '"a, token":', '"a token":'],
 )
 def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
     """A chain of labels or empty fields costs one scan, not one per label.
 
-    Proof: red_proofs.toml#policy-empty-assignment-reads-one-link.
+    Proofs: red_proofs.toml#policy-empty-assignment-reads-one-link,
+    #policy-label-in-a-quoted-value-is-read-once.
     """
     import time
 
@@ -698,6 +700,9 @@ def test_marked_label_keeps_a_code_paragraph_whole(paragraph: str, line_break: s
         pytest.param(f"\"password\": ''&\"api_key\": \"{_KEY}\" next", '"[REDACTED:secret] next', id="after-an-older-name"),
         pytest.param(f"'password': ''&'token' = '{_KEY}' next", "'[REDACTED:secret] next", id="single-quotes"),
         pytest.param(f'clientSecret:\n"api_key": "{_KEY}" next', "[REDACTED:secret] next", id="after-an-empty-line"),
+        pytest.param(
+            f'password: "clientSecret":\'\'"token": "{_KEY}" next', "[REDACTED:secret] next", id="after-an-empty-inner-value"
+        ),
         pytest.param('password="token" next', "[REDACTED:secret] next", id="quoted-name-as-the-value"),
         pytest.param("password='it''token'x next", "[REDACTED:secret] next", id="quoted-name-inside-the-value"),
     ],
@@ -706,6 +711,80 @@ def test_secret_value_ends_before_a_quoted_label(text: str, redacted: str) -> No
     """A quoted label after a value is read as a label, so the value it names is hidden too.
 
     Proof: red_proofs.toml#policy-quoted-label-ends-a-value.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param(f'passwords:\n  "db password": "{_KEY}" next', "[REDACTED:secret] next", id="map-of-passwords"),
+        pytest.param(f'accessToken: "abc, password": "{_KEY}" next', "[REDACTED:secret] next", id="after-a-blank"),
+        pytest.param(f'DB_PASS="a b, password": "{_KEY}" next', "[REDACTED:secret] next", id="after-two-blanks"),
+        pytest.param(f'"DB_PASS":"it\'s a, password": "{_KEY}" next', '"[REDACTED:secret] next', id="after-an-apostrophe"),
+        pytest.param(f'password: "abc, password": "{_KEY}" next', "[REDACTED:secret] next", id="after-an-older-name"),
+        pytest.param(f'accessToken: "a, clientSecret": "{_KEY}" next', "[REDACTED:secret] next", id="newer-name-inside"),
+        pytest.param(
+            f'accessToken: "a, password": "b, token": "{_KEY}" next', "[REDACTED:secret] next", id="three-labels"
+        ),
+        pytest.param(
+            f'password: "a, token": "b, secret": "c, api_key": "{_KEY}" next', "[REDACTED:secret] next", id="four-labels"
+        ),
+    ],
+)
+def test_secret_rule_reads_a_label_inside_a_quoted_value(text: str, redacted: str) -> None:
+    """A quoted value that ends in a label of its own does not hide that label from the rule.
+
+    Proof: red_proofs.toml#policy-label-in-a-quoted-value-is-read.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param(
+            '{"password": "Enter your token:", "user": "bob", "host": "db1", "port": "5432", "note": "keep this"}',
+            '{"[REDACTED:secret], "user": "bob", "host": "db1", "port": "5432", "note": "keep this"}',
+            id="json",
+        ),
+        pytest.param(
+            '{"password":"Enter your token:","user":"bob","note":"keep this"}',
+            '{"[REDACTED:secret],"user":"bob","note":"keep this"}',
+            id="compact-json",
+        ),
+        pytest.param(
+            "{'password': 'Enter your token:', 'user': 'bob', 'note': 'keep this'}",
+            "{'[REDACTED:secret], 'user': 'bob', 'note': 'keep this'}",
+            id="single-quoted-dict",
+        ),
+        pytest.param(
+            'password: "enter the token:" then "press ok"', '[REDACTED:secret] then "press ok"', id="sentence"
+        ),
+    ],
+)
+def test_secret_rule_keeps_the_fields_after_a_value_that_ends_in_a_separator(text: str, redacted: str) -> None:
+    """The quote that closes a value is not the opening quote of the next one.
+
+    Proof: red_proofs.toml#policy-label-in-a-quoted-value-needs-its-own-quote.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param(
+            f'DB_PASS:"x&clientSecret":"db token": "{_KEY}" next', "[REDACTED:secret] next", id="newer-names-glued"
+        ),
+        pytest.param("password=zebra!mysecret=, user=bob", "[REDACTED:secret], user=bob", id="newer-name-in-the-value"),
+        pytest.param(f'*secret:* private_key*":{_KEY} next', "*[REDACTED:secret] next", id="newer-name-between-marks"),
+    ],
+)
+def test_secret_rule_still_hides_what_its_earlier_names_hid(text: str, redacted: str) -> None:
+    """A name read since version 5 splits no value that the earlier names hid whole.
+
+    Proofs: red_proofs.toml#policy-earlier-names-are-still-read, #policy-earlier-marks-are-still-read.
     """
     assert _redact("secret", text) == redacted
 
@@ -775,6 +854,7 @@ def test_secret_rule_reads_a_name_after_a_leading_underscore() -> None:
         pytest.param("first_pass: rerank", id="pass-as-a-step"),
         pytest.param("~/.pgpass: mode 0600", id="pgpass-file"),
         pytest.param("tokens: 512, max_tokens: 4096", id="token-budget"),
+        pytest.param("token_count: 5", id="token-count"),
         pytest.param("token1: noun, token_2: verb", id="numbered-words"),
         pytest.param("tokenizer: bpe, secretary: Ann", id="longer-words"),
         pytest.param("private_key_path: keys/a.pem", id="key-path"),
@@ -818,7 +898,7 @@ def test_secret_rule_tries_no_name_in_a_text_that_can_hold_none(
             read.append(len(text))
             return self.pattern.sub(replace, text)
 
-    for name in ("_SECRET_ASSIGNMENT", "_MARKED_LABEL"):
+    for name in ("_SECRET_ASSIGNMENT", "_MARKED_LABEL", "_EARLIER_ASSIGNMENT", "_EARLIER_MARKED_LABEL"):
         monkeypatch.setattr(security_policy, name, Counting(getattr(security_policy, name)))
     assert _redact("secret", text) == text
     assert (sum(read) > 0) is scanned
