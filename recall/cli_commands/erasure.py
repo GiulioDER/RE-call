@@ -275,6 +275,7 @@ def _erase(
     # and erased, which is how an erasure whose fact cleanup failed after its chunks went
     # is completed (issue 1616: a withdraw re-run by the name a search hit shows).
     names = [*found.targets, *found.unseen]
+    cleanup_incomplete = False
     if names:
         # Imported here, not at module top: it pulls in pydantic, which every `recall
         # index` and `recall search` otherwise paid for at startup without using it.
@@ -290,6 +291,7 @@ def _erase(
                     embedder=embedder, withdrew=withdrew if lite_meta is not None else None,
                 )
                 message, upkeep = withdrawn.message, lite_meta is not None and withdrawn.chunks_removed
+                cleanup_incomplete = withdrawn.cleanup_incomplete
             else:
                 forgotten = forget_memory(
                     store, names, control_plane=control_plane,
@@ -297,6 +299,7 @@ def _erase(
                     embedder=embedder,
                 )
                 message, upkeep = forgotten.message, lite_meta is not None and forgotten.chunks_removed
+                cleanup_incomplete = forgotten.cleanup_incomplete
         except ErasurePreflightRefused as exc:
             raise SystemExit(f"{command}: {exc}; nothing deleted") from None
         try:
@@ -311,8 +314,13 @@ def _erase(
     if getattr(args, "vacuum", False):
         vacuum = getattr(store, "vacuum", None)
         if callable(vacuum):
-            vacuum()
+            checkpoint_finished = vacuum()
             print("vacuumed the lite store file")
+            if checkpoint_finished is False:
+                print("WARNING: the vacuum checkpoint did not finish, so deleted bytes may remain in the write-ahead log.")
+                cleanup_incomplete = True
+    if cleanup_incomplete:
+        raise SystemExit(1)
 
 
 def _lite_erasure_upkeep(

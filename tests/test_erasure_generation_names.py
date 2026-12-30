@@ -113,6 +113,35 @@ def test_g1_an_erasure_by_that_name_is_not_reported_as_not_erased(
     assert "NOT erased" not in out, out
 
 
+@pytest.mark.parametrize(("command", "verb"), [("forget", "forgot"), ("withdraw", "withdrew")])
+def test_generation_erasure_reports_cleanup_failure(
+    manager: GenerationManager, cli: list[str], monkeypatch: pytest.MonkeyPatch, command: str, verb: str,  # noqa: F811  # takes the manager fixture
+) -> None:
+    """red_proofs.toml#cli-erasure-partial-receipt-exit"""
+    from recall import memory_lifecycle
+
+    for name in ("RECALL_SOURCE_POLICY_FILE", "RECALL_COMPILED_GRAPH_ARTIFACT_ROOT",
+                 "RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT"):
+        monkeypatch.delenv(name, raising=False)
+
+    clean_uri = _promote(manager, "a")
+    clean = run_cli([*cli, command, clean_uri, "--yes"])
+    assert clean.strip() == f"{verb} 1 chunk(s) from 1 source(s).", clean
+
+    uri = _promote(manager, "b")
+
+    def fail_cleanup(*_args: object) -> int:
+        raise OSError("synthetic staged upload cleanup failure")
+
+    monkeypatch.setattr(memory_lifecycle, "delete_staged_sources", fail_cleanup)
+    out = run_cli([*cli, command, uri, "--yes"])
+    assert out.startswith(f"{verb} 1 chunk(s) from 1 source(s)."), out
+    assert "staged upload cleanup failed" in out, out
+    assert _rows(manager.tenant_id, "recall_chunks_v1", "source_uri") == [], out
+    assert _rows(manager.tenant_id, "recall_source_tombstones", "source_uri") == [(clean_uri,), (uri,)], out
+    assert out.endswith("\nEXIT: 1"), out
+
+
 @pytest.mark.parametrize("flags", [[], ["--yes"]], ids=["preview", "yes"])
 def test_g2_a_name_two_memos_share_is_refused(
     manager: GenerationManager, cli: list[str], flags: list[str]  # noqa: F811  # the parameter is the fixture imported above

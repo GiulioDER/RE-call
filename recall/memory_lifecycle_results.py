@@ -12,7 +12,13 @@ REPEAT_NAMES = (
 )
 
 
+def unmatched_sources_summary(sources: list[str]) -> str:
+    """Describe an erasure request that matched no sources."""
+    return f"No matching source(s) found — nothing deleted: {', '.join(sources)}."
+
+
 class ForgetResult(BaseModel):
+    cleanup_incomplete: bool = Field(default=False, exclude=True)
     chunks_removed: int = Field(
         description="Number of chunks permanently deleted, across every matched source."
     )
@@ -57,6 +63,7 @@ class ForgetResult(BaseModel):
 
 
 class WithdrawResult(BaseModel):
+    cleanup_incomplete: bool = Field(default=False, exclude=True)
     chunks_removed: int = Field(
         description="Number of chunks permanently deleted, across every matched source."
     )
