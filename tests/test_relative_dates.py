@@ -199,6 +199,78 @@ def test_a_capital_last_night_opens_its_sentence(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
+        pytest.param("The first working day after tomorrow is free.", id="working"),
+        pytest.param("The shop closed on the business day before yesterday.", id="business"),
+        pytest.param("Any day after tomorrow works for me.", id="any"),
+        pytest.param("Every day after tomorrow is booked.", id="every"),
+        pytest.param("- Paint on some day after tomorrow.", id="in-a-list"),
+        pytest.param("Any\nday after tomorrow works for me.", id="wrapped"),
+        pytest.param("# Log\nAny day after tomorrow works.", id="right-under-a-heading"),
+        pytest.param("# Log\nPaint on any\nday after tomorrow.", id="wrapped-under-a-heading"),
+        pytest.param("(Any) day after tomorrow works.", id="bracketed"),
+        pytest.param("The *business* day before yesterday was calm.", id="emphasis"),
+        pytest.param("We paint 1 day after tomorrow.", id="count"),
+        pytest.param("1 day after tomorrow we paint.", id="count-opens"),
+        pytest.param("We go the *working* day after tomorrow.", id="working-in-italics"),
+        pytest.param("We bathe day after tomorrow.", id="ends-in-the"),
+        pytest.param("Note_the day after tomorrow.", id="the-inside-a-word"),
+        pytest.param("The [...] day after tomorrow is free.", id="word-left-out"),
+        pytest.param("The... day after tomorrow is free.", id="dots-after-the"),
+        pytest.param("The ___ day after tomorrow is free.", id="blank-to-fill"),
+        pytest.param("X day after tomorrow works.", id="letter-opens"),
+        pytest.param("[A] day after tomorrow works.", id="boxed-letter"),
+        pytest.param("1) Any day after tomorrow works.", id="numbered"),
+        pytest.param("10. 5. day after tomorrow we paint.", id="two-numbers"),
+        pytest.param("Plan: day after tomorrow we paint.", id="after-a-colon"),
+    ],
+)
+def test_a_day_with_a_word_before_it_is_left_alone(text: str) -> None:
+    """`red_proofs.toml#relative-dates-qualified-day`, `red_proofs.toml#relative-dates-day-left-out`."""
+    assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "words", "day"),
+    [
+        pytest.param("We met the day before yesterday.", "the day before yesterday", "2023-05-08", id="the-before"),
+        pytest.param("We paint the day after tomorrow.", "the day after tomorrow", "2023-05-12", id="the-after"),
+        pytest.param("_The day after tomorrow we paint._", "day after tomorrow", "2023-05-12", id="the-in-italics"),
+        pytest.param("We rest\nand go _the\n  day after tomorrow, at the pier_.", "day after tomorrow", "2023-05-12", id="the-in-italics-wrapped"),
+        pytest.param("**The** day after tomorrow we paint.", "day after tomorrow", "2023-05-12", id="the-in-bold"),
+        pytest.param("We met __the__ day before yesterday.", "day before yesterday", "2023-05-08", id="the-in-underscores"),
+        pytest.param("We paint (the) day after tomorrow.", "day after tomorrow", "2023-05-12", id="the-in-brackets"),
+        pytest.param("We paint [the] day after tomorrow.", "day after tomorrow", "2023-05-12", id="the-in-square-brackets"),
+        pytest.param("We moved the (day after tomorrow) meeting.", "day after tomorrow", "2023-05-12", id="bracket-after-the"),
+        pytest.param("Day after tomorrow we paint.", "Day after tomorrow", "2023-05-12", id="opens"),
+        pytest.param("We rest. Day before yesterday we ran.", "Day before yesterday", "2023-05-08", id="second"),
+        pytest.param("We met Bo. Day after tomorrow we paint.", "Day after tomorrow", "2023-05-12", id="after-a-name"),
+        pytest.param("(We met Bo.) Day after tomorrow we paint.", "Day after tomorrow", "2023-05-12", id="after-a-bracket"),
+        pytest.param("Bo: Day after tomorrow I fly home.", "Day after tomorrow", "2023-05-12", id="after-a-speaker"),
+        pytest.param("**Bo:** Day before yesterday was calm.", "Day before yesterday", "2023-05-08", id="after-a-bold-speaker"),
+        pytest.param("- Day after tomorrow we paint.", "Day after tomorrow", "2023-05-12", id="item"),
+        pytest.param("- [ ] day after tomorrow we paint", "day after tomorrow", "2023-05-12", id="task"),
+        pytest.param("- [x] day before yesterday we ran", "day before yesterday", "2023-05-08", id="ticked-task"),
+        pytest.param("- [X] day before yesterday we ran", "day before yesterday", "2023-05-08", id="capital-tick"),
+        pytest.param("10. day after tomorrow we paint", "day after tomorrow", "2023-05-12", id="numbered-item"),
+        pytest.param("1) [_] day after tomorrow we paint", "day after tomorrow", "2023-05-12", id="numbered-task"),
+        pytest.param("(1) day after tomorrow we paint", "day after tomorrow", "2023-05-12", id="bracketed-number"),
+        pytest.param("___\nday after tomorrow we paint", "day after tomorrow", "2023-05-12", id="break"),
+        pytest.param("# Plan\nday after tomorrow we paint", "day after tomorrow", "2023-05-12", id="heading"),
+        pytest.param("# Plan\nDay after tomorrow we paint", "Day after tomorrow", "2023-05-12", id="heading-capital"),
+        pytest.param("# Plan\n\nday after tomorrow we paint", "day after tomorrow", "2023-05-12", id="blank-line"),
+        pytest.param("# Plan\n\nDay after tomorrow we paint", "Day after tomorrow", "2023-05-12", id="blank-capital"),
+        pytest.param("Bo\nTo do\nDay after tomorrow we paint", "Day after tomorrow", "2023-05-12", id="title"),
+        pytest.param("- To do\n  Day after tomorrow we paint", "Day after tomorrow", "2023-05-12", id="under-an-item"),
+    ],
+)
+def test_the_day_or_a_day_that_opens_its_sentence_is_dated(text: str, words: str, day: str) -> None:
+    """`red_proofs.toml#relative-dates-day-opens`, `red_proofs.toml#relative-dates-day-capital`."""
+    assert _found(text) == [(words, day, day, False)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         pytest.param("We watched the film Yesterday together.", id="film"),
         pytest.param("I saw Last Night in Soho.", id="two-words"),
         pytest.param("They show Last Week Tonight here.", id="show"),

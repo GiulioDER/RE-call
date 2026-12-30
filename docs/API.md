@@ -878,6 +878,10 @@ leaves a phrase alone when:
   final. This also leaves out ordinary sentences such as "I liked this one last night", and a "last
   night" in small letters right under a plain title or a list item that ends in such a word, such as
   `- # Phase one`;
+- "day after tomorrow" or "day before yesterday" stands without "the" right before it and is not seen to
+  open its sentence, as in "any day after tomorrow". This also leaves out "See you day after tomorrow", and
+  the phrase in small letters in most places where other text stands before it in its paragraph, as in "We
+  rest. day after tomorrow we paint";
 - it is in a title such as "Last Week Tonight", or the passage gives its day another weekday, as in
   "We hike tomorrow. Will it be busy, since it's a Saturday?" when it is not;
 - the memo was cut into pieces for the index, and the piece alone would show a date that the whole
@@ -891,8 +895,13 @@ Known limits, where a wrong date can be shown:
   second to last night" get a date;
 - a word before "last" is not seen when it is in italics, bold or brackets: `the *very* last night` gets a
   date;
-- "Last night" with a capital letter at the start of a line is taken as the start of a sentence, even when
-  the line above ends in "one" and the sentence runs on.
+- "Last night", "Day after tomorrow" or "Day before yesterday" with a capital letter at the start of a line
+  is taken as the start of a sentence, even when the line above ends in "one" or "any" and the sentence
+  runs on;
+- a word that is left out is not seen: "[...] day after tomorrow is free" gets a date. Dots or an ellipsis
+  can also be taken for the end of a sentence, which hides the words before them: "The . . . day after
+  tomorrow is free", "The [ ... ] day after tomorrow is free" and "The… [...] day after tomorrow is free" get
+  a date.
 
 A pasted article, a mail thread, a story or a sample letter also uses these words, and its days are not
 the author's. RE-call cannot tell, and most dates it worked out on such text would be wrong. State

@@ -109,6 +109,10 @@ _OPENS = re.compile(r"(?:^|\s|[\u2013\u2014]|(?:^|\s)\()\Z", re.ASCII)
 _CLOSES = re.compile(r"\Z|\s(?!\s*=)|[\u2013\u2014\u2026]|[.,;:!?)](?![\w=])|['\u2019]s\b", re.ASCII)
 #: A shell option or an assignment, whose value the phrase would be.
 _OPERAND_BEFORE = re.compile(r"(?:=|(?:^|\s)--?[a-z][\w-]*)\s*\Z", _FLAGS)
+#: What stands before a small "day" that is no other day: only marks, with one item number or ticked box,
+#: or a text that ends in "the", alone or in emphasis or brackets, such as "*the* " or "(the) ". Other marks
+#: after "the" can stand for a word that was left out. `_in_a_name` judges a capital "Day".
+_BEFORE_THE_DAY = re.compile(r"[\W_]*(?:(?:\d+[.)]|x\])[\W_]*)?|.*\b_*the[*_)\]]*\s+\(?", re.IGNORECASE | re.DOTALL)
 _SENTENCE_START = re.compile(r"(?:^|[.!?:\n\u2026]|[.!?][)\"'\u201d\u2019])\s*(?:[-*+#(\u2013\u2014]+\s*)?\Z")
 
 #: The weekday the passage gives the day, as in "tomorrow [...] it's a Saturday".
@@ -324,6 +328,7 @@ def _is_plain_phrase(text: str, match: re.Match[str], first: int, last: int) -> 
         and not _UNCLEAR_AFTER.match(tail)
         and not (before and before.search(head))
         and not (match.group().startswith("last") and _UNCLEAR_BEFORE["span"].search(_sentence_head(text, first, start)))
+        and (match.group()[0] != "d" or _BEFORE_THE_DAY.fullmatch(_sentence_head(text, first, start)))
         and not _in_a_name(match.group(), head, tail)
     )
 

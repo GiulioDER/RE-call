@@ -23867,6 +23867,63 @@ tests = [
 recorded = "2026-12-29"
 
 [[proof]]
+id = "relative-dates-day-capital"
+label = "the words before a sentence that opens with Day after tomorrow rule it out"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "match.group()[0] != \"d\""
+replace = "match.group()[0] not in \"dD\""
+tests = [
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[title]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[under-an-item]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[after-a-name]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[after-a-bracket]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[after-a-speaker]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[after-a-bold-speaker]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-day-left-out"
+label = "a day whose first word was left out is dated as the day after tomorrow"
+target = "recall/relative_dates.py"
+symbol = "_BEFORE_THE_DAY"
+find = "the[*_)\\]]*\\s+\\(?\""
+replace = "the[\\W_]+\""
+tests = [
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[word-left-out]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[dots-after-the]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[blank-to-fill]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-day-opens"
+label = "only a day with nothing at all before it opens its sentence"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "_BEFORE_THE_DAY.fullmatch(_sentence_head(text, first, start))"
+replace = "start == first"
+tests = [
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-italics]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-italics-wrapped]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-bold]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-underscores]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-brackets]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[the-in-square-brackets]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[bracket-after-the]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[task]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[ticked-task]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[capital-tick]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[numbered-item]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[numbered-task]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[bracketed-number]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[break]",
+    "tests/test_relative_dates.py::test_the_day_or_a_day_that_opens_its_sentence_is_dated[heading]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "relative-dates-evidence-item"
 label = "an evidence item drops the dates of its bundle"
 target = "recall/application/response_shaping.py"
@@ -24078,6 +24135,40 @@ find = "    if payload[\"dates\"] is None:\n"
 replace = "    if False:\n"
 tests = ["tests/test_relative_dates_served.py::test_the_prompts_hold_the_dates_only_when_the_policy_asks"]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-qualified-day"
+label = "another day after tomorrow is dated as the day after tomorrow"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and (match.group()[0] != \"d\" or _BEFORE_THE_DAY.fullmatch(_sentence_head(text, first, start)))\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[working]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[business]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[any]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[every]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[in-a-list]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[wrapped]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[right-under-a-heading]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[wrapped-under-a-heading]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[bracketed]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[emphasis]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[count]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[count-opens]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[working-in-italics]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[ends-in-the]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[the-inside-a-word]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[word-left-out]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[dots-after-the]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[blank-to-fill]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[letter-opens]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[boxed-letter]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[numbered]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[two-numbers]",
+    "tests/test_relative_dates.py::test_a_day_with_a_word_before_it_is_left_alone[after-a-colon]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "relative-dates-query-aware"
