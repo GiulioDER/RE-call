@@ -143,7 +143,7 @@ def test_w2_a_rerun_by_relative_name_erases_a_receipt_naming_the_source(
 def test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source(
     tmp_path: Path, lite: tuple[list[str], Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """red_proofs.toml#erasure-records-only-cited-aliases, red_proofs.toml#rerun-skips-recorded-sources
+    """Control: both the names and the aliases the first attempt recorded lead the typed name to its source.
 
     The card names the memo by its stored source, `/…/rate.md`, and the re-run is typed `rate.md`,
     which resolves to nothing once the chunks are gone.

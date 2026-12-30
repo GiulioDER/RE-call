@@ -8,7 +8,7 @@ stores' erasure is covered by the DB and lite tests this file sits beside (`test
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -92,7 +92,7 @@ class _Rows:
         return {source: {source} for source in sources}
 
     def _erasure_subject_rows(self, sources: list[str]) -> list[tuple[str, str, str]]:
-        return [(source, source, "digest") for source in sources]
+        return [(source, source, "digest") for source in sources if source in self.rows]
 
 
 class _Rescue:
@@ -113,16 +113,22 @@ class _Rescue:
 
 
 class PlainStore(_Rows):
-    pass
+    def sources_once_named(self, names: Sequence[str]) -> dict[str, set[str]]:
+        return {}
+
+    sources_forgotten_as = sources_once_named
 
 
-class RescueFake(_Rescue, _Rows):
+class RescueFake(_Rescue, PlainStore):
     pass
 
 
 class LiteFake(_Rescue, _Rows, LiteStore):
     def __init__(self) -> None:
         pass
+
+    def _sources_recorded_as(self, names: Sequence[str], event_types: Sequence[str]) -> dict[str, set[str]]:
+        return {}
 
 
 class GenerationFake(_Rescue, _Rows, GenerationStore):
@@ -152,6 +158,8 @@ class GenerationFake(_Rescue, _Rows, GenerationStore):
 class FakeErasure:
     def __init__(self, log: list[tuple[Any, ...]], retract: int | Exception, redact: int | Exception) -> None:
         self.log, self.outcomes = log, {"retract": retract, "redact": redact}
+        self.shared_names: dict[str, set[str]] = {}
+        self.untraced: set[str] = set()
 
     def _run(self, step: str) -> int:
         self.log.append((step,))
@@ -210,7 +218,7 @@ def steps(monkeypatch: pytest.MonkeyPatch, log: list[tuple[Any, ...]]) -> Steps:
 
     def plan(
         store: Any, shadow: Any, requested: list[str], to_delete: list[str], withdraw: bool = False,
-        ledger: Any = None,
+        ledger: Any = None, may_use: Any = None,
     ) -> Any:
         log.append(("plan", tuple(requested), tuple(to_delete), withdraw))
         if isinstance(steps.plan, Exception):
@@ -358,7 +366,7 @@ def test_a_resolved_source_the_policy_denies_is_refused_before_any_step(steps: S
         lambda: _forget_memory_unlocked(store, ["a.md"], security_policy=Policy(), security_context=Context())  # type: ignore[arg-type]  # arg-type: fakes of the store, policy and context
     )
 
-    assert isinstance(error, ErasureNotAuthorized) and "'/secret/a.md' is not authorized" in str(error)
+    assert isinstance(error, ErasureNotAuthorized) and "'a.md' is not authorized" in str(error)
     assert log == []
     assert set(store.rows) == {"/secret/a.md"}
 
@@ -378,6 +386,8 @@ def test_a_failed_fact_plan_deletes_nothing(steps: Steps, log: list[tuple[Any, .
 def test_every_failure_after_the_delete_is_reported_and_the_later_steps_still_run(
     steps: Steps, log: list[tuple[Any, ...]]
 ) -> None:
+    """red_proofs.toml#forget-retry-advice-omits-the-file-name,
+    red_proofs.toml#memo-request-retry-advice-omits-the-path"""
     store = PlainStore()
     store.setup(log, ROWS)
     steps.plan = lambda: FakeErasure(log, RuntimeError("retract"), 7)
@@ -411,9 +421,11 @@ def test_every_failure_after_the_delete_is_reported_and_the_later_steps_still_ru
             " WARNING: the chunk deletion succeeded but scrubbing the migration outbox failed; "
             "re-run this forget before the next replay or the text may be restored."
             " WARNING: retracting the facts these sources supported failed; re-run this forget "
-            "with the same source names, or recall_current_facts keeps listing them."
+            "with the same source names, with the memo's full source path if a name is refused because another memo had it, or with its file name if the path is refused and no other memo has or had that name, "
+            "or recall_current_facts keeps listing them."
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
-            "fact ledger; re-run this forget with the same source names to erase them."
+            "fact ledger; re-run this forget with the same source names, with the memo's full source path if a name is refused because another memo had it, or with its file name if the path is refused and no other memo has or had that name, "
+            "to erase them."
             " WARNING: the chunk deletion succeeded but staged upload cleanup failed; "
             "remove the surviving staged files before the next index or the text may be restored."
             " WARNING: the chunk deletion succeeded but erasing their vectors from the embedding "
@@ -427,7 +439,8 @@ def test_every_failure_after_the_delete_is_reported_and_the_later_steps_still_ru
             "(configured or recorded by a build) were not erased, so records quoting the deleted "
             "text may remain there: 1 root(s) the server log names."
             " WARNING: the chunk deletion succeeded but erasing the memo request journal failed, "
-            "so it still holds hashes of the memo; re-run this forget with the same source names."
+            "so it still holds hashes of the memo; repeat this forget or withdrawal with the memo's full source "
+            "path, which a source policy, if there is one, must allow; its file name may not complete this step."
         ),
     )
 
@@ -479,6 +492,7 @@ def test_unreached_graph_roots_are_reported_after_a_graph_erasure_that_ran(
 def test_a_withdrawal_passes_withdraw_to_every_step_and_says_withdrew(
     steps: Steps, log: list[tuple[Any, ...]]
 ) -> None:
+    """red_proofs.toml#withdraw-retry-advice-omits-the-path"""
     store = PlainStore()
     store.setup(log, ROWS)
     steps.plan = lambda: FakeErasure(log, 1, RuntimeError("redact"))
@@ -502,7 +516,8 @@ def test_a_withdrawal_passes_withdraw_to_every_step_and_says_withdrew(
             "Withdrew 2 chunk(s) from 1 source(s)."
             " Withdrew 1 fact(s) that no other memo currently supports."
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
-            "fact ledger; re-run this withdraw with the same source names to erase them."
+            "fact ledger; re-run this withdraw with the same source names, with the memo's full source path if a name is refused because another memo had it, or with its file name if the path is refused and no other memo has or had that name, "
+            "to erase them."
         ),
     )
 
@@ -510,6 +525,7 @@ def test_a_withdrawal_passes_withdraw_to_every_step_and_says_withdrew(
 def test_a_withdrawal_reaches_a_memo_gone_earlier_by_its_recorded_name(
     steps: Steps, log: list[tuple[Any, ...]]
 ) -> None:
+    """red_proofs.toml#withdraw-retry-advice-omits-the-path"""
     store = PlainStore()
     store.setup(log, {"b.md": ROWS["b.md"]}, recorded={"old.md": "/root/old.md"})
     steps.plan = lambda: FakeErasure(log, RuntimeError("withdraw"), 0)
@@ -532,9 +548,11 @@ def test_a_withdrawal_reaches_a_memo_gone_earlier_by_its_recorded_name(
         message=(
             "Withdrew 0 chunk(s) from 1 source(s)."
             " WARNING: withdrawing the facts these sources supported failed; re-run this "
-            "withdraw with the same source names, or recall_current_facts keeps their state."
+            "withdraw with the same source names, with the memo's full source path if a name is refused because another memo had it, or with its file name if the path is refused and no other memo has or had that name, "
+            "or recall_current_facts keeps their state."
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
-            "fact ledger; re-run this withdraw with the same source names to erase them."
+            "fact ledger; re-run this withdraw with the same source names, with the memo's full source path if a name is refused because another memo had it, or with its file name if the path is refused and no other memo has or had that name, "
+            "to erase them."
         ),
     )
 

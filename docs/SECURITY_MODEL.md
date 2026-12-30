@@ -28,10 +28,85 @@ generation and Lite backends. Its aggregate inventory cannot apply source author
 counting labels, so it must not disclose an unrestricted listing. An invalid or unreadable policy
 also refuses before inventory metadata is read.
 
-A forget or withdraw is decided on the names it was given AND on every name the rows it would
-remove are authorized by: a row's root-relative `file`, or its `source` without one, and for a
-withdrawal the same two names in the record of a memo forgotten earlier. One denied name refuses
-the whole call before anything is deleted.
+### Erasing under a source policy
+
+- **By full source path:** a rule that denies the path refuses the request. Otherwise every file name that decides
+  the memo must be allowed.
+- **By file name:** the name given and every name that decides the memo must be allowed. A rule that denies only the
+  path does not stop it.
+- **All or nothing:** one denied name refuses the whole call before anything is deleted, in the preview without
+  `--yes` too.
+- **What to write in the policy:** write rules on root-relative file names, and deny a memo's names as well as its
+  path. Allow the `erasure` purpose only to callers who may erase every memo when you use a generation store, or when
+  RE-call 0.19.2 or older has renamed or erased memos in this one.
+
+Which memo a file name stands for does not depend on the policy:
+[PROVENANCE_CONTROLLER.md](PROVENANCE_CONTROLLER.md#which-memo-a-file-name-stands-for) has the table.
+
+**The names that decide a memo**
+
+| The memo | Names that must be allowed |
+|---|---|
+| is indexed | the file name on each of its rows, or its source where a row has none |
+| is indexed, and named by a path no rule matches | also the names recorded for it, as if it were gone |
+| is gone, and an erasure recorded its names last | the names of that erasure, whoever ran it |
+| is gone, otherwise | every file name in every record that a removal or a rename left of it |
+| is gone, is withdrawn, or is named by a path no rule matches | also the name in its supersession record, which can deny but never allow |
+
+**What each request needs**
+
+| The request gives | It is accepted when |
+|---|---|
+| a path a rule allows | every name that decides the memo is allowed; an indexed memo may first need an index under the current policy |
+| a path no rule matches | the same, and an index under a policy vouches for those names (below) |
+| the path of a gone memo on a generation store | a rule allows the path, or the names a legacy table recorded for it pass as in the row above; and no name in its supersession record is denied |
+| the present file name of an indexed memo | every name that decides it is allowed; it may first need an index under the current policy |
+| a file name of a memo that is gone | the name stands for that memo alone, and every name that decides it is allowed |
+| a file name, to reach what an earlier erasure left, or a path, to take back facts already forgotten | at least one memo is recorded under the file name, and the caller may erase every one of them (below) |
+
+*A path no rule matches.* If the memo has rows, an index under the current policy must have written one. If it has none, at
+least one record must exist. Each record
+that counts, for an indexed memo too, must hold names and date from when an index under a policy had written a row; a
+record written by 0.19.2 does not say so. A memo that fails this is refused as if it had never been held.
+
+*What an earlier erasure left* is the facts of a memo already forgotten, which a withdrawal can take back, and the
+facts of an erasure that did not finish, when another memo had the name too. The caller may erase each memo recorded
+under the name if its path is accepted. A forgotten memo with no row also passes when no rule denies its path and the
+policy allows every name its erasures were recorded under and every name that decides it. At least one name of each
+kind must be recorded; on a generation store, which records no file names, the first kind is enough.
+
+So a withdrawal by an allowed file name or path can take back none of a forgotten memo's facts:
+
+| Because | What helps |
+|---|---|
+| the fact cites another file name the memo had | withdraw by that name |
+| the policy denies the caller a memo recorded under the name | an operator (below) |
+| no record holds the name | an operator (below) |
+| a memo recorded under the name was never erased, or is indexed again, and its path is not accepted | a rule that allows its path, then an index under the new policy if it is indexed |
+| the erasure kept no file name, as one by 0.19.2 or older | a rule that allows its path |
+| the memo was erased by its full path while indexed, or under no name, and was indexed only under no policy or is on a generation store | a rule that allows its path |
+
+An operator without the policy can withdraw by the memo's full path or, if that takes nothing back, by the file name
+the fact cites. Either can also take back the facts of other forgotten memos that cite that name; the name also
+withdraws a stored memo that has it.
+
+**What a refusal shows.** It shows a denied name only if the caller typed it, or typed the memo's path or another of
+its present names. The refusal of a shared name lists the full paths only to a caller who may erase each by its path.
+Any other refusal gives only what the caller typed. Two things still show: that an allowed name cannot be used alone,
+and that a memo is or was stored at a path a rule allows.
+
+**Known limits**, on a lite store and the legacy table:
+
+- For memos that RE-call 0.19.2 or older renamed, or whose erasure it left unfinished, this check is not complete: a
+  caller the policy denies can in some states withdraw or erase their facts. Limit the `erasure` purpose as the
+  summary above says.
+- A caller who repeats their own erasure that 0.19.2 or older left unfinished can be told that nothing was found. An
+  operator finishes it without the policy, by the memo's full path.
+- A memo that lost chunks, its name or its rows while it was indexed under no policy is refused by a path no rule
+  matches, even once indexed again under one; an erasure of the memo while it is indexed under a policy lifts
+  this until it next loses chunks, its name or its rows. Use
+  its file name if no other memo has or had it, after an index under the policy if it is indexed. Otherwise add a rule
+  that allows its path.
 
 ## The corpus is the asset
 
@@ -279,6 +354,22 @@ receives the CLI guidance. The rules:
   and the same text uploaded again is held again.
 - An approval applies to the text the person was shown. Text that changed since is refused, and
   its declaration is still held.
+- Under a source policy, the command and the tool list and approve only a declaration whose note the
+  caller may read, indexed under the current policy, and whose targets are indexed and readable to
+  the caller too. A removed target still counts as indexed if its own `supersedes:` was in effect
+  when it was removed; the caller must still be allowed to read it. The command takes the caller from `RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, and
+  `RECALL_EGRESS_ALLOWED=1` for a rule that sets `allow_egress`. Set the last for this command only:
+  it also lets other commands send text the policy covers to hosted models. A declaration left out
+  is not mentioned.
+- Under a source policy, a reference that does not give the target's own folder (it names none, or
+  another one) is offered only to a caller the policy lets read every source its rules name. For
+  anyone else, write the reference with the target's folder and index the note again through
+  `recall_index` or `recall_ingest`, so that it is held for review. Outside `uploads/<tenant>/`,
+  `recall index` or a folder refresh can put a reference written another way into effect with no
+  approval, as [the rules above](#supersession-is-an-assertion-by-whoever-writes-the-corpus) say. A
+  target at the root of the index has no folder to give: a declaration that would replace it is
+  offered only to a caller the policy lets read every source its rules name, unless the target is
+  first moved into a folder and indexed there.
 - `recall_remember` is not held. It already refuses to supersede a memo the assistant did not
   write ([MEMO_CORRECTIONS.md](MEMO_CORRECTIONS.md)).
 
@@ -301,23 +392,22 @@ limits of the same kind:
   folder view) show the written declaration while it waits.
 - When a tenant's uploads move from the legacy table to their first generation, their declarations
   are held again, those in effect included.
-- An enterprise cutover ([ENTERPRISE_RETRIEVAL.md](ENTERPRISE_RETRIEVAL.md)) does not compare holds
-  or approvals. If `recall index` filled the shadow table on its own, a folder note's declaration
-  that is held in the active table is in effect in the shadow, and the cutover serves it with no
-  approval. The other way round, an approval changes only the table it was given on, so a
-  declaration approved in the active table can be on hold again after the cutover. An upload indexed
-  into the shadow on its own is also on hold again. An index run that writes both tables while the
-  shadow is attached gives both the active table's holds and approvals, for the sources it writes; it can skip
-  a source that is already up to date in both, which leaves any difference in place.
-  `recall-enterprise replay` instead writes back those saved with the pending event, so an approval
-  given while an event is pending can be undone. Each table also keeps its own record of what
-  forgotten and pruned notes retired. When a note is forgotten or pruned from the shadow, a
-  declaration of it that is in effect there stays in effect, even if the active table only held it,
-  with no note left there to review. What a note retired before it was forgotten or pruned can be
-  missing from a shadow filled later, so the memory it retired can be served as current again after
-  the cutover. No command compares the two tables' holds and approvals, and no review of the notes
-  finds every difference, so do not rely on holds or approvals across a cutover or a rollback,
-  however the shadow was filled.
+- An enterprise cutover or rollback ([ENTERPRISE_RETRIEVAL.md](ENTERPRISE_RETRIEVAL.md)) gives the
+  promoted table the holds, the approvals and the records of removed notes the outgoing table had
+  (`recall/supersession_carry.py`). It matches notes by absolute path, so a note indexed from another
+  folder is a new note there. A declaration only the promoted table has keeps that table's standing:
+  one that `recall index` wrote is in effect with no approval. A hold only the promoted table kept, for
+  a note it no longer has, is dropped when all the outgoing table has of that note is a removal record,
+  so that hold does not apply if the note returns. An approval
+  given while the route is changing can land on the outgoing table only; list the declarations again
+  after the change. A route change carries no deletion: a note forgotten or withdrawn after a cutover
+  from the promoted table alone is still in the table it replaced, and a rollback serves it again; a
+  withdrawn note then retires again whatever it superseded in that table. When
+  the promoted table's version of a note does not declare an approved reference, the approval waits
+  for the note to be indexed again with it. It is lost, and must be given again, if the note is
+  removed first, or if the route first moves away and comes back from a table without that approval.
+  `recall-enterprise replay` writes back the holds and approvals saved with the pending event, so an
+  approval given while an event is pending can be undone.
 - The hold is about `supersedes:` only. An upload that reuses a target's file name can still make a
   bare reference ambiguous, as described above. A note's `recall_graph` statements reach the fact ledger by
   that ledger's own rules, and an upload can still win or lose a search on its text.

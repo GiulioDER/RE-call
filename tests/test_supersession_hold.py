@@ -669,9 +669,25 @@ def test_only_the_persons_yes_approves(lite_env: dict[str, str]) -> None:  # noq
     ):
         out, asked = _approve_through_dialog(lite_env, "mem/new.md", reply)
         assert out["decision"] == "not_approved" and waiting() == 1, "approved without the person's yes"
-        assert "claims to replace: old" in asked[0] and "The billing port is 5402." in asked[0]
+        assert "claims to replace:\n> old\n" in asked[0] and "\n> The billing port is 5402." in asked[0]
     out, _ = _approve_through_dialog(lite_env, "mem/new.md", yes)
     assert out["decision"] == "approved" and waiting() == 0
+
+
+def test_the_dialog_marks_every_line_of_the_memory() -> None:
+    """red_proofs.toml#supersession-approval-dialog-line-marks"""
+    from recall_mcp.server_memory_admin import _approval_question
+
+    text = "alpha one\n\nalpha two\r\nalpha three\u2028alpha four\x1b[2K\n"
+    store: Any = SimpleNamespace(texts_for_sources=lambda _sources: [(text, {"content_hash": "r1"})])
+    claim = HeldSupersession("/mem/new.md", "alpha\nnew.md", ("alpha\nold", "alpha older"), "r1")
+
+    question = _approval_question(store, claim, None, None)
+
+    ours = [line for line in question.splitlines() if not line.startswith("> ")]
+    assert not [line for line in ours if "alpha" in line], question
+    assert question.index("If you approve") < question.index("> ")
+    assert question.endswith("> alpha one\n> alpha two\n> alpha three\n> alpha four"), question
 
 
 def test_a_caller_who_may_not_read_the_claimant_does_not_learn_its_name() -> None:

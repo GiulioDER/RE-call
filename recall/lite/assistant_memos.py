@@ -38,7 +38,7 @@ from recall.lite.memo_requests import (
 
 from recall.confinement import within
 from recall.frontmatter import validity_bounds
-from recall.rule_scope import normalize_rule_scope
+from recall.rule_scope import normalize_rule_scope, rule_scope_form_problem
 from recall.lite.memo_requests import (
     MEMO_ID, load_ledger, sweep_staged, write_memo,
 )
@@ -107,6 +107,10 @@ def _encode_memo_graph(graph: dict[str, Any], *, legacy_replay: bool) -> str | N
         return None
 
 
+def _scope_refusal(problem: str | None) -> str | None:
+    return None if problem is None else f"scope is not a valid scope: {problem}"
+
+
 class MemoFolder:
     """One folder of one-fact memos and the ledger of who wrote each."""
 
@@ -144,8 +148,8 @@ class MemoFolder:
         """Write a memo without indexing it. Return the memo id, requested receipt, or refusal.
 
         Validate the text, dates, fact, claim, scope and supersession target before the write.
-        A retry can recover a receipt for verified bytes already on disk even when the date or
-        claim would block new publication. Hold the store's write lane across the write and refresh.
+        A retry can recover a receipt for verified bytes already on disk even when the date, claim or
+        form of the scope would block new publication. Hold the store's write lane across the write and refresh.
         """
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         if not text.strip():
@@ -184,8 +188,9 @@ class MemoFolder:
                 return {"refused": f"claim is not a valid claim: {exc}"}
             graph = {**(graph or {}), "claim": claim}
         scope, scope_error = normalize_rule_scope(scope or "")
-        if scope_error is not None:
-            return {"refused": f"scope is not a valid scope: {scope_error}"}
+        form_error = _scope_refusal(rule_scope_form_problem(scope))
+        if scope_error is not None or (form_error is not None and request_id is None):
+            return {"refused": _scope_refusal(scope_error) or form_error}
         target = None
         if supersedes is not None:
             located = self.assistant_target(supersedes)
@@ -218,7 +223,7 @@ class MemoFolder:
             has_successor=has_successor, target=target,
             successor_folders=tuple(ledger.parent for ledger in _journal_ledgers(self.index_root))
             if target is not None else (),
-            settled_by=settled_by, settle_note=settle_note, validity_error=validity_error or claim_error,
+            settled_by=settled_by, settle_note=settle_note, validity_error=validity_error or claim_error or form_error,
         )
 
     def target_of(self, ref: str) -> tuple[Path, str] | None:

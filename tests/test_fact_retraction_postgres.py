@@ -294,10 +294,10 @@ def test_owner_sources_forgotten_as_reads_this_tenants_alias_records(
     assert found == {"x.md": {"/A/x.md"}}, f"another tenant's forget stood for this tenant's name: {found}"
 
 
-def test_sources_pruned_as_reads_this_tenants_prune_records(
+def test_sources_once_named_reads_this_tenants_records(
     make_store: Callable[[int], PgVectorStore],
 ) -> None:
-    """red_proofs.toml#pruned-names-read-per-tenant, red_proofs.toml#pruned-names-are-not-forgotten-names"""
+    """red_proofs.toml#pruned-names-read-per-tenant"""
     mine = _pg(make_store, f"pruned-{uuid4().hex[:8]}")
     other = PgVectorStore(TEST_DSN, dim=DIM, table=mine.table, tenant=f"pruned-{uuid4().hex[:8]}")
     mine.append_audit_event("prune_source_chunks", {"chunk_ids": ["c1"], "aliases": ["x.md"]}, source_uri="/A/x.md")
@@ -305,7 +305,7 @@ def test_sources_pruned_as_reads_this_tenants_prune_records(
     mine.append_audit_event("forget_source_aliases", {"aliases": ["x.md"]}, source_uri="/D/x.md")
     other.append_audit_event("prune_source_chunks", {"chunk_ids": ["c3"], "aliases": ["x.md"]}, source_uri="/C/x.md")
 
-    assert mine.sources_pruned_as(["x.md", "y.md"]) == {"x.md": {"/A/x.md"}}
+    assert mine.sources_once_named(["x.md", "y.md"]) == {"x.md": {"/A/x.md"}}
     assert mine.sources_forgotten_as(["x.md"]) == {"x.md": {"/D/x.md"}}
 
 

@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -47,7 +49,9 @@ from recall.index_lock import (
     single_writer,
 )
 from recall.store import PgVectorStore
+from recall.supersession_carry import carry_supersession_state
 from recall.supersession_hold import HeldSupersession
+from recall.types import Chunk
 
 from tests.conftest import TEST_DSN, requires_db
 
@@ -110,6 +114,77 @@ def test_legacy_approval_cannot_persist_while_indexing_holds_the_lock(store, mon
 
 
 @requires_db
+def test_an_approval_holds_the_lock_under_its_own_name(store, monkeypatch):
+    """An operator it blocks reads this name, and the index escape is not for an approval.
+
+    red_proofs.toml#supersession-approval-names-itself-an-index-run
+    """
+    monkeypatch.delenv(ENV_ALLOW_CONCURRENT, raising=False)
+    claim = HeldSupersession("file:///notes/new.md", "new.md", ("old",), "0" * 64)
+    holders: list[str] = []
+    monkeypatch.setattr(
+        store_sources, "pg_approve",
+        lambda conn, *_args, **_kwargs: holders.append(_holder(conn, lock_name(store._table, store._tenant))),
+    )
+
+    store.approve_supersession(claim, approved_by="reviewer")
+
+    assert [f" recall approval {store._table}/" in holder for holder in holders] == [True], holders
+
+
+@requires_db
+def test_an_approval_and_a_route_change_without_the_writer_lock_do_not_deadlock(store, monkeypatch):
+    """Both lock a note's chunks, here stored out of id order.
+
+    red_proofs.toml#supersession-approval-locks-chunks-in-storage-order
+    """
+    monkeypatch.setenv(ENV_ALLOW_CONCURRENT, "1")
+    source = "file:///notes/new.md"
+    held = {"file": "new.md", "supersedes_held": "old", "content_hash": "r1"}
+    chunks = [Chunk(id=f"new#{key}", source=source, text=key, metadata=dict(held)) for key in "zma"]
+    store.upsert(chunks, HashingEmbedder(dim=DIM).embed([chunk.text for chunk in chunks]))
+    claim, = store.held_supersessions()
+
+    def carry(incoming: str) -> None:
+        with psycopg.connect(TEST_DSN) as conn:
+            carry_supersession_state(conn, store._tenant, store._table, incoming)
+
+    with PgVectorStore(TEST_DSN, dim=DIM, table=store._table + "_in") as incoming:
+        incoming.ensure_schema()
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                with psycopg.connect(TEST_DSN) as blocker:
+                    assert blocker.execute(
+                        f"SELECT id FROM {store._table} WHERE id = 'new#m' FOR UPDATE"
+                    ).fetchall()
+                    running = [
+                        pool.submit(store.approve_supersession, claim, approved_by="reviewer"),
+                        pool.submit(carry, incoming._table),
+                    ]
+                    _wait_for_lock_waiters(store._table, len(running))
+                assert [command.exception(timeout=30) for command in running] == [None, None]
+        finally:
+            incoming.drop_table()
+    assert store.held_supersessions() == []
+
+
+def _wait_for_lock_waiters(table: str, count: int) -> None:
+    """Return once `count` statements on `table` wait for a lock."""
+    deadline = time.monotonic() + 30
+    with psycopg.connect(TEST_DSN, autocommit=True) as observer:
+        while time.monotonic() < deadline:
+            waiting = observer.execute(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND wait_event_type = 'Lock' AND position(%s IN query) > 0",
+                (table,),
+            ).fetchone()
+            if waiting == (count,):
+                return
+            time.sleep(0.02)
+    pytest.fail(f"{count} statements never waited for a lock on {table}")
+
+
+@requires_db
 def test_the_refusal_names_who_holds_the_lock(store):
     """Whose run is it? An error that cannot answer that sends the reader to `docker ps`.
 
@@ -125,6 +200,22 @@ def test_the_refusal_names_who_holds_the_lock(store):
     assert store._table in message and store._tenant in message
     # The way out is in the message, not only in the docs.
     assert ENV_ALLOW_CONCURRENT in message
+
+
+@requires_db
+def test_the_escape_is_offered_against_another_index_run_only(store):
+    """Skipping the lock of a route change or an approval can undo it.
+
+    red_proofs.toml#index-lock-offers-the-escape-against-any-holder
+    """
+    with single_writer(store):
+        with pytest.raises(ConcurrentIndex) as excinfo:
+            with single_writer(store, wait_seconds=0.0):
+                pass
+    advice = [line for line in str(excinfo.value).splitlines() if ENV_ALLOW_CONCURRENT in line]
+    assert len(advice) == 1
+    assert "only if the holder is another index run" in advice[0]
+    assert "cannot touch the same files" in advice[0]
 
 
 def _non_ascii_host(monkeypatch):

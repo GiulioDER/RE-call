@@ -9,13 +9,15 @@ import threading
 from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
-from recall.chunk_records import FORGET_SOURCE_ALIASES, PRUNE_SOURCE_CHUNKS, sources_by_name
+from recall.chunk_records import FORGET_SOURCE_ALIASES, NAME_RECORDS, names_by_source, sources_by_name
 from recall.frontmatter import SUPERSEDES_HELD_KEY
 from recall.lite.store_query import _json_text
 from recall.scope_predicates import FACET_METADATA_KEY, group_expression
 from recall.supersession import SupersessionRecord
 from recall.supersession_hold import HeldSupersession, SupersessionStanding, held_claims, standing_of
-from recall.supersession_records import erasure_subjects, records_matching, sources_matching, sqlite_records
+from recall.supersession_records import (
+    erasure_subjects, names_to_record, records_matching, sources_matching, sqlite_records,
+)
 
 
 #: Audit events that keep a memo a person forgot out of every walk of its folder until its file is
@@ -255,6 +257,10 @@ class LiteSourceCatalogMixin:
                 records = sqlite_records(self._conn, self._table, sources)
         return erasure_subjects(rows, records)
 
+    def names_to_record(self, sources: list[str]) -> dict[str, set[str]]:
+        """`PgVectorStore.names_to_record`: what a removal or rename record of `sources` keeps."""
+        return names_to_record(self._erasure_subject_rows(sources)) if sources else {}
+
     def _erasure_subject_rows(self, sources: list[str]) -> list[tuple[str, str | None, str | None]]:
         wanted = json.dumps(sources)
         rows = [
@@ -294,21 +300,38 @@ class LiteSourceCatalogMixin:
     def sources_forgotten_as(self, names: Sequence[str]) -> dict[str, set[str]]:
         """`{name: {source, ...}}`: the sources a forget recorded under each of these card names
         (`forget_source_aliases`), so a name still stands for a memo forgotten under it."""
-        return self._sources_recorded_as(FORGET_SOURCE_ALIASES, names)
+        return self._sources_recorded_as(names, (FORGET_SOURCE_ALIASES,))
 
-    def sources_pruned_as(self, names: Sequence[str]) -> dict[str, set[str]]:
-        """`{name: {source, ...}}`: the sources the indexer recorded under each of these card names
-        when it pruned them or when they lost chunks on a re-index (`prune_source_chunks`). A source
-        listed here may still be served."""
-        return self._sources_recorded_as(PRUNE_SOURCE_CHUNKS, names)
+    def sources_once_named(self, names: Sequence[str]) -> dict[str, set[str]]:
+        """`{name: {source, ...}}`: the sources recorded as having had each of these file names, when
+        the indexer (`prune_source_chunks`) or a forget (`forget_source_chunks`) removed chunks, or an
+        index gave the memo another name (`rename_source`). A record written before the names were
+        kept answers nothing."""
+        return self._sources_recorded_as(names, NAME_RECORDS)
 
-    def _sources_recorded_as(self, event_type: str, names: Sequence[str]) -> dict[str, set[str]]:
+    def names_once_recorded(self, sources: Sequence[str]) -> dict[str, set[str]]:
+        """`{source: {name, ...}}`: the names that decide each of these exact sources once it has no
+        row, from the records `sources_once_named` reads (`names_by_source` states the rule)."""
+        if not sources:
+            return {}
+        rows = self._metadata_values(
+            "SELECT source_uri, event_type, payload FROM audit_events "
+            "WHERE event_type IN (SELECT value FROM json_each(?)) "
+            "AND source_uri IN (SELECT value FROM json_each(?)) ORDER BY rowid",
+            (json.dumps(list(NAME_RECORDS)), json.dumps(list(sources))),
+        )
+        kept = ((source, kind, json.loads(payload)) for source, kind, payload in rows)
+        return names_by_source((source, kind, had.get("names"), had.get("aliases")) for source, kind, had in kept)
+
+    def _sources_recorded_as(self, names: Sequence[str], event_types: Sequence[str]) -> dict[str, set[str]]:
         if not names:
             return {}
         rows = self._metadata_values(
-            "SELECT alias.value, audit_events.source_uri "
-            "FROM audit_events, json_each(audit_events.payload, '$.aliases') AS alias "
-            "WHERE audit_events.event_type = ? "
-            "AND alias.value IN (SELECT value FROM json_each(?))", (event_type, json.dumps(list(names))),
+            "SELECT recorded.value, audit_events.source_uri "
+            "FROM audit_events, json_each(COALESCE(json_extract(audit_events.payload, '$.names'), "
+            "json_extract(audit_events.payload, '$.aliases'))) AS recorded "
+            "WHERE audit_events.event_type IN (SELECT value FROM json_each(?)) "
+            "AND recorded.value IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(event_types)), json.dumps(list(names))),
         )
         return sources_by_name(rows)

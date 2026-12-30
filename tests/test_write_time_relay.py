@@ -72,7 +72,7 @@ def test_start_timeout_leaves_abort_marker_for_a_detached_child(monkeypatch, tmp
 def test_start_timeout_does_not_remove_replacement_state(monkeypatch, tmp_path):
     path = tmp_path / "relay.json"
     replacement = {"token": "replacement", "fingerprint": "new", "port": 1234}
-    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0)
     monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: object())
 
     class TakeoverLock:
@@ -259,7 +259,9 @@ def test_ensure_serializes_concurrent_first_start(monkeypatch, tmp_path):
     def spawn(path_value, token, fingerprint, *_args):
         nonlocal starts
         starts += 1
-        relay._atomic_write(path_value, {**state, "token": token, "fingerprint": fingerprint})
+        # The helper publishes its endpoint under the state lock (`_publish_startup_state`).
+        with relay._state_lock(path_value):
+            relay._atomic_write(path_value, {**state, "token": token, "fingerprint": fingerprint})
         time.sleep(0.05)
         return _state_with_token(path_value, token, fingerprint)
 
@@ -275,6 +277,356 @@ def test_ensure_serializes_concurrent_first_start(monkeypatch, tmp_path):
         ))
     assert starts == 1
     assert results[0][1]["fingerprint"] == results[1][1]["fingerprint"]
+
+
+_RELAY_CONFIG = {"dsn": "dsn"}
+_RELAY_OPTIONS = {"k": 5, "connect_timeout": 2}
+
+
+def _published_state(token):
+    return {
+        "host": "127.0.0.1",
+        "port": 1234,
+        "pid": os.getpid(),
+        "token": token,
+        "fingerprint": relay._fingerprint(_RELAY_CONFIG, _RELAY_OPTIONS),
+    }
+
+
+def _record_lock_at_each_read(monkeypatch, path):
+    """Whether the state lock was held at each read of `path`."""
+    held = []
+    read_text = Path.read_text
+
+    def recording(self, *args, **kwargs):
+        if self == path:
+            held.append(relay._lock_path(path).exists())
+        return read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", recording)
+    return held
+
+
+def test_an_unreadable_state_never_starts_a_second_helper(monkeypatch, tmp_path):
+    """Windows refuses a read while another program holds the file: that is not an absent helper.
+
+    Red proof: red_proofs.toml#relay-unreadable-state-read-as-absent
+    """
+    path = tmp_path / "relay.json"
+    monkeypatch.setattr(relay, "state_path", lambda _session_id: path)
+    relay._atomic_write(path, _published_state("live"))
+    starts = []
+    monkeypatch.setattr(relay, "_spawn", lambda *args: starts.append(args) or _published_state("second"))
+
+    def refused(self, *_args, **_kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    unavailable = False
+    with monkeypatch.context() as unreadable:
+        unreadable.setattr(Path, "read_text", refused)
+        try:
+            relay._ensure("session-1", _RELAY_CONFIG, _RELAY_OPTIONS)
+        except relay.RelayUnavailable:
+            unavailable = True
+    assert starts == []
+    assert unavailable
+    assert relay._read(path) == _published_state("live")
+
+
+def _refuse_state_reads(monkeypatch, path, refusals):
+    """Refuse the first `refusals` reads of `path`, as a program holding the file does on Windows."""
+    refused = []
+    read_text = Path.read_text
+
+    def refusing(self, *args, **kwargs):
+        if self == path and len(refused) < refusals:
+            refused.append(self)
+            raise PermissionError(13, "Permission denied")
+        return read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refusing)
+    return refused
+
+
+def _live_relay(monkeypatch, path):
+    """Publish a live state at `path` whose helper answers no hits, and record any helper start."""
+    starts = []
+    monkeypatch.setattr("recall_hooks.invocation.HOOK_STARTED", None)
+    monkeypatch.setattr(relay, "state_path", lambda _session_id: path)
+    relay._atomic_write(path, _published_state("live"))
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok", "hits": []})
+    monkeypatch.setattr(relay, "_spawn", lambda *args: starts.append(args) or _published_state("second"))
+    return starts
+
+
+def test_a_state_refused_once_is_read_again_without_the_lock_held(monkeypatch, tmp_path):
+    """A backup or an antivirus scanner holds the file for a moment, not for the whole search.
+
+    Red proof: red_proofs.toml#relay-refused-state-not-read-again
+    """
+    path = tmp_path / "relay.json"
+    starts = _live_relay(monkeypatch, path)
+    refused = _refuse_state_reads(monkeypatch, path, 1)
+    locked_at_sleep = []
+    monkeypatch.setattr(
+        relay.time, "sleep", lambda _seconds: locked_at_sleep.append(relay._lock_path(path).exists())
+    )
+    rows = None
+    try:
+        rows = relay.search("session-1", "draft", _RELAY_CONFIG, _RELAY_OPTIONS)
+    except relay.RelayUnavailable:
+        pass
+    assert refused == [path]
+    assert rows == []
+    assert starts == []
+    assert locked_at_sleep == [False]
+
+
+def test_a_state_that_stays_refused_is_given_up_before_the_deadline(monkeypatch, tmp_path):
+    """Red proof: red_proofs.toml#relay-refused-state-read-until-the-deadline"""
+    path = tmp_path / "relay.json"
+    starts = _live_relay(monkeypatch, path)
+    _refuse_state_reads(monkeypatch, path, float("inf"))
+    now = _fake_clock(monkeypatch)
+    with pytest.raises(relay.RelayUnavailable, match="relay state cannot be read"):
+        relay.search("session-1", "draft", _RELAY_CONFIG, _RELAY_OPTIONS)
+    assert 0.4 < now[0] - 1000.0 < 0.6
+    assert starts == []
+
+
+def test_a_refused_state_is_not_waited_on_past_the_callers_deadline(monkeypatch, tmp_path):
+    """Red proof: red_proofs.toml#relay-refused-state-deadline-ignored"""
+    path = tmp_path / "relay.json"
+    starts = _live_relay(monkeypatch, path)
+    _refuse_state_reads(monkeypatch, path, float("inf"))
+    now = _fake_clock(monkeypatch)
+    error = None
+    try:
+        relay._ensure("session-1", _RELAY_CONFIG, _RELAY_OPTIONS, 1000.1)
+    except relay.RelayUnavailable as exc:
+        error = exc
+    assert isinstance(error, relay.RelayStateUnreadable)
+    assert 1000.0 < now[0] <= 1000.1
+    assert starts == []
+
+
+def test_refusals_with_a_successful_read_between_them_are_not_one_run(monkeypatch, tmp_path):
+    """Two brief refusals far apart in one search each get their own retry.
+
+    Red proof: red_proofs.toml#relay-refused-state-retry-counted-from-the-search-start
+    """
+    path = tmp_path / "relay.json"
+    starts = _live_relay(monkeypatch, path)
+    fingerprint = relay._fingerprint(_RELAY_CONFIG, _RELAY_OPTIONS)
+    relay._atomic_write(path, relay._initial_state("claimed", fingerprint))
+    now = _fake_clock(monkeypatch)
+    read_text = Path.read_text
+    refused = []
+    claims_read = []
+
+    def refusing(self, *args, **kwargs):
+        if self == path and len(refused) < 3 and (not refused or now[0] >= 1000.6):
+            refused.append(now[0])
+            if len(refused) == 3:
+                relay._atomic_write(path, _published_state("live"))
+            raise PermissionError(13, "Permission denied")
+        text = read_text(self, *args, **kwargs)
+        if self == path and json.loads(text)["port"] == 0:
+            claims_read.append(now[0])
+        return text
+
+    monkeypatch.setattr(Path, "read_text", refusing)
+    rows = None
+    try:
+        rows = relay.search("session-1", "draft", _RELAY_CONFIG, _RELAY_OPTIONS)
+    except relay.RelayUnavailable:
+        pass
+    assert rows == []
+    assert len(refused) == 3
+    assert refused[0] < claims_read[0] < refused[1]
+    assert starts == []
+
+
+def test_a_wait_for_the_lock_does_not_use_up_the_retry_of_a_refused_state(monkeypatch, tmp_path):
+    """Red proof: red_proofs.toml#relay-refused-state-lock-wait-counted"""
+    path = tmp_path / "relay.json"
+    lock = relay._lock_path(path)
+    starts = _live_relay(monkeypatch, path)
+    refused = _refuse_state_reads(monkeypatch, path, 2)
+    now = _fake_clock(monkeypatch)
+
+    def sleep(seconds):
+        now[0] += seconds
+        if now[0] < 1001.0:
+            lock.touch()
+        else:
+            lock.unlink(missing_ok=True)
+
+    monkeypatch.setattr(relay.time, "sleep", sleep)
+    rows = None
+    try:
+        rows = relay.search("session-1", "draft", _RELAY_CONFIG, _RELAY_OPTIONS)
+    except relay.RelayUnavailable:
+        pass
+    assert refused == [path, path]
+    assert now[0] >= 1001.0
+    assert rows == []
+    assert starts == []
+
+
+def test_a_hook_waiting_for_startup_reads_the_state_under_its_lock(monkeypatch, tmp_path):
+    """An unlocked read can make the helper's replacement of the file fail on Windows.
+
+    Red proof: red_proofs.toml#relay-waiter-polls-without-the-lock
+    """
+    path = tmp_path / "relay.json"
+    monkeypatch.setattr(relay, "state_path", lambda _session_id: path)
+    fingerprint = relay._fingerprint(_RELAY_CONFIG, _RELAY_OPTIONS)
+    relay._atomic_write(path, relay._initial_state("claimed", fingerprint))
+    monkeypatch.setattr(
+        relay.time, "sleep", lambda _seconds: relay._atomic_write(path, _published_state("claimed"))
+    )
+    held = _record_lock_at_each_read(monkeypatch, path)
+    _, state = relay._ensure("session-1", _RELAY_CONFIG, _RELAY_OPTIONS)
+    assert state["port"] == 1234
+    assert held == [True] * 3
+
+
+def test_a_hook_starting_the_helper_reads_the_state_under_its_lock(monkeypatch, tmp_path):
+    """Red proof: red_proofs.toml#relay-starter-polls-without-the-lock"""
+    path = tmp_path / "relay.json"
+    fingerprint = relay._fingerprint(_RELAY_CONFIG, _RELAY_OPTIONS)
+    monkeypatch.setattr(
+        relay.subprocess, "Popen", lambda *_args, **_kwargs: relay._atomic_write(path, _published_state("claimed"))
+    )
+    monkeypatch.setattr(relay, "_endpoint_request", lambda *_args, **_kwargs: {"status": "ok"})
+    held = _record_lock_at_each_read(monkeypatch, path)
+    assert relay._spawn(path, "claimed", fingerprint)["port"] == 1234
+    assert held == [True]
+
+
+def test_a_lock_timeout_while_polling_still_stops_the_detached_child(monkeypatch, tmp_path):
+    """Red proof: red_proofs.toml#relay-starter-lock-timeout-escapes"""
+    path = tmp_path / "relay.json"
+    real_lock = relay._state_lock
+    timed_out = []
+
+    def lock(path, deadline=None):
+        if deadline is not None:
+            timed_out.append(deadline)
+            raise relay.RelayUnavailable("relay state lock timeout")
+        return real_lock(path)
+
+    monkeypatch.setattr(relay, "START_TIMEOUT_SECONDS", 0.1)
+    monkeypatch.setattr(relay.subprocess, "Popen", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(relay, "_state_lock", lock)
+    try:
+        relay._spawn(path, "token", "fingerprint")
+    except relay.RelayUnavailable:
+        pass
+    assert relay._read(relay._stop_marker_path(path)) == {"token": "token"}
+    assert timed_out
+
+
+def _refuse_the_first_lock(monkeypatch):
+    create = os.open
+    refused = []
+
+    def refusing(path, *args, **kwargs):
+        if not refused:
+            refused.append(path)
+            raise PermissionError(13, "Permission denied")
+        return create(path, *args, **kwargs)
+
+    monkeypatch.setattr(relay.os, "open", refusing)
+    return refused
+
+
+def test_a_lock_being_deleted_on_windows_is_a_held_lock(monkeypatch, tmp_path):
+    """Windows answers "permission denied" while the last holder's lock file is being deleted.
+
+    Red proof: red_proofs.toml#relay-lock-being-deleted-escapes
+    """
+    path = tmp_path / "relay.json"
+    monkeypatch.setattr(relay.sys, "platform", "win32")
+    refused = _refuse_the_first_lock(monkeypatch)
+    entered = False
+    try:
+        with relay._state_lock(path):
+            entered = True
+    except PermissionError:
+        pass
+    assert entered
+    assert refused == [str(relay._lock_path(path))]
+
+
+def _fake_clock(monkeypatch):
+    now = [1000.0]
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    monkeypatch.setattr(relay.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(relay.time, "sleep", sleep)
+    return now
+
+
+def test_a_directory_windows_never_lets_us_write_is_given_up_early(monkeypatch, tmp_path):
+    """A denied directory raises the error of a lock being deleted, but no lock is ever there.
+
+    Red proof: red_proofs.toml#relay-lock-denied-directory-waits-out-the-deadline
+    """
+
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(relay.sys, "platform", "win32")
+    monkeypatch.setattr(relay.os, "open", refuse)
+    now = _fake_clock(monkeypatch)
+    with pytest.raises(relay.RelayUnavailable):
+        with relay._state_lock(tmp_path / "relay.json"):
+            pass
+    assert now[0] - 1000.0 < relay.LOCK_TIMEOUT_SECONDS / 4
+
+
+def test_a_lock_seen_between_refusals_on_windows_is_still_waited_for(monkeypatch, tmp_path):
+    """Control: a contended lock is refused for longer than a denied directory is waited on.
+
+    Red proof: red_proofs.toml#relay-lock-refusal-run-never-resets
+    """
+    path = tmp_path / "relay.json"
+    lock = relay._lock_path(path)
+    create = os.open
+    now = _fake_clock(monkeypatch)
+    attempts = []
+
+    def contended(name, *args, **kwargs):
+        attempts.append(name)
+        lock.unlink(missing_ok=True)
+        if now[0] >= 1002.0:
+            return create(name, *args, **kwargs)
+        if len(attempts) % 10 == 0:
+            os.close(create(name, *args, **kwargs))
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(relay.sys, "platform", "win32")
+    monkeypatch.setattr(relay.os, "open", contended)
+    entered = False
+    try:
+        with relay._state_lock(path):
+            entered = True
+    except relay.RelayUnavailable:
+        pass
+    assert entered
+
+
+def test_a_lock_refused_on_posix_is_an_error_at_once(monkeypatch, tmp_path):
+    """Red proof: red_proofs.toml#relay-lock-refusal-waits-on-posix"""
+    monkeypatch.setattr(relay.sys, "platform", "linux")
+    _refuse_the_first_lock(monkeypatch)
+    with pytest.raises(PermissionError):
+        with relay._state_lock(tmp_path / "relay.json"):
+            pass
 
 
 def test_failure_is_not_hidden_as_an_empty_result(monkeypatch, tmp_path):

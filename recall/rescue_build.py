@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, TypedDict, runtime_checkable
 
+from recall._env import runtime_environment
 from recall.atomic_artifact import (
     ARTIFACT_FILES,
     AtomicRescueArtifact,
@@ -45,7 +46,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CLI_RESCUE_KEYS", "MODE_BY_TENANT_ENV", "MODE_ENV", "ROOT_ENV", "VIEW_STORE_NAME", "WHEN_MISSING_ENV",
-    "Built", "Lineage", "Overtaken", "Parents", "RescueRoots", "RescueSettingError", "RescueStore",
+    "Built", "ErasureRescueRoots", "Lineage", "Overtaken", "Parents", "RescueRoots", "RescueSettingError", "RescueStore",
     "RescueTarget", "artifact_root", "build", "configured_root", "erase", "rescue_active",
     "rescue_settings",
 ]
@@ -194,6 +195,27 @@ class RescueStore(Protocol):
     ) -> tuple[int, int, list[str]]:
         """Erase what the rescue keeps of forgotten chunks under `roots`: ``(views erased,
         artifacts removed, roots that failed)``; a store may raise instead of naming roots."""
+
+
+@dataclass
+class ErasureRescueRoots:
+    """The atomic rescue roots an erasure erases under, as its latest lookup found them; a root
+    stays unreached from the lookup that could not use it until a later one can."""
+
+    usable: list[Path] = field(default_factory=list)
+    unreached: dict[Path, tuple[str, bool]] = field(default_factory=dict)
+    unread: bool = False
+
+    def refresh(self, rescuer: RescueStore) -> None:
+        found = rescuer.atomic_rescue_roots(runtime_environment())
+        self.unread = found.unread
+        usable = set(found.usable)
+        unavailable = {Path(raw): (raw, False) for raw in found.unchecked}
+        unavailable.update({Path(raw): (raw, True) for raw in found.unreached})
+        self.usable = sorted((set(self.usable) - unavailable.keys()) | usable)
+        self.unreached.update(unavailable)
+        for root in usable:
+            self.unreached.pop(root, None)
 
 
 class RescueTarget(Protocol):

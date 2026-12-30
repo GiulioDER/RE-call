@@ -293,6 +293,7 @@ belongs here."""
     "recall.store_sparse",
     "recall.store_sql",
     "recall.store_supersession",
+    "recall.supersession_carry",
     "recall.supersession_records",
 ]
 "1.5" = [
