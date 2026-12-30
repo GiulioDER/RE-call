@@ -352,7 +352,16 @@ The uninstaller disables new write-time relays before waiting for existing relay
 can write the hook configuration after that wait finishes. If uninstall cannot confirm the relays
 stopped, it exits with status 1. It still removes the hook entries and can be run again to check for
 any relay that was still stopping. A retry leaves the settings file untouched once all RE-call
-hooks have been removed. Retained relays share one exit polling window on retry.
+hooks have been removed. On retry, relays already asked to stop share
+one waiting period.
+
+This check has two known limits, because it confirms that a relay has exited only by its saved
+process ID:
+
+- In rare timing cases, such as a search timing out while its relay is still busy, that ID is lost.
+  The uninstaller can then succeed while the relay is still closing. The relay normally closes by itself.
+- If the relay has exited and the system has given its ID to another program, uninstall keeps exiting
+  with status 1 until that program ends. The hooks are removed all the same.
 
 ## 5. Configure your project's memory files
 
