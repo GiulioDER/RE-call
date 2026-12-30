@@ -316,9 +316,9 @@ class MemoFolder:
         """Restore a cancelled batch when the memo or its rows could not be erased."""
         restore_memo_requests(previous)
 
-    def unlink_cancelled(self, path: Path, previous: Mapping[Path, dict[str, Any]]) -> None:
+    def unlink_cancelled(self, path: Path, previous: Mapping[Path, dict[str, Any]]) -> bool:
         """Unlink a memo file whose requests `cancel_requests` already cancelled (`previous`), and
-        any staging file a crash left beside it."""
+        return whether any staging files left by a crash could all be removed."""
         try:
             path.unlink()
         except OSError:
@@ -327,4 +327,4 @@ class MemoFolder:
             if path.exists():
                 self.restore_requests(previous)
             raise
-        sweep_staged(self.folder)
+        return sweep_staged(self.folder)

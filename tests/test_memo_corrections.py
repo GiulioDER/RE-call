@@ -965,6 +965,113 @@ def test_a_staging_file_left_by_a_crash_does_not_survive_a_forget(serving):
     assert not list(memos.folder.glob(".recall-memo-*")), "a staging copy survived the forget"
 
 
+def test_forget_warns_when_staged_memo_cleanup_fails(serving, monkeypatch):
+    """red_proofs.toml#memo-forget-staging-cleanup-warning"""
+    store, memos = serving
+    written = remember(store, memos)
+    path = memos.path_of(written["memo_id"])
+    left = memos.folder / ".recall-memo-crashed.tmp"
+    left.write_text("Synthetic staging marker.", encoding="utf-8")
+    unlink = type(left).unlink
+
+    def fail_staged_unlink(candidate, *args, **kwargs):
+        if candidate == left:
+            raise OSError("synthetic staged memo cleanup failure")
+        return unlink(candidate, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(left), "unlink", fail_staged_unlink)
+        result = memos.forget(store, ContentWordEmbedder(), written["memo_id"])
+
+    assert result["deleted"] == 1
+    assert not path.exists()
+    assert "staged memo cleanup failed" in result.get("warning", "")
+
+
+def test_forget_keeps_cleanup_warning_when_refresh_fails(serving, monkeypatch):
+    """red_proofs.toml#memo-forget-refresh-preserves-cleanup-warning"""
+    from recall.lite import assistant_memos as memo_folder
+
+    store, memos = serving
+    memo_id = remember(store, memos)["memo_id"]
+    path = memos.path_of(memo_id)
+
+    def fail_refresh(*args, **kwargs):
+        assert not path.exists()
+        raise RuntimeError("synthetic memo refresh failure")
+
+    monkeypatch.setattr(memo_folder, "sweep_staged", lambda _folder: False)
+    monkeypatch.setattr(memos, "refresh", fail_refresh)
+    try:
+        result = memos.forget(store, ContentWordEmbedder(), memo_id)
+    except RuntimeError as exc:
+        assert str(exc) == "synthetic memo refresh failure"
+        result = {"warning": str(exc)}
+
+    assert not path.exists()
+    warning = result.get("warning", "")
+    assert "staged memo cleanup failed" in warning
+    assert "follow-up refresh failed" in warning
+    assert "synthetic memo refresh failure" not in warning
+    assert result == {"deleted": 1, "memo_id": memo_id, "facts_retracted": 0, "warning": warning}
+
+
+@pytest.mark.parametrize(
+    ("cleanup", "expected_detail"),
+    [("staging", "staged memo cleanup failed"), ("checkpoint", "write-ahead log")],
+    ids=["staging", "checkpoint"],
+)
+def test_unindexed_memo_forget_reports_the_completed_deletion(serving, monkeypatch, cleanup, expected_detail):
+    """red_proofs.toml#memo-forget-reports-unindexed-deletion"""
+    from recall.lite import assistant_memos as memo_folder
+
+    store, memos = serving
+    memo_id = "note-0001"
+    path = memos.path_of(memo_id)
+    assert path is not None
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("Synthetic memo.\n", encoding="utf-8")
+    assert str(path) not in store.source_raw_hashes()
+
+    if cleanup == "staging":
+        monkeypatch.setattr(memo_folder, "sweep_staged", lambda _folder: False)
+    else:
+        monkeypatch.setattr(store, "checkpoint", lambda: False)
+
+    result = memos.forget(store, ContentWordEmbedder(), memo_id)
+
+    assert not path.exists()
+    warning = result.get("warning", "")
+    assert result == {"deleted": 1, "memo_id": memo_id, "facts_retracted": 0, "warning": warning}
+    assert expected_detail in warning
+    accurate_summary = warning.startswith("Deleted the memo file. No indexed chunks matched.")
+    assert accurate_summary, "the warning must describe the completed deletion"
+    assert str(path) not in warning
+
+
+def test_mcp_forget_warns_when_the_erase_checkpoint_is_blocked(tmp_path, monkeypatch):
+    """red_proofs.toml#memo-forget-sqlite-cleanup-warning"""
+    envs = base_envs.__wrapped__(tmp_path, monkeypatch)
+
+    async def body(assistant, _plain, state):
+        written = json.loads(await assistant("recall_remember", text="The user drinks tea."))
+        memo_id = written["memo_id"]
+        path = tmp_path / "memos" / f"{memo_id}.md"
+        store = state["store"]
+        assert store.source_raw_hash(str(path)) is not None
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "checkpoint", lambda: False)
+            result = json.loads(await assistant("recall_forget_memo", memo_id=memo_id))
+
+        assert result["deleted"] == 1
+        assert not path.exists()
+        assert store.source_raw_hash(str(path)) is None
+        assert "write-ahead log" in result.get("warning", "")
+
+    _serve_both(envs, body)
+
+
 def test_a_successor_the_store_resolves_makes_the_target_stale(serving):
     """CCA STAKES-001. A person's memo naming the target in another case is a successor to the
     store, which folds case. Red: 0dd4d135 compares exact keys in the folder only, so a second
