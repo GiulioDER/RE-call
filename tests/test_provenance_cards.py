@@ -1,9 +1,17 @@
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 import pytest
 
-from recall.provenance_cards import _put_cards
-from recall.types import EvidenceCard
+from recall.lite import LiteStore
+from recall.lite.facts import LiteEvidenceCardStore
+from recall.provenance_cards import SQLiteEvidenceCardStore, _put_cards
+from recall.types import AtomicFact, EvidenceCard
+from tests.fact_fixtures import evidence_card
 
 
 NOW = datetime(2026, 9, 4, 12, tzinfo=UTC)
@@ -156,3 +164,71 @@ def test_sqlite_card_store_preserves_original_error_when_commit_has_rolled_back(
             object.__setattr__(store, "_conn", connection)
 
         assert store.resolve(evidence.card_id) is None
+
+
+def _fact_card(value: object) -> EvidenceCard:
+    claim = AtomicFact(namespace="memory", subject="service:api", predicate="owner", object=value)
+    return evidence_card(claim, tenant="tenant-a", generation="generation-a", chunk="chunk-a", source="owner.md")
+
+
+def _refusal(put: Any, *args: Any) -> str | None:
+    """The error a put raised, or None, so a test fails in its own assertion."""
+    try:
+        put(*args)
+    except (TypeError, ValueError) as error:
+        return repr(error)
+    return None
+
+
+@contextmanager
+def _local_store(kind: str, path: Path) -> Iterator[SQLiteEvidenceCardStore | LiteEvidenceCardStore]:
+    if kind == "sqlite":
+        with SQLiteEvidenceCardStore(str(path), tenant_id="tenant-a") as cards:
+            yield cards
+        return
+    store = LiteStore(path, dim=3, tenant="tenant-a")
+    try:
+        yield LiteEvidenceCardStore(store)
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("kind", ["sqlite", "lite"])
+@pytest.mark.parametrize(
+    "value",
+    [{1: "x", "a": 2}, {1: "x"}, ("a", "b")],
+    ids=["mixed-keys", "integer-key", "tuple"],
+)
+def test_a_local_store_keeps_a_card_whose_fact_json_spells_differently(
+    tmp_path: Path, kind: str, value: object
+) -> None:
+    """The card id covers the JSON form, so the store takes the card, and takes it again.
+
+    red_proofs.toml#evidence-card-json-sorts-raw-keys,
+    red_proofs.toml#evidence-card-sqlite-compares-raw-cards
+    """
+    card = _fact_card(value)
+    with _local_store(kind, tmp_path / "cards.sqlite") as cards:
+        assert [_refusal(cards.put, (card,)) for _ in range(2)] == [None, None]
+        stored = cards.resolve(card.card_id)
+    assert stored is not None
+    assert stored.structured_facts[0].object == json.loads(json.dumps(value))
+
+
+@pytest.mark.parametrize("kind", ["sqlite", "lite"])
+def test_a_local_store_refuses_a_card_with_a_non_finite_number(tmp_path: Path, kind: str) -> None:
+    """JSON has no such number, and PostgreSQL refuses it too.
+
+    red_proofs.toml#evidence-card-json-admits-non-finite-numbers
+    """
+    card = _fact_card(float("nan"))
+    with _local_store(kind, tmp_path / "cards.sqlite") as cards:
+        assert _refusal(cards.put, (card,)) is not None
+
+
+def test_put_cards_accepts_one_card_given_in_its_python_and_its_json_form() -> None:
+    """Both carry one id and one content (red_proofs.toml#evidence-card-batch-compares-raw-cards)."""
+    connection = _RecordingConnection()
+    pair = (_fact_card({1: "x", "a": 2}), _fact_card({"1": "x", "a": 2}))
+    assert _refusal(_put_cards, connection, "tenant-a", pair) is None
+    assert len(connection.calls) == 1

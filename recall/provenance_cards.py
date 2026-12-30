@@ -76,6 +76,17 @@ BEGIN SELECT RAISE(IGNORE); END;
 """
 
 
+def _card_json(card: EvidenceCard) -> str:
+    """`card` as the compact, key-sorted JSON text a store holds, the form in which two cards compare.
+
+    A fact may hold integer keys or tuples, which the card id hashes as JSON writes them and a stored
+    card reads back as strings and lists. The keys become strings before they are sorted, because
+    integer and string keys have no order between them. Raises ``ValueError`` for a non-finite number.
+    """
+    payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
 def _put_cards(conn: Any, tenant_id: str, cards: tuple[EvidenceCard, ...]) -> None:
     """Insert `cards` on a caller-held connection whose transaction and tenant are already set.
 
@@ -88,7 +99,7 @@ def _put_cards(conn: Any, tenant_id: str, cards: tuple[EvidenceCard, ...]) -> No
     for card in cards:
         existing_input = unique_cards.get(card.card_id)
         if existing_input is not None:
-            if existing_input != card:
+            if _card_json(existing_input) != _card_json(card):
                 raise ValueError(f"evidence card identity collision for {card.card_id}")
             continue
         unique_cards[card.card_id] = card
@@ -131,14 +142,14 @@ def _put_cards(conn: Any, tenant_id: str, cards: tuple[EvidenceCard, ...]) -> No
         ).fetchall()
         existing_by_id = {
             card_id: (
-                evidence_card_from_payload(payload)
+                _card_json(evidence_card_from_payload(payload))
                 if isinstance(payload, Mapping)
                 else None
             )
             for card_id, payload in existing_rows
         }
         for card in pending:
-            if existing_by_id.get(card.card_id) != card:
+            if existing_by_id.get(card.card_id) != _card_json(card):
                 raise ValueError(f"evidence card identity collision for {card.card_id}")
 
 
@@ -150,7 +161,7 @@ def _sqlite_put_cards(conn: sqlite3.Connection, tenant_id: str, cards: tuple[Evi
     """
     conn.execute(SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL)
     for card in cards:
-        encoded = json.dumps(card.to_payload(), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        encoded = _card_json(card)
         conn.execute(
             f"INSERT OR IGNORE INTO {EVIDENCE_CARD_TABLE} "
             "(card_id, tenant_id, generation_id, chunk_id, source_digest, card, indexed_at) "
@@ -169,8 +180,7 @@ def _sqlite_put_cards(conn: sqlite3.Connection, tenant_id: str, cards: tuple[Evi
             f"SELECT card FROM {EVIDENCE_CARD_TABLE} WHERE card_id = ?",
             (card.card_id,),
         ).fetchone()
-        existing_card = evidence_card_from_payload(json.loads(existing[0])) if existing is not None else None
-        if existing_card != card:
+        if existing is None or _card_json(evidence_card_from_payload(json.loads(existing[0]))) != encoded:
             raise ValueError(f"evidence card identity collision for {card.card_id}")
 
 

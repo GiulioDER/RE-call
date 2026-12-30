@@ -7800,6 +7800,18 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "evidence-card-batch-compares-raw-cards"
+label = "a batch refuses one card given in its Python and its JSON form"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "            if _card_json(existing_input) != _card_json(card):"
+replace = "            if existing_input != card:"
+tests = [
+    "tests/test_provenance_cards.py::test_put_cards_accepts_one_card_given_in_its_python_and_its_json_form",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "evidence-card-close-takes-no-lock"
 label = "closing the card store does not wait for a write in progress"
 target = "recall/provenance_cards.py"
@@ -7825,6 +7837,32 @@ db = true
 recorded = "2026-12-16"
 
 [[proof]]
+id = "evidence-card-json-admits-non-finite-numbers"
+label = "a card holding NaN is stored as text JSON does not define"
+target = "recall/provenance_cards.py"
+symbol = "_card_json"
+find = ", allow_nan=False"
+replace = ""
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[sqlite]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "evidence-card-json-sorts-raw-keys"
+label = "a fact's integer and string keys are sorted before they become strings"
+target = "recall/provenance_cards.py"
+symbol = "_card_json"
+find = "    payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))"
+replace = "    payload = card.to_payload()"
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-sqlite]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "evidence-card-negative-rowid-blocks-puts"
 label = "a card stored at rowid -1 stops every later card"
 target = "recall/provenance_cards.py"
@@ -7838,6 +7876,21 @@ tests = [
     "tests/test_fact_ledger_deferred_cca.py::test_a_card_stored_at_a_negative_rowid_does_not_stop_the_next[-2-sqlite]",
 ]
 recorded = "2026-12-16"
+
+[[proof]]
+id = "evidence-card-postgres-compares-raw-cards"
+label = "PostgreSQL compares the stored card with the card's Python form"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "            if existing_by_id.get(card.card_id) != _card_json(card):"
+replace = "            stored = existing_by_id.get(card.card_id)\n            if stored is None or evidence_card_from_payload(json.loads(stored)) != card:"
+tests = [
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[integer-key]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[mixed-keys]",
+    "tests/test_provenance_postgres.py::test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again[tuple]",
+]
+db = true
+recorded = "2026-12-30"
 
 [[proof]]
 id = "evidence-card-replace-by-card-id"
@@ -7876,6 +7929,23 @@ tests = [
     "tests/test_provenance_card_connections.py::test_cards_resolved_under_one_connection_open_it_once",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "evidence-card-sqlite-compares-raw-cards"
+label = "SQLite compares the stored card with the card's Python form"
+target = "recall/provenance_cards.py"
+symbol = "_sqlite_put_cards"
+find = "_card_json(evidence_card_from_payload(json.loads(existing[0]))) != encoded"
+replace = "evidence_card_from_payload(json.loads(existing[0])) != card"
+tests = [
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[integer-key-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[integer-key-sqlite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-sqlite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[tuple-lite]",
+    "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[tuple-sqlite]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "evidence-card-that-cannot-be-built-raises"

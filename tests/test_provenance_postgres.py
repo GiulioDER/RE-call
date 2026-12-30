@@ -1,6 +1,7 @@
 """PostgreSQL integration coverage for the provenance controller boundary."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -95,6 +96,26 @@ def test_postgres_cards_and_ledger_are_tenant_scoped_and_direct_assertion_is_ref
 
     other_tenant = PostgresEvidenceCardStore(TEST_DSN, tenant_id=f"other-{uuid4().hex}")
     assert other_tenant.resolve(card.card_id) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{1: "x", "a": 2}, {1: "x"}, ("a", "b")],
+    ids=["mixed-keys", "integer-key", "tuple"],
+)
+def test_postgres_a_card_whose_fact_json_spells_differently_may_be_put_again(value):
+    """red_proofs.toml#evidence-card-postgres-compares-raw-cards"""
+    tenant, _generation, claim, card = _fixture()
+    card = replace(card, card_id="", structured_facts=(replace(claim, object=value),))
+    cards = PostgresEvidenceCardStore(TEST_DSN, tenant_id=tenant)
+    cards.put((card,))
+    refused = None
+    try:
+        cards.put((card,))
+    except ValueError as error:
+        refused = str(error)
+    assert refused is None
+    assert cards.resolve(card.card_id).card_id == card.card_id
 
 
 def test_postgres_apply_fact_never_reads_the_tenants_current_facts():
