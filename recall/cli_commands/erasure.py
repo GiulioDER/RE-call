@@ -314,8 +314,11 @@ def _erase(
     if getattr(args, "vacuum", False):
         vacuum = getattr(store, "vacuum", None)
         if callable(vacuum):
-            vacuum()
+            checkpoint_finished = vacuum()
             print("vacuumed the lite store file")
+            if checkpoint_finished is False:
+                print("WARNING: the vacuum checkpoint did not finish, so deleted bytes may remain in the write-ahead log.")
+                cleanup_incomplete = True
     if cleanup_incomplete:
         raise SystemExit(1)
 

@@ -256,7 +256,7 @@ def forget_memory(
     # queued every fact application behind a request that erased nothing (2026-11-05 deferred
     # pass, SEC-003).
     _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="deletion")
-    erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
+    erasing = store.erasing_for_receipt() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
     with write_session(store, "forget"), _erasure_lock(store) as ledger:
         with erasing, pending as scrub_pending:
@@ -348,7 +348,7 @@ def _after_lite_erasure(
 
 
 def _with_checkpoint_note(store: object, result: ForgetResult) -> ForgetResult:
-    """Include a blocked Lite checkpoint or failed one-time VACUUM in the erasure receipt."""
+    """Include incomplete SQLite cleanup in the erasure receipt."""
     from recall.lite.store import erase_note
 
     note = erase_note(store)
@@ -402,7 +402,7 @@ def withdraw_memory(
     from recall.lite import LiteStore
 
     _preflight_erasure(store, sources, shadow_store, security_policy, security_context, verb="withdrawal")
-    erasing = store.erasing() if isinstance(store, LiteStore) else nullcontext()
+    erasing = store.erasing_for_receipt() if isinstance(store, LiteStore) else nullcontext()
     pending = control_plane.erasure_session(store.tenant) if control_plane else nullcontext(None)
     erasures: list[FactErasure] = []
     with write_session(store, "forget"), _erasure_lock(store) as ledger:

@@ -2958,6 +2958,28 @@ tests = ["tests/test_enterprise_cli_status_unit.py::test_retire_help_explains_gl
 recorded = "2026-12-13"
 
 [[proof]]
+id = "cli-erasure-finalizer-error-receipt"
+label = "a late SQLite cleanup error propagates and discards the committed erasure receipt"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.erasing_for_receipt"
+find = '''
+            except sqlite3.Error:
+                if not completed:
+                    raise
+                self.erase_finalization_failed = True
+                _log.exception("SQLite erasure finalization failed for %s", self.path)
+'''
+replace = '''
+            except sqlite3.Error:
+                raise
+'''
+tests = [
+    "tests/test_cli_erasure_phases.py::test_finalizer_error_preserves_receipt_and_runs_vacuum[forget-forgot]",
+    "tests/test_cli_erasure_phases.py::test_finalizer_error_preserves_receipt_and_runs_vacuum[withdraw-withdrew]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "cli-erasure-generation-unseen-note"
 label = "a forget preview on the generation route stops naming the names it will not erase or tombstone"
 target = "recall/cli_commands/erasure.py"
@@ -2985,6 +3007,19 @@ tests = [
     "tests/test_cli_erasure_phases.py::test_partial_erasure_prints_receipt_and_exits_nonzero[withdraw-withdrew]",
 ]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "cli-erasure-vacuum-checkpoint-receipt"
+label = "optional vacuum discards the blocked checkpoint result so neither erasure command warns about the retained log"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.vacuum"
+find = "        return self.checkpoint()"
+replace = "        self.checkpoint()"
+tests = [
+    "tests/test_cli_erasure_phases.py::test_vacuum_reports_its_blocked_checkpoint[forget-forgot]",
+    "tests/test_cli_erasure_phases.py::test_vacuum_reports_its_blocked_checkpoint[withdraw-withdrew]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "cli-erasure-yes-passes-unseen-after-targets"
