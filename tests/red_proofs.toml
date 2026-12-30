@@ -3005,8 +3005,12 @@ replace = ""
 tests = [
     "tests/test_cli_erasure_phases.py::test_partial_erasure_prints_receipt_and_exits_nonzero[forget-forgot]",
     "tests/test_cli_erasure_phases.py::test_partial_erasure_prints_receipt_and_exits_nonzero[withdraw-withdrew]",
+    "tests/test_erasure_generation_names.py::test_generation_erasure_reports_cleanup_failure[forget-forgot]",
+    "tests/test_erasure_generation_names.py::test_generation_erasure_reports_cleanup_failure[withdraw-withdrew]",
+    "tests/test_lite_cli_forget.py::test_legacy_erasure_reports_cleanup_failure[forget-forgot]",
+    "tests/test_lite_cli_forget.py::test_legacy_erasure_reports_cleanup_failure[withdraw-withdrew]",
 ]
-recorded = "2026-12-28"
+recorded = "2026-12-30"
 
 [[proof]]
 id = "cli-erasure-vacuum-checkpoint-receipt"
