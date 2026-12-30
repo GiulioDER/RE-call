@@ -472,14 +472,14 @@ def login(
 
 
 def logout(config: dict[str, Any], *, out: Any = None) -> int:
-    """Remove the stored credential from every place this module puts one.
+    """Attempt to clear stored credentials and the access-token cache.
 
-    Both stores are cleared whatever the keychain says, because `write_refresh_token` falls back
-    to the file and a later install of `keyring` would otherwise leave a stale plaintext token
-    behind that nothing reads and nobody remembers.
+    The fallback file is checked whatever the keychain says, because `write_refresh_token` falls
+    back to it. Installing `keyring` later could otherwise leave a stale plaintext token behind.
     """
     out = out or sys.stdout
-    removed = []
+    removed_keychain = False
+    removed_fallback_entries = False
     failures: set[str] = set()
     # The bare account key is what every version before the context-v1 key stored under. It is
     # never READ any more, which is exactly why logout must still remove it: nothing else will.
@@ -502,8 +502,8 @@ def logout(config: dict[str, Any], *, out: Any = None) -> int:
                 absent = False
             if not absent:
                 failures.add("keychain")
-            elif deleted and "keychain" not in removed:
-                removed.append("keychain")
+            elif deleted:
+                removed_keychain = True
     path = fallback_path()
     try:
         try:
@@ -517,7 +517,7 @@ def logout(config: dict[str, Any], *, out: Any = None) -> int:
             for account in present:
                 del stored[account]
             _write_private_json(path, stored)
-            removed.append(str(path))
+            removed_fallback_entries = True
     except (OSError, ValueError):  # ValueError: undecodable bytes as well as bad JSON
         failures.add("fallback credential file")
     cache_failed = False
@@ -529,9 +529,19 @@ def logout(config: dict[str, Any], *, out: Any = None) -> int:
         print(f"recall: could not clear the {store}", file=sys.stderr)
     if cache_failed:
         print("recall: could not clear the credential cache", file=sys.stderr)
+    if failures or cache_failed:
+        if removed_keychain:
+            print("recall: confirmed at least one keychain entry is absent.", file=out)
+        if removed_fallback_entries:
+            print("recall: removed matching entries from the fallback credential file.", file=out)
+        if not cache_failed:
+            print("recall: the credential cache is clear.", file=out)
         return 1
-    if failures:
-        return 1
+    removed = []
+    if removed_keychain:
+        removed.append("keychain")
+    if removed_fallback_entries:
+        removed.append(str(path))
     print(
         f"recall: removed the credential from {', '.join(removed)}."
         if removed

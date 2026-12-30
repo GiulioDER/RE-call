@@ -444,6 +444,25 @@ def test_logout_reports_credential_cache_removal_failure(
     assert "could not clear the credential cache" in captured.err
 
 
+def test_logout_reports_keychain_absence_after_noop_delete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#logout-keychain-absence-after-noop-delete"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    recall_hooks.config_path().write_text(json.dumps(CONFIG), encoding="utf-8")
+    ring = SimpleNamespace(
+        delete_password=lambda _service, _account: None,
+        get_password=lambda _service, _account: None,
+    )
+    _with_keyring(monkeypatch, ring)
+    cred.token_cache_path(CONFIG).mkdir(parents=True)
+
+    assert recall_hooks.main(["logout"]) == 1
+    output = capsys.readouterr()
+    assert output.err == "recall: could not clear the credential cache\n"
+    assert output.out == "recall: confirmed at least one keychain entry is absent.\n"
+
+
 def test_logout_uses_a_fixed_cache_cleanup_diagnostic(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -465,7 +484,9 @@ def test_logout_uses_a_fixed_cache_cleanup_diagnostic(
 def test_logout_reports_keychain_cleanup_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lookup_fails: bool,
 ) -> None:
-    """red_proofs.toml#logout-keychain-cleanup-failure"""
+    """red_proofs.toml#logout-keychain-cleanup-failure
+    red_proofs.toml#logout-partial-cleanup-progress
+    """
     monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
     recall_hooks.config_path().write_text(json.dumps(CONFIG), encoding="utf-8")
     _with_keyring(monkeypatch, None)
@@ -494,18 +515,24 @@ def test_logout_reports_keychain_cleanup_failure(
 
     assert recall_hooks.main(["logout"]) == 1
     output = capsys.readouterr()
-    assert not output.out
     assert "could not clear the keychain" in output.err
     assert "synthetic private backend error" not in output.err
     assert ring.store == {(cred.KEYRING_SERVICE, current): "<keychain-refresh>"}
     assert json.loads(cred.fallback_path().read_text(encoding="utf-8")) == {}
     assert not cred.token_cache_path(CONFIG).exists()
+    assert output.out == (
+        "recall: confirmed at least one keychain entry is absent.\n"
+        "recall: removed matching entries from the fallback credential file.\n"
+        "recall: the credential cache is clear.\n"
+    )
 
 
 def test_logout_reports_keychain_entry_retained_after_successful_delete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """red_proofs.toml#logout-keychain-retained-after-successful-delete"""
+    """red_proofs.toml#logout-keychain-retained-after-successful-delete
+    red_proofs.toml#logout-partial-cleanup-progress
+    """
     monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
     recall_hooks.config_path().write_text(json.dumps(CONFIG), encoding="utf-8")
     ring = FakeKeyring()
@@ -523,16 +550,21 @@ def test_logout_reports_keychain_entry_retained_after_successful_delete(
 
     assert recall_hooks.main(["logout"]) == 1
     output = capsys.readouterr()
-    assert not output.out
     assert output.err == "recall: could not clear the keychain\n"
     assert ring.store == {legacy_entry: "<legacy-refresh>"}
+    assert output.out == (
+        "recall: confirmed at least one keychain entry is absent.\n"
+        "recall: the credential cache is clear.\n"
+    )
 
 
 @pytest.mark.parametrize("failure", ["read", "decode", "shape", "rewrite"])
 def test_logout_reports_fallback_cleanup_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str,
 ) -> None:
-    """red_proofs.toml#logout-fallback-cleanup-failure"""
+    """red_proofs.toml#logout-fallback-cleanup-failure
+    red_proofs.toml#logout-partial-cleanup-progress
+    """
     monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
     recall_hooks.config_path().write_text(json.dumps(CONFIG), encoding="utf-8")
     ring = FakeKeyring()
@@ -557,7 +589,6 @@ def test_logout_reports_fallback_cleanup_failure(
 
     assert recall_hooks.main(["logout"]) == 1
     output = capsys.readouterr()
-    assert not output.out
     assert "could not clear the fallback credential file" in output.err
     assert not ring.store
     assert not cred.token_cache_path(CONFIG).exists()
@@ -565,6 +596,51 @@ def test_logout_reports_fallback_cleanup_failure(
         assert fallback.is_dir()
     else:
         assert fallback.read_text(encoding="utf-8") == contents
+    assert output.out == (
+        "recall: confirmed at least one keychain entry is absent.\n"
+        "recall: the credential cache is clear.\n"
+    )
+
+
+def test_logout_reports_progress_and_one_diagnostic_per_failed_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#logout-partial-cleanup-progress"""
+    monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(tmp_path))
+    recall_hooks.config_path().write_text(json.dumps(CONFIG), encoding="utf-8")
+    ring = FakeKeyring()
+    _with_keyring(monkeypatch, ring)
+    current, legacy = cred._credential_key(CONFIG), CONFIG["account"]
+    ring.set_password(cred.KEYRING_SERVICE, current, "<keychain-refresh>")
+    ring.set_password(cred.KEYRING_SERVICE, legacy, "<legacy-keychain-refresh>")
+    entries = ring.store.copy()
+    attempted = []
+
+    def fail_delete(service: str, account: str) -> None:
+        attempted.append((service, account))
+        raise RuntimeError("synthetic private backend error")
+
+    monkeypatch.setattr(ring, "delete_password", fail_delete)
+    fallback = cred.fallback_path()
+    other = {cred._credential_key(OTHER): "<other-refresh>"}
+    fallback.write_text(
+        json.dumps({current: "<fallback-refresh>", legacy: "<legacy-file-refresh>", **other}),
+        encoding="utf-8",
+    )
+    cache = cred.token_cache_path(CONFIG)
+    cache.mkdir()
+
+    assert recall_hooks.main(["logout"]) == 1
+    output = capsys.readouterr()
+    assert output.err == (
+        "recall: could not clear the keychain\n"
+        "recall: could not clear the credential cache\n"
+    )
+    assert attempted == list(entries)
+    assert ring.store == entries
+    assert cache.is_dir()
+    assert json.loads(fallback.read_text(encoding="utf-8")) == other
+    assert output.out == "recall: removed matching entries from the fallback credential file.\n"
 
 
 def test_logout_clears_the_cache_when_writing_a_cleanup_diagnostic_fails(

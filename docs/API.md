@@ -180,8 +180,13 @@ before contacting ECS. When quickstart provisions its own database, it checks fo
 Compose 2.3.3 or newer before provisioning.
 
 `recall-hooks logout` attempts to clear the keychain, fallback credential file, and access-token
-cache for the configured account. It reports any cleanup failures on stderr and exits with status 1.
-A machine without a keychain backend is already clean for that store.
+cache for the configured account before reporting results. If any store cannot be cleared or confirmed
+clear, the command exits with status 1 and writes one fixed diagnostic per failed store to stderr.
+On a failed logout, stdout reports when at least one keychain entry is confirmed absent after a
+delete call returns normally. It also reports matching entries removed from the fallback file
+and says when the cache is clear.
+The command exits with status 0 when all stores are clear. Missing entries, missing files, and the
+absence of a keychain backend count as already clear.
 Keychain verification is limited to entries visible to the selected backend after the delete attempt.
 
 ### Snapshot-checked SQLite rules

@@ -19300,18 +19300,15 @@ find = '''
         cache_failed = True
     for store in sorted(failures):
         print(f"recall: could not clear the {store}", file=sys.stderr)
-    if cache_failed:
-        print("recall: could not clear the credential cache", file=sys.stderr)
-        return 1
 '''
 replace = '''
     for store in sorted(failures):
         print(f"recall: could not clear the {store}", file=sys.stderr)
+    cache_failed = False
     try:
         token_cache_path(config).unlink(missing_ok=True)
     except OSError:
-        print("recall: could not clear the credential cache", file=sys.stderr)
-        return 1
+        cache_failed = True
 '''
 tests = ["tests/test_hooks_credentials.py::test_logout_clears_the_cache_when_writing_a_cleanup_diagnostic_fails"]
 recorded = "2026-12-30"
@@ -19331,16 +19328,8 @@ id = "logout-credential-cache-removal-failure"
 label = "logout returns success when it cannot remove the credential cache"
 target = "recall_hooks/credentials.py"
 symbol = "logout"
-find = '''
-    if cache_failed:
-        print("recall: could not clear the credential cache", file=sys.stderr)
-        return 1
-'''
-replace = '''
-    if cache_failed:
-        print("recall: could not clear the credential cache", file=sys.stderr)
-        return 0
-'''
+find = "    if failures or cache_failed:\n"
+replace = "    if failures:\n"
 tests = ["tests/test_hooks_credentials.py::test_logout_reports_credential_cache_removal_failure"]
 recorded = "2026-12-30"
 
@@ -19364,6 +19353,16 @@ tests = [
 recorded = "2026-12-28"
 
 [[proof]]
+id = "logout-keychain-absence-after-noop-delete"
+label = "partial logout claims keychain removal when the backend only confirms absence"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '            print("recall: confirmed at least one keychain entry is absent.", file=out)'
+replace = '            print("recall: removed at least one keychain entry.", file=out)'
+tests = ["tests/test_hooks_credentials.py::test_logout_reports_keychain_absence_after_noop_delete"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "logout-keychain-cleanup-failure"
 label = "logout reports success when the keychain entry could not be cleared or confirmed absent"
 target = "recall_hooks/credentials.py"
@@ -19384,6 +19383,37 @@ symbol = "logout"
 find = "            if not absent:"
 replace = "            if not absent and not deleted:"
 tests = ["tests/test_hooks_credentials.py::test_logout_reports_keychain_entry_retained_after_successful_delete"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "logout-partial-cleanup-progress"
+label = "logout hides confirmed cleanup when another store fails"
+target = "recall_hooks/credentials.py"
+symbol = "logout"
+find = '''
+    if failures or cache_failed:
+        if removed_keychain:
+            print("recall: confirmed at least one keychain entry is absent.", file=out)
+        if removed_fallback_entries:
+            print("recall: removed matching entries from the fallback credential file.", file=out)
+        if not cache_failed:
+            print("recall: the credential cache is clear.", file=out)
+        return 1
+'''
+replace = '''
+    if failures or cache_failed:
+        return 1
+'''
+tests = [
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[read]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[decode]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[shape]",
+    "tests/test_hooks_credentials.py::test_logout_reports_fallback_cleanup_failure[rewrite]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[retained]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_cleanup_failure[unverifiable]",
+    "tests/test_hooks_credentials.py::test_logout_reports_keychain_entry_retained_after_successful_delete",
+    "tests/test_hooks_credentials.py::test_logout_reports_progress_and_one_diagnostic_per_failed_store",
+]
 recorded = "2026-12-30"
 
 [[proof]]
