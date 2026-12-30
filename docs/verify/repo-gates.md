@@ -21,7 +21,7 @@ The merge gate also fails when a job of `ci.yml` is neither in its `needs` nor i
 Open the merge gate's Actions summary to see which required jobs failed and links to the first
 failed steps when GitHub supplies those details.
 
-## Implementer brief
+### Implementer brief
 
 Before coding, save a small JSON brief outside the checkout. Write the invariant as observable
 behavior. State where it applies using the [memo scope form](../API.md#memo-scope).
