@@ -513,13 +513,18 @@ class AssistantMemos(MemoFolder):
                 store, memo_id, withdraw=False, security_policy=security_policy, security_context=security_context,
             )
             if result is not None and isinstance(store, LiteStore):
-                self.refresh(
-                    store,
-                    embedder,
-                    security_policy=security_policy,
-                    security_context=refresh_context if refresh_context is not None else security_context,
-                    **refresh_kwargs,
-                )
+                try:
+                    self.refresh(
+                        store,
+                        embedder,
+                        security_policy=security_policy,
+                        security_context=refresh_context if refresh_context is not None else security_context,
+                        **refresh_kwargs,
+                    )
+                except Exception:  # BROAD-CATCH: error-translation
+                    if not result.cleanup_incomplete:
+                        raise
+                    result.message += " WARNING: the follow-up refresh failed after the memo was deleted."
         if result is None:
             return {"deleted": 0}
         assert isinstance(result, ForgetResult)

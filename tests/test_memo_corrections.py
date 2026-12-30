@@ -988,6 +988,34 @@ def test_forget_warns_when_staged_memo_cleanup_fails(serving, monkeypatch):
     assert "staged memo cleanup failed" in result.get("warning", "")
 
 
+def test_forget_keeps_cleanup_warning_when_refresh_fails(serving, monkeypatch):
+    """red_proofs.toml#memo-forget-refresh-preserves-cleanup-warning"""
+    from recall.lite import assistant_memos as memo_folder
+
+    store, memos = serving
+    memo_id = remember(store, memos)["memo_id"]
+    path = memos.path_of(memo_id)
+
+    def fail_refresh(*args, **kwargs):
+        assert not path.exists()
+        raise RuntimeError("synthetic memo refresh failure")
+
+    monkeypatch.setattr(memo_folder, "sweep_staged", lambda _folder: False)
+    monkeypatch.setattr(memos, "refresh", fail_refresh)
+    try:
+        result = memos.forget(store, ContentWordEmbedder(), memo_id)
+    except RuntimeError as exc:
+        assert str(exc) == "synthetic memo refresh failure"
+        result = {"warning": str(exc)}
+
+    assert not path.exists()
+    warning = result.get("warning", "")
+    assert "staged memo cleanup failed" in warning
+    assert "follow-up refresh failed" in warning
+    assert "synthetic memo refresh failure" not in warning
+    assert result == {"deleted": 1, "memo_id": memo_id, "facts_retracted": 0, "warning": warning}
+
+
 def test_mcp_forget_warns_when_the_erase_checkpoint_is_blocked(tmp_path, monkeypatch):
     """red_proofs.toml#memo-forget-sqlite-cleanup-warning"""
     envs = base_envs.__wrapped__(tmp_path, monkeypatch)

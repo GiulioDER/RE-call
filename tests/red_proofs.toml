@@ -19670,6 +19670,21 @@ tests = ["tests/test_mcp_stats_metrics_scope.py::test_stats_keeps_global_observa
 recorded = "2026-12-10"
 
 [[proof]]
+id = "memo-forget-refresh-preserves-cleanup-warning"
+label = "a failed refresh hides the cleanup warning after the memo was deleted"
+target = "recall_mcp/assistant.py"
+symbol = "AssistantMemos.forget"
+find = '''
+                    if not result.cleanup_incomplete:
+                        raise
+'''
+replace = '''
+                    raise
+'''
+tests = ["tests/test_memo_corrections.py::test_forget_keeps_cleanup_warning_when_refresh_fails"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "memo-forget-sqlite-cleanup-warning"
 label = "memo forget returns no warning after SQLite cannot truncate the write-ahead log"
 target = "recall_mcp/assistant.py"
