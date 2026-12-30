@@ -218,9 +218,11 @@ def test_k3d_a_failed_one_time_vacuum_leaves_the_erasure_committed_and_reported(
         assert store.erase_vacuum_failed is True, "the failed VACUUM was not recorded"
         marker = real.execute("SELECT 1 FROM meta WHERE key = 'free_pages_zeroed'").fetchone()
         assert marker is None, "the marker was recorded although the VACUUM never ran"
-        from recall.memory_lifecycle import _with_checkpoint_note
+        from recall.memory_lifecycle import ForgetResult, _with_checkpoint_note
 
-        assert "VACUUM" in _with_checkpoint_note(store, "Forgot 1 source."), "the caller was not told the VACUUM failed"
+        receipt = ForgetResult(chunks_removed=1, sources_removed=[victim], message="Forgot 1 source.")
+        note = _with_checkpoint_note(store, receipt).message
+        assert "VACUUM" in note, "the caller was not told the VACUUM failed"
     finally:
         with store._lock:  # noqa: SLF001
             store._conn = real  # noqa: SLF001
@@ -236,12 +238,14 @@ def test_k4_a_blocked_erase_checkpoint_is_reported(tmp_path: Path) -> None:
     try:
         reader.execute("BEGIN")
         reader.execute("SELECT count(*) FROM chunks").fetchone()
+        victim = sorted({row.source for row in store.iter_chunks()})[0]
         with store.erasing():
-            store.delete_sources([sorted({row.source for row in store.iter_chunks()})[0]])
+            store.delete_sources([victim])
         assert getattr(store, "erase_checkpoint_blocked", None) is True, "a blocked checkpoint was not reported"
-        from recall.memory_lifecycle import _with_checkpoint_note
+        from recall.memory_lifecycle import ForgetResult, _with_checkpoint_note
 
-        note = _with_checkpoint_note(store, "Forgot 1 source.")
+        receipt = ForgetResult(chunks_removed=1, sources_removed=[victim], message="Forgot 1 source.")
+        note = _with_checkpoint_note(store, receipt).message
         assert "write-ahead log" in note
         assert "next checkpoint" in note
         assert "`recall forget" not in note

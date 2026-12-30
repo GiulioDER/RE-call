@@ -168,6 +168,26 @@ that reach the CLI entry point produce a generic diagnostic without the original
 CLI commands that use the runtime route report invalid settings such as
 `RECALL_INDEX_MODE` as a command error and exit with status 1.
 
+`recall forget --yes` and `recall withdraw --yes` print the erasure receipt, including any cleanup
+warnings or informational notes. On Lite, the receipt comes before a requested `--vacuum`.
+If the checkpoint after that vacuum does not finish, the command prints a separate warning.
+
+- **Status 1** means erasure cleanup failed or the command could not verify removal of residue.
+  This includes failures cleaning the migration outbox, fact ledger, staged uploads, embedding
+  cache, atomic rescue, compiled graph, or memo request journal. It also covers old cache entries
+  without a text digest and rescue or compiled graph roots that could not be checked. On Lite,
+  a failed SQLite finalization or one-time vacuum, or a blocked checkpoint during erasure or
+  after `--vacuum`, also gives status 1.
+  A recorded rescue or compiled graph folder that no longer exists cannot be checked, so it can give
+  status 1 on every run. If the folder was deleted and not moved, create it again, empty.
+- **Status 0** means that every cleanup step this run had to do succeeded. It does not clear a warning
+  from an earlier run: a repeat that finds nothing left to delete does not retry the staged uploads,
+  the embedding cache or the atomic rescue, so remove what the first receipt named.
+  A receipt can still note that a shared file name
+  deliberately left a fact or saved evidence in place. A withdrawal can also note that a fact
+  could not be traced because a memo was already missing and had no record of its chunks.
+  Both notes are informational and leave the status at 0 when cleanup succeeds.
+
 `recall-enterprise status` reads the generation registry once and reports both valid and
 unusable entries. Tenant status reads the registry, migration ledger, route and pending
 count from one read-only database snapshot. It shows the routed generation IDs even when
@@ -589,7 +609,7 @@ profile and feature configuration. The API drift test checks this list against t
 | `recall_sum_receipt_items` | Registered only when `RECALL_MCP_RECEIPT_SUM` is on. Sums all item lines from one complete verified receipt in printed integer units. Requires an exact canonical source and `scope="whole_receipt"`. See [Receipt evidence fields](#receipt-evidence-fields). Scope `recall:read`. |
 | `recall_task_decisions` | Experimental. Registered only when `RECALL_TASK_DECISIONS` is on. Retrieves trusted memory for a task and asks a hosted model which past decisions govern it. Sends the task and the full text of each cited source to OpenRouter. See [Task decisions](#task-decisions). Scope `recall:read`. |
 | `recall_remember` | Assistant surface (`RECALL_ASSISTANT_MEMOS` names a memo folder inside `RECALL_INDEX_ROOT`): write ONE fact as one memo, with `valid_from` and `valid_until` (a date, read as a UTC day, or a date-time with its offset; a date-time without one is refused), `supersedes` (only a memo the assistant wrote: of this folder by its memo id, or of another assistant's memo folder under the same `RECALL_INDEX_ROOT` by the id search names it by, such as `agent-b/note-0001`; written into the memo as the target's path under the index root), an optional `scope` (where the fact's rule applies, written as the memo's [`scope:` line](#memo-scope); a bad one is refused and nothing is written; an empty or blank string means none) and an optional structured `fact`, and, on a lite store, index it before returning `{memo_id}` (on PostgreSQL the memo is left to the next build of the corpus, a receipt says `index_state` `pending`, and `settle` reads only what the served generation holds; a legacy call raises if indexing fails; with a receipt the failure is reported as `index_state`, see [Memo corrections](MEMO_CORRECTIONS.md)). Optional `request_id`, `expected_revision` and `include_receipt` provide recoverable corrections as described below. With `include_receipt` and a `fact`, the receipt's `fact_key` names the fact's key, its `state` (`current`, `contested`, `not_in_force`, `not_single_valued` or `unchecked`), the values `in_force` with their memos, and the `proposals` rule `deterministic.stated_key_successor` makes (each `requires_review`): of the memos stating one single-valued key, each supersedes the one of the latest earlier `valid_from`, whatever the value. Optional `settle` writes that proposal into the new memo as its `supersedes`, when the operator has set `RECALL_ASSISTANT_SETTLE_SUCCESSORS` (otherwise the call is refused): only when the writer named no `supersedes`, the caller has the read scope, no source security policy is configured, the memo is dated, RE-call's predicate table calls the predicate single-valued (spaces and hyphens in it read as underscores, so `phone number` is the table's `phone_number`), the one earlier memo it would supersede is the only memo holding the key, and that memo is an assistant memo file with no successor yet, indexed or not. The answer's `settle` is `{"settled": <memo id>}`, `{"settled": null}` (nothing to settle) or `{"declined": <reason>}` (`writer_named_supersedes`, `no_fact`, `unchecked`, `invalid`, `not_single_in_table`, `not_single_valued`, `undated`, `several_older_memos`, `other_memos_hold_key`, `not_assistant_memo`, `target_has_successor`, `target_missing`), and a declined call is written without the edge. Each settled memo is listed under `settled` in the folder's authorship ledger. With the surface on, `recall_search`, `recall_evidence`, `recall_current_facts` and `recall_apply_fact` answer in a compact view naming each hit by its memo id; the `assistant` preset serves exactly these six tools. Unset, none of this is registered. Scope `recall:write`. |
-| `recall_forget_memo` | Assistant surface: forget one memo of the memo folder by its id, retracting the facts whose only evidence it was and erasing their values from the fact ledger, then delete its file. `{deleted: 0}` for an id that names no memo there. While another run holds the memory it fails with `lite_writer_busy`, or `erasure_lock_busy` for the tenant's erasure lock; nothing was deleted, so retry. Scope `recall:forget`. |
+| `recall_forget_memo` | Assistant surface: forget one memo of the memo folder by its id, retracting the facts whose only evidence it was and erasing their values from the fact ledger, then delete its file. `{deleted: 0}` for an id that names no memo there. If cleanup remains incomplete after the memo is deleted, the receipt includes a `warning` describing it. The receipt retains that warning if a follow-up refresh also fails. While another run holds the memory it fails with `lite_writer_busy`, or `erasure_lock_busy` for the tenant's erasure lock; nothing was deleted, so retry. Scope `recall:forget`. |
 
 In compact assistant `recall_search` and `recall_evidence` replies, a held claim whose claimant has a
 visible relative path includes `approval_source`. Pass that value as `source` to
