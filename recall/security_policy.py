@@ -276,7 +276,7 @@ def _userinfo_spans(text: str) -> Iterator[tuple[int, int]]:
 #: `` `api_key`: x ``, `<b>Token</b>: x`.
 _CLOSING_MARK = r"(?:[*_~`]{1,6}|</(?:b|strong|i|em|code|u)>)"
 _MARKED_LABEL = re.compile(
-    r"(?i)\b(?P<lead>_*+)(?:" + _CREDENTIAL_NAME_START + r"|authorization)(?P<inner>"
+    r"(?i)\b(?P<lead>_*+)(?:" + _CREDENTIAL_NAME_START + r"|(?P<authorization>authorization))(?P<inner>"
     + _CLOSING_MARK + r")?[\"']?[ \t]*[:=](?P<outer>" + _CLOSING_MARK + r")?"
 )
 #: How far back on its line a label's opening mark may stand.
@@ -286,14 +286,144 @@ _OPENING_MARK_REACH = 200
 _CODE_LABEL_VALUE = re.compile(r"[ \t]*(?:[\"'`]|(?=[^\s,;]{0,40}[0-9=])[^\s,;]{8}|[^\s,;]{24})")
 
 
+_VALUE_LINE_BREAK = re.compile(r"\r\n?|\n")
+_VALUE_LIST_MARKER = r"(?:[-+*]|[0-9]{1,9}[.)])"
+_VALUE_LAYOUT = re.compile(
+    rf"[ \t]*+(?P<line>{_VALUE_LINE_BREAK.pattern})"
+    rf"(?:[ \t]++|{_VALUE_LINE_BREAK.pattern}|>|{_VALUE_LIST_MARKER}[ \t]++)*+"
+)
+_VALUE_CONTAINER_PREFIX = re.compile(
+    rf"(?P<indent> *+)(?:(?P<quote>> ?)|(?P<item>{_VALUE_LIST_MARKER}(?:[ \t]++|$)))?"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ValueListItem:
+    indent: int
+    marker: str
+
+
+_ValueContainers = tuple[_ValueListItem | None, ...]
+_VALUE_FENCE = re.compile(r"(?P<mark>`{3,}+|~{3,}+)(?P<info>[^\r\n]*+)")
+_VALUE_PARAGRAPH_INTERRUPT = re.compile(
+    r"(?:#{1,6}(?: |$)|(?P<rule>[-*_])(?: *+(?P=rule)){2,}+ *+$)"
+)
+_VALUE_SETEXT_UNDERLINE = re.compile(r"(?:=++|-++) *+")
+
+
+def _value_line_ranges(text: str, start: int, end: int) -> Iterator[tuple[int, int]]:
+    for line_break in _VALUE_LINE_BREAK.finditer(text, start, end):
+        yield start, line_break.start()
+        start = line_break.end()
+    yield start, end
+
+
+def _value_line_containers(
+    line: str, parents: _ValueContainers, *, paragraph_open: bool = False,
+) -> tuple[_ValueContainers, int, bool, str]:
+    """Match prior containers before starting new items. A quote has no item indent."""
+    line = line.expandtabs(4)
+    offset = 0
+    shared = 0
+    prefix = _VALUE_CONTAINER_PREFIX.match(line)
+    assert prefix is not None
+    for parent in parents:
+        if parent is None:
+            if prefix["quote"] is None:
+                break
+            offset = prefix.end()
+            prefix = _VALUE_CONTAINER_PREFIX.match(line, offset)
+            assert prefix is not None
+        elif offset + parent.indent > prefix.end("indent"):
+            break
+        else:
+            offset += parent.indent
+        shared += 1
+
+    children: list[_ValueListItem | None] = []
+    previous_item = parents[shared] if shared < len(parents) else None
+    while prefix["quote"] is not None or prefix["item"] is not None:
+        end = prefix.end()
+        item = prefix["item"]
+        if item is None:
+            children.append(None)
+        else:
+            marker = item.rstrip()
+            if (
+                paragraph_open
+                and not children
+                and marker[0].isdigit()
+                and int(marker[:-1]) != 1
+                and (previous_item is None or previous_item.marker != marker[-1])
+            ):
+                break
+            padding = 1 if item == marker else 0
+            children.append(_ValueListItem(end - offset + padding, marker[-1]))
+        offset = end
+        prefix = _VALUE_CONTAINER_PREFIX.match(line, offset)
+        assert prefix is not None
+    if not children and prefix["item"] is None and prefix.end() == len(line):
+        return parents, len(parents), False, ""
+    return (
+        parents[:shared] + tuple(children), shared,
+        any(indent is not None for indent in children), line[offset:],
+    )
+
+
+def _value_paragraph_context(
+    line: str, containers: _ValueContainers, paragraph_open: bool, fence_mark: str,
+) -> tuple[_ValueContainers, bool, str]:
+    current, shared, _, tail = _value_line_containers(line, containers, paragraph_open=paragraph_open)
+    content = tail.lstrip(" ")
+    indentation = len(tail) - len(content)
+    same_container = shared == len(containers) and current == containers
+    fence = _VALUE_FENCE.fullmatch(content) if indentation < 4 else None
+    if fence_mark and shared == len(containers):
+        if same_container and fence and fence["mark"].startswith(fence_mark) and not fence["info"].strip():
+            return containers, False, ""
+        return containers, False, fence_mark
+    if fence and (fence["mark"][0] == "~" or "`" not in fence["info"]):
+        return current, False, fence["mark"]
+    if not content:
+        return current, False, ""
+    if indentation < 4:
+        setext = same_container and paragraph_open and _VALUE_SETEXT_UNDERLINE.fullmatch(content)
+        if setext or _VALUE_PARAGRAPH_INTERRUPT.match(content):
+            return current, False, ""
+    if paragraph_open and shared < len(containers) and len(current) == shared:
+        return containers, True, ""
+    return current, (paragraph_open and same_container) or indentation < 4, ""
+
+
+def _crosses_list_boundary(
+    text: str, layout: re.Match[str], containers: _ValueContainers
+) -> bool:
+    item_owner = max((index for index, indent in enumerate(containers, 1) if indent is not None), default=0)
+    if not item_owner:
+        return False
+    shared = len(containers)
+    for start, end in _value_line_ranges(text, layout.end("line"), layout.end()):
+        containers, retained, starts_item, _ = _value_line_containers(text[start:end], containers)
+        shared = min(shared, retained)
+        if starts_item and shared < item_owner:
+            return True
+    return False
+
 def _without_label_marks(text: str) -> str:
-    """`text` with the marks around each credential label blanked, every offset unchanged.
+    """Blank credential label marks without changing offsets.
 
     A mark counts only when the same one opens earlier on the line, so a masked `password=***`
-    keeps its value.
+    keeps its value. Keep the marks when the next Markdown list item owns the following text.
+    Authorization labels still normalize for the folded header grammar.
     """
 
+    line_end = -1
+    containers: _ValueContainers = ()
+    paragraph_open = False
+    fence_mark = ""
+
     def blank(label: re.Match[str]) -> str:
+        nonlocal line_end, containers, paragraph_open, fence_mark
         name = label.end("lead")
         before = text[max(0, name - _OPENING_MARK_REACH) : name].rpartition("\n")[2].lower()
         plain = label.group()
@@ -305,8 +435,22 @@ def _without_label_marks(text: str) -> str:
                 continue
             start = label.start(group) - label.start()
             plain = plain[:start] + " " * len(mark) + plain[start + len(mark) :]
+        if plain == label.group():
+            return plain
+        layout = _VALUE_LAYOUT.match(text, label.end())
+        if layout is not None and label["authorization"] is None:
+            if label.start() > line_end:
+                following = _VALUE_LINE_BREAK.search(text, label.start())
+                content_end = following.start() if following is not None else len(text)
+                for line_start, line_stop in _value_line_ranges(text, line_end + 1, content_end):
+                    containers, paragraph_open, fence_mark = _value_paragraph_context(
+                        text[line_start:line_stop], containers, paragraph_open, fence_mark,
+                    )
+                line_end = following.end() - 1 if following is not None else len(text)
+            if _crosses_list_boundary(text, layout, containers):
+                return label.group()
         lead = len(label["lead"])
-        return plain if plain == label.group() else " " * lead + plain[lead:]
+        return " " * lead + plain[lead:]
 
     return _MARKED_LABEL.sub(blank, text)
 
@@ -400,7 +544,7 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: 5: the secret rule reads camelCase, numbered and further credential names.
 #: 6: the secret rule reads bare tokens and private keys, and the phone rule leaves them whole.
 #: 7: the secret rule reads separators other than `:` and `=`, and command flags.
-_REDACTION_RULES_VERSION = 7
+_REDACTION_RULES_VERSION = 8
 #: The last alternative steps over a whole run of address characters that holds no address, so each
 #: run is tried once; a `\b` start tried every word in it, which was quadratic. An address starts
 #: at the first word character of its run, or right where the previous address ended inside it.

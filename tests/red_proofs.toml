@@ -17778,8 +17778,8 @@ id = "policy-authorization-label-may-be-marked"
 label = "a marked Authorization label is not read"
 target = "recall/security_policy.py"
 symbol = "_MARKED_LABEL"
-find = "_CREDENTIAL_NAME_START + r\"|authorization)(?P<inner>\""
-replace = "_CREDENTIAL_NAME_START + r\")(?P<inner>\""
+find = "_CREDENTIAL_NAME_START + r\"|(?P<authorization>authorization))(?P<inner>\""
+replace = "_CREDENTIAL_NAME_START + r\"|(?P<authorization>(?!)))(?P<inner>\""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[bold-authorization]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_label_through_its_markup[underscored-authorization]",
@@ -18055,6 +18055,24 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "policy-marked-label-stays-in-its-list-item"
+label = "an empty marked credential label takes prose from a sibling Markdown list item"
+target = "recall/security_policy.py"
+symbol = "_without_label_marks"
+find = "            if _crosses_list_boundary(text, layout, containers):\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_preserves_adjacent_text",
+    "tests/test_security_policy.py::test_secret_rule_preserves_quoted_list_sibling_prose",
+    "tests/test_security_policy.py::test_secret_rule_preserves_sibling_prose_after_list_continuation",
+    "tests/test_security_policy.py::test_secret_rule_preserves_sibling_prose_after_lazy_list_continuation",
+    "tests/test_security_policy.py::test_secret_rule_preserves_sibling_prose_after_lazy_heading_like_text",
+    "tests/test_security_policy.py::test_secret_rule_preserves_sibling_prose_after_numbered_paragraph_text",
+    "tests/test_security_policy.py::test_secret_rule_preserves_sibling_prose_after_a_marker_on_its_own_line",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-name-may-follow-underscores"
 label = "a leading underscore hides the name"
 target = "recall/security_policy.py"
@@ -18236,7 +18254,7 @@ id = "policy-rules-version-covers-bare-tokens"
 label = "the bare token reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 7"
+find = "_REDACTION_RULES_VERSION = 8"
 replace = "_REDACTION_RULES_VERSION = 5"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[bare-token]",
@@ -18248,7 +18266,7 @@ id = "policy-rules-version-covers-label-markup"
 label = "the label markup reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 7"
+find = "_REDACTION_RULES_VERSION = 8"
 replace = "_REDACTION_RULES_VERSION = 3"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[marked-label]",
@@ -18260,7 +18278,7 @@ id = "policy-rules-version-covers-separators"
 label = "the separator and flag reading ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 7"
+find = "_REDACTION_RULES_VERSION = 8"
 replace = "_REDACTION_RULES_VERSION = 6"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[flag]",
@@ -18272,7 +18290,7 @@ id = "policy-rules-version-covers-the-wider-names"
 label = "the wider names ship under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 7"
+find = "_REDACTION_RULES_VERSION = 8"
 replace = "_REDACTION_RULES_VERSION = 4"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[camel-case-name]",
@@ -18284,7 +18302,7 @@ id = "policy-rules-version-covers-the-wider-secret-rule"
 label = "the wider secret rule ships under the old rules version"
 target = "recall/security_policy.py"
 symbol = "_REDACTION_RULES_VERSION"
-find = "_REDACTION_RULES_VERSION = 7"
+find = "_REDACTION_RULES_VERSION = 8"
 replace = "_REDACTION_RULES_VERSION = 2"
 tests = [
     "tests/test_security_policy.py::test_text_stored_under_an_older_rules_version_is_redacted_again[passwd=hunter22]",

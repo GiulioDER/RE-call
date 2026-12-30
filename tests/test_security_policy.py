@@ -585,6 +585,98 @@ def test_secret_rule_takes_no_prose_for_markup(text: str, redacted: str) -> None
     assert _redact("secret", text) == redacted
 
 
+def test_secret_rule_preserves_adjacent_text() -> None:
+    """Preserve prose outside the credential value.
+
+    Proof: red_proofs.toml#policy-marked-label-stays-in-its-list-item.
+    """
+    prose = '- "Choose a memorable phrase."'
+    source = f"- **Password:**\n\n{prose}"
+    assert _redact("secret", source).endswith(prose)
+
+
+def test_secret_rule_preserves_quoted_list_sibling_prose() -> None:
+    """Keep quoted prose in the next item of a nested list.
+
+    Proof: red_proofs.toml#policy-marked-label-stays-in-its-list-item.
+    """
+    prose = '  > - "Choose a memorable phrase."'
+    source = f"- > - **Password:**\n{prose}"
+    assert _redact("secret", source).endswith(prose)
+
+
+def test_secret_rule_preserves_sibling_prose_after_list_continuation() -> None:
+    """Keep quoted prose in the next item after a continued list item.
+
+    Proof: red_proofs.toml#policy-marked-label-stays-in-its-list-item.
+    """
+    prose = '- "Choose a memorable phrase."'
+    source = f"- For the account settings:\n  **Password:**\n{prose}"
+    assert _redact("secret", source).endswith(prose)
+
+
+def test_secret_rule_preserves_sibling_prose_after_lazy_list_continuation() -> None:
+    """Keep quoted prose in the next item after a lazy paragraph continuation.
+
+    Proof: red_proofs.toml#policy-marked-label-stays-in-its-list-item.
+    """
+    prose = '- "Choose a memorable phrase."'
+    source = f"- For the account settings:\n**Password:**\n{prose}"
+    assert _redact("secret", source).endswith(prose)
+
+
+def test_secret_rule_preserves_sibling_prose_after_lazy_heading_like_text() -> None:
+    """Keep the next item's prose when a lazy line resembles a heading underline.
+
+    Proof: red_proofs.toml#policy-marked-label-stays-in-its-list-item.
+    """
+
+    prose = '- "Choose a memorable phrase."'
+    source = f"- For the account settings:\nReview the instructions.\n===\n**Password:**\n{prose}"
+    assert _redact("secret", source).endswith(prose)
+
+    from recall.security_policy import _value_paragraph_context
+
+    containers, opened, fence = _value_paragraph_context("- Weekly notes", (), False, "")
+    assert containers and opened
+    for boundary in ("  ===", "  ---", "# Weekly notes", "---", "***", "```text", ""):
+        assert not _value_paragraph_context(boundary, containers, opened, fence)[1]
+    for standalone in ("  ===", "  --"):
+        assert _value_paragraph_context(standalone, containers, False, "")[1]
+
+
+def test_secret_rule_preserves_sibling_prose_after_numbered_paragraph_text() -> None:
+    """Keep the next item's prose when a paragraph continues with a numbered phrase.
+
+    Proof: red_proofs.toml#policy-marked-label-stays-in-its-list-item.
+    """
+
+    prose = '   - "Read the documentation."'
+    source = f"  - Review the settings:\n2. This line continues the paragraph.\n**Password:**\n{prose}"
+    assert _redact("secret", source).endswith(prose)
+
+    from recall.security_policy import _value_line_containers, _value_paragraph_context
+
+    ordered, opened, _ = _value_paragraph_context("1. Weekly notes", (), False, "")
+    assert opened
+    _, retained, starts_item, _ = _value_line_containers("2. More notes", ordered, paragraph_open=opened)
+    assert retained == 0 and starts_item
+    _, retained, starts_item, _ = _value_line_containers("   1. Subitem", ordered, paragraph_open=opened)
+    assert retained == 1 and starts_item
+    _, retained, starts_item, tail = _value_line_containers("   2. A numbered phrase", ordered, paragraph_open=opened)
+    assert retained == 1 and not starts_item and tail == "2. A numbered phrase"
+
+
+def test_secret_rule_preserves_sibling_prose_after_a_marker_on_its_own_line() -> None:
+    """A marker on its own line still owns the indented label.
+
+    Proof: red_proofs.toml#policy-marked-label-stays-in-its-list-item.
+    """
+    prose = '- "Choose a memorable phrase."'
+    source = f"-\n  **Password:**\n{prose}"
+    assert _redact("secret", source).endswith(prose)
+
+
 @pytest.mark.parametrize(
     "name",
     [
