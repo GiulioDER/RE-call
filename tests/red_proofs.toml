@@ -23242,6 +23242,8 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an Anthropic API key]",
     "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an OpenAI API key]",
     "tests/test_security_policy.py::test_secret_rule_hides_a_bare_token[an npm access token]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_long_name_after_a_key_prefix[file-name]",
+    "tests/test_security_policy.py::test_secret_rule_hides_a_long_name_after_a_key_prefix[prefix-after-a-hyphen-in-a-web-address]",
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks]",
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
@@ -23250,7 +23252,7 @@ tests = [
     "tests/test_security_policy.py::test_a_token_that_holds_a_phone_is_hidden_whole[order0]",
     "tests/test_security_policy.py::test_a_token_that_holds_a_phone_is_hidden_whole[order1]",
 ]
-recorded = "2026-12-26"
+recorded = "2026-12-31"
 
 [[proof]]
 id = "policy-secret-rule-reads-passwd"

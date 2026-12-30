@@ -1104,6 +1104,24 @@ def test_secret_rule_hides_a_bare_token(rule: str) -> None:
 @pytest.mark.parametrize(
     ("text", "redacted"),
     [
+        pytest.param("See docs/sk-learn-pipeline-with-custom-transformers-guide.md now",
+                     "See docs/[REDACTED:secret].md now", id="file-name"),
+        pytest.param("See https://example.org/harrisburg-pa-emergency-management-agency-annual-report-2024 now",
+                     "See https://example.org/harrisburg-[REDACTED:secret] now", id="prefix-after-a-hyphen-in-a-web-address"),
+        pytest.param("See docs/sk-learn-pipeline-guide.md now", "See docs/sk-learn-pipeline-guide.md now", id="short-name-stays"),
+    ],
+)
+def test_secret_rule_hides_a_long_name_after_a_key_prefix(text: str, redacted: str) -> None:
+    """A name as long as a key goes like one; the short name that stays is a control, so no row names it.
+
+    Proof: red_proofs.toml#policy-secret-rule-reads-bare-tokens.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
         pytest.param(f"a\n{_KEY_BEGIN}\n{_KEY_BODY}\n{_KEY_END}\nb", "a\n[REDACTED:secret]\nb", id="pem"),
         pytest.param(f"> {_KEY_BEGIN}\n> {_KEY_BODY[:32]}\n> {_KEY_END}\nb", "> [REDACTED:secret]\nb", id="quoted"),
         pytest.param(f"'{_KEY_BEGIN}\\n{_KEY_BODY[:32]}\\n{_KEY_END}'", "'[REDACTED:secret]'", id="escaped-breaks"),

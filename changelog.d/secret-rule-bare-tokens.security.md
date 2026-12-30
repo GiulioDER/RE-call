@@ -9,6 +9,11 @@
   before its last line, or split when a document is divided into blocks, can stay readable in part or
   whole. Documented examples such as `AKIAIOSFODNN7EXAMPLE` stay. A text that quotes both the first and
   the last line of a private key loses what stands between them when that holds 16 or more letters,
-  digits, `+`, `/` or `=` in a row, such as a long function name, however far apart the two lines are.
-  Only the stored copy is affected, never the memo file. The next index run redacts again the files a
-  policy governs. A token sent to a hosted provider before this release should be rotated.
+  digits, `+`, `/` or `=` in a row, such as a long function name, however far apart the two lines are. A
+  name with 32 or more letters, digits, `-` and `_` after `sk-` or `pa-` (24 or more after `sk-ant-`)
+  can be replaced too, because keys of this shape can look like names. The prefix also counts after a
+  hyphen inside a longer name, but not directly after a letter or a digit. This holds inside a web
+  address or a file name as well: `sk-learn-pipeline-with-custom-transformers-guide.md` becomes
+  `[REDACTED:secret].md`. Only the stored copy is affected, never the memo file. The next index run
+  redacts again the files a policy governs. A token sent to a hosted provider before this release should
+  be rotated.
