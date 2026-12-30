@@ -83,9 +83,9 @@ def _newest_first(entries: list[dict[str, Any]], file_level_only: bool) -> list[
 SEVERITY_ORDER = ("P1", "P2", "P3")
 
 
-def _severity_first(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The bugs of `entries`, already in `_newest_first` order, by severity, then newest first, then
-    the earlier keys (the sorts are stable), followed by the other kinds in their order."""
+def _severity_first(entries: list[dict[str, Any]], file_level_only: bool) -> list[dict[str, Any]]:
+    """Rank bugs by match, then severity, date and the earlier keys. Keep lesson order."""
+    from recall.records import MATCH_ORDER
 
     def severity(entry: dict[str, Any]) -> int:
         value = (entry.get("recall_record") or {}).get("severity")
@@ -94,6 +94,7 @@ def _severity_first(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     bugs = [entry for entry in entries if entry.get("kind") == "bug"]
     bugs.sort(key=lambda e: str((e.get("recall_record") or {}).get("date") or ""), reverse=True)
     bugs.sort(key=severity)
+    bugs.sort(key=lambda e: MATCH_ORDER.index(_brief_match(e, file_level_only)))
     return bugs + [entry for entry in entries if entry.get("kind") != "bug"]
 
 
@@ -139,9 +140,9 @@ def render(
 
     With `whole_files` 0 (the hook, and a diff scope) it holds at most `MAX_BUGS` bugs and
     `MAX_LESSONS` lessons in `MAX_BLOCK_CHARS`. With `whole_files` N > 0, a scope of N whole files,
-    bugs have no count cap, are ordered by severity, then newest first (`_severity_first`), and
-    the block may hold `MAX_BLOCK_CHARS * N`; lessons keep their cap.
-    Either way the note at the end counts every line the size cap left out.
+    bugs have no count cap and use severity before recency within each match level.
+    The block may hold `MAX_BLOCK_CHARS * N`. Lessons keep their cap and lead the brief
+    in either scope. The note at the end counts every line the size cap left out.
     """
     if whole_files < 0:
         raise ValueError(f"whole_files must be 0 or more, not {whole_files}")
@@ -149,7 +150,7 @@ def render(
     block_chars = MAX_BLOCK_CHARS * max(whole_files, 1)
     ordered = _newest_first(entries, file_level_only)
     if whole_files:
-        ordered = _severity_first(ordered)
+        ordered = _severity_first(ordered, file_level_only)
     buckets: dict[str, list[str]] = {kind: [] for kind in _KIND_VIEW}
     for entry in ordered:
         kind = entry.get("kind")
@@ -158,7 +159,7 @@ def render(
         bucket, cap = buckets[kind], _KIND_VIEW[kind][2]
         if (kind in uncapped or len(bucket) < cap) and (line := _line(entry, now, retraction_files, unnamed_files, file_level_only)) is not None:
             bucket.append(line)
-    lines = [line for kind in _KIND_VIEW for line in buckets[kind]]
+    lines = buckets["lesson"] + buckets["bug"]
     if not lines:
         return ""
     head = [

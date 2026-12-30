@@ -2343,3 +2343,30 @@ def test_a_receipt_from_another_thread_does_not_decide(
     _dispatched(holdout, "r2", "thread-other")
     assert _bug(1)["id"] in _block(_run(_launch(repo, "thread-b"), monkeypatch, capsys))
     assert "ambiguous" in _log_text(env), "a receipt from another thread decided the arm"
+
+
+def test_lesson_leads_even_when_file_history_fills_the_brief() -> None:
+    """red_proofs.toml#auditor-brief-lessons-before-bugs"""
+    lesson = _lesson(91)
+    entry = {
+        **_entry(91, "symbol_changed", "Pool._lease"),
+        "kind": "lesson",
+        "id": lesson["id"],
+        "recall_record": lesson,
+    }
+    block = _whole([*[_long_bug(n) for n in range(1, 11)], entry], 1)
+    first = next(line for line in block.splitlines() if line.startswith(("BUG ", "LESSON ")))
+    assert first.startswith(f"LESSON {lesson['id']} ")
+    assert block.splitlines()[-2].endswith("more not shown: size cap)")
+
+
+def test_symbol_matches_survive_a_whole_file_brief_filled_by_severe_bugs() -> None:
+    """red_proofs.toml#auditor-brief-symbols-before-file-history"""
+    history = [_long_bug(n) for n in range(1, 11)]
+    for entry in history:
+        entry["recall_record"]["severity"] = "P1"
+    exact = _entry(91, "exact", "Pool._lease")
+    changed = _entry(92, "symbol_changed", "Pool._lease")
+    shown = _ids(_whole([*history, changed, exact], 1))
+    assert shown[:2] == [exact["id"], changed["id"]]
+    assert len(shown) < len(history) + 2

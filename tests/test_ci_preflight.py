@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import subprocess
 
+import pytest
+
 import yaml
 
 from tests.test_contract_commands import _module
@@ -121,3 +123,56 @@ def test_gate_summary_links_the_first_failed_step():
     text = gate.render({"targeted-preflight": "failure"}, available, "https://github.com/o/r/actions/runs/2")
     assert "Run selected contract tests. [Job log](https://github.com/o/r/actions/runs/2/job/31)" in text
     assert "Upload postmortem" not in text and "`typecheck`" not in text
+
+
+@pytest.mark.parametrize(
+    ("change", "diagnostic"),
+    [
+        pytest.param("none", "", id="valid"),
+        pytest.param("scope", "it opens with an exception", id="scope"),
+        pytest.param("paths", "paths must match the candidate diff", id="paths"),
+        pytest.param("head", "head does not match the candidate commit", id="head"),
+        pytest.param("evidence", "each check needs observed evidence", id="evidence"),
+        pytest.param("dirty", "verify a committed candidate in a clean checkout", id="dirty"),
+    ],
+)
+def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, change, diagnostic):
+    """red_proofs.toml#contract-preflight-verifies-implementer-brief"""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=CI proof", "-c", "user.email=ci@example.invalid",
+             "-c", "commit.gpgsign=false", *args],
+            cwd=repo, stderr=subprocess.PIPE, text=True,
+        ).strip()
+
+    git("init", "--quiet")
+    git("commit", "--allow-empty", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    (repo / "route.py").write_text("pass\n", encoding="utf-8")
+    git("add", "--", "route.py")
+    git("commit", "-qm", "change")
+    brief = {
+        "scope": "Applies to a refusal before a durable write.",
+        "invariant": "A refused write can be retried.",
+        "head": git("rev-parse", "HEAD"),
+        "paths": ["route.py"],
+        "checks": [{"check": "Refuse and retry through the tool.", "evidence": "Regression passed."}],
+    }
+    if change == "scope":
+        brief["scope"] = "Except when the store is read only."
+    elif change == "paths":
+        brief["paths"] = ["other.py"]
+    elif change == "head":
+        brief["head"] = base
+    elif change == "evidence":
+        brief["checks"][0]["evidence"] = ""
+    elif change == "dirty":
+        (repo / "route.py").write_text("pass\npass\n", encoding="utf-8")
+    path = tmp_path / "brief.json"
+    path.write_text(json.dumps(brief), encoding="utf-8")
+    code = preflight.main(["--base", base, "--plan", "--implementer-brief", str(path)], repo)
+    assert code == (2 if diagnostic else 0)
+    assert diagnostic in capsys.readouterr().err

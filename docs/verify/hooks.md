@@ -6,6 +6,10 @@ The Claude Code and Codex hooks: prompt-time and write-time memory, auditor brie
 
 A client runs `recall-hooks <event>` (or `recall-codex-hooks`) from the hook entries the plugin installs.
 
+The local auditor brief leads with applicable accepted lessons, then bugs at exact or changed
+symbols, followed by file-level history. In a named-file brief, severity sorts bugs within
+a match level. The output shows how many selected lines the size cap omitted.
+
 ## Drive it
 
 Run from the checkout root; the block exits 0 when the feature works.

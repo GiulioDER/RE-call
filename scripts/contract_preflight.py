@@ -2,6 +2,7 @@
 
 import argparse
 from fnmatch import fnmatchcase
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -59,15 +60,16 @@ ROUTES = (
 )
 
 
-def changed_paths(root: Path, base: str) -> set[str]:
+def changed_paths(root: Path, base: str, *, head: str | None = None) -> set[str]:
     revision = subprocess.check_output(
         ["git", "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}"], cwd=root,
     ).decode("ascii").strip()
-    fork = subprocess.check_output(["git", "merge-base", "HEAD", revision], cwd=root).decode("ascii").strip()
+    fork = subprocess.check_output(["git", "merge-base", head or "HEAD", revision], cwd=root).decode("ascii").strip()
+    commits = [fork, head] if head else [fork]
     tracked = subprocess.check_output(
-        ["git", "diff", "--no-renames", "--name-only", "-z", fork, "--"], cwd=root,
+        ["git", "diff", "--no-renames", "--name-only", "-z", *commits, "--"], cwd=root,
     )
-    untracked = subprocess.check_output(
+    untracked = b"" if head else subprocess.check_output(
         ["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=root,
     )
     return {os.fsdecode(name) for name in (tracked + untracked).split(b"\0") if name}
@@ -100,16 +102,66 @@ def run_tests(root: Path, tests: list[str]) -> int:
         return int(bool(skipped))
 
 
+def _text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def brief_problem(root: Path, path: Path, head: str, paths: set[str]) -> str | None:
+    """Check that the local implementer brief covers the candidate being opened."""
+    from recall.rule_scope import rule_scope_form_problem, rule_scope_problem
+
+    try:
+        brief = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return "readable JSON is required"
+    if not isinstance(brief, dict):
+        return "a JSON object is required"
+    scope = brief.get("scope")
+    if not isinstance(scope, str):
+        return "scope must say where the invariant applies"
+    problem = rule_scope_problem(scope) or rule_scope_form_problem(scope.strip())
+    if not scope.strip() or problem:
+        return f"scope: {problem or 'it is empty'}"
+    if not _text(brief.get("invariant")):
+        return "the invariant is missing"
+    checks = brief.get("checks")
+    if not isinstance(checks, list) or not checks or any(
+        not isinstance(item, dict) or not _text(item.get("check")) or not _text(item.get("evidence"))
+        for item in checks
+    ):
+        return "each check needs observed evidence before the first PR"
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=root):
+        return "verify a committed candidate in a clean checkout"
+    if brief.get("head") != head:
+        return "head does not match the candidate commit"
+    listed = brief.get("paths")
+    if not isinstance(listed, list) or not all(isinstance(item, str) for item in listed) or set(listed) != paths:
+        return "paths must match the candidate diff"
+    return None
+
+
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="origin/master", help="Compare against the merge base with this ref.")
     parser.add_argument("--plan", action="store_true", help="List selected pytest targets without running them.")
+    parser.add_argument("--implementer-brief", type=Path, help="Verify the local brief before opening the first PR.")
     args = parser.parse_args(argv)
     try:
-        paths = changed_paths(root, args.base)
+        head = None
+        problem = None
+        if args.implementer_brief:
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root).decode("ascii").strip()
+        paths = changed_paths(root, args.base, head=head)
+        if args.implementer_brief and head:
+            problem = brief_problem(root, args.implementer_brief, head, paths)
     except subprocess.CalledProcessError:
         print(f"Preflight could not resolve the diff against {args.base!r}. Fetch the target ref.", file=sys.stderr)
         return 2
+    if problem:
+        print(f"Implementer brief: {problem}.", file=sys.stderr)
+        return 2
+    if args.implementer_brief and not args.plan:
+        print("Implementer brief covers the candidate diff.")
     tests = selected_tests(paths)
     if args.plan:
         for test in tests:

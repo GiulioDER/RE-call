@@ -1078,6 +1078,16 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "auditor-brief-lessons-before-bugs"
+label = "file history takes the leading slots and crowds out an applicable lesson"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '    lines = buckets["lesson"] + buckets["bug"]'
+replace = '    lines = buckets["bug"] + buckets["lesson"]'
+tests = ["tests/test_auditor_brief_hook.py::test_lesson_leads_even_when_file_history_fills_the_brief"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "auditor-brief-session-must-match"
 label = "any dispatch receipt decides the arm, whichever Codex thread it names"
 target = "recall_hooks/auditor_brief.py"
@@ -1096,6 +1106,16 @@ find = "        if threading.current_thread() not in earlier:\n"
 replace = "        if True:\n"
 tests = ["tests/test_auditor_brief_hook.py::test_the_link_spy_records_only_threads_started_after_it"]
 recorded = "2026-12-23"
+
+[[proof]]
+id = "auditor-brief-symbols-before-file-history"
+label = "severity takes precedence over a direct symbol match in a whole-file brief"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "_severity_first"
+find = '    bugs.sort(key=lambda e: MATCH_ORDER.index(_brief_match(e, file_level_only)))'
+replace = '    bugs.sort(key=lambda e: 0)'
+tests = ["tests/test_auditor_brief_hook.py::test_symbol_matches_survive_a_whole_file_brief_filled_by_severe_bugs"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "auditor-brief-whole-file-budget"
@@ -4264,6 +4284,22 @@ find = "return int(bool(skipped))"
 replace = "return 0"
 tests = ["tests/test_ci_preflight.py::test_preflight_fails_when_a_selected_contract_skips"]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "contract-preflight-verifies-implementer-brief"
+label = "the first PR preflight skips validation of the implementer brief"
+target = "scripts/contract_preflight.py"
+symbol = "main"
+find = '            problem = brief_problem(root, args.implementer_brief, head, paths)'
+replace = '            problem = None'
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[scope]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[paths]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[head]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[evidence]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[dirty]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "contradictions-are-accepted-without-authored-supersession"
