@@ -21895,6 +21895,18 @@ tests = [
 recorded = "2026-12-30"
 
 [[proof]]
+id = "policy-earlier-key-may-hold-a-hyphen"
+label = "an earlier api key holds no hyphen"
+target = "recall/security_policy.py"
+symbol = "_EARLIER_WORD"
+find = "r\"(?:api[_ -]?key|token"
+replace = "r\"(?:api[_ ]?key|token"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[api-key]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "policy-earlier-marks-are-still-read"
 label = "the earlier names are read only in a text whose newer labels lost their marks"
 target = "recall/security_policy.py"
@@ -21912,11 +21924,101 @@ symbol = "_secret_spans"
 find = "_EARLIER_ASSIGNMENT.finditer(reading)"
 replace = "()"
 tests = [
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[AWS_SECRET_ACCESS_KEY]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[CLIENT_SECRET_ID]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[DB_PASSWORD]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[PGPASSWORD]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[api key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[api-key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[api_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[apikey]",
     "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[newer-name-between-marks]",
-    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[newer-name-in-the-value]",
     "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[newer-names-glued]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[passwd]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[password]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_client_access_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_client_session_refresh_auth_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_private_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_signing_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[token]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[token_value]",
 ]
 recorded = "2026-12-29"
+
+[[proof]]
+id = "policy-earlier-prefix-is-read"
+label = "an earlier name starts at its word"
+target = "recall/security_policy.py"
+symbol = "_EARLIER_NAME_START"
+find = "(?:[a-z0-9]+_)*\" + _EARLIER_WORD"
+replace = "\" + _EARLIER_WORD"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[AWS_SECRET_ACCESS_KEY]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[CLIENT_SECRET_ID]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[DB_PASSWORD]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-earlier-suffix-is-read"
+label = "an earlier name ends at its word"
+target = "recall/security_policy.py"
+symbol = "_EARLIER_NAME_START"
+find = "(?:[a-z0-9]+_)*\" + _EARLIER_WORD + _EARLIER_SUFFIX"
+replace = "(?:[a-z0-9]+_)*\" + _EARLIER_WORD"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[AWS_SECRET_ACCESS_KEY]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[CLIENT_SECRET_ID]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_client_access_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_client_session_refresh_auth_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_private_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_signing_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[token_value]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-earlier-suffix-words-are-all-read"
+label = "an earlier suffix is one access before key"
+target = "recall/security_policy.py"
+symbol = "_EARLIER_SUFFIX"
+find = "(?:_(?:access|private|signing|client|session|refresh|auth)){0,4}_(?:key|token|secret|value)\""
+replace = "(?:_(?:access)){0,1}_(?:key)\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_client_access_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_client_session_refresh_auth_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_private_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_signing_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[token_value]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "policy-earlier-words-are-all-read"
+label = "password is the only earlier word"
+target = "recall/security_policy.py"
+symbol = "_EARLIER_WORD"
+find = "r\"(?:api[_ -]?key|token|secret|(?:pg)?password|\" + _ACCOUNT_FILE_WORD + r\")\""
+replace = "r\"password\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[AWS_SECRET_ACCESS_KEY]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[CLIENT_SECRET_ID]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[PGPASSWORD]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[api key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[api-key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[api_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[apikey]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[passwd]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_client_access_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_client_session_refresh_auth_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_private_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[secret_signing_key]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[token]",
+    "tests/test_security_policy.py::test_secret_rule_still_hides_what_its_earlier_names_hid[token_value]",
+]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "policy-email-starts-where-the-previous-one-ended"

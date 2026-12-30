@@ -794,14 +794,22 @@ def test_secret_rule_keeps_the_fields_after_a_value_that_ends_in_a_separator(tex
         pytest.param(
             f'DB_PASS:"x&clientSecret":"db token": "{_KEY}" next', "[REDACTED:secret] next", id="newer-names-glued"
         ),
-        pytest.param("password=zebra!mysecret=, user=bob", "[REDACTED:secret], user=bob", id="newer-name-in-the-value"),
+        *(
+            pytest.param(f"{name}=zebra!mysecret=, user=bob", "[REDACTED:secret], user=bob", id=name)
+            for name in ("api_key", "api key", "apikey", "token", "secret", "password", "PGPASSWORD", "passwd",
+                         "DB_PASSWORD", "CLIENT_SECRET_ID", "AWS_SECRET_ACCESS_KEY", "api-key", "secret_private_key",
+                         "secret_signing_key", "token_value", "secret_client_access_key",
+                         "secret_client_session_refresh_auth_key")
+        ),
         pytest.param(f'*secret:* private_key*":{_KEY} next', "*[REDACTED:secret] next", id="newer-name-between-marks"),
     ],
 )
 def test_secret_rule_still_hides_what_its_earlier_names_hid(text: str, redacted: str) -> None:
     """A name read since version 5 splits no value that the earlier names hid whole.
 
-    Proofs: red_proofs.toml#policy-earlier-names-are-still-read, #policy-earlier-marks-are-still-read.
+    Proofs: red_proofs.toml#policy-earlier-names-are-still-read, #policy-earlier-marks-are-still-read,
+    #policy-earlier-words-are-all-read, #policy-earlier-suffix-is-read, #policy-earlier-prefix-is-read,
+    #policy-earlier-suffix-words-are-all-read, #policy-earlier-key-may-hold-a-hyphen.
     """
     assert _redact("secret", text) == redacted
 
