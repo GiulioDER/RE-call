@@ -3043,15 +3043,17 @@ def test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_by_its_nam
     manager: GenerationManager, monkeypatch: pytest.MonkeyPatch, header: str, erased_by: str
 ) -> None:
     """Route: the MCP tools recall_forget and recall_withdraw. Users: alice, allowed `memo.md`, and bob, whom
-    no rule admits. A generation store records no file name, so the names the erasure used decide: a memo
-    erased by its full path stays out of her reach (CCA FA-2-2 of run 20261225T121705Z,
+    no rule admits. Release 0.19.2 recorded no file name on a generation store, so the names its erasure used decide:
+    a memo it erased by its full path stays out of her reach (CCA FA-2-2 of run 20261225T121705Z,
     `red_proofs.toml#forgotten-fact-reached-by-path-rule-only`,
     `red_proofs.toml#forgotten-fact-reached-whatever-its-erasure-used`)."""
     held, uri = _generation_memo(manager, header)
-    if erased_by == "name":
-        forgotten = _call_tool(held, monkeypatch, "recall_forget", "alice", "memo.md", MEMO_POLICY)
-    else:
-        forgotten = forget_memory(held.store, [uri]).message
+    with monkeypatch.context() as patch:
+        patch.setattr("recall.fact_retraction.chunk_targets", lambda _store, _shadow: [])
+        if erased_by == "name":
+            forgotten = _call_tool(held, monkeypatch, "recall_forget", "alice", "memo.md", MEMO_POLICY)
+        else:
+            forgotten = forget_memory(held.store, [uri]).message
     assert _values(held) == [], forgotten
     assert held.store.names_once_recorded([uri]) == {}
     refused = _call_tool(held, monkeypatch, "recall_withdraw", "bob", "memo.md", MEMO_POLICY)
@@ -3061,6 +3063,22 @@ def test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_by_its_nam
 
     held.store.close()
     assert _withdrawn(held) == int(erased_by == "name"), answer
+
+
+@requires_db
+def test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_erased_by_its_path(
+    manager: GenerationManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Route: the MCP tool recall_withdraw. User: alice, allowed `memo.md`, the one name the erasure recorded
+    (`red_proofs.toml#generation-facts-decided-by-name`)."""
+    held, uri = _generation_memo(manager, "")
+    forgotten = forget_memory(held.store, [uri]).message
+    assert _values(held) == [], forgotten
+
+    answer = _call_tool(held, monkeypatch, "recall_withdraw", "alice", "memo.md", MEMO_POLICY)
+
+    held.store.close()
+    assert _withdrawn(held) == 1, answer
 
 
 #: How b/hr/notes/x.md, whose fact cites `notes/x.md`, came to be forgotten while the policy denies it to

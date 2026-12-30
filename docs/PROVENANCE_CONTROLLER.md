@@ -296,27 +296,26 @@ The erasure then follows these rules:
 
 - Every evidence card citing a forgotten memo, in `recall_evidence_cards` and inside every ledger
   event, becomes a marker keeping only its tenant, generation and memo name.
-- On a lite store and the legacy table a card is decided by the memo its chunk belongs to, stored or recorded, and by
-  its name only when the store knows nothing of the chunk. A card citing a chunk the forget erased counts as forgotten
-  even when another root still serves a memo under the same root-relative name. A generation store decides a card by
-  its memo name, so there a namesake under another root keeps it.
-- On the same two stores, an index run that prunes a memo, gives it fewer chunks or changes its file name records the
-  chunk ids lost and the memo's file names under its absolute source, so its cards stay evidence until that memo is
-  forgotten. Rows another root held for the same project file are not recorded. On the legacy PostgreSQL table with
-  `RECALL_FACT_WRITE_DSN` set, such a run connects with that DSN, and stops with the rows kept if it is refused,
-  cannot be reached or names another database.
+- A card is decided by the memo its chunk belongs to, stored or recorded, and by its name only when the store knows
+  nothing of the chunk. A card citing a chunk the forget erased counts as forgotten even when another root still
+  serves a memo under the same root-relative name.
+- An index run that prunes a memo, gives it fewer chunks or changes its file name records the chunk ids lost and the
+  memo's file names under its absolute source, so its cards stay evidence until that memo is forgotten. On a generation
+  store `recall generation gc` records the same of what no remaining generation holds. Rows another root held for the
+  same project file are not recorded. On the legacy PostgreSQL table with `RECALL_FACT_WRITE_DSN` set, an index run
+  that does so connects with that DSN, and stops with the rows kept if it is refused, cannot be reached or names
+  another database.
 - A forget records the memo's file names and the erased chunk ids first, so a repeat after a failure completes it.
   Give the full source path; a file name that only that memo has or had also works while the memo stays gone. If a
-  source policy refuses the path, use such a file name (on a generation store, the one the fact cites), but never one
-  another memo has or had: the repeat could erase that memo or its facts. A memo indexed again meanwhile is completed by erasing it by its new name.
-- On the same two stores, another memo's unfinished erasure can leave cards of the same fact. A forget or withdrawal
-  that takes the fact back also erases those whose chunk supports no statement that still stands; repeat that memo's
-  own erasure for the rest.
+  source policy refuses the path, use such a file name, but never one another memo has or had: the repeat could erase
+  that memo or its facts. A memo indexed again meanwhile is completed by erasing it by its new name.
+- Another memo's unfinished erasure can leave cards of the same fact. A forget or withdrawal that takes the fact back
+  also erases those whose chunk supports no statement that still stands; repeat that memo's own erasure for the rest.
 - A card a redaction left holds a name and no chunk. A withdrawal of any memo that had the name, by its full path too,
   can therefore take back its fact on every store; under a source policy, only when the caller may erase every memo
   recorded under the name.
 - A withdrawal of a gone memo with no record of its chunks cannot find a fact that cites it under another name. Its
-  message names each such memo; on a generation store it does not.
+  message names each such memo.
 - A pruned memo that no card cites is named only by its absolute source: forgetting it so deletes the
   stored tool receipts naming that source.
 - A fact value is erased when every card on every event holding it (asserted, DUPLICATE, rejected,
@@ -465,7 +464,7 @@ On PostgreSQL the append of an [observation](#observations) holds the lock share
 
 ### Which memo a file name stands for
 
-A full source path chooses one memo. A file name can have belonged to several. On a lite store and the legacy table:
+A full source path chooses one memo. A file name can have belonged to several:
 
 | The file name | Forget | Withdraw |
 |---|---|---|
@@ -492,11 +491,10 @@ that had replaced another. A shared name can then erase one memo's facts althoug
 source path. Even a path does not protect the facts of a memo pruned before 0.15.0 that cite the same name, once no
 stored memo has it.
 
-**A generation store** decides facts by memo name. Once no stored memo has a name, erasing by it erases the facts of
-every memo that had it, with no note, and a full path does not separate them. A withdrawal refuses a shared name there
-only when a gone memo that had it had replaced another memo, and only when the store knows the other gone memos by the
-name: one they were erased by, one a fact cited at that time, or the last name of one whose `supersedes:` was in
-effect.
+**On a generation store** a memo is stored, under each name it has there, while any generation or the legacy table the
+store took over holds it, served or not. RE-call 0.19.2 and older recorded nothing there when they collected a
+generation or erased a memo. A fact whose text such a release removed is still decided by the name it cites: once no
+stored memo has that name, erasing by it, or by the path of any memo that had it, erases the fact.
 
 ## Observations
 

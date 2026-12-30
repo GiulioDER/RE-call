@@ -825,7 +825,7 @@ They are observations, not automatic failures.
 | `recall.generation_repository` | 5 | 89 |
 | `recall.generation_rescue` | 2 | 114 |
 | `recall.generation_rescue_store` | 13 | 97 |
-| `recall.generation_retention` | 6 | 49 |
+| `recall.generation_retention` | 8 | 51 |
 | `recall.generation_source_build` | 22 | 76 |
 | `recall.generation_state_changes` | 4 | 102 |
 | `recall.generation_store` | 16 | 100 |

@@ -18,8 +18,8 @@ from. Two things take a memo away, and they are treated differently on purpose:
   (`retract_collected_facts` in `recall.application.generation_facts`).
   The indexer leaves an audit record (`prune_source_chunks`) of the chunks it
   prunes, or that a memo loses when indexed again, so a later forget of another memo keeps their
-  cards as evidence rather than reading the memo as forgotten; a memo left out of a promoted
-  generation has no such record, and a forget still reads it by name. A lite
+  cards as evidence rather than reading the memo as forgotten; generation gc leaves the same record
+  of the chunks no generation holds any more. A lite
   or PostgreSQL store also answers with which content each memo is served and which memos its supersession
   graph retires (`recall.provenance_controller.ServedState`).
 """
@@ -311,14 +311,8 @@ class FactErasure:
 
 def chunk_targets(store: ErasureStore, shadow_store: ErasureStore | None) -> list[ErasureStore]:
     """The stores whose chunks a forget erases and a prune records, by chunk id: `store` and the
-    shadow, never a generation store, which reads chunks one generation at a time and keeps the
-    name rule. One choice for both (CCA CODE-004 of run 20261106T212835Z)."""
-    from recall.generation_store import GenerationStore
-
-    return [
-        target for target in (store, shadow_store)
-        if target is not None and not isinstance(target, GenerationStore)
-    ]
+    shadow. One choice for both (CCA CODE-004 of run 20261106T212835Z)."""
+    return [target for target in (store, shadow_store) if target is not None]
 
 
 def _file_names(names: Collection[str]) -> list[str]:
@@ -499,7 +493,7 @@ def forgotten_under_allowed_names(
     refused: it has no row, no rule denies its path, and `decide` allows every name an erasure of it used
     (`forget_source_aliases`) and every file name its records hold. An erasure by its path of a memo still
     indexed used the path, which no rule allows here. Records that hold no file name at all cannot rule out a
-    denied one; a generation store writes none, so there the names its erasures used decide alone."""
+    denied one; 0.19.2 wrote none on a generation store, so there the names its erasures used decide alone."""
     path = decide(source)
     if path.classification is not None and not path.allowed:
         return False
@@ -606,7 +600,7 @@ def prepare_fact_erasure(
     requested identifiers, or the erased sources themselves); a file name nothing serves also names the
     one memo recorded as having had it (`_named_by_a_record`).
 
-    On a lite store or the legacy table a card is of the memo its chunk belongs to (`_CitedMemos`), and
+    A card is of the memo its chunk belongs to (`_CitedMemos`), and
     that memo alone decides, never the card's name. This call decides the memos it deletes, those `named`
     holds by their source, those a file name in `named` stands for (`_named_by_a_record`,
     `_names_of_nameless_memos`), and those an earlier erasure recorded under such a name, so that a
@@ -616,8 +610,7 @@ def prepare_fact_erasure(
     deleted from disk or shortened is a state, and only that record tells it from a forgotten one.
 
     The name decides a card whose chunk has neither a row nor a record, or was erased of one memo and is
-    stored by another now (`_CitedMemos.taken`), and every card on a generation store, which has no such
-    records: it is GONE when the name resolves to nothing outside `erased` (nothing at all when an earlier
+    stored by another now (`_CitedMemos.taken`): it is GONE when the name resolves to nothing outside `erased` (nothing at all when an earlier
     deletion took it), TOUCHED when `named` holds it or it stood for a memo this call decides. A card whose name was not known here (applied while this ran)
     counts as surviving: a retraction may fail to happen, never remove a fact that still has evidence.
 
@@ -792,9 +785,7 @@ def _record_erased_chunks(
 
     A card citing one is gone although a memo another root holds under the same root-relative
     name is still served (owner decision 2026-11-06, CCA SEC-001). Chunk ids hash the absolute
-    source, so they never name another root's chunk. A generation store reads chunks per
-    generation only, so there it stays the name rule: a retraction may fail to happen, never
-    remove a fact that still has evidence.
+    source, so they never name another root's chunk.
     """
     # Ids and file names only, under the erasure lock (CCA PERF-001 of run 20261106T121445Z).
     ids_of: dict[str, set[str]] = {}

@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 
+from recall.chunk_records import PRUNE_SOURCE_CHUNKS, RENAME_SOURCE
+from recall.fact_lock import fact_erasure_lock
 from recall.generation_lifecycle import (
     DEFAULT_RETAIN_PREVIOUS,
     DEFAULT_RETENTION_DAYS,
@@ -25,7 +27,13 @@ from recall.generation_types import (
 from recall.lineage import IndexManifestV1
 from recall.observability import get_logger
 from recall.store_sparse import _lock_sparse_writes
-from recall.supersession_records import pg_clear_pruned_holds, pg_delete_removals, pg_record_removals
+from recall.supersession_records import (
+    erasure_subjects,
+    names_to_record,
+    pg_clear_pruned_holds,
+    pg_delete_removals,
+    pg_record_removals,
+)
 
 if TYPE_CHECKING:
     pass
@@ -336,6 +344,12 @@ class GenerationRetentionMixin:
         now = now or datetime.now(timezone.utc)
         cutoff = now - timedelta(days=retention_days)
         with self._connect() as conn, conn.transaction():
+            # Before the tenant state, the order a forget takes the two in, and held until this ends: no
+            # removal is recorded here after a running forget recorded the same chunk.
+            conn.execute(
+                "SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))",
+                (fact_erasure_lock(self.tenant_id),),
+            )
             state = self._lock_tenant_state(conn)
             protected = {str(item) for item in (state or ()) if item} | set(self._holds(conn))
             rows = conn.execute(
@@ -358,6 +372,7 @@ class GenerationRetentionMixin:
                     "WHERE tenant_id = %s AND generation_id = ANY(%s)",
                     (self.tenant_id, delete),
                 ).fetchall()
+                self._record_collected_chunks(conn, delete)
                 conn.execute(
                     "DELETE FROM recall_generations WHERE tenant_id = %s "
                     "AND generation_id = ANY(%s)",
@@ -374,6 +389,34 @@ class GenerationRetentionMixin:
                 self._scrub_sparse_rows(conn, [str(row[0]) for row in chunk_rows])
                 self._audit(conn, "generation_gc", payload={"generation_ids": delete})
         return tuple(delete)
+
+    def _record_collected_chunks(self, conn: psycopg.Connection, delete: list[str]) -> None:
+        """Record the chunk ids and file names each source loses with the generations in `delete`, as the
+        indexer records a prune (`recall.application.index_pruning`): a chunk id also hashes the text and
+        the pipeline, so once no generation holds one, only this says which memo a card citing it is of.
+        Ids and file names only, never text."""
+        lost: dict[str, list[str]] = {}
+        for source, chunk_id in conn.execute(
+            "SELECT source_uri, chunk_id FROM recall_chunks_v1 WHERE tenant_id = %s AND generation_id = ANY(%s) "
+            "EXCEPT SELECT source_uri, chunk_id FROM recall_chunks_v1 "
+            "WHERE tenant_id = %s AND generation_id <> ALL(%s) ORDER BY 1, 2",
+            (self.tenant_id, delete, self.tenant_id, delete),
+        ).fetchall():
+            lost.setdefault(str(source), []).append(str(chunk_id))
+        rows = conn.execute(
+            "SELECT DISTINCT source_uri, metadata->>'file', metadata->>'security_policy_digest', "
+            "generation_id = ANY(%s) FROM recall_chunks_v1 WHERE tenant_id = %s",
+            (delete, self.tenant_id),
+        ).fetchall()
+        # Every generation's rows, so that one a policy's index wrote vouches for the names of all.
+        names = names_to_record([row[:3] for row in rows])
+        kept = erasure_subjects([row[:2] for row in rows if not row[3]])
+        for source in sorted({str(row[0]) for row in rows if row[3]}):
+            if source in lost:
+                payload = {"chunk_ids": lost[source], "names": sorted(names[source])}
+                self._audit(conn, PRUNE_SOURCE_CHUNKS, source_uri=source, payload=payload)
+            elif renamed := names[source] - kept.get(source, set()):
+                self._audit(conn, RENAME_SOURCE, source_uri=source, payload={"names": sorted(renamed)})
 
     def hold(self, generation_id: str, reason: str) -> None:
         """Keep `generation_id` from every `gc`, whatever its age or rank, until `release_hold`.
