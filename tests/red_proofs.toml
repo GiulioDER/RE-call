@@ -2458,6 +2458,32 @@ tests = [
 recorded = "2026-12-11"
 
 [[proof]]
+id = "chunk-records-compare-every-pair"
+label = "each cited chunk id is compared with every recorded one"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.latest_chunk_records"
+find = """AND chunk = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, list(chunk_ids), FORGET_SOURCE_CHUNKS),
+"""
+replace = """AND payload->'chunk_ids' ?| %s::text[] AND chunk = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, *[list(chunk_ids)] * 2, FORGET_SOURCE_CHUNKS),
+"""
+tests = ["tests/test_fact_retraction_postgres.py::test_the_records_of_many_chunks_are_read_without_comparing_every_pair"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "chunk-records-read-by-a-generic-plan"
+label = "the read of the chunk records is prepared, so its plan stops hashing the ids"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.latest_chunk_records"
+find = "                prepare=False,\n"
+replace = ""
+tests = ["tests/test_fact_retraction_postgres.py::test_the_records_of_many_chunks_are_read_without_comparing_every_pair"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "chunk-table-check-ignores-postgresql-folding"
 label = "the managed name check compares the name as typed, not as PostgreSQL folds it"
 target = "recall/schema.py"
@@ -13376,6 +13402,21 @@ tests = ["tests/test_fact_lock_waits_cca.py::test_a_forget_that_gives_up_on_the_
 recorded = "2026-12-16"
 
 [[proof]]
+id = "forget-lock-wait-names-two-holders-only"
+label = "a forget that gives up on the erasure lock names neither an index run nor generation gc among its holders"
+target = "recall/memory_lifecycle.py"
+symbol = "_erasure_lock"
+find = """
+                "another operation of this tenant, such as a fact application, an index run, generation gc "
+                "or another erasure, did not end in time"
+"""
+replace = """
+                "a fact application or another erasure of this tenant did not end in time"
+"""
+tests = ["tests/test_fact_lock_waits_cca.py::test_a_forget_that_gives_up_on_the_erasure_lock_says_so_and_frees_its_key"]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "forget-loses-the-recorded-root-notice"
 label = "the forget report loses recorded rescue-root provenance"
 target = "recall/memory_lifecycle.py"
@@ -14245,6 +14286,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "generation-cmd-gc-hides-a-refusal"
+label = "a gc that gave up behind an erasure reports that it collected nothing, without the reason"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
+symbol = "_cmd_gc"
+find = "        raise SystemExit(f\"not collected: {exc}\") from exc\n"
+replace = "        collected = ()\n"
+tests = ["tests/test_generation_cmd_output.py::test_a_gc_that_gave_up_behind_an_erasure_exits_with_its_reason"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "generation-cmd-list-drops-the-hold"
 label = "generation list no longer says which generations are held"
 target = "recall/cli_commands/generation_lifecycle_cmd.py"
@@ -14391,12 +14442,25 @@ recorded = "2026-12-20"
 [[proof]]
 id = "generation-gc-ignores-a-running-erasure"
 label = "gc records and deletes while an erasure holds the tenant"
-target = "recall/generation_retention.py"
-symbol = "GenerationRetentionMixin._collect_generations"
-find = "(fact_erasure_lock(self.tenant_id),)"
-replace = "(self.tenant_id,)"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "wait_for_xact_lock(conn, self.tenant_id, shared=True)"
 tests = ["tests/test_generation_facts_by_chunk.py::test_gc_waits_for_an_erasure_before_it_records_or_deletes"]
 recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-misses-a-hold-placed-while-it-waited"
+label = "gc reads the holds from a snapshot taken before it waited"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._collect_generations"
+find = """
+            conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            # Before the tenant state,"""
+replace = """
+            # Before the tenant state,"""
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_keeps_a_generation_held_while_it_waited"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "generation-gc-prunes-orphaned-query-sets"
@@ -14438,7 +14502,7 @@ id = "generation-gc-records-no-chunks"
 label = "gc keeps no record of the chunks it removes"
 target = "recall/generation_retention.py"
 symbol = "GenerationRetentionMixin._record_collected_chunks"
-find = "self._audit(conn, PRUNE_SOURCE_CHUNKS, source_uri=source, payload=payload)"
+find = "records.append((PRUNE_SOURCE_CHUNKS, source, payload))"
 replace = "payload.clear()"
 tests = [
     "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[edited]",
@@ -14460,6 +14524,22 @@ tests = ["tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos
 recorded = "2026-12-30"
 
 [[proof]]
+id = "generation-gc-records-one-memo-at-a-time"
+label = "gc waits for a round trip for each memo it removes"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = """
+            cursor.executemany(
+                "INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, source_uri, payload) "
+"""
+replace = """
+            (lambda query, rows: [cursor.execute(query, row) for row in rows])(
+                "INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, source_uri, payload) "
+"""
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_records_all_the_memos_it_removes_in_one_batch"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "generation-gc-renames-without-the-unverified-marker"
 label = "gc records the lost name of a memo no policy verified as if one had"
 target = "recall/generation_retention.py"
@@ -14467,6 +14547,16 @@ symbol = "GenerationRetentionMixin._record_collected_chunks"
 find = "sorted(names[source] - kept.get(source, set()))"
 replace = "sorted(had[source] - kept.get(source, set()))"
 tests = ["tests/test_generation_facts_by_chunk.py::test_gc_records_a_renamed_memo_no_policy_verified_under_its_own_path_too"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-shuts-out-a-fact-application"
+label = "gc takes the erasure lock exclusively, so it gives up behind a fact application"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_runs_beside_a_fact_application"]
 recorded = "2026-12-30"
 
 [[proof]]
@@ -14490,6 +14580,16 @@ tests = [
     "tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-none-then-the-policy]",
     "tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-the-policy]",
 ]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-waits-without-a-limit"
+label = "gc waits for a running erasure for as long as it lasts"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "conn.execute(\"SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))\", (fact_erasure_lock(self.tenant_id),))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_waits_for_an_erasure_before_it_records_or_deletes"]
 recorded = "2026-12-30"
 
 [[proof]]
@@ -17496,8 +17596,8 @@ id = "legacy-forget-default-isolation"
 label = "forget keeps the session's default isolation, so under REPEATABLE READ it scrubs from the snapshot it took before waiting and misses the sparse row committed meanwhile"
 target = "recall/generation_retention.py"
 symbol = "GenerationRetentionMixin.forget"
-find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n"
-replace = ""
+find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n            self._source_lock("
+replace = "            self._source_lock("
 tests = ["tests/test_store.py::test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row"]
 recorded = "2026-12-17"
 

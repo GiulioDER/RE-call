@@ -14,9 +14,10 @@ from urllib.parse import urlsplit
 import psycopg
 import pytest
 
-from recall.chunk_records import RENAME_SOURCE
+from recall.chunk_records import PRUNE_SOURCE_CHUNKS, RENAME_SOURCE
 from recall.fact_ledger import PostgresFactLedger, fact_erasure_lock
 from recall.generation_store import GenerationStore
+from recall.generation_types import InvalidGenerationTransition
 from recall.generations import GenerationManager
 from recall.lineage import IndexManifestV1, ManifestObjectV1
 from recall.manifest import S3Allowlist, S3ObjectReader
@@ -377,21 +378,96 @@ def test_a_memo_of_the_adopted_table_is_told_from_its_namesake(
         assert (corpus.current(), corpus.values()) == (["4512"], {"4512"})
 
 
-def test_gc_waits_for_an_erasure_before_it_records_or_deletes(corpus: Corpus) -> None:
-    """A removal recorded after a running forget recorded the same chunk would read as the later decision
-    (`red_proofs.toml#generation-gc-ignores-a-running-erasure`)."""
+def _gc_while_locked(corpus: Corpus, monkeypatch: pytest.MonkeyPatch, take: str) -> str:
+    """What gc answers while another session holds the tenant's erasure lock, taken with the function `take`.
+    Its wait may last 0.3 s; the server ends a wait of 5 s that has no limit of its own."""
     _both_served(corpus)
     corpus.promote({SECOND: TEXTS[SECOND]})
     corpus.promote({SECOND: TEXTS[SECOND], FILLER: "Tulips."})
-    impatient = psycopg.conninfo.make_conninfo(TEST_DSN, options="-c lock_timeout=500ms")
-    peer = Corpus(GenerationManager(impatient, corpus.tenant, actor="pytest-gc", environment="test"))
-    with psycopg.connect(TEST_DSN, autocommit=True) as forget:
-        forget.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (fact_erasure_lock(corpus.tenant),))
+    monkeypatch.setattr("recall.fact_pg.ERASURE_LOCK_WAIT_S", 0.3)
+    ending = psycopg.conninfo.make_conninfo(TEST_DSN, options="-c statement_timeout=5s")
+    peer = Corpus(GenerationManager(ending, corpus.tenant, actor="pytest-gc", environment="test"))
+    with psycopg.connect(TEST_DSN, autocommit=True) as other:
+        other.execute(f"SELECT {take}(hashtextextended(%s, 0))", (fact_erasure_lock(corpus.tenant),))
         try:
-            collected: tuple[str, ...] = peer.collect()
-        except psycopg.errors.LockNotAvailable:
-            collected = ()
+            return f"collected {len(peer.collect())}"
+        except (InvalidGenerationTransition, psycopg.errors.QueryCanceled) as stopped:
+            return str(stopped)
+        finally:
+            other.execute("SELECT pg_advisory_unlock_all()")
 
-    assert collected == (), "gc deleted a generation while an erasure held the tenant"
+
+def test_gc_keeps_a_generation_held_while_it_waited(corpus: Corpus, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On a server whose transactions read from one snapshot by default
+    (`red_proofs.toml#generation-gc-misses-a-hold-placed-while-it-waited`)."""
+    _both_served(corpus)
+    with corpus.store() as store:
+        assert list(store.iter_chunks())
+        held = store.generation_id
+    corpus.promote({SECOND: TEXTS[SECOND]})
+    corpus.promote({SECOND: TEXTS[SECOND], FILLER: "Tulips."})
+    snapshot = psycopg.conninfo.make_conninfo(TEST_DSN, options=r"-c default_transaction_isolation=repeatable\ read")
+    manager = GenerationManager(snapshot, corpus.tenant, actor="pytest-gc", environment="test")
+    wait = manager._wait_for_erasures
+
+    def held_meanwhile(conn: psycopg.Connection) -> None:
+        wait(conn)
+        corpus.manager.hold(held, "pinned while gc waited")
+
+    monkeypatch.setattr(manager, "_wait_for_erasures", held_meanwhile)
+
+    assert Corpus(manager).collect() == (), "gc collected a generation held while it waited"
+    assert FIRST in corpus.stored()
+
+
+def test_gc_runs_beside_a_fact_application(corpus: Corpus, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`red_proofs.toml#generation-gc-shuts-out-a-fact-application`."""
+    assert _gc_while_locked(corpus, monkeypatch, "pg_advisory_lock_shared") == "collected 1"
+
+
+def test_gc_records_all_the_memos_it_removes_in_one_batch(
+    corpus: Corpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`red_proofs.toml#generation-gc-records-one-memo-at-a-time`."""
+    memos = {f"s3://team-a/notes/{number}.md": f"Note {number}." for number in range(4)}
+    corpus.promote(memos)
+    corpus.promote({FIRST: TEXTS[FIRST]})
+    corpus.promote({FIRST: TEXTS[FIRST], FILLER: "Tulips."})
+    batches: list[int] = []
+    execute, executemany = psycopg.Cursor.execute, psycopg.Cursor.executemany
+
+    def count(rows: list[Any]) -> None:
+        recorded = sum(PRUNE_SOURCE_CHUNKS in (row or ()) for row in rows)
+        if recorded:
+            batches.append(recorded)
+
+    def one(cursor: Any, query: Any, params: Any = None, **options: Any) -> Any:
+        count([params])
+        return execute(cursor, query, params, **options)
+
+    def many(cursor: Any, query: Any, params_seq: Any, **options: Any) -> Any:
+        rows = list(params_seq)
+        count(rows)
+        return executemany(cursor, query, rows, **options)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.Cursor, "execute", one)
+        patch.setattr(psycopg.Cursor, "executemany", many)
+        assert len(corpus.collect()) == 1
+
+    assert batches == [4], "gc sent the records of the four memos in more than one batch"
+    with corpus.store() as store:
+        assert store.latest_source_records(list(memos)).keys() == memos.keys()
+
+
+def test_gc_waits_for_an_erasure_before_it_records_or_deletes(
+    corpus: Corpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A removal recorded after a running forget recorded the same chunk would read as the later decision
+    (`red_proofs.toml#generation-gc-ignores-a-running-erasure`,
+    `red_proofs.toml#generation-gc-waits-without-a-limit`)."""
+    answer = _gc_while_locked(corpus, monkeypatch, "pg_advisory_lock")
+
+    assert answer == "an erasure of this tenant did not end in time, so nothing was collected"
     assert FIRST in corpus.stored()
     assert len(corpus.collect()) == 1, "gc collects nothing once the erasure is over"

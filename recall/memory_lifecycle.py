@@ -177,7 +177,8 @@ def _erasure_lock(store: PgVectorStore) -> Iterator[Any | None]:
             held.enter_context(erasure_lock_for(ledger, shared=False))
         except psycopg.errors.LockNotAvailable as exc:
             raise ErasureLockBusy(
-                "a fact application or another erasure of this tenant did not end in time"
+                "another operation of this tenant, such as a fact application, an index run, generation gc "
+                "or another erasure, did not end in time"
             ) from exc
         yield ledger
 

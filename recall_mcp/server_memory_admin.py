@@ -359,7 +359,9 @@ def _register_recall_forget(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         its fact is hidden until the file comes back, unless this call names that memo too, by its
         file name if no other memo had that name, otherwise by its full source path (a memo pruned
         before 0.15.0 left no record and counts as forgotten). Named that way, a memo already gone
-        still has the facts it supplied erased, so re-run a forget that reported a failure.
+        still has the facts it supplied erased, so re-run a forget that reported a failure. On a
+        generation store a memo that generation gc removed counts as surviving too, for a fact gc
+        itself did not retract, unless RE-call 0.19.2 or older collected it, which left no record.
         Whatever a forgotten memory superseded stays retired; for a memory that was a mistake,
         and should give back what it replaced, use `recall_withdraw` instead.
 

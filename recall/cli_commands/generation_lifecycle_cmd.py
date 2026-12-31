@@ -183,10 +183,15 @@ def _cmd_stated_facts(args: argparse.Namespace, manager: GenerationManager) -> N
 
 
 def _cmd_gc(args: argparse.Namespace, manager: GenerationManager) -> None:
-    collected = manager.gc(
-        retention_days=args.retention_days,
-        retain_previous=args.retain_previous,
-    )
+    from recall.generation_types import InvalidGenerationTransition
+
+    try:
+        collected = manager.gc(
+            retention_days=args.retention_days,
+            retain_previous=args.retain_previous,
+        )
+    except InvalidGenerationTransition as exc:
+        raise SystemExit(f"not collected: {exc}") from exc
     print(f"collected {len(collected)} generation(s): {', '.join(collected) or '(none)'}")
     for generation_id, reason in sorted(manager.holds().items()):
         print(f"held, not collected: {generation_id} ({reason})")

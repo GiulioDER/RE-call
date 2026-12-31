@@ -567,7 +567,7 @@ They are observations, not automatic failures.
 | `recall.application.evidence_cards` | 9 | 143 |
 | `recall.application.generation_artifacts` | 5 | 113 |
 | `recall.application.generation_build` | 10 | 175 |
-| `recall.application.generation_facts` | 11 | 157 |
+| `recall.application.generation_facts` | 14 | 157 |
 | `recall.application.generation_promotion` | 6 | 164 |
 | `recall.application.graph_expansion` | 13 | 181 |
 | `recall.application.graph_projection` | 8 | 74 |
@@ -825,7 +825,7 @@ They are observations, not automatic failures.
 | `recall.generation_repository` | 5 | 89 |
 | `recall.generation_rescue` | 2 | 114 |
 | `recall.generation_rescue_store` | 13 | 97 |
-| `recall.generation_retention` | 8 | 51 |
+| `recall.generation_retention` | 7 | 50 |
 | `recall.generation_source_build` | 22 | 76 |
 | `recall.generation_state_changes` | 4 | 102 |
 | `recall.generation_store` | 16 | 100 |

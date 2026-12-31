@@ -460,7 +460,10 @@ after the forget's retraction: never retracted, its value never erased. On Postg
 session advisory lock on a connection of its own, waiting up to `ERASURE_LOCK_WAIT_S` (300
 seconds); on a lite store it is the file's write lane, so applications there also take turns with
 each other and with index runs. The fresh search an application may make runs outside it.
-On PostgreSQL the append of an [observation](#observations) holds the lock shared too.
+On PostgreSQL the append of an [observation](#observations) holds the lock shared too. So does an
+index run while it prunes a memo, gives it fewer chunks or changes its file name, and so does
+`recall generation gc` while it collects: if gc's wait for the lock runs out, it collects nothing. To
+retract facts afterwards, gc takes the lock again, exclusively.
 
 ### Which memo a file name stands for
 

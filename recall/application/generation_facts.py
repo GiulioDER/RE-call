@@ -6,9 +6,14 @@ from collections.abc import Collection, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+import psycopg
+
+from recall.fact_lock import fact_erasure_lock
+from recall.fact_pg import wait_for_xact_lock
 from recall.generation_lifecycle import DEFAULT_RETAIN_PREVIOUS, DEFAULT_RETENTION_DAYS
 from recall.generation_repository import GenerationRepository
 from recall.generation_source_build import lock_generation_publication
+from recall.generation_types import InvalidGenerationTransition
 from recall.observability import get_logger
 from recall.types import EvidenceCard
 
@@ -46,6 +51,15 @@ class GenerationFactReconciliation(GenerationRepository):
             _log.exception("retracting the facts of collected generations failed for %r", self.tenant_id)
             self.last_gc_facts_retracted = -1
         return delete
+
+    def _wait_for_erasures(self, conn: psycopg.Connection) -> None:
+        """Hold the tenant's erasure lock in this transaction, shared, once no erasure holds it."""
+        try:
+            wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)
+        except psycopg.errors.LockNotAvailable as exc:
+            raise InvalidGenerationTransition(
+                "an erasure of this tenant did not end in time, so nothing was collected"
+            ) from exc
 
     def record_stated_facts(
         self,
