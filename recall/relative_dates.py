@@ -72,12 +72,13 @@ _COUNT_CHANGED = re.compile(
     _FLAGS,
 )
 
-#: A block of code, or of HTML that quotes. Without its end it runs to the end of the text.
+#: The fence that opens a block of code, or a whole block of HTML that quotes. Without its end a block
+#: runs to the end of the text.
 _BLOCK = re.compile(
-    r"(?P<fence>`{3,}|~{3,})(?:[^\n]*?(?P=fence)|.*?(?:^[ \t>]*(?P=fence)|\Z))"
-    r"|<(?P<tag>pre|code|blockquote|q)\b.*?(?:</(?P=tag)>|\Z)",
-    re.DOTALL | re.IGNORECASE | re.MULTILINE,
+    r"(?P<fence>`{3,}|~{3,})|<(?P<tag>pre|code|blockquote|q)\b.*?(?:</(?P=tag)>|\Z)", re.DOTALL | re.IGNORECASE
 )
+#: A line break, a fence, or a fence that only spaces and `>` part from the line break before it.
+_FENCE_OR_LINE = re.compile(r"(?P<line>\n[ \t>]*)?(?P<fence>`{3,}|~{3,})|\n")
 _BLANK_LINE = re.compile(r"\n[ \t\r]*\n")
 #: A line indented by four columns counts as code at the start of a paragraph, after a `|` in its
 #: paragraph, and under a line that may not be prose: one without a letter, `#` or `[`, one with a
@@ -225,7 +226,7 @@ def admit_said_at(meta: Mapping[str, object], body: str, source: str) -> dict[st
 def find_relative_dates(text: str, said: date) -> tuple[RelativeDate, ...]:
     """The relative date phrases of `text` that name one date, or one range, when said on `said`."""
     found = []
-    masked = _BLOCK.sub(lambda match: re.sub(r"[^\n]", "`", match.group()), text)
+    masked = _without_blocks(text)
     dated_lists = _dated_lists(masked)
     dated_sections = _dated_sections(masked, said)
     for start, end in _plain_sentences(masked):
@@ -480,6 +481,29 @@ def _gives_the_day(passage: str) -> bool:
     passage = re.sub(r"[^\S\n]", " ", passage).rstrip(" \n*_#=-")
     sentence = max((match.end() for match in _SENTENCE_END.finditer(passage)), default=0)
     return passage.endswith(":") and _TIME.search(passage, min(sentence, passage.rfind("\n") + 1)) is not None
+
+
+def _without_blocks(text: str) -> str:
+    """`text` with a backtick for each character of its blocks, except the line breaks."""
+    pieces = []
+    position = 0
+    while opening := _BLOCK.search(text, position):
+        end = _fence_end(text, *opening.span()) if opening["fence"] else opening.end()
+        pieces += [text[position:opening.start()], re.sub(r"[^\n]", "`", text[opening.start():end])]
+        position = end
+    return "".join([*pieces, text[position:]])
+
+
+def _fence_end(text: str, start: int, end: int) -> int:
+    """The end of the block that the fence `text[start:end]` opens. A longer fence closes it too, and
+    what is left of that one can open the next block."""
+    first_line = True
+    for mark in _FENCE_OR_LINE.finditer(text, end):
+        first_line = first_line and mark.group()[0] != "\n"
+        fence = mark["fence"]
+        if fence and (first_line or mark["line"]) and fence[0] == text[start] and len(fence) >= end - start:
+            return mark.start("fence") + end - start
+    return len(text)
 
 
 def _is_plain_phrase(text: str, match: re.Match[str], first: int, last: int) -> bool:

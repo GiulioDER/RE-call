@@ -872,17 +872,90 @@ def test_a_quotation_goes_on_into_the_next_paragraph(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param("~~~~\n~~~\n\nrun yesterday\n~~~~", id="shorter-inner-marker"),
+        pytest.param("~~~~\n~~~\n\nrun yesterday\n\n~~~~", id="shorter-inner-marker"),
+        pytest.param("````\n```\n\nrun yesterday\n\n````", id="shorter-inner-backticks"),
+        pytest.param("~~~\n```\n\nrun yesterday\n\n~~~", id="other-inner-marker"),
+        pytest.param("```\na ``` b\n\nrun yesterday\n\n```", id="marker-inside-a-line"),
         pytest.param("```\na\n\nrun yesterday\n\nb\n```", id="blank-lines"),
         pytest.param("Run this: ```\na\n\nrun yesterday\n\nb\n```", id="opened-after-words"),
         pytest.param("~~~\r\na\r\n\r\nrun yesterday\r\n~~~", id="crlf"),
         pytest.param("~~~\na\n\nrun yesterday", id="unclosed"),
         pytest.param("<blockquote>\n\nI arrived yesterday.\n\n</blockquote>", id="html"),
+        pytest.param("```\na\n``````\n\nrun yesterday\n\n```", id="rest-of-a-longer-marker"),
+        pytest.param("```\n- ```\n\nrun yesterday\n\n```", id="marker-in-a-list"),
+        pytest.param("~~~\n``` ~~~\n\nrun yesterday\n\n~~~", id="marker-after-another"),
+        pytest.param("~~~\r\n``` ~~~\r\n\r\nrun yesterday\r\n\r\n~~~", id="marker-after-another-crlf"),
+        pytest.param("<pre>\n\nrun yesterday\n\n</pre>", id="pre"),
+        pytest.param("<code>\n\nrun yesterday\n\n</code>", id="code"),
+        pytest.param("<q>\n\nrun yesterday\n\n</q>", id="q"),
+        pytest.param('<pre class="x">\n\nrun yesterday\n\n</pre>', id="html-attribute"),
+        pytest.param("<PRE>\n\nrun yesterday\n\n</PRE>", id="html-capitals"),
+        pytest.param("<pre>\n\nrun yesterday", id="html-unclosed"),
+        pytest.param("<pre></prefix>\n\nrun yesterday\n\n</pre>", id="html-other-end"),
+        pytest.param("<pre></code>\n\nrun yesterday\n\n</pre>", id="html-other-tag"),
+        pytest.param(
+            "<blockquote>\n\n<blockquote>\n\nI arrived yesterday.\n\n</blockquote>\n\n</blockquote>", id="html-nested"
+        ),
     ],
 )
 def test_a_block_of_code_or_quoted_html_is_left_alone(text: str) -> None:
-    """`red_proofs.toml#relative-dates-code-block`."""
+    """`red_proofs.toml#relative-dates-code-block`,
+    `red_proofs.toml#relative-dates-fence-character`,
+    `red_proofs.toml#relative-dates-fence-inside-line`,
+    `red_proofs.toml#relative-dates-fence-rest`,
+    `red_proofs.toml#relative-dates-fence-shorter`."""
     assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("See ```a``` here.\n\nWe met yesterday.", id="on-one-line"),
+        pytest.param("```\na\n````\n\nWe met yesterday.", id="longer-marker"),
+        pytest.param("> ```\n> a\n> ```\n\nWe met yesterday.", id="quoted-marker"),
+        pytest.param("> > > ```\n> > > a\n> > > ```\n\nWe met yesterday.", id="deeply-quoted-marker"),
+        pytest.param("- ```\n\ta\n\t```\n\nWe met yesterday.", id="marker-after-a-tab"),
+        pytest.param("- a\n\n    ```\n    a\n    ```\n\nWe met yesterday", id="marker-after-four-spaces"),
+        pytest.param("````\na\n````\n\nWe met yesterday.", id="four-backticks"),
+        pytest.param("```\na\n`````\n\nWe met yesterday.", id="two-marks-longer"),
+        pytest.param("~~~\na\n~~~\n\nWe met yesterday.", id="three-tildes"),
+        pytest.param("~~~~\na\n~~~~\n\nWe met yesterday.", id="four-tildes"),
+        pytest.param(f"{'`' * 130}\na\n{'`' * 130}\n\nWe met yesterday.", id="long-backticks"),
+        pytest.param(f"{'~' * 130}\na\n{'~' * 130}\n\nWe ran.\n\nyesterday we met.", id="long-tildes"),
+        pytest.param("<pre>a</pre>\n\nWe met yesterday.", id="html"),
+    ],
+)
+def test_text_after_a_closed_block_is_dated(text: str) -> None:
+    """`red_proofs.toml#relative-dates-fence-first-line`,
+    `red_proofs.toml#relative-dates-fence-longer`,
+    `red_proofs.toml#relative-dates-fence-quoted`,
+    `red_proofs.toml#relative-dates-fence-tab`,
+    `red_proofs.toml#relative-dates-fence-three`,
+    `red_proofs.toml#relative-dates-fence-tildes`,
+    `red_proofs.toml#relative-dates-html-end`."""
+    assert [item[0] for item in _found(text)] == ["yesterday"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("``\n\nWe met yesterday.", id="two-backticks"),
+        pytest.param("~~\n\nWe met yesterday.", id="two-tildes"),
+        pytest.param("<quote>\n\nWe met yesterday.", id="longer-tag"),
+        pytest.param("I read the code.\n\nWe met yesterday.", id="word"),
+    ],
+)
+def test_text_after_what_opens_no_block_is_dated(text: str) -> None:
+    """`red_proofs.toml#relative-dates-opening-short`,
+    `red_proofs.toml#relative-dates-opening-word`."""
+    assert [item[0] for item in _found(text)] == ["yesterday"]
+
+
+@pytest.mark.parametrize("mark", [pytest.param("`", id="backticks"), pytest.param("~", id="tildes")])
+def test_a_long_fence_holds_its_blank_lines(mark: str) -> None:
+    """`red_proofs.toml#relative-dates-fence-length`."""
+    fence = mark * 130
+    assert _found(f"{fence}\n\nWe met yesterday.\n\n{fence}") == []
 
 
 @pytest.mark.parametrize(
@@ -1098,6 +1171,24 @@ def test_long_text_takes_linear_time() -> None:
     started = time.perf_counter()
     assert len(find_relative_dates(text, SAID)) == 16_000
     assert time.perf_counter() - started < 20
+
+
+def _best_time(text: str) -> float:
+    times = []
+    for _ in range(3):
+        started = time.perf_counter()
+        find_relative_dates(text, SAID)
+        times.append(time.perf_counter() - started)
+    return min(times)
+
+
+@pytest.mark.parametrize("mark", [pytest.param("`", id="backticks"), pytest.param("~", id="tildes")])
+def test_long_fences_take_no_longer_than_ordinary_text(mark: str) -> None:
+    """`red_proofs.toml#relative-dates-fence-time`."""
+    fences = mark * 20_000 + "x" + mark * 19_999
+    ordinary = "We met yesterday. We ate two weeks ago. " * 1_000
+    assert len(fences) == len(ordinary)
+    assert _best_time(fences) < _best_time(ordinary)
 
 
 @pytest.mark.parametrize(

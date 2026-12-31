@@ -23731,17 +23731,33 @@ id = "relative-dates-code-block"
 label = "the middle of a code block is dated"
 target = "recall/relative_dates.py"
 symbol = "find_relative_dates"
-find = "masked = _BLOCK.sub(lambda match: re.sub(r\"[^\\n]\", \"`\", match.group()), text)\n"
-replace = "masked = text\n"
+find = "    masked = _without_blocks(text)\n"
+replace = "    masked = text\n"
 tests = [
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[shorter-inner-marker]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[shorter-inner-backticks]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[other-inner-marker]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-inside-a-line]",
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[blank-lines]",
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[opened-after-words]",
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[crlf]",
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[unclosed]",
     "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[rest-of-a-longer-marker]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-in-a-list]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-after-another]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-after-another-crlf]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[pre]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[code]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[q]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-attribute]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-capitals]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-unclosed]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-other-end]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-other-tag]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[html-nested]",
 ]
-recorded = "2026-12-29"
+recorded = "2026-12-31"
 
 [[proof]]
 id = "relative-dates-code-under-heading"
@@ -23946,6 +23962,155 @@ tests = ["tests/test_relative_dates_served.py::test_search_and_evidence_give_the
 recorded = "2026-12-27"
 
 [[proof]]
+id = "relative-dates-fence-character"
+label = "a fence of the other character ends a code block"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = " and fence[0] == text[start]"
+replace = ""
+tests = ["tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[other-inner-marker]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-first-line"
+label = "a code block opened and closed on one line runs on"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = "(first_line or mark[\"line\"])"
+replace = "mark[\"line\"]"
+tests = ["tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[on-one-line]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-inside-line"
+label = "a fence in the middle of a later line ends a code block"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = "(first_line or mark[\"line\"]) and "
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-inside-a-line]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-in-a-list]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-after-another]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[marker-after-another-crlf]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-length"
+label = "a fence of more than 64 marks closes on itself"
+target = "recall/relative_dates.py"
+symbol = "_BLOCK"
+find = "    r\"(?P<fence>`{3,}|~{3,})|<(?P<tag>"
+replace = "    r\"(?P<fence>`{3,64}|~{3,64})|<(?P<tag>"
+tests = [
+    "tests/test_relative_dates.py::test_a_long_fence_holds_its_blank_lines[backticks]",
+    "tests/test_relative_dates.py::test_a_long_fence_holds_its_blank_lines[tildes]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-longer"
+label = "a longer fence does not end a code block"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = "len(fence) >= end - start"
+replace = "len(fence) == end - start"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[longer-marker]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[two-marks-longer]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-quoted"
+label = "a fence after spaces or quote marks does not end a code block"
+target = "recall/relative_dates.py"
+symbol = "_FENCE_OR_LINE"
+find = "(?P<line>\\n[ \\t>]*)?"
+replace = "(?P<line>\\n)?"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[quoted-marker]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[deeply-quoted-marker]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[marker-after-a-tab]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[marker-after-four-spaces]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-rest"
+label = "what is left of a longer closing fence opens no block"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = "return mark.start(\"fence\") + end - start"
+replace = "return mark.end(\"fence\")"
+tests = ["tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[rest-of-a-longer-marker]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-shorter"
+label = "a shorter fence ends a code block"
+target = "recall/relative_dates.py"
+symbol = "_fence_end"
+find = " and len(fence) >= end - start"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[shorter-inner-marker]",
+    "tests/test_relative_dates.py::test_a_block_of_code_or_quoted_html_is_left_alone[shorter-inner-backticks]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-tab"
+label = "a fence after a tab does not end a code block"
+target = "recall/relative_dates.py"
+symbol = "_FENCE_OR_LINE"
+find = "(?P<line>\\n[ \\t>]*)"
+replace = "(?P<line>\\n[ >]*)"
+tests = ["tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[marker-after-a-tab]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-three"
+label = "a closing fence is read three backticks at a time"
+target = "recall/relative_dates.py"
+symbol = "_FENCE_OR_LINE"
+find = "(?P<fence>`{3,}|~{3,})|\\n"
+replace = "(?P<fence>`{3}|~{3,})|\\n"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[four-backticks]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[long-backticks]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-tildes"
+label = "a fence of tildes does not end a code block"
+target = "recall/relative_dates.py"
+symbol = "_FENCE_OR_LINE"
+find = "|~{3,})|\\n"
+replace = ")|\\n"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[three-tildes]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[four-tildes]",
+    "tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[long-tildes]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-fence-time"
+label = "finding code blocks takes more than linear time"
+target = "recall/relative_dates.py"
+symbol = "_without_blocks"
+find = "        end = _fence_end(text, *opening.span()) if opening[\"fence\"] else opening.end()\n"
+replace = "        old = r\"(?P<fence>`{3,}|~{3,})(?:[^\\n]*?(?P=fence)|.*?(?:^[ \\t>]*(?P=fence)|\\Z))\"\n        closed = re.compile(old, re.DOTALL | re.IGNORECASE | re.MULTILINE).match(text, opening.start())\n        end = closed.end() if closed else opening.end()\n"
+tests = [
+    "tests/test_relative_dates.py::test_long_fences_take_no_longer_than_ordinary_text[backticks]",
+    "tests/test_relative_dates.py::test_long_fences_take_no_longer_than_ordinary_text[tildes]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "relative-dates-generation-unchecked"
 label = "a generation stores the said_at of a memo that holds another message"
 target = "recall/generation_source_build.py"
@@ -23993,6 +24158,16 @@ find = "        dates=served_dates(hit.chunk.metadata, hit.chunk.text) if relati
 replace = ""
 tests = ["tests/test_relative_dates_served.py::test_search_and_evidence_give_the_dates_on_both_stores[lite]"]
 recorded = "2026-12-27"
+
+[[proof]]
+id = "relative-dates-html-end"
+label = "a block of HTML ends where a code block would"
+target = "recall/relative_dates.py"
+symbol = "_without_blocks"
+find = " if opening[\"fence\"] else opening.end()"
+replace = ""
+tests = ["tests/test_relative_dates.py::test_text_after_a_closed_block_is_dated[html]"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "relative-dates-indented-code"
@@ -24442,6 +24617,32 @@ tests = [
     "tests/test_relative_dates.py::test_a_count_of_several_number_words_is_left_alone[a million and one]",
 ]
 recorded = "2026-12-30"
+
+[[proof]]
+id = "relative-dates-opening-short"
+label = "two backticks or tildes open a code block"
+target = "recall/relative_dates.py"
+symbol = "_BLOCK"
+find = "(?P<fence>`{3,}|~{3,})|<"
+replace = "(?P<fence>`{2,}|~{2,})|<"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_what_opens_no_block_is_dated[two-backticks]",
+    "tests/test_relative_dates.py::test_text_after_what_opens_no_block_is_dated[two-tildes]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-opening-word"
+label = "the letters of a tag open a block without being one"
+target = "recall/relative_dates.py"
+symbol = "_BLOCK"
+find = "<(?P<tag>pre|code|blockquote|q)\\b"
+replace = "(?P<tag>pre|code|blockquote|q)"
+tests = [
+    "tests/test_relative_dates.py::test_text_after_what_opens_no_block_is_dated[longer-tag]",
+    "tests/test_relative_dates.py::test_text_after_what_opens_no_block_is_dated[word]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "relative-dates-or-before-a-count"
