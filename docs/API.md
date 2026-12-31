@@ -43,7 +43,7 @@ Offset-aware validity bounds on structured facts and evidence cards are ordered 
 they represent. Their payloads retain each supplied offset. If a custom Python timezone returns
 no UTC offset for either bound, the bounds follow Python's native datetime comparison rules.
 
-Fact ledgers store tuples as JSON arrays and convert integer keys to strings before sorting keys.
+Persistent fact ledgers store tuples as JSON arrays and convert integer keys to strings before sorting keys.
 Evidence card stores compare cards in that JSON form. Two keys in the same mapping that become
 the same string, such as `1` and `"1"`, are refused. Use an ISO 8601 string for a date or time
 inside a fact's `object` or `context`. Fact application requests and evidence card stores refuse

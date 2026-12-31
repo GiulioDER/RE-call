@@ -258,8 +258,8 @@ def test_local_bytes_and_replay_match_master(tmp_path, backend, from_master, mas
     arguments = dict(request.claim.to_payload(), evidence_card_ids=list(request.evidence_card_ids))
     assert _mutation_fingerprint("recall_apply_fact", arguments) == digest
     with _local_stores(tmp_path, backend) as (ledger, cards):
-        conn = ledger._conn if backend == "sqlite" else ledger._store._conn
-        card_conn = cards._conn if backend == "sqlite" else conn
+        conn = ledger._conn if isinstance(ledger, SQLiteFactLedger) else ledger._store._conn
+        card_conn = cards._conn if isinstance(cards, SQLiteEvidenceCardStore) else conn
         if from_master:
             held = json.loads(card_bytes)
             card_conn.execute(
