@@ -108,7 +108,7 @@ def _text(value: object) -> bool:
 
 def brief_problem(root: Path, path: Path, head: str, paths: set[str]) -> str | None:
     """Check that the local implementer brief covers the candidate being opened."""
-    from recall.rule_scope import rule_scope_form_problem, rule_scope_problem
+    from recall.rule_scope import normalize_rule_scope, rule_scope_form_problem
 
     try:
         brief = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -119,8 +119,9 @@ def brief_problem(root: Path, path: Path, head: str, paths: set[str]) -> str | N
     scope = brief.get("scope")
     if not isinstance(scope, str):
         return "scope must say where the invariant applies"
-    problem = rule_scope_problem(scope) or rule_scope_form_problem(scope.strip())
-    if not scope.strip() or problem:
+    scope, problem = normalize_rule_scope(scope)
+    problem = problem or rule_scope_form_problem(scope)
+    if not scope or problem:
         return f"scope: {problem or 'it is empty'}"
     if not _text(brief.get("invariant")):
         return "the invariant is missing"

@@ -8,6 +8,7 @@ import pytest
 
 import yaml
 
+from recall.rule_scope import RULE_SCOPE_MAX_CHARS
 from tests.test_contract_commands import _module
 
 preflight = _module("contract_preflight")
@@ -129,6 +130,7 @@ def test_gate_summary_links_the_first_failed_step():
     ("change", "diagnostic"),
     [
         pytest.param("none", "", id="valid"),
+        pytest.param("padded-scope", "", id="padded-scope"),
         pytest.param("scope", "it opens with an exception", id="scope"),
         pytest.param("paths", "paths must match the candidate diff", id="paths"),
         pytest.param("head", "head does not match the candidate commit", id="head"),
@@ -142,6 +144,7 @@ def test_gate_summary_links_the_first_failed_step():
 )
 def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, change, diagnostic):
     """red_proofs.toml#contract-preflight-verifies-implementer-brief
+    red_proofs.toml#contract-preflight-normalizes-implementer-brief-scope
     red_proofs.toml#contract-preflight-refuses-hidden-untracked-files
     """
     repo = tmp_path / "repo"
@@ -169,6 +172,8 @@ def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, cha
     }
     if change == "scope":
         brief["scope"] = "Except when the store is read only."
+    elif change == "padded-scope":
+        brief["scope"] = f" {'x' * RULE_SCOPE_MAX_CHARS} "
     elif change == "paths":
         brief["paths"] = ["other.py"]
     elif change == "head":

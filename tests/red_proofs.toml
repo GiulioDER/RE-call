@@ -4276,6 +4276,21 @@ tests = ["tests/test_ci_preflight.py::test_preflight_routes_removed_and_untracke
 recorded = "2026-12-28"
 
 [[proof]]
+id = "contract-preflight-normalizes-implementer-brief-scope"
+label = "preflight counts surrounding spaces toward the implementer brief scope length"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = "    scope, problem = normalize_rule_scope(scope)\n"
+replace = """
+    from recall.rule_scope import rule_scope_problem
+
+    problem = rule_scope_problem(scope)
+    scope = scope.strip()
+"""
+tests = ["tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[padded-scope]"]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "contract-preflight-refuses-hidden-untracked-files"
 label = "the first PR preflight accepts an untracked file hidden by Git configuration"
 target = "scripts/contract_preflight.py"
