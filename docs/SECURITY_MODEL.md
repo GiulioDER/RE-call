@@ -140,10 +140,12 @@ its body when its first and last line stand in the same piece of text. A key cut
 or split when a document is divided into blocks (for example over two PDF pages), can stay readable in
 part or whole. A text that quotes both the first and the last line of a private key loses what stands
 between them when that holds 16 or more letters, digits, `+`, `/` or `=` in a row, such as a long
-function name, however far apart the two lines are. A name with 32 or more letters, digits, `-` and `_`
-after `sk-` or `pa-` (24 or more after `sk-ant-`) can be replaced too, because keys of this shape can
-look like names. The prefix also counts after a hyphen inside a longer name, but not directly after a
-letter or a digit. This holds inside a web address or a file name as well:
+function name, however far apart the two lines are. When a first line has no last line, runs of 16 or
+more of these characters that directly follow it, also past line breaks and blank lines, are hidden too,
+ordinary text such as part of a path or a long word included. A name with 32 or more letters, digits,
+`-` and `_` after `sk-` or `pa-` (24 or more after `sk-ant-`) can be replaced too, because keys of this
+shape can look like names. The prefix also counts after a hyphen inside a longer name, but not directly
+after a letter or a digit. This holds inside a web address or a file name as well:
 `sk-learn-pipeline-with-custom-transformers-guide.md` becomes `[REDACTED:secret].md`. Words joined to a
 short name by a hyphen count towards the length, also after a closing italic underscore. Only the stored
 copy is affected, never the memo file. Words joined to a hidden token by a hyphen or an underscore can

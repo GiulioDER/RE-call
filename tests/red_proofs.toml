@@ -38012,6 +38012,19 @@ tests = ["tests/test_timing.py::test_timed_embedder_keeps_the_inner_embedders_fi
 recorded = "2026-12-09"
 
 [[proof]]
+id = "token-span-covers-a-cut-key-of-16-a-line"
+label = "the lines of a key that lost its end line need 17 characters"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9+/=]{17,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[16-a-line-with-no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[long-word-after-a-cut-key-goes-too]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "token-span-covers-a-jwt-signature"
 label = "a JWT's span stops before its signature"
 target = "recall_rules/__init__.py"
@@ -38050,9 +38063,11 @@ find = "    return lines.end()\n"
 replace = "    return start\n"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[cut-key-then-whole-key]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[long-word-after-a-cut-key-goes-too]",
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line]",
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[path-after-a-lone-first-line-goes-too]",
 ]
-recorded = "2026-12-26"
+recorded = "2026-12-31"
 
 [[proof]]
 id = "token-span-finds-an-end-line-past-other-dashes"
@@ -38067,6 +38082,30 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[removed-lines-of-a-diff]",
 ]
 recorded = "2026-12-30"
+
+[[proof]]
+id = "token-span-keeps-a-word-after-a-lone-first-line"
+label = "a word of 15 letters after a key's first line counts as a key"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9+/=]{15,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[word-after-a-lone-first-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-keeps-a-word-between-both-lines"
+label = "a word of 15 letters between the two edge lines counts as a key body"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_RUN"
+find = "[A-Za-z0-9+/=]{16}\")"
+replace = "[A-Za-z0-9+/=]{15}\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[word-between-both-lines]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "token-span-needs-a-key-body"
@@ -38113,6 +38152,18 @@ find = "[A-Za-z0-9_\\-]*\")"
 replace = "[A-Za-z]*\")"
 tests = [
     "tests/test_security_policy.py::test_secret_rule_hides_a_signature_of_every_base64url_character",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-only-the-token-for-a-placeholder"
+label = "a placeholder word before a JWT makes it an example"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            if _is_placeholder(match.group(token)):\n"
+replace = "            if _is_placeholder(match.group(0)):\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
 ]
 recorded = "2026-12-31"
 
@@ -38182,6 +38233,18 @@ tests = [
 recorded = "2026-12-30"
 
 [[proof]]
+id = "token-span-reads-written-breaks-in-a-key-with-no-end-line"
+label = "a written line break ends a key that lost its end line"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "(?:[\\s>]|\\\\[nr])*+"
+replace = "[\\s>]*+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[escaped-breaks-with-no-end-line]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "token-span-skips-a-lone-first-line"
 label = "a key's first line in prose counts as a key"
 target = "recall_rules/__init__.py"
@@ -38205,6 +38268,18 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_text_about_tokens_alone[documented-example]",
 ]
 recorded = "2026-12-26"
+
+[[proof]]
+id = "token-span-starts-at-the-token"
+label = "the span of a JWT starts at the word before it"
+target = "recall_rules/__init__.py"
+symbol = "token_spans"
+find = "            start, end = match.span(token)\n"
+replace = "            start, end = match.span()\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signed_token_after_a_placeholder_word",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "token-span-stops-at-the-next-first-line"

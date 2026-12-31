@@ -1110,6 +1110,16 @@ def test_secret_rule_hides_a_signature_of_every_base64url_character() -> None:
     assert _redact("secret", f"Use {token} for the deploy.") == "Use [REDACTED:secret] for the deploy."
 
 
+def test_secret_rule_hides_a_signed_token_after_a_placeholder_word() -> None:
+    """The word before a signed token is no part of it, so it neither excuses the token nor goes with it.
+
+    Proofs: red_proofs.toml#token-span-reads-only-the-token-for-a-placeholder,
+    #token-span-starts-at-the-token.
+    """
+    text = f"id example-{LIVE['a signed token (JWT)']} x"
+    assert _redact("secret", text) == "id example-[REDACTED:secret] x"
+
+
 @pytest.mark.parametrize(
     ("text", "redacted"),
     [
@@ -1138,6 +1148,10 @@ def test_secret_rule_hides_a_long_name_after_a_key_prefix(text: str, redacted: s
                      "[REDACTED:secret]\n\nThe rest is lost.", id="no-end-line"),
         pytest.param(f"{_KEY_BEGIN}\nMC4C+QAw/QYDK2VwBCIEIGTd7FguoV8=\n\nThe rest is lost.",
                      "[REDACTED:secret]\n\nThe rest is lost.", id="no-end-line-with-plus-slash-and-padding"),
+        pytest.param(f"'{_KEY_BEGIN}\\r\\n{_KEY_BODY[:32]}\\r\\n{_KEY_BODY[33:65]}'", "'[REDACTED:secret]'",
+                     id="escaped-breaks-with-no-end-line"),
+        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:16]}\n{_KEY_BODY[16:32]}\n\nThe rest is lost.",
+                     "[REDACTED:secret]\n\nThe rest is lost.", id="16-a-line-with-no-end-line"),
         pytest.param(f"> {_KEY_BEGIN}\n> {_KEY_BODY[:32]}\n\nThe rest is lost.",
                      "> [REDACTED:secret]\n\nThe rest is lost.", id="quoted-with-no-end-line"),
         pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n{_KEY_BEGIN}\n{_KEY_BODY}\n{_KEY_END} b",
@@ -1149,6 +1163,10 @@ def test_secret_rule_hides_a_long_name_after_a_key_prefix(text: str, redacted: s
         pytest.param(_pem(label="___ ") + " b", "[REDACTED:secret] b", id="underscores-for-a-label"),
         pytest.param(f"`{_KEY_BEGIN}` is read by normalizeLineEndings, `{_KEY_END}` too", "`[REDACTED:secret]` too",
                      id="long-name-between-both-lines-goes-too"),
+        pytest.param(f"Look for {_KEY_BEGIN}\n/etc/ssl/private/server.key holds it",
+                     "Look for [REDACTED:secret].key holds it", id="path-after-a-lone-first-line-goes-too"),
+        pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n\nResponsibilities are listed here.",
+                     "[REDACTED:secret] are listed here.", id="long-word-after-a-cut-key-goes-too"),
     ],
 )
 def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -> None:
@@ -1158,6 +1176,8 @@ def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -
     #token-span-covers-a-key-with-no-end-line, #token-span-reads-a-quoted-key,
     #token-span-reads-every-base64-character-of-a-key-with-no-end-line,
     #token-span-reads-plus-and-slash-in-a-key-body,
+    #token-span-reads-written-breaks-in-a-key-with-no-end-line,
+    #token-span-covers-a-cut-key-of-16-a-line,
     #token-span-finds-an-end-line-past-other-dashes, #token-span-stops-at-the-next-first-line,
     #token-span-reads-the-end-line-where-it-read-the-first.
     """
@@ -1170,6 +1190,8 @@ def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -
         pytest.param("The example key is AKIA" + "IOSFODNN7EXAMPLE.", id="documented-example"),
         pytest.param(f"A file that starts with `{_KEY_BEGIN}` is refused.", id="begin-line-in-prose"),
         pytest.param(f"It sits between `{_KEY_BEGIN}` and `{_KEY_END}`.", id="both-lines-in-prose"),
+        pytest.param(f"The file starts with\n{_KEY_BEGIN}\nstraightforward text follows.", id="word-after-a-lone-first-line"),
+        pytest.param(f"From `{_KEY_BEGIN}` it is straightforward to reach `{_KEY_END}`.", id="word-between-both-lines"),
         pytest.param("Commit 541d5dcd7f0a4b1e8c93d2f6a7b8c9d0e1f2a3b4 fixed it.", id="git-sha"),
     ],
 )
@@ -1177,7 +1199,8 @@ def test_secret_rule_leaves_text_about_tokens_alone(text: str) -> None:
     """Text about a token holds none.
 
     Proofs: red_proofs.toml#token-span-skips-placeholders, #token-span-needs-a-key-body,
-    #token-span-skips-a-lone-first-line.
+    #token-span-skips-a-lone-first-line, #token-span-keeps-a-word-after-a-lone-first-line,
+    #token-span-keeps-a-word-between-both-lines.
     """
     assert _redact("secret", text) == text
 
