@@ -7921,8 +7921,8 @@ id = "evidence-card-json-reports-unrelated-nonfinite-error"
 label = "a local store reports an unrelated error for a nonfinite card"
 target = "recall/provenance_cards.py"
 symbol = "_card_json"
-find = "    payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))"
-replace = "    try:\n        payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))\n    except ValueError as exc:\n        raise ValueError(\"unrelated card encoding error\") from exc"
+find = "    return storage_json(card.to_payload(), allow_nan=False)"
+replace = "    try:\n        return storage_json(card.to_payload(), allow_nan=False)\n    except ValueError as exc:\n        raise ValueError(\"unrelated card encoding error\") from exc"
 tests = [
     "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[lite]",
     "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[sqlite]",
@@ -7934,8 +7934,8 @@ id = "evidence-card-json-sorts-raw-keys"
 label = "a fact's integer and string keys are sorted before they become strings"
 target = "recall/provenance_cards.py"
 symbol = "_card_json"
-find = "    payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))"
-replace = "    payload = card.to_payload()"
+find = "    return storage_json(card.to_payload(), allow_nan=False)"
+replace = "    return json.dumps(card.to_payload(), ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True, allow_nan=False)"
 tests = [
     "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-lite]",
     "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-sqlite]",
@@ -9034,6 +9034,81 @@ tests = [
     "tests/test_fact_erasure_steps.py::test_every_backend_defines_every_name_an_erasure_uses[GenerationStore]",
 ]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "fact-json-card-datetime"
+label = "a card store writes a nested Python datetime after converting it to text"
+target = "recall/jsonb_values.py"
+symbol = "json_storage_value"
+find = "        raise TypeError(\"datetime is not a JSON value in provenance data\")"
+replace = "        return value.isoformat()"
+tests = [
+    "tests/test_fact_json_form.py::test_local_card_stores_refuse_datetime_before_publishing[lite]",
+    "tests/test_fact_json_form.py::test_local_card_stores_refuse_datetime_before_publishing[memory]",
+    "tests/test_fact_json_form.py::test_local_card_stores_refuse_datetime_before_publishing[sqlite]",
+    "tests/test_fact_json_form.py::test_postgres_cards_refuse_datetime_before_publishing",
+]
+db = true
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-lite-raw-keys"
+label = "the Lite fact ledger sorts mixed Python keys before converting them to JSON keys"
+target = "recall/lite/facts.py"
+symbol = "_json"
+find = "    return storage_json(value)"
+replace = "    from json import dumps\n\n    return dumps(value, ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True)"
+tests = ["tests/test_fact_json_form.py::test_local_ledger_writes_and_replays_mixed_keys[lite]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-memory-card-raw-comparison"
+label = "the in-memory store compares raw Python card representations"
+target = "recall/provenance_ledger.py"
+symbol = "EvidenceCardStore.put"
+find = """                if existing is not None:
+                    if storage_json(existing.to_payload()) != encoded:
+                        raise ValueError(f"evidence card identity collision for {card.card_id}")
+                    continue
+                facts = json.loads(encoded).get("structured_facts", ())
+                updates[card.card_id] = replace(
+                    card, structured_facts=tuple(AtomicFact.from_payload(fact) for fact in facts)
+                )"""
+replace = """                if existing is not None and existing != card:
+                    raise ValueError(f"evidence card identity collision for {card.card_id}")
+                updates[card.card_id] = card"""
+tests = ["tests/test_fact_json_form.py::test_memory_card_store_accepts_the_same_card_in_json_form"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-outbox-raw-keys"
+label = "the SQLite materialization outbox tries to sort mixed Python keys"
+target = "recall/fact_ledger_records.py"
+symbol = "queued_json"
+find = "    return storage_json(_event_to_payload(event))"
+replace = "    return json.dumps(_event_to_payload(event), ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True)"
+tests = ["tests/test_fact_json_form.py::test_sqlite_outbox_writes_and_replays_mixed_keys"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-request-datetime"
+label = "a Python fact application request accepts a nested datetime"
+target = "recall/provenance_ledger.py"
+symbol = "FactApplicationRequest.__post_init__"
+find = "canonical_json(json_storage_value(self.claim.to_payload()))"
+replace = "canonical_json(self.claim.to_payload())"
+tests = ["tests/test_fact_json_form.py::test_python_fact_request_refuses_a_datetime_value"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-sqlite-raw-keys"
+label = "the standalone SQLite fact ledger tries to sort mixed Python keys"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._persist_in_transaction"
+find = "storage_json(event.fact.to_payload())"
+replace = "json.dumps(event.fact.to_payload(), ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True)"
+tests = ["tests/test_fact_json_form.py::test_local_ledger_writes_and_replays_mixed_keys[sqlite]"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "fact-ledger-card-store-binds-its-own-tenant"

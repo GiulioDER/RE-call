@@ -22,7 +22,7 @@ from recall.fact_ledger import SQLITE_REDACTION_SESSION_DDL, connect_tenant
 from recall.fact_ledger_local import _immediate_transaction, connect_fact_file
 from recall.fact_ledger_records import REDACTION_SESSION_TABLE
 from recall.provenance_controller import EvidenceCardStore, evidence_card_from_payload
-from recall.jsonb_values import encode_jsonb
+from recall.jsonb_values import encode_jsonb, storage_json
 from recall.types import EvidenceCard, RedactedEvidenceCard
 
 
@@ -83,8 +83,7 @@ def _card_json(card: EvidenceCard) -> str:
     card reads back as strings and lists. The keys become strings before they are sorted, because
     integer and string keys have no order between them. Raises ``ValueError`` for a non-finite number.
     """
-    payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    return storage_json(card.to_payload(), allow_nan=False)
 
 
 def _put_cards(conn: Any, tenant_id: str, cards: tuple[EvidenceCard, ...]) -> None:
@@ -108,6 +107,7 @@ def _put_cards(conn: Any, tenant_id: str, cards: tuple[EvidenceCard, ...]) -> No
     if not batch:
         return
 
+    payloads = {card.card_id: encode_jsonb(card.to_payload()) for card in batch}
     for offset in range(0, len(batch), _POSTGRES_CARD_INSERT_BATCH_SIZE):
         chunk = batch[offset : offset + _POSTGRES_CARD_INSERT_BATCH_SIZE]
         values = ", ".join(["(%s, %s, %s, %s, %s, %s, %s)"] * len(chunk))
@@ -120,7 +120,7 @@ def _put_cards(conn: Any, tenant_id: str, cards: tuple[EvidenceCard, ...]) -> No
                 card.generation_id,
                 card.chunk_id,
                 card.source_digest,
-                Jsonb(encode_jsonb(card.to_payload())),
+                Jsonb(payloads[card.card_id]),
                 card.indexed_at,
             )
         )
@@ -159,9 +159,9 @@ def _sqlite_put_cards(conn: sqlite3.Connection, tenant_id: str, cards: tuple[Evi
     `SQLiteEvidenceCardStore.put` and the lite store's card store share it: a card already present
     with identical content is accepted, a different card under the same identity is refused.
     """
+    prepared = [(card, _card_json(card)) for card in cards]
     conn.execute(SQLITE_EVIDENCE_CARD_NO_REPLACE_DDL)
-    for card in cards:
-        encoded = _card_json(card)
+    for card, encoded in prepared:
         conn.execute(
             f"INSERT OR IGNORE INTO {EVIDENCE_CARD_TABLE} "
             "(card_id, tenant_id, generation_id, chunk_id, source_digest, card, indexed_at) "

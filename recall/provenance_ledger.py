@@ -9,14 +9,16 @@ controller.
 
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Callable, Collection, Iterable, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Protocol, cast
 
 from recall.fact_events import FactEvent, _as_utc, canonical_json, fact_identity
+from recall.jsonb_values import json_storage_value, storage_json
 from recall.types import AtomicFact, EvidenceCard
 
 CONTROLLER_SCHEMA_VERSION = 1
@@ -61,11 +63,19 @@ class EvidenceCardStore:
 
     def put(self, cards: Iterable[EvidenceCard]) -> None:
         with self._lock:
+            updates: dict[str, EvidenceCard] = {}
             for card in cards:
-                existing = self._cards.get(card.card_id)
-                if existing is not None and existing != card:
-                    raise ValueError(f"evidence card identity collision for {card.card_id}")
-                self._cards[card.card_id] = card
+                encoded = storage_json(card.to_payload())
+                existing = updates.get(card.card_id, self._cards.get(card.card_id))
+                if existing is not None:
+                    if storage_json(existing.to_payload()) != encoded:
+                        raise ValueError(f"evidence card identity collision for {card.card_id}")
+                    continue
+                facts = json.loads(encoded).get("structured_facts", ())
+                updates[card.card_id] = replace(
+                    card, structured_facts=tuple(AtomicFact.from_payload(fact) for fact in facts)
+                )
+            self._cards.update(updates)
 
     def resolve(self, card_id: str) -> EvidenceCard | None:
         with self._lock:
@@ -97,7 +107,7 @@ class FactApplicationRequest:
             )
         if len(set(self.evidence_card_ids)) != len(self.evidence_card_ids):
             raise ValueError("evidence card ids must be unique")
-        encoded = canonical_json(self.claim.to_payload()).encode("utf-8")
+        encoded = canonical_json(json_storage_value(self.claim.to_payload())).encode("utf-8")
         if len(encoded) > MAX_PROVENANCE_REQUEST_BYTES:
             raise ValueError("structured fact payload is too large")
 
