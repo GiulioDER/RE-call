@@ -42,8 +42,7 @@ class _IndexPruning:
         A forget decides which facts it may retract for good; a memo merely pruned is a state, so
         a card of its chunk survives a later forget of another memo, and that is told from a memo
         forgotten earlier only by this positive record (owner decision 2026-11-06, CCA STAKES-001
-        of run 20261105T225204Z). Ids and file names only, never text. A generation store keeps the
-        name rule. The names are read before the ids, so a memo deleted between the two leaves no
+        of run 20261105T225204Z). Ids and file names only, never text. The names are read before the ids, so a memo deleted between the two leaves no
         record instead of one without its names.
         """
         names = self._read_by_source("names_to_record", vanished)

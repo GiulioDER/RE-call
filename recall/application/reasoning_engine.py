@@ -57,7 +57,7 @@ from recall.reasoning import (
 from recall.reasoning_expansion import (
     ExpansionProposal,
     ReasoningRequestLike,
-    resolve_expansion_provider,
+    select_expansion_provider,
 )
 from recall.reasoning_graph import ReasoningGraphProjection
 from recall.reasoning_planner import ReasoningBudget
@@ -832,10 +832,14 @@ def _execute_reasoning_query(
         graph_expansion=graph_expansion,
         generation=generation,
     )
-    expansion_provider = caller_provider(
-        resolve_expansion_provider(may_egress=caller_may_egress(os.environ, security_policy, access_context))
-        if expand_retrieval else None, security_policy, access_context
+    resolved_expansion, expansion_withheld = (
+        select_expansion_provider(
+            may_egress=caller_may_egress(os.environ, security_policy, access_context)
+        )
+        if expand_retrieval
+        else (None, False)
     )
+    expansion_provider = caller_provider(resolved_expansion, security_policy, access_context)
     allowed_answer = caller_provider(answer_provider, security_policy, access_context)
     request = ReasoningRequest(
         query=query,
@@ -850,6 +854,8 @@ def _execute_reasoning_query(
             graph_expansion_provider=providers.graph_expansion_provider,
             answer_provider=allowed_answer,
             answer_withheld=answer_provider is not None and allowed_answer is None,
+            expansion_withheld=expansion_withheld
+            or (resolved_expansion is not None and expansion_provider is None),
         ),
         policy=reasoning_policy,
         budget=budget,

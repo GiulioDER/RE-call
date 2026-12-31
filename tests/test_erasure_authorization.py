@@ -380,9 +380,12 @@ def test_an_older_generation_does_not_refuse_the_uri_of_a_memo_built_again(manag
 
 
 @requires_db
-def test_a_generation_memo_known_by_a_supersession_record_is_withdrawn_by_name_only(manager) -> None:  # noqa: F811  # the parameter is the fixture imported above
-    """No policy verified the memo and a generation store keeps no other record of its name, so after an
-    operator's forget its URI stays refused to alice, and its unshared name does not (CCA FA-2-1 of run
+def test_a_generation_memo_known_by_a_supersession_record_is_withdrawn_by_name_only(
+    manager, monkeypatch: pytest.MonkeyPatch  # noqa: F811  # manager is the fixture imported above
+) -> None:
+    """No policy verified the memo, and the operator forgot it with release 0.19.2, which kept its file name on
+    a generation store only in the supersession record. So its URI stays refused to alice, and its unshared name
+    does not (CCA FA-2-1 of run
     20261223T123329Z, `red_proofs.toml#erasure-path-verified-by-a-supersession-record`)."""
     tenant = manager.tenant_id
     data = b"---\nsupersedes: old.md\n---\na built memo"
@@ -410,7 +413,10 @@ def test_a_generation_memo_known_by_a_supersession_record_is_withdrawn_by_name_o
     try:
         _ready(manager, manifest, _pipeline("model-a"), _reader(manifest, data), _Embedder(1))
         assert withdraw_as_alice(uri) == refusal
-        forget_memory(store, [uri])
+        with monkeypatch.context() as patch:
+            patch.setattr("recall.fact_retraction.chunk_targets", lambda _store, _shadow: [])
+            forget_memory(store, [uri])
+        assert store.names_once_recorded([uri]) == {}, "the forget kept a record of the memo's name"
         assert records() == ["supersession_forgotten"], "the forget did not leave the memo's claim"
 
         answer = withdraw_as_alice(uri)

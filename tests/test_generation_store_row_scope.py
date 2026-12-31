@@ -229,6 +229,23 @@ def test_inherited_reads_bind_the_pinned_generation(
         assert GENERATION in list(bound), f"{name} did not bind the pinned generation: {params}"
 
 
+def test_the_reads_of_every_generation_are_bound_to_the_tenant(
+    recorded: tuple[GenerationStore, list[tuple[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chunk id does not hash the tenant, so another tenant's copy of a memo has the same ids
+    (`red_proofs.toml#generation-chunk-lookup-ignores-the-tenant`)."""
+    store, log = recorded
+    monkeypatch.setattr(_Cursor, "fetchone", lambda _: (True,))
+
+    store.present_chunk_ids(["c1"])
+    store.chunk_ids_for_sources(["a.md"])
+
+    reads = [(sql, params) for sql, params in log if " = ANY(%s)" in sql]
+    assert [sql.split(" FROM ")[1].split()[0] for sql, _ in reads] == ["recall_chunks_v1", store._migration_target] * 2
+    for sql, params in reads:
+        assert "WHERE tenant_id = %s" in sql and params[0] == "t1", f"not bound to the tenant: {sql} {params}"
+
+
 def test_the_receipt_check_raises_a_failure_to_read_the_generation(
     recorded: tuple[GenerationStore, list[tuple[str, Any]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

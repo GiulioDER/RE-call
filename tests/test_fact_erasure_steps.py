@@ -385,7 +385,7 @@ def test_prepare_on_a_store_that_keeps_no_records_records_nothing() -> None:
 
 
 def test_only_a_store_that_keeps_records_calls_a_withdrawn_memo_untraced() -> None:
-    """Without records, as on a generation store, nothing says whether a memo left one
+    """Without records nothing says whether a memo left one
     (`red_proofs.toml#withdrawal-untraced-note-on-a-store-with-no-records`)."""
     untraced = [
         prepare_fact_erasure(

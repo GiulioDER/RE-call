@@ -91,7 +91,11 @@ Provider ports:
    as given, so a direct caller applies `caller_provider` to it too. `reasoning_query` accepts no
    expansion provider object: with `expand_retrieval=True` it resolves the model from
    `RECALL_REASONING_EXPANSION` and its related settings and applies the same rule. Without a
-   provider only the depth pass can run.
+   provider only the depth pass can run. When the run reaches the model stage without a depth
+   result, `diagnostics.retrieval_expansion.fallback_reason` reports `egress_not_allowed` if
+   policy withheld the configured model and `expansion_provider_unavailable` if expansion is
+   disabled in the provider settings. A direct caller sets `expansion_withheld=True` when it
+   withholds a configured provider.
 6. `expansion_retriever`: optional, executes proposals and must preserve tenant, generation, trust,
    and calibration binding.
 7. `graph_expansion_provider`: required when `policy.graph_expansion` is `one_hop`; without it the

@@ -134,7 +134,19 @@ def test_gate_summary_links_the_first_failed_step():
         pytest.param("padded-scope", "", id="padded-scope"),
         pytest.param("scope", "it opens with an exception", id="scope"),
         pytest.param("paths", "paths must match the candidate diff", id="paths"),
+        pytest.param(
+            "path-missing", 'candidate diff; missing from the brief: "old.py".', id="path-missing",
+        ),
+        pytest.param("path-extra", 'candidate diff; not in the diff: "other.py".', id="path-extra"),
+        pytest.param(
+            "paths-many",
+            "not in the diff: " + ", ".join(f'"extra{n:02}.py"' for n in range(10)) + " and 2 more.",
+            id="paths-many",
+        ),
+        pytest.param("path-control", r'not in the diff: "a\u001b[2J\nb.py".', id="path-control"),
         pytest.param("head", "head does not match the candidate commit", id="head"),
+        pytest.param("head-values", 'expected "{head}", the brief has "{base}".', id="head-values"),
+        pytest.param("head-long", 'the brief has "' + "a" * 79 + "...", id="head-long"),
         pytest.param("evidence", "each check needs observed evidence", id="evidence"),
         pytest.param("dirty", "verify a committed candidate in a clean checkout", id="dirty"),
         pytest.param(
@@ -148,6 +160,13 @@ def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, cha
     """red_proofs.toml#contract-preflight-verifies-implementer-brief
     red_proofs.toml#contract-preflight-normalizes-implementer-brief-scope
     red_proofs.toml#contract-preflight-refuses-hidden-untracked-files
+    red_proofs.toml#contract-preflight-refuses-a-missing-brief-path
+    red_proofs.toml#contract-preflight-refuses-an-extra-brief-path
+    red_proofs.toml#contract-preflight-names-wrong-brief-paths
+    red_proofs.toml#contract-preflight-limits-listed-brief-paths
+    red_proofs.toml#contract-preflight-escapes-brief-paths
+    red_proofs.toml#contract-preflight-shows-expected-brief-head
+    red_proofs.toml#contract-preflight-marks-a-cut-brief-head
     """
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -160,8 +179,11 @@ def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, cha
         ).strip()
 
     git("init", "--quiet")
-    git("commit", "--allow-empty", "-qm", "base")
+    (repo / "old.py").write_text("moved = True\n", encoding="utf-8")
+    git("add", "--", "old.py")
+    git("commit", "-qm", "base")
     base = git("rev-parse", "HEAD")
+    git("mv", "old.py", "new.py")
     (repo / "route.py").write_text("pass\n", encoding="utf-8")
     git("add", "--", "route.py")
     git("commit", "-qm", "change")
@@ -169,7 +191,7 @@ def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, cha
         "scope": "Applies to a refusal before a durable write.",
         "invariant": "A refused write can be retried.",
         "head": git("rev-parse", "HEAD"),
-        "paths": ["route.py"],
+        "paths": ["new.py", "old.py", "route.py"],
         "checks": [{"check": "Refuse and retry through the tool.", "evidence": "Regression passed."}],
     }
     if change == "scope":
@@ -178,8 +200,18 @@ def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, cha
         brief["scope"] = f" {'x' * RULE_SCOPE_MAX_CHARS} "
     elif change == "paths":
         brief["paths"] = ["other.py"]
-    elif change == "head":
+    elif change == "path-missing":
+        brief["paths"].remove("old.py")
+    elif change == "path-extra":
+        brief["paths"].append("other.py")
+    elif change == "paths-many":
+        brief["paths"] += [f"extra{n:02}.py" for n in range(12)]
+    elif change == "path-control":
+        brief["paths"].append("a\x1b[2J\nb.py")
+    elif change in ("head", "head-values"):
         brief["head"] = base
+    elif change == "head-long":
+        brief["head"] = "a" * 100
     elif change == "evidence":
         brief["checks"][0]["evidence"] = ""
     elif change == "dirty":
@@ -191,4 +223,67 @@ def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, cha
     path.write_text(json.dumps(brief), encoding="utf-8")
     code = preflight.main(["--base", base, "--plan", "--implementer-brief", str(path)], repo)
     assert code == (2 if diagnostic else 0)
-    assert diagnostic in capsys.readouterr().err
+    expected = diagnostic.replace("{head}", git("rev-parse", "HEAD")).replace("{base}", base)
+    assert expected in capsys.readouterr().err
+
+
+def _problem_with(tmp_path, field, value):
+    """What the check says of a brief that is complete except for `value` in `field`."""
+    brief = {
+        "scope": "Applies to a refusal before a durable write.",
+        "invariant": "A refused write can be retried.",
+        "checks": [
+            {"check": "Refuse through the tool.", "evidence": "3 passed"},
+            {"check": "Retry through the tool.", "evidence": "1 passed"},
+        ],
+        "head": "candidate",
+        "paths": ["route.py"],
+    }
+    (brief if field in brief else brief["checks"][1])[field] = value
+    path = tmp_path / "brief.json"
+    path.write_text(json.dumps(brief), encoding="utf-8")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "--quiet"], cwd=repo, check=True, capture_output=True)
+    return preflight.brief_problem(repo, path, "candidate", {"route.py"})
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "diagnostic"),
+    [
+        pytest.param("scope", "*", "scope: say where the invariant applies", id="scope-star"),
+        pytest.param("invariant", "x", "the invariant is missing or only an empty phrase", id="lone-letter"),
+        pytest.param("check", "TBD", 'check 2 has no "check" text', id="check-tbd"),
+        pytest.param("evidence", "TODO", 'check 2 has no "evidence" text', id="todo"),
+        pytest.param("evidence", " Not  run. ", 'check 2 has no "evidence" text', id="not-run"),
+        pytest.param("evidence", "n/a", 'check 2 has no "evidence" text', id="not-applicable"),
+        pytest.param("evidence", ".", 'check 2 has no "evidence" text', id="punctuation"),
+    ],
+)
+@pytest.mark.usefixtures("_isolated_git")
+def test_brief_refuses_an_empty_phrase(tmp_path, field, value, diagnostic):
+    """red_proofs.toml#contract-preflight-refuses-empty-brief-phrases
+    red_proofs.toml#contract-preflight-refuses-bare-punctuation-in-a-brief
+    red_proofs.toml#contract-preflight-refuses-a-lone-letter-in-a-brief
+    """
+    problem = _problem_with(tmp_path, field, value)
+    assert problem is not None and diagnostic in problem
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("evidence", "OK", id="ok"),
+        pytest.param("evidence", "0", id="digit"),
+        pytest.param("evidence", "5 passed, 1 not run on Windows", id="mentions-not-run"),
+        pytest.param("evidence", "The TODO is refused.", id="mentions-todo"),
+        pytest.param("invariant", "Retry works.", id="short-invariant"),
+        pytest.param("scope", "recall/*", id="scope-glob"),
+    ],
+)
+@pytest.mark.usefixtures("_isolated_git")
+def test_brief_accepts_short_honest_text(tmp_path, field, value):
+    """red_proofs.toml#contract-preflight-keeps-short-evidence
+    red_proofs.toml#contract-preflight-matches-empty-phrases-whole
+    """
+    assert _problem_with(tmp_path, field, value) is None

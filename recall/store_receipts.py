@@ -230,16 +230,15 @@ class ReceiptsAuditMixin:
         def _op(conn: "psycopg.Connection") -> dict[str, ChunkRecord]:
             # `created_at` is the server's clock_timestamp() (migration 0008), so it orders by
             # append; at one instant a forget sorts last, so a tie never keeps a forgotten memo.
-            # `?|` keeps only the records naming one of these chunks before their arrays are
-            # expanded, rather than every record the tenant ever wrote (CCA PERF-002 of run
-            # 20261106T212835Z).
+            # Never prepared: only a plan made with the ids in view hashes them. Comparing each with every
+            # recorded id, as `?|` also does, took 25 s or more for 25,000 ids and 50,600 recorded ones.
             rows = conn.execute(
                 "SELECT chunk, event_type, source_uri FROM recall_audit_events, "
                 "jsonb_array_elements_text(payload->'chunk_ids') AS chunk "
-                "WHERE tenant_id = %s AND event_type IN (%s, %s) AND payload->'chunk_ids' ?| %s::text[] "
-                "AND chunk = ANY(%s) ORDER BY created_at, (event_type = %s)",
-                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, list(chunk_ids), list(chunk_ids),
-                 FORGET_SOURCE_CHUNKS),
+                "WHERE tenant_id = %s AND event_type IN (%s, %s) AND chunk = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, list(chunk_ids), FORGET_SOURCE_CHUNKS),
+                prepare=False,
             ).fetchall()
             return latest_chunk_records(rows)
 

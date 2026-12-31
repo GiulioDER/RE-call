@@ -1,0 +1,53 @@
+{
+  "commit": "1c2639a0f3faec9f36f595860ec9915a22fe5185",
+  "run_id": "20261231T120557-14837",
+  "lite": [
+    "cc07b0747891e8de997bb6c85cd1adbc8378ba85198f74265d92278566564671",
+    [
+      "evt_2ca81415552f8765ab12f3a95a20b6c6",
+      "fact-json",
+      "generation",
+      "asserted",
+      "fact_72c05fc1409836d2f0494128ff3dd96b",
+      "{\"context\":{\"order\":[2,1]},\"namespace\":\"memory\",\"object\":{\"color\":\"caf\u00e9\",\"parts\":[\"leaf\",2]},\"predicate\":\"drink\",\"subject\":\"user\",\"valid_from\":null,\"valid_until\":null}",
+      "[{\"calibration_id\":\"cal\",\"calibration_status\":\"certified\",\"card_id\":\"card_6b780074f0616cc537591632cfd1c2e3\",\"chunk_id\":\"chunk\",\"confidence\":0.99,\"contradiction_links\":[],\"corpus_fingerprint\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"first_indexed_at\":\"2026-10-11T12:00:00+00:00\",\"generation_id\":\"generation\",\"indexed_at\":\"2026-10-12T12:00:00+00:00\",\"pipeline_fingerprint\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\",\"rank\":1,\"schema_version\":1,\"source\":\"owner.md\",\"source_digest\":\"digest\",\"structured_facts\":[{\"context\":{\"order\":[2,1]},\"namespace\":\"memory\",\"object\":{\"color\":\"caf\u00e9\",\"parts\":[\"leaf\",2]},\"predicate\":\"drink\",\"subject\":\"user\",\"valid_from\":null,\"valid_until\":null}],\"supersession_links\":[],\"support_refs\":[],\"tenant_id\":\"fact-json\",\"trust_state\":\"trusted\",\"valid_from\":null,\"valid_until\":null,\"verdict\":\"ok\"}]",
+      "[]",
+      "ordinary",
+      "test",
+      "APPLIED",
+      "provenance-controller-v1",
+      1,
+      "2026-10-12T12:00:00.000000+00:00"
+    ],
+    "{\"calibration_id\":\"cal\",\"calibration_status\":\"certified\",\"card_id\":\"card_6b780074f0616cc537591632cfd1c2e3\",\"chunk_id\":\"chunk\",\"confidence\":0.99,\"contradiction_links\":[],\"corpus_fingerprint\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"first_indexed_at\":\"2026-10-11T12:00:00+00:00\",\"generation_id\":\"generation\",\"indexed_at\":\"2026-10-12T12:00:00+00:00\",\"pipeline_fingerprint\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\",\"rank\":1,\"schema_version\":1,\"source\":\"owner.md\",\"source_digest\":\"digest\",\"structured_facts\":[{\"context\":{\"order\":[2,1]},\"namespace\":\"memory\",\"object\":{\"color\":\"caf\u00e9\",\"parts\":[\"leaf\",2]},\"predicate\":\"drink\",\"subject\":\"user\",\"valid_from\":null,\"valid_until\":null}],\"supersession_links\":[],\"support_refs\":[],\"tenant_id\":\"fact-json\",\"trust_state\":\"trusted\",\"valid_from\":null,\"valid_until\":null,\"verdict\":\"ok\"}"
+  ],
+  "outbox": "{\"controller_version\":1,\"created_at\":\"2026-10-12T12:00:00+00:00\",\"decision_code\":\"APPLIED\",\"event_id\":\"evt_f6f6ea5db08e83b7618ef3525912ad73\",\"event_type\":\"asserted\",\"evidence_cards\":[{\"calibration_id\":\"cal\",\"calibration_status\":\"certified\",\"card_id\":\"card_6b780074f0616cc537591632cfd1c2e3\",\"chunk_id\":\"chunk\",\"confidence\":0.99,\"contradiction_links\":[],\"corpus_fingerprint\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"first_indexed_at\":\"2026-10-11T12:00:00+00:00\",\"generation_id\":\"generation\",\"indexed_at\":\"2026-10-12T12:00:00+00:00\",\"pipeline_fingerprint\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\",\"rank\":1,\"schema_version\":1,\"source\":\"owner.md\",\"source_digest\":\"digest\",\"structured_facts\":[{\"context\":{\"order\":[2,1]},\"namespace\":\"memory\",\"object\":{\"color\":\"caf\u00e9\",\"parts\":[\"leaf\",2]},\"predicate\":\"drink\",\"subject\":\"user\",\"valid_from\":null,\"valid_until\":null}],\"supersession_links\":[],\"support_refs\":[],\"tenant_id\":\"fact-json\",\"trust_state\":\"trusted\",\"valid_from\":null,\"valid_until\":null,\"verdict\":\"ok\"}],\"fact\":{\"context\":{\"order\":[2,1]},\"namespace\":\"memory\",\"object\":{\"color\":\"caf\u00e9\",\"parts\":[\"leaf\",2]},\"predicate\":\"drink\",\"subject\":\"user\",\"valid_from\":null,\"valid_until\":null},\"generation_id\":\"generation\",\"policy_version\":\"provenance-controller-v1\",\"request_id\":\"ordinary\",\"supersedes_fact_ids\":[],\"tenant_id\":\"fact-json\",\"writer\":\"test\"}",
+  "postgres": [
+    "cc07b0747891e8de997bb6c85cd1adbc8378ba85198f74265d92278566564671",
+    [
+      "{\"object\": {\"color\": \"caf\u00e9\", \"parts\": [\"leaf\", 2]}, \"context\": {\"order\": [2, 1]}, \"subject\": \"user\", \"namespace\": \"memory\", \"predicate\": \"drink\", \"valid_from\": null, \"valid_until\": null}",
+      "[{\"rank\": 1, \"source\": \"owner.md\", \"card_id\": \"card_6b780074f0616cc537591632cfd1c2e3\", \"verdict\": \"ok\", \"chunk_id\": \"chunk\", \"tenant_id\": \"fact-json\", \"confidence\": 0.99, \"indexed_at\": \"2026-10-12T12:00:00+00:00\", \"valid_from\": null, \"trust_state\": \"trusted\", \"valid_until\": null, \"support_refs\": [], \"generation_id\": \"generation\", \"source_digest\": \"digest\", \"calibration_id\": \"cal\", \"schema_version\": 1, \"first_indexed_at\": \"2026-10-11T12:00:00+00:00\", \"structured_facts\": [{\"object\": {\"color\": \"caf\u00e9\", \"parts\": [\"leaf\", 2]}, \"context\": {\"order\": [2, 1]}, \"subject\": \"user\", \"namespace\": \"memory\", \"predicate\": \"drink\", \"valid_from\": null, \"valid_until\": null}], \"calibration_status\": \"certified\", \"corpus_fingerprint\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"supersession_links\": [], \"contradiction_links\": [], \"pipeline_fingerprint\": \"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}]"
+    ],
+    "{\"rank\": 1, \"source\": \"owner.md\", \"card_id\": \"card_6b780074f0616cc537591632cfd1c2e3\", \"verdict\": \"ok\", \"chunk_id\": \"chunk\", \"tenant_id\": \"fact-json\", \"confidence\": 0.99, \"indexed_at\": \"2026-10-12T12:00:00+00:00\", \"valid_from\": null, \"trust_state\": \"trusted\", \"valid_until\": null, \"support_refs\": [], \"generation_id\": \"generation\", \"source_digest\": \"digest\", \"calibration_id\": \"cal\", \"schema_version\": 1, \"first_indexed_at\": \"2026-10-11T12:00:00+00:00\", \"structured_facts\": [{\"object\": {\"color\": \"caf\u00e9\", \"parts\": [\"leaf\", 2]}, \"context\": {\"order\": [2, 1]}, \"subject\": \"user\", \"namespace\": \"memory\", \"predicate\": \"drink\", \"valid_from\": null, \"valid_until\": null}], \"calibration_status\": \"certified\", \"corpus_fingerprint\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"supersession_links\": [], \"contradiction_links\": [], \"pipeline_fingerprint\": \"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}"
+  ],
+  "sqlite": [
+    "cc07b0747891e8de997bb6c85cd1adbc8378ba85198f74265d92278566564671",
+    [
+      "evt_f6f6ea5db08e83b7618ef3525912ad73",
+      "fact-json",
+      "generation",
+      "asserted",
+      "fact_72c05fc1409836d2f0494128ff3dd96b",
+      "{\"context\":{\"order\":[2,1]},\"namespace\":\"memory\",\"object\":{\"color\":\"caf\u00e9\",\"parts\":[\"leaf\",2]},\"predicate\":\"drink\",\"subject\":\"user\",\"valid_from\":null,\"valid_until\":null}",
+      "[{\"calibration_id\":\"cal\",\"calibration_status\":\"certified\",\"card_id\":\"card_6b780074f0616cc537591632cfd1c2e3\",\"chunk_id\":\"chunk\",\"confidence\":0.99,\"contradiction_links\":[],\"corpus_fingerprint\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"first_indexed_at\":\"2026-10-11T12:00:00+00:00\",\"generation_id\":\"generation\",\"indexed_at\":\"2026-10-12T12:00:00+00:00\",\"pipeline_fingerprint\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\",\"rank\":1,\"schema_version\":1,\"source\":\"owner.md\",\"source_digest\":\"digest\",\"structured_facts\":[{\"context\":{\"order\":[2,1]},\"namespace\":\"memory\",\"object\":{\"color\":\"caf\u00e9\",\"parts\":[\"leaf\",2]},\"predicate\":\"drink\",\"subject\":\"user\",\"valid_from\":null,\"valid_until\":null}],\"supersession_links\":[],\"support_refs\":[],\"tenant_id\":\"fact-json\",\"trust_state\":\"trusted\",\"valid_from\":null,\"valid_until\":null,\"verdict\":\"ok\"}]",
+      "[]",
+      "ordinary",
+      "test",
+      "APPLIED",
+      "provenance-controller-v1",
+      1,
+      "2026-10-12T12:00:00+00:00"
+    ],
+    "{\"calibration_id\":\"cal\",\"calibration_status\":\"certified\",\"card_id\":\"card_6b780074f0616cc537591632cfd1c2e3\",\"chunk_id\":\"chunk\",\"confidence\":0.99,\"contradiction_links\":[],\"corpus_fingerprint\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"first_indexed_at\":\"2026-10-11T12:00:00+00:00\",\"generation_id\":\"generation\",\"indexed_at\":\"2026-10-12T12:00:00+00:00\",\"pipeline_fingerprint\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\",\"rank\":1,\"schema_version\":1,\"source\":\"owner.md\",\"source_digest\":\"digest\",\"structured_facts\":[{\"context\":{\"order\":[2,1]},\"namespace\":\"memory\",\"object\":{\"color\":\"caf\u00e9\",\"parts\":[\"leaf\",2]},\"predicate\":\"drink\",\"subject\":\"user\",\"valid_from\":null,\"valid_until\":null}],\"supersession_links\":[],\"support_refs\":[],\"tenant_id\":\"fact-json\",\"trust_state\":\"trusted\",\"valid_from\":null,\"valid_until\":null,\"verdict\":\"ok\"}"
+  ]
+}

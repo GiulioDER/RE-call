@@ -4,16 +4,17 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple
 
-#: The audit record the indexer leaves: the chunk ids of a memo gone from disk, or lost when it was
-#: re-indexed, and the file names it was indexed under (`names`). RE-call 0.19.2 kept those as `aliases`
-#: alone, without saying who verified them, and reads no other field, so they are still written beside
-#: `names`, for a store it opens again; an earlier release kept none.
+#: The audit record the indexer and generation gc leave: the chunk ids of a memo gone from disk, or lost
+#: when it was re-indexed or a generation was collected, and the file names it was stored under (`names`).
+#: RE-call 0.19.2 kept those as `aliases` alone, without saying who verified them, and reads no other field,
+#: so the indexer still writes them beside `names`, for a store it opens again; an earlier release kept none.
+#: Gc writes no `aliases`: on a generation store 0.19.2 reads only the kind and source of these records.
 PRUNE_SOURCE_CHUNKS = "prune_source_chunks"
 #: The audit record a forget leaves: the chunk ids of a memo it erased, and the file names it was
 #: indexed under (absent from a record written before they were kept).
 FORGET_SOURCE_CHUNKS = "forget_source_chunks"
-#: The audit record the indexer leaves for a memo indexed again under another file name: the names it
-#: no longer has. It removes no chunk, so it is never a memo's latest prune or forget record.
+#: The audit record the indexer and generation gc leave for a memo now stored under another file name: the
+#: names it no longer has. It removes no chunk, so it is never a memo's latest prune or forget record.
 RENAME_SOURCE = "rename_source"
 #: The records that say which file names a source once had (`sources_once_named`). Their `names` hold
 #: the source itself when no source policy's index gave one (`names_to_record` of each store).

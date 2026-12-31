@@ -203,8 +203,8 @@ def test_reasoning_query_keeps_expansion_opt_in_and_wires_provider(monkeypatch) 
 
     monkeypatch.setattr(
         _s5b_reasoning_engine,
-        "resolve_expansion_provider",
-        lambda **_options: provider,
+        "select_expansion_provider",
+        lambda **_options: (provider, False),
     )
     monkeypatch.setattr(_s5b_reasoning_engine, "reason", lambda request: captured.append(request) or "ok")
 

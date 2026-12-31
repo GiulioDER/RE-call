@@ -1118,6 +1118,21 @@ tests = ["tests/test_auditor_brief_hook.py::test_the_link_spy_records_only_threa
 recorded = "2026-12-23"
 
 [[proof]]
+id = "auditor-brief-superseded-lessons-follow-bugs"
+label = "a superseded lesson leads the auditor brief"
+target = "recall_hooks/auditor_brief_render.py"
+symbol = "render"
+find = '(not in_window or entry.get("superseded_by") is not None)'
+replace = "not in_window"
+tests = [
+    "tests/test_auditor_brief_hook.py::test_a_superseded_lesson_follows_the_bugs_its_successor_leads[named-file]",
+    "tests/test_auditor_brief_hook.py::test_a_superseded_lesson_follows_the_bugs_its_successor_leads[diff]",
+    "tests/test_auditor_brief_hook.py::test_a_whole_file_brief_never_leads_with_a_superseded_lesson[superseded]",
+    "tests/test_auditor_brief_hook.py::test_a_whole_file_brief_never_leads_with_a_superseded_lesson[ambiguous]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "auditor-brief-symbols-before-file-history"
 label = "severity takes precedence over a direct symbol match in a whole-file brief"
 target = "recall_hooks/auditor_brief_render.py"
@@ -2496,6 +2511,32 @@ tests = [
     "tests/test_schema_migrations.py::test_serving_check_refuses_checksum_drift_on_an_unfinished_ledger_row[running]",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "chunk-records-compare-every-pair"
+label = "each cited chunk id is compared with every recorded one"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.latest_chunk_records"
+find = """AND chunk = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, list(chunk_ids), FORGET_SOURCE_CHUNKS),
+"""
+replace = """AND payload->'chunk_ids' ?| %s::text[] AND chunk = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, *[list(chunk_ids)] * 2, FORGET_SOURCE_CHUNKS),
+"""
+tests = ["tests/test_fact_retraction_postgres.py::test_the_records_of_many_chunks_are_read_without_comparing_every_pair"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "chunk-records-read-by-a-generic-plan"
+label = "the read of the chunk records is prepared, so its plan stops hashing the ids"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.latest_chunk_records"
+find = "                prepare=False,\n"
+replace = ""
+tests = ["tests/test_fact_retraction_postgres.py::test_the_records_of_many_chunks_are_read_without_comparing_every_pair"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "chunk-table-check-ignores-postgresql-folding"
@@ -4286,6 +4327,18 @@ tests = ["tests/test_contract_commands.py::test_new_writes_stubs_the_map_check_r
 recorded = "2026-12-01"
 
 [[proof]]
+id = "contract-preflight-escapes-brief-paths"
+label = "a control character in a brief path reaches the terminal"
+target = "scripts/contract_preflight.py"
+symbol = "_path_list"
+find = "json.dumps(name)"
+replace = "f'\"{name}\"'"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-control]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "contract-preflight-keeps-deleted-and-untracked-paths"
 label = "preflight drops tracked changes, including removed source files"
 target = "scripts/contract_preflight.py"
@@ -4294,6 +4347,71 @@ find = "(tracked + untracked).split"
 replace = "untracked.split"
 tests = ["tests/test_ci_preflight.py::test_preflight_routes_removed_and_untracked_paths"]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "contract-preflight-keeps-short-evidence"
+label = "short honest evidence is refused as an empty phrase"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = "(len(words) == 1 and words.isalpha())"
+replace = "len(words) < 3"
+tests = [
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[ok]",
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[digit]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-limits-listed-brief-paths"
+label = "a refusal lists every wrong path"
+target = "scripts/contract_preflight.py"
+symbol = "_path_list"
+find = "ordered[:MAX_LISTED_PATHS]"
+replace = "ordered"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[paths-many]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-marks-a-cut-brief-head"
+label = "a refusal shows a cut head as if it were whole"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = 'given[:MAX_SHOWN_HEAD_CHARS] + "..."'
+replace = "given[:MAX_SHOWN_HEAD_CHARS]"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[head-long]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-matches-empty-phrases-whole"
+label = "evidence that mentions an empty phrase is refused"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = "words not in EMPTY_PHRASES"
+replace = "not any(phrase in words for phrase in EMPTY_PHRASES)"
+tests = [
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[mentions-not-run]",
+    "tests/test_ci_preflight.py::test_brief_accepts_short_honest_text[mentions-todo]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-names-wrong-brief-paths"
+label = "a refusal does not say which paths are wrong"
+target = "scripts/contract_preflight.py"
+symbol = "_paths_problem"
+find = 'f"{label}: {_path_list(names)}"'
+replace = "label"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-missing]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-extra]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[paths-many]",
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-control]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "contract-preflight-normalizes-implementer-brief-scope"
@@ -4308,6 +4426,70 @@ replace = """
     scope = scope.strip()
 """
 tests = ["tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[padded-scope]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-a-lone-letter-in-a-brief"
+label = "a single letter passes as an invariant"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = " and not (len(words) == 1 and words.isalpha())"
+replace = ""
+tests = [
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[lone-letter]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-a-missing-brief-path"
+label = "a brief that leaves out a changed path passes"
+target = "scripts/contract_preflight.py"
+symbol = "_paths_problem"
+find = "paths - given"
+replace = "set()"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-missing]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-an-extra-brief-path"
+label = "a brief that lists an unchanged path passes"
+target = "scripts/contract_preflight.py"
+symbol = "_paths_problem"
+find = "given - paths"
+replace = "set()"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[path-extra]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-bare-punctuation-in-a-brief"
+label = "punctuation alone passes as a scope or as evidence"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = " or not any(char.isalnum() for char in value)"
+replace = ""
+tests = [
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[scope-star]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[punctuation]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "contract-preflight-refuses-empty-brief-phrases"
+label = "an empty phrase passes as a check or its evidence"
+target = "scripts/contract_preflight.py"
+symbol = "_states"
+find = "words not in EMPTY_PHRASES"
+replace = "True"
+tests = [
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[check-tbd]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[todo]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[not-run]",
+    "tests/test_ci_preflight.py::test_brief_refuses_an_empty_phrase[not-applicable]",
+]
 recorded = "2026-12-31"
 
 [[proof]]
@@ -4331,6 +4513,18 @@ find = "return int(bool(skipped))"
 replace = "return 0"
 tests = ["tests/test_ci_preflight.py::test_preflight_fails_when_a_selected_contract_skips"]
 recorded = "2026-12-28"
+
+[[proof]]
+id = "contract-preflight-shows-expected-brief-head"
+label = "a refusal hides the expected commit"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = '; expected "{head}", the brief has {given}'
+replace = ""
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[head-values]",
+]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "contract-preflight-verifies-implementer-brief"
@@ -8004,8 +8198,8 @@ id = "evidence-card-json-reports-unrelated-nonfinite-error"
 label = "a local store reports an unrelated error for a nonfinite card"
 target = "recall/provenance_cards.py"
 symbol = "_card_json"
-find = "    payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))"
-replace = "    try:\n        payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))\n    except ValueError as exc:\n        raise ValueError(\"unrelated card encoding error\") from exc"
+find = "    return storage_json(card.to_payload(), allow_nan=False)"
+replace = "    try:\n        return storage_json(card.to_payload(), allow_nan=False)\n    except ValueError as exc:\n        raise ValueError(\"unrelated card encoding error\") from exc"
 tests = [
     "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[lite]",
     "tests/test_provenance_cards.py::test_a_local_store_refuses_a_card_with_a_non_finite_number[sqlite]",
@@ -8017,8 +8211,8 @@ id = "evidence-card-json-sorts-raw-keys"
 label = "a fact's integer and string keys are sorted before they become strings"
 target = "recall/provenance_cards.py"
 symbol = "_card_json"
-find = "    payload = json.loads(json.dumps(card.to_payload(), allow_nan=False))"
-replace = "    payload = card.to_payload()"
+find = "    return storage_json(card.to_payload(), allow_nan=False)"
+replace = "    return json.dumps(card.to_payload(), ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True, allow_nan=False)"
 tests = [
     "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-lite]",
     "tests/test_provenance_cards.py::test_a_local_store_keeps_a_card_whose_fact_json_spells_differently[mixed-keys-sqlite]",
@@ -8267,7 +8461,7 @@ recorded = "2026-12-09"
 id = "expansion-key-needs-https"
 label = "query expansion sends its key over plain http"
 target = "recall/reasoning_expansion.py"
-symbol = "resolve_expansion_provider"
+symbol = "select_expansion_provider"
 find = "    check_key_transport(base_url_name, base_url, api_key=key)\n"
 replace = ""
 tests = ["tests/test_answer_key_transport.py::test_an_expansion_key_is_not_sent_over_plain_http"]
@@ -9117,6 +9311,117 @@ tests = [
     "tests/test_fact_erasure_steps.py::test_every_backend_defines_every_name_an_erasure_uses[GenerationStore]",
 ]
 recorded = "2026-12-22"
+
+[[proof]]
+id = "fact-json-card-datetime"
+label = "a card store writes a nested Python datetime after converting it to text"
+target = "recall/jsonb_values.py"
+symbol = "json_storage_value"
+find = "        raise TypeError(\"datetime is not a JSON value in provenance data\")"
+replace = "        return value.isoformat()"
+tests = [
+    "tests/test_fact_json_form.py::test_local_card_stores_refuse_datetime_before_publishing[lite]",
+    "tests/test_fact_json_form.py::test_local_card_stores_refuse_datetime_before_publishing[memory]",
+    "tests/test_fact_json_form.py::test_local_card_stores_refuse_datetime_before_publishing[sqlite]",
+    "tests/test_fact_json_form.py::test_postgres_cards_refuse_datetime_before_publishing",
+]
+db = true
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-lite-raw-keys"
+label = "the Lite fact ledger sorts mixed Python keys before converting them to JSON keys"
+target = "recall/lite/facts.py"
+symbol = "_json"
+find = "    return storage_json(value)"
+replace = "    from json import dumps\n\n    return dumps(value, ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True)"
+tests = ["tests/test_fact_json_form.py::test_local_ledger_writes_and_replays_mixed_keys[lite]"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-memory-card-raw-comparison"
+label = "the in-memory store compares raw Python card representations"
+target = "recall/provenance_ledger.py"
+symbol = "EvidenceCardStore.put"
+find = """                if existing is not None:
+                    if storage_json(existing.to_payload()) != encoded:
+                        raise ValueError(f"evidence card identity collision for {card.card_id}")
+                    continue
+                fact_payloads = json.loads(encoded).get("structured_facts", ())
+                # Keep the original datetimes so their ISO spelling is preserved.
+                updates[card.card_id] = replace(
+                    card,
+                    structured_facts=tuple(
+                        replace(fact, object=payload["object"], context=payload["context"])
+                        for fact, payload in zip(card.structured_facts, fact_payloads, strict=True)
+                    ),
+                )"""
+replace = """                if existing is not None and existing != card:
+                    raise ValueError(f"evidence card identity collision for {card.card_id}")
+                updates[card.card_id] = card"""
+tests = ["tests/test_fact_json_form.py::test_memory_card_store_accepts_the_same_card_in_json_form"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-memory-offsetless-validity"
+label = "the in-memory store reparses a fact's offsetless validity bounds as UTC"
+target = "recall/provenance_ledger.py"
+symbol = "EvidenceCardStore.put"
+find = """                fact_payloads = json.loads(encoded).get("structured_facts", ())
+                # Keep the original datetimes so their ISO spelling is preserved.
+                updates[card.card_id] = replace(
+                    card,
+                    structured_facts=tuple(
+                        replace(fact, object=payload["object"], context=payload["context"])
+                        for fact, payload in zip(card.structured_facts, fact_payloads, strict=True)
+                    ),
+                )"""
+replace = """                facts = json.loads(encoded).get("structured_facts", ())
+                updates[card.card_id] = replace(
+                    card, structured_facts=tuple(AtomicFact.from_payload(fact) for fact in facts)
+                )"""
+tests = ["tests/test_fact_json_form.py::test_memory_registration_preserves_offsetless_fact_validity"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-memory-redacted-card"
+label = "the in-memory store requires a structured facts field on a redacted card"
+target = "recall/provenance_ledger.py"
+symbol = "EvidenceCardStore.put"
+find = '                fact_payloads = json.loads(encoded).get("structured_facts", ())'
+replace = '                fact_payloads = json.loads(encoded)["structured_facts"]'
+tests = ["tests/test_fact_json_form.py::test_memory_registration_accepts_redacted_cards_in_a_batch"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-outbox-raw-keys"
+label = "the SQLite materialization outbox tries to sort mixed Python keys"
+target = "recall/fact_ledger_records.py"
+symbol = "queued_json"
+find = "    return storage_json(_event_to_payload(event))"
+replace = "    return json.dumps(_event_to_payload(event), ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True)"
+tests = ["tests/test_fact_json_form.py::test_sqlite_outbox_writes_and_replays_mixed_keys"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-request-datetime"
+label = "a Python fact application request accepts a nested datetime"
+target = "recall/provenance_ledger.py"
+symbol = "FactApplicationRequest.__post_init__"
+find = "canonical_json(json_storage_value(self.claim.to_payload()))"
+replace = "canonical_json(self.claim.to_payload())"
+tests = ["tests/test_fact_json_form.py::test_python_fact_request_refuses_a_datetime_value"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-sqlite-raw-keys"
+label = "the standalone SQLite fact ledger tries to sort mixed Python keys"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._persist_in_transaction"
+find = "storage_json(event.fact.to_payload())"
+replace = "json.dumps(event.fact.to_payload(), ensure_ascii=False, separators=(\",\", \":\"), sort_keys=True)"
+tests = ["tests/test_fact_json_form.py::test_local_ledger_writes_and_replays_mixed_keys[sqlite]"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "fact-ledger-card-store-binds-its-own-tenant"
@@ -13459,6 +13764,21 @@ tests = ["tests/test_fact_lock_waits_cca.py::test_a_forget_that_gives_up_on_the_
 recorded = "2026-12-16"
 
 [[proof]]
+id = "forget-lock-wait-names-two-holders-only"
+label = "a forget that gives up on the erasure lock names neither an index run nor generation gc among its holders"
+target = "recall/memory_lifecycle.py"
+symbol = "_erasure_lock"
+find = """
+                "another operation of this tenant, such as a fact application, an index run, generation gc "
+                "or another erasure, did not end in time"
+"""
+replace = """
+                "a fact application or another erasure of this tenant did not end in time"
+"""
+tests = ["tests/test_fact_lock_waits_cca.py::test_a_forget_that_gives_up_on_the_erasure_lock_says_so_and_frees_its_key"]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "forget-loses-the-recorded-root-notice"
 label = "the forget report loses recorded rescue-root provenance"
 target = "recall/memory_lifecycle.py"
@@ -14259,6 +14579,51 @@ tests = ["tests/test_generation_cmd_output.py::test_generation_build_validation_
 recorded = "2026-12-13"
 
 [[proof]]
+id = "generation-chunk-lookup-calls-every-chunk-stored"
+label = "a generation store says that every chunk asked about is stored"
+target = "recall/generation_store.py"
+symbol = "GenerationStore.present_chunk_ids"
+find = "return {chunk_id for _source, chunk_id in self._held_chunks(\"id\", chunk_ids)}"
+replace = "return set(chunk_ids)"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_a_fact_both_memos_state_goes_with_the_second",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_only_an_older_generation_holds_is_evidence",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_that_shares_no_name_takes_its_fact[forget]",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_that_shares_no_name_takes_its_fact[withdraw]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-chunk-lookup-ignores-the-tenant"
+label = "the adopted table is searched for chunks of every tenant"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._held_chunks"
+find = "WHERE tenant_id = %s AND {by} = ANY(%s)"
+replace = "WHERE %s <> '' AND {by} = ANY(%s)"
+tests = ["tests/test_generation_store_row_scope.py::test_the_reads_of_every_generation_are_bound_to_the_tenant"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-chunk-lookup-reads-the-active-generation"
+label = "a chunk only an older generation holds is not found"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._held_chunks"
+find = "FROM recall_generations WHERE tenant_id = %s) "
+replace = "FROM recall_generations WHERE tenant_id = %s AND state = 'active') "
+tests = ["tests/test_generation_facts_by_chunk.py::test_a_memo_only_an_older_generation_holds_takes_its_fact"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-chunk-lookup-skips-the-adopted-table"
+label = "a chunk only the adopted v0.8 table holds is not found"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._held_chunks"
+find = "            if exists and exists[0]:\n"
+replace = "            if not exists:\n"
+tests = ["tests/test_generation_facts_by_chunk.py::test_a_memo_of_the_adopted_table_is_told_from_its_namesake"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "generation-cmd-build-drops-the-security-policy"
 label = "a generation build under a source policy is built without it"
 target = "recall/cli_commands/generation_cmd.py"
@@ -14281,6 +14646,16 @@ tests = [
     "tests/test_generation_cmd_output.py::test_gc_reports_holds_artifacts_and_retractions",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-cmd-gc-hides-a-refusal"
+label = "a gc that gave up behind an erasure reports that it collected nothing, without the reason"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
+symbol = "_cmd_gc"
+find = "        raise SystemExit(f\"not collected: {exc}\") from exc\n"
+replace = "        collected = ()\n"
+tests = ["tests/test_generation_cmd_output.py::test_a_gc_that_gave_up_behind_an_erasure_exits_with_its_reason"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "generation-cmd-list-drops-the-hold"
@@ -14394,6 +14769,29 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "generation-facts-decided-by-name"
+label = "a generation store decides every fact by the name it cites"
+target = "recall/fact_retraction.py"
+symbol = "chunk_targets"
+find = "return [target for target in (store, shadow_store) if target is not None]"
+replace = "return [target for target in (store, shadow_store) if target is not None and not hasattr(target, \"pin_generation\")]"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_erased_by_its_path",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_of_the_adopted_table_is_told_from_its_namesake",
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[edited]",
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[unchanged]",
+    "tests/test_generation_facts_by_chunk.py::test_an_edited_memo_takes_the_fact_of_its_collected_text",
+    "tests/test_generation_facts_by_chunk.py::test_an_erased_memo_takes_its_fact_though_a_namesake_is_stored[forget]",
+    "tests/test_generation_facts_by_chunk.py::test_an_erased_memo_takes_its_fact_though_a_namesake_is_stored[withdraw]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-forget]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-withdraw]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[unchanged-forget]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[unchanged-withdraw]",
+    "tests/test_generation_facts_by_chunk.py::test_the_namesake_may_state_its_own_value_once_the_other_memo_is_erased",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "generation-forget-omits-source-tombstone"
 label = "a generation forget erases the source but leaves no tombstone to distinguish it from an unknown source"
 target = "recall/generation_retention.py"
@@ -14402,6 +14800,29 @@ find = "VALUES (%s, %s, %s, clock_timestamp()) "
 replace = "SELECT %s, %s, %s, clock_timestamp() WHERE false "
 tests = ["tests/test_generations.py::test_generation_forget_distinguishes_erased_from_never_known"]
 recorded = "2026-12-20"
+
+[[proof]]
+id = "generation-gc-ignores-a-running-erasure"
+label = "gc records and deletes while an erasure holds the tenant"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "wait_for_xact_lock(conn, self.tenant_id, shared=True)"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_waits_for_an_erasure_before_it_records_or_deletes"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-misses-a-hold-placed-while-it-waited"
+label = "gc reads the holds from a snapshot taken before it waited"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._collect_generations"
+find = """
+            conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            # Before the tenant state,"""
+replace = """
+            # Before the tenant state,"""
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_keeps_a_generation_held_while_it_waited"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "generation-gc-prunes-orphaned-query-sets"
@@ -14414,6 +14835,124 @@ tests = [
     "tests/test_calibration_v2.py::test_generation_gc_removes_only_unreferenced_calibration_query_sets",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "generation-gc-records-a-name-not-lost"
+label = "gc records a memo no policy verified as renamed though it kept its name"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "elif had[source] - kept.get(source, set()):"
+replace = "elif names[source] - kept.get(source, set()):"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_unchanged_since_before_the_policy_is_erased_by_its_path",
+    "tests/test_generation_facts_by_chunk.py::test_gc_records_no_rename_of_a_memo_that_kept_its_name",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-an-unverified-name"
+label = "gc records a file name no policy verified as if one had"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "names_to_record([row[:3] for row in rows])"
+replace = "erasure_subjects([row[:2] for row in rows])"
+tests = ["tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-none]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-no-chunks"
+label = "gc keeps no record of the chunks it removes"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "records.append((PRUNE_SOURCE_CHUNKS, source, payload))"
+replace = "payload.clear()"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[edited]",
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[unchanged]",
+    "tests/test_generation_facts_by_chunk.py::test_an_edited_memo_takes_the_fact_of_its_collected_text",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-forget]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-withdraw]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-no-lost-name"
+label = "gc keeps no record of a name a memo with the same text loses"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "elif had[source] - kept.get(source, set()):"
+replace = "elif set():"
+tests = ["tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[unchanged]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-one-memo-at-a-time"
+label = "gc waits for a round trip for each memo it removes"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = """
+            cursor.executemany(
+                "INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, source_uri, payload) "
+"""
+replace = """
+            (lambda query, rows: [cursor.execute(query, row) for row in rows])(
+                "INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, source_uri, payload) "
+"""
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_records_all_the_memos_it_removes_in_one_batch"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-renames-without-the-unverified-marker"
+label = "gc records the lost name of a memo no policy verified as if one had"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "sorted(names[source] - kept.get(source, set()))"
+replace = "sorted(had[source] - kept.get(source, set()))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_records_a_renamed_memo_no_policy_verified_under_its_own_path_too"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-shuts-out-a-fact-application"
+label = "gc takes the erasure lock exclusively, so it gives up behind a fact application"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_runs_beside_a_fact_application"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-verifies-names-by-collected-rows"
+label = "a surviving row a policy verified does not vouch for the names"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "names_to_record([row[:3] for row in rows])"
+replace = "names_to_record([row[:3] for row in rows if row[3]])"
+tests = ["tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-none-then-the-policy]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-verifies-no-name"
+label = "gc records every file name as one no policy verified"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "names_to_record([row[:3] for row in rows])"
+replace = "names_to_record([(*row[:2], None) for row in rows])"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-none-then-the-policy]",
+    "tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-the-policy]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-waits-without-a-limit"
+label = "gc waits for a running erasure for as long as it lasts"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "conn.execute(\"SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))\", (fact_erasure_lock(self.tenant_id),))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_waits_for_an_erasure_before_it_records_or_deletes"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "generation-ingest-is-not-charged"
@@ -17419,8 +17958,8 @@ id = "legacy-forget-default-isolation"
 label = "forget keeps the session's default isolation, so under REPEATABLE READ it scrubs from the snapshot it took before waiting and misses the sparse row committed meanwhile"
 target = "recall/generation_retention.py"
 symbol = "GenerationRetentionMixin.forget"
-find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n"
-replace = ""
+find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n            self._source_lock("
+replace = "            self._source_lock("
 tests = ["tests/test_store.py::test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row"]
 recorded = "2026-12-17"
 
@@ -26500,8 +27039,8 @@ id = "reasoning-depth-kept-without-provider-dropped"
 label = "a depth round with no expansion provider discards its merged evidence"
 target = "recall/reasoning.py"
 symbol = "_expand_retrieval"
-find = "        if depth_result is None:\n            return _expansion_unavailable(\n"
-replace = "        if depth_result is not None:\n            return _expansion_unavailable(\n"
+find = "        if depth_result is None:\n            withheld = request.providers.expansion_withheld\n"
+replace = "        if depth_result is not None:\n            withheld = request.providers.expansion_withheld\n"
 tests = ["tests/test_reasoning_depth_expansion_exits.py::test_a_depth_round_with_no_provider_keeps_the_merged_evidence"]
 recorded = "2026-12-10"
 
@@ -26940,8 +27479,8 @@ id = "reasoning-expansion-ignores-caller-egress"
 label = "query expansion sends evidence to a hosted model for a caller without egress"
 target = "recall/application/reasoning_engine.py"
 symbol = "_execute_reasoning_query"
-find = "if expand_retrieval else None, security_policy, access_context"
-replace = "if expand_retrieval else None, None, None"
+find = "caller_provider(resolved_expansion, security_policy, access_context)"
+replace = "caller_provider(resolved_expansion, None, None)"
 tests = [
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_expansion_model[unidentified]",
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_expansion_model[no-egress]",
@@ -26968,8 +27507,8 @@ id = "reasoning-expansion-refuses-every-model"
 label = "query expansion never calls its model"
 target = "recall/application/reasoning_engine.py"
 symbol = "_execute_reasoning_query"
-find = "resolve_expansion_provider(may_egress=caller_may_egress(os.environ, security_policy, access_context))"
-replace = "None"
+find = "select_expansion_provider(\n            may_egress=caller_may_egress(os.environ, security_policy, access_context)\n        )"
+replace = "(None, False)"
 tests = [
     "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[no-policy]",
     "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[egress]",
@@ -26981,10 +27520,22 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "reasoning-expansion-reports-a-withheld-model"
+label = "a configured expansion model withheld by policy is reported as unavailable"
+target = "recall/reasoning.py"
+symbol = "_expand_retrieval"
+find = "withheld = request.providers.expansion_withheld"
+replace = "withheld = False"
+tests = [
+    "tests/test_reasoning_expansion_status.py::test_expansion_reports_when_policy_withholds_the_model",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "reasoning-expansion-withholds-a-local-model"
 label = "an expansion model on this host is withheld from a caller without egress"
 target = "recall/reasoning_expansion.py"
-symbol = "resolve_expansion_provider"
+symbol = "select_expansion_provider"
 find = "if not may_egress and not model_is_local(SimpleNamespace(base_url=base_url), model):"
 replace = "if not may_egress:"
 tests = [

@@ -139,8 +139,9 @@ def render(
     With `whole_files` 0 (the hook, and a diff scope) it holds at most `MAX_BUGS` bugs and
     `MAX_LESSONS` lessons in `MAX_BLOCK_CHARS`. With `whole_files` N > 0, a scope of N whole files,
     bugs have no count cap and use severity before recency within each match level.
-    The block may hold `MAX_BLOCK_CHARS * N`. In either scope, in-window lessons lead the brief
-    and fill the shared lesson cap first. Lessons outside their window follow bugs.
+    The block may hold `MAX_BLOCK_CHARS * N`. In either scope, lessons in force lead the brief and
+    fill the shared lesson cap first. Lessons outside their window follow bugs, and so do lessons
+    that are superseded or whose supersession is ambiguous.
     The note at the end counts every line the size cap left out.
     """
     from recall.supersession import parse_window, window_contains
@@ -164,7 +165,7 @@ def render(
         if kind not in uncapped and len(bucket) >= cap:
             continue
         in_window = window_contains(parse_window(entry.get("valid_from"), entry.get("valid_until")), now)
-        if kind == "lesson" and not in_window:
+        if kind == "lesson" and (not in_window or entry.get("superseded_by") is not None):
             bucket = inactive_lessons
         if (kind in uncapped or len(bucket) < cap) and (
             line := _line(view, in_window, retraction_files, unnamed_files)
