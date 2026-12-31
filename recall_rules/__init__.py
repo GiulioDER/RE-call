@@ -1,9 +1,13 @@
-"""The credential token rules shared by the hook screen and the decision ledger's review mode.
+"""The credential token rules of the upload screen, the ledger's review mode and the source policy.
 
 `recall_hooks.screening` refuses a file that holds one of these before it leaves the machine, and
 `recall.security_policy.contains_token` withholds a recorded query that holds one. They live in
 a package of their own so that neither side imports the other: the library must not load the
 hooks, and a hook must not load the library.
+
+`recall.security_policy` also hides what `token_spans` finds in the text it stores, under the
+`secret` rule. A false match there replaces stored text, and a change to what is matched must raise
+`_REDACTION_RULES_VERSION` in that module.
 
 **Nothing here imports `recall`, `recall_hooks`, or anything outside the standard library.**
 
@@ -13,7 +17,7 @@ hooks, and a hook must not load the library.
 indexing (`recall/index.py`), so a key with a NUL byte inserted into the middle of its prefix
 passed a screen that read the file verbatim, and was reconstituted into a live key on the far
 side. A gate that inspects a different byte sequence from the one that is stored is not a gate.
-Everything here screens the normalised form, and `hosted.scan` passes it the exact text it hashed.
+`secrets_in` screens the normalised form, and `hosted.scan` passes it the exact text it hashed.
 
 ## Why the rule set is small on purpose
 
@@ -25,8 +29,9 @@ it fires on every sync, the person learns the warning means nothing, and the one
 arrives inside noise they have already been trained to skip.
 
 Every rule here therefore matches a **structurally distinctive live credential**: a vendor prefix
-plus a length, or a PEM header. Those shapes do not occur by accident in prose. Things
-deliberately NOT screened, because the false-positive cost exceeds the benefit:
+plus a length, or a PEM header. Those shapes do not occur by accident in prose, except that a long
+name after `sk-` or `pa-` can have one. Things deliberately NOT screened, because the
+false-positive cost exceeds the benefit:
 
 * bare high-entropy strings (every git sha, uuid and base64 blob in the corpus)
 * database URLs (see the `CLAUDE.md` example above)
@@ -40,7 +45,9 @@ of the model.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import product
 
 #: `(rule name, pattern)`. The name is what a person is shown, so it says what was found rather
 #: than which regex fired.
@@ -171,4 +178,65 @@ def secrets_in(text: str) -> list[Finding]:
     return findings
 
 
-__all__ = ["LITERALS", "PLACEHOLDERS", "RULES", "Finding", "normalise", "secrets_in"]
+#: What a rule's match leaves of its credential: a JWT's signature, and a private key after its
+#: first line.
+_JWT_SIGNATURE = re.compile(r"[A-Za-z0-9_\-]*")
+_KEY_RUN = re.compile(r"[A-Za-z0-9+/=]{16}")
+_KEY_EDGE = re.compile(r"-----(?P<edge>BEGIN|END) (?:[A-Z ]+ )?PRIVATE KEY-----")
+#: The lines of a key that lost its end line, quoted (`> `) or not. A break may be written `\n`, as
+#: in a JSON string.
+_KEY_LINES = re.compile(r"(?:(?:[\s>]|\\[nr])*+[A-Za-z0-9+/=]{16,}+)*")
+
+#: Markdown underscores at the edge of a word, which hide the word edge a rule starts or ends at.
+_EDGE_UNDERSCORES = re.compile(r"(?<!\w)_{1,3}(?!_)|(?<!_)_{1,3}(?!\w)")
+#: The same, but not where a hyphen stands on the outer side: a token may hold `-_` or `_-`.
+_OUTER_UNDERSCORES = re.compile(r"(?<![\w\-])_{1,3}(?!_)|(?<!_)_{1,3}(?![\w\-])")
+
+
+def _private_key_end(text: str, reading: str, start: int) -> int:
+    """Where the key whose first line ends at `start` ends; `start` itself when no key follows.
+
+    `reading` is the form of `text` that line was found in: the search for the end line stops at the
+    next first line found there. One long run before the end line hides all the text up to it, a name
+    in a sentence included: in doubt, hide.
+    """
+    edge = _KEY_EDGE.search(reading, start)
+    if edge is not None and edge["edge"] == "END":
+        return edge.end() if _KEY_RUN.search(reading, start, edge.start()) else start
+    lines = _KEY_LINES.match(text, start)
+    assert lines is not None  # a `*` pattern always matches
+    return lines.end()
+
+
+def token_spans(text: str) -> Iterator[tuple[int, int]]:
+    """The whole span of each credential of `RULES` in `text`, in no particular order.
+
+    Positions are in `text` as given and no NUL byte is stripped here, so a caller that hides text
+    passes it without them. A token inside Markdown underscores is read too.
+
+    Wider than the rule's match where the match only identifies the credential. A private key's
+    first line with no key after it is text about keys, so it has no span.
+    """
+    if not any(literal in text for literal in LITERALS):
+        return
+    plain, outer = (
+        marks.sub(lambda mark: " " * len(mark.group()), text) for marks in (_EDGE_UNDERSCORES, _OUTER_UNDERSCORES)
+    )
+    for pattern, reading in product((pattern for _rule, pattern in RULES), {text, plain, outer}):
+        for match in pattern.finditer(reading):
+            token = pattern.groupindex.get("token", 0)
+            if _is_placeholder(match.group(token)):
+                continue
+            start, end = match.span(token)
+            if token:
+                signature = _JWT_SIGNATURE.match(text, end)
+                assert signature is not None  # a `*` pattern always matches
+                end = signature.end()
+            elif text.startswith("-----BEGIN", start):
+                first_line, end = end, _private_key_end(text, reading, end)
+                if end == first_line:
+                    continue
+            yield start, end
+
+
+__all__ = ["LITERALS", "PLACEHOLDERS", "RULES", "Finding", "normalise", "secrets_in", "token_spans"]

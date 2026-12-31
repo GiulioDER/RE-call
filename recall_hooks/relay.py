@@ -12,6 +12,7 @@ tool call.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import json
@@ -29,10 +30,12 @@ from select import select
 from collections.abc import Iterator
 from typing import Any, Callable, Mapping, Protocol, TypedDict, cast
 
-from .config import claude_config_home, load_config
+from .config import claude_config_home, config_path, config_write_lock, load_config
 
 STATE_DIR_NAME = "recall-hook-relays"
 STATE_PREFIX = "relay-"
+_STARTUP_STATE_VERSION = 2
+_UNRESOLVED_STARTUP_PID = -1
 # The client hook is configured with a five-second timeout.  Keep both relay waits below that
 # ceiling so a failed helper cannot outlive the hook invocation that owns it.
 REQUEST_TIMEOUT_SECONDS = 4.0
@@ -54,6 +57,8 @@ LOCK_TIMEOUT_SECONDS = START_TIMEOUT_SECONDS
 LOCK_STALE_SECONDS = START_TIMEOUT_SECONDS * 3.0
 LOCK_REFUSED_SECONDS = 0.5
 STATE_REFUSED_SECONDS = 0.5
+EXIT_REAP_SECONDS = 0.05
+EXIT_REAP_LIMIT = 8
 
 
 class RelayState(TypedDict, total=False):
@@ -117,7 +122,7 @@ def _stop_marker_path(path: Path) -> Path:
 
 
 @contextmanager
-def _state_lock(path: Path, deadline: float | None = None) -> Iterator[None]:
+def _state_lock(path: Path, deadline: float | None = None, *, blocking: bool = True) -> Iterator[None]:
     """Serialize state inspection and helper startup across concurrent hook processes."""
 
     lock = _lock_path(path)
@@ -131,6 +136,8 @@ def _state_lock(path: Path, deadline: float | None = None) -> Iterator[None]:
         try:
             fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except (FileExistsError, PermissionError) as exc:
+            if not blocking:
+                raise RelayUnavailable("relay state lock busy") from exc
             # Windows refuses the name while the last holder's file is still being deleted.
             if isinstance(exc, PermissionError) and sys.platform != "win32":
                 raise
@@ -186,18 +193,20 @@ def _atomic_write(path: Path, document: Mapping[str, Any]) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def _read_claim(path: Path) -> RelayState | None:
-    """The state at `path`, or None when no file holds a usable one.
-
-    Raises:
-        RelayStateUnreadable: a file is there and cannot be read, so a helper may own it.
-    """
+def _read_claim(path: Path, *, strict: bool = False) -> RelayState | None:
+    """Read the claim, raising when access is refused or strict validation fails."""
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
+    except FileNotFoundError:
+        return None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        if strict:
+            raise RelayUnavailable("invalid relay state") from None
         return None
     except OSError as exc:
         raise RelayStateUnreadable("relay state cannot be read") from exc
+    if strict and not isinstance(document, dict):
+        raise RelayUnavailable("invalid relay state")
     return cast(RelayState, document) if isinstance(document, dict) else None
 
 
@@ -226,7 +235,9 @@ def _locked_claim(path: Path, deadline: float | None) -> Iterator[RelayState | N
         waited += 0.02
 
 
-def _read(path: Path) -> RelayState | None:
+def _read(path: Path, *, strict: bool = False) -> RelayState | None:
+    if strict:
+        return _read_claim(path, strict=True)
     try:
         return _read_claim(path)
     except RelayUnavailable:
@@ -283,8 +294,10 @@ def _pid_alive(pid: Any) -> bool:
                 kernel.CloseHandle(handle)
         os.kill(numeric, 0)
         return True
-    except (OSError, TypeError, ValueError):
+    except (ProcessLookupError, TypeError, ValueError):
         return False
+    except OSError:
+        return True
 
 
 def _endpoint_request(
@@ -342,37 +355,120 @@ def _server_proof(token: str, nonce: str) -> str:
     return hmac.new(token.encode("utf-8"), b"recall-relay-server\0" + nonce.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _wait_for_exit(pid: Any) -> bool:
+def _wait_for_exit(pid: Any, *, deadline: float | None = None) -> bool:
     """Wait briefly for a helper to exit without ever killing a possibly-reused PID."""
 
     if not _pid_alive(pid):
         return True
-    deadline = time.monotonic() + STOP_WAIT_SECONDS
+    if deadline is None:
+        deadline = time.monotonic() + STOP_WAIT_SECONDS
     while time.monotonic() < deadline:
         if not _pid_alive(pid):
             return True
-        time.sleep(0.05)
+        time.sleep(max(0.0, min(0.05, deadline - time.monotonic())))
     return not _pid_alive(pid)
 
 
-def _retire_state_locked(path: Path, state: RelayState | None = None) -> None:
-    """Signal a helper to stop; the caller must hold the per-state lock."""
+def _exit_receipt_path(path: Path, token: str) -> Path:
+    return path.with_name(f"{path.name}.{_token_digest(token)}.exit")
+
+
+def _exit_pid(pid: object) -> int | None:
+    limit = 0xFFFFFFFF if sys.platform == "win32" else 0x7FFFFFFF
+    return pid if type(pid) is int and 0 < pid <= limit else None
+
+
+def _wait_for_stop_receipt(
+    path: Path, marker: Path, receipt: RelayState | None, deadline: float, *, blocking: bool = True,
+) -> bool:
+    if receipt is None:
+        return True
+    token = receipt.get("token")
+    pid = _exit_pid(receipt.get("pid"))
+    if not isinstance(token, str) or not token or pid is None:
+        return False
+    if marker != _stop_marker_path(path) and (
+        not token.isascii() or marker != _exit_receipt_path(path, token)
+    ):
+        return False
+    if blocking:
+        if not _wait_for_exit(pid, deadline=deadline):
+            return False
+    elif _pid_alive(pid):
+        return False
+    lock = _state_lock(path) if blocking else _state_lock(path, blocking=False)
+    with lock:
+        present = _read(marker, strict=True)
+        if present is not None and (_exit_pid(present.get("pid")) != pid or present != receipt):
+            return False
+        legacy = _stop_marker_path(path)
+        if marker != legacy and _read(legacy, strict=True) == receipt:
+            legacy.unlink(missing_ok=True)
+        marker.unlink(missing_ok=True)
+    return True
+
+
+def _write_retirement_marker(path: Path, receipt: RelayState) -> bool:
+    """Preserve the exit record independently of the stop signal old helpers remove."""
+
+    token = receipt["token"]
+    pid = _exit_pid(receipt.get("pid"))
+    if "pid" in receipt and pid is None:
+        return False
+    marker = _stop_marker_path(path)
+    pending = _read(marker, strict=True)
+    if pending is not None:
+        pending_token = pending.get("token")
+        pending_pid = _exit_pid(pending.get("pid"))
+        if pending_token == token:
+            if pending_pid is not None:
+                if pid is not None and pid != pending_pid:
+                    return False
+                receipt, pid = pending, pending_pid
+        elif (
+            not isinstance(pending_token, str) or not pending_token
+            or pending_pid is None or _pid_alive(pending_pid)
+        ):
+            return False
+    try:
+        if pid is not None:
+            if not token.isascii():
+                return False
+            saved = _exit_receipt_path(path, token)
+            present = _read(saved, strict=True)
+            if present is not None and present != receipt:
+                return False
+            if present is None:
+                _atomic_write(saved, receipt)
+        if pending != receipt:
+            _atomic_write(marker, receipt)
+    except OSError:
+        return False
+    return True
+
+
+def _retire_state_locked(path: Path, state: RelayState | None = None) -> bool:
+    """Signal a helper under the per-state lock and report whether its claim can be replaced."""
 
     state = state or _read(path)
     if not state:
-        path.unlink(missing_ok=True)
-        _stop_marker_path(path).unlink(missing_ok=True)
-        return
-    token = str(state.get("token", ""))
-    if token:
-        try:
-            _atomic_write(_stop_marker_path(path), {"token": token})
-        except OSError:
-            pass
+        return True
+    token = state.get("token")
+    pid = _exit_pid(state.get("pid"))
+    starting = state.get("version") == _STARTUP_STATE_VERSION and not state.get("port")
+    if pid is not None and _pid_alive(pid):
+        if not isinstance(token, str) or not token:
+            return False
+        if not _write_retirement_marker(path, {"token": token, "pid": pid}):
+            return False
+        if starting:
+            return False
+    elif starting and state.get("pid") == _UNRESOLVED_STARTUP_PID:
+        if isinstance(token, str) and token:
+            _write_retirement_marker(path, {"token": token})
+        return False
     path.unlink(missing_ok=True)
-    if not _pid_alive(state.get("pid")):
-        _stop_marker_path(path).unlink(missing_ok=True)
-
+    return True
 
 def _retire_state(
     path: Path, state: RelayState | None = None, deadline: float | None = None
@@ -383,60 +479,99 @@ def _retire_state(
         with _state_lock(path, deadline):
             current = _read(path)
             expected_token = str((state or {}).get("token", ""))
-            current_token = str((current or {}).get("token", ""))
-            if expected_token and current and current_token != expected_token:
+            if current is None or (expected_token and current.get("token") != expected_token):
                 return
-            _retire_state_locked(path, current or state)
+            _retire_state_locked(path, current)
     except RelayUnavailable:
         # Cleanup is best effort and must not consume the query's remaining budget.
         return
 
 
-def _stop_state(path: Path, state: RelayState | None = None) -> bool:
-    """Request shutdown and remove state only after the owned helper has exited."""
+def _stop_state(
+    path: Path, state: RelayState | None = None, *, retry_deadline: float | None = None,
+) -> bool:
+    """Request shutdown and keep the helper's PID until its exit is confirmed."""
 
-    marker = _stop_marker_path(path)
+    legacy_marker = marker = _stop_marker_path(path)
+    older = None
     with _state_lock(path):
-        current = _read(path)
+        current = _read(path, strict=True)
         if state and current and current.get("token") != state.get("token"):
             return True
-        state = current or state
-        if not state:
-            path.unlink(missing_ok=True)
-            marker.unlink(missing_ok=True)
-            return True
+        state = current if current is not None else state
+        pending = _read(marker, strict=True)
+        wait_deadline = None
+        if state is None:
+            if pending is None:
+                return True
+            state = pending
+            wait_deadline = retry_deadline
         pid = state.get("pid")
-        token = str(state.get("token", ""))
-        if token:
+        token = state.get("token")
+        if not isinstance(token, str) or not token or type(pid) is not int:
+            return False
+        if pending is not None and pending.get("token") != token:
+            if not token.isascii():
+                return False
+            older = pending
+            marker = _exit_receipt_path(path, token)
+            wait_deadline = retry_deadline
+            if wait_deadline is None:
+                wait_deadline = time.monotonic() + STOP_WAIT_SECONDS
+        if pid == _UNRESOLVED_STARTUP_PID and state.get("version") == _STARTUP_STATE_VERSION:
+            _write_retirement_marker(path, {"token": token})
+            return False
+        receipt: RelayState = state if state is pending else {"token": token, "pid": pid}
+        if pid == 0:
+            if state is not current or state.get("version") != _STARTUP_STATE_VERSION or state.get("port"):
+                return False
+            path.unlink(missing_ok=True)
+            if older is None:
+                return True
+        elif _exit_pid(pid) is None:
+            return False
+        elif state is not pending:
             try:
-                _atomic_write(marker, {"token": token})
+                _atomic_write(marker, receipt)
+                path.unlink(missing_ok=True)
             except OSError:
-                pass
-        # Prevent a concurrent query from adopting a helper that is already stopping. The child
-        # still has the marker and its PID, so the caller can wait for real process termination.
-        path.unlink(missing_ok=True)
-    if state and state.get("port"):
+                return False
+    if pid == 0:
+        assert older is not None and wait_deadline is not None
+        return _wait_for_stop_receipt(path, legacy_marker, older, wait_deadline)
+    if state.get("port"):
         try:
-            _endpoint_request(state, {"op": "shutdown", "token": str(state.get("token", ""))})
+            _endpoint_request(state, {"op": "shutdown", "token": token})
         except Exception:  # BROAD-CATCH: cleanup-only
             pass
-    stopped = _wait_for_exit(pid)
+    stopped = _wait_for_exit(pid) if wait_deadline is None else _wait_for_exit(pid, deadline=wait_deadline)
     if stopped:
         try:
             with _state_lock(path):
+                current = _read(path, strict=True)
+                if current and current.get("token") == token and _exit_pid(current.get("pid")) == pid:
+                    path.unlink(missing_ok=True)
                 current_marker = _read(marker)
-                if isinstance(current_marker, dict) and current_marker.get("token") == token:
+                if (
+                    current_marker is not None
+                    and _exit_pid(current_marker.get("pid")) == pid
+                    and current_marker == receipt
+                ):
                     marker.unlink(missing_ok=True)
         except RelayUnavailable:
             pass
-    return stopped
+    if older is None:
+        return stopped
+    assert wait_deadline is not None
+    older_stopped = _wait_for_stop_receipt(path, legacy_marker, older, wait_deadline)
+    return stopped and older_stopped
 
 
 def _initial_state(
     token: str, fingerprint: str, options: dict[str, Any] | None = None
 ) -> RelayState:
     state: RelayState = {
-        "version": 1,
+        "version": _STARTUP_STATE_VERSION,
         "host": "127.0.0.1",
         "port": 0,
         "pid": 0,
@@ -450,15 +585,7 @@ def _initial_state(
     return state
 
 
-def _spawn(
-    path: Path,
-    token: str,
-    fingerprint: str,
-    deadline: float | None = None,
-    initialize: bool = True,
-) -> RelayState:
-    if initialize:
-        _atomic_write(path, _initial_state(token, fingerprint))
+def _launch_process(path: Path, token: str) -> subprocess.Popen[bytes]:
     creationflags = 0
     if os.name == "nt":
         creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
@@ -468,41 +595,84 @@ def _spawn(
         # A session hook must not retain a pipe or process-group dependency on the short-lived
         # client invocation that started it.
         creationflags = 0
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-P",
+            "-m",
+            "recall_hooks",
+            "write-time-relay",
+            "--state",
+            str(path),
+            "--token-digest",
+            _token_digest(token),
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        # On Windows too: with close_fds=False the helper inherits the hook's own stdout and
+        # stderr pipe handles despite DEVNULL, and holds the client's pipe open for its whole
+        # life. Supported with redirected standard handles since Python 3.7.
+        close_fds=True,
+        start_new_session=os.name != "nt",
+        creationflags=creationflags,
+    )
+
+
+def _start_owned_process(
+    path: Path, token: str, fingerprint: str, deadline: float | None, initialize: bool,
+) -> subprocess.Popen[bytes] | None:
+    """Start the reserved child while the caller owns the session lock."""
+    current = _read(path, strict=True)
+    if initialize and current is None:
+        current = _initial_state(token, fingerprint)
+    if current is None or current.get("token") != token or current.get("fingerprint") != fingerprint:
+        raise RelayUnavailable("relay startup claim changed")
+    if current.get("port"):
+        return None
+    if current.get("version") != _STARTUP_STATE_VERSION or current.get("pid") != 0:
+        raise RelayUnavailable("relay startup is already in progress")
+    if deadline is not None and time.monotonic() >= deadline:
+        path.unlink(missing_ok=True)
+        raise RelayUnavailable("relay startup budget exhausted")
+    _atomic_write(path, {**current, "pid": _UNRESOLVED_STARTUP_PID})
     try:
-        subprocess.Popen(
-            [
-                sys.executable,
-                "-P",
-                "-m",
-                "recall_hooks",
-                "write-time-relay",
-                "--state",
-                str(path),
-                "--token-digest",
-                _token_digest(token),
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            # On Windows too: with close_fds=False the helper inherits the hook's own stdout and
-            # stderr pipe handles despite DEVNULL, and holds the client's pipe open for its whole
-            # life. Supported with redirected standard handles since Python 3.7.
-            close_fds=True,
-            start_new_session=os.name != "nt",
-            creationflags=creationflags,
-        )
-    except Exception:  # BROAD-CATCH: fail-open
-        try:
-            with _state_lock(path):
-                current = _read(path)
-                if current and current.get("token") == token:
-                    path.unlink(missing_ok=True)
-                    current_marker = _read(_stop_marker_path(path))
-                    if isinstance(current_marker, dict) and current_marker.get("token") == token:
-                        _stop_marker_path(path).unlink(missing_ok=True)
-        except RelayUnavailable:
-            pass
+        child = _launch_process(path, token)
+    except OSError as exc:
+        # CPython Popen reads a blocking exec report after fork and closes handles
+        # after CreateProcess on Windows. The resource errors below come from
+        # setting up the launch or from a failed exec whose child was reaped.
+        if isinstance(exc, (FileNotFoundError, PermissionError)) or exc.errno in (
+            errno.EMFILE, errno.ENFILE, errno.EAGAIN, errno.ENOMEM,
+        ):
+            path.unlink(missing_ok=True)
         raise
+    active = _read(path, strict=True)
+    if active is None or active.get("token") != token or active.get("fingerprint") != fingerprint:
+        raise RelayUnavailable("relay startup claim changed")
+    if active.get("port"):
+        return child
+    try:
+        _atomic_write(path, {**active, "pid": child.pid})
+    except OSError:
+        if child.poll() is not None:
+            path.unlink(missing_ok=True)
+        raise
+    return child
+
+
+def _spawn(
+    path: Path,
+    token: str,
+    fingerprint: str,
+    deadline: float | None = None,
+    initialize: bool = True,
+    *,
+    child: subprocess.Popen[bytes] | None = None,
+) -> RelayState:
+    if child is None:
+        with _state_lock(path, deadline):
+            child = _start_owned_process(path, token, fingerprint, deadline, initialize)
     start_deadline = time.monotonic() + START_TIMEOUT_SECONDS
     if deadline is not None:
         start_deadline = min(start_deadline, deadline)
@@ -529,11 +699,42 @@ def _spawn(
         with _state_lock(path):
             current = _read(path)
             if current and current.get("token") == token:
-                _atomic_write(_stop_marker_path(path), {"token": token})
+                marker_path = _stop_marker_path(path)
+                if child is not None and child.poll() is not None:
+                    marker = _read(marker_path)
+                    if marker and marker.get("token") == token:
+                        marker_path.unlink(missing_ok=True)
+                else:
+                    stopping: RelayState = {"token": token}
+                    if child is not None:
+                        stopping["pid"] = child.pid
+                    elif (pid := _exit_pid(current.get("pid"))) is not None:
+                        stopping["pid"] = pid
+                    if not _write_retirement_marker(path, stopping):
+                        raise RelayUnavailable("previous relay shutdown is unconfirmed")
                 path.unlink(missing_ok=True)
     except (OSError, RelayUnavailable):
         pass
     raise RelayUnavailable("relay did not become ready")
+
+
+def _reserve_relay(
+    path: Path, state: RelayState | None, fingerprint: str, options: dict[str, Any], deadline: float | None,
+) -> str:
+    """Place a launch reservation while holding the session lock and admission is open."""
+
+    with config_write_lock(config_path(), timeout_s=LOCK_TIMEOUT_SECONDS, deadline=deadline) as acquired:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+        if not acquired or not load_config().get("dsn"):
+            raise RelayUnavailable("relay launch configuration is unavailable")
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RelayUnavailable("relay startup budget exhausted")
+        if state and not _retire_state_locked(path, state):
+            raise RelayUnavailable("previous relay shutdown is unconfirmed")
+        token = secrets.token_urlsafe(32)
+        _atomic_write(path, _initial_state(token, fingerprint, options))
+        return token
 
 
 def _ensure(
@@ -544,33 +745,26 @@ def _ensure(
 ) -> tuple[Path, RelayState]:
     path = state_path(session_id)
     fingerprint = _fingerprint(config, options)
+    token: str | None = None
     start = False
+    child = None
     with _locked_claim(path, deadline) as state:
-        if (
-            state
-            and state.get("fingerprint") == fingerprint
-            and int(state.get("port", 0) or 0) > 0
-            and not _pid_alive(state.get("pid"))
-        ):
-            # A helper that is gone left its port to whoever binds it next. Never reuse its state.
-            _retire_state_locked(path, state)
-            state = None
-        if state and state.get("fingerprint") == fingerprint and int(state.get("port", 0) or 0) > 0:
-            # The query itself is the liveness check.  A separate ping adds one loopback
-            # round trip to every tool call and still races the query it precedes.  If the helper
-            # is stale, search retires it after the query transport fails and retries once.
-            return path, state
-        if state and state.get("fingerprint") == fingerprint and not int(state.get("port", 0) or 0):
-            token = str(state.get("token", ""))
-        else:
-            if state:
-                _retire_state_locked(path, state)
-            token = secrets.token_urlsafe(32)
-            _atomic_write(path, _initial_state(token, fingerprint, options))
+        if state and state.get("fingerprint") == fingerprint:
+            ready = int(state.get("port", 0) or 0) > 0
+            pid = state.get("pid", 0)
+            started = state.get("version") == _STARTUP_STATE_VERSION and type(pid) is int and pid > 0
+            if not (ready or started) or _pid_alive(pid):
+                if ready:
+                    return path, state
+                if type(pid) is int:
+                    token = str(state.get("token", ""))
+        if token is None:
+            token = _reserve_relay(path, state, fingerprint, options, deadline)
+            child = _start_owned_process(path, token, fingerprint, deadline, False)
             start = True
 
     if start:
-        return path, _spawn(path, token, fingerprint, deadline, False)
+        return path, _spawn(path, token, fingerprint, deadline, False, child=child)
 
     # Another hook process owns startup. Wait for its claimed token instead of launching a second
     # detached child, and retry the state claim only after that owner has disappeared.
@@ -669,20 +863,50 @@ def stop(session_id: str, *, deadline: float | None = None) -> None:
         return
 
 
-def stop_all() -> None:
-    """Used by uninstall so no relay survives removal of the hook configuration."""
+def close_launch_admission(path: Path) -> bool:
+    """Remove the hook config before taking the relay shutdown snapshot."""
+
+    with config_write_lock(path, timeout_s=LOCK_TIMEOUT_SECONDS) as acquired:
+        if acquired:
+            path.unlink(missing_ok=True)
+        return acquired
+
+
+def stop_all() -> bool:
+    """Attempt every relay shutdown and report whether each exit was confirmed."""
 
     directory = claude_config_home() / STATE_DIR_NAME
     try:
-        paths = list(directory.glob(f"{STATE_PREFIX}*.json"))
+        entries = list(directory.iterdir())
+    except FileNotFoundError:
+        return True
     except OSError:
-        return
-    for path in paths:
+        return False
+    paths = {path for path in entries if path.match(f"{STATE_PREFIX}*.json")}
+    paths.update(path.with_suffix("") for path in entries if path.match(f"{STATE_PREFIX}*.json.stop"))
+    retry_deadline = time.monotonic() + STOP_WAIT_SECONDS
+    confirmed = True
+    for path in sorted(paths):
         try:
-            _stop_state(path)
-        except Exception:  # BROAD-CATCH: cleanup-only
-            # Do not delete a state file while another hook is starting or querying that session.
-            continue
+            if not _stop_state(path, retry_deadline=retry_deadline):
+                confirmed = False
+        except Exception:  # BROAD-CATCH: error-translation
+            confirmed = False
+    try:
+        receipts = sorted(path for path in directory.iterdir() if path.match(f"{STATE_PREFIX}*.json.*.exit"))
+    except FileNotFoundError:
+        return confirmed
+    except OSError:
+        return False
+    for marker in receipts:
+        path = marker.with_name(marker.name.rsplit(".", 2)[0])
+        try:
+            receipt = _read(marker, strict=True)
+            if not _wait_for_stop_receipt(path, marker, receipt, retry_deadline):
+                confirmed = False
+        except (OSError, RelayUnavailable):
+            confirmed = False
+    return confirmed
 
 
 @dataclass
@@ -790,7 +1014,7 @@ def _write_state_if_owned(path: Path, state: RelayState, token: str) -> None:
 
 
 def _cleanup_owned_state(path: Path, token: str) -> None:
-    """Remove only this helper's state and stop marker, never a replacement's files."""
+    """Remove owned state and leave PID-bearing markers for the caller confirming exit."""
 
     try:
         with _state_lock(path):
@@ -802,7 +1026,7 @@ def _cleanup_owned_state(path: Path, token: str) -> None:
             ):
                 path.unlink(missing_ok=True)
             marker = _read(_stop_marker_path(path))
-            if isinstance(marker, dict) and marker.get("token") == token:
+            if marker and marker.get("token") == token and "pid" not in marker:
                 _stop_marker_path(path).unlink(missing_ok=True)
     except RelayUnavailable:
         pass
@@ -836,6 +1060,31 @@ def _token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _record_startup_pid(path: Path, claim: RelayState) -> RelayState | None:
+    """Record the child before config can block endpoint publication."""
+
+    try:
+        with _state_lock(path):
+            current = _read(path)
+            if (
+                not current
+                or current.get("version") != _STARTUP_STATE_VERSION
+                or current.get("token") != claim.get("token")
+                or current.get("fingerprint") != claim.get("fingerprint")
+            ):
+                return None
+            pid = os.getpid()
+            if current.get("pid") == pid:
+                return current
+            if current.get("pid") != _UNRESOLVED_STARTUP_PID or current.get("port"):
+                return None
+            published: RelayState = {**current, "pid": pid}
+            _atomic_write(path, published)
+            return published
+    except (OSError, RelayUnavailable):
+        return None
+
+
 def _startup_state(
     state_path_value: Path, expected_token_digest: str | None
 ) -> tuple[RelayState, dict[str, Any], dict[str, Any]] | None:
@@ -847,6 +1096,12 @@ def _startup_state(
         _token_digest(str(state["token"])), expected_token_digest
     ):
         return None
+    if state.get("version") == _STARTUP_STATE_VERSION and state.get("pid") == _UNRESOLVED_STARTUP_PID:
+        if expected_token_digest is None:
+            return None
+        state = _record_startup_pid(state_path_value, state)
+        if state is None:
+            return None
     config = load_config()
     if not config.get("dsn"):
         return None
@@ -1012,6 +1267,32 @@ def _serve(state_path_value: Path, expected_token_digest: str | None = None) -> 
     return 0
 
 
+def _reap_exit_receipts(path: Path) -> None:
+    if path.parent != claude_config_home() / STATE_DIR_NAME:
+        return
+    deadline = time.monotonic() + EXIT_REAP_SECONDS
+    removed = 0
+    try:
+        with os.scandir(path.parent) as entries:
+            for entry in entries:
+                if removed >= EXIT_REAP_LIMIT or time.monotonic() >= deadline:
+                    break
+                marker = Path(entry.path)
+                if not marker.match(f"{STATE_PREFIX}*.json.*.exit"):
+                    continue
+                owner = marker.with_name(marker.name.rsplit(".", 2)[0])
+                try:
+                    receipt = _read(marker, strict=True)
+                    if receipt is not None and _wait_for_stop_receipt(
+                        owner, marker, receipt, deadline, blocking=False,
+                    ):
+                        removed += 1
+                except (OSError, RelayUnavailable):
+                    continue
+    except OSError:
+        return
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the detached relay child for the state file supplied by ``--state``.
 
@@ -1027,7 +1308,10 @@ def main(argv: list[str] | None = None) -> int:
         digest = (
             args[args.index("--token-digest") + 1] if "--token-digest" in args else None
         )
-        return _serve(path, digest)
+        try:
+            return _serve(path, digest)
+        finally:
+            _reap_exit_receipts(path)
     except Exception:  # BROAD-CATCH: fail-open
         return 0
 

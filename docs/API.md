@@ -171,6 +171,10 @@ that reach the CLI entry point produce a generic diagnostic without the original
 | `recall-enterprise` | Manage generation routing and readiness for production deployments. `status` reports the outbox depth as `pending_event_count` and never returns pending event payloads. `retire` marks the generation retired across the database. It checks the route and pending events for the named tenant. Verify that every tenant has detached before retiring a shared generation. |
 | `recall repair-checks` | `prompt`: prepare a check selection prompt; `resolve`: validate the chosen checks; `feedback`: package the observations for a repair retry. See [Repair check selection](#repair-check-selection). |
 
+The Claude Code hook uninstaller keeps saved relay process IDs until it confirms exit.
+It reports status 1 when it cannot confirm all retained relays have stopped. See
+[session hook shutdown](USING_WITH_CLAUDE.md#session-hooks-what-makes-the-tools-get-used).
+
 CLI commands that use the runtime route report invalid settings such as
 `RECALL_INDEX_MODE` as a command error and exit with status 1.
 

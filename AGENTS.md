@@ -1,5 +1,17 @@
 # RE-call agent map
 
+## Before coding and before the first PR
+
+Before editing, write the [implementer brief](docs/verify/repo-gates.md#implementer-brief)
+in the task record outside the checkout. Name the invariant, where it applies, the planned
+paths, and the checks at the actual entry point. When a check comes from RE-call evidence,
+keep its source and stated memo scope. Use the exception form only after saying where the
+rule holds.
+
+Before opening the first PR, compare the brief with the committed candidate and its target
+branch. Recheck any newly affected routes, record the observed results, and run the
+implementer brief check in the linked recipe. Complete the PR checklist from that result.
+
 **To build a feature:** run `python scripts/new <kind> <id>` and copy the example it names. Touch every
 place it lists and run `python scripts/check` until it passes.
 **To fix a defect:** fix it, then run `python scripts/check`. Read the rest of this file only when one

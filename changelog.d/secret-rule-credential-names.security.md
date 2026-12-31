@@ -13,5 +13,5 @@
   before it, after the older names such as `password` too, so the value it names is hidden. An
   ordinary quoted label does not. The decision ledger's review mode uses the same rule, so it now
   withholds a query that holds one of these names followed by `:` or `=` and a value. The redaction
-  rules version goes from 3 to 5 in this release, so the next index run redacts again the files a
+  rules version goes from 3 to 6 in this release, so the next index run redacts again the files a
   policy governs. A value sent to a hosted provider before this release should be rotated.

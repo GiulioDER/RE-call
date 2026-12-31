@@ -148,8 +148,17 @@ def test_review_query_redacts_a_whole_card_number(card):
 
 @pytest.mark.parametrize("rule", sorted(LIVE))
 def test_review_query_withholds_every_token_the_upload_screen_reads(rule):
-    """red_proofs.toml#review-query-uses-the-shared-token-rules"""
+    """red_proofs.toml#review-query-withholds-what-the-shared-rules-read"""
     assert review_query(f"why does {LIVE[rule]} fail")["query_status"] == "withheld"
+
+
+@pytest.mark.parametrize("rule", sorted(LIVE))
+def test_review_query_withholds_a_token_split_by_a_nul_byte(rule):
+    """Only the shared token rules read past the NUL, and without them the ledger keeps both pieces:
+    red_proofs.toml#review-query-uses-the-shared-token-rules"""
+    token = LIVE[rule]
+    result = review_query(f"why does {token[:6]}\x00{token[6:]} fail")
+    assert (result["query"], result["query_status"]) == (None, "withheld")
 
 
 @pytest.mark.parametrize(("query", "expected"), [
