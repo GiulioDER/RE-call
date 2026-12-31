@@ -6,6 +6,7 @@ One fact per memo, remembered and forgotten by memo id, on a lite store.
 
 An assistant calls `recall_remember` and `recall_forget_memo` over MCP. `recall_remember` takes an
 optional `scope`, which the next `recall_search` returns on the memo's hit as `rule_scope`.
+A scope that opens with an exception, such as "Except when X", is refused with the form to use.
 
 ## Drive it
 

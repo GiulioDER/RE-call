@@ -107,9 +107,9 @@ until a readiness check.
 | 7 | `recall-enterprise replay` | `RECALL_SERVING_DSN` (⚠️ **write path**) | anything is still pending afterwards |
 | 8 | `recall-enterprise parity` | `RECALL_SERVING_DSN` | sources, hashes or counts disagree; an index is invalid; RLS is not forced; **both generations are empty** |
 | 9 | `recall-enterprise readiness` | `RECALL_SERVING_DSN` | any startup check fails. ⚠️ It evaluates the **ACTIVE** generation, not the shadow |
-| 10 | `recall-enterprise cutover` | `RECALL_MIGRATION_DSN` | an event is pending, or the shadow is not ready |
+| 10 | `recall-enterprise cutover` | `RECALL_MIGRATION_DSN` | an event is pending, the shadow is not ready, or an index run holds either table |
 | 11 | `recall-enterprise retire` | `RECALL_MIGRATION_DSN` | the named tenant still routes at that generation in **either** slot or has pending migration events for it |
-| R | rollback: `recall-enterprise set-route` | `RECALL_MIGRATION_DSN` | the previous generation is not servable |
+| R | rollback: `recall-enterprise set-route` | `RECALL_MIGRATION_DSN` | the previous generation is not servable, or an index run holds either table |
 
 ⚠️ **"Takes the serving credential" is a credential statement, not a read/write one.** `replay` is a
 **write path**: it calls `replace_sources` into both the active and the shadow generation and
@@ -453,6 +453,26 @@ against the source corpus before resuming the migration.
 
 ### 10. Cutover, then verify
 
+**The cutover carries the tenant's supersession standing.** In the transaction that swaps the route,
+the promoted generation takes over what the outgoing one served: a `supersedes:` declaration held for
+a person's approval stays held, an approved one stays approved with its original time, and what a
+forgotten or pruned note had retired stays retired. It does not matter when, or by which command, the
+shadow was filled. Neither `parity` nor `readiness` compares any of this beforehand, and the two
+generations may differ until the swap. [SECURITY_MODEL.md](SECURITY_MODEL.md#supersession-is-an-assertion-by-whoever-writes-the-corpus)
+lists what the carry does not cover.
+
+**The cutover waits for index runs.** An index run reads a note's standing before it embeds and writes
+it back after, so one that overlapped the swap could undo the carry. The cutover therefore takes the
+lock an index run holds, for this tenant, on the outgoing table and on the promoted one. It waits up
+to 20 <!--@ citation-pending: a configured time limit, not a measured result --> seconds for each, then refuses, names the holder and leaves the route as it was: run it again
+when that run ends. An approval of a declaration takes the same lock, and an index run or an approval
+that starts during the swap waits for it in the same way. ⚠️ An index run started with
+`RECALL_INDEX_ALLOW_CONCURRENT` takes no lock, so the cutover cannot see it: do not cut over while one
+is writing to either table. The cutover itself ignores that variable.
+
+While the standing is carried, writes and erasures for this tenant wait, and one that waits past its
+timeout fails and must be sent again.
+
 ```console
 recall-enterprise cutover acme
 recall-enterprise status --tenant acme      # confirm the swap
@@ -514,6 +534,23 @@ recall-enterprise set-route acme g2026_07 --shadow-generation g2026_08
 recall-enterprise status --tenant acme      # expect active=g2026_07 shadow=g2026_08
 ```
 
+`set-route` carries the supersession standing as the cutover does, from the generation that was
+serving to the one it names: an approval given since the cutover still counts, and what a note
+forgotten since then had retired stays retired. It carries nothing when the outgoing generation holds
+nothing for the tenant, and it logs a warning and carries nothing when the table of either generation
+no longer exists.
+
+It carries no deletion. A note forgotten or withdrawn from the promoted table alone is still in the old
+table, and the rollback serves it again; a withdrawn note then retires again whatever it superseded in
+that table. The MCP tools `recall_forget` and `recall_withdraw` erase from both tables only while the
+tenant's route names both. Before rolling back, make sure it does, then run the tool again, with a new
+`idempotency_key`, for each note that was erased from one table only. A key already used can return its
+stored answer and erase nothing.
+
+When it changes the active generation, `set-route` waits for index runs as the cutover does, with the
+same limit, and refuses if the active generation changed while it waited. It takes no index lock when
+the active generation stays the same, on a tenant's first route, or when either table no longer exists.
+
 The serving path independently refuses a retired or failed generation, per request, so a retired
 table cannot be reached even if a route still names it. This works only before step 11.
 
@@ -522,10 +559,16 @@ table cannot be reached even if a route still names it. This works only before s
 `recall-enterprise` picks its credential by subcommand, so the operator no longer has to.
 `migrate` and `create-generation` perform DDL and read `RECALL_MIGRATION_DSN`; `readiness`,
 `status`, `parity` and `replay` take `RECALL_SERVING_DSN`; `mark-ready`, `set-route`,
-`cutover` and `retire` are DML against the control-plane tables and take the migration credential.
+`cutover` and `retire` take the migration credential.
 ⚠️ Of that middle group only `readiness`, `status` and `parity` are read-only. **`replay` writes**,
 into both generations; it takes the serving credential because that is the credential the drain
 needs, not because it is a read.
+`mark-ready` and `retire` are DML against the control-plane tables. `set-route` and `cutover` write
+the route there and, when the active generation changes, also carry the tenant's supersession standing:
+they read and lock the chunk rows concerned in both generation tables, update those in the promoted
+one, and write `recall_audit_events`, `recall_supersession_revisions` and
+`recall_pruned_supersession_holds` as needed. Apply migration 0048 <!--@ citation-pending: a migration number, not a measured result --> with `recall schema apply` first:
+it creates the last of these, and the carry reads it every time.
 All of them fall back to `RECALL_DSN`, so a single-variable deployment keeps working.
 
 The split matters most for `readiness`, which reports whether row level security constrains "the

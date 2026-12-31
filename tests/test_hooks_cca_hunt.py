@@ -375,11 +375,13 @@ def test_bug005_the_relay_does_not_inherit_the_hooks_pipes_on_windows(
         seen.update(kwargs)
         raise Stop
 
+    path = tmp_path / "state.json"
+    relay._atomic_write(path, relay._initial_state("token", "fingerprint"))
     monkeypatch.setattr(relay.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(relay.os, "name", "nt")
+    monkeypatch.setattr(relay, "os", types.SimpleNamespace(**(vars(relay.os) | {"name": "nt"})))
     try:
         with pytest.raises(Stop):
-            relay._spawn(tmp_path / "state.json", "token", "fingerprint", initialize=False)
+            relay._spawn(path, "token", "fingerprint", initialize=False)
     finally:
         monkeypatch.undo()
     assert seen.get("close_fds") is True

@@ -15,6 +15,8 @@ Invariants, each a test below, on lite, the legacy PostgreSQL table and a Genera
 - W1 withdrawing the head of a line makes its predecessor current again.
 - W2 withdrawing the middle of a chain splices it, never two current versions.
 - W3 withdrawing a memo already forgotten gives back what the forget kept retired.
+- W4 the record written last decides, whichever transaction began first (PostgreSQL).
+- W5 many records are sent in one batch and keep the order they were written in (PostgreSQL).
 - R1 a record stands in for its memo only while no memo by that name is indexed, and forgetting a
   re-indexed memo that claims nothing replaces the record; a generation keeps a forgotten memo out.
 - P1 the indexer's prune counts as a forget, and a restored file decides again.
@@ -30,7 +32,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -251,6 +253,65 @@ def test_w3_withdrawing_a_forgotten_memo_gives_back_what_it_retired(corpus: Corp
     assert corpus.successor("paris.md") is None, "the forget record still stands"
 
 
+@pytest.mark.parametrize("corpus", ["postgres"], indirect=True)
+def test_w4_a_withdrawal_that_began_before_a_forget_but_wrote_after_it_decides(corpus: Corpus) -> None:
+    """The record written last is the latest, whichever transaction began first.
+
+    red_proofs.toml#supersession-record-stamped-when-its-transaction-began
+    """
+    import psycopg
+
+    from recall.supersession import FORGOTTEN_RECORD, WITHDRAWN_RECORD
+    from recall.supersession_records import pg_delete_removals, pg_records
+
+    corpus.index({"old.md": {}, "new.md": {"supersedes": "old.md"}})
+    source = "/notes/new.md"
+    with psycopg.connect(TEST_DSN) as conn:
+        conn.execute("SELECT now()")
+        corpus.store.delete_sources([source], erase=True)
+        pg_delete_removals(conn, corpus.tenant, corpus.table, [source], withdraw=True)
+    with psycopg.connect(TEST_DSN) as conn:
+        written = conn.execute(
+            "SELECT event_type FROM recall_audit_events WHERE tenant_id = %s AND source_uri = %s",
+            (corpus.tenant, source),
+        ).fetchall()
+        latest = pg_records(conn, corpus.tenant, corpus.table)
+    assert sorted(kind for kind, in written) == [FORGOTTEN_RECORD, WITHDRAWN_RECORD]
+    assert [record.kind for record in latest] == [WITHDRAWN_RECORD]
+
+
+@pytest.mark.parametrize("corpus", ["postgres"], indirect=True)
+def test_w5_many_records_are_sent_in_one_batch_and_keep_the_order_they_were_written_in(corpus: Corpus) -> None:
+    """red_proofs.toml#supersession-records-inserted-one-at-a-time"""
+    import psycopg
+
+    from recall.supersession import FORGOTTEN_RECORD, SupersessionRecord
+    from recall.supersession_records import pg_append_records
+    from tests.test_supersession_carry_batch import CountingCursor
+
+    calls: list[int] = []
+    for count in (2, 20):
+        scope = f"scope_{count}"
+        records = [
+            SupersessionRecord(FORGOTTEN_RECORD, f"new{n}.md", f"/{scope}/new{n}.md", ((f"old{n}", None, None, None),))
+            for n in reversed(range(count))
+        ]
+        with psycopg.connect(TEST_DSN, cursor_factory=CountingCursor) as conn:
+            before = CountingCursor.calls
+            pg_append_records(conn, tenant=corpus.tenant, scope=scope, records=records, actor="pytest")
+            calls.append(CountingCursor.calls - before)
+            written = conn.execute(
+                "SELECT event_type, source_uri, payload, created_at FROM recall_audit_events "
+                "WHERE tenant_id = %s AND payload->>'scope' = %s ORDER BY created_at",
+                (corpus.tenant, scope),
+            ).fetchall()
+        assert [row[:3] for row in written] == [
+            (record.kind, record.source, record.payload(scope)) for record in records
+        ]
+        assert len({row[3] for row in written}) == count, "two records share a stamp"
+    assert calls == [1, 1]
+
+
 def test_r1_a_record_stands_only_while_no_memo_by_its_name_is_indexed(corpus: Corpus) -> None:
     """Node tests/test_supersession_records.py::test_r1_a_record_stands_only_while_no_memo_by_its_name_is_indexed.
 
@@ -312,6 +373,126 @@ def test_p1_the_indexer_prune_counts_as_a_forget(backend: str, tmp_path: Path) -
         assert corpus.successor("paris.md") is None, "the restored memo did not decide"
     finally:
         corpus.close()
+
+
+@pytest.mark.parametrize("corpus", ["lite", "postgres"], indirect=True)
+def test_pruning_preserves_held_supersession_standing(corpus: Corpus) -> None:
+    """See `red_proofs.toml#supersession-prune-loses-held-standing`."""
+    from recall.supersession_hold import SupersessionStanding
+
+    source = "/notes/revised.md"
+    corpus.index({"draft.md": {}, "revised.md": {"supersedes_held": "draft.md"}})
+    expected = SupersessionStanding(held=("draft.md",))
+    assert corpus.store.supersession_standing([source]).get(source) == expected
+
+    assert corpus.store.delete_sources([source]) == 1
+    assert not corpus.store.sources_for_identifiers(["revised.md"])
+    assert corpus.store.supersession_standing([source]).get(source) == expected, (
+        "pruning lost the note's held standing"
+    )
+
+
+@pytest.mark.parametrize("corpus", ["lite", "postgres"], indirect=True)
+@pytest.mark.parametrize("prune_first", [False, True], ids=["empty-first", "prune-first"])
+def test_empty_replacement_clears_held_standing(corpus: Corpus, prune_first: bool) -> None:
+    """An indexed empty version replaces the prior declaration.
+
+    See `red_proofs.toml#supersession-prune-empty-lite-keeps-hold` and
+    `red_proofs.toml#supersession-prune-empty-postgres-keeps-hold`.
+    """
+    from recall.embeddings import HashingEmbedder
+    from recall.index import Indexer
+
+    notes = corpus.tmp_path / "notes"
+    notes.mkdir()
+    (notes / "draft.md").write_text("The library opens on Saturday.\n", encoding="utf-8")
+    revised = notes / "revised.md"
+    text = "---\nsupersedes: draft.md\n---\nThe library opens on Sunday.\n"
+    revised.write_text(text, encoding="utf-8")
+    source = str(revised.resolve())
+    embedder = HashingEmbedder(dim=DIM)
+    Indexer(corpus.store, embedder, env={}, indexed_via="recall_index").index_path(notes)
+    refresh = Indexer(corpus.store, embedder, env={}, indexed_via="folder_refresh")
+    assert corpus.store.supersession_standing([source])[source].held == ("draft.md",)
+
+    if prune_first:
+        revised.unlink()
+        refresh.index_path(notes)
+        assert corpus.store.supersession_standing([source])[source].held == ("draft.md",)
+
+    revised.write_bytes(b"")
+    empty = refresh.index_path(revised)
+    assert (empty.files, empty.chunks) == (1, 0)
+    assert not corpus.store.sources_for_identifiers(["revised.md"])
+
+    if not prune_first:
+        revised.unlink()
+        refresh.index_path(notes)
+
+    revised.write_text(text, encoding="utf-8")
+    refresh.index_path(notes)
+    assert corpus.successor("draft.md") == "revised.md", "the empty replacement left the old declaration held"
+
+
+@pytest.mark.parametrize("corpus", ["lite", "postgres"], indirect=True)
+def test_approval_preserves_replay_while_supersession_was_held(
+    corpus: Corpus, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """See `red_proofs.toml#supersession-approval-legacy-replay-backdates-lite` and
+    `red_proofs.toml#supersession-approval-legacy-replay-backdates-postgres`.
+    """
+    from recall import eval_clock
+
+    clock = NOW - timedelta(days=2)
+    known_while_held = NOW - timedelta(days=1)
+    monkeypatch.setattr(eval_clock, "now", lambda: clock)
+    corpus.index({"draft.md": {}, "revised.md": {"supersedes_held": "draft.md"}})
+    if corpus.backend == "postgres":
+        from psycopg import sql
+
+        corpus.store._with_retry(lambda conn: conn.execute(
+            sql.SQL("UPDATE {} SET first_indexed_at = %s").format(sql.Identifier(corpus.table)), (clock,),
+        ))
+
+    (claim,) = corpus.store.held_supersessions()
+    assert corpus.successor("draft.md") is None
+
+    clock = NOW
+    corpus.store.approve_supersession(claim, approved_by="a person")
+    approved_at = NOW if corpus.backend == "lite" else corpus.store._with_retry(lambda conn: conn.execute(
+        "SELECT created_at FROM recall_audit_events WHERE tenant_id = %s AND event_type = 'supersession_approved'",
+        (corpus.tenant,),
+    ).fetchone()[0])
+    graph = corpus.store.supersession_graph()
+    assert graph.successor("draft.md", now=NOW, known_as_of=approved_at) == "revised.md"
+    assert graph.successor("draft.md", now=NOW, known_as_of=known_while_held) is None, (
+        "approval retired the predecessor in a replay while the declaration was held"
+    )
+
+    corpus.store.delete_sources([claim.source])
+    retained = corpus.store.supersession_graph()
+    assert retained.successor("draft.md", now=NOW, known_as_of=approved_at) == "revised.md"
+    assert retained.successor("draft.md", now=NOW, known_as_of=known_while_held) is None
+
+
+def test_forgotten_record_preserves_approval_from_non_utc_scan() -> None:
+    from recall.supersession_hold import SupersessionStanding, standing_of
+    from recall.supersession_model import FORGOTTEN_RECORD, SupersessionRecord, records_from_rows
+
+    source = "/notes/revised.md"
+    approved_at = NOW.replace(microsecond=123456)
+    local_time = approved_at.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    (record,) = records_from_rows(FORGOTTEN_RECORD, [
+        ("revised.md", "draft.md", local_time, source, None, None, local_time),
+    ])
+
+    payload = record.payload("chunks")
+    assert payload["supersedes_approved_at"] == {"draft.md": "2026-10-23T12:00:00.123456+00:00"}
+    restored = SupersessionRecord.from_event(FORGOTTEN_RECORD, source, payload)
+    assert restored is not None
+    assert standing_of([], [restored])[source] == SupersessionStanding(
+        effective=("draft.md",), approved_at=(("draft.md", approved_at),),
+    )
 
 
 def test_g1_a_memo_left_out_of_a_promoted_generation_counts_as_a_forget(tmp_path: Path) -> None:

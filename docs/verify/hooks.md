@@ -6,6 +6,12 @@ The Claude Code and Codex hooks: prompt-time and write-time memory, auditor brie
 
 A client runs `recall-hooks <event>` (or `recall-codex-hooks`) from the hook entries the plugin installs.
 
+The local hook brief leads with applicable accepted lessons, then bugs at exact or changed
+symbols, followed by file-level history. The hook keeps this order even when the prompt names files.
+The standalone local whole-file brief (`python -m cca_checks bugs brief --files <path>`) sorts bugs
+by severity before recency within each match level. The output shows how many selected lines the
+size cap omitted.
+
 ## Drive it
 
 Run from the checkout root; the block exits 0 when the feature works.

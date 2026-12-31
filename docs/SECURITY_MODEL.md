@@ -28,10 +28,85 @@ generation and Lite backends. Its aggregate inventory cannot apply source author
 counting labels, so it must not disclose an unrestricted listing. An invalid or unreadable policy
 also refuses before inventory metadata is read.
 
-A forget or withdraw is decided on the names it was given AND on every name the rows it would
-remove are authorized by: a row's root-relative `file`, or its `source` without one, and for a
-withdrawal the same two names in the record of a memo forgotten earlier. One denied name refuses
-the whole call before anything is deleted.
+### Erasing under a source policy
+
+- **By full source path:** a rule that denies the path refuses the request. Otherwise every file name that decides
+  the memo must be allowed.
+- **By file name:** the name given and every name that decides the memo must be allowed. A rule that denies only the
+  path does not stop it.
+- **All or nothing:** one denied name refuses the whole call before anything is deleted, in the preview without
+  `--yes` too.
+- **What to write in the policy:** write rules on root-relative file names, and deny a memo's names as well as its
+  path. Allow the `erasure` purpose only to callers who may erase every memo when you use a generation store, or when
+  RE-call 0.19.2 or older has renamed or erased memos in this one.
+
+Which memo a file name stands for does not depend on the policy:
+[PROVENANCE_CONTROLLER.md](PROVENANCE_CONTROLLER.md#which-memo-a-file-name-stands-for) has the table.
+
+**The names that decide a memo**
+
+| The memo | Names that must be allowed |
+|---|---|
+| is indexed | the file name on each of its rows, or its source where a row has none |
+| is indexed, and named by a path no rule matches | also the names recorded for it, as if it were gone |
+| is gone, and an erasure recorded its names last | the names of that erasure, whoever ran it |
+| is gone, otherwise | every file name in every record that a removal or a rename left of it |
+| is gone, is withdrawn, or is named by a path no rule matches | also the name in its supersession record, which can deny but never allow |
+
+**What each request needs**
+
+| The request gives | It is accepted when |
+|---|---|
+| a path a rule allows | every name that decides the memo is allowed; an indexed memo may first need an index under the current policy |
+| a path no rule matches | the same, and an index under a policy vouches for those names (below) |
+| the path of a gone memo on a generation store | a rule allows the path, or the names a legacy table recorded for it pass as in the row above; and no name in its supersession record is denied |
+| the present file name of an indexed memo | every name that decides it is allowed; it may first need an index under the current policy |
+| a file name of a memo that is gone | the name stands for that memo alone, and every name that decides it is allowed |
+| a file name, to reach what an earlier erasure left, or a path, to take back facts already forgotten | at least one memo is recorded under the file name, and the caller may erase every one of them (below) |
+
+*A path no rule matches.* If the memo has rows, an index under the current policy must have written one. If it has none, at
+least one record must exist. Each record
+that counts, for an indexed memo too, must hold names and date from when an index under a policy had written a row; a
+record written by 0.19.2 does not say so. A memo that fails this is refused as if it had never been held.
+
+*What an earlier erasure left* is the facts of a memo already forgotten, which a withdrawal can take back, and the
+facts of an erasure that did not finish, when another memo had the name too. The caller may erase each memo recorded
+under the name if its path is accepted. A forgotten memo with no row also passes when no rule denies its path and the
+policy allows every name its erasures were recorded under and every name that decides it. At least one name of each
+kind must be recorded; on a generation store, which records no file names, the first kind is enough.
+
+So a withdrawal by an allowed file name or path can take back none of a forgotten memo's facts:
+
+| Because | What helps |
+|---|---|
+| the fact cites another file name the memo had | withdraw by that name |
+| the policy denies the caller a memo recorded under the name | an operator (below) |
+| no record holds the name | an operator (below) |
+| a memo recorded under the name was never erased, or is indexed again, and its path is not accepted | a rule that allows its path, then an index under the new policy if it is indexed |
+| the erasure kept no file name, as one by 0.19.2 or older | a rule that allows its path |
+| the memo was erased by its full path while indexed, or under no name, and was indexed only under no policy or is on a generation store | a rule that allows its path |
+
+An operator without the policy can withdraw by the memo's full path or, if that takes nothing back, by the file name
+the fact cites. Either can also take back the facts of other forgotten memos that cite that name; the name also
+withdraws a stored memo that has it.
+
+**What a refusal shows.** It shows a denied name only if the caller typed it, or typed the memo's path or another of
+its present names. The refusal of a shared name lists the full paths only to a caller who may erase each by its path.
+Any other refusal gives only what the caller typed. Two things still show: that an allowed name cannot be used alone,
+and that a memo is or was stored at a path a rule allows.
+
+**Known limits**, on a lite store and the legacy table:
+
+- For memos that RE-call 0.19.2 or older renamed, or whose erasure it left unfinished, this check is not complete: a
+  caller the policy denies can in some states withdraw or erase their facts. Limit the `erasure` purpose as the
+  summary above says.
+- A caller who repeats their own erasure that 0.19.2 or older left unfinished can be told that nothing was found. An
+  operator finishes it without the policy, by the memo's full path.
+- A memo that lost chunks, its name or its rows while it was indexed under no policy is refused by a path no rule
+  matches, even once indexed again under one; an erasure of the memo while it is indexed under a policy lifts
+  this until it next loses chunks, its name or its rows. Use
+  its file name if no other memo has or had it, after an index under the policy if it is indexed. Otherwise add a rule
+  that allows its path.
 
 ## The corpus is the asset
 
@@ -49,22 +124,65 @@ source rules. Each rule names a source prefix, classification, allowed principal
 redaction names such as `email`, `phone`, or `secret`, and whether egress requires explicit
 permission. `secret` hides credential assignments (`API_KEY=...`, `passwd=...`, a JSON
 `"password"` field; a value may start with `,` or `;`, while `Password=;Server=db` is an empty field),
-also when Markdown or HTML marks wrap the name (`**Password:** ...`, `<b>Token</b>: ...`),
-under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `private_key`,
-`Pwd`, but not `PWD=/a/path`),
+also when common Markdown or HTML marks open and close around the name on its line (`**Password:** ...`,
+`<b>Token</b>: ...`; past a blank line, a value counts only for a credential name and only when it
+opens the paragraph, quoted or token shaped: 8 characters or more with a digit or `=`, or 24 or
+more; not every spelling is recognized),
+under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `Pwd`),
 after another separator (`password := ...`, `'password' => '...'`, a YAML block) or as the value of a
-command flag (`--password ...`, `"--token", "..."`; an arrow or `==` needs a quoted or token shaped value),
-the credential of an `Authorization` header of any scheme, the userinfo of a URI, and, with no
-label beside it, a token whose vendor's shape identifies it (AWS key ids, GitHub, Anthropic, OpenAI,
-Voyage, Slack, Google, Stripe, npm and PyPI tokens, JWTs) or a PEM private key. A credential with
+command flag (`--password ...`, `"--token", "..."`; an arrow or `==` needs a quoted or token shaped value), the
+credential of an `Authorization` header of any scheme, and the userinfo of a URI.
+
+`secret` also hides a token with no label beside it when its vendor's shape identifies it: AWS key ids,
+GitHub, Anthropic, OpenAI, Voyage, npm and PyPI tokens, JWTs, Slack tokens that start with `xoxa-`,
+`xoxb-`, `xoxp-`, `xoxr-` or `xoxs-`, Google keys that start with `AIza` and Stripe keys that start with
+`sk_live_`. Other token types of Slack, Google and Stripe stay readable without a label. A token inside
+or beside markup is not recognized in every spelling. A PEM private key in its usual form is hidden with
+its body when its first and last line stand in the same piece of text. A key cut before its last line,
+or split when a document is divided into blocks (for example over two PDF pages), can stay readable in
+part or whole. A text that quotes both the first and the last line of a private key loses what stands
+between them when that holds 16 or more letters, digits, `+`, `/` or `=` in a row, such as a long
+function name, however far apart the two lines are. When a first line has no last line, runs of 16 or
+more of these characters that directly follow it, also past line breaks and blank lines, are hidden too,
+ordinary text such as part of a path or a long word included. A name with 32 or more letters, digits,
+`-` and `_` after `sk-` or `pa-` (24 or more after `sk-ant-`) can be replaced too, because keys of this
+shape can look like names. The prefix also counts after a hyphen inside a longer name, but not directly
+after a letter or a digit. This holds inside a web address or a file name as well:
+`sk-learn-pipeline-with-custom-transformers-guide.md` becomes `[REDACTED:secret].md`. Words joined to a
+short name by a hyphen count towards the length, also after a closing italic underscore. Only the stored
+copy is affected, never the memo file. Words joined to a hidden token by a hyphen or an underscore can
+go with it, inside Markdown underscores too, because many tokens hold both characters. A credential with
 neither a label nor such a shape stays readable, as does a documented example such as
-`AKIAIOSFODNN7EXAMPLE`; `phone`
-keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
+`AKIAIOSFODNN7EXAMPLE`.
+
+The rule reads the usual form of the tokens and keys named above. A token with other text attached to it
+or that looks like an example, a signed token in a less common form, and a private key in a format other
+than PEM can stay readable. The check before an upload reads fewer spellings than this rule, so a file
+can pass it with a token that this rule would hide.
+
+The rule does not recognize every credential name. It reads the name, not the meaning of the value: a
+setting whose name ends in a word such as `token` or `secret` can be hidden, name and value, although it
+holds no secret (`mountServiceToken: false`, `existingSecret: my-app`), while `tokenCount: 5` and
+`secretName: my-app` stay. In source code, an assignment to such a name can be hidden too
+(`self._token = token`). Any text that `secret` hides comes back only when the source is indexed again
+under a policy without it.
+A directory after `PWD` stays when it is written as a path or as a
+variable such as `$HOME` (`PWD=/a/path`, `PWD=$HOME`, `pwd: .`). A lower-case variable stays only in
+braces or with a name that ends in `dir`, `cwd`, `pwd`, `path`, `root` or `home`. A bare relative name
+such as `pwd: src/app` is hidden. After any name the rule reads, a quoted credential name that is itself
+a label ends the value before it; an ordinary quoted label does not. `phone` keeps dates from year 1000
+to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
+The order of the redaction names does not change what is hidden; where two rules hide overlapping text,
+the marker names the first of `secret`, `email` and `phone`.
+A policy that names both `secret` and `email` also hides the host of a URI with credentials when the
+`email` rule reads `password@host.example` as an address; with `secret` alone the host stays.
 Unmatched sources are denied. The MCP server binds the policy to the authenticated
 principal and tenant. `recall_agent.RecallAgentMemory` and the command line bind it to the operator
 the environment names (`RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, `RECALL_EGRESS_ALLOWED`).
 `recall.security_policy.SourceSecurityPolicy` is also available to library
-callers and to local indexing.
+callers and to local indexing. The LangChain and LlamaIndex retrievers do not read
+`RECALL_SOURCE_POLICY_FILE`: they apply the policy and caller passed to `from_store`
+([how](GETTING_STARTED.md#source-policy-in-a-retriever)), and search every source without one.
 
 Enterprise control plane startup refuses to proceed without this policy. The implementation is
 deliberately deny by default; a policy that sets `default_deny` to false is rejected rather than
@@ -225,7 +343,8 @@ every indexed document (`resolve_supersession_candidates` in `recall/supersessio
 the successor is more correct than its target. That is deliberate, because supersession exists so
 an author can retire a memory without deleting it, but it has a consequence worth stating plainly:
 
-**Anyone who can write a document into the corpus can demote any other document in it.** A planted
+**Anyone who can write a document into the corpus can demote any other document in it**, unless the
+document arrives through one of the two tools held below. A planted
 note that declares `supersedes: <stem of a true memory>` turns that memory's hits into
 `superseded`, and when a demoted hit cleared the calibrated threshold, the planted successor is
 served as `ok` even if its own score is below it (the `promoted_files` step in
@@ -247,24 +366,111 @@ by path let a planted root-level `notes.md` capture `supersedes: notes` meant fo
 `archive/notes.md`), so a planted `NOTES.md` collides with `notes.md` (ambiguity, a refusal) while
 a path-qualified reference names one file.
 
-**The agent-facing write paths carry the same authority.** `recall_ingest` indexes uploaded file
-contents through the same pipeline, and `recall_index` indexes files under `RECALL_INDEX_ROOT`, so
-a `supersedes:` line written by an agent counts exactly as one written by a person. Over `stdio`
-neither tool checks a scope; over authenticated HTTP both require `recall:write`. Both are in the
+**What an agent writes through the write tools waits for a person.** `recall_ingest` indexes uploaded
+file contents, and `recall_index` indexes files under `RECALL_INDEX_ROOT`. A `supersedes:` line that
+arrives through either is stored and held for a person's approval, within the limits below
+(`recall/supersession_hold.py`, on Lite and on PostgreSQL, generation stores included). While it
+waits, both memories are served on their own scores, and `recall_search` and `recall_evidence` list
+the pair in `held_supersessions` and say so in `advice`, so neither side of a genuine correction is
+hidden. Over authenticated HTTP, `recall_approve_supersession` returns CLI guidance. The operator
+approves with `recall supersession approve`. Over private stdio, the tool can open a form dialog
+and relies on the trusted local client to relay the person's response. A client without a form
+receives the CLI guidance. The rules:
+
+- A declaration already in effect for a source stays in effect when a tool indexes that source
+  again. A reference the new text adds is held.
+- A held declaration stays held through later writes to the same index, a folder refresh or
+  `recall index` included, while the note keeps its absolute path and every indexed version of it
+  still makes the declaration. Outside `uploads/<tenant>/`, a folder refresh or `recall index` can
+  put it into effect with no approval once the note is moved or renamed, once the reference is
+  written another way (with a folder added, for example), or once a version without the declaration
+  was indexed and the declaration is put back. A generation rebuild does not release one that came
+  from an upload. Anything under `uploads/<tenant>/` is held whichever command indexes it. An index
+  built apart from this one may not keep its holds: see the limits below.
+- Forgetting or withdrawing a source removes its hold with it. If the file stays in its folder with
+  the declaration, a later `recall index` or, on PostgreSQL, a folder refresh such as the
+  session-end hook's can put the declaration into effect with no approval. On Lite, that happens
+  only when the file is indexed by name.
+- To reject a declaration in a folder note, remove the line or delete the file, then index the
+  folder again. To reject one in an upload, forget the source: that also deletes the staged copy,
+  and the same text uploaded again is held again.
+- An approval applies to the text the person was shown. Text that changed since is refused, and
+  its declaration is still held.
+- Under a source policy, the command and the tool list and approve only a declaration whose note the
+  caller may read, indexed under the current policy, and whose targets are indexed and readable to
+  the caller too. A removed target still counts as indexed if its own `supersedes:` was in effect
+  when it was removed; the caller must still be allowed to read it. The command takes the caller from `RECALL_PRINCIPAL`, `RECALL_CLEARANCE`, and
+  `RECALL_EGRESS_ALLOWED=1` for a rule that sets `allow_egress`. Set the last for this command only:
+  it also lets other commands send text the policy covers to hosted models. A declaration left out
+  is not mentioned.
+- Under a source policy, a reference that does not give the target's own folder (it names none, or
+  another one) is offered only to a caller the policy lets read every source its rules name. For
+  anyone else, write the reference with the target's folder and index the note again through
+  `recall_index` or `recall_ingest`, so that it is held for review. Outside `uploads/<tenant>/`,
+  `recall index` or a folder refresh can put a reference written another way into effect with no
+  approval, as [the rules above](#supersession-is-an-assertion-by-whoever-writes-the-corpus) say. A
+  target at the root of the index has no folder to give: a declaration that would replace it is
+  offered only to a caller the policy lets read every source its rules name, unless the target is
+  first moved into a folder and indexed there.
+- `recall_remember` is not held. It already refuses to supersede a memo the assistant did not
+  write ([MEMO_CORRECTIONS.md](MEMO_CORRECTIONS.md)).
+
+**The hold covers those two tools and nothing else, and a default Lite install gains little from it.**
+An agent that can write files gets around it: a note written straight into the memory folder is
+indexed by the folder refresh that runs before a search, or by `recall index`, and its
+`supersedes:` line takes effect at once, because nothing there says who wrote the file. On a Lite
+install the agent usually can write to that folder. The hold protects where the agent's only way in
+is the tools: a shared server, an authenticated HTTP client, an agent with no file access. Other
+limits of the same kind:
+
+- An agent with a shell can run `recall supersession approve` itself.
+- Approval is given to one source. An agent that can write that source again can change its text
+  afterwards, and the approved reference stays in effect.
+- The hold is kept in the index, not in the note. A store built again from an empty file reads the
+  folder's notes as `recall index` does, so a declaration held for a folder note takes effect;
+  uploads are held again.
+- An operator's manifest build holds only what lies under `uploads/<tenant>/`.
+- Tools that read the files rather than the index (`recall lint`, `recall check`, the dashboard's
+  folder view) show the written declaration while it waits.
+- When a tenant's uploads move from the legacy table to their first generation, their declarations
+  are held again, those in effect included.
+- An enterprise cutover or rollback ([ENTERPRISE_RETRIEVAL.md](ENTERPRISE_RETRIEVAL.md)) gives the
+  promoted table the holds, the approvals and the records of removed notes the outgoing table had
+  (`recall/supersession_carry.py`). It matches notes by absolute path, so a note indexed from another
+  folder is a new note there. A declaration only the promoted table has keeps that table's standing:
+  one that `recall index` wrote is in effect with no approval. A hold only the promoted table kept, for
+  a note it no longer has, is dropped when all the outgoing table has of that note is a removal record,
+  so that hold does not apply if the note returns. An approval
+  given while the route is changing can land on the outgoing table only; list the declarations again
+  after the change. A route change carries no deletion: a note forgotten or withdrawn after a cutover
+  from the promoted table alone is still in the table it replaced, and a rollback serves it again; a
+  withdrawn note then retires again whatever it superseded in that table. When
+  the promoted table's version of a note does not declare an approved reference, the approval waits
+  for the note to be indexed again with it. It is lost, and must be given again, if the note is
+  removed first, or if the route first moves away and comes back from a table without that approval.
+  `recall-enterprise replay` writes back the holds and approvals saved with the pending event, so an
+  approval given while an event is pending can be undone.
+- The hold is about `supersedes:` only. An upload that reuses a target's file name can still make a
+  bare reference ambiguous, as described above. A note's `recall_graph` statements reach the fact ledger by
+  that ledger's own rules, and an upload can still win or lose a search on its text.
+
+Over `stdio` neither write tool checks a scope; over authenticated HTTP both require
+`recall:write`, as `recall_approve_supersession` does with `recall:read`. Both write tools are in the
 default tool surface, and `RECALL_MCP_TOOLS=search` or `read` removes them. Provenance is handled
 differently: `Indexer.apply_provenance` in `recall/index.py` writes it last, so a document cannot
-relabel its own origin, but supersession does not consult provenance. In a memory corpus, where
-agents are the usual writers, the realistic form of this attack is an agent persuaded by text it
-retrieved or browsed into writing a memory that retires a true one.
+relabel its own origin, but supersession does not consult provenance. In a memory corpus,
+where agents are the usual writers, the realistic form of this attack is an agent persuaded by text
+it retrieved or browsed into writing a memory that retires a true one.
 
-**The write channel is recorded, not enforced.** Each chunk keeps `indexed_via`, the channel its
+**The write channel is recorded on every hit.** Each chunk keeps `indexed_via`, the channel its
 source first entered the index through: `cli_index` (`recall index`), `recall_index`,
 `recall_ingest`, `recall_remember` or `folder_refresh` (a lite folder refresh, the SessionEnd
 hook, setup). A re-index keeps the first value, so a person re-indexing a file an agent left for
 `recall_index` does not relabel it; a source forgotten and indexed again starts over. It is never
 read from front matter. `recall_search` returns it on every hit and the lite dashboard shows it
 beside each "Superseded by" link, so a planted successor reads as one that came through
-`recall_ingest`. It changes no verdict, and it names the tool, not the person or agent behind it:
+`recall_ingest`. The field itself changes no verdict (the hold above reads the channel of the write,
+not this record), and it names the tool, not the person or agent behind it:
 a file an agent writes to disk and a person indexes with `recall index` reads `cli_index`.
 Sources indexed before it existed, and generation builds, carry none.
 
@@ -304,9 +510,51 @@ setting is process wide, for every tenant the process serves. Off by default. Wi
 policy, the setting itself is the permission. With one, passages are sent only for a caller allowed
 egress: the `egress_allowed` claim over MCP, which stdio callers lack, or `RECALL_EGRESS_ALLOWED=1`
 for the CLI commands and `RecallAgentMemory`. Any other caller is answered on the calibrated
-threshold alone, in `gate` mode too, and the reply reports `query_support` as `not_checked`. While
+threshold alone, in `gate` mode too, and the reply reports `query_support` as `not_checked`. A stdio
+server with the judge on and a source policy logs one startup warning, since the judge never runs
+there. While
 `RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded policy to the search (a
 library caller, for example) is never judged either, whatever `RECALL_EGRESS_ALLOWED` says.
+
+The opt-in models of `recall_reasoning_query` follow the same rule. The answer provider
+(`RECALL_REASONING_ANSWER_ENABLED=1`) and evidence proof (`RECALL_REASONING_PROOF_ENABLED=1`) send
+the query and retrieved passages to the configured endpoint; the rule also covers the query
+expansion provider (`RECALL_REASONING_EXPANSION=1`). With a source policy, a caller not allowed
+egress reaches only a model whose base URL is `localhost` or a loopback address; any other address,
+a private network one included, counts as leaving the host. So does a model name that Ollama runs on
+its cloud (tag `cloud`, or a tag ending in `-cloud`), even at a loopback address. RE-call recognises
+such a model by that name only: one stored under another name is not detected, and the operator must
+treat it as hosted. While `RECALL_SOURCE_POLICY_FILE` is set, a caller that does not pass the loaded
+policy also reaches only a model on this host. A model on this host, or over plain http, is reached
+directly, without the proxy variables of the environment. RE-call cannot see where a local proxy or
+tunnel forwards to.
+When the model is withheld, the answer and the proof report `egress_not_allowed`, and expansion
+makes no model call. `recall reasoning query` and `trace` read `RECALL_EGRESS_ALLOWED`.
+
+The hosted text re-ranker (`RECALL_RERANK=1` with `RECALL_RERANK_MODEL=voyage` or `voyage:<model>`)
+is another. It sends the query and the full text of every candidate of a search, more passages than
+the response returns, to Voyage (`VOYAGE_API_KEY`). It is process wide and off by default. The rule is
+the judge's: without a source policy the setting is the permission; with one, only a caller allowed
+egress is sent, and the candidates are only those that caller may read. Any other search that would
+use the hosted re-ranker, including one made without passing the policy `RECALL_SOURCE_POLICY_FILE`
+names, is ordered by the local cross-encoder that also covers a Voyage outage. That cross-encoder
+scores one search at a time in each process, so other searches that need it wait, during an outage
+too. `recall.trust.trusted_search` applies the rule, so it
+holds for a `VoyageReranker` a library caller passes too; with no local re-ranker beside it, that
+search keeps its fused order. The rule covers every re-ranker class RE-call ships, wrappers such as
+`TimedReranker` included; the hosted `VisionReranker`, passed as the search time re-ranker, is
+dropped the same way and only the on-host part of its `inner` is kept. A re-ranker class an
+application wrote itself is not recognised as hosted unless it declares `on_host()`, which returns
+the part that sends nothing off the host (the re-ranker itself when no part sends any, since any other
+object counts as a hosted part withheld), or `None`: otherwise, whether it may send passages is the
+application's decision.
+
+The opt-in vision ordering (`recall.vision_rerank`, `RECALL_VISION_RERANK`) is another. After trust
+evaluation it sends the query and the eligible originals of an image search to OpenRouter
+(`OPENROUTER_API_KEY`). It follows the same rule: with a source policy, only for a caller allowed
+egress, and never for a search made without passing the policy `RECALL_SOURCE_POLICY_FILE` names.
+A search that does carry an access context must allow egress even without a source policy. Any other
+image search keeps its order.
 
 For a sensitive corpus, use `recall.embeddings.FastEmbedEmbedder` instead: it runs the embedding
 model locally (`pip install "recall-rag[fastembed]"`) and never makes a network call with
@@ -573,9 +821,15 @@ choke point that authorises a call, so a tool cannot be metered-by-omission:
 
 The byte budget is the one that bounds **cost**: request count prices a 20 MB index and a
 200-byte one identically, so a caller staying under the per-request cap could previously call it
-in a loop. Bytes are charged pre-flight against the set about to be embedded, so a refusal has
-spent nothing. Budgets are keyed by **tenant**, not by principal — two tokens on one tenant are
-one bill, and letting a tenant mint another token to double its quota would make it advisory.
+in a loop. Bytes are charged pre-flight against the set about to be embedded, so a call refused by
+this budget has embedded nothing and is not charged. `recall_index` and `recall_ingest` charge them
+once the call holds the lock that serialises writes to that memory, so a call refused because another
+run holds it is not charged. A call over the budget therefore waits for that lock before it is refused,
+and is refused as busy if the other run does not finish. A charge is not refunded: an upload to the
+generation route that the source policy refuses, an upload whose `source_namespace` files cannot be
+published, and a run that fails while indexing all stay charged. Budgets are keyed by **tenant**, not
+by principal — two tokens on one tenant are one bill, and letting a tenant mint another token to
+double its quota would make it advisory.
 
 Set any of these to `off` to disable it. A malformed or non-positive value falls back to the
 default rather than being read as "unlimited": `0` means "no limit" to one reader and "nothing

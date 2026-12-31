@@ -179,7 +179,7 @@ one that honoured it.
 | **`recall_index`** | To add a markdown file/folder to memory (bounded by `RECALL_INDEX_ROOT`). |
 | **`recall_forget`** | To permanently delete indexed memory for source values returned by `recall_search`. Requires `recall:forget` on authenticated transports; irreversible, so check the returned `sources_not_found` before assuming a request matched. A fact whose only evidence was a forgotten source is retracted and no longer listed, and its value is erased from the fact ledger (`facts_redacted`). Whatever a forgotten memory superseded stays retired. |
 | **`recall_source_status`** | Since 0.19.1, check a complete stored source ID. The answer is only `remembered`, `erased` or `unknown`. On authenticated HTTP, it requires `recall:forget`. Available on Lite and PostgreSQL generation stores without a source security policy. [Tool contract](API.md#mcp). |
-| **`recall_withdraw`** | When a memory was a MISTAKE and what it replaced should be current again. Erases it as `recall_forget` does (same scope, fact values included), then voids its `supersedes:` claims and splices the chain (withdrawing B in A -> B -> C leaves A retired by C); a memory forgotten earlier is withdrawn by the name it had. |
+| **`recall_withdraw`** | When a memory was a MISTAKE and what it replaced should be current again. Erases it as `recall_forget` does (same scope, fact values included), then voids its `supersedes:` claims and splices the chain (withdrawing B in A -> B -> C leaves A retired by C); a memory forgotten or pruned earlier is withdrawn by its full source path, or by a file name only it had; the facts of one already forgotten are taken back by its path too, or, if it had been renamed, by the file name they cite, which also withdraws a stored memory that has it ([which memory a file name stands for](PROVENANCE_CONTROLLER.md#which-memo-a-file-name-stands-for)). |
 | **`recall_stats`** | To check how much memory exists and whether the index is stale. |
 | **`recall_reasoning_query`** | When the agent explicitly needs the reasoning layer. It runs over trusted retrieval, obeys the configured policy and budget, and returns cited output, review state, clarification, or abstention. |
 | **`recall_reasoning_projection`** | To inspect the generation-bound reasoning graph projection without answering. |
@@ -187,13 +187,16 @@ one that honoured it.
 | **`recall_reasoning_audit`** | To verify reasoning integration state and diagnostics before relying on the reasoning layer. |
 
 `recall_search` returns `abstained`, `reason`, `calibrated`, calibration identity, tenant and
-generation identity, `stale`, `gap_warning`, `advice`, `evidence`, the optional `historical`, and
-hits carrying `verdict`, `score`, `confidence`, `superseded_by`, `valid_until`, and `indexed_at`.
+generation identity, `stale`, `gap_warning`, `advice`, `evidence`, the optional `historical` and
+`upcoming`, and hits carrying `verdict`, `score`, `confidence`, `superseded_by`, `valid_until`, and
+`indexed_at`.
 `calibrated` is true only for a certified exact generation binding. When `abstained` is true, say
 you do not know and do not answer from the hits. Otherwise answer only from the hits whose
 `chunk_id` is in `evidence.citable` and cite those ids; `evidence` also carries `decision` and
-`reason_code`. `historical.candidates` is only for a question about an earlier time (see
-[API.md](API.md)).
+`reason_code`. `historical.candidates` is only for a question about an earlier time, and
+`upcoming.candidates`, left out when the server runs with `RECALL_UPCOMING_EVIDENCE=off`, only for a
+date inside the hit's own coming period. For such a date, a hit listed there may be used even when
+`abstained` is true (see [API.md](API.md)).
 
 For non-English presentation, pass `locale` to `recall_search` or `recall_evidence` after enabling
 the optional translation endpoint; localized text is additive and never replaces canonical
@@ -344,6 +347,40 @@ The hooks are removable exactly, without disturbing anything else in the file:
 ```bash
 python -c "from recall.claude_code import uninstall; uninstall()"
 ```
+
+The uninstaller removes the hook configuration to prevent new write-time relays before waiting for
+existing relays to exit. It holds the lifecycle lock during this step so installation can write the
+configuration only after the wait finishes. If either the lifecycle lock or the relay launch lock
+is unavailable, the configuration stays in place and the wait is deferred. Uninstall still removes
+the hook entries and the project's RE-call MCP registration. It exits with status 1 whenever it
+cannot confirm exit. A retry can complete once lock contention clears or a relay finishes exiting.
+It leaves the settings file untouched once all RE-call hooks have been removed. Relays already
+asked to stop share one waiting period on retry.
+
+A relay launch that the OS refuses with `EAGAIN` or `ENOMEM` releases its startup claim. The
+session can attempt another launch on a later write-time search.
+
+A background stop writes a separate exit record with the known relay process ID, then tells the
+relay to stop before removing its active state. If it cannot save the record or send the stop request,
+it leaves the active state for the next shutdown check. After a detached relay closes, it briefly
+checks saved records and removes those for confirmed exits. The newest relay's own record can
+remain until a later detached relay closes or uninstall checks it.
+
+The uninstaller confirms relay exit using saved process IDs. These limitations apply:
+
+- An older hook may already have discarded a relay's process ID. A helper finishing on its own
+  can also remove its state shortly before exiting. In those cases uninstall can succeed while
+  the helper finishes closing.
+- If the relay has exited and the system has given its ID to another program, uninstall keeps exiting
+  with status 1 until that program ends. The uninstaller can still request shutdown of a current
+  relay for the same session, and keeps each record until it can confirm that relay's exit.
+- An interrupted launch or an ambiguous launch error can leave a claim without a confirmed process ID.
+  A legacy startup claim without a process ID or a damaged state file can also leave the process
+  identity unknown. These records can keep uninstall returning status 1 on every retry.
+  Uninstall has already removed the hook entries at that point, so nothing starts a new relay after
+  a restart. To clear the records, restart the computer, delete the files matching `relay-*.json*` in
+  the `recall-hook-relays` folder of your Claude configuration directory (`~/.claude` by default)
+  before you install the hooks again, then run uninstall once more.
 
 ## 5. Configure your project's memory files
 

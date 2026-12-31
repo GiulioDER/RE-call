@@ -1,5 +1,17 @@
 # RE-call agent map
 
+## Before coding and before the first PR
+
+Before editing, write the [implementer brief](docs/verify/repo-gates.md#implementer-brief)
+in the task record outside the checkout. Name the invariant, where it applies, the planned
+paths, and the checks at the actual entry point. When a check comes from RE-call evidence,
+keep its source and stated memo scope. Use the exception form only after saying where the
+rule holds.
+
+Before opening the first PR, compare the brief with the committed candidate and its target
+branch. Recheck any newly affected routes, record the observed results, and run the
+implementer brief check in the linked recipe. Complete the PR checklist from that result.
+
 **To build a feature:** run `python scripts/new <kind> <id>` and copy the example it names. Touch every
 place it lists and run `python scripts/check` until it passes.
 **To fix a defect:** fix it, then run `python scripts/check`. Read the rest of this file only when one
@@ -115,24 +127,31 @@ change through.
 ## The gates
 
 CI runs the gates below. `python scripts/check` rewrites the feature map, rewrites the import graph
-when `grimp` is installed, and runs the documentation, comment and red proof checks. Follow a
-failure's `fix:` instruction. Lint, types and tests have their own commands.
+when `grimp` is installed, and runs every gate marked `scripts/check` below, side by side. A check
+whose tool is missing is named in a note and left to CI; `pip install -e ".[dev,analysis]"` installs
+them all. Follow a failure's `fix:` instruction. Types and tests have their own commands.
+
+Before pushing a pull request, also run `python scripts/contract_preflight.py` from the checkout
+root. It selects fast contract tests by changed path. Use `--plan` to see the selection first.
 
 | Gate | CI job | Locally |
 |---|---|---|
-| Lint | `test` | `python -m ruff check .` (never `ruff format`) |
+| Lint | `test` | `scripts/check`, or `python -m ruff check .` (never `ruff format`) |
 | Types | `typecheck` | `python -m mypy` |
 | Tests | `test` | `python -m pytest tests/ -q -n 3`, against the checkout's own database (`CLAUDE.md`) |
 | Documents | `docs` | `scripts/check` |
 | Escape comments | `comment-ratchet` | `scripts/check` |
-| Module size | `module-size` | `python scripts/check_module_size.py` |
-| Function length | `function-length` | `python scripts/check_function_length.py` |
-| Ratchet rises | `ratchet-rise` | CI only: a size baseline may rise only with the owner's `ratchet-rise-approved` label |
+| Unconfined paths | `unconfined-paths` | `scripts/check` |
+| Module size | `module-size` | `scripts/check` |
+| Function length | `function-length` | `scripts/check` |
+| Ratchet rises | `ratchet-rise` | `scripts/check` prints a note; in CI a size baseline may rise only with the owner's `ratchet-rise-approved` label |
 | Red proof ledger | `red-proofs` | `scripts/check` |
 | Feature map | `architecture` | `scripts/check` |
 | Import graph | `architecture` | `scripts/check` with `grimp` installed |
+| Broad exceptions, import contracts, dead code, dependencies | `architecture` | `scripts/check` |
+| Structural and migration lint, optional imports, requirements hashes | `architecture` and their own jobs | CI only |
 | Public tree | `public-tree` | CI only: it needs a private deny list |
-| Citations | `citations`, `citation-anchors` | CI only: they guard records and evidence an ordinary change does not touch |
+| Citations | `citations`, `citation-anchors` | `scripts/check`, except in a shallow clone; a document with uncommitted edits is checked once committed |
 
 Outside the merge gate, the `verify-recall walk` workflow runs `python .claude/skills/verify-recall/walk.py`
 nightly on Linux, Windows and macOS, and on every pull request that changes the skill, its verify files or the map:

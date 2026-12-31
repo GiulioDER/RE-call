@@ -21,6 +21,8 @@ def serving_json(result: object) -> str:
         exclude.add("related_items")
     if not getattr(result, "related_diagnostics", ()):
         exclude.add("related_diagnostics")
+    if getattr(result, "upcoming", None) is None:
+        exclude.add("upcoming")
     return dump(indent=2, exclude=exclude)
 
 

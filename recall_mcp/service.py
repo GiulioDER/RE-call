@@ -442,6 +442,7 @@ def _retrieve_trusted(
     *,
     paged_depth: bool = False,
     native_jira: bool = False,
+    upcoming: bool = False,
 ) -> _Retrieval:
     """Compatibility adapter for the retrieval execution owner."""
     return _retrieval._retrieve_trusted(
@@ -464,6 +465,7 @@ def _retrieve_trusted(
         trusted_search_fn=trusted_search,
         paged_depth=paged_depth,
         native_jira=native_jira,
+        upcoming=upcoming,
     )
 
 

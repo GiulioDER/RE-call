@@ -7,6 +7,8 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -32,12 +34,16 @@ SCP_REMOTE_RE = re.compile(r"^(?:[\w.-]+@)?[\w.-]{2,}:(?!//)(.+)$")
 
 
 def repo_identity(url: str) -> str | None:
-    """`owner/name` from a remote URL (https, ssh, or scp-like with or without a user), or None."""
+    """`owner/name` from a remote URL (https, ssh, or scp-like with or without a user), or None,
+    also when it does not parse."""
     url = url.strip().rstrip("/")
     url = url.removesuffix(".git")
     scp = SCP_REMOTE_RE.match(url)
     if "://" in url:
-        path = urlsplit(url).path
+        try:
+            path = urlsplit(url).path
+        except ValueError:
+            return None
     elif scp:
         path = scp.group(1)
     else:
@@ -59,6 +65,18 @@ def project_config_home() -> Path:
 
 def config_path() -> Path:
     return claude_config_home() / HOOK_CONFIG_NAME
+
+
+@contextmanager
+def config_write_lock(path: Path, timeout_s: float = 0.0, *, deadline: float | None = None) -> Iterator[bool]:
+    """Serialize hook config writes and removal with relay launch admission."""
+
+    from recall.file_lock import wait_for_lock
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(f".{path.name}.relay-launch.lock")
+    with lock_path.open("a+b") as lock, wait_for_lock(lock, timeout_s, absolute_deadline=deadline) as acquired:
+        yield acquired
 
 
 def load_config() -> dict[str, Any]:
@@ -152,9 +170,15 @@ def _lite_chunk_count(dsn: str) -> int | None:
 def _save_count(config: dict[str, Any], count: int) -> int:
     # Re-read rather than write back the snapshot: indexing can take minutes, and an install or
     # a hand edit made meanwhile must survive. A count taken against another corpus is dropped.
-    current = load_config()
-    if all(current.get(key) == config.get(key) for key in ("dsn", "tenant", "table")):
-        _save_config({**current, "chunks": count})
+    try:
+        with config_write_lock(config_path()) as acquired:
+            if not acquired:
+                return count
+            current = load_config()
+            if current.get("dsn") and all(current.get(key) == config.get(key) for key in ("dsn", "tenant", "table")):
+                _save_config({**current, "chunks": count})
+    except OSError:
+        pass
     return count
 
 

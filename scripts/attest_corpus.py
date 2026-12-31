@@ -44,8 +44,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
-from recall.frontmatter import parse_frontmatter
-from recall.index import _strip_nul, chunk_code, chunk_text
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from recall.frontmatter import parse_frontmatter  # noqa: E402 (this checkout must be on sys.path first)
+from recall.index import _strip_nul, chunk_code, chunk_text  # noqa: E402 (this checkout must be on sys.path first)
 
 #: EXACTLY the set `recall/index.py:694` branches on. NOT a superset: `.txt` and `.rst` are
 #: hashed as RAW BYTES by the indexer, so listing them here made every such source report

@@ -61,6 +61,7 @@ import sys
 
 from recall.db_constants import DEFAULT_TABLE
 from recall.dsn_security import redacted_dsn
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -782,6 +783,14 @@ def install_hooks(
         )
 
 
+def _hook_lifecycle_lock(path: Path) -> AbstractContextManager[None]:
+    from recall.wizard.config_lock import configuration_lock
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # The lock name must survive removing or replacing the config, including a symlink.
+    return configuration_lock(path.with_name(f".{path.name}.lifecycle"))
+
+
 def uninstall(
     *,
     path: Path | None = None,
@@ -802,36 +811,48 @@ def uninstall(
     `recall.wizard.wiring` owns registration and exports `claude_config_path`, so the file is
     located the same way it was written. It has no inverse operation to call, which is why this one
     is written out rather than delegated.
+
+    Raise `SystemExit` if relay shutdown could not be confirmed.
     """
     target = path or settings_path()
     if target.exists():
         raw = target.read_text(encoding="utf-8")
         settings: dict[str, Any] = json.loads(raw) if raw.strip() else {}
         hooks = settings.get("hooks", {})
+        hooks_changed = False
         for event in list(hooks):
-            remaining = _strip_recall_groups(list(hooks.get(event, [])))
+            groups = hooks.get(event, [])
+            remaining: list[dict[str, Any]] = []
+            for group in groups:
+                if group.get("hooks"):
+                    remaining.extend(_strip_recall_groups([group]))
+                else:
+                    remaining.append(group)
+            if remaining == groups:
+                continue
+            hooks_changed = True
             if remaining:
                 hooks[event] = remaining
             else:
                 del hooks[event]
-        if not hooks:
-            settings.pop("hooks", None)
-        _backup(target)
-        _write_json(target, settings)
-        print_fn(f"Removed recall hooks from {target}")
+        if hooks_changed:
+            if not hooks:
+                settings.pop("hooks", None)
+            _backup(target)
+            _write_json(target, settings)
+            print_fn(f"Removed recall hooks from {target}")
 
     try:
-        from recall_hooks.relay import stop_all
+        from recall_hooks.relay import close_launch_admission, stop_all
 
-        stop_all()
-    except Exception:  # BROAD-CATCH: fail-open
-        pass
-    hook_config_path().unlink(missing_ok=True)
+        hook_config = hook_config_path()
+        with _hook_lifecycle_lock(hook_config):
+            relays_stopped = close_launch_admission(hook_config) and stop_all()
+    except Exception:  # BROAD-CATCH: error-translation
+        relays_stopped = False
 
     config_file = client_config_path()
-    if not config_file.exists():
-        return
-    raw = config_file.read_text(encoding="utf-8")
+    raw = config_file.read_text(encoding="utf-8") if config_file.exists() else ""
     document: dict[str, Any] = json.loads(raw) if raw.strip() else {}
     root = Path(project_root or Path.cwd()).resolve()
     removed: list[str] = []
@@ -855,6 +876,8 @@ def uninstall(
         _backup(config_file)
         _write_json(config_file, document)
         print_fn(f"Removed MCP server '{SERVER_NAME}' from {len(removed)} key(s): " + ", ".join(removed))
+    if not relays_stopped:
+        raise SystemExit("recall: could not confirm all write-time relays stopped. Retry uninstall to check again.")
 
 
 def hook_config_document(
@@ -950,28 +973,27 @@ def _write_hook_config(
     memory_root: Path | None = None,
     server_env: Mapping[str, str] | None = None,
 ) -> None:
+    from recall.file_lock import DEFAULT_LOCK_WAIT_S
+    from recall_hooks.config import config_write_lock
+
     path = hook_config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    config = hook_config_document(
-        path,
-        dsn=dsn,
-        tenant=tenant,
-        embedder=embedder,
-        table=table,
-        write_time=write_time,
-        write_time_connection_mode=write_time_connection_mode,
-        project_root=project_root,
-        prompt_time=prompt_time,
-        memory_root=memory_root,
-        server_env=server_env,
-    )
-    _write_json(path, config)
-    try:
-        path.chmod(0o600)
-    except OSError:
-        # Windows ACLs do not model the POSIX bits, and a failure here must not abort an install
-        # that has otherwise succeeded. The file still sits inside the user's own profile.
-        pass
+    with _hook_lifecycle_lock(path), config_write_lock(path, timeout_s=DEFAULT_LOCK_WAIT_S) as acquired:
+        if not acquired:
+            raise OSError(f"hook configuration is busy: {path}")
+        config = hook_config_document(
+            path,
+            dsn=dsn,
+            tenant=tenant,
+            embedder=embedder,
+            table=table,
+            write_time=write_time,
+            write_time_connection_mode=write_time_connection_mode,
+            project_root=project_root,
+            prompt_time=prompt_time,
+            memory_root=memory_root,
+            server_env=server_env,
+        )
+        _write_json(path, config, private=True)
     # Seed the cached count now, so the very first session start has a real number to report
     # rather than staying silent until a session has ended. Failure here is a zero, not an error:
     # `refresh_stats` swallows an unreachable database on purpose.
@@ -1008,6 +1030,6 @@ def _backup(path: Path) -> Path:
     return backup
 
 
-def _write_json(path: Path, document: dict[str, Any]) -> None:
+def _write_json(path: Path, document: dict[str, Any], *, private: bool = False) -> None:
     payload = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-    atomic_write_bytes(path, payload.encode("utf-8"))
+    atomic_write_bytes(path, payload.encode("utf-8"), private=private)

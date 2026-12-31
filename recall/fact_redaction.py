@@ -310,9 +310,9 @@ def plan_redaction(
     `erased(name)` says whether a card naming memo `name` is erased now, and `erased_chunk(chunk_id)`
     whether the chunk a card cites is: a memo another root holds under the same name does not keep a
     card of the erased root's chunk (owner decision 2026-11-06, CCA SEC-001). `kept_chunk(chunk_id)`
-    says a card's chunk is only pruned, so its card is evidence whatever its name says: a memo
-    pruned from disk is a state, and its namesake in another root being forgotten erases nothing
-    of it (CCA BUG-001 of run 20261106T212835Z). `name_gone(name)` says a name serves nothing now:
+    says a card of this chunk is left whatever its name says: the chunk is stored, or this erasure did
+    not decide its memo, such as a pruned one whose namesake in another root is forgotten (CCA BUG-001
+    of run 20261106T212835Z; `recall.fact_retraction._PreparedErasure`). `name_gone(name)` says a name serves nothing now:
     the name of a card erased by its chunk is then a receipt needle too, as the name of a memo
     forgotten under it, though a pruned memo of another root carries it (CCA BUG-001 of run
     20261107T124651Z; owner decision 2026-11-07, "erase"). `sources` are the absolute sources the
@@ -751,7 +751,7 @@ class PostgresFactRedactor:
         A forget must pass `names`: without `everything`, None reads as no names, so only the
         cards `chunk_ids` matches are read, and a card citing an erased memo by name is neither
         planned nor redacted. `LiteFactRedactor.redact` ignores both and reads every card.
-        `kept_chunk` exempts a card whose chunk is only pruned (`plan_redaction`)."""
+        `kept_chunk` exempts a card whatever its name (`plan_redaction`)."""
         from psycopg.types.json import Jsonb
 
         _validate_redaction(reason, everything=everything)

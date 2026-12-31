@@ -472,41 +472,76 @@ def login(
 
 
 def logout(config: dict[str, Any], *, out: Any = None) -> int:
-    """Remove the stored credential from every place this module puts one.
+    """Attempt to clear stored credentials and the access-token cache.
 
-    Both stores are cleared whatever the keychain says, because `write_refresh_token` falls back
-    to the file and a later install of `keyring` would otherwise leave a stale plaintext token
-    behind that nothing reads and nobody remembers.
+    The fallback file is checked whatever the keychain says, because `write_refresh_token` falls
+    back to it. Installing `keyring` later could otherwise leave a stale plaintext token behind.
     """
     out = out or sys.stdout
-    removed = []
+    removed_keychain = False
+    removed_fallback_entries = False
+    failures: set[str] = set()
     # The bare account key is what every version before the context-v1 key stored under. It is
     # never READ any more, which is exactly why logout must still remove it: nothing else will.
     accounts = [_credential_key(config), _account(config)]
     ring = _keyring()
     if ring is not None:
+        no_backend_error = getattr(getattr(ring, "errors", None), "NoKeyringError", ())
         for account in accounts:
             try:
                 ring.delete_password(KEYRING_SERVICE, account)
-                if "keychain" not in removed:
-                    removed.append("keychain")
-            except Exception:  # BROAD-CATCH: fail-open
-                pass
+                deleted = True
+            except no_backend_error:
+                continue
+            except Exception:  # BROAD-CATCH: error-translation
+                # Backends can raise for a missing entry as well as a failed deletion.
+                deleted = False
+            try:
+                absent = ring.get_password(KEYRING_SERVICE, account) is None
+            except Exception:  # BROAD-CATCH: fail-closed
+                absent = False
+            if not absent:
+                failures.add("keychain")
+            elif deleted:
+                removed_keychain = True
     path = fallback_path()
     try:
-        stored = json.loads(path.read_text(encoding="utf-8"))
-        present = [a for a in accounts if isinstance(stored, dict) and a in stored]
+        try:
+            stored = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            stored = {}
+        if not isinstance(stored, dict):
+            raise ValueError("fallback credential file must be a JSON object")
+        present = [a for a in accounts if a in stored]
         if present:
             for account in present:
                 del stored[account]
             _write_private_json(path, stored)
-            removed.append(str(path))
+            removed_fallback_entries = True
     except (OSError, ValueError):  # ValueError: undecodable bytes as well as bad JSON
-        pass
+        failures.add("fallback credential file")
+    cache_failed = False
     try:
         token_cache_path(config).unlink(missing_ok=True)
     except OSError:
-        pass
+        cache_failed = True
+    for store in sorted(failures):
+        print(f"recall: could not clear the {store}", file=sys.stderr)
+    if cache_failed:
+        print("recall: could not clear the credential cache", file=sys.stderr)
+    if failures or cache_failed:
+        if removed_keychain:
+            print("recall: confirmed at least one keychain entry is absent.", file=out)
+        if removed_fallback_entries:
+            print("recall: removed matching entries from the fallback credential file.", file=out)
+        if not cache_failed:
+            print("recall: the credential cache is clear.", file=out)
+        return 1
+    removed = []
+    if removed_keychain:
+        removed.append("keychain")
+    if removed_fallback_entries:
+        removed.append(str(path))
     print(
         f"recall: removed the credential from {', '.join(removed)}."
         if removed

@@ -57,6 +57,13 @@ class ImageReference(BaseModel):
     byte_size: int = Field(description="Size of the original image in bytes.")
 
 
+class HeldSupersessionModel(BaseModel):
+    """One claim that a memory replaces another, which no person has approved yet."""
+
+    source: str = Field(description="The memory that claims to replace the other.")
+    supersedes: str = Field(description="The memory it claims to replace, still served as current.")
+
+
 class SearchHit(BaseModel):
     revision: str | None = Field(default=None, description="SHA-256 of the indexed source representation, when known (Markdown normalizes BOM, NUL and newlines); a correction precondition, not a trust verdict.")
     chunk_id: str | None = Field(default=None, description="Stable retrieved chunk identifier.")
@@ -154,6 +161,21 @@ class HistoricalSearchEvidence(BaseModel):
     requires_validity_check: Literal[True] = True
 
 
+class UpcomingSearchEvidence(BaseModel):
+    """Relevant memories whose stated period has not started, for a question about that period.
+
+    Only certified `not_yet_valid` hits at or above the threshold enter; docs/API.md says which of
+    them are left out. They support nothing about the present, nor about a date outside the hit's
+    `valid_from` and `valid_until`.
+    """
+
+    candidates: list[str] = Field(
+        description="Chunk identifiers eligible for a question about their own coming period, "
+        "in retrieval order. These do not override present-state evidence.citable.",
+    )
+    scope: Literal["upcoming_only"] = "upcoming_only"
+
+
 class SearchResult(BaseModel):
     query_support: QuerySupport = Field(
         default_factory=QuerySupport,
@@ -181,6 +203,12 @@ class SearchResult(BaseModel):
         "not searched. "
         "Retrieval eligibility only, not semantic answerability. Legacy payloads may omit it and "
         "yield null; do not infer support from hit count.",
+    )
+    held_supersessions: list[HeldSupersessionModel] = Field(
+        default_factory=list,
+        description="Claims that one memory replaces another which wait for a person's approval, "
+        "for the memories retrieved here (at most 10). They change no verdict: the older memory is "
+        "still current. Tell the user about the conflict; do not pick a side for them.",
     )
     abstained: bool = Field(
         description="True when no present-state hit is eligible for citation. Historical candidates, "
@@ -278,6 +306,12 @@ class SearchResult(BaseModel):
         default=None,
         description="Conditional historical candidates from this search. Null without certified "
         "relevant archived records or when RECALL_SEARCH_EVIDENCE=off. Never present-state evidence.",
+    )
+    upcoming: UpcomingSearchEvidence | None = Field(
+        default=None,
+        description="Memories from this search whose period has not started. Null when the server "
+        "runs with RECALL_UPCOMING_EVIDENCE=off or RECALL_SEARCH_EVIDENCE=off, when "
+        "`unknown_terms` is not empty, or when no certified relevant one qualifies (docs/API.md).",
     )
     explanation: dict[str, object] | None = None
     related_items: list[SearchHit] = Field(default_factory=list)
@@ -402,6 +436,12 @@ class EvidenceResult(BaseModel):
         default=None,
         description="Why an abstained bundle is empty: corpus_gap | no_supporting_evidence | "
         "evidence_budget_exhausted | out_of_scope. Null when the decision is 'answer'.",
+    )
+    held_supersessions: list[HeldSupersessionModel] = Field(
+        default_factory=list,
+        description="Claims that one memory replaces another which wait for a person's approval, "
+        "for the memories retrieved here (at most 10). They change no verdict: the older memory is "
+        "still current. Tell the user about the conflict; do not pick a side for them.",
     )
     calibrated: bool
     stale: bool

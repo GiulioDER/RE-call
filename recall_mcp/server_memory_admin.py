@@ -14,6 +14,7 @@ from pathlib import PurePath
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
 
 from recall.backends import write_session
 from recall.embedding_core import profile_lineage_mismatch
@@ -21,19 +22,23 @@ from recall.embeddings import FastEmbedEmbedder
 from recall.errors import IdempotencyConflict
 from recall.generation_store import GenerationStore
 from recall.idempotency_receipts import check_result_size
+from recall.index_lock import ConcurrentIndex
 from recall.lite import LiteStore, LiteWriterBusy
 from recall.lite.refresh import client_reason
 from recall.lite.refresh import read_state as read_refresh_state
 from recall.observability import METRICS
+from recall.security_policy import AccessContext, SourceSecurityPolicy, stored_subject
 from recall.source_status import source_status
 from recall.store import PgVectorStore
+from recall.supersession_hold import HeldSupersession, SupersessionNotHeld
 from recall_mcp.assistant import WITHDRAW_DESCRIPTION, AssistantMemos, memo_ref
-from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ
+from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE
 from recall.memory_lifecycle import (
     defer_lite_erasure_upkeep,
     ErasureLockBusy,
     ErasurePreflightRefused,
     forget_memory,
+    held_supersessions_named,
     withdraw_memory,
     memory_inventory,
     memory_stats,
@@ -43,7 +48,16 @@ from recall.application.models import ForgetResult, WithdrawResult
 from recall_mcp.stores import StoreRegistry
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
-from recall_mcp.server_common import _META_REQUIRED_SCOPE, _ToolDeps, _mutation_fingerprint, _release_mutation_reservation
+from recall_mcp.server_common import (
+    _META_REQUIRED_SCOPE,
+    _ToolDeps,
+    _caller_may_read,
+    _mutation_fingerprint,
+    _quoted,
+    _release_mutation_reservation,
+    _runtime_settings_for,
+    shows_form,
+)
 
 
 def _rows_erased(payload: str) -> bool:
@@ -306,6 +320,7 @@ async def _erase(
 def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _register_recall_forget(mcp, deps)
     _register_recall_withdraw(mcp, deps)
+    _register_recall_approve_supersession(mcp, deps)
     _register_recall_source_status(mcp, deps)
     _register_recall_inventory(mcp, deps)
     _register_recall_resolve_reference(mcp, deps)
@@ -341,9 +356,10 @@ def _register_recall_forget(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         (an erased successor keeps its validity window, which bounds what it hides).
         A fact with evidence in a memo that survives stays. On a lite store or the legacy table a
         memo whose file was deleted from disk, and pruned by the next index, counts as surviving:
-        its fact is hidden until the file comes back, unless this call names that memo too (a
-        memo pruned before 0.15.0 left no record and counts as forgotten). A name that matches nothing still
-        completes the erasure of facts it supplied, so re-run a forget that reported a failure.
+        its fact is hidden until the file comes back, unless this call names that memo too, by its
+        file name if no other memo had that name, otherwise by its full source path (a memo pruned
+        before 0.15.0 left no record and counts as forgotten). Named that way, a memo already gone
+        still has the facts it supplied erased, so re-run a forget that reported a failure.
         Whatever a forgotten memory superseded stays retired; for a memory that was a mistake,
         and should give back what it replaced, use `recall_withdraw` instead.
 
@@ -388,8 +404,13 @@ def _register_recall_withdraw(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         accepted on its evidence alone is withdrawn and stops retiring what it superseded, and the
         values it supplied are erased as `recall_forget` erases them. A fact another memory still
         states stays current and can keep retiring that value; naming every memory that states it
-        in one call takes them all back. A memory forgotten earlier can be withdrawn by the name it
-        had. Scoped to the caller's tenant.
+        in one call takes them all back. A memory forgotten earlier can be withdrawn by its file name
+        if no other memory had that name, otherwise by its full source path; a generation store decides
+        facts by memory name, which a full path does not separate. On every store the facts of a
+        memory already forgotten are decided by its memory name, so withdrawing any memory that had
+        that name, by its full source path too, can also withdraw them, under a source policy only
+        when a memory is recorded under that name and the caller may erase each one. Scoped to the
+        caller's tenant.
 
         Args:
             sources: one or more source values to withdraw, exactly as they appear in
@@ -402,6 +423,135 @@ def _register_recall_withdraw(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         return await _erase(
             deps, ctx, sources, idempotency_key, operation="recall_withdraw", tool="withdraw", eraser=withdraw_memory
         )
+
+
+class SupersessionApproval(BaseModel):
+    """What the person answers in `recall_approve_supersession`'s dialog."""
+
+    approve: bool = Field(description="Yes: the newer memory replaces the older one. No: keep both as they are.")
+
+
+#: How much of the claiming memory the dialog quotes.
+_APPROVAL_EXCERPT = 400
+
+#: Fixed text, so the answer never carries the principal this server judged.
+_POLICY_OPERATOR_NOTE = (
+    "A source policy applies. The command judges its own caller: set the server's "
+    "RECALL_SOURCE_POLICY_FILE and a RECALL_PRINCIPAL the policy admits (default `cli`), with "
+    "RECALL_CLEARANCE and RECALL_EGRESS_ALLOWED if its rules need them. Set RECALL_EGRESS_ALLOWED "
+    "for this command only: it also lets other commands send text the policy covers to hosted models."
+)
+
+
+def _approval_question(
+    store: PgVectorStore, claim: HeldSupersession,
+    policy: SourceSecurityPolicy | None, access: AccessContext | None,
+) -> str:
+    """What the dialog asks, then the opening of the text the approval would put in force.
+
+    Under a policy only text indexed under it is quoted: an older generation can hold the same
+    revision as it was before a redaction rule.
+    """
+    excerpt = next((
+        quoted for text, metadata in store.texts_for_sources([claim.source])
+        if claim.revision
+        and metadata.get("content_hash") == claim.revision
+        and (policy is None or access is not None
+             and policy.allows_stored(*stored_subject(claim.source, metadata), access))
+        and (quoted := _quoted(text[:_APPROVAL_EXCERPT]))
+    ), "")
+    if not excerpt:
+        raise ToolError(json.dumps({"error": "approval_excerpt_unavailable"}))
+    older = "\n".join(_quoted(target) for target in dict.fromkeys(claim.targets))
+    return (
+        "Should a newer memory, written through an agent's tool, replace an older one? "
+        "If you approve, search stops serving the older memory as current.\n\n"
+        "Every line marked > below comes from the newer memory.\n\n"
+        f"The newer memory:\n{_quoted(claim.file)}\n\n"
+        f"It claims to replace:\n{older}\n\n"
+        f"Its text, {_APPROVAL_EXCERPT} characters at most:\n{excerpt}"
+    )
+
+
+def _register_recall_approve_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    @mcp.tool(
+        name="recall_approve_supersession",
+        annotations=ToolAnnotations(
+            title="Ask the person to approve a memory that replaces another",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def recall_approve_supersession(source: str, ctx: Context[dict, object]) -> str:
+        """Ask the person whether a memory may replace the one its `supersedes:` names.
+
+        A `supersedes:` written through `recall_ingest` or `recall_index` has no effect until a
+        person approves it. Search answers list it in `held_supersessions`. A trusted local stdio
+        client can relay the person's response in a form dialog. For authenticated HTTP or a client
+        without a form, give the operator the CLI guidance in `person_runs`. A declined or dismissed
+        dialog leaves the declaration held and returns the same guidance.
+
+        Args:
+            source: the memory that makes the claim, as `held_supersessions` or a hit names it.
+
+        Returns:
+            JSON of {decision: approved | not_approved | not_asked, source, supersedes}.
+        """
+        state = deps.state(ctx)
+        store, _replay = await deps.require_mutation(SCOPE_WRITE, ctx)
+        assert store is not None
+        if not _caller_may_read(state):
+            # The dialog reaches the caller's client with the memory's text in it.
+            raise PermissionError(f"this tool also needs the {SCOPE_READ!r} scope")
+        policy, access = state.get("source_security_policy"), deps.access_context(state, store)
+        claims = await _to_thread(
+            lambda: held_supersessions_named(store, source, security_policy=policy, access_context=access)
+        )
+        if not claims:
+            raise ToolError(json.dumps({"error": "no_held_supersession", "source": source}, sort_keys=True))
+        if len({claim.source for claim in claims}) > 1:
+            raise ToolError(json.dumps(
+                {"error": "ambiguous_source", "sources": sorted({claim.source for claim in claims})}, sort_keys=True
+            ))
+        asked = {
+            "source": claims[0].source,
+            "supersedes": sorted({target for claim in claims for target in claim.targets}),
+        }
+        operator_context = {"tenant": store.tenant}
+        if not isinstance(store, GenerationStore) and (table := getattr(store, "table", None)) is not None:
+            operator_context["table"] = table
+        handoff = {"person_runs": "recall supersession list", "operator_context": operator_context}
+        if policy is not None:
+            handoff["operator_note"] = _POLICY_OPERATOR_NOTE
+        if _runtime_settings_for(state).transport != "stdio" or not shows_form(ctx):
+            return json.dumps({"decision": "not_asked", **asked, **handoff})
+        if len(claims) != 1:
+            raise ToolError(json.dumps({"error": "ambiguous_revision"}))
+        claim = claims[0]
+        question = await _to_thread(lambda: _approval_question(store, claim, policy, access))
+        reply = await ctx.elicit(question, SupersessionApproval)
+        if reply.action != "accept" or not reply.data.approve:
+            return json.dumps({"decision": "not_approved", **asked, **handoff})
+        client = getattr(getattr(ctx.session, "client_params", None), "client_info", None)
+        approved_by = f"person via {getattr(client, 'name', None) or 'MCP client'} dialog"
+
+        def approve() -> None:
+            with write_session(store, "approve"):
+                store.approve_supersession(claim, approved_by=approved_by)
+
+        try:
+            await _to_thread(approve)
+        except SupersessionNotHeld as exc:
+            raise ToolError(json.dumps({"error": "no_longer_held", "reason": str(exc)}, sort_keys=True)) from exc
+        except (ConcurrentIndex, LiteWriterBusy) as busy:
+            raise ToolError(json.dumps({
+                "error": "approval_busy",
+                "message": "another run is writing this memory, so this call approved nothing; "
+                "try again when that run ends",
+            }, sort_keys=True)) from busy
+        return json.dumps({"decision": "approved", **asked})
 
 
 def _register_recall_source_status(mcp: ToolRegistrar, deps: _ToolDeps) -> None:

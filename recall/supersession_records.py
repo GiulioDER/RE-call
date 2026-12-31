@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 from uuid import uuid4
@@ -33,6 +33,7 @@ from recall.supersession import (
     records_from_rows,
     supersession_rows_sql,
 )
+from recall.supersession_hold import pruned_hold_rows
 
 #: Who wrote a record, as the audit ledger's `actor` names it.
 FORGET_ACTOR = "recall_forget"
@@ -162,6 +163,30 @@ def pending_records(
     return records
 
 
+def pg_append_records(
+    conn: Any, *, tenant: str, scope: str, records: Sequence[SupersessionRecord], actor: str,
+) -> None:
+    """Append `records` for the table `scope`, inside the caller's transaction.
+
+    Stamped when written, not when the transaction began: two writers of one source take their
+    turns on a lock, and the one that waited may have begun first. The latest record decides.
+    """
+    from psycopg.types.json import Jsonb  # here, so a lite store never loads psycopg for this
+
+    if not records:
+        return
+    with conn.cursor() as cursor:
+        cursor.executemany(
+            "INSERT INTO recall_audit_events "
+            "(tenant_id, event_id, event_type, actor, generation_id, source_uri, payload, created_at) "
+            "VALUES (%s, %s, %s, %s, NULL, %s, %s, clock_timestamp())",
+            [
+                (tenant, f"evt_{uuid4().hex}", record.kind, actor, record.source, Jsonb(record.payload(scope)))
+                for record in records
+            ],
+        )
+
+
 def pg_record_removals(
     conn: Any,
     *,
@@ -180,29 +205,22 @@ def pg_record_removals(
     `scope` and `params` select the rows about to be deleted (the alias is ``c``); the caller
     deletes them after this, in the same transaction. Returns how many records were appended.
     """
-    from psycopg.types.json import Jsonb  # here, so a lite store never loads psycopg for this
-
     if rows is None:
         rows = conn.execute(
-            supersession_rows_sql(table, source_column=source_column, scope=scope), tuple(params)
+            supersession_rows_sql(table, source_column=source_column, scope=scope, include_approval=True),
+            tuple(params),
         ).fetchall()
     target = record_scope or table
     standing = pg_records(conn, tenant, target, sources)
     records = pending_records(rows, sources, withdraw=withdraw, standing=standing)
     actor = WITHDRAW_ACTOR if withdraw else FORGET_ACTOR
-    for record in records:
-        conn.execute(
-            "INSERT INTO recall_audit_events "
-            "(tenant_id, event_id, event_type, actor, generation_id, source_uri, payload) "
-            "VALUES (%s, %s, %s, %s, NULL, %s, %s)",
-            (tenant, f"evt_{uuid4().hex}", record.kind, actor, record.source, Jsonb(record.payload(target))),
-        )
+    pg_append_records(conn, tenant=tenant, scope=target, records=records, actor=actor)
     return len(records)
 
 
 def pg_delete_removals(
     conn: Any, tenant: str, table: str, sources: list[str], *, withdraw: bool, quote_table: bool = False,
-    erased_texts: list[tuple[str, dict[str, Any]]] | None = None,
+    erased_texts: list[tuple[str, dict[str, Any]]] | None = None, erase: bool = False,
 ) -> list[str]:
     """Delete legacy rows and retain claims from exactly the versions DELETE removed.
 
@@ -215,16 +233,16 @@ def pg_delete_removals(
     """
     from psycopg import sql
 
-    scan = supersession_rows_sql("removed", source_column="source", scope="true")
+    scan = supersession_rows_sql("removed", source_column="source", scope="true", include_approval=True)
     returning_text = ", text" if erased_texts is not None else ""
-    captured_columns = ", text, metadata" if erased_texts is not None else ""
-    empty_columns = ", NULL::text, NULL::jsonb" if erased_texts is not None else ""
+    captured_columns = ", source, metadata" + returning_text
+    empty_columns = ", NULL::text, NULL::jsonb" + (", NULL::text" if erased_texts is not None else "")
     delete = (
         "WITH removed AS (DELETE FROM {} WHERE tenant_id = %s AND source = ANY(%s) "
         "RETURNING id, metadata, first_indexed_at, indexed_at, source" + returning_text + ") "
     )
     select = (
-        "SELECT id, NULL::text, NULL::text, NULL::timestamptz, NULL::text, NULL::text, NULL::text"
+        "SELECT id, NULL::text, NULL::text, NULL::timestamptz, NULL::text, NULL::text, NULL::text, NULL::timestamptz"
         + captured_columns + " FROM removed UNION ALL SELECT NULL, scanned.*" + empty_columns
         + " FROM (" + scan + ") AS scanned"
     )
@@ -233,15 +251,71 @@ def pg_delete_removals(
         if quote_table else delete.format(table) + select
     )
     result = conn.execute(query, (tenant, sources)).fetchall()
-    ids = [str(row[0]) for row in result if row[0] is not None]
-    rows = [tuple(row[1:7]) for row in result if row[0] is None]
+    deleted = [row for row in result if row[0] is not None]
+    rows = [tuple(row[1:8]) for row in result if row[0] is None]
+    if erase or withdraw:
+        pg_clear_pruned_holds(conn, tenant, table, sources, quote_table=quote_table)
+    elif deleted:
+        pg_archive_pruned_holds(
+            conn, tenant, table, pruned_hold_rows((row[8], row[9] or {}) for row in deleted),
+            replacing=sorted({row[8] for row in deleted}), quote_table=quote_table,
+        )
     pg_record_removals(
         conn, tenant=tenant, table=table, source_column="source", scope="true", params=(),
         sources=sources, withdraw=withdraw, rows=rows,
     )
     if erased_texts is not None:
-        erased_texts.extend((str(row[7]), row[8] or {}) for row in result if row[0] is not None)
-    return ids
+        erased_texts.extend((str(row[10]), row[9] or {}) for row in deleted)
+    return [str(row[0]) for row in deleted]
+
+
+def pg_pruned_hold_scope_sql(*, quote_table: bool = False) -> str:
+    """SQL for one bound table name, with PostgreSQL's identifier folding and byte limit."""
+    if quote_table:
+        return "%s::pg_catalog.name::text"
+    return "(pg_catalog.parse_ident(%s)::pg_catalog.name[])[1]::text"
+
+
+def pg_clear_pruned_holds(
+    conn: Any, tenant: str, scope: str, sources: Sequence[str], *, quote_table: bool = False,
+) -> None:
+    """Clear the pending standing for exact sources inside the caller's write transaction."""
+    conn.execute(
+        "DELETE FROM recall_pruned_supersession_holds "
+        f"WHERE tenant_id = %s AND scope = {pg_pruned_hold_scope_sql(quote_table=quote_table)} AND source = ANY(%s)",
+        (tenant, scope, list(sources)),
+    )
+
+
+def pg_archive_pruned_holds(
+    conn: Any, tenant: str, scope: str, rows: Sequence[tuple[str, str, str, list[str]]], *,
+    replacing: Sequence[str], quote_table: bool = False,
+) -> None:
+    """Make `rows` (`pruned_hold_rows`) the archived pending standing of the sources `replacing`."""
+    pg_clear_pruned_holds(conn, tenant, scope, replacing, quote_table=quote_table)
+    if rows:
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO recall_pruned_supersession_holds "
+                "(tenant_id, scope, source, file, policy_digest, targets) "
+                f"VALUES (%s, {pg_pruned_hold_scope_sql(quote_table=quote_table)}, %s, %s, %s, %s)",
+                [(tenant, scope, *row) for row in rows],
+            )
+
+
+def pg_pruned_hold_subjects(
+    conn: Any, tenant: str, scope: str, names: Sequence[str], *, allow_file: bool = False, quote_table: bool = False,
+) -> list[tuple[str, str, str | None]]:
+    """Read archived erasure subjects by source, with file aliases when resolving a request."""
+    aliases = " OR file = ANY(%s)" if allow_file else ""
+    params = (tenant, scope, list(names), list(names)) if allow_file else (tenant, scope, list(names))
+    rows: list[tuple[str, str, str | None]] = conn.execute(
+        "SELECT source, file, NULLIF(policy_digest, '') FROM recall_pruned_supersession_holds "
+        f"WHERE tenant_id = %s AND scope = {pg_pruned_hold_scope_sql(quote_table=quote_table)} "
+        f"AND (source = ANY(%s){aliases})",
+        params,
+    ).fetchall()
+    return rows
 
 
 def records_matching(
@@ -249,13 +323,17 @@ def records_matching(
 ) -> dict[str, list[str]]:
     """`{identifier: [source, ...]}` for identifiers naming a record's `file` or its `source`,
     the rule `sources_for_identifiers` applies to indexed rows."""
+    return sources_matching(((record.source, record.file) for record in records), identifiers)
+
+
+def sources_matching(rows: Iterable[tuple[str, str]], identifiers: Sequence[str]) -> dict[str, list[str]]:
     requested = set(identifiers)
     resolved: dict[str, list[str]] = {}
-    for record in records:
-        for ident in {record.file, record.source} & requested:
+    for source, file in rows:
+        for ident in {file, source} & requested:
             bucket = resolved.setdefault(ident, [])
-            if record.source not in bucket:
-                bucket.append(record.source)
+            if source not in bucket:
+                bucket.append(source)
     return resolved
 
 
@@ -274,6 +352,21 @@ def erasure_subjects(
         name = file if isinstance(file, str) and file else source
         subjects.setdefault(str(source), set()).add(str(name))
     return subjects
+
+
+def names_to_record(rows: Sequence[Sequence[Any]]) -> dict[str, set[str]]:
+    """`erasure_subjects` for a removal or rename record, from `(source, file, policy_digest)` rows.
+
+    A source none of whose rows a source policy's index wrote also gets itself as a name. A policy
+    that decides its path by the recorded names then refuses it, as it refuses the path while the memo
+    is served. One row such an index wrote is enough, under an older policy too: every policy's index
+    names files alike, and the current policy decides the name.
+    """
+    names = erasure_subjects([(source, file) for source, file, _digest in rows])
+    verified = {str(source) for source, _file, digest in rows if digest}
+    for source in names.keys() - verified:
+        names[source].add(source)
+    return names
 
 
 def _sqlite_bad_claims_sql(safe_json: str) -> str:
@@ -415,7 +508,10 @@ __all__ = [
     "PG_RECORD_REVISION_SQL",
     "WITHDRAW_ACTOR",
     "erasure_subjects",
+    "names_to_record",
     "pending_records",
+    "pg_append_records",
+    "pg_archive_pruned_holds",
     "pg_delete_removals",
     "pg_record_revision",
     "pg_record_removals",

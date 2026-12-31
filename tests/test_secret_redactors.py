@@ -9,11 +9,11 @@ The failure modes: a redactor that misses a form (CCA's most frequent `secret-ex
 three regressions in `recall_mcp/config_report.py` alone), and a new redactor written beside the
 corpus so the forms already learned are never run against it.
 
-Red proof (2026-11-04), each restored afterwards. The first two are master's code, live misses the
+The source policy's secret rule: red_proofs.toml#policy-name-check-knows-every-word.
+
+Red proof (2026-11-04), each restored afterwards. The first is master's code, a live miss the
 corpus found on its first run:
 
-- the source-policy secret rule without `pgpassword` in `_CREDENTIAL_WORD`:
-  `[security_policy secret rule-pgpassword]` failed, `PGPASSWORD=<secret>` left in stored text.
 - `recall_mcp.config_report._scrub_message` without its `scrub_dsn_secrets` call:
   `[config_report._scrub_message-libpq-quotes-the-password]` failed, the password libpq quotes
   from a malformed DSN left in the message.
@@ -153,6 +153,7 @@ NOT_CREDENTIAL: dict[str, str] = {
     "recall.fact_redaction:FactRedactor.redact": "the type both fact ledger redactors declare; it erases nothing itself",
     "recall.fact_redaction:LiteFactRedactor.redact": "erases forgotten memo values from the fact ledger",
     "recall.fact_redaction:PostgresFactRedactor.redact": "erases forgotten memo values from the fact ledger",
+    "recall.fact_retraction:_redacted_names": "lists the names of the cards an earlier erasure redacted",
     "recall.fact_retraction:_PreparedErasure.redact": "runs a fact redactor over the memo values an erasure removed",
     "recall.generation_repository:GenerationRepository._scrub_sparse_rows": "deletes sparse rows of erased chunks",
     "recall.store_sparse:SparseSearchMixin._scrub_sparse_rows": "deletes sparse rows of erased chunks",

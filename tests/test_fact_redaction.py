@@ -45,7 +45,7 @@ import re
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -1840,6 +1840,9 @@ def test_pruned_standalone_reference_is_passed_to_the_redaction_preserve_rule() 
                 for chunk_id in ids if chunk_id == "pruned"
             }
 
+        def present_chunk_ids(self, chunk_ids: Sequence[str]) -> set[str]:
+            return set()
+
     kept: dict[str, bool] = {}
 
     def record_preservation(*, kept_chunk: Callable[[str], bool], **_: Any) -> RedactionReport:
@@ -1891,6 +1894,7 @@ def test_pruned_source_aliases_do_not_rescan_references(monkeypatch: pytest.Monk
         store = SimpleNamespace(
             sources_for_identifiers=lambda _: {},
             chunk_ids_for_sources=lambda _: {},
+            present_chunk_ids=lambda _: set(),
             latest_chunk_records=lambda ids: {chunk_id: pruned[chunk_id] for chunk_id in ids if chunk_id in pruned},
         )
 

@@ -529,6 +529,18 @@ class Validity:
     #: instant (`recall.supersession.successor_path`), which is the terminal successor when every
     #: window is unknown; an absolute source for a path two roots hold.
     superseded_by: str | None
+    #: The memories that claim to replace this one while a person has not approved the claim
+    #: (`recall.supersession_hold`). They change no verdict.
+    held_superseded_by: tuple[str, ...] = ()
+    #: For a `not_yet_valid` memory: some successor is valid during part of its period
+    #: (`recall.supersession.superseded_during`). It changes no verdict.
+    superseded_in_period: bool = False
+    #: For a `not_yet_valid` memory, under dependency enforcement: "invalid" when its own source or
+    #: a prerequisite is found invalid now, other than by not having started
+    #: (`recall.dependency_invalidation.DependencyProjection.bad_now`); else "unchecked" when it
+    #: declares dependencies, until its state and theirs when the period starts are read
+    #: (`recall.trust.check_upcoming_prerequisites` clears that one). It changes no verdict.
+    prerequisite_doubt: Literal["invalid", "unchecked"] | None = None
 
 
 @dataclass(frozen=True)
@@ -545,6 +557,8 @@ class TrustedHit:
     dependencies: tuple[str, ...] = ()
     invalidation: InvalidationReason | None = None
     score_kind: str | None = None
+    #: Request-local triples of authored spelling, claimant key, and retrieved target chunk ID.
+    _held_reference_matches: tuple[tuple[str, str, str], ...] = field(default=(), repr=False, compare=False)
 
 
 @dataclass(frozen=True)
