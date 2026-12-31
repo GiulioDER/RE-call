@@ -38093,6 +38093,42 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "token-span-reads-every-base64-character-of-a-key-with-no-end-line"
+label = "the lines of a key that lost its end line hold letters and digits only"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_LINES"
+find = "[A-Za-z0-9+/=]{16,}+"
+replace = "[A-Za-z0-9]{16,}+"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[no-end-line-with-plus-slash-and-padding]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-every-character-of-a-jwt-signature"
+label = "a JWT's signature holds letters only"
+target = "recall_rules/__init__.py"
+symbol = "_JWT_SIGNATURE"
+find = "[A-Za-z0-9_\\-]*\")"
+replace = "[A-Za-z]*\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_a_signature_of_every_base64url_character",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "token-span-reads-plus-and-slash-in-a-key-body"
+label = "the run that shows a key body holds letters, digits and padding only"
+target = "recall_rules/__init__.py"
+symbol = "_KEY_RUN"
+find = "[A-Za-z0-9+/=]{16}\")"
+replace = "[A-Za-z0-9=]{16}\")"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_hides_the_body_of_a_private_key[plus-and-slash-in-the-body]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "token-span-reads-the-end-line-where-it-read-the-first"
 label = "the end line is looked for in another reading than the first line"
 target = "recall_rules/__init__.py"

@@ -1101,6 +1101,15 @@ def test_secret_rule_hides_a_bare_token(rule: str) -> None:
     assert _redact("secret", f"Use {LIVE[rule]} for the deploy.") == "Use [REDACTED:secret] for the deploy."
 
 
+def test_secret_rule_hides_a_signature_of_every_base64url_character() -> None:
+    """The signature of a signed token may hold digits, a hyphen and an underscore.
+
+    Proof: red_proofs.toml#token-span-reads-every-character-of-a-jwt-signature.
+    """
+    token = LIVE["a signed token (JWT)"] + "k9Tq-Lw_Zm4"
+    assert _redact("secret", f"Use {token} for the deploy.") == "Use [REDACTED:secret] for the deploy."
+
+
 @pytest.mark.parametrize(
     ("text", "redacted"),
     [
@@ -1127,10 +1136,13 @@ def test_secret_rule_hides_a_long_name_after_a_key_prefix(text: str, redacted: s
         pytest.param(f"'{_KEY_BEGIN}\\n{_KEY_BODY[:32]}\\n{_KEY_END}'", "'[REDACTED:secret]'", id="escaped-breaks"),
         pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:65]}\n\nThe rest is lost.",
                      "[REDACTED:secret]\n\nThe rest is lost.", id="no-end-line"),
+        pytest.param(f"{_KEY_BEGIN}\nMC4C+QAw/QYDK2VwBCIEIGTd7FguoV8=\n\nThe rest is lost.",
+                     "[REDACTED:secret]\n\nThe rest is lost.", id="no-end-line-with-plus-slash-and-padding"),
         pytest.param(f"> {_KEY_BEGIN}\n> {_KEY_BODY[:32]}\n\nThe rest is lost.",
                      "> [REDACTED:secret]\n\nThe rest is lost.", id="quoted-with-no-end-line"),
         pytest.param(f"{_KEY_BEGIN}\n{_KEY_BODY[:32]}\n{_KEY_BEGIN}\n{_KEY_BODY}\n{_KEY_END} b",
                      "[REDACTED:secret]\n[REDACTED:secret] b", id="cut-key-then-whole-key"),
+        pytest.param(_pem(body="MHcCAQEEIQ7+x/Rb2mW9tK+e/Zc4Hj8s") + " b", "[REDACTED:secret] b", id="plus-and-slash-in-the-body"),
         pytest.param(_pem("-", label="RSA ") + "\nend", "-[REDACTED:secret]\nend", id="removed-lines-of-a-diff"),
         pytest.param(_pem("-    ") + "\nend", "-    [REDACTED:secret]\nend", id="indented-removed-lines-of-a-diff"),
         pytest.param(_pem(body=f"-----\n{_KEY_BODY}\n-----") + " b", "[REDACTED:secret] b", id="dashes-around-the-body"),
@@ -1144,6 +1156,8 @@ def test_secret_rule_hides_the_body_of_a_private_key(text: str, redacted: str) -
 
     Proofs: red_proofs.toml#token-span-covers-a-key-to-its-end-line,
     #token-span-covers-a-key-with-no-end-line, #token-span-reads-a-quoted-key,
+    #token-span-reads-every-base64-character-of-a-key-with-no-end-line,
+    #token-span-reads-plus-and-slash-in-a-key-body,
     #token-span-finds-an-end-line-past-other-dashes, #token-span-stops-at-the-next-first-line,
     #token-span-reads-the-end-line-where-it-read-the-first.
     """
