@@ -4,9 +4,10 @@
 
 Before editing, write the [implementer brief](docs/verify/repo-gates.md#implementer-brief)
 in the task record outside the checkout. Name the invariant, where it applies, the planned
-paths, and the checks at the actual entry point. When a check comes from RE-call evidence,
-keep its source and stated memo scope. Use the exception form only after saying where the
-rule holds.
+paths, and the checks at the actual entry point. Answer only the
+[questions for your kind of change](docs/verify/repo-gates.md#questions-by-kind-of-change).
+When a check comes from RE-call evidence, keep its source and stated memo scope. Use the exception
+form only after saying where the rule holds.
 
 Before opening the first PR, compare the brief with the committed candidate and its target
 branch. Recheck any newly affected routes, record the observed results, and run the
