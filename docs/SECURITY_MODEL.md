@@ -129,12 +129,23 @@ also when common Markdown or HTML marks open and close around the name on its li
 opens the paragraph, quoted or token shaped: 8 characters or more with a digit or `=`, or 24 or
 more; not every spelling is recognized),
 under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `Pwd`),
-after another separator (`:=` or `?=`, before a value on the same line, or an indented or quoted one on
-the next; `=>` before a quoted value on the same line; after these, a quote followed by a blank or
-closing punctuation opens no value, and a string that ends in the sign and is joined without a blank,
-as in `"token ?= "+name`, can lose the text after it, as after a plain `=`; arrows such as `->`,
-comparisons, `+=`, command flags, YAML blocks and full-width signs are not read), the
-credential of an `Authorization` header of any scheme, and the userinfo of a URI.
+after another separator too (`:=`, `?=` and `=>`, see below), the credential of an `Authorization`
+header of any scheme, and the userinfo of a URI.
+
+After `:=` or `?=` the rule reads a value on the same line, and on the next line a quoted one, or an
+indented one that starts with a letter or a digit and does not look like a setting: a name of up to 64
+letters, digits, `_`, `.` or `-`, then `=`, `:=`, `?=` or `+=`, but not `==`. A sign joined to the end
+of the line, as in `APP=`, is taken for the end of a value. So after an empty `TOKEN ?=`, an indented
+line such as `APP=`, `APP: x`, `APP ::= x` or `export APP = x` can lose text at its start. After `=>`
+the rule reads a quoted value on the same line, and text joined to the sign up to the next blank, `,` or
+`;`: the body of `token=>f(x)` goes, that of `token => f(x)` stays. On the line of any of these signs, a
+quote or code mark followed by a blank or one of `, ; : . ) ] }` may open no value, so a quoted value
+that starts with one of them can stay there. A string that ends in the sign and is joined without a
+blank, as in `"token ?= "+name`, can lose the text after it, as after a plain `=`. The rule reads no
+arrow such as `->`, no `+=`, no full-width sign, and no flag with only a blank before its value. It
+reads the first character of a comparison (`==`) or of a YAML block (`: |`) as a plain `=` or `:`, so
+the name and the sign can be replaced while the text after a blank stays; text joined to the sign, as in
+`token==x`, can go with it.
 
 `secret` also hides a token with no label beside it when its vendor's shape identifies it: AWS key ids,
 GitHub, Anthropic, OpenAI, Voyage, npm and PyPI tokens, JWTs, Slack tokens that start with `xoxa-`,
