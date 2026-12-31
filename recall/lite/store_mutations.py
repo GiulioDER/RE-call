@@ -91,6 +91,7 @@ class LiteChunkMutationsMixin:
         _table: str
         path: Path
         erase_checkpoint_blocked: bool
+        erase_finalization_failed: bool
         erase_vacuum_failed: bool
 
         def _write(self) -> AbstractContextManager[None]: ...
@@ -132,6 +133,7 @@ class LiteChunkMutationsMixin:
         """
         with self._lock:
             self.erase_checkpoint_blocked = False
+            self.erase_finalization_failed = False
             self.erase_vacuum_failed = False
             prior = int(self._conn.execute("PRAGMA secure_delete").fetchone()[0])
             self._conn.execute("PRAGMA secure_delete = ON")
@@ -161,6 +163,21 @@ class LiteChunkMutationsMixin:
                 self._conn.execute(f"PRAGMA secure_delete = {prior}")
                 self.erase_checkpoint_blocked = not self.checkpoint()
 
+    @contextmanager
+    def erasing_for_receipt(self) -> Iterator[None]:
+        """Keep the caller's erasure result available when SQLite finalization fails."""
+        with self._lock:
+            completed = False
+            try:
+                with self.erasing():
+                    yield
+                    completed = True
+            except sqlite3.Error:
+                if not completed:
+                    raise
+                self.erase_finalization_failed = True
+                _log.exception("SQLite erasure finalization failed for %s", self.path)
+
     def checkpoint(self) -> bool:
         """Copy the write-ahead log into the file and truncate it; False when a reader blocked it."""
         with self._lock:
@@ -173,14 +190,14 @@ class LiteChunkMutationsMixin:
             )
         return done
 
-    def vacuum(self) -> None:
-        """Rewrite the whole file without its free pages (`recall forget --vacuum`), then checkpoint.
+    def vacuum(self) -> bool:
+        """Rewrite the whole file without its free pages and return whether the checkpoint finished.
 
         Needs about the file's size again in free disk while it runs.
         """
         with self._lock:
             self._conn.execute("VACUUM")
-        self.checkpoint()
+        return self.checkpoint()
 
     def _insert(self, chunks: Sequence[Chunk], embeddings: Sequence[Sequence[float]], now: str) -> None:
         import numpy as np

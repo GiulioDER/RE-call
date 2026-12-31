@@ -275,15 +275,24 @@ def _target_conflict(
     return None
 
 
-def sweep_staged(folder: Path) -> None:
+def sweep_staged(folder: Path) -> bool:
     """Remove staging files a crash inside `_create` left behind (they hold a whole memo, or a
-    second link to a published one). Call under the write lane, where no `_create` is running."""
-    for pattern in (".recall-memo-*.tmp", "..recall-memo-*.tmp.*.tmp"):
-        for staged in folder.glob(pattern):
+    second link to a published one). Return whether cleanup completed. Call under the write lane,
+    where no `_create` is running."""
+    try:
+        entries = list(folder.iterdir())
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    complete = True
+    for staged in entries:
+        if staged.match(".recall-memo-*.tmp") or staged.match("..recall-memo-*.tmp.*.tmp"):
             try:
-                staged.unlink()
+                staged.unlink(missing_ok=True)
             except OSError:
-                pass  # held open elsewhere (Windows): the next sweep takes it
+                complete = False
+    return complete
 
 
 def _link_unsupported(exc: OSError) -> bool:
