@@ -429,20 +429,35 @@ def _without_label_marks(text: str, labels: re.Pattern[str]) -> str:
     return labels.sub(blank, text)
 
 
+#: The blanks before a value, ideographic ones too, and the start of an indented next line.
+_VALUE_GAP = r"[^\S\r\n]*(?:\r?\n[^\S\r\n]+)?"
 #: What may follow a sign that stands at the end of its line: an indented or a quoted value. Anything
-#: else is the next setting, as after an empty `TOKEN ?=`.
-_VALUE_FOLLOWS = r"(?=[ \t]*(?:\S|\r?\n(?:[ \t]+\S|[\"'])))"
-#: A run of Chinese, Japanese or Korean script with no ASCII letter or digit: the start of a sentence.
-_CJK_PROSE = r"[ \t]*[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af][^\s0-9A-Za-z]*(?:[\s\u3001\u3002\uff0c\uff1b]|\Z)"
+#: else is the next setting, as after an empty `TOKEN ?=`, and so is an indented `name =`.
+_VALUE_FOLLOWS = (
+    r"(?=[^\S\r\n]*(?:\S|\r?\n(?:[^\S\r\n]+(?![\w.-]{1,64}[ \t]*[:?+]?=(?!=))\S|[\"'])))"
+)
+#: Full-width punctuation that ends a clause, and the full-width signs, where the next search starts.
+_WIDE_STOP = r"\u3001\u3002\uff0c\uff1b\uff09\u300d"
+_WIDE_SIGN = r"\uff1a\uff1d"
+#: The start of a sentence in Chinese, Japanese or Korean, or of a remark in full-width brackets. A
+#: clause that holds a token shaped word of ASCII characters is a value.
+_CJK_PROSE = (
+    _VALUE_GAP + r"[\u3008-\u3011\uff08\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+    r"(?![^\s" + _WIDE_SIGN + _WIDE_STOP + r"]*?(?=[!-~]{0,64}[0-9])[!-~]{8})"
+)
 #: How far before a separator the credential word of a name ends at most: no name goes on longer.
 _NAME_REACH = 96
 #: A sign other than `:` or `=` between a credential name and its value. An arrow or a comparison is
-#: also prose and code about a name, so its value must be quoted or token shaped; `+= 1` counts, and
-#: `token => token.trim()` is a function.
+#: also prose and code about a name, so its value must be quoted or token shaped. A number of up to
+#: three digits after `+=` is an increment and no value, and `token => token.trim()` is a function. A
+#: full-width sign stands in text without blanks, so full-width punctuation ends its unquoted value.
 _OTHER_SEPARATOR = re.compile(
-    r"(?i)" + _NAME_AT_WORD + r"[\"'`]?[ \t]*(?P<sign>"
-    r"(?:[:?]=|\+=(?![ \t]*[0-9]{1,3}(?![\w.]))|[\uff1a\uff1d](?!" + _CJK_PROSE + r"))" + _VALUE_FOLLOWS
-    + r"|(?:=>(?![ \t]*\w+\.\w+(?:\(|[ \t]*[=!<>]))|={2,3}|->|<-|\u2192)(?=" + _CERTAIN_VALUE.pattern + r"))"
+    r"(?i)" + _NAME_AT_WORD + r"(?:[\"']|(?P<tick>`))?[ \t]*(?P<sign>"
+    r"(?:[:?]=|\+=(?![ \t]*[0-9]{1,3}(?![\w.]))|(?P<wide>[\uff1a\uff1d])(?!" + _CJK_PROSE + r"))"
+    + _VALUE_FOLLOWS
+    + r"|(?:=>(?![ \t]*\w+\.\w+(?:\(|[ \t]+[=!<>]))|={2,3}|->|<-|\u2192)(?=" + _CERTAIN_VALUE.pattern + r"))"
+    r"(?(wide)(?:(?=" + _VALUE_GAP + r"[^\s" + _WIDE_SIGN + _WIDE_STOP
+    + r"]+(?P<stop>[" + _WIDE_STOP + r"])))?)"
 )
 #: Every sign `_OTHER_SEPARATOR` reads, with the blanks before it.
 _OTHER_SIGN = re.compile(r"(?<![ \t])[ \t]*(?:[:?+=]=|=>|->|<-|[\u2192\uff1a\uff1d])")
@@ -450,30 +465,52 @@ _OTHER_SIGN = re.compile(r"(?<![ \t])[ \t]*(?:[:?+=]=|=>|->|<-|[\u2192\uff1a\uff
 #: A word after a flag that holds a digit or a symbol, or a long word. A plain word is as
 #: often the next word of a sentence, so it is no value. A `?` or `:` that ends the word is punctuation.
 _FLAG_WORD = r"(?!\\?[\"'])(?:(?=[^\s,;]*?(?:[0-9=!@#$%^&+]|[?:][^\s,;]))|[^\s,;]{24})"
-#: An opening quote. The quote that closes a string which ends in a flag (`"run --token "`) opens none:
-#: a delimiter follows it, and the next quote closes nothing before the end of a word.
-_FLAG_QUOTE = (
-    r"\\?[\"'](?=[^\s,;:)\]}+\\\"'])"
-    r"|\"[^\"\r\n]+\"(?=[\s,;)\]}]|\Z)|'[^'\r\n]+'(?=[\s,;)\]}]|\Z)"
+#: An opening quote. A quote that closes a string which ends in a flag (`"run --token "`) opens none: a
+#: delimiter or an operator follows it, and one stands before the next quote (`"--token " + x + " -u "`).
+_JOINT = r"[\s,.+&|%<>]"
+_FLAG_QUOTE = r"\\?[\"'](?=[^\s,;:)\]}.+&|%<>\\\"'])|" + r"|".join(
+    rf"{quote}(?!{_JOINT}(?:[^{quote}\r\n]*{_JOINT})?{quote})[^{quote}\r\n]+{quote}(?=[\s,;)\]}}]|\Z)"
+    for quote in "\"'"
 )
-#: What stands after a flag and is no value: the next flag, a sign, a placeholder or a variable. Single
-#: quotes make a `$` part of the value.
+#: A value between escaped quotes, in a command that stands inside a string.
+_ESCAPED_VALUE = (
+    r"(?P<open>\\)(?P<escaped>[\"'])(?=[^\s\\])(?:(?!\\?(?P=escaped))[^\r\n])*(?P<close>\\)(?P=escaped)"
+)
+#: A placeholder, a template or a variable: it names a value and is none.
+_REFERENCE = (
+    r"(?:<[^>\r\n]{0,80}>|%\w{1,64}%|%~?[0-9*]|\{\{[^}\r\n]{0,80}\}\}"
+    r"|\$\$?(?:[a-z_]\w{0,63}|[0-9]{1,2}|[@*#?!]|\([^)\r\n]{0,80}\)|\{[^}\r\n]{0,80}\}))"
+)
+#: What stands after a flag and is no value: the next flag, a sign, an operator, a redirection, a
+#: reference, or text that starts with a named variable. Single quotes make a `$` part of the value.
 _NO_FLAG_VALUE = (
-    r"[-=\u2192\[{(|&>)\]]|[?+]=|<|\\?[\"']?(?:<[^<>\r\n]{0,80}>|%\w+%|\{\{)"
-    r"|\\?\"?\$(?:[a-z_{(]|(?:[0-9]+|[@*#?!])(?:[\\\"'\s]|\Z))"
+    r"[-=\u2192\[{(<|&>)\]]|[?+]=|[0-9][<>]|(?:[#!@$%^+]|!=)(?:\s|\Z)"
+    r"|(?:\\?\")?\$\$?[a-z_{(]|\\\$(?-i:[A-Z_][A-Z0-9_]{1,63})(?![^\s\\\"'])"
+    r"|(?!\\?'\$)(?:\\?(?P<around>[\"']))?" + _REFERENCE + r"(?(around)\\?(?P=around)|(?![^\s,;\\\"'`)]))"
+)
+#: The words of a flag that turns a credential off or asks for one, before `-`, `_` or a capital.
+_FLAG_OFF = (
+    r"(?:(?:[\w-]{0,64}[-_])?(?:no|without|disabled?)|skip|ask|prompt|show)(?:[-_]|(?-i:(?=[A-Z])))"
+)
+#: A flag of a limit, such as `--max-token`, and its count.
+_FLAG_COUNT = (
+    r"(?:[\w-]{0,64}[-_])?(?:max|min)(?:[-_]|(?-i:(?=[A-Z])))[\w-]{0,64}"
+    r"(?:[ \t]+|[\"'][ \t]*,\s*[\"'])[0-9]{1,8}(?![\w=!@#$%^&+-]|\.\w)"
+)
+#: `--secret id=...` names a Docker mount.
+_FLAG_MOUNT = (
+    r"secret(?:[ \t]+|[\"'][ \t]*,\s*)(?:\\?[\"'])?(?:id|type|src|source|target|env|uid|gid|mode)="
 )
 #: A command flag and the blank, or the comma of an argument list, before its value, which may stand
-#: on the next line of the command. A flag that turns a password off or asks for one takes no value,
-#: `--max-token` takes a count, and `--secret id=` names a Docker mount.
+#: on the next line of the command.
 _FLAG = re.compile(
-    r"(?i)-(?<![\w-]-)-?(?!(?:no|without|disabled?|skip|ask|prompt|show)-)"
-    r"(?!(?:max|min)-[\w-]{0,64}[ \t]+[0-9]{1,6}(?![^\s,;]))"
-    r"(?!secret[ \t]+(?:id|type|src|source|target|env)=)"
+    r"(?i)-(?<![\w-]-)-?(?!" + _FLAG_OFF + r"|" + _FLAG_COUNT + r"|" + _FLAG_MOUNT + r")"
     r"(?:[a-z0-9]{1,32}-){0,6}" + _CREDENTIAL_NAME_START
-    + r"(?:[\"'][ \t]*(?=,\s*(?P<quote>[\"'])(?![\s-]|(?P=quote))"
-    r"(?!(?:<[^<>\r\n]{0,80}>|\$[({][^(){}\r\n]{0,80}[)}]|(?-i:[a-z]+_[a-z_]{1,40}))(?P=quote))"
+    + r"(?:[\"'][ \t]*(?=,\s*(?P<quote>[\"'])(?!-|(?P=quote))"
+    r"(?!" + _REFERENCE + r"(?P=quote))"
     r"(?!(?:(?!(?P=quote))[^\r\n]){1,80}(?P=quote)\s*:))(?P<comma>,)"
-    r"|(?P<blank>[ \t](?:[ \t]|\\\r?\n)*+)(?!" + _NO_FLAG_VALUE + r")(?:" + _FLAG_QUOTE + r"|" + _FLAG_WORD + r"))"
+    r"|(?P<blank>(?=(?:\\\r?\n)*[ \t])(?:[ \t]|\\\r?\n)++)(?!" + _NO_FLAG_VALUE + r")"
+    r"(?:" + _ESCAPED_VALUE + r"|" + _FLAG_QUOTE + r"|" + _FLAG_WORD + r"))"
 )
 
 
@@ -483,58 +520,109 @@ def _follows_a_credential_word(text: str, at: int) -> bool:
     return any(word in before for word in _CREDENTIAL_WORDS)
 
 
+#: How `_rewritten` writes each named part of a match: the separator as `=`, and as a blank what the
+#: assignment pattern would misread: a code mark that closes the name, the backslash of an escaped quote
+#: and the full-width punctuation after a value.
+_PLAIN_FORM = {"sign": "=", "comma": "=", "blank": "=", "tick": " ", "stop": " ", "open": " ", "close": " "}
+
+
+def _rewritten(text: str, matches: Iterable[re.Match[str]]) -> str:
+    """`text` with the named parts of `matches` in the form of `_PLAIN_FORM`, offsets unchanged."""
+    pieces, position = [], 0
+    for match in matches:
+        spans = sorted((match.span(name), name) for name in match.re.groupindex if name in _PLAIN_FORM)
+        for (start, end), name in spans:
+            if start >= 0:
+                pieces += [text[position:start], _PLAIN_FORM[name].rjust(end - start)]
+                position = end
+    return "".join([*pieces, text[position:]])
+
+
+def _is_argument(flag: re.Match[str]) -> bool:
+    """Whether a flag before a comma and a quoted text is an argument, and that text its value.
+
+    `"use --token", "then"` holds no argument, and `"--api-key", "api_key"` declares an option.
+    """
+    text, quote = flag.string, flag["quote"]
+    name = flag.group().rstrip("\"', \t").lstrip("-").replace("-", "_")
+    return text[flag.start() - 1 : flag.start()] in ('"', "'") and not text.startswith(
+        name + quote, flag.end("quote")
+    )
+
+
 def _with_plain_separators(text: str) -> str:
     """`text` with what separates a credential name from its value written `=`, offsets unchanged."""
-
-    def plain(match: re.Match[str]) -> str:
-        assert match.lastgroup is not None  # every alternative names its separator
-        start, end = (at - match.start() for at in match.span(match.lastgroup))
-        found = match.group()
-        return found[:start] + "=".rjust(end - start) + found[end:]
-
     if any(_follows_a_credential_word(text, sign.start()) for sign in _OTHER_SIGN.finditer(text)):
-        text = _OTHER_SEPARATOR.sub(plain, text)
-    return _FLAG.sub(plain, text)
+        text = _rewritten(text, _OTHER_SEPARATOR.finditer(text))
+    return _rewritten(text, (flag for flag in _FLAG.finditer(text) if flag["comma"] is None or _is_argument(flag)))
 
 
-#: The mark of a YAML block, whose value is every line below that is indented deeper, and the name
-#: that ends where the mark starts.
+#: The mark of a YAML block, after a tag or an anchor too, up to the end of its line or to a comment.
 _BLOCK_MARK = re.compile(
-    r"(?<![ \t])[ \t]*:[ \t]*[|>][+-]?[0-9]?[+-]?(?:[ \t]+#[^\r\n]*|[ \t]*)(?=\r?\n)"
+    r":[ \t]*(?:[!&][^\s:]*+[ \t]+){0,2}[|>](?P<header>[0-9+-]{0,2})(?:[ \t]*\r?\n|[ \t]+#)"
 )
-_BLOCK_NAME = re.compile(r"(?i)" + _NAME_AT_WORD + r"[\"']?\Z")
-_NEXT_LINE = re.compile(r"\r?\n(?P<line>[^\r\n]*)")
+_BLOCK_NAME = re.compile(r"(?i)" + _NAME_AT_WORD + r"[\"']?[ \t]*\Z")
+#: What may stand on the line before the name of a YAML block. The indent: the sign of a diff or one
+#: blank, where a sign and one blank are a list item; the marks of a quoted or commented passage; and
+#: the marks of list items. Then the start of the key, with at most one word before the name, since
+#: more is a sentence (`Set the token: |`).
+_BLOCK_LEAD = re.compile(
+    r"(?P<indent>(?P<sign>[+-](?! (?:\S|\Z))|[ \t])?(?P<passage>(?:[ \t]*[>#])*)[ \t]*(?:(?:[-+*]|[0-9]{1,3}[.)])[ \t]+)*)"
+    r"(?:[*`]{1,3}|<\w{1,6}>)?[\"']?(?:[\w.-]+[ \t]+)?[\w./-]*"
+)
+_NEXT_LINE = re.compile(r"(?P<line>[^\r\n]*)(?:\r?\n|\Z)")
 
 
-def _block_spans(text: str) -> Iterator[tuple[int, int]]:
+def _block_end(text: str, start: int, lead: re.Match[str], depth: int, least: int) -> int:
+    """Where the YAML block ends whose first line starts at `start`, or 0 when it is empty.
+
+    Its lines are indented deeper than its key, which stands at `depth`, and by `least`, or no less than
+    its first line. In a diff the first character of each line is a sign and counts as a blank. In a
+    quoted or commented passage each line starts with the same marks as the line of the key.
+    """
+    passage = lead["passage"] and (lead["sign"] or "").replace("+", " ").replace("-", " ") + lead["passage"]
+    end = 0
+    while start < len(text):
+        match = _NEXT_LINE.match(text, start)
+        assert match is not None  # it matches at every position
+        line = match["line"]
+        if lead["sign"] and line[:1] in ("+", "-"):
+            line = " " + line[1:]
+        if not line.startswith(passage):
+            break
+        value = line[len(passage) :]
+        if value.strip():
+            indent = len(line) - len(value.lstrip(" \t"))
+            if indent <= depth or indent < least:
+                break
+            least = least or indent
+            end = match.end("line")
+        start = match.end()
+    return end
+
+
+def _block_spans(text: str, reading: str) -> Iterator[tuple[int, int]]:
     """Each credential whose value is a YAML block, from its name to the last line of the block.
 
-    In a diff each line of the block starts with the sign of its label's line.
+    `reading` is `text`, or `text` with the marks around its labels blanked; the indents are those of `text`.
     """
-    end = 0
-    for mark in _BLOCK_MARK.finditer(text):
-        if mark.start() < end or not _follows_a_credential_word(text, mark.start()):
+    position = 0
+    for mark in _BLOCK_MARK.finditer(reading):
+        if mark.start() < position:
             continue
+        position = text.find("\n", mark.start()) + 1
+        if not position:
+            return
         start = text.rfind("\n", 0, mark.start()) + 1
-        label = _BLOCK_NAME.search(text, start, mark.start())
-        if label is None:
-            continue
-        before = text[start : label.start()]
-        line = _NEXT_LINE.match(text, mark.end())
-        assert line is not None  # the mark ends at a line end
-        sign = before[:1] if before[:1] in ("+", "-") and line["line"].startswith(before[:1]) else ""
-        key = before[len(sign) :]
-        depth = len(key) - len(key.lstrip(" \t-"))
-        end = 0
-        while line is not None and line["line"].startswith(sign):
-            value = line["line"][len(sign) :]
-            if value.strip():
-                if len(value) - len(value.lstrip(" \t")) <= depth:
-                    break
-                end = line.end()
-            line = _NEXT_LINE.match(text, line.end())
-        if end:
-            yield label.start(), end
+        name = _BLOCK_NAME.search(reading, start, mark.start())
+        lead = name and _BLOCK_LEAD.fullmatch(text, start, name.start())
+        if name and lead:
+            depth = len(lead["indent"])
+            digit = any(char.isdigit() for char in mark["header"])
+            end = _block_end(text, position, lead, depth, depth + 1 if digit else 0)
+            if end:
+                yield name.start(), end
+                position = end
 
 
 #: Each credential name, and each header the rule reads, holds one of these. Text with none skips the
@@ -582,7 +670,8 @@ def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
     # `unmarked` stays beside its rewritten form, so no rewritten sign can show what it hides.
     readings = {text, unmarked, _with_plain_separators(unmarked)}
     earlier_readings = {text, _without_label_marks(text, _EARLIER_MARKED_LABEL)}
-    yield from _block_spans(text)
+    for reading in {text, unmarked}:
+        yield from _block_spans(text, reading)
     for reading in readings:
         yield from _assignment_spans(reading)
     for reading in earlier_readings:

@@ -164,8 +164,19 @@ can pass it with a token that this rule would hide.
 After a command flag, an unquoted value is hidden only when it holds a digit or one of `=!@#$%^&+`, a `?` or
 `:` inside it, or is 24 characters or longer: a shorter word made only of letters is as often the next word
 of a sentence, so `--password sunshine` stays readable. Quote such a value, or write `--password=sunshine`.
-A word with a digit after a flag is hidden in a sentence too (`the --token v2 format`). A variable, a
-placeholder in `<...>` or `{{ ... }}` and the value of a flag such as `--no-password` or `--max-token` stay.
+A word with a digit after a flag is hidden in a sentence too (`the --token v2 format`). An unquoted value
+ends at the first `,` or `;`, and it is not read when it starts with a hyphen, a bracket or one of
+`<>|&`: quote such a value too. In an argument list a value that starts with a hyphen is read as the next flag.
+A shell or Windows variable, a placeholder in `<...>` or `{{ ... }}`, the value of a flag that turns a
+password off or asks for it (`--no-password`, `--ask-password`) and the number after a flag with `max` or
+`min` in its name (`--max-token 4096`) stay. After `=` a variable is hidden like any other value, except for
+the directory names described below.
+
+A YAML block counts where its name can be a YAML key: first on its line, after list marks, comment or quote
+marks, or after one other word. After a longer sentence (`Set the token: |`) or in a table cell, only the
+name and the mark are hidden. The block ends at the first line that stands left of its first line, and the
+lines of a diff are compared without their `+` and `-`. This applies to a block that stands in one piece of
+text.
 
 The rule does not recognize every credential name. It reads the name, not the meaning of the value: a
 setting whose name ends in a word such as `token` or `secret` can be hidden, name and value, although it
