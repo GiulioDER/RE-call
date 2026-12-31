@@ -9070,14 +9070,50 @@ find = """                if existing is not None:
                     if storage_json(existing.to_payload()) != encoded:
                         raise ValueError(f"evidence card identity collision for {card.card_id}")
                     continue
-                facts = json.loads(encoded).get("structured_facts", ())
+                fact_payloads = json.loads(encoded).get("structured_facts", ())
+                # Keep the original datetimes so their ISO spelling is preserved.
                 updates[card.card_id] = replace(
-                    card, structured_facts=tuple(AtomicFact.from_payload(fact) for fact in facts)
+                    card,
+                    structured_facts=tuple(
+                        replace(fact, object=payload["object"], context=payload["context"])
+                        for fact, payload in zip(card.structured_facts, fact_payloads, strict=True)
+                    ),
                 )"""
 replace = """                if existing is not None and existing != card:
                     raise ValueError(f"evidence card identity collision for {card.card_id}")
                 updates[card.card_id] = card"""
 tests = ["tests/test_fact_json_form.py::test_memory_card_store_accepts_the_same_card_in_json_form"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-memory-offsetless-validity"
+label = "the in-memory store reparses a fact's offsetless validity bounds as UTC"
+target = "recall/provenance_ledger.py"
+symbol = "EvidenceCardStore.put"
+find = """                fact_payloads = json.loads(encoded).get("structured_facts", ())
+                # Keep the original datetimes so their ISO spelling is preserved.
+                updates[card.card_id] = replace(
+                    card,
+                    structured_facts=tuple(
+                        replace(fact, object=payload["object"], context=payload["context"])
+                        for fact, payload in zip(card.structured_facts, fact_payloads, strict=True)
+                    ),
+                )"""
+replace = """                facts = json.loads(encoded).get("structured_facts", ())
+                updates[card.card_id] = replace(
+                    card, structured_facts=tuple(AtomicFact.from_payload(fact) for fact in facts)
+                )"""
+tests = ["tests/test_fact_json_form.py::test_memory_registration_preserves_offsetless_fact_validity"]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "fact-json-memory-redacted-card"
+label = "the in-memory store requires a structured facts field on a redacted card"
+target = "recall/provenance_ledger.py"
+symbol = "EvidenceCardStore.put"
+find = '                fact_payloads = json.loads(encoded).get("structured_facts", ())'
+replace = '                fact_payloads = json.loads(encoded)["structured_facts"]'
+tests = ["tests/test_fact_json_form.py::test_memory_registration_accepts_redacted_cards_in_a_batch"]
 recorded = "2026-12-31"
 
 [[proof]]

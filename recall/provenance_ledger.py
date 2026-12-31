@@ -71,9 +71,14 @@ class EvidenceCardStore:
                     if storage_json(existing.to_payload()) != encoded:
                         raise ValueError(f"evidence card identity collision for {card.card_id}")
                     continue
-                facts = json.loads(encoded).get("structured_facts", ())
+                fact_payloads = json.loads(encoded).get("structured_facts", ())
+                # Keep the original datetimes so their ISO spelling is preserved.
                 updates[card.card_id] = replace(
-                    card, structured_facts=tuple(AtomicFact.from_payload(fact) for fact in facts)
+                    card,
+                    structured_facts=tuple(
+                        replace(fact, object=payload["object"], context=payload["context"])
+                        for fact, payload in zip(card.structured_facts, fact_payloads, strict=True)
+                    ),
                 )
             self._cards.update(updates)
 

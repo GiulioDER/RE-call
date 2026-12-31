@@ -3,7 +3,7 @@
 import json
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import Decimal
 from pathlib import Path
 
@@ -24,6 +24,7 @@ from recall.provenance_controller import (
     evidence_card_from_payload,
     fact_identity,
 )
+from recall.types import redacted_card_marker
 from recall_mcp.server_common import _mutation_fingerprint
 from tests.conftest import TEST_DSN, requires_db
 from tests.fact_fixtures import NOW, TEA, evidence_card
@@ -127,6 +128,43 @@ def test_memory_card_store_accepts_the_same_card_in_json_form():
     store.put((card,))
     assert _error(store.put, (round_tripped,)) is None
     assert store.resolve(card.card_id) == round_tripped
+
+
+def test_memory_registration_preserves_offsetless_fact_validity():
+    """red_proofs.toml#fact-json-memory-offsetless-validity"""
+
+    class OffsetlessZone(tzinfo):
+        def utcoffset(self, dt):
+            return None
+
+    bound = datetime(2026, 10, 25, 2, 15, tzinfo=OffsetlessZone())
+    card = _card(replace(TEA, object=MIXED, context={"nested": MIXED}, valid_from=bound))
+    store = EvidenceCardStore()
+    assert _error(store.put, (card,)) is None
+    stored = store.resolve(card.card_id)
+    assert stored is not None
+    payload = stored.structured_facts[0].to_payload()
+    assert payload["valid_from"] == bound.isoformat()
+    assert payload["object"] == json.loads(json.dumps(MIXED))
+    assert payload["context"] == {"nested": json.loads(json.dumps(MIXED))}
+
+
+def test_memory_registration_accepts_redacted_cards_in_a_batch():
+    """red_proofs.toml#fact-json-memory-redacted-card"""
+    ordinary = _card(TEA)
+    marker = redacted_card_marker(
+        "card_redacted_fixture", "redaction", generation_id=GENERATION,
+        source="erased.md", tenant_id=TENANT,
+    )
+    redacted = evidence_card_from_payload(marker)
+    store = EvidenceCardStore()
+    try:
+        error = _error(store.put, (ordinary, redacted))
+    except KeyError as exc:
+        error = f"KeyError: {exc}"
+    assert error is None, error
+    assert store.resolve(ordinary.card_id) == ordinary
+    assert store.resolve(redacted.card_id) == redacted
 
 
 def _check_datetime_refusal(cards):
