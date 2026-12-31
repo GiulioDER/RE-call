@@ -350,6 +350,46 @@ def test_a_sentence_with_another_time_in_it_is_left_alone(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
+        pytest.param("On Monday at 3 p.m. Anna said that he had left yesterday.", id="afternoon"),
+        pytest.param("On Monday the owner, i.e. Bo, said that he had left yesterday.", id="that-is"),
+        pytest.param("On Monday at 3 P.m. Anna said that he had left yesterday.", id="capital"),
+    ],
+)
+def test_letters_with_stops_do_not_end_a_sentence(text: str) -> None:
+    """`red_proofs.toml#relative-dates-letters-with-stops`,
+    `red_proofs.toml#relative-dates-letters-with-stops-capital`, for "capital"."""
+    assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("On Monday we chose plan b. We left yesterday.", id="letter"),
+        pytest.param("On Monday we fixed main.c. We left yesterday.", id="file-name"),
+    ],
+)
+def test_a_single_letter_can_end_a_sentence(text: str) -> None:
+    """`red_proofs.toml#relative-dates-letter-ends-a-sentence`, for "letter",
+    `red_proofs.toml#relative-dates-letters-with-stops-in-a-name`, for "file-name"."""
+    assert [item[0] for item in _found(text)] == ["yesterday"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Monday 8 May:\n\nThe demo is now on 10 May at 3 p.m. Open points:\n\nAnn called yesterday.", id="own-day"),
+        pytest.param("Call on 10 May at 3 p.m. Notes from last Wednesday:\n\nBo left yesterday.", id="own-weekday"),
+        pytest.param("Open tasks, e.g. March:\n\nEve called yesterday.", id="month"),
+    ],
+)
+def test_a_title_is_cut_after_letters_with_stops(text: str) -> None:
+    """`red_proofs.toml#relative-dates-letters-with-stops-in-a-title`."""
+    assert _found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         pytest.param("It broke 5\u20136 days ago.", id="range"),
         pytest.param("It broke two, maybe three days ago.", id="alternative"),
         pytest.param("The crane broke fifteen or twelve days ago.", id="fifteen-or-twelve"),
@@ -358,6 +398,9 @@ def test_a_sentence_with_another_time_in_it_is_left_alone(text: str) -> None:
         pytest.param("It broke tens or\n  twelve days ago.", id="or-wrapped"),
         pytest.param("It closed in the nineties. Or ten years ago.", id="or-capital"),
         pytest.param("It closed in the nineties or\u00a0 ten years ago.", id="or-special-blank"),
+        pytest.param("The mill closed ten years ago, or in the nineties.", id="then-or-after-a-comma"),
+        pytest.param("The mill closed ten years ago (Or in the nineties?).", id="then-or-in-brackets"),
+        pytest.param("The mill closed ten years ago, _or in the nineties_.", id="then-or-in-italics"),
         pytest.param("I left about two years ago.", id="about"),
         pytest.param("I left at least a year ago.", id="at-least"),
         pytest.param("I left a year ago in the spring.", id="season"),
@@ -366,6 +409,9 @@ def test_a_sentence_with_another_time_in_it_is_left_alone(text: str) -> None:
 def test_a_count_with_another_number_or_a_hedge_is_left_alone(text: str) -> None:
     """`red_proofs.toml#relative-dates-or-before-a-count`, for the cases whose id starts with "or",
     `red_proofs.toml#relative-dates-or-special-blank`, for "or-special-blank",
+    `red_proofs.toml#relative-dates-or-after-a-count`, for the cases whose id starts with "then",
+    `red_proofs.toml#relative-dates-or-after-capital`, for "then-or-in-brackets",
+    `red_proofs.toml#relative-dates-or-after-underscore`, for "then-or-in-italics",
     `red_proofs.toml#relative-dates-count-in-sentence`, for the others but "fifteen-or-twelve", which both rules
     leave alone."""
     assert _found(text) == []
@@ -389,6 +435,25 @@ def test_a_count_with_no_alternative_before_it_is_dated(text: str, words: str) -
     `red_proofs.toml#relative-dates-or-in-a-word`, for "senor",
     `red_proofs.toml#relative-dates-or-in-another-sentence`, for the two cases whose id starts with "or-ends".
     The others are controls."""
+    assert [item[0] for item in _found(text)] == [words]
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        pytest.param("It broke two days ago. Or did it?", "two days ago", id="next-sentence"),
+        pytest.param("It broke two days ago, orders stopped.", "two days ago", id="starts-with-or"),
+        pytest.param("He came out two days ago, OR staff said.", "two days ago", id="operating-room"),
+        pytest.param("It broke two days ago and Ann or Bob fixed it.", "two days ago", id="or-later"),
+        pytest.param("We left yesterday, or so I think.", "yesterday", id="no-count"),
+    ],
+)
+def test_a_phrase_with_no_alternative_after_it_is_dated(text: str, words: str) -> None:
+    """`red_proofs.toml#relative-dates-or-after-next-sentence`, for "next-sentence",
+    `red_proofs.toml#relative-dates-or-after-in-a-word`, for "starts-with-or",
+    `red_proofs.toml#relative-dates-or-after-capitals`, for "operating-room",
+    `red_proofs.toml#relative-dates-or-after-later`, for "or-later",
+    `red_proofs.toml#relative-dates-or-after-counts-only`, for "no-count"."""
     assert [item[0] for item in _found(text)] == [words]
 
 

@@ -24247,6 +24247,70 @@ tests = [
 recorded = "2026-12-30"
 
 [[proof]]
+id = "relative-dates-letter-ends-a-sentence"
+label = "a full stop after a single small letter does not end a sentence"
+target = "recall/relative_dates.py"
+symbol = "_LETTERS_STOP"
+find = "(?<=\\b[A-Za-z]\\.[a-z])\\."
+replace = "(?<=\\b[a-z])\\."
+tests = [
+    "tests/test_relative_dates.py::test_a_single_letter_can_end_a_sentence[letter]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops"
+label = "the last stop of p.m. or i.e. ends a sentence"
+target = "recall/relative_dates.py"
+symbol = "_plain_sentences"
+find = "if not _LETTERS_STOP.match(text, match.start()):"
+replace = "if True:"
+tests = [
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[afternoon]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[that-is]",
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[capital]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops-capital"
+label = "the last stop of P.m. with a capital ends a sentence"
+target = "recall/relative_dates.py"
+symbol = "_LETTERS_STOP"
+find = "(?<=\\b[A-Za-z]\\.[a-z])\\."
+replace = "(?<=\\b[a-z]\\.[a-z])\\."
+tests = [
+    "tests/test_relative_dates.py::test_letters_with_stops_do_not_end_a_sentence[capital]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops-in-a-name"
+label = "the stop after a file name such as main.c does not end a sentence"
+target = "recall/relative_dates.py"
+symbol = "_LETTERS_STOP"
+find = "(?<=\\b[A-Za-z]\\.[a-z])\\."
+replace = "(?<=\\.[a-z])\\."
+tests = [
+    "tests/test_relative_dates.py::test_a_single_letter_can_end_a_sentence[file-name]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-letters-with-stops-in-a-title"
+label = "a title is read past the last stop of p.m. or e.g."
+target = "recall/relative_dates.py"
+symbol = "_SENTENCE_END"
+find = "(?:(?<!\\b[A-Z])(?<!\\b[A-Z][a-z])"
+replace = "(?:(?<!\\b[A-Za-z]\\.[a-z])(?<!\\b[A-Z])(?<!\\b[A-Z][a-z])"
+tests = [
+    "tests/test_relative_dates.py::test_a_title_is_cut_after_letters_with_stops[own-day]",
+    "tests/test_relative_dates.py::test_a_title_is_cut_after_letters_with_stops[own-weekday]",
+    "tests/test_relative_dates.py::test_a_title_is_cut_after_letters_with_stops[month]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "relative-dates-list-blank-line"
 label = "a long line of blanks is read once for each of its blanks"
 target = "recall/relative_dates.py"
@@ -24641,6 +24705,104 @@ replace = "(?P<tag>pre|code|blockquote|q)"
 tests = [
     "tests/test_relative_dates.py::test_text_after_what_opens_no_block_is_dated[longer-tag]",
     "tests/test_relative_dates.py::test_text_after_what_opens_no_block_is_dated[word]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-a-count"
+label = "a count is dated although an alternative follows it"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "        and not (match[\"count\"] and _OR_AFTER.match(text, end, last))\n"
+replace = ""
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-after-a-comma]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-brackets]",
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-italics]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-capital"
+label = "an Or with a capital after a count is not seen"
+target = "recall/relative_dates.py"
+symbol = "_OR_AFTER"
+find = "[\\W_]+[Oo]r\\b"
+replace = "[\\W_]+or\\b"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-brackets]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-capitals"
+label = "OR in capitals after a count is taken for the word or"
+target = "recall/relative_dates.py"
+symbol = "_OR_AFTER"
+find = "[\\W_]+[Oo]r\\b"
+replace = "[\\W_]+(?i:or)\\b"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[operating-room]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-counts-only"
+label = "an or after a phrase that is no count leaves it undated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "match[\"count\"] and _OR_AFTER"
+replace = "_OR_AFTER"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[no-count]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-in-a-word"
+label = "a word that begins with or is taken for the word or"
+target = "recall/relative_dates.py"
+symbol = "_OR_AFTER"
+find = "[\\W_]+[Oo]r\\b"
+replace = "[\\W_]+[Oo]r"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[starts-with-or]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-later"
+label = "a later or in the sentence leaves a count undated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "_OR_AFTER.match(text, end, last)"
+replace = "_OR_AFTER.search(text, end, last)"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[or-later]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-next-sentence"
+label = "an Or that opens the next sentence leaves a count undated"
+target = "recall/relative_dates.py"
+symbol = "_is_plain_phrase"
+find = "_OR_AFTER.match(text, end, last)"
+replace = "_OR_AFTER.match(text, end)"
+tests = [
+    "tests/test_relative_dates.py::test_a_phrase_with_no_alternative_after_it_is_dated[next-sentence]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
+id = "relative-dates-or-after-underscore"
+label = "an underscore before the word or hides it from the count"
+target = "recall/relative_dates.py"
+symbol = "_OR_AFTER"
+find = "[\\W_]+[Oo]r\\b"
+replace = "\\W+[Oo]r\\b"
+tests = [
+    "tests/test_relative_dates.py::test_a_count_with_another_number_or_a_hedge_is_left_alone[then-or-in-italics]",
 ]
 recorded = "2026-12-31"
 

@@ -863,14 +863,17 @@ leaves a phrase alone when:
 
 - its sentence holds another sign of time: a weekday, a month, a year, "today", "last", "next", "3:30",
   or a second phrase from the table. "We met yesterday and left last week" gets no date; "We met
-  yesterday. We left last week." gets two;
+  yesterday. We left last week." gets two. The stop of "p.m." or "e.g." does not end a sentence, so the
+  next sentence counts too: "On Monday we stopped at 5 p.m. We left yesterday." gets no date;
 - it is in a list, and the line right above the list ends in a colon and holds such a sign, itself or in
   the rest of its sentence, as "Standup on 3 May:" over "- Ann shipped the parser yesterday" does; more
   below;
 - it stands under a title that names another day: "## 3 May", "**Monday**" or "## May 2023"; more below;
 - it is a count, and its sentence holds another number or a word such as "about", "over" or "maybe",
   as in "5 or 6 days ago";
-- it is a count right after the word "or", as in "in the nineties or ten years ago";
+- it is a count right after the word "or", as in "in the nineties or ten years ago", or right before it,
+  also with a mark between them, as in "ten years ago, or in the nineties". This also leaves out "two days
+  ago, or so he says";
 - its paragraph holds a quotation mark of any kind, a backtick, an apostrophe outside a word
   ("my parents' house"), a line that starts with `>`, or a code block, or it follows a quotation that
   was not closed, which a lone mark such as the one in `27"` also looks like. A line indented by four
@@ -1009,11 +1012,11 @@ Known limits, where a wrong date can be shown:
 - a title names a day only in the forms above, so text gets a date under "## Next steps", "## Release 1.2",
   "## April plans", "## Jan" and "## Yesterday", under "1. 3 May:" and "📅 3 May:", which begin like an item,
   and after "Friday: Bo left.", which goes on after its colon. Of a line with a colon only the last sentence
-  counts, so text gets a date after "Standup on Monday. Notes:". Only the line with the colon is read, so text
-  after "On 3 May we met Bo" and "and agreed:" gets one too, and so does text after a blank line under the list
-  of "Standup on 3 May:". A line that ends in a full stop is a sentence and no title, so text gets a date after
-  "3 May." alone on its line and after "Crew log, 3 May." over a line of "=". So it does after a title that
-  ends in "?" or "!" over such a line ("What did we do on 3 May?");
+  counts, so text gets a date after "Standup on Monday. Notes:" and "Standup on Monday at 3 p.m. Notes:". Only
+  the line with the colon is read, so text after "On 3 May we met Bo" and "and agreed:" gets one too, and so
+  does text after a blank line under the list of "Standup on 3 May:". A line that ends in a full stop is a
+  sentence and no title, so text gets a date after "3 May." alone on its line and after "Crew log, 3 May." over
+  a line of "=". So it does after a title that ends in "?" or "!" over such a line ("What did we do on 3 May?");
 - some spellings of a day in a title are not seen, so text under them gets a date: "## 20230503",
   "## 3-5-23", "## May-2023" and "***Crew, 3 May***", and beside the memo's own day "## May 10, 11",
   "## 9 or 10 May" and "## 10 May 22";
@@ -1041,14 +1044,15 @@ Known limits, where a wrong date can be shown:
 - dots, an ellipsis, a question mark, an exclamation mark or the full stop of an abbreviation inside a
   sentence can be taken for its end, which hides the words on the other side: "The . . . day after tomorrow
   is free", "The [ ... ] day after tomorrow is free", "The… [...] day after tomorrow is free", "The first
-  working (?) (day after tomorrow) is free" and "Any etc. (day after tomorrow) is free" get a date. Said on
-  Wednesday 2023-05-10, "On Monday at 3 p.m. Anna said that he had left yesterday" gets 2023-05-09, although
-  "yesterday" there is the day before that Monday;
-- beside a count, a word such as "zero" is not seen as a number, and "or" is not seen in capitals or right
-  after an underscore before the count, with a mark or another word between it and the count, or after the
-  count behind a mark, another word, or a space and an unusual blank: "It broke zero to three days ago",
-  "in the nineties _or ten years ago, I think_", "in the nineties or, ten years ago", "in the nineties or
-  even ten years ago" and "ten years ago, or in the nineties" get a date.
+  working (?) (day after tomorrow) is free" and "Any etc. (day after tomorrow) is free" get a date;
+- beside a count, a word such as "zero" is not seen as a number: "It broke zero to three days ago" gets a
+  date. Before the count, "or" is not seen in capitals, right after an underscore, or with a mark or another
+  word between it and the count: "in the nineties _or ten years ago, I think_", "in the nineties or, ten years
+  ago" and "in the nineties or even ten years ago" get a date. After the count it is not seen in capitals
+  behind a mark, behind another word, or where it opens the next sentence: "ten years ago, OR in the nineties",
+  "ten years ago, I think, or in the nineties" and "Ten years ago. Or in the nineties." get a date;
+- a piece of a memo that was cut for the index shows these wrong dates too. Only when the piece alone would
+  show a date that the whole memo does not, it shows no date at all.
 
 A pasted article, a mail thread, a story or a sample letter also uses these words, and its days are not
 the author's. RE-call cannot tell, and most dates it worked out on such text would be wrong. State

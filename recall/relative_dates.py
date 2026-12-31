@@ -102,6 +102,9 @@ _SENTENCE_END = re.compile(
     r"(?:(?<!\b[A-Z])(?<!\b[A-Z][a-z])(?<!\b[A-Z][a-z]{2})(?<!\b[A-Z][a-z]{3})\.|[!?\u2026])[)\]*_]*"
     r"(?=\s+(?![\sa-z0-9]))|\n(?=[ \t]*(?:[-*+]|\d+[.)]|#+)\s)"
 )
+#: The last stop of letters with stops ("p.m."). It ends no sentence, but a title is still cut there: read whole, a
+#: line that only mentions the memo's own day before "p.m." would end the section of another day.
+_LETTERS_STOP = re.compile(r"(?<=\b[A-Za-z]\.[a-z])\.")
 _HEADING = re.compile(r"[ \t]*#{1,6}[ \t]")
 #: A line that is not blank and not masked code. A list item is an empty one; or starts with signs and a blank,
 #: where a number or a letter needs a stop, a bracket or a keycap ("-", "\u2022", "->", "1.", "a)", "(1)", "[x]",
@@ -164,6 +167,8 @@ _UNCLEAR_BEFORE = {
 }
 #: "or" right before a count. "OR" is an operating room or Oregon.
 _OR_BEFORE = re.compile(r"\b[Oo]r\s+\Z")
+#: "or" after a count, with signs between them.
+_OR_AFTER = re.compile(r"[\W_]+[Oo]r\b")
 
 #: Where another person's message starts without quote marks on its lines.
 _OTHER_MESSAGE = re.compile(
@@ -347,8 +352,9 @@ def _plain_sentences(text: str) -> Iterator[tuple[int, int]]:
                 quoting = paragraph.rfind("\u201c") > paragraph.rfind("\u201d")
         elif not quoting and not _INDENTED_CODE.search(paragraph):
             for match in _SENTENCE_END.finditer(text, start, end):
-                yield start, match.start()
-                start = match.end()
+                if not _LETTERS_STOP.match(text, match.start()):
+                    yield start, match.start()
+                    start = match.end()
             yield start, end
         start = following
 
@@ -524,6 +530,7 @@ def _is_plain_phrase(text: str, match: re.Match[str], first: int, last: int) -> 
         and not (before and before.search(head))
         and not (match.group().startswith("last") and _UNCLEAR_BEFORE["span"].search(_sentence_head(text, first, start)))
         and not (match["count"] and _OR_BEFORE.search(_sentence_head(text, first, start)))
+        and not (match["count"] and _OR_AFTER.match(text, end, last))
         and (match.group()[0] != "d" or _BEFORE_THE_DAY.fullmatch(_sentence_head(text, first, start)))
         and not _in_a_name(match.group(), head, tail)
     )
