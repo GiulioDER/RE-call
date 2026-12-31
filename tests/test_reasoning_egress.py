@@ -216,8 +216,8 @@ def _expansion(monkeypatch: pytest.MonkeyPatch, base_url: str, model: str = "m")
         base_url=base_url, chat=SimpleNamespace(completions=SimpleNamespace(create=create)),
     )
     monkeypatch.setattr(
-        reasoning_engine, "resolve_expansion_provider",
-        lambda **_options: OpenAIExpansionProvider(client, model_id=model),
+        reasoning_engine, "select_expansion_provider",
+        lambda **_options: (OpenAIExpansionProvider(client, model_id=model), False),
     )
     return prompts
 

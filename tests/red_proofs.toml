@@ -8293,7 +8293,7 @@ recorded = "2026-12-09"
 id = "expansion-key-needs-https"
 label = "query expansion sends its key over plain http"
 target = "recall/reasoning_expansion.py"
-symbol = "resolve_expansion_provider"
+symbol = "select_expansion_provider"
 find = "    check_key_transport(base_url_name, base_url, api_key=key)\n"
 replace = ""
 tests = ["tests/test_answer_key_transport.py::test_an_expansion_key_is_not_sent_over_plain_http"]
@@ -26594,8 +26594,8 @@ id = "reasoning-depth-kept-without-provider-dropped"
 label = "a depth round with no expansion provider discards its merged evidence"
 target = "recall/reasoning.py"
 symbol = "_expand_retrieval"
-find = "        if depth_result is None:\n            return _expansion_unavailable(\n"
-replace = "        if depth_result is not None:\n            return _expansion_unavailable(\n"
+find = "        if depth_result is None:\n            withheld = request.providers.expansion_withheld\n"
+replace = "        if depth_result is not None:\n            withheld = request.providers.expansion_withheld\n"
 tests = ["tests/test_reasoning_depth_expansion_exits.py::test_a_depth_round_with_no_provider_keeps_the_merged_evidence"]
 recorded = "2026-12-10"
 
@@ -27034,8 +27034,8 @@ id = "reasoning-expansion-ignores-caller-egress"
 label = "query expansion sends evidence to a hosted model for a caller without egress"
 target = "recall/application/reasoning_engine.py"
 symbol = "_execute_reasoning_query"
-find = "if expand_retrieval else None, security_policy, access_context"
-replace = "if expand_retrieval else None, None, None"
+find = "caller_provider(resolved_expansion, security_policy, access_context)"
+replace = "caller_provider(resolved_expansion, None, None)"
 tests = [
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_expansion_model[unidentified]",
     "tests/test_reasoning_egress.py::test_a_policy_keeps_evidence_from_a_hosted_expansion_model[no-egress]",
@@ -27062,8 +27062,8 @@ id = "reasoning-expansion-refuses-every-model"
 label = "query expansion never calls its model"
 target = "recall/application/reasoning_engine.py"
 symbol = "_execute_reasoning_query"
-find = "resolve_expansion_provider(may_egress=caller_may_egress(os.environ, security_policy, access_context))"
-replace = "None"
+find = "select_expansion_provider(\n            may_egress=caller_may_egress(os.environ, security_policy, access_context)\n        )"
+replace = "(None, False)"
 tests = [
     "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[no-policy]",
     "tests/test_reasoning_egress.py::test_expansion_runs_when_evidence_may_go_there[egress]",
@@ -27075,10 +27075,22 @@ tests = [
 recorded = "2026-12-26"
 
 [[proof]]
+id = "reasoning-expansion-reports-a-withheld-model"
+label = "a configured expansion model withheld by policy is reported as unavailable"
+target = "recall/reasoning.py"
+symbol = "_expand_retrieval"
+find = "withheld = request.providers.expansion_withheld"
+replace = "withheld = False"
+tests = [
+    "tests/test_reasoning_expansion_status.py::test_expansion_reports_when_policy_withholds_the_model",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "reasoning-expansion-withholds-a-local-model"
 label = "an expansion model on this host is withheld from a caller without egress"
 target = "recall/reasoning_expansion.py"
-symbol = "resolve_expansion_provider"
+symbol = "select_expansion_provider"
 find = "if not may_egress and not model_is_local(SimpleNamespace(base_url=base_url), model):"
 replace = "if not may_egress:"
 tests = [
