@@ -298,10 +298,18 @@ def resolve_expansion_provider(
     env: Mapping[str, str] | None = None, *, may_egress: bool = True
 ) -> OpenAIExpansionProvider | None:
     """The explicitly enabled cheap expansion model, or ``None``, also if hosted without `may_egress`."""
+    provider, _ = select_expansion_provider(env, may_egress=may_egress)
+    return provider
+
+
+def select_expansion_provider(
+    env: Mapping[str, str] | None = None, *, may_egress: bool = True
+) -> tuple[OpenAIExpansionProvider | None, bool]:
+    """Return the expansion provider and whether the caller's egress policy withheld it."""
     source = env if env is not None else os.environ
     enabled = source.get("RECALL_REASONING_EXPANSION", "0").strip().lower()
     if enabled in {"", "0", "false", "no", "off"}:
-        return None
+        return None, False
     if enabled not in {"1", "true", "yes", "on"}:
         raise ValueError("RECALL_REASONING_EXPANSION must be an explicit boolean")
     model = source.get("RECALL_REASONING_EXPANSION_MODEL", "").strip()
@@ -377,7 +385,7 @@ def resolve_expansion_provider(
     except ImportError as exc:
         raise ValueError("the openai extra is required for reasoning expansion") from exc
     if not may_egress and not model_is_local(SimpleNamespace(base_url=base_url), model):
-        return None
+        return None, True
     client = openai.OpenAI(
         api_key=key,
         base_url=base_url,
@@ -385,13 +393,14 @@ def resolve_expansion_provider(
         timeout=timeout,
         http_client=direct_http_client(openai, base_url),
     )
-    return OpenAIExpansionProvider(
+    provider = OpenAIExpansionProvider(
         client,
         model_id=model,
         revision=source.get("RECALL_REASONING_EXPANSION_REVISION", "unpinned"),
         cost_per_1k_tokens=cost,
         reasoning_effort=reasoning_effort,
     )
+    return provider, False
 
 
 def _response_content(response: object) -> str:
@@ -549,4 +558,5 @@ __all__ = [
     "evidence_payload",
     "merge_trusted_results",
     "resolve_expansion_provider",
+    "select_expansion_provider",
 ]
