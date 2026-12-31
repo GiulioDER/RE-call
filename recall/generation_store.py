@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import psycopg
 
@@ -579,13 +579,47 @@ class GenerationStore(GenerationReader):
         return [(str(row[0]), row[1] or {}) for row in rows]
 
     def chunk_ids_for_sources(self, sources: Sequence[str]) -> dict[str, list[str]]:
-        # The prune records chunk ids of the legacy table only; a generation store keeps the name
-        # rule (`recall.fact_retraction.chunk_targets` never passes one).
-        raise NotImplementedError("chunk_ids_for_sources reads the legacy chunk table only")
+        """`{source: [chunk id, ...]}` across everything the tenant holds, as `sources_for_identifiers`
+        resolves: a forget reaches every generation, so a chunk any of them holds is still stored."""
+        found: dict[str, list[str]] = {}
+        for source, chunk_id in self._held_chunks("source", sources):
+            found.setdefault(source, []).append(chunk_id)
+        return found
 
     def present_chunk_ids(self, chunk_ids: Sequence[str]) -> set[str]:
-        # A forget asks it of the legacy table only (`recall.fact_retraction.chunk_targets`).
-        raise NotImplementedError("present_chunk_ids reads the legacy chunk table only")
+        """Which of these chunk ids any generation or the adopted v0.8 table holds."""
+        return {chunk_id for _source, chunk_id in self._held_chunks("id", chunk_ids)}
+
+    def _chunks_by_ids(self, chunk_ids: Sequence[str]) -> dict[str, Chunk]:
+        """The chunks of `present_chunk_ids` with the source each belongs to, without passage text.
+        `chunks_by_ids` answers for the pinned generation only."""
+        return {chunk_id: Chunk(chunk_id, source, "") for source, chunk_id in self._held_chunks("id", chunk_ids)}
+
+    def _held_chunks(self, by: Literal["source", "id"], values: Sequence[str]) -> list[tuple[str, str]]:
+        """`(source, chunk id)`, each once and in order, of the chunks whose `by` is one of `values`, in
+        every generation and the adopted v0.8 table."""
+        if not values:
+            return []
+        column = self._SOURCE_COL if by == "source" else self._ID_COL
+
+        def _op(conn: psycopg.Connection) -> list[tuple[Any, ...]]:
+            # Every index of the chunk table leads with the generation, so the generations are named.
+            rows = conn.execute(
+                f"SELECT DISTINCT {self._SOURCE_COL}, {self._ID_COL} FROM {self._table} "  # noqa: S608  # fixed columns, values bound
+                "WHERE tenant_id = %s AND generation_id IN "
+                "(SELECT generation_id FROM recall_generations WHERE tenant_id = %s) "
+                f"AND {column} = ANY(%s)",
+                (self._tenant, self._tenant, list(values)),
+            ).fetchall()
+            exists = conn.execute("SELECT to_regclass(%s) IS NOT NULL", (self._migration_target,)).fetchone()
+            if exists and exists[0]:
+                rows += conn.execute(
+                    f"SELECT source, id FROM {self._migration_target} WHERE tenant_id = %s AND {by} = ANY(%s)",  # noqa: S608  # a checked identifier and fixed columns, values bound
+                    (self._tenant, list(values)),
+                ).fetchall()
+            return rows
+
+        return sorted({(str(source), str(chunk_id)) for source, chunk_id in self._with_retry(_op)})
 
     def source_chunk_texts(self, source: str) -> list[str]:
         """The text of one served source, chunk by chunk in ordinal order, from the pinned generation.

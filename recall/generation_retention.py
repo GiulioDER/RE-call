@@ -8,7 +8,9 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 import psycopg
+from psycopg.types.json import Jsonb
 
+from recall.chunk_records import PRUNE_SOURCE_CHUNKS, RENAME_SOURCE
 from recall.generation_lifecycle import (
     DEFAULT_RETAIN_PREVIOUS,
     DEFAULT_RETENTION_DAYS,
@@ -25,7 +27,13 @@ from recall.generation_types import (
 from recall.lineage import IndexManifestV1
 from recall.observability import get_logger
 from recall.store_sparse import _lock_sparse_writes
-from recall.supersession_records import pg_clear_pruned_holds, pg_delete_removals, pg_record_removals
+from recall.supersession_records import (
+    erasure_subjects,
+    names_to_record,
+    pg_clear_pruned_holds,
+    pg_delete_removals,
+    pg_record_removals,
+)
 
 if TYPE_CHECKING:
     pass
@@ -46,6 +54,7 @@ class GenerationRetentionMixin:
     if TYPE_CHECKING:  # what this mixin uses of the manager it is mixed into
         _dsn: str
         tenant_id: str
+        actor: str
 
         def _connect(self) -> AbstractContextManager[psycopg.Connection]: ...
 
@@ -59,6 +68,8 @@ class GenerationRetentionMixin:
             payload: Mapping[str, Any] | None = None,
             event_id: str | None = None,
         ) -> str: ...
+
+        def _wait_for_erasures(self, conn: psycopg.Connection) -> None: ...
 
         def _lock_tenant_state(self, conn: psycopg.Connection) -> tuple[Any, ...] | None: ...
 
@@ -336,6 +347,11 @@ class GenerationRetentionMixin:
         now = now or datetime.now(timezone.utc)
         cutoff = now - timedelta(days=retention_days)
         with self._connect() as conn, conn.transaction():
+            # Each statement sees what committed before it: a hold placed while this waited keeps its generation.
+            conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            # Before the tenant state, the order a forget takes the two in, and held until this ends: no
+            # removal is recorded here after a running forget recorded the same chunk.
+            self._wait_for_erasures(conn)
             state = self._lock_tenant_state(conn)
             protected = {str(item) for item in (state or ()) if item} | set(self._holds(conn))
             rows = conn.execute(
@@ -358,6 +374,7 @@ class GenerationRetentionMixin:
                     "WHERE tenant_id = %s AND generation_id = ANY(%s)",
                     (self.tenant_id, delete),
                 ).fetchall()
+                self._record_collected_chunks(conn, delete)
                 conn.execute(
                     "DELETE FROM recall_generations WHERE tenant_id = %s "
                     "AND generation_id = ANY(%s)",
@@ -374,6 +391,46 @@ class GenerationRetentionMixin:
                 self._scrub_sparse_rows(conn, [str(row[0]) for row in chunk_rows])
                 self._audit(conn, "generation_gc", payload={"generation_ids": delete})
         return tuple(delete)
+
+    def _record_collected_chunks(self, conn: psycopg.Connection, delete: list[str]) -> None:
+        """Record the chunk ids and file names each source loses with the generations in `delete`, as the
+        indexer records a prune (`recall.application.index_pruning`): a chunk id also hashes the text and
+        the pipeline, so once no generation holds one, only this says which memo a card citing it is of.
+        Ids and file names only, never text."""
+        lost: dict[str, list[str]] = {}
+        for source, chunk_id in conn.execute(
+            "SELECT source_uri, chunk_id FROM recall_chunks_v1 WHERE tenant_id = %s AND generation_id = ANY(%s) "
+            "EXCEPT SELECT source_uri, chunk_id FROM recall_chunks_v1 "
+            "WHERE tenant_id = %s AND generation_id <> ALL(%s) ORDER BY 1, 2",
+            (self.tenant_id, delete, self.tenant_id, delete),
+        ).fetchall():
+            lost.setdefault(str(source), []).append(str(chunk_id))
+        rows = conn.execute(
+            "SELECT DISTINCT source_uri, metadata->>'file', metadata->>'security_policy_digest', "
+            "generation_id = ANY(%s) FROM recall_chunks_v1 WHERE tenant_id = %s",
+            (delete, self.tenant_id),
+        ).fetchall()
+        # Every generation's rows, so that one a policy's index wrote vouches for the names of all.
+        names = names_to_record([row[:3] for row in rows])
+        had = erasure_subjects([row[:2] for row in rows if row[3]])
+        kept = erasure_subjects([row[:2] for row in rows if not row[3]])
+        records: list[tuple[str, str, dict[str, list[str]]]] = []
+        for source in sorted(had):
+            if source in lost:
+                payload = {"chunk_ids": lost[source], "names": sorted(names[source])}
+                records.append((PRUNE_SOURCE_CHUNKS, source, payload))
+            elif had[source] - kept.get(source, set()):
+                payload = {"names": sorted(names[source] - kept.get(source, set()))}
+                records.append((RENAME_SOURCE, source, payload))
+        with conn.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, source_uri, payload) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                [
+                    (self.tenant_id, _new_id("evt"), kind, self.actor, source, Jsonb(payload))
+                    for kind, source, payload in records
+                ],
+            )
 
     def hold(self, generation_id: str, reason: str) -> None:
         """Keep `generation_id` from every `gc`, whatever its age or rank, until `release_hold`.

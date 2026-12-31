@@ -125,14 +125,16 @@ def _alive(conn: psycopg.Connection) -> bool:
     return True
 
 
-def wait_for_xact_lock(conn: psycopg.Connection, name: str) -> None:
-    """Take the transaction's exclusive advisory lock `name`, waiting up to `ERASURE_LOCK_WAIT_S`.
+def wait_for_xact_lock(conn: psycopg.Connection, name: str, *, shared: bool = False) -> None:
+    """Take the transaction's advisory lock `name`, exclusive unless `shared`, waiting up to
+    `ERASURE_LOCK_WAIT_S`.
 
     The statement timeout bounds the caller's own work. A wait is another writer's work, which can be
     a whole rebuild or erase, so while this waits the transaction's two limits are replaced, and then
     put back. Raises `LockNotAvailable` when the wait runs out. A free lock costs one statement.
     """
-    row = conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))", (name,)).fetchone()
+    mode = "_shared" if shared else ""
+    row = conn.execute(f"SELECT pg_try_advisory_xact_lock{mode}(hashtextextended(%s, 0))", (name,)).fetchone()
     if row is not None and row[0]:
         return
     limits = conn.execute(
@@ -141,7 +143,7 @@ def wait_for_xact_lock(conn: psycopg.Connection, name: str) -> None:
     wait_ms = int(ERASURE_LOCK_WAIT_S * 1000)
     set_limits = "SELECT set_config('lock_timeout', %s, true), set_config('statement_timeout', %s, true)"
     conn.execute(set_limits, (str(wait_ms), str(wait_ms + 1000)))
-    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (name,))
+    conn.execute(f"SELECT pg_advisory_xact_lock{mode}(hashtextextended(%s, 0))", (name,))
     conn.execute(set_limits, limits)
 
 

@@ -33,8 +33,9 @@ def test_a_forget_that_gives_up_on_the_erasure_lock_says_so_and_frees_its_key(
     """Another session holds the erasure lock past the wait: the client reads why the forget was
     refused, its memo is kept, and its idempotency key is free for the retry, which deletes the memo.
 
-    Red proof: red_proofs.toml#forget-lock-wait-keeps-the-reservation and
-    red_proofs.toml#forget-lock-wait-bare-tool-error.
+    Red proof: red_proofs.toml#forget-lock-wait-keeps-the-reservation,
+    red_proofs.toml#forget-lock-wait-bare-tool-error and
+    red_proofs.toml#forget-lock-wait-names-two-holders-only.
     """
     monkeypatch.delenv(FACT_WRITE_DSN_ENV, raising=False)
     monkeypatch.setattr("recall.fact_pg.ERASURE_LOCK_WAIT_S", 0.3)
@@ -57,6 +58,9 @@ def test_a_forget_that_gives_up_on_the_erasure_lock_says_so_and_frees_its_key(
         assert isinstance(raised, ToolError), f"the client reads no reason: {raised!r}"
         refusal = json.loads(str(raised))
         assert refusal["error"] == "erasure_lock_busy" and "nothing was deleted" in refusal["message"]
+        assert "generation gc" in refusal["message"] and "index run" in refusal["message"], (
+            f"the client does not read what else may hold the lock: {refusal['message']}"
+        )
         assert store.count() == 1
 
         lifecycle.forget_memory(store, ["a.md"])

@@ -2498,6 +2498,32 @@ tests = [
 recorded = "2026-12-11"
 
 [[proof]]
+id = "chunk-records-compare-every-pair"
+label = "each cited chunk id is compared with every recorded one"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.latest_chunk_records"
+find = """AND chunk = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, list(chunk_ids), FORGET_SOURCE_CHUNKS),
+"""
+replace = """AND payload->'chunk_ids' ?| %s::text[] AND chunk = ANY(%s) "
+                "ORDER BY created_at, (event_type = %s)",
+                (self._tenant, PRUNE_SOURCE_CHUNKS, FORGET_SOURCE_CHUNKS, *[list(chunk_ids)] * 2, FORGET_SOURCE_CHUNKS),
+"""
+tests = ["tests/test_fact_retraction_postgres.py::test_the_records_of_many_chunks_are_read_without_comparing_every_pair"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "chunk-records-read-by-a-generic-plan"
+label = "the read of the chunk records is prepared, so its plan stops hashing the ids"
+target = "recall/store_receipts.py"
+symbol = "ReceiptsAuditMixin.latest_chunk_records"
+find = "                prepare=False,\n"
+replace = ""
+tests = ["tests/test_fact_retraction_postgres.py::test_the_records_of_many_chunks_are_read_without_comparing_every_pair"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "chunk-table-check-ignores-postgresql-folding"
 label = "the managed name check compares the name as typed, not as PostgreSQL folds it"
 target = "recall/schema.py"
@@ -13459,6 +13485,21 @@ tests = ["tests/test_fact_lock_waits_cca.py::test_a_forget_that_gives_up_on_the_
 recorded = "2026-12-16"
 
 [[proof]]
+id = "forget-lock-wait-names-two-holders-only"
+label = "a forget that gives up on the erasure lock names neither an index run nor generation gc among its holders"
+target = "recall/memory_lifecycle.py"
+symbol = "_erasure_lock"
+find = """
+                "another operation of this tenant, such as a fact application, an index run, generation gc "
+                "or another erasure, did not end in time"
+"""
+replace = """
+                "a fact application or another erasure of this tenant did not end in time"
+"""
+tests = ["tests/test_fact_lock_waits_cca.py::test_a_forget_that_gives_up_on_the_erasure_lock_says_so_and_frees_its_key"]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "forget-loses-the-recorded-root-notice"
 label = "the forget report loses recorded rescue-root provenance"
 target = "recall/memory_lifecycle.py"
@@ -14259,6 +14300,51 @@ tests = ["tests/test_generation_cmd_output.py::test_generation_build_validation_
 recorded = "2026-12-13"
 
 [[proof]]
+id = "generation-chunk-lookup-calls-every-chunk-stored"
+label = "a generation store says that every chunk asked about is stored"
+target = "recall/generation_store.py"
+symbol = "GenerationStore.present_chunk_ids"
+find = "return {chunk_id for _source, chunk_id in self._held_chunks(\"id\", chunk_ids)}"
+replace = "return set(chunk_ids)"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_a_fact_both_memos_state_goes_with_the_second",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_only_an_older_generation_holds_is_evidence",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_that_shares_no_name_takes_its_fact[forget]",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_that_shares_no_name_takes_its_fact[withdraw]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-chunk-lookup-ignores-the-tenant"
+label = "the adopted table is searched for chunks of every tenant"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._held_chunks"
+find = "WHERE tenant_id = %s AND {by} = ANY(%s)"
+replace = "WHERE %s <> '' AND {by} = ANY(%s)"
+tests = ["tests/test_generation_store_row_scope.py::test_the_reads_of_every_generation_are_bound_to_the_tenant"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-chunk-lookup-reads-the-active-generation"
+label = "a chunk only an older generation holds is not found"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._held_chunks"
+find = "FROM recall_generations WHERE tenant_id = %s) "
+replace = "FROM recall_generations WHERE tenant_id = %s AND state = 'active') "
+tests = ["tests/test_generation_facts_by_chunk.py::test_a_memo_only_an_older_generation_holds_takes_its_fact"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-chunk-lookup-skips-the-adopted-table"
+label = "a chunk only the adopted v0.8 table holds is not found"
+target = "recall/generation_store.py"
+symbol = "GenerationStore._held_chunks"
+find = "            if exists and exists[0]:\n"
+replace = "            if not exists:\n"
+tests = ["tests/test_generation_facts_by_chunk.py::test_a_memo_of_the_adopted_table_is_told_from_its_namesake"]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "generation-cmd-build-drops-the-security-policy"
 label = "a generation build under a source policy is built without it"
 target = "recall/cli_commands/generation_cmd.py"
@@ -14281,6 +14367,16 @@ tests = [
     "tests/test_generation_cmd_output.py::test_gc_reports_holds_artifacts_and_retractions",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-cmd-gc-hides-a-refusal"
+label = "a gc that gave up behind an erasure reports that it collected nothing, without the reason"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
+symbol = "_cmd_gc"
+find = "        raise SystemExit(f\"not collected: {exc}\") from exc\n"
+replace = "        collected = ()\n"
+tests = ["tests/test_generation_cmd_output.py::test_a_gc_that_gave_up_behind_an_erasure_exits_with_its_reason"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "generation-cmd-list-drops-the-hold"
@@ -14394,6 +14490,29 @@ tests = [
 recorded = "2026-12-18"
 
 [[proof]]
+id = "generation-facts-decided-by-name"
+label = "a generation store decides every fact by the name it cites"
+target = "recall/fact_retraction.py"
+symbol = "chunk_targets"
+find = "return [target for target in (store, shadow_store) if target is not None]"
+replace = "return [target for target in (store, shadow_store) if target is not None and not hasattr(target, \"pin_generation\")]"
+tests = [
+    "tests/test_erasure_by_file_name.py::test_the_caller_withdraws_the_facts_of_their_memo_of_a_generation_erased_by_its_path",
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_of_the_adopted_table_is_told_from_its_namesake",
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[edited]",
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[unchanged]",
+    "tests/test_generation_facts_by_chunk.py::test_an_edited_memo_takes_the_fact_of_its_collected_text",
+    "tests/test_generation_facts_by_chunk.py::test_an_erased_memo_takes_its_fact_though_a_namesake_is_stored[forget]",
+    "tests/test_generation_facts_by_chunk.py::test_an_erased_memo_takes_its_fact_though_a_namesake_is_stored[withdraw]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-forget]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-withdraw]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[unchanged-forget]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[unchanged-withdraw]",
+    "tests/test_generation_facts_by_chunk.py::test_the_namesake_may_state_its_own_value_once_the_other_memo_is_erased",
+]
+recorded = "2026-12-30"
+
+[[proof]]
 id = "generation-forget-omits-source-tombstone"
 label = "a generation forget erases the source but leaves no tombstone to distinguish it from an unknown source"
 target = "recall/generation_retention.py"
@@ -14402,6 +14521,29 @@ find = "VALUES (%s, %s, %s, clock_timestamp()) "
 replace = "SELECT %s, %s, %s, clock_timestamp() WHERE false "
 tests = ["tests/test_generations.py::test_generation_forget_distinguishes_erased_from_never_known"]
 recorded = "2026-12-20"
+
+[[proof]]
+id = "generation-gc-ignores-a-running-erasure"
+label = "gc records and deletes while an erasure holds the tenant"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "wait_for_xact_lock(conn, self.tenant_id, shared=True)"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_waits_for_an_erasure_before_it_records_or_deletes"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-misses-a-hold-placed-while-it-waited"
+label = "gc reads the holds from a snapshot taken before it waited"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._collect_generations"
+find = """
+            conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            # Before the tenant state,"""
+replace = """
+            # Before the tenant state,"""
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_keeps_a_generation_held_while_it_waited"]
+recorded = "2026-12-31"
 
 [[proof]]
 id = "generation-gc-prunes-orphaned-query-sets"
@@ -14414,6 +14556,124 @@ tests = [
     "tests/test_calibration_v2.py::test_generation_gc_removes_only_unreferenced_calibration_query_sets",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "generation-gc-records-a-name-not-lost"
+label = "gc records a memo no policy verified as renamed though it kept its name"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "elif had[source] - kept.get(source, set()):"
+replace = "elif names[source] - kept.get(source, set()):"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_a_memo_unchanged_since_before_the_policy_is_erased_by_its_path",
+    "tests/test_generation_facts_by_chunk.py::test_gc_records_no_rename_of_a_memo_that_kept_its_name",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-an-unverified-name"
+label = "gc records a file name no policy verified as if one had"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "names_to_record([row[:3] for row in rows])"
+replace = "erasure_subjects([row[:2] for row in rows])"
+tests = ["tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-none]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-no-chunks"
+label = "gc keeps no record of the chunks it removes"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "records.append((PRUNE_SOURCE_CHUNKS, source, payload))"
+replace = "payload.clear()"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[edited]",
+    "tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[unchanged]",
+    "tests/test_generation_facts_by_chunk.py::test_an_edited_memo_takes_the_fact_of_its_collected_text",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-forget]",
+    "tests/test_generation_facts_by_chunk.py::test_erasing_a_memo_again_leaves_the_fact_of_a_namesake_since_renamed[edited-withdraw]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-no-lost-name"
+label = "gc keeps no record of a name a memo with the same text loses"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "elif had[source] - kept.get(source, set()):"
+replace = "elif set():"
+tests = ["tests/test_generation_facts_by_chunk.py::test_a_name_two_removed_memos_had_erases_neither_fact[unchanged]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-records-one-memo-at-a-time"
+label = "gc waits for a round trip for each memo it removes"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = """
+            cursor.executemany(
+                "INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, source_uri, payload) "
+"""
+replace = """
+            (lambda query, rows: [cursor.execute(query, row) for row in rows])(
+                "INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, source_uri, payload) "
+"""
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_records_all_the_memos_it_removes_in_one_batch"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-renames-without-the-unverified-marker"
+label = "gc records the lost name of a memo no policy verified as if one had"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "sorted(names[source] - kept.get(source, set()))"
+replace = "sorted(had[source] - kept.get(source, set()))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_records_a_renamed_memo_no_policy_verified_under_its_own_path_too"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-shuts-out-a-fact-application"
+label = "gc takes the erasure lock exclusively, so it gives up behind a fact application"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_runs_beside_a_fact_application"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-verifies-names-by-collected-rows"
+label = "a surviving row a policy verified does not vouch for the names"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "names_to_record([row[:3] for row in rows])"
+replace = "names_to_record([row[:3] for row in rows if row[3]])"
+tests = ["tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-none-then-the-policy]"]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-verifies-no-name"
+label = "gc records every file name as one no policy verified"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin._record_collected_chunks"
+find = "names_to_record([row[:3] for row in rows])"
+replace = "names_to_record([(*row[:2], None) for row in rows])"
+tests = [
+    "tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-none-then-the-policy]",
+    "tests/test_generation_facts_by_chunk.py::test_the_names_gc_recorded_decide_a_path_no_rule_matches[under-the-policy]",
+]
+recorded = "2026-12-30"
+
+[[proof]]
+id = "generation-gc-waits-without-a-limit"
+label = "gc waits for a running erasure for as long as it lasts"
+target = "recall/application/generation_facts.py"
+symbol = "GenerationFactReconciliation._wait_for_erasures"
+find = "wait_for_xact_lock(conn, fact_erasure_lock(self.tenant_id), shared=True)"
+replace = "conn.execute(\"SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))\", (fact_erasure_lock(self.tenant_id),))"
+tests = ["tests/test_generation_facts_by_chunk.py::test_gc_waits_for_an_erasure_before_it_records_or_deletes"]
+recorded = "2026-12-30"
 
 [[proof]]
 id = "generation-ingest-is-not-charged"
@@ -17419,8 +17679,8 @@ id = "legacy-forget-default-isolation"
 label = "forget keeps the session's default isolation, so under REPEATABLE READ it scrubs from the snapshot it took before waiting and misses the sparse row committed meanwhile"
 target = "recall/generation_retention.py"
 symbol = "GenerationRetentionMixin.forget"
-find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n"
-replace = ""
+find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED\")\n            self._source_lock("
+replace = "            self._source_lock("
 tests = ["tests/test_store.py::test_a_legacy_forget_waits_for_an_uncommitted_sparse_upsert_and_scrubs_its_row"]
 recorded = "2026-12-17"
 

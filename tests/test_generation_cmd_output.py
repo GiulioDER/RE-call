@@ -160,6 +160,23 @@ def test_a_refused_release_and_a_failed_stated_facts_exit_with_their_reason(caps
     assert capsys.readouterr().out == "stated facts: 0 recorded for gen_x\n"
 
 
+def test_a_gc_that_gave_up_behind_an_erasure_exits_with_its_reason(monkeypatch, capsys) -> None:
+    """Red proof: red_proofs.toml#generation-cmd-gc-hides-a-refusal"""
+    import recall.generation_rescue_store as rescue
+    from recall.generation_types import InvalidGenerationTransition
+
+    def refuse(_manager: _Manager, **_limits: int) -> tuple[str, ...]:
+        raise InvalidGenerationTransition("an erasure did not end in time")
+
+    monkeypatch.setattr(_Manager, "gc", refuse)
+    monkeypatch.setattr(rescue, "remove_artifacts", lambda _ids: 0)
+
+    refused = _exit_message(_args("gc", retention_days=7, retain_previous=2))
+
+    assert refused == "not collected: an erasure did not end in time"
+    assert capsys.readouterr().out == ""
+
+
 def test_gc_reports_holds_artifacts_and_retractions(monkeypatch, capsys) -> None:
     """Red proof: red_proofs.toml#generation-cmd-gc-hides-a-failed-retraction"""
     import recall.generation_rescue_store as rescue
