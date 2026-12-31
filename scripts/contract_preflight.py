@@ -106,6 +106,7 @@ def run_tests(root: Path, tests: list[str]) -> int:
 #: Phrases that fill a place in a brief and state nothing. `_states` compares the whole text with them.
 EMPTY_PHRASES = frozenset({"n/a", "not run", "tbd", "todo"})
 MAX_LISTED_PATHS = 10
+MAX_SHOWN_HEAD_CHARS = 80
 
 
 def _states(value: object) -> bool:
@@ -173,7 +174,9 @@ def brief_problem(root: Path, path: Path, head: str, paths: set[str]) -> str | N
     if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"], cwd=root):
         return "verify a committed candidate in a clean checkout"
     if brief.get("head") != head:
-        given = json.dumps(brief.get("head"))[:80]
+        given = json.dumps(brief.get("head"))
+        if len(given) > MAX_SHOWN_HEAD_CHARS:
+            given = given[:MAX_SHOWN_HEAD_CHARS] + "..."
         return f'head does not match the candidate commit; expected "{head}", the brief has {given}'
     return _paths_problem(brief.get("paths"), paths)
 

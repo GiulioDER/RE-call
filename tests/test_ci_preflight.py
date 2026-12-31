@@ -146,6 +146,7 @@ def test_gate_summary_links_the_first_failed_step():
         pytest.param("path-control", r'not in the diff: "a\u001b[2J\nb.py".', id="path-control"),
         pytest.param("head", "head does not match the candidate commit", id="head"),
         pytest.param("head-values", 'expected "{head}", the brief has "{base}".', id="head-values"),
+        pytest.param("head-long", 'the brief has "' + "a" * 79 + "...", id="head-long"),
         pytest.param("evidence", "each check needs observed evidence", id="evidence"),
         pytest.param("dirty", "verify a committed candidate in a clean checkout", id="dirty"),
         pytest.param(
@@ -165,6 +166,7 @@ def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, cha
     red_proofs.toml#contract-preflight-limits-listed-brief-paths
     red_proofs.toml#contract-preflight-escapes-brief-paths
     red_proofs.toml#contract-preflight-shows-expected-brief-head
+    red_proofs.toml#contract-preflight-marks-a-cut-brief-head
     """
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -208,6 +210,8 @@ def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, cha
         brief["paths"].append("a\x1b[2J\nb.py")
     elif change in ("head", "head-values"):
         brief["head"] = base
+    elif change == "head-long":
+        brief["head"] = "a" * 100
     elif change == "evidence":
         brief["checks"][0]["evidence"] = ""
     elif change == "dirty":

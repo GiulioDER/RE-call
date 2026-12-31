@@ -4348,6 +4348,18 @@ tests = [
 recorded = "2026-12-31"
 
 [[proof]]
+id = "contract-preflight-marks-a-cut-brief-head"
+label = "a refusal shows a cut head as if it were whole"
+target = "scripts/contract_preflight.py"
+symbol = "brief_problem"
+find = 'given[:MAX_SHOWN_HEAD_CHARS] + "..."'
+replace = "given[:MAX_SHOWN_HEAD_CHARS]"
+tests = [
+    "tests/test_ci_preflight.py::test_first_pr_checks_the_implementer_brief_against_git[head-long]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "contract-preflight-matches-empty-phrases-whole"
 label = "evidence that mentions an empty phrase is refused"
 target = "scripts/contract_preflight.py"

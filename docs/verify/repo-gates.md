@@ -49,7 +49,7 @@ out the other rows; a change that matches no row answers none.
 | Adds or changes a refusal, an unknown state, or an output that a refusal should empty | Does a refused or unknown result stay refused on every route and in every consumer? Check it beside a case that must pass. |
 | Writes durable state, takes a lock, stages data or reserves a retry key | After a refusal or an interruption, who releases the lock, the staged data and the retry key, and does a retry work? Check the reply and the stored state. |
 | Changes a value that is stored or passed on: its schema, encoding, parser or identifier | Does the value keep its identity and shape from producer through storage to a real consumer? Include a malformed value and an old stored record. |
-| Repeats a rule that exists elsewhere, or adds work under a lock or for each row, request or backend | Which one place owns the rule, and what does the new work cost on the production route? |
+| Adds, changes or moves a rule that also exists elsewhere, or adds work under a lock or for each row, request or backend | Which one place owns the rule, and what does the new work cost on the production route? |
 
 #### Check the brief
 
