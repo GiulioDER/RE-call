@@ -129,8 +129,9 @@ also when common Markdown or HTML marks open and close around the name on its li
 opens the paragraph, quoted or token shaped: 8 characters or more with a digit or `=`, or 24 or
 more; not every spelling is recognized),
 under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `Pwd`),
-after another separator (`password := ...`, `'password' => '...'`, a YAML block) or as the value of a
-command flag (`--password ...`, `"--token", "..."`; an arrow or `==` needs a quoted or token shaped value), the
+after another separator (`password := ...`, `'password' => '...'`; an arrow or `==` needs a quoted or token
+shaped value), as a whole YAML block (`password: |` and the lines indented under it) or as the value of a
+command flag (`--password "..."`, `"--token", "..."`), the
 credential of an `Authorization` header of any scheme, and the userinfo of a URI.
 
 `secret` also hides a token with no label beside it when its vendor's shape identifies it: AWS key ids,
@@ -159,6 +160,12 @@ The rule reads the usual form of the tokens and keys named above. A token with o
 or that looks like an example, a signed token in a less common form, and a private key in a format other
 than PEM can stay readable. The check before an upload reads fewer spellings than this rule, so a file
 can pass it with a token that this rule would hide.
+
+After a command flag, an unquoted value is hidden only when it holds a digit or one of `=!@#$%^&+`, a `?` or
+`:` inside it, or is 24 characters or longer: a shorter word made only of letters is as often the next word
+of a sentence, so `--password sunshine` stays readable. Quote such a value, or write `--password=sunshine`.
+A word with a digit after a flag is hidden in a sentence too (`the --token v2 format`). A variable, a
+placeholder in `<...>` or `{{ ... }}` and the value of a flag such as `--no-password` or `--max-token` stay.
 
 The rule does not recognize every credential name. It reads the name, not the meaning of the value: a
 setting whose name ends in a word such as `token` or `secret` can be hidden, name and value, although it

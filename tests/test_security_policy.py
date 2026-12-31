@@ -553,7 +553,7 @@ def test_secret_rule_leaves_an_empty_credential_field_alone(text: str) -> None:
              "**token:** ", "`token=`", "__token__=", "_",
              "accessToken=", "x&_authToken=", "Pwd= ", "a__",
              'passwords: "token=" ', '"token=""', '"a, token":', '"a token":', "pwd:** ", "pwd:$", "accessToken2=", 'accesskey="s" ', "proxy_pass: http://a ",
-             "token:=", "token => ", "--token ", "--token-", "token: |\n"],
+             "token:=", "token => ", "--token ", "--token-", "token: |\n", "token: |\n  x\n", "-a", ":= ", '"--token", '],
 )
 def test_secret_rule_scans_repeated_assignments_in_linear_time(unit: str) -> None:
     """A chain of labels or empty fields costs one scan, not one per label.
@@ -1396,13 +1396,25 @@ def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
         pytest.param("password: |\n  hunterpass\nuser: bob", "[REDACTED:secret]\nuser: bob", id="yaml-block"),
         pytest.param("password: >-\n  hunterpass\nuser: bob", "[REDACTED:secret]\nuser: bob", id="yaml-folded-block"),
         pytest.param("**password** := hunterpass next", "**[REDACTED:secret] next", id="marked-label"),
+        pytest.param('-password := "hunter pass" next', '-[REDACTED:secret] next', id='dash-before-name-walrus'),
+        pytest.param('-DB_PASSWORD ?= hunterpass next', '-[REDACTED:secret] next', id='dash-before-name-conditional'),
+        pytest.param('--token => "hunterpass" next', '--[REDACTED:secret] next', id='dash-before-name-rocket'),
+        pytest.param('**--accessToken**: hunterpass next', '**--[REDACTED:secret] next', id='marked-flag-label'),
+        pytest.param('_password := hunterpass next', '_[REDACTED:secret] next', id='leading-underscore'),
+        pytest.param('"password" := "hunterpass" next', '"[REDACTED:secret] next', id='quoted-name'),
+        pytest.param('"password"\t:= "hunterpass" next', '"[REDACTED:secret] next', id='tab-before-the-sign'),
+        pytest.param('password :=\n  "hunterpass"\nuser', '[REDACTED:secret]\nuser', id='value-on-the-next-line'),
+        pytest.param('password\uff1a\u043f\u0430\u0440hunter9 next', '[REDACTED:secret] next', id='full-width-cyrillic'),
+        pytest.param('password += 12345678hunter next', '[REDACTED:secret] next', id='append-digits-first'),
+        pytest.param('if token == other: go', 'if [REDACTED:secret] other: go', id='comparison-with-a-name'),
+        pytest.param('token => user next', '[REDACTED:secret] user next', id='arrow-function-or-value'),
     ],
 )
 def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str) -> None:
     """The value is hidden whatever sign stands between it and its name.
 
-    Proofs: red_proofs.toml#policy-secret-rule-reads-other-separators,
-    #policy-yaml-block-value-is-read.
+    Proofs: red_proofs.toml#policy-secret-rule-reads-other-separators, #policy-yaml-block-value-is-read,
+    #policy-flag-and-separator-do-not-undo-each-other.
     """
     assert _redact("secret", text) == redacted
 
@@ -1410,24 +1422,41 @@ def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str)
 @pytest.mark.parametrize(
     ("text", "redacted"),
     [
-        pytest.param("mysql --password hunterpass -u bob", "mysql --[REDACTED:secret] -u bob", id="long"),
-        pytest.param("tool -password hunterpass -u bob", "tool -[REDACTED:secret] -u bob", id="one-dash"),
+        pytest.param("mysql --password hunter22 -u bob", "mysql --[REDACTED:secret] -u bob", id="long"),
+        pytest.param("tool -password hunter!pass -u bob", "tool -[REDACTED:secret] -u bob", id="one-dash"),
         pytest.param('tool --api-key "hunter pass" run', "tool --[REDACTED:secret] run", id="quoted"),
-        pytest.param("tool --db-password hunterpass run", "tool --db-[REDACTED:secret] run", id="prefixed"),
-        pytest.param("tool --token hunterpass; next", "tool --[REDACTED:secret]; next", id="then-delimiter"),
+        pytest.param("tool --db-password hunter22 run", "tool --db-[REDACTED:secret] run", id="prefixed"),
+        pytest.param("tool --token hunter22; next", "tool --[REDACTED:secret]; next", id="then-delimiter"),
         pytest.param('["tool", "--password", "hunterpass", "run"]', '["tool", "--[REDACTED:secret], "run"]', id="argument-list"),
-        pytest.param("tool --password \\\n  hunterpass run", "tool --[REDACTED:secret] run", id="next-line"),
+        pytest.param("tool --password \\\n  hunter22 run", "tool --[REDACTED:secret] run", id="next-line"),
         pytest.param("tool --password to-morrow9 run", "tool --[REDACTED:secret] run", id="starts-with-a-common-word"),
         pytest.param("tool --password '$ecret one' run", "tool --[REDACTED:secret] run", id="literal-dollar"),
         pytest.param("tool --password '-dashed' run", "tool --[REDACTED:secret] run", id="quoted-dash"),
         pytest.param("tool --token abc=defg run", "tool --[REDACTED:secret] run", id="holds-an-equals-sign"),
+        pytest.param('tool --token abcd-efgh-ijkl-mnop-qrst run', 'tool --[REDACTED:secret] run', id='long-word'),
+        pytest.param("tool --password 'hunterpass' run", 'tool --[REDACTED:secret] run', id='quoted-plain-word'),
+        pytest.param('tool --password \\\nhunter22 run', 'tool --[REDACTED:secret] run', id='next-line-in-column-zero'),
+        pytest.param('tool --password \\\r\n  hunter22 run', 'tool --[REDACTED:secret] run', id='next-line-crlf'),
+        pytest.param('tool --password\thunter22 run', 'tool --[REDACTED:secret] run', id='tab-before-the-value'),
+        pytest.param('sh -c "tool --password \\"hunter22\\" run"', 'sh -c "tool --[REDACTED:secret] run"', id='escaped-quotes'),
+        pytest.param("['--token', 'hunter', 'run']", "['--[REDACTED:secret], 'run']", id='list-single-quotes'),
+        pytest.param('["--token",\n "hunter", "run"]', '["--[REDACTED:secret], "run"]', id='list-over-lines'),
+        pytest.param('["--token" , "hunter", "run"]', '["--[REDACTED:secret], "run"]', id='list-blank-before-comma'),
+        pytest.param('tool --my-s3-token hunter2 run', 'tool --my-s3-[REDACTED:secret] run', id='three-word-prefix'),
+        pytest.param('tool --database-token hunter2 run', 'tool --database-[REDACTED:secret] run', id='long-prefix'),
+        pytest.param('tool --password "<hunter" run', 'tool --[REDACTED:secret] run', id='quoted-angle-bracket'),
+        pytest.param('tool --password ", hunter" run', 'tool --[REDACTED:secret] run', id='quoted-value-starts-with-a-comma'),
+        pytest.param("tool --password '$5hunter' run", 'tool --[REDACTED:secret] run', id='single-quoted-list-positional'),
     ],
 )
 def test_secret_rule_reads_the_value_of_a_command_flag(text: str, redacted: str) -> None:
     """A flag and its value are two words of a command, with no sign between them.
 
     Proofs: red_proofs.toml#policy-secret-rule-reads-flags, #policy-flag-value-in-an-argument-list,
-    #policy-flag-value-may-be-single-quoted.
+    #policy-flag-value-may-be-single-quoted, #policy-flag-value-may-be-long,
+    #policy-flag-value-may-follow-a-line-break, #policy-flag-value-in-escaped-quotes,
+    #policy-flag-prefix-has-many-words, #policy-argument-list-reads-both-quotes,
+    #policy-argument-list-may-break-the-line, #policy-quoted-flag-value-may-start-with-a-delimiter.
     """
     assert _redact("secret", text) == redacted
 
@@ -1446,15 +1475,95 @@ def test_secret_rule_reads_the_value_of_a_command_flag(text: str, redacted: str)
         pytest.param("the password hunterpass was typed", id="no-flag"),
         pytest.param("token -> user, then token \u2192 session", id="arrow-in-prose"),
         pytest.param("password != other.password", id="not-equal"),
+        pytest.param('The --token was removed and --password not required, use --secret here', id='plain-word-after-a-flag'),
+        pytest.param('--password string   Password for the registry\n--token      Authentication token to use', id='option-table'),
+        pytest.param('usage: tool --token TOKEN --password PASSWORD', id='usage-metavar'),
+        pytest.param('how do I use the --token option? pass --token this:', id='flag-ends-a-question'),
+        pytest.param('tool --token | jq x2; tool --token > out2; tool --token && run2', id='flag-before-a-pipe'),
+        pytest.param('pg_dump --no-password mydb1; adduser --disabled-password appuser1', id='flag-that-turns-off'),
+        pytest.param('tool --max-token 4096 run', id='flag-of-a-count'),
+        pytest.param('tool --password "$1" --token $1 --secret $@ x', id='positional-variable'),
+        pytest.param('tool --secret %SECRET% x', id='windows-variable'),
+        pytest.param('tool --password `cat f` run', id='command-substitution'),
+        pytest.param('deploy --token "{{ .Values.token2 }}"', id='template'),
+        pytest.param('tool --token "<your token2>" run', id='quoted-placeholder'),
+        pytest.param('docker build --secret type=file,id=npm,src=.npmrc .', id='docker-secret-type'),
+        pytest.param('["--token", "<token>", "--password", "$(PW)", "--secret", "${S}"]', id='list-placeholder'),
+        pytest.param('["--token", "--user"]', id='list-next-flag'),
+        pytest.param('["--token", "", "x"]', id='list-empty-value'),
+        pytest.param('{"flag": "--token", "user": "bob"}', id='list-next-key'),
+        pytest.param('@click.option("--api-key", "api_key", help="x")', id='option-declaration'),
+        pytest.param('{"cmd": "run --token ", "k0": "v0", "k1": "v1", "k2": "v2", "k3": "v3", "k4": "v4", "k5": "v5"}', id='string-that-ends-in-a-flag'),
+        pytest.param('x = "--token " + name; y = ["--token ", "b"]', id='string-concatenation'),
+        pytest.param('--token \u2192 user session', id='arrow-after-a-flag'),
+        pytest.param('the x-api-key header2 is sent', id='header-name'),
+        pytest.param('a pre--token step2', id='dashes-inside-a-word'),
+        pytest.param('TOKEN ?=\nREGISTRY ?= ghcr.io/acme', id='empty-conditional'),
+        pytest.param('token += 1', id='increment'),
+        pytest.param('token\uff1a\u7528\u4e8e\u8bbf\u95ee\u63a5\u53e3\u7684\u51ed\u8bc1\u3002\u8bf7\u751f\u6210\uff0c\u7136\u540e', id='chinese-sentence'),
+        pytest.param('token <- user', id='left-arrow-in-prose'),
     ],
 )
 def test_secret_rule_takes_no_prose_for_a_flag_or_separator(text: str) -> None:
     """A redaction cannot be undone, so text that names a flag and holds no value stays.
 
     Proofs: red_proofs.toml#policy-flag-needs-a-value, #policy-flag-value-is-no-variable,
-    #policy-arrow-needs-a-token-shaped-value.
+    #policy-flag-value-is-no-placeholder, #policy-arrow-needs-a-token-shaped-value, #policy-flag-starts-at-a-word,
+    #policy-flag-that-turns-off-has-no-value, #policy-flag-of-a-count-has-no-value,
+    #policy-docker-secret-names-a-mount, #policy-closing-quote-opens-no-value,
+    #policy-argument-list-keeps-placeholders, #policy-argument-list-keeps-the-next-key,
+    #policy-empty-assignment-keeps-the-next-line, #policy-increment-is-no-value,
+    #policy-full-width-colon-keeps-a-sentence.
     """
     assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        pytest.param('password: |\n  correct horse battery\nuser: bob', '[REDACTED:secret]\nuser: bob', id='passphrase'),
+        pytest.param('password: |\n  first\n  second one\nuser: bob', '[REDACTED:secret]\nuser: bob', id='two-lines'),
+        pytest.param('secret_key: |\n  first\n\n  second\nuser: bob', '[REDACTED:secret]\nuser: bob', id='blank-line-inside'),
+        pytest.param('password: |\n\n  hunter pass\nuser: bob', '[REDACTED:secret]\nuser: bob', id='blank-line-first'),
+        pytest.param('password: | # note\n  hunter pass\nuser: bob', '[REDACTED:secret]\nuser: bob', id='comment-after-the-mark'),
+        pytest.param('password: |2-\n    hunter pass\nuser: bob', '[REDACTED:secret]\nuser: bob', id='indent-digit'),
+        pytest.param('password: |+\n  hunter pass\nuser: bob', '[REDACTED:secret]\nuser: bob', id='keep-sign'),
+        pytest.param('password: |\r\n  hunter pass\r\nuser: bob', '[REDACTED:secret]\r\nuser: bob', id='crlf'),
+        pytest.param('  "db_password": |\n    hunter pass\n  user: bob', '  "[REDACTED:secret]\n  user: bob', id='quoted-label'),
+        pytest.param('- password: |\n    hunter pass\n  user: bob', '- [REDACTED:secret]\n  user: bob', id='list-item'),
+        pytest.param('+password: |\n+  hunter pass\n+user: bob', '+[REDACTED:secret]\n+user: bob', id='added-in-a-diff'),
+        pytest.param('-password: |\n-  hunter pass\n-user: bob', '-[REDACTED:secret]\n-user: bob', id='removed-in-a-diff'),
+        pytest.param('password: |\n  |hunter pass\nuser: bob', '[REDACTED:secret]\nuser: bob', id='line-starts-with-a-bar'),
+        pytest.param('password: |\n  hunter pass', '[REDACTED:secret]', id='text-ends-in-the-block'),
+    ],
+)
+def test_secret_rule_hides_a_whole_yaml_block(text: str, redacted: str) -> None:
+    """Every line indented deeper than the label belongs to the value, a blank line between two included.
+
+    Proofs: red_proofs.toml#policy-yaml-block-value-is-read, #policy-yaml-block-runs-past-a-blank-line,
+    #policy-yaml-block-mark-may-have-a-comment, #policy-yaml-block-in-a-diff.
+    """
+    assert _redact("secret", text) == redacted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("password: |\nuser: bob", id="empty-block"),
+        pytest.param("password: |\n\nuser: bob", id="empty-block-and-blank-line"),
+        pytest.param("| Name | Password: |\n|------|------|\n| bob | x |", id="table-cell"),
+        pytest.param("password: | next words", id="no-line-end"),
+        pytest.param("description: |\n  a long text\nuser: bob", id="other-name"),
+    ],
+)
+def test_secret_rule_keeps_the_words_beside_a_yaml_block(text: str) -> None:
+    """An empty block and the cell of a table hold no value, so the words after them stay.
+
+    Proofs: red_proofs.toml#policy-yaml-block-ends-at-its-indent.
+    """
+    redacted = _redact("secret", text)
+    assert redacted.split()[-1] == text.split()[-1]
+    assert "bob" not in text or "bob" in redacted
 
 
 @pytest.mark.parametrize(

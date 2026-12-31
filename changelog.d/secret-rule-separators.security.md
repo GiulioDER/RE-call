@@ -1,7 +1,8 @@
 * **The `secret` redaction rule reads more separators and command flags.** It now hides the value in
-  `password := x`, `'password' => 'x'`, `password == "x"`, `password -> x`, a YAML block
-  (`password: |`), a full-width `：` or `＝`, and after a flag (`--password x`, `"--token", "x"`),
-  which it left readable. A placeholder (`--token <token>`), a shell variable (`--password $DB_PASS`)
-  and prose about a flag stay. The redaction rules version is now 7, so the next index run redacts
-  again the files a policy governs. A value sent to a hosted provider before this release should be
-  rotated.
+  `password := x`, `'password' => 'x'`, `password == "x"`, `password -> "x"`, a full-width `：` or `＝`,
+  every line of a YAML block (`password: |`), and after a flag (`--password "x"`, `--password hunter2`,
+  `"--token", "x"`), which it left readable. After an arrow or `==` the value must be quoted or token
+  shaped. After a flag an unquoted value must hold a digit or a symbol, or be 24 characters or longer,
+  so a sentence about a flag stays, and so does a password made only of letters. The decision ledger's
+  review mode uses the same rule. The next index run redacts again the files a policy governs. A value
+  sent to a hosted provider before this release should be rotated.
