@@ -647,7 +647,8 @@ symbol = "compare"
 find = "    base_commit = _resolve_commit(repo, \"base\", base)\n    head_commit = _resolve_commit(repo, \"head\", head)\n    start = base_commit if direct else _merge_base(repo, base, head, base_commit, head_commit)"
 replace = "    base_commit = _git(repo, \"rev-parse\", \"--verify\", \"--end-of-options\", f\"{base}^{{commit}}\").decode().strip()\n    head_commit = _git(repo, \"rev-parse\", \"--verify\", \"--end-of-options\", f\"{head}^{{commit}}\").decode().strip()\n    start = base_commit if direct else _git(repo, \"merge-base\", base_commit, head_commit).decode().strip()"
 tests = [
-    "tests/test_architecture_map.py::test_compare_names_unresolvable_revision",
+    "tests/test_architecture_map.py::test_compare_names_unresolvable_revision[base]",
+    "tests/test_architecture_map.py::test_compare_names_unresolvable_revision[head]",
     "tests/test_architecture_map.py::test_compare_explains_unrelated_revisions",
     "tests/test_architecture_map.py::test_compare_explains_shallow_history",
 ]
@@ -700,7 +701,11 @@ target = "tools/architecture_compare.py"
 symbol = "_snapshot_files"
 find = "        names = source.parts\n        folded = tuple(normalize(\"NFD\", normalize(\"NFD\", name).casefold()) for name in names)\n        for end in range(1, len(names) + 1):\n            prefix = names[:end]\n            previous, previous_path = prefixes.setdefault(folded[:end], (prefix, path))\n            if previous != prefix:\n                raise ComparisonError(\n                    f\"Conflicting snapshot paths in {commit}: {previous_path!a} and {path!a}\",\n                )\n"
 replace = ""
-tests = ["tests/test_architecture_map.py::test_compare_rejects_snapshot_path_aliases"]
+tests = [
+    "tests/test_architecture_map.py::test_compare_rejects_snapshot_path_aliases[file-case]",
+    "tests/test_architecture_map.py::test_compare_rejects_snapshot_path_aliases[directory-case]",
+    "tests/test_architecture_map.py::test_compare_rejects_snapshot_path_aliases[unicode]",
+]
 recorded = "2026-12-31"
 
 [[proof]]
