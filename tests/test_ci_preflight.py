@@ -15,6 +15,7 @@ preflight = _module("contract_preflight")
 gate = _module("contract_merge_gate")
 
 
+@pytest.mark.usefixtures("_isolated_git")
 def test_preflight_routes_removed_and_untracked_paths(tmp_path, capsys):
     """red_proofs.toml#contract-preflight-keeps-deleted-and-untracked-paths"""
     def git(*args):
@@ -142,6 +143,7 @@ def test_gate_summary_links_the_first_failed_step():
         ),
     ],
 )
+@pytest.mark.usefixtures("_isolated_git")
 def test_first_pr_checks_the_implementer_brief_against_git(tmp_path, capsys, change, diagnostic):
     """red_proofs.toml#contract-preflight-verifies-implementer-brief
     red_proofs.toml#contract-preflight-normalizes-implementer-brief-scope

@@ -267,23 +267,8 @@ def _git(root: Path, *args: str) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _isolated_git(
-    tmp_path_factory: pytest.TempPathFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Every git call here, the fixtures' and the hook's, sees only the test's repositories: no
-    GIT_DIR or index inherited from a git hook that launched pytest, and no user or system
-    config."""
-    for name in (
-        "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
-        "GIT_CONFIG_COUNT",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    empty = tmp_path_factory.mktemp("gitconfig") / "config"
-    empty.write_text("", encoding="utf-8")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+def _isolate_hook_git(_isolated_git: None) -> None:
+    """Apply Git isolation before constructing any repository in this module."""
 
 
 @pytest.fixture
