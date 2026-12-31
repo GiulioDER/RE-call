@@ -442,18 +442,16 @@ _ASSIGNMENT_SIGN = r"[:?]="
 #: A sign other than `:` or `=` between a credential name and its value. An arrow is also prose and
 #: code about a name, so its value must be quoted or token shaped, and a word in code marks is another
 #: name. After `=>` only a quoted value counts, since `token => token.trim()` is a function, and
-#: `token->name` is a member.
+#: `token->name` is a member. A quote or code mark with a blank or closing punctuation after it closes a
+#: string that holds the name (`"token ->"`), so it opens no value.
 _OTHER_SEPARATOR = re.compile(
     r"(?i)" + _NAME_AT_WORD + r"[\"']?[ \t]*(?P<sign>"
     + _ASSIGNMENT_SIGN + _VALUE_FOLLOWS
     + r"|=>(?=[ \t]*[\"'])|(?:->(?=[ \t\"'])|<-|\u2192)(?=[ \t]*(?:[\"']|" + _CERTAIN_WORD + r")))"
+    r"(?![ \t]*[\"'`](?:[\s,;:.)\]}]|\Z))"
 )
 #: Every sign `_OTHER_SEPARATOR` reads, with the blanks before it.
 _OTHER_SIGN = re.compile(r"(?<![ \t])[ \t]*(?:" + _ASSIGNMENT_SIGN + r"|=>|->|<-|\u2192)")
-#: The quote after a sign, and what shows that it may close a string: no word goes on after it.
-_QUOTE_AFTER_SIGN = re.compile(r"[ \t]*([\"'`])(?!\w)")
-#: A quote that opens a string: it stands where a word may start, and the string starts right after it.
-_OPEN_QUOTE = re.compile(r"(?:\A|(?<=[\s(\[{=,:+>|`]))[\"'`](?=\S)")
 
 
 def _follows_a_credential_word(text: str, at: int) -> bool:
@@ -462,25 +460,12 @@ def _follows_a_credential_word(text: str, at: int) -> bool:
     return any(word in before for word in _CREDENTIAL_WORDS)
 
 
-def _holds_the_name_only(text: str, name: int, sign_end: int) -> bool:
-    """Whether the quote after a sign closes a string that opened before the name, as in `"token ->"`."""
-    closing = _QUOTE_AFTER_SIGN.match(text, sign_end)
-    if closing is None:
-        return False
-    line = max(0, name - _OPENING_MARK_REACH, text.rfind("\n", max(0, name - _OPENING_MARK_REACH), name) + 1)
-    opening = text.rfind(closing[1], line, name)
-    return opening >= 0 and _OPEN_QUOTE.match(text, opening) is not None
-
-
 def _with_plain_separators(text: str) -> str:
     """`text` with the sign between a credential name and its value written `=`, offsets unchanged."""
 
     def plain(match: re.Match[str]) -> str:
         sign = match["sign"]
-        name = match.group()[: -len(sign)]
-        if not name.rstrip(" \t").endswith(('"', "'")) and _holds_the_name_only(text, match.start(), match.end()):
-            return match.group()
-        return name + "=".rjust(len(sign))
+        return match.group()[: -len(sign)] + "=".rjust(len(sign))
 
     if any(_follows_a_credential_word(text, sign.start()) for sign in _OTHER_SIGN.finditer(text)):
         return _OTHER_SEPARATOR.sub(plain, text)

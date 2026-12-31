@@ -22135,42 +22135,22 @@ tests = ["tests/test_security_policy.py::test_a_classification_that_is_a_list_is
 recorded = "2026-12-29"
 
 [[proof]]
-id = "policy-closing-quote-ends-no-word"
-label = "a quote with a word right after it closes a string"
-target = "recall/security_policy.py"
-symbol = "_QUOTE_AFTER_SIGN"
-find = "[ \\t]*([\\\"'`])(?!\\w)"
-replace = "[ \\t]*([\\\"'`])"
-tests = [
-    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[open-quote-and-a-word]",
-]
-recorded = "2026-12-31"
-
-[[proof]]
 id = "policy-closing-quote-is-no-value"
 label = "the quote that closes a string opens a value"
 target = "recall/security_policy.py"
-symbol = "_holds_the_name_only"
-find = "    return opening >= 0 and _OPEN_QUOTE.match(text, opening) is not None\n"
-replace = "    return False\n"
+symbol = "_OTHER_SEPARATOR"
+find = "(?![ \\t]*[\\\"'`](?:[\\s,;:.)\\]}]|\\Z))"
+replace = ""
 tests = [
     "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-at-the-end-of-a-string]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-before-a-joined-name]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-before-each-closing-mark]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-before-punctuation]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-between-blanks]",
+    "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-in-a-prefixed-string]",
     "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-in-quotes]",
     "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[sign-in-single-quotes]",
     "tests/test_security_policy.py::test_secret_rule_takes_no_prose_for_a_separator[signs-in-code-marks]",
-]
-recorded = "2026-12-31"
-
-[[proof]]
-id = "policy-closing-quote-needs-an-open-one"
-label = "any quote earlier on the line opens a string"
-target = "recall/security_policy.py"
-symbol = "_holds_the_name_only"
-find = "    return opening >= 0 and _OPEN_QUOTE.match(text, opening) is not None\n"
-replace = "    return opening >= 0\n"
-tests = [
-    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[apostrophe-before]",
-    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-string-before]",
 ]
 recorded = "2026-12-31"
 
@@ -23522,6 +23502,22 @@ tests = ["tests/test_security_policy.py::test_secret_value_ends_before_a_quoted_
 recorded = "2026-12-30"
 
 [[proof]]
+id = "policy-quoted-value-may-start-with-a-symbol"
+label = "a quote with a symbol after it closes a string"
+target = "recall/security_policy.py"
+symbol = "_OTHER_SEPARATOR"
+find = "[\\\"'`](?:[\\s,;:.)\\]}]|\\Z))"
+replace = "[\\\"'`](?!\\w))"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[apostrophe-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-setting-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-string-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[open-quote-before]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[quoted-name-and-value]",
+]
+recorded = "2026-12-31"
+
+[[proof]]
 id = "policy-redaction-applies-a-repeated-name-again"
 label = "a rule a policy names twice is applied once"
 target = "recall/security_policy.py"
@@ -23895,13 +23891,13 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[arrow-and-quote]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[arrow-sign]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[arrow]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-setting-before]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[closed-string-before]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[conditional]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[dash-before-name-conditional]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[dash-before-name-rocket]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[dash-before-name-walrus]",
     "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[hash-rocket]",
-    "tests/test_security_policy.py::test_secret_rule_reads_a_value_after_any_separator[leading-underscore]",
 ]
 recorded = "2026-12-31"
 

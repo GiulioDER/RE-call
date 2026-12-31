@@ -130,8 +130,9 @@ opens the paragraph, quoted or token shaped: 8 characters or more with a digit o
 more; not every spelling is recognized),
 under camelCase, numbered and common vendor names too (`accessToken`, `DB_PASSWORD_2`, `Pwd`),
 after another separator (`:=` or `?=`; `->`, `<-` or an arrow sign before a quoted or token shaped
-value; `=>` before a quoted value; comparisons, `+=`, command flags, YAML blocks and full-width signs
-are not read), the credential of an `Authorization` header of any scheme, and the userinfo of a URI.
+value; `=>` before a quoted value; after these, a quote followed by a blank or closing punctuation
+opens no value; comparisons, `+=`, command flags, YAML blocks and full-width signs are not read), the
+credential of an `Authorization` header of any scheme, and the userinfo of a URI.
 
 `secret` also hides a token with no label beside it when its vendor's shape identifies it: AWS key ids,
 GitHub, Anthropic, OpenAI, Voyage, npm and PyPI tokens, JWTs, Slack tokens that start with `xoxa-`,

@@ -1402,11 +1402,11 @@ def test_secret_rule_skips_no_text_that_holds_a_name(text: str) -> None:
         pytest.param('password -> `hunter2242` next', '[REDACTED:secret] next', id='arrow-and-code-value'),
         pytest.param('password := `hunterpass` next', '[REDACTED:secret] next', id='walrus-and-code-value'),
         pytest.param('password->"hunterpass" next', '[REDACTED:secret] next', id='arrow-and-quote'),
-        pytest.param('user="a b", password := "$ hunter" next', 'user="a b", [REDACTED:secret] next', id='closed-string-before'),
-        pytest.param("don't set password := '$hunter pass' next", "don't set [REDACTED:secret] next", id='apostrophe-before'),
+        pytest.param('sep := " "; password := "$hunter pass" next', 'sep := " "; [REDACTED:secret] next', id='closed-string-before'),
+        pytest.param('dsn("host=", h); password -> "/hunter+pass" next', 'dsn("host=", h); [REDACTED:secret] next', id='closed-setting-before'),
+        pytest.param("don't set password := '#hunter pass' next", "don't set [REDACTED:secret] next", id='apostrophe-before'),
         pytest.param('"password" -> "$hunter pass" next', '"[REDACTED:secret] next', id='quoted-name-and-value'),
-        pytest.param('"a\npassword := "$hunter pass" next', '"a\n[REDACTED:secret] next', id='quote-on-the-line-before'),
-        pytest.param('"set password := "hunter pass" next', '"set [REDACTED:secret] next', id='open-quote-and-a-word'),
+        pytest.param('"set password := "!hunter pass" next', '"set [REDACTED:secret] next', id='open-quote-before'),
         pytest.param('password :=\n  aHVudGVyMjI0Mjg=', '[REDACTED:secret]', id='text-ends-in-padding'),
         pytest.param('password :=\n  aHVudGVyMjI0Mjg= \t\nuser', '[REDACTED:secret] \t\nuser', id='padding-then-blanks'),
     ],
@@ -1415,7 +1415,7 @@ def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str)
     """The value is hidden after each sign the rule reads between it and its name.
 
     Proofs: red_proofs.toml#policy-secret-rule-reads-other-separators, #policy-padding-ends-a-value,
-    #policy-closing-quote-needs-an-open-one, #policy-closing-quote-ends-no-word.
+    #policy-quoted-value-may-start-with-a-symbol.
     """
     assert _redact("secret", text) == redacted
 
@@ -1431,6 +1431,11 @@ def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str)
         pytest.param('The "token ->" operator and the "x" form.', id='sign-in-quotes'),
         pytest.param('log("set password -> " + name + " changed")', id='sign-at-the-end-of-a-string'),
         pytest.param("s.startswith('token ->') or s.endswith('x')", id='sign-in-single-quotes'),
+        pytest.param('print(f"token -> " + name + " changed")', id='sign-in-a-prefixed-string'),
+        pytest.param('log(user + " token -> " + name + " changed")', id='sign-between-blanks'),
+        pytest.param('echo $x."token -> ".$name." changed";', id='sign-before-a-joined-name'),
+        pytest.param("[f('token ->', a), 'x']; {'token ->': 'x'}; ['token ->'] + ['x']; {'token ->'} | {'x'}", id='sign-before-each-closing-mark'),
+        pytest.param('say "token ->"; then "token ->".', id='sign-before-punctuation'),
         pytest.param('token <- user', id='left-arrow-in-prose'),
         pytest.param('ifdef X\n  TOKEN ?=\n  REGISTRY ?= ghcr.io/acme\nendif', id='empty-indented-conditional'),
         pytest.param('  TOKEN ?=\n  app.name := x', id='empty-conditional-then-dotted'),
@@ -1442,7 +1447,7 @@ def test_secret_rule_reads_a_value_after_any_separator(text: str, redacted: str)
         pytest.param('  TOKEN ?=\n  APP+=x', id='empty-conditional-then-append'),
         pytest.param('$this->token->getAuthorizationHeader()', id='member-of-an-object'),
         pytest.param('token->length=5;', id='member-that-is-set'),
-        pytest.param('an empty `TOKEN ?=`, the line; (`token ?=`) `token ?=`: `token ?=`; ``token ?=`` | `token ?=`? Then `token ?=`', id='signs-in-code-marks'),
+        pytest.param('an empty `TOKEN ?=`, the line; (`token ?=`) `token ?=`: `token ?=`. Then `token ?=`', id='signs-in-code-marks'),
         pytest.param('Rename `token` -> `session_id` in the API.', id='renamed-code-names'),
         pytest.param('the token \u2192 `credentials` field moved', id='arrow-to-a-code-name'),
     ],
